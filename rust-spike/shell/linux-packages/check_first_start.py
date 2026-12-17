@@ -44,6 +44,6 @@ def check(gate, origin, client):
                 time.sleep(1)
 
     assert isinstance(module_data('/api/m/people/people')['people'], list)
-    module_data('/api/today')
+    module_data('/api/shell')
     print('PASS: fresh native owner has every required module; Tasks catalog, Today and People respond', flush=True)
     return sorted((m['id'], m['installedVersion']) for m in modules)

@@ -4,7 +4,7 @@
   "name": "Memory",
   "description": "Keeps what Moss remembers for each account, recalls it for a question, remembers new facts, and sets up the model that turns text into searchable vectors. Facts Moss derives from meeting recordings are kept with receipts, proposals and removal. Suggestions and the Memory screen are not part of this package yet.",
   "publisher": "Moss",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "capabilities": [
@@ -180,122 +180,219 @@
     {
       "method": "GET",
       "path": "/graph/recall",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Recall saved memory facts"
+      }
     },
     {
       "method": "GET",
       "path": "/graph/core",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read core memory profile facts"
+      }
     },
     {
       "method": "POST",
       "path": "/graph/entities",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create memory entity"
+      }
     },
     {
       "method": "POST",
       "path": "/graph/facts",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Save fact to memory"
+      }
     },
     {
       "method": "POST",
       "path": "/graph/facts/:id/pin",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Pin or unpin memory fact"
+      }
     },
     {
       "method": "POST",
       "path": "/graph/facts/:id/confirm",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Confirm memory fact"
+      }
     },
     {
       "method": "POST",
       "path": "/graph/facts/:id/correct",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Correct memory fact"
+      }
     },
     {
       "method": "POST",
       "path": "/graph/facts/:id/status",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update memory fact status"
+      }
     },
     {
       "method": "POST",
       "path": "/graph/facts/:id/mark-stale",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Mark memory fact stale"
+      }
     },
     {
       "method": "POST",
       "path": "/graph/facts/:id/supersede",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Supersede memory fact"
+      }
     },
     {
       "method": "DELETE",
       "path": "/graph/facts/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete memory fact"
+      }
     },
     {
       "method": "POST",
       "path": "/vault-index/start",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Start memory vault indexing"
+      }
     },
     {
       "method": "POST",
       "path": "/memories",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Save memory note"
+      }
     },
     {
       "method": "GET",
       "path": "/dashboard",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read memory overview"
+      }
     },
     {
       "method": "GET",
       "path": "/candidates",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List memory candidates"
+      }
     },
     {
       "method": "POST",
       "path": "/candidates/:id/accept",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Accept memory candidate"
+      }
     },
     {
       "method": "POST",
       "path": "/candidates/:id/reject",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Reject memory candidate"
+      }
     },
     {
       "method": "POST",
       "path": "/candidates/:id/suppress",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Suppress memory candidate"
+      }
     },
     {
       "method": "PATCH",
       "path": "/graph/facts/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Edit memory fact"
+      }
     },
     {
       "method": "PATCH",
       "path": "/graph/entities/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Edit memory entity"
+      }
     },
     {
       "method": "DELETE",
       "path": "/graph/entities/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete memory entity"
+      }
     },
     {
       "method": "GET",
       "path": "/reembed",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read memory re-embedding status",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/reembed/start",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Start memory re-embedding"
+      }
     },
     {
       "method": "POST",
       "path": "/reembed/cancel",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Cancel memory re-embedding"
+      }
     }
   ],
   "requires": {},
@@ -320,6 +417,7 @@
     "listCoreFacts": "1.0.0",
     "listCorrections": "1.0.0",
     "listRecentChunks": "1.0.0",
+    "listRecentFiles": "1.0.0",
     "prepareMemoryAction": "1.0.0",
     "recallMemory": "1.0.0",
     "recordingMemory": "1.0.0",
@@ -778,5 +876,8 @@
       "scope": "admin",
       "description": "The endpoint and model that turn note text into searchable vectors for every account. By default the model runs on this server and note text stays on it; note text is sent out only if you choose an endpoint."
     }
-  ]
+  ],
+  "chatDefaults": {
+    "content": "outside"
+  }
 }

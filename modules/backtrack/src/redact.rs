@@ -11,11 +11,17 @@ const HEADER: &str = r"(?:Authorization|Set-Cookie|Cookie)";
 /// Quoted header values, one pattern per quote character because the engine has no backreference.
 static QUOTED_HEADER: LazyLock<[Regex; 2]> = LazyLock::new(|| {
     ["\"", "'"].map(|q| {
-        Regex::new(&format!(r#"(?i)((?-u:\b){HEADER}["']?\s*[:=]\s*{q})(?:\\.|[^\\\r\n{q}])*"#)).expect("pattern")
+        Regex::new(&format!(
+            r#"(?i)((?-u:\b){HEADER}["']?\s*[:=]\s*{q})(?:\\.|[^\\\r\n{q}])*"#
+        ))
+        .expect("pattern")
     })
 });
 static BARE_HEADER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r#"(?i)((?-u:\b){HEADER}["']?\s*[:=]\s*)[^\r\n"'][^\r\n]*"#)).expect("pattern")
+    Regex::new(&format!(
+        r#"(?i)((?-u:\b){HEADER}["']?\s*[:=]\s*)[^\r\n"'][^\r\n]*"#
+    ))
+    .expect("pattern")
 });
 
 const NAMES: &str = r"(?:api[_-]?key|access[_-]?token|auth(?:orization)?|client[_-]?secret|password|secret|token|key)";
@@ -26,7 +32,8 @@ static WHOLE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"(?i)JARVIS_MCP_TOKEN=\S+".to_owned(),
         r"(?i)Bearer\s+\S+".to_owned(),
         r"jst_[A-Za-z0-9_-]+".to_owned(),
-        r"(?i)(?-u:\b)sk-(?:(?:ant|proj|live|test)[-_])?[A-Za-z0-9][A-Za-z0-9_-]+(?-u:\b)".to_owned(),
+        r"(?i)(?-u:\b)sk-(?:(?:ant|proj|live|test)[-_])?[A-Za-z0-9][A-Za-z0-9_-]+(?-u:\b)"
+            .to_owned(),
         r"(?i)(?-u:\b)(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}(?-u:\b)".to_owned(),
         r"(?i)(?-u:\b)(?:ghp|github_pat|xox[baprs]|AKIA)[-_A-Za-z0-9]{8,}(?-u:\b)".to_owned(),
     ]
@@ -43,7 +50,10 @@ static ENV: LazyLock<Regex> = LazyLock::new(|| {
 /// A JSON-ish field. One pattern per quote style so the closing quote can match the opening one.
 static FIELD: LazyLock<[Regex; 3]> = LazyLock::new(|| {
     ["\"", "'", ""].map(|q| {
-        Regex::new(&format!(r#"(?i)(["']?{NAMES}["']?\s*:\s*){q}[^"'\s,}}]+{q}"#)).expect("pattern")
+        Regex::new(&format!(
+            r#"(?i)(["']?{NAMES}["']?\s*:\s*){q}[^"'\s,}}]+{q}"#
+        ))
+        .expect("pattern")
     })
 });
 
@@ -57,7 +67,10 @@ fn mask_url_credentials(text: &str) -> String {
         let marker = from + found;
         from = marker + 3;
         let mut start = marker;
-        while start > 0 && marker - start < 32 && matches!(bytes[start - 1], b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'+' | b'.' | b'-') {
+        while start > 0
+            && marker - start < 32
+            && matches!(bytes[start - 1], b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'+' | b'.' | b'-')
+        {
             start -= 1;
         }
         while start < marker && !bytes[start].is_ascii_alphabetic() {
@@ -86,7 +99,10 @@ fn mask_url_credentials(text: &str) -> String {
 }
 
 fn is_authority_end(text: &str, index: usize) -> bool {
-    text[index..].chars().next().is_some_and(|c| matches!(c, '/' | '?' | '#') || c.is_whitespace())
+    text[index..]
+        .chars()
+        .next()
+        .is_some_and(|c| matches!(c, '/' | '?' | '#') || c.is_whitespace())
 }
 
 /// Replaces secret-bearing text with a fixed marker. Empty input gives empty output.
@@ -96,18 +112,26 @@ pub fn redact(text: &str) -> String {
     }
     let mut out = text.to_owned();
     for pattern in QUOTED_HEADER.iter() {
-        out = pattern.replace_all(&out, format!("${{1}}{MASK}")).into_owned();
+        out = pattern
+            .replace_all(&out, format!("${{1}}{MASK}"))
+            .into_owned();
     }
-    out = BARE_HEADER.replace_all(&out, format!("${{1}}{MASK}")).into_owned();
+    out = BARE_HEADER
+        .replace_all(&out, format!("${{1}}{MASK}"))
+        .into_owned();
     out = mask_url_credentials(&out);
     for pattern in &WHOLE[..6] {
         out = pattern.replace_all(&out, MASK).into_owned();
     }
-    out = QUERY.replace_all(&out, format!("${{1}}{MASK}")).into_owned();
+    out = QUERY
+        .replace_all(&out, format!("${{1}}{MASK}"))
+        .into_owned();
     out = ENV.replace_all(&out, MASK).into_owned();
     for (index, pattern) in FIELD.iter().enumerate() {
         let q = ["\"", "'", ""][index];
-        out = pattern.replace_all(&out, format!("${{1}}{q}{MASK}{q}")).into_owned();
+        out = pattern
+            .replace_all(&out, format!("${{1}}{q}{MASK}{q}"))
+            .into_owned();
     }
     out
 }

@@ -37,7 +37,9 @@ fn compiled_actions_match_legacy_shapes_and_preserve_text() {
     assert_eq!(task["data"]["summary"], "Created task:   Exact title  ");
     assert_eq!(task["data"]["task"]["description"], "  Exact body  ");
     let id = task["data"]["task"]["id"].as_str().unwrap();
-    assert!(f.tool(f.owner, "tasks.update", json!({"taskId":id,"title":""})).is_err());
+    assert!(f
+        .tool(f.owner, "tasks.update", json!({"taskId":id,"title":""}))
+        .is_err());
     let updated = f
         .tool(
             f.owner,
@@ -54,7 +56,10 @@ fn compiled_actions_match_legacy_shapes_and_preserve_text() {
             json!({"taskId":id,"body":"  Keep note  "}),
         )
         .unwrap();
-    assert_eq!(note["data"]["summary"], "Added note/activity to   Updated  .");
+    assert_eq!(
+        note["data"]["summary"],
+        "Added note/activity to   Updated  ."
+    );
     assert_eq!(note["data"]["activity"]["body"], "  Keep note  ");
     let assigned = f
         .tool(f.owner, "tasks.assignTag", json!({"taskId":id,"tagId":tag}))
@@ -141,7 +146,12 @@ fn compiled_breakdown_route_normalizes_steps_and_rejects_invalid_hierarchy() {
     assert_eq!(broken["body"]["tasks"][1]["title"], "2");
     let child = broken["body"]["tasks"][0]["id"].as_str().unwrap();
     assert_eq!(
-        f.route(f.owner, "POST", &format!("/tasks/{child}/breakdown"), json!({"steps":["Grandchild"]}))["status"],
+        f.route(
+            f.owner,
+            "POST",
+            &format!("/tasks/{child}/breakdown"),
+            json!({"steps":["Grandchild"]})
+        )["status"],
         500
     );
     let subtasks = f.route(
@@ -197,9 +207,13 @@ fn compiled_action_privacy_assertions_fail_without_rls_then_pass_with_it() {
     for (tool, input) in [
         ("tasks.update", json!({"taskId":id,"title":"Forbidden"})),
         ("tasks.updateStatus", json!({"taskId":id,"status":"done"})),
-        ("tasks.addActivity", json!({"taskId":id,"body":"Forbidden note"})),
+        (
+            "tasks.addActivity",
+            json!({"taskId":id,"body":"Forbidden note"}),
+        ),
     ] {
-        let exposed = f.tool(f.other, tool, input)
+        let exposed = f
+            .tool(f.other, tool, input)
             .expect("removal control must execute successfully");
         assert_ne!(exposed, json!({"data":{"error":"Task not found"}}));
         assert!(exposed["data"]["error"].is_null());
@@ -210,22 +224,42 @@ fn compiled_action_privacy_assertions_fail_without_rls_then_pass_with_it() {
         assert_hidden(actor);
     }
     let list = task["body"]["task"]["listId"].as_str().unwrap();
-    let tag = f.tool(f.owner, "tasks.createTag", json!({"listId":list,"name":"Private tag"})).unwrap();
+    let tag = f
+        .tool(
+            f.owner,
+            "tasks.createTag",
+            json!({"listId":list,"name":"Private tag"}),
+        )
+        .unwrap();
     let tag = tag["data"]["tag"]["id"].as_str().unwrap();
     for actor in [f.other, f.admin] {
         for (tool, input) in [
             ("tasks.create", json!({"title":"Forbidden","listId":list})),
-            ("tasks.breakDown", json!({"taskId":id,"steps":["Forbidden"]})),
+            (
+                "tasks.breakDown",
+                json!({"taskId":id,"steps":["Forbidden"]}),
+            ),
             ("tasks.assignTag", json!({"taskId":id,"tagId":tag})),
             ("tasks.unassignTag", json!({"taskId":id,"tagId":tag})),
-            ("tasks.renameList", json!({"listId":list,"name":"Forbidden"})),
+            (
+                "tasks.renameList",
+                json!({"listId":list,"name":"Forbidden"}),
+            ),
             ("tasks.createTag", json!({"listId":list,"name":"Forbidden"})),
-            ("tasks.renameTag", json!({"listId":list,"tagId":tag,"name":"Forbidden"})),
+            (
+                "tasks.renameTag",
+                json!({"listId":list,"tagId":tag,"name":"Forbidden"}),
+            ),
             ("tasks.deleteTag", json!({"listId":list,"tagId":tag})),
         ] {
-            assert!(f.tool(actor, tool, input).is_err(), "{tool} must refuse a foreign target");
+            assert!(
+                f.tool(actor, tool, input).is_err(),
+                "{tool} must refuse a foreign target"
+            );
         }
-        let own = f.tool(actor, "tasks.createList", json!({"name":"Personal"})).unwrap();
+        let own = f
+            .tool(actor, "tasks.createList", json!({"name":"Personal"}))
+            .unwrap();
         assert_ne!(own["data"]["list"]["id"], list);
         assert_eq!(own["data"]["list"]["ownerUserId"], actor.to_string());
     }
