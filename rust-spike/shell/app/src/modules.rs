@@ -1015,24 +1015,16 @@ pub fn load_when_ready(
                         crate::module_bootstrap::set_failure(None);
                         open(&path, database.clone())
                     });
-            match &result {
-                Ok(_) => safety_core::diag::step("modules", "startup-succeeded"),
-                Err(error) if error.is::<crate::module_bootstrap::InstallFailed>() => {
-                    safety_core::diag::fail(
-                        "modules",
-                        "startup-failed",
-                        "the first-start install failed; the server log names the cause",
-                    )
-                }
-                Err(_) => safety_core::diag::fail(
-                    "modules",
-                    "startup-failed",
-                    "the module host could not be prepared or opened",
-                ),
+            match startup_outcome(&result) {
+                (step, None) => safety_core::diag::step("modules", step),
+                (step, Some(reason)) => safety_core::diag::fail("modules", step, reason),
             }
             if diagnostics {
-                if let Err(error) = &result {
-                    eprintln!("Module startup failed: {error:#}");
+                match &result {
+                    Err(error) if !error.is::<crate::module_bootstrap::AwaitingOwner>() => {
+                        eprintln!("Module startup failed: {error:#}");
+                    }
+                    _ => {}
                 }
             }
             result
@@ -1055,6 +1047,25 @@ pub fn load_when_ready(
     if let Some(host) = host {
         *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
         eprintln!("moss-server: module host is running");
+    }
+}
+
+/// The diagnostics step and failure reason for one start attempt. Waiting for the owner account
+/// is the normal state of a new server, so it is not reported as a failure.
+fn startup_outcome<T>(result: &Result<T>) -> (&'static str, Option<&'static str>) {
+    match result {
+        Ok(_) => ("startup-succeeded", None),
+        Err(error) if error.is::<crate::module_bootstrap::AwaitingOwner>() => {
+            ("startup-waiting-for-owner", None)
+        }
+        Err(error) if error.is::<crate::module_bootstrap::InstallFailed>() => (
+            "startup-failed",
+            Some("the first-start install failed; the server log names the cause"),
+        ),
+        Err(_) => (
+            "startup-failed",
+            Some("the module host could not be prepared or opened"),
+        ),
     }
 }
 
@@ -1334,7 +1345,7 @@ mod tests {
     fn waiting_for_the_owner_stays_quiet_and_polls_quickly() {
         let (mut waits, mut lines) = (Vec::new(), 0);
         super::retry_until_open(
-            || -> anyhow::Result<()> { Err(anyhow::anyhow!("Create the owner account first")) },
+            || -> anyhow::Result<()> { Err(crate::module_bootstrap::AwaitingOwner.into()) },
             |delay| {
                 waits.push(delay);
                 waits.len() < 5
@@ -1343,6 +1354,21 @@ mod tests {
         );
         assert_eq!(lines, 1);
         assert!(waits.iter().all(|d| d.as_secs() == 2));
+    }
+
+    #[test]
+    fn waiting_for_the_owner_is_not_logged_as_a_failed_start() {
+        let waiting: anyhow::Result<()> = Err(crate::module_bootstrap::AwaitingOwner.into());
+        assert_eq!(
+            super::startup_outcome(&waiting),
+            ("startup-waiting-for-owner", None)
+        );
+        let failed: anyhow::Result<()> =
+            Err(crate::module_bootstrap::InstallFailed("x".into()).into());
+        assert_eq!(super::startup_outcome(&failed).0, "startup-failed");
+        let broken: anyhow::Result<()> = Err(anyhow::anyhow!("Cannot open the host"));
+        assert_eq!(super::startup_outcome(&broken).0, "startup-failed");
+        assert_eq!(super::startup_outcome(&Ok(())), ("startup-succeeded", None));
     }
 
     #[test]

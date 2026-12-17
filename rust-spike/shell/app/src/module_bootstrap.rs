@@ -30,6 +30,17 @@ impl std::fmt::Display for InstallFailed {
 }
 impl std::error::Error for InstallFailed {}
 
+/// No owner account exists yet, so the first-start install has not begun. Not a failure.
+#[derive(Debug)]
+pub struct AwaitingOwner;
+
+impl std::fmt::Display for AwaitingOwner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Create the owner account first")
+    }
+}
+impl std::error::Error for AwaitingOwner {}
+
 static FAILURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// The reason the default install last failed, until a later attempt succeeds.
@@ -68,7 +79,7 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
             let row = cx.db().query_opt(
                 "SELECT id::text FROM app.list_all_users() WHERE is_bootstrap_owner AND is_instance_admin AND status = 'active'",
                 &[],
-            ).await?.context("Create the owner account first")?;
+            ).await?.ok_or(AwaitingOwner)?;
             let owner: uuid::Uuid = row.get::<_, String>(0).parse()?;
             cx.commit().await.map_err(|_| anyhow::anyhow!("Cannot finish the owner lookup"))?;
             Ok::<_, anyhow::Error>(owner)
