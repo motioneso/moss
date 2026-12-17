@@ -157,9 +157,12 @@ async fn profile_settings_people_cannot_change_each_other() {
     .await
     .unwrap();
     assert_eq!(unguarded, 1, "without row security the aimed rename lands");
-    root.execute("UPDATE app.users SET name = 'Owner Before' WHERE id = $1", &[&owner])
-        .await
-        .unwrap();
+    root.execute(
+        "UPDATE app.users SET name = 'Owner Before' WHERE id = $1",
+        &[&owner],
+    )
+    .await
+    .unwrap();
 
     // 4. Sessions: ending someone else's session id matches nothing.
     let owner_session = add_session(&root, owner).await;
@@ -167,7 +170,10 @@ async fn profile_settings_people_cannot_change_each_other() {
     let other_old = add_session(&root, other).await;
     assert_eq!(end_session(&auth, other, owner_session).await.unwrap(), 0);
     assert!(session_exists(&root, owner_session).await);
-    assert_eq!(end_sessions_except(&auth, other, other_kept).await.unwrap(), 1);
+    assert_eq!(
+        end_sessions_except(&auth, other, other_kept).await.unwrap(),
+        1
+    );
     assert!(session_exists(&root, owner_session).await);
     assert!(session_exists(&root, other_kept).await);
     assert!(!session_exists(&root, other_old).await);
@@ -186,7 +192,10 @@ async fn profile_settings_people_cannot_change_each_other() {
     )
     .await
     .unwrap();
-    root.execute("DELETE FROM app.users WHERE id = ANY($1)", &[&vec![owner, other, admin]])
-        .await
-        .unwrap();
+    root.execute(
+        "DELETE FROM app.users WHERE id = ANY($1)",
+        &[&vec![owner, other, admin]],
+    )
+    .await
+    .unwrap();
 }

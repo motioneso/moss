@@ -290,6 +290,7 @@ try {
   );
   await shot(adminPage, "profile-name-too-long", ".you-section");
   await adminPage.locator("#you-name").fill("Ada Lovelace");
+  check((await nameRow.getByRole("alert").count()) === 0, "editing the name clears the refusal");
 
   // Time zone, clock, language and region.
   await adminPage.locator("#you-zone").selectOption("Europe/London");
@@ -396,6 +397,10 @@ try {
   check(
     (await adminPage.locator(".you-item__meta", { hasText: "This device" }).count()) === 1,
     "one session is marked This device"
+  );
+  check(
+    (await items.first().locator(".you-item__meta").innerText()).includes("This device"),
+    "this device is listed first"
   );
   await shot(adminPage, "profile-sessions-before", ".you-section >> nth=1");
   await adminPage.getByRole("button", { name: "Sign out everywhere else" }).click();

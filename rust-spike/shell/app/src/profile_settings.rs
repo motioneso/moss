@@ -46,7 +46,10 @@ pub fn routes(platform: Arc<Platform>) -> Router {
     Router::new()
         .route("/api/me/profile", get(read_profile).patch(save_name))
         .route("/api/me/locale", get(read_locale).put(save_locale))
-        .route("/api/me/appearance", get(read_appearance).put(save_appearance))
+        .route(
+            "/api/me/appearance",
+            get(read_appearance).put(save_appearance),
+        )
         .route("/api/me/sessions", get(list_sessions))
         .route("/api/me/sessions/others", delete(end_other_sessions))
         .route("/api/me/sessions/{id}", delete(end_session))
@@ -136,7 +139,10 @@ async fn save_name(
             let body = body_json(&body)?;
             // Only the actor's own name is writable here; a target id is refused, not ignored.
             if body.keys().any(|k| k != "name") {
-                return Err(ApiError::http(400, "Only the display name can be changed here"));
+                return Err(ApiError::http(
+                    400,
+                    "Only the display name can be changed here",
+                ));
             }
             let name = clean_name(body.get("name"))?;
             let cx = DataContext::open(&p.app, &access).await?;
@@ -425,7 +431,10 @@ async fn list_sessions(
 ) -> Response {
     answer(
         async {
-            let sessions = auth::own_sessions(&p, &headers, access.actor_user_id()).await?;
+            let mut sessions = auth::own_sessions(&p, &headers, access.actor_user_id()).await?;
+
+            // This device first, then most recently active.
+            sessions.sort_by_key(|s| !s.current);
             let sessions: Vec<Value> = sessions
                 .iter()
                 .map(|s| {
@@ -455,10 +464,7 @@ async fn end_session(
             let id = Uuid::parse_str(&id).map_err(|_| ApiError::http(404, "Session not found"))?;
             match auth::revoke_own_session(&p, &headers, access.actor_user_id(), id).await? {
                 Revoked::Ended => Ok(json!({ "success": true })),
-                Revoked::Current => Err(ApiError::http(
-                    422,
-                    "Use sign out to end this session",
-                )),
+                Revoked::Current => Err(ApiError::http(422, "Use sign out to end this session")),
                 // Unknown and someone else's ids answer alike, so ids cannot be probed.
                 Revoked::Missing => Err(ApiError::http(404, "Session not found")),
             }

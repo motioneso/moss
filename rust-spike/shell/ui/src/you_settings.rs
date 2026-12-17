@@ -80,7 +80,10 @@ async fn send(method: Method, path: &str, body: Option<Value>) -> Result<Value, 
         None => builder.build(),
     }
     .map_err(|_| ActionFailure::Refused("Change could not be sent".into()))?;
-    let response = request.send().await.map_err(|_| ActionFailure::Unconfirmed)?;
+    let response = request
+        .send()
+        .await
+        .map_err(|_| ActionFailure::Unconfirmed)?;
     if !response.ok() {
         return Err(ActionFailure::Refused(
             response
@@ -91,7 +94,10 @@ async fn send(method: Method, path: &str, body: Option<Value>) -> Result<Value, 
                 .unwrap_or_else(|| "Change could not be saved".into()),
         ));
     }
-    response.json().await.map_err(|_| ActionFailure::Unconfirmed)
+    response
+        .json()
+        .await
+        .map_err(|_| ActionFailure::Unconfirmed)
 }
 
 /// Puts a theme and colour mode on the page and remembers them for the next first paint.
@@ -107,14 +113,22 @@ pub fn apply_appearance(theme: &str, mode: &str) {
             .unwrap_or("light")
             .to_string(),
     };
-    let theme = if theme.is_empty() || theme == "dark" { "light" } else { theme };
+    let theme = if theme.is_empty() || theme == "dark" {
+        "light"
+    } else {
+        theme
+    };
     let document = document();
     if let Some(root) = document.document_element() {
         let _ = root.set_attribute("data-theme", theme);
         let _ = root.set_attribute("data-color-mode", &shown);
     }
     if let Ok(Some(meta)) = document.query_selector("meta[name=\"theme-color\"]") {
-        let paper = if shown == "dark" { "#1c1a16" } else { "#f2eee4" };
+        let paper = if shown == "dark" {
+            "#1c1a16"
+        } else {
+            "#f2eee4"
+        };
         let _ = meta.set_attribute("content", paper);
     }
     if let Ok(Some(storage)) = window.local_storage() {
@@ -144,9 +158,16 @@ fn seen_label(stamp: Option<&str>) -> String {
     if date.get_time().is_nan() {
         return "Last active unknown".into();
     }
-    let text: String = date
-        .to_locale_string("default", &wasm_bindgen::JsValue::UNDEFINED)
-        .into();
+    let options = js_sys::Object::new();
+    for (key, value) in [
+        ("month", "short"),
+        ("day", "numeric"),
+        ("hour", "numeric"),
+        ("minute", "2-digit"),
+    ] {
+        let _ = js_sys::Reflect::set(&options, &key.into(), &value.into());
+    }
+    let text: String = date.to_locale_string("default", &options).into();
     format!("Last active {text}")
 }
 
@@ -212,7 +233,12 @@ pub fn ProfilePane() -> impl IntoView {
         let next = name.get_untracked();
         store.working("profile:name", "Saving");
         spawn_local(async move {
-            let outcome = send(Method::PATCH, "/api/me/profile", Some(json!({ "name": next }))).await;
+            let outcome = send(
+                Method::PATCH,
+                "/api/me/profile",
+                Some(json!({ "name": next })),
+            )
+            .await;
             let outcome = outcome.map(|v| {
                 let kept = v["name"].as_str().unwrap_or_default().to_string();
                 saved_name.set(kept.clone());
@@ -254,7 +280,13 @@ pub fn ProfilePane() -> impl IntoView {
                 "region" => "Language and region saved",
                 _ => "Clock saved",
             };
-            store.finish(key, outcome.map(|_| done.to_string()), "Saved", true, "Profile");
+            store.finish(
+                key,
+                outcome.map(|_| done.to_string()),
+                "Saved",
+                true,
+                "Profile",
+            );
         });
     };
     let check = move |key: &'static str| {
@@ -277,11 +309,20 @@ pub fn ProfilePane() -> impl IntoView {
         let zone = view.locale.timezone.clone();
         let mut zones = view.zones.clone();
         if !zones.iter().any(|z| z.id == zone) {
-            zones.insert(0, Choice { id: zone.clone(), label: zone.replace('_', " ") });
+            zones.insert(
+                0,
+                Choice {
+                    id: zone.clone(),
+                    label: zone.replace('_', " "),
+                },
+            );
         }
         let region = view.locale.region.clone();
         let clock = Signal::derive(move || {
-            locale.get().map(|v| v.locale.date_format).unwrap_or_default()
+            locale
+                .get()
+                .map(|v| v.locale.date_format)
+                .unwrap_or_default()
         });
         view! {
             <Row label="Time zone" control_id="you-zone">
@@ -343,7 +384,14 @@ pub fn ProfilePane() -> impl IntoView {
                     <form class="you-inline" on:submit=move |e| { e.prevent_default(); save_name(); }>
                         <input id="you-name" class="jds-input" autocomplete="name" maxlength="120"
                             prop:value=move || name.get()
-                            on:input=move |e| name.set(event_target_value(&e)) />
+                            on:input=move |e| {
+                                name.set(event_target_value(&e));
+                                // An edit answers a refusal, so its message goes.
+                                if matches!(store.state("profile:name").get_untracked(),
+                                    ActionState::Failed { .. }) {
+                                    store.set("profile:name", ActionState::Idle);
+                                }
+                            } />
                         <Button kind=ButtonType::Submit variant=ButtonVariant::Secondary
                             disabled=Signal::derive(move || name_busy.get() || name_unchanged.get())>
                             "Save"
@@ -383,7 +431,13 @@ fn Sessions() -> impl IntoView {
         spawn_local(async move {
             let outcome = send(Method::DELETE, &path, None).await;
             let ok = outcome.is_ok();
-            store.finish(&key, outcome.map(|_| done.to_string()), "Signed out", true, "Profile");
+            store.finish(
+                &key,
+                outcome.map(|_| done.to_string()),
+                "Signed out",
+                true,
+                "Profile",
+            );
             if ok {
                 load();
             }
@@ -483,13 +537,28 @@ pub fn AppearancePane() -> impl IntoView {
         view_state.set(Some(Ok(after)));
         store.working(key, "Saving");
         spawn_local(async move {
-            let outcome = send(Method::PUT, "/api/me/appearance", Some(json!({ field: next }))).await;
+            let outcome = send(
+                Method::PUT,
+                "/api/me/appearance",
+                Some(json!({ field: next })),
+            )
+            .await;
             if let Err(ActionFailure::Refused(_)) = outcome {
                 apply_appearance(&before.appearance.theme, &before.appearance.mode);
                 view_state.set(Some(Ok(before)));
             }
-            let done = if field == "theme" { "Theme saved" } else { "Colour mode saved" };
-            store.finish(key, outcome.map(|_| done.to_string()), "Saved", true, "Appearance");
+            let done = if field == "theme" {
+                "Theme saved"
+            } else {
+                "Colour mode saved"
+            };
+            store.finish(
+                key,
+                outcome.map(|_| done.to_string()),
+                "Saved",
+                true,
+                "Appearance",
+            );
         });
     };
     let reload = move |key: &'static str| {
@@ -508,7 +577,11 @@ pub fn AppearancePane() -> impl IntoView {
                 .ok()
                 .flatten()
                 .is_some_and(|q| q.matches());
-            if dark { "dark" } else { "light" }
+            if dark {
+                "dark"
+            } else {
+                "light"
+            }
         }
     };
 
