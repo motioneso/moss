@@ -15,7 +15,9 @@ pub const IPWHO: &str = "ipwho.is";
 
 /// One GET to an approved host. Any failure, non-200 status or non-JSON body is `Down`.
 pub fn get_json<H: Host + ?Sized>(host: &H, domain: &str, url: &str) -> Result<Value, Down> {
-    let reply = host.call("fetch", "get", domain, json!({"url": url})).map_err(|_| Down)?;
+    let reply = host
+        .call("fetch", "get", domain, json!({"url": url}))
+        .map_err(|_| Down)?;
     if reply["status"].as_u64() != Some(200) {
         return Err(Down);
     }
@@ -27,9 +29,18 @@ pub fn encode(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
-                out.push(byte as char)
-            }
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'!'
+            | b'~'
+            | b'*'
+            | b'\''
+            | b'('
+            | b')' => out.push(byte as char),
             _ => out.push_str(&format!("%{byte:02X}")),
         }
     }
@@ -44,7 +55,9 @@ pub fn round(value: f64) -> i64 {
 /// The host's clock for this call.
 pub fn now<H: Host + ?Sized>(host: &H) -> moss_module_sdk::Result<DateTime<Utc>> {
     let call = host.call("context", "read", "call", json!({}))?;
-    let text = call["now"].as_str().ok_or_else(|| moss_module_sdk::Error::new("No clock"))?;
+    let text = call["now"]
+        .as_str()
+        .ok_or_else(|| moss_module_sdk::Error::new("No clock"))?;
     DateTime::parse_from_rfc3339(text)
         .map(|t| t.with_timezone(&Utc))
         .map_err(|_| moss_module_sdk::Error::new("No clock"))
@@ -55,5 +68,7 @@ pub fn iso(at: DateTime<Utc>) -> String {
 }
 
 pub fn finite(value: &Value, min: f64, max: f64) -> Option<f64> {
-    value.as_f64().filter(|n| n.is_finite() && *n >= min && *n <= max)
+    value
+        .as_f64()
+        .filter(|n| n.is_finite() && *n >= min && *n <= max)
 }

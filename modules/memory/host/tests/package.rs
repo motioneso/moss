@@ -42,7 +42,11 @@ fn an_unknown_route_is_a_plain_404() {
 #[test]
 fn the_package_asks_only_for_its_own_memory_resources() {
     let manifest = moss_memory_host::package::manifest().unwrap();
-    let ports: Vec<_> = manifest.capabilities.iter().map(|c| c.port.as_str()).collect();
+    let ports: Vec<_> = manifest
+        .capabilities
+        .iter()
+        .map(|c| c.port.as_str())
+        .collect();
     assert_eq!(ports, ["kv", "db", "vault", "jobs", "context"]);
     let ask = |port: &str, operation: &str, resource: &str| {
         authorize(
@@ -81,18 +85,28 @@ fn the_package_asks_only_for_its_own_memory_resources() {
     assert!(ask("kv", "get", "memory.anything").is_err());
     assert!(ask("kv", "delete", "memory.fact").is_err());
     for port in ["embed", "ai", "credentials", "fetch"] {
-        assert!(ask(port, "get", "memory.recall").is_err(), "{port} must be refused");
+        assert!(
+            ask(port, "get", "memory.recall").is_err(),
+            "{port} must be refused"
+        );
     }
     // A declared port still refuses any table or source the manifest does not name.
     for port in ["db", "vault"] {
-        assert!(ask(port, "get", "memory.anything").is_err(), "{port} must refuse an unnamed resource");
+        assert!(
+            ask(port, "get", "memory.anything").is_err(),
+            "{port} must refuse an unnamed resource"
+        );
     }
 }
 
 #[test]
 fn the_twenty_four_routes_and_three_tools_are_declared() {
     let manifest = moss_memory_host::package::manifest().unwrap();
-    let routes: Vec<_> = manifest.routes.iter().map(|r| (r.method.as_str(), r.path.as_str())).collect();
+    let routes: Vec<_> = manifest
+        .routes
+        .iter()
+        .map(|r| (r.method.as_str(), r.path.as_str()))
+        .collect();
     assert_eq!(
         routes,
         [
@@ -129,10 +143,19 @@ fn the_twenty_four_routes_and_three_tools_are_declared() {
     assert_eq!(manifest.tools["memory.recall"].risk, "read");
     assert_eq!(manifest.tools["memory.remember"].risk, "write");
     assert_eq!(manifest.tools["memory.forget"].risk, "destructive");
-    let features: Vec<_> = manifest.features.iter().filter_map(|f| f["id"].as_str()).collect();
+    let features: Vec<_> = manifest
+        .features
+        .iter()
+        .filter_map(|f| f["id"].as_str())
+        .collect();
     for id in [
-        "memory.recall", "memory.remember", "memory.vault-index", "memory.lifecycle",
-        "memory.conflict_groups", "memory.forget_approval", "memory.reembed",
+        "memory.recall",
+        "memory.remember",
+        "memory.vault-index",
+        "memory.lifecycle",
+        "memory.conflict_groups",
+        "memory.forget_approval",
+        "memory.reembed",
         "memory.account",
     ] {
         assert!(features.contains(&id), "{id} must be in the app map");
@@ -145,7 +168,10 @@ fn memory_is_required_bundled_and_cannot_be_removed() {
     let lifecycle = manifest.lifecycle.clone().unwrap();
     assert!(lifecycle.required && lifecycle.bundled && !lifecycle.removable);
     assert!(!manifest.removable());
-    assert_eq!(manifest.database.ledger, moss_module_host::manifest::Ledger::CoreLegacy);
+    assert_eq!(
+        manifest.database.ledger,
+        moss_module_host::manifest::Ledger::CoreLegacy
+    );
 }
 
 #[test]
@@ -154,8 +180,12 @@ fn the_sixteen_legacy_tables_match_the_frozen_inventory() {
     assert_eq!(manifest.database.owned_tables.len(), 19);
     let mut expected = manifest.database.owned_tables.clone();
     expected.retain(|t| {
-        !["app.memory_ingest_nudges", "app.memory_reembed_runs", "app.memory_reembed_staged"]
-            .contains(&t.as_str())
+        ![
+            "app.memory_ingest_nudges",
+            "app.memory_reembed_runs",
+            "app.memory_reembed_staged",
+        ]
+        .contains(&t.as_str())
     });
     expected.sort();
     let mut frozen = moss_module_host::legacy::tables("memory").to_vec();
@@ -174,13 +204,27 @@ fn the_package_keeps_every_applied_sql_file_byte_for_byte() {
     )
     .unwrap();
     assert_eq!(package.manifest.database.migrations.len(), 26);
-    assert_eq!(package.manifest.screens["/settings/memory"], "ui/index.html");
-    assert_eq!(package.manifest.screens["/settings/memory/search-model"], "ui/embedding.html");
+    assert_eq!(
+        package.manifest.screens["/settings/memory"],
+        "ui/index.html"
+    );
+    assert_eq!(
+        package.manifest.screens["/settings/memory/search-model"],
+        "ui/embedding.html"
+    );
     moss_module_host::sql::check(&package, &Default::default()).unwrap();
-    for path in package.manifest.database.migrations.iter().filter(|p| moss_module_host::legacy::entry("memory", p).is_some()) {
+    for path in package
+        .manifest
+        .database
+        .migrations
+        .iter()
+        .filter(|p| moss_module_host::legacy::entry("memory", p).is_some())
+    {
         assert_eq!(
             moss_module_host::legacy::checksum(&package, path).unwrap(),
-            moss_module_host::legacy::entry("memory", path).unwrap().checksum
+            moss_module_host::legacy::entry("memory", path)
+                .unwrap()
+                .checksum
         );
     }
 }

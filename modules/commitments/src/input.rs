@@ -2,8 +2,14 @@
 //! numbers and booleans to text, dropped unknown fields and reported the first failure.
 use serde_json::{Map, Value};
 
-pub const STATUSES: [&str; 6] =
-    ["pending_review", "accepted", "rejected", "snoozed", "expired", "explicit_non_action"];
+pub const STATUSES: [&str; 6] = [
+    "pending_review",
+    "accepted",
+    "rejected",
+    "snoozed",
+    "expired",
+    "explicit_non_action",
+];
 const SETTABLE: [&str; 4] = ["accepted", "rejected", "snoozed", "explicit_non_action"];
 
 fn js_number(number: &serde_json::Number) -> String {
@@ -16,7 +22,8 @@ fn js_number(number: &serde_json::Number) -> String {
 }
 
 fn object(body: &Value) -> Result<&Map<String, Value>, String> {
-    body.as_object().ok_or_else(|| "body must be object".to_owned())
+    body.as_object()
+        .ok_or_else(|| "body must be object".to_owned())
 }
 
 fn required(map: &Map<String, Value>, name: &str) -> Result<(), String> {
@@ -46,7 +53,10 @@ fn text(map: &Map<String, Value>, name: &str, min: usize) -> Result<Option<Strin
 /// The old schema's union answer, word for word.
 fn union_error(at: &str, count: usize) -> String {
     let one = format!("{at} must be equal to constant");
-    format!("{}, {at} must match a schema in anyOf", vec![one; count].join(", "))
+    format!(
+        "{}, {at} must match a schema in anyOf",
+        vec![one; count].join(", ")
+    )
 }
 
 /// The optional `status` filter on the list route.
@@ -76,7 +86,10 @@ pub fn status_change(body: &Value) -> Result<StatusChange, String> {
             return Err("body/snoozedUntil must match format \"date-time\"".into());
         }
     }
-    Ok(StatusChange { status, snoozed_until })
+    Ok(StatusChange {
+        status,
+        snoozed_until,
+    })
 }
 
 pub fn resolution_ref(body: &Value) -> Result<String, String> {

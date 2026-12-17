@@ -9,7 +9,12 @@ const DAY: &str = "2031-03-04";
 fn api(app: &Application, f: &Fixture, actor: Uuid, name: &str, parameters: Value) -> Value {
     let text = app
         .installer
-        .call("calendar", f.access(actor), "api", &json!({"name":name,"parameters":parameters}).to_string())
+        .call(
+            "calendar",
+            f.access(actor),
+            "api",
+            &json!({"name":name,"parameters":parameters}).to_string(),
+        )
         .unwrap();
     serde_json::from_str(&text).unwrap()
 }
@@ -23,7 +28,13 @@ fn run(run_id: &str, signals: Value) -> Value {
 }
 
 pub fn verify(app: &Application, f: &Fixture) {
-    let created = api(app, f, f.a, "createPlan", json!({"localDay":DAY,"timeZone":"UTC"}));
+    let created = api(
+        app,
+        f,
+        f.a,
+        "createPlan",
+        json!({"localDay":DAY,"timeZone":"UTC"}),
+    );
     let plan_id = created["plan"]["id"].as_str().unwrap().to_owned();
     // One real cached event carries the follow-through reference of the second block.
     f.rt.block_on(async {
@@ -34,7 +45,13 @@ pub fn verify(app: &Application, f: &Fixture) {
         ).await.unwrap();
     });
     let signals = json!([signal("live-ref-a"), signal("live-ref-b")]);
-    let out = api(app, f, f.a, "reserveAutoPlan", run("live-run-1", signals.clone()));
+    let out = api(
+        app,
+        f,
+        f.a,
+        "reserveAutoPlan",
+        run("live-run-1", signals.clone()),
+    );
     let result = &out["reservation"];
     assert_eq!(result["planId"], plan_id, "{out}");
     assert_eq!(result["autoBlockIds"].as_array().unwrap().len(), 1, "{out}");
@@ -51,14 +68,26 @@ pub fn verify(app: &Application, f: &Fixture) {
     assert_eq!(revision, 2);
     // Only the pending block is frozen; the linked one is recorded as already placed.
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].get::<_, String>(0), result["autoBlockIds"][0].as_str().unwrap());
-    let placed: Vec<_> = blocks.iter().filter(|b| b.get::<_, Option<Value>>(2).is_some()).collect();
+    assert_eq!(
+        items[0].get::<_, String>(0),
+        result["autoBlockIds"][0].as_str().unwrap()
+    );
+    let placed: Vec<_> = blocks
+        .iter()
+        .filter(|b| b.get::<_, Option<Value>>(2).is_some())
+        .collect();
     assert_eq!(placed.len(), 1);
     let placement: Value = placed[0].get(2);
     assert_eq!(placement["calendarEventRef"], "legacy-ext-1");
     assert_eq!(placement["durationMinutes"].as_f64(), Some(45.0));
     // The batch is unfinished until the apply job settles its items.
-    let unfinished = api(app, f, f.a, "findUnfinishedBatch", json!({"planId":plan_id,"batchKey":"day-plan-auto:live-run-1"}));
+    let unfinished = api(
+        app,
+        f,
+        f.a,
+        "findUnfinishedBatch",
+        json!({"planId":plan_id,"batchKey":"day-plan-auto:live-run-1"}),
+    );
     assert_eq!(unfinished["operationId"], operation.as_str());
     // A duplicate scheduled fire converges: no new blocks, no second batch.
     let again = api(app, f, f.a, "reserveAutoPlan", run("live-run-1", signals));
@@ -66,13 +95,33 @@ pub fn verify(app: &Application, f: &Fixture) {
     assert!(again["reservation"]["operationId"].is_null());
     let (block_count, batch_count): (i64, i64) = f.rt.block_on(async {
         (
-            f.root.query_one("SELECT count(*) FROM app.day_plan_blocks WHERE plan_id=$1::text::uuid", &[&plan_id]).await.unwrap().get(0),
-            f.root.query_one("SELECT count(*) FROM app.day_plan_operations WHERE plan_id=$1::text::uuid", &[&plan_id]).await.unwrap().get(0),
+            f.root
+                .query_one(
+                    "SELECT count(*) FROM app.day_plan_blocks WHERE plan_id=$1::text::uuid",
+                    &[&plan_id],
+                )
+                .await
+                .unwrap()
+                .get(0),
+            f.root
+                .query_one(
+                    "SELECT count(*) FROM app.day_plan_operations WHERE plan_id=$1::text::uuid",
+                    &[&plan_id],
+                )
+                .await
+                .unwrap()
+                .get(0),
         )
     });
     assert_eq!((block_count, batch_count), (2, 1));
     // Another account never sees the plan or its batch.
-    let foreign = api(app, f, f.b, "findUnfinishedBatch", json!({"planId":plan_id,"batchKey":"day-plan-auto:live-run-1"}));
+    let foreign = api(
+        app,
+        f,
+        f.b,
+        "findUnfinishedBatch",
+        json!({"planId":plan_id,"batchKey":"day-plan-auto:live-run-1"}),
+    );
     assert!(foreign["operationId"].is_null(), "{foreign}");
     println!("PASS auto-plan step on installed Wasm: block reserved, linked block recorded, duplicate fire converged, foreign account sees nothing");
 }
