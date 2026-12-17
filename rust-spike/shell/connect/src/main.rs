@@ -382,6 +382,8 @@ fn main() {
         .with_min_inner_size(LogicalSize::new(360.0, 560.0))
         .build(&event_loop)
         .expect("window");
+    #[cfg(target_os = "macos")]
+    desktop::app_menu(proxy.clone());
 
     let hand_off = proxy.clone();
     let hand_off_data = store.data.clone();
