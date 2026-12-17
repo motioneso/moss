@@ -194,6 +194,7 @@ writeFileSync(
 );
 // While set, the feed holds every answer, so a check stays running on demand.
 let hold: Promise<void> | null = null;
+let feedHit: () => void = () => {};
 const feed = createServer(
   { key: readFileSync(join(out, "feed.key")), cert: readFileSync(join(out, "feed.crt")) },
   (req, res) => {
@@ -203,7 +204,10 @@ const feed = createServer(
       res.writeHead(404).end();
       return;
     }
-    void (hold ?? Promise.resolve()).then(() => res.writeHead(200).end(readFileSync(file)));
+    if (hold) feedHit();
+    void (hold ?? Promise.resolve()).then(() => {
+      if (!res.destroyed) res.writeHead(200).end(readFileSync(file));
+    });
   }
 );
 feed.listen(Number(feedPort), "127.0.0.1");
@@ -425,19 +429,27 @@ try {
   // A second check during a running check is told so, and the first still finishes normally.
   let release!: () => void;
   hold = new Promise<void>((done) => (release = done));
+  const held = new Promise<void>((done) => (feedHit = done));
   const firstCheck = admin.post("/api/updates/check", { headers });
-  await delay(1500);
-  const secondCheck = await admin.post("/api/updates/check", { headers });
-  const secondRow = await secondCheck.json();
+  try {
+    await held;
+    const secondCheck = await admin.post("/api/updates/check", { headers });
+    const secondRow = await secondCheck.json();
+    check(
+      secondCheck.status() === 200 && /already checking/i.test(String(secondRow.busy ?? "")),
+      `a second check during a running check is told it is already running (${secondCheck.status()}, ${secondRow.busy})`
+    );
+  } finally {
+    release();
+    hold = null;
+  }
+  const firstReply = await firstCheck;
+  const firstRow = await firstReply.json();
   check(
-    secondCheck.status() === 200 && /already checking/i.test(String(secondRow.busy ?? "")),
-    `a second check during a running check is told it is already running (${secondCheck.status()}, ${secondRow.busy})`
-  );
-  release();
-  hold = null;
-  const firstRow = await (await firstCheck).json();
-  check(
-    !firstRow.busy && firstRow.latest === "7.1.0",
+    firstReply.status() === 200 &&
+      firstRow.failed !== true &&
+      !firstRow.busy &&
+      firstRow.latest === "7.1.0",
     "the first check still finishes with the release"
   );
 
