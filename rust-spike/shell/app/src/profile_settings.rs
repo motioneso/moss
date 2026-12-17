@@ -365,6 +365,17 @@ async fn save_appearance(
                 return Err(ApiError::http(400, "Choose light, dark or match device"));
             }
             let cx = DataContext::open(&p.app, &access).await?;
+
+            // A legacy "dark" theme carries its mode, so a theme-only save keeps that mode.
+            let saved_mode = preference(&cx, MODE_KEY).await?;
+            let mode = match (theme, mode, saved_mode.is_none()) {
+                (Some(_), None, true) => {
+                    let before =
+                        effective_appearance(preference(&cx, THEME_KEY).await?.as_ref(), None);
+                    before["mode"].as_str().map(str::to_owned)
+                }
+                _ => mode.map(str::to_owned),
+            };
             if let Some(theme) = theme {
                 put_preference(&cx, THEME_KEY, &json!(theme)).await?;
             }
