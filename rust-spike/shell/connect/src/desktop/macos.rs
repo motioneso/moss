@@ -89,39 +89,43 @@ impl Drop for Tray {
     }
 }
 
+/// Registers the Objective-C class whose methods forward menu clicks to `EVENTS`.
+///
+/// # Safety
+/// Call on tao's main thread. Each registered selector has the exact v@:@ signature.
+unsafe fn register_actions() {
+    REGISTER.call_once(|| {
+        let base = AnyClass::get(c"NSObject").unwrap();
+        let class =
+            ffi::objc_allocateClassPair(base as *const AnyClass, c"MossDesktopActions".as_ptr(), 0);
+        if !class.is_null() {
+            for (selector, callback) in [
+                (
+                    sel!(reveal:),
+                    activate as unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject),
+                ),
+                (sel!(settings:), settings),
+                (sel!(stop:), stop),
+                (sel!(checkUpdates:), check_updates),
+                (sel!(quit:), quit),
+                (sel!(menuNeedsUpdate:), update),
+            ] {
+                let implementation = std::mem::transmute::<
+                    unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject),
+                    unsafe extern "C-unwind" fn(),
+                >(callback);
+                ffi::class_addMethod(class, selector, implementation, c"v@:@".as_ptr());
+            }
+            ffi::objc_registerClassPair(class);
+        }
+    });
+}
+
 pub fn tray(action: impl Fn(Action) + Send + 'static) -> Option<Tray> {
     // SAFETY: called on tao's main thread after creating the NSApplication. Registered
     // selectors have the exact Objective-C v@:@ signature; targets outlive their menus.
     unsafe {
-        REGISTER.call_once(|| {
-            let base = AnyClass::get(c"NSObject").unwrap();
-            let class = ffi::objc_allocateClassPair(
-                base as *const AnyClass,
-                c"MossDesktopActions".as_ptr(),
-                0,
-            );
-            if !class.is_null() {
-                for (selector, callback) in [
-                    (
-                        sel!(reveal:),
-                        activate
-                            as unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject),
-                    ),
-                    (sel!(settings:), settings),
-                    (sel!(stop:), stop),
-                    (sel!(checkUpdates:), check_updates),
-                    (sel!(quit:), quit),
-                    (sel!(menuNeedsUpdate:), update),
-                ] {
-                    let implementation = std::mem::transmute::<
-                        unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject),
-                        unsafe extern "C-unwind" fn(),
-                    >(callback);
-                    ffi::class_addMethod(class, selector, implementation, c"v@:@".as_ptr());
-                }
-                ffi::objc_registerClassPair(class);
-            }
-        });
+        register_actions();
         let actions = AnyClass::get(c"MossDesktopActions")?;
         let target: *mut AnyObject = msg_send![actions, new];
         let bar: *mut AnyObject = msg_send![AnyClass::get(c"NSStatusBar")?, systemStatusBar];
@@ -154,6 +158,89 @@ pub fn tray(action: impl Fn(Action) + Send + 'static) -> Option<Tray> {
         *EVENTS.lock().ok()? = Some(Box::new(action));
         Some(Tray { item, target, menu })
     }
+}
+
+/// Command, Shift and Option bits of `NSEventModifierFlags`.
+const COMMAND: usize = 1 << 20;
+const SHIFT: usize = 1 << 17;
+const OPTION: usize = 1 << 19;
+
+/// The menu bar's app and Edit menus.
+///
+/// AppKit delivers Command-key editing shortcuts (paste, copy, cut, select all, undo) only
+/// through menu items that carry them. Without an Edit menu, Cmd+V never reaches the page.
+/// Editing items have no target, so AppKit sends them to the focused web view.
+pub fn app_menu() {
+    static INSTALL: Once = Once::new();
+    // SAFETY: called on tao's main thread after creating the NSApplication. The Quit target
+    // is never released, because a menu item does not retain its target and the menu bar
+    // lives as long as the app.
+    INSTALL.call_once(|| unsafe {
+        register_actions();
+        let (Some(app_class), Some(menu_class), Some(item_class), Some(actions)) = (
+            AnyClass::get(c"NSApplication"),
+            AnyClass::get(c"NSMenu"),
+            AnyClass::get(c"NSMenuItem"),
+            AnyClass::get(c"MossDesktopActions"),
+        ) else {
+            return;
+        };
+        let quit_target: *mut AnyObject = msg_send![actions, new];
+        let add = |menu: *mut AnyObject, title: &str, action: Sel, key: &str, mask: usize| {
+            let entry: *mut AnyObject = msg_send![menu, addItemWithTitle: &*NSString::from_str(title), action: action, keyEquivalent: &*NSString::from_str(key)];
+            let _: () = msg_send![entry, setKeyEquivalentModifierMask: mask];
+            entry
+        };
+        let separator = |menu: *mut AnyObject| {
+            let line: *mut AnyObject = msg_send![item_class, separatorItem];
+            let _: () = msg_send![menu, addItem: line];
+        };
+        let submenu = |bar: *mut AnyObject, title: &str| {
+            let name = NSString::from_str(title);
+            let menu: *mut AnyObject = msg_send![menu_class, new];
+            let _: () = msg_send![menu, setTitle: &*name];
+            let holder: *mut AnyObject = msg_send![bar, addItemWithTitle: &*name, action: None::<Sel>, keyEquivalent: &*NSString::from_str("")];
+            let _: () = msg_send![holder, setSubmenu: menu];
+            let _: () = msg_send![menu, release];
+            menu
+        };
+
+        let bar: *mut AnyObject = msg_send![menu_class, new];
+        // AppKit titles the first menu with the app's name.
+        let app = submenu(bar, "Moss");
+        add(app, "Hide Moss", sel!(hide:), "h", COMMAND);
+        add(
+            app,
+            "Hide Others",
+            sel!(hideOtherApplications:),
+            "h",
+            COMMAND | OPTION,
+        );
+        add(app, "Show All", sel!(unhideAllApplications:), "", 0);
+        separator(app);
+        let quit_item = add(app, "Quit Moss", sel!(quit:), "q", COMMAND);
+        let _: () = msg_send![quit_item, setTarget: quit_target];
+
+        let edit = submenu(bar, "Edit");
+        add(edit, "Undo", sel!(undo:), "z", COMMAND);
+        add(edit, "Redo", sel!(redo:), "z", COMMAND | SHIFT);
+        separator(edit);
+        add(edit, "Cut", sel!(cut:), "x", COMMAND);
+        add(edit, "Copy", sel!(copy:), "c", COMMAND);
+        add(edit, "Paste", sel!(paste:), "v", COMMAND);
+        add(
+            edit,
+            "Paste and Match Style",
+            sel!(pasteAsPlainText:),
+            "v",
+            COMMAND | OPTION | SHIFT,
+        );
+        add(edit, "Select All", sel!(selectAll:), "a", COMMAND);
+
+        let app_object: *mut AnyObject = msg_send![app_class, sharedApplication];
+        let _: () = msg_send![app_object, setMainMenu: bar];
+        let _: () = msg_send![bar, release];
+    });
 }
 
 pub fn notify(title: &str, body: &str) -> Result<(), String> {

@@ -474,6 +474,11 @@ mod native {
         }
     }
     use std::path::Path;
+    /// Installs the macOS menu bar, which carries Cmd+V and the other editing shortcuts.
+    #[cfg(target_os = "macos")]
+    pub fn app_menu() {
+        os::app_menu();
+    }
     pub fn tray(proxy: tao::event_loop::EventLoopProxy<crate::UserEvent>) -> Option<Tray> {
         os::tray(move |action| {
             let _ = proxy.send_event(match action {
