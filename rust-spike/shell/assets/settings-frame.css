@@ -122,6 +122,20 @@
   min-width: 0;
 }
 
+/* Updates rows hold read-outs, not form controls, so labels line up on the text. */
+
+.updates-pane .you-row {
+  align-items: baseline;
+}
+
+.updates-pane .you-row__label {
+  padding-top: 0;
+}
+
+.updates-pane .you-inline {
+  align-items: center;
+}
+
 .you-stack {
   display: flex;
   flex-direction: column;

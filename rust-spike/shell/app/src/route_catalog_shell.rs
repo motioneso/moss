@@ -732,14 +732,19 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("POST", "/api/chat/queue", SelfAuthority),
         blocked("DELETE", "/api/chat/queue/{id}", SelfAuthority),
         blocked("POST", "/api/chat/steer", SelfAuthority),
-        // App updates (updates.rs)
-        blocked("GET", "/settings-pane/updates", InternalTransport),
-        blocked("GET", "/updates-screen.js", InternalTransport),
-        read(
+        // App updates and server health (updates.rs)
+        admin_read(
             "GET",
             "/api/updates",
             "Read Moss app version and update status",
         ),
+        admin_write("POST", "/api/updates/check", "Check for a Moss app update"),
+        admin_destructive(
+            "POST",
+            "/api/updates/install",
+            "Install a Moss app update and restart the server",
+        ),
+        admin_read("GET", "/api/server/health", "Read this server's health"),
         // Chat attachments upload (shell/attachments/src/routes.rs)
         blocked("POST", "/api/chat/attachments", BinaryStream),
         // Network & sharing (network/src/web.rs)
