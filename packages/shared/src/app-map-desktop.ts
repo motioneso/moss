@@ -87,7 +87,7 @@ export const DESKTOP_APP_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Updates",
     description:
-      "Administrators open Updates, also reachable from a phone, to see the installed Moss version, when this computer last checked for an update and the newest release it found. The page only shows the result. Checking and installing happen in the desktop app on the computer that runs Moss, from Servers or the tray menu.",
+      "Administrators open Updates, a pane in Settings under This server and also reachable from a phone, to see the installed Moss version, when this computer last checked for an update and the newest release it found. The page only shows the result. Checking and installing happen in the desktop app on the computer that runs Moss, from Servers or the tray menu.",
     path: "/settings/updates",
     scope: "admin"
   }

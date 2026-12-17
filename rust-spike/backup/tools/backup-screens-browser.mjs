@@ -108,7 +108,7 @@ try {
   checkpoint = "access controls";
   const anonymous = await browser.newContext({ ignoreHTTPSErrors: true });
   for (const [method, route, data] of [
-    ["GET", "/settings/backups"],
+    ["GET", "/settings-pane/backups"],
     ["GET", "/api/backups"],
     ["POST", "/api/backups", { action: "backup" }],
     ["PUT", "/api/backups/settings", { hour: null }],
@@ -165,7 +165,7 @@ try {
     "real authenticated session belongs to the active non-admin fixture"
   );
   checkpoint = "access controls";
-  for (const route of ["/settings/backups", "/api/backups"]) {
+  for (const route of ["/settings-pane/backups", "/api/backups"]) {
     const response = await ordinary.request.get(config.origin + route, { maxRedirects: 0 });
     assert.ok(response.status() === 403, "signed-in member cannot read backups");
   }
@@ -259,7 +259,7 @@ try {
       await remotePage.goto(config.remote + "/settings/backups");
       await remotePage.getByText("Desktop app only", { exact: true }).waitFor();
       for (const route of [
-        "/settings/backups",
+        "/settings-pane/backups",
         "/api/backups",
         "/api/backups?recovery=true",
         "/api/recovery-key",
@@ -296,7 +296,7 @@ try {
     for (const route of [
       "/api/backups",
       "/api/backups?recovery=true",
-      "/settings/backups",
+      "/settings-pane/backups",
       "/api/recovery-key",
       "/api/backups/recovery-key",
       "/api/keystore/recovery-key"

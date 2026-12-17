@@ -162,13 +162,14 @@ These stay behind each module's header cog. The Settings page never links to the
 
 | Route                          | App map id             | What it is                                   | Where it goes         |
 | ------------------------------ | ---------------------- | -------------------------------------------- | --------------------- |
-| `/settings`                    | `settings`             | No index page; falls through to a module cog | Settings index        |
+| `/settings`                    | `settings`, `rust-settings` | Settings index (slice 3)                | Settings index        |
 | `/settings/ai`                 | `aiproviders`          | AI page in the app frame                     | This server / AI      |
 | `/settings/modules`            | `modules`              | Modules page in the app frame                | This server / Modules |
 | `/settings/modules/registries` | `instmods`             | Module sources                               | This server / Modules |
 | `/settings/modules/local`      | `instmods`             | Install a package from a file                | This server / Modules |
 | `/settings/sharing`            | `rust-network-sharing` | Standalone page                              | This server / Sharing |
 | `/settings/export`             | `rust-data-export`     | Standalone page                              | You / Your data       |
+| `/settings/data`               | `rust-data-export`     | Your data pane (slice 3)                     | You / Your data       |
 | `/settings/backups`            | none yet               | Standalone page                              | This server / Backups |
 | `/settings/updates`            | none yet               | Standalone page                              | This server / Updates |
 
