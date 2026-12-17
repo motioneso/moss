@@ -21,7 +21,13 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, writeFileSync 
 import { join } from "node:path";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium, request, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import {
+  chromium,
+  request,
+  type APIRequestContext,
+  type Locator,
+  type Page
+} from "@playwright/test";
 import pg from "pg";
 import { getMossDatabaseUrls } from "../../../packages/db/src/urls.js";
 
@@ -128,7 +134,13 @@ const sha = (text: string) => createHash("sha256").update(text).digest("base64ur
 async function link(person: APIRequestContext, name: string, platform: "macos" | "android") {
   const verifier = randomBytes(32).toString("base64url");
   const asked = await anonymous.post("/api/companion/pair", {
-    data: { deviceName: name, platform, appVersion: "1.0", osVersion: "15", verifierHash: sha(verifier) }
+    data: {
+      deviceName: name,
+      platform,
+      appVersion: "1.0",
+      osVersion: "15",
+      verifierHash: sha(verifier)
+    }
   });
   assert.equal(asked.status(), 200, `link request for ${name}`);
   const { attemptId, approvalPath } = await asked.json();
@@ -184,7 +196,10 @@ try {
     "SELECT count(*)::int AS n FROM app.users WHERE status = 'pending'"
   );
   check(pending.rows[0].n === 3, "all three sign-ups wait for approval");
-  check((await signInApi(jamie, "jamie@example.test")).status() !== 200, "a waiting account cannot sign in");
+  check(
+    (await signInApi(jamie, "jamie@example.test")).status() !== 200,
+    "a waiting account cannot sign in"
+  );
 
   browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
   const signIn = async (page: Page, email: string) => {
@@ -229,13 +244,20 @@ try {
     });
   const says = async (scope: Locator, text: string, label: string) => {
     try {
-      await scope.locator(".jds-action-status", { hasText: text }).first().waitFor({ timeout: 15_000 });
+      await scope
+        .locator(".jds-action-status", { hasText: text })
+        .first()
+        .waitFor({ timeout: 15_000 });
       check(true, label);
     } catch {
-      check(false, `${label} (${(await scope.locator(".jds-action-status").allInnerTexts()).join(" | ")})`);
+      check(
+        false,
+        `${label} (${(await scope.locator(".jds-action-status").allInnerTexts()).join(" | ")})`
+      );
     }
   };
-  const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  const fits = (page: Page) =>
+    page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   // Opens the confirm dialog and, when a name is asked for, proves the button waits for it.
   const confirm = async (page: Page, button: string, typed: string | null, shotName?: string) => {
     const dialog = page.getByRole("dialog");
@@ -278,7 +300,11 @@ try {
 
   // Approve Jamie and Sam; reject Rita.
   await item(admin, "Jamie Cole").getByRole("button", { name: "Approve" }).click();
-  await says(waiting, "Jamie Cole approved. They can sign in now.", "approve reports on the section");
+  await says(
+    waiting,
+    "Jamie Cole approved. They can sign in now.",
+    "approve reports on the section"
+  );
   await item(admin, "Jamie Cole").getByRole("button", { name: "Make admin" }).waitFor();
   await shot(pane, "people-admin-approved");
   await item(admin, "Sam Lee").getByRole("button", { name: "Approve" }).click();
@@ -295,7 +321,10 @@ try {
   const jamieRow = item(admin, "Jamie Cole");
   await jamieRow.getByRole("button", { name: "Make admin" }).click();
   await says(jamieRow, "Jamie Cole is an admin", "make admin reports on the row");
-  check((await jamieRow.locator(".you-item__meta").innerText()).startsWith("Admin"), "Jamie shows as Admin");
+  check(
+    (await jamieRow.locator(".you-item__meta").innerText()).startsWith("Admin"),
+    "Jamie shows as Admin"
+  );
   await jamieRow.getByRole("button", { name: "Remove admin" }).click();
   await confirm(admin, "Remove admin", null);
   await says(jamieRow, "Jamie Cole is a member", "remove admin reports on the row");
@@ -350,8 +379,14 @@ try {
   check((await heartbeat(kitchen.token)).status() === 200, "Kitchen Mac's credential works");
 
   // A member reaches neither the admin list nor anyone else's device.
-  check((await jamie.get("/api/admin/users", { headers })).status() === 403, "member cannot list people");
-  check((await jamie.get("/api/admin/devices", { headers })).status() === 403, "member cannot list every device");
+  check(
+    (await jamie.get("/api/admin/users", { headers })).status() === 403,
+    "member cannot list people"
+  );
+  check(
+    (await jamie.get("/api/admin/devices", { headers })).status() === 403,
+    "member cannot list every device"
+  );
   check(
     (await jamie.delete(`/api/admin/devices/${studio.id}`, { headers })).status() === 403,
     "member cannot remove through the admin route"
@@ -390,7 +425,11 @@ try {
   await item(mobile, "Jamie's phone").getByRole("button", { name: "Remove" }).click();
   await confirm(mobile, "Remove", null, "devices-remove-dialog");
   const linkedMobile = section(mobile, "Linked");
-  await says(linkedMobile, "Jamie's phone removed. It is signed out.", "member remove reports on the section");
+  await says(
+    linkedMobile,
+    "Jamie's phone removed. It is signed out.",
+    "member remove reports on the section"
+  );
   await item(mobile, "Jamie's phone").waitFor({ state: "detached" });
   await shot(mobile.locator(".you-pane"), "devices-member-removed");
 
@@ -402,13 +441,23 @@ try {
     (await kitchenRow.locator(".you-item__meta").innerText()).includes("Jamie Cole"),
     "admin sees each device's owner"
   );
-  check((await item(admin, "Jamie's phone").count()) === 0, "the removed phone is gone for the admin too");
+  check(
+    (await item(admin, "Jamie's phone").count()) === 0,
+    "the removed phone is gone for the admin too"
+  );
   await shot(admin.locator(".you-pane"), "devices-admin");
   await kitchenRow.getByRole("button", { name: "Remove" }).click();
   await confirm(admin, "Remove", null);
-  await says(section(admin, "Linked"), "Kitchen Mac removed. It is signed out.", "admin remove reports on the section");
+  await says(
+    section(admin, "Linked"),
+    "Kitchen Mac removed. It is signed out.",
+    "admin remove reports on the section"
+  );
   await shot(admin.locator(".you-pane"), "devices-admin-removed");
-  check((await heartbeat(kitchen.token)).status() === 401, "the removed Mac's credential is refused");
+  check(
+    (await heartbeat(kitchen.token)).status() === 401,
+    "the removed Mac's credential is refused"
+  );
   check((await heartbeat(studio.token)).status() === 200, "the other Mac keeps working");
   const audit = await root.query(
     "SELECT count(*)::int AS n FROM app.admin_audit_events WHERE action = 'device.remove' AND target_id = $1",

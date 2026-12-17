@@ -171,7 +171,7 @@ fn Confirm(ask: RwSignal<Option<Ask>>, on_yes: Callback<Change>) -> impl IntoVie
                     </div>
                     {field}
                     <div class="jds-dialog__foot">
-                        <Button variant=ButtonVariant::Quiet on_click=close>"Cancel"</Button>
+                        <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| ask.set(None))>"Cancel"</Button>
                         <Button variant=ButtonVariant::Danger disabled=blocked on_click=Callback::new(move |_| {
                             if blocked.get_untracked() {
                                 return;
