@@ -28,7 +28,8 @@ impl RunnerShellData {
             if st.turn.is_some() {
                 safety_core::diag::fail("chat", "turn-refused", "another turn is still running");
                 return match begin {
-                    Begin::Drawer => Err(ChatError::Busy),
+                    Begin::Drawer | Begin::DrawerSteer(_) => Err(ChatError::Busy),
+                    Begin::Queued(_) => Ok(Start::Deferred),
                     Begin::Voice(request, _) => {
                         st.waiting.insert(request.id);
                         Ok(Start::Deferred)
@@ -41,14 +42,8 @@ impl RunnerShellData {
             }
             // The turn is claimed before saving, so two sends cannot both start. Saving takes
             // a database round trip, so it runs with the claim held but not the lock's contents.
-            st.turn = Some(OpenTurn {
-                turn_id: turn_id.clone(),
-                thread: uuid::Uuid::nil(),
-                writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
-                shutdown: None,
-                cancelled: Arc::new(AtomicBool::new(false)),
-                live: crate::chat_steps::LiveTurn::default(),
-            });
+            let title = derive_job_title(&message.text);
+            st.turn = Some(OpenTurn::new(turn_id.clone(), title, self.inner.limits));
         }
         let release = |agent_unsure: bool| {
             let mut st = self.inner.state.lock().expect("chat lock");
@@ -96,6 +91,9 @@ impl RunnerShellData {
         message.text = crate::chat_instructions::neutralize_framing(
             &moss_chat_attachments::neutralize_framing(&message.text),
         );
+        if let Begin::DrawerSteer(ref prefix) = begin {
+            message.text = format!("{prefix}\n\n{}", message.text);
+        }
         // Memory is recalled for every message from the person's own words. A failed search
         // leaves the message without memory; it never blocks the turn.
         let recall = match self.inner.store.recall_for_turn(&question) {
@@ -182,11 +180,12 @@ impl RunnerShellData {
             return Err(ChatError::Unavailable);
         }
         let begun = match begin {
-            Begin::Drawer => self.inner.store.begin_attached(
+            Begin::Drawer | Begin::DrawerSteer(_) => self.inner.store.begin_attached(
                 &question,
                 &turn_id,
                 &attachments.iter().map(|m| m.display()).collect::<Vec<_>>(),
             ),
+            Begin::Queued(queued_thread) => Ok(queued_thread),
             Begin::Voice(request, boot) => match self.inner.store.begin_voice_turn(request, boot) {
                 Ok(VoiceBegin::Started(thread)) => Ok(thread),
                 Ok(VoiceBegin::Unclaimed) => {

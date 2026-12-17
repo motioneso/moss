@@ -18,42 +18,86 @@ use crate::chat_saved::Memory;
 use crate::chat_saved::{ChatStore, Outcome, Replay, VoiceBegin};
 use moss_shell_contract::stub::StubShellData;
 use moss_shell_contract::{
-    ApprovalKind, ApprovalState, ChatError, ChatThread, ChatThreadSummary, Decision, SendMessage,
-    ShellData, ShellView,
+    ApprovalKind, ApprovalState, ChatError, ChatJob, ChatThread, ChatThreadSummary, Decision,
+    JobState, JobWarning, JobWarningKind, SendMessage, ShellData, ShellView, StepStatus,
 };
 use serde_json::{json, Value};
 
-/// How long a turn may run, however busy the agent is.
-const TURN_LIMIT: Duration = Duration::from_secs(15 * 60);
 /// A turn with nothing pending and no word from the runner this long has stalled.
 const IDLE_LIMIT: Duration = Duration::from_secs(300);
 /// A pending approval expires this long after it is raised. The runner's own timer is one
 /// minute longer, as a backstop.
 const APPROVAL_TTL: Duration = Duration::from_secs(10 * 60);
 const TICK: Duration = Duration::from_millis(250);
+/// A turn running past this duration promotes into a background job card.
+const JOB_PROMOTE_AFTER: Duration = Duration::from_secs(2 * 60);
+/// A background job running past this duration displays a long-running warning banner.
+const LONG_JOB_WARN_AFTER: Duration = Duration::from_secs(2 * 60 * 60);
+/// Estimated token volume at which a background job displays a costly-job warning banner.
+const COSTLY_JOB_WARN_TOKENS: u64 = 500_000;
 
 #[derive(Clone, Copy)]
 pub struct Limits {
-    pub turn: Duration,
+    /// Optional hard turn cap (None by default: long jobs have no time limit, only warnings + Stop).
+    pub turn: Option<Duration>,
     pub idle: Duration,
     pub approval_ttl: Duration,
     pub tick: Duration,
+    pub job_promote_after: Duration,
+    pub long_job_warn_after: Duration,
+    pub costly_job_warn_tokens: u64,
 }
 
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            turn: TURN_LIMIT,
+            turn: None,
             idle: IDLE_LIMIT,
             approval_ttl: APPROVAL_TTL,
             tick: TICK,
+            job_promote_after: JOB_PROMOTE_AFTER,
+            long_job_warn_after: LONG_JOB_WARN_AFTER,
+            costly_job_warn_tokens: COSTLY_JOB_WARN_TOKENS,
         }
+    }
+}
+
+impl Limits {
+    /// Default limits with optional threshold overrides for live testing.
+    pub fn from_env() -> Self {
+        let mut limits = Self::default();
+        if let Some(secs) = std::env::var("MOSS_CHAT_JOB_PROMOTE_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|&n| n >= 1)
+        {
+            limits.job_promote_after = Duration::from_secs(secs);
+        }
+        if let Some(secs) = std::env::var("MOSS_CHAT_JOB_LONG_WARN_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|&n| n >= 1)
+        {
+            limits.long_job_warn_after = Duration::from_secs(secs);
+        }
+        if let Some(tokens) = std::env::var("MOSS_CHAT_JOB_COST_WARN_TOKENS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|&n| n >= 100)
+        {
+            limits.costly_job_warn_tokens = tokens;
+        }
+        limits
     }
 }
 
 /// How a turn begins. A voice request is claimed and saved on its reserved ids.
 enum Begin<'a> {
     Drawer,
+    /// A steering continuation: `context_prefix` is prepended only to the model prompt, never saved.
+    DrawerSteer(String),
+    /// A previously queued pending message promoted to a real turn on `thread`.
+    Queued(uuid::Uuid),
     Voice(&'a moss_chat_store::voice::Request, uuid::Uuid),
 }
 
@@ -78,8 +122,168 @@ struct OpenTurn {
     shutdown: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Set when the person explicitly stops the running turn.
     cancelled: Arc<AtomicBool>,
+    /// Set when the turn is stopped specifically to steer it with a new instruction.
+    steered: Arc<AtomicBool>,
     /// Live steps and streamed text accumulated while this turn runs.
     live: crate::chat_steps::LiveTurn,
+    started_at: Instant,
+    started_at_unix: i64,
+    title: String,
+    promoted: bool,
+    in_flight_tools: usize,
+    usage_input: u64,
+    usage_output: u64,
+    streamed_chars: usize,
+    long_warn_next: Duration,
+    costly_warn_next_tokens: u64,
+    approval_notified: bool,
+}
+
+impl OpenTurn {
+    fn new(turn_id: String, title: String, limits: Limits) -> Self {
+        Self {
+            turn_id,
+            thread: uuid::Uuid::nil(),
+            writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
+            shutdown: None,
+            cancelled: Arc::new(AtomicBool::new(false)),
+            steered: Arc::new(AtomicBool::new(false)),
+            live: crate::chat_steps::LiveTurn::default(),
+            started_at: Instant::now(),
+            started_at_unix: chrono::Utc::now().timestamp(),
+            title,
+            promoted: false,
+            in_flight_tools: 0,
+            usage_input: 0,
+            usage_output: 0,
+            streamed_chars: 0,
+            long_warn_next: limits.long_job_warn_after,
+            costly_warn_next_tokens: limits.costly_job_warn_tokens,
+            approval_notified: false,
+        }
+    }
+
+    fn estimated_tokens(&self) -> u64 {
+        let reported = self.usage_input.saturating_add(self.usage_output);
+        let fallback = (self.streamed_chars / 4) as u64;
+        reported.max(fallback)
+    }
+
+    fn active_warning(&self, now: Instant) -> Option<JobWarning> {
+        let elapsed = now.saturating_duration_since(self.started_at);
+        if elapsed >= self.long_warn_next {
+            return Some(JobWarning {
+                kind: JobWarningKind::Long,
+                message: format_long_warning(elapsed),
+            });
+        }
+        let tokens = self.estimated_tokens();
+        if tokens >= self.costly_warn_next_tokens {
+            return Some(JobWarning {
+                kind: JobWarningKind::Costly,
+                message: format_cost_warning(tokens),
+            });
+        }
+        None
+    }
+
+    fn job_snapshot(&mut self, now: Instant) -> Option<ChatJob> {
+        if !self.promoted {
+            return None;
+        }
+        let snap = self.live.snapshot();
+        let steps_done = snap
+            .steps
+            .iter()
+            .filter(|s| s.status == StepStatus::Done)
+            .count();
+        let current_step = snap
+            .steps
+            .iter()
+            .rev()
+            .find(|s| s.status == StepStatus::Now)
+            .map(|s| s.text.clone());
+        let elapsed_secs = now.saturating_duration_since(self.started_at).as_secs();
+        let warning = self.active_warning(now);
+        Some(ChatJob {
+            id: self.turn_id.clone(),
+            title: self.title.clone(),
+            state: JobState::Running,
+            status_text: None,
+            elapsed_secs,
+            steps_done,
+            current_step,
+            summary: None,
+            warning,
+            steps: snap.steps,
+        })
+    }
+}
+
+fn derive_job_title(question: &str) -> String {
+    let cleaned = safety_core::redact::redact_text(question);
+    let single: String = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if single.is_empty() {
+        return "Background job".into();
+    }
+    let first_sentence = single
+        .split(['\n', '.', '?', '!'])
+        .next()
+        .unwrap_or(&single)
+        .trim();
+    let base = if first_sentence.is_empty() {
+        single.as_str()
+    } else {
+        first_sentence
+    };
+    const MAX_CHARS: usize = 72;
+    if base.chars().count() <= MAX_CHARS {
+        return base.to_owned();
+    }
+    let mut out = String::new();
+    for word in base.split_whitespace() {
+        let next = out.chars().count() + usize::from(!out.is_empty()) + word.chars().count();
+        if next > MAX_CHARS.saturating_sub(1) {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    if out.is_empty() {
+        base.chars().take(MAX_CHARS).collect()
+    } else {
+        format!("{out}…")
+    }
+}
+
+fn format_long_warning(elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    if secs >= 3600 {
+        let hours = secs / 3600;
+        if hours == 1 {
+            "Running for over 1 hour".into()
+        } else {
+            format!("Running for over {hours} hours")
+        }
+    } else if secs >= 60 {
+        let mins = secs / 60;
+        format!("Running for over {mins} min")
+    } else {
+        format!("Running for over {secs} s")
+    }
+}
+
+fn format_cost_warning(tokens: u64) -> String {
+    // Rough blended estimate (~$12 / 1M tokens) when tokens are large enough to show whole dollars.
+    let approx_dollars = (tokens.saturating_mul(12)) / 1_000_000;
+    if approx_dollars >= 1 {
+        format!("Used about ${approx_dollars} of model time so far")
+    } else {
+        let k = (tokens / 1000).max(1);
+        format!("Used about {k}k tokens of model time so far")
+    }
 }
 
 /// Rough tokens one agent session may hold before the next turn hands off to a fresh one.
@@ -131,6 +335,7 @@ struct Inner {
     provenance: crate::chat_provenance::Source,
     root: PathBuf,
     account: String,
+    boot_id: String,
     tools: crate::chat_tools::Source,
     instructions: Option<crate::chat_instructions::Source>,
     limits: Limits,
@@ -227,6 +432,7 @@ impl RunnerShellData {
                 provenance: crate::chat_provenance::MemoryProvenance::clean(),
                 root,
                 account,
+                boot_id: uuid::Uuid::new_v4().to_string(),
                 tools,
                 instructions: None,
                 limits,
@@ -253,33 +459,50 @@ impl Inner {
         // saved reply to Postgres before setting `st.turn = None`, so reading state first ensures
         // a poll that observes `running == false` is guaranteed to see the committed reply, while
         // `last_assistant_turn_id` prevents showing live progress beside an already-committed reply.
+        let now = Instant::now();
         let (turn_snapshot, has_pending, approvals, completed) = {
             let mut st = self.state.lock().expect("chat lock");
             (
-                st.turn
-                    .as_mut()
-                    .map(|open| (open.turn_id.clone(), open.live.snapshot())),
+                st.turn.as_mut().map(|open| {
+                    (
+                        open.turn_id.clone(),
+                        open.live.snapshot(),
+                        open.job_snapshot(now),
+                    )
+                }),
                 st.book.has_pending(),
                 st.book.views(&self.account),
                 st.completed.clone(),
             )
         };
-        let (messages, last_assistant_turn_id, unavailable) = match self.store.view() {
-            Ok(view) => (view.messages, view.last_assistant_turn_id, false),
+        if turn_snapshot.is_none() {
+            if let Err(e) = self.store.reconcile_restarted_jobs(&self.boot_id) {
+                eprintln!("moss-server: could not settle restarted background jobs: {e}");
+            }
+        }
+        let (messages, last_assistant_turn_id, queued, unavailable) = match self.store.view() {
+            Ok(view) => (view.messages, view.last_assistant_turn_id, view.queued, false),
             Err(e) => {
                 eprintln!("moss-server: chat history unavailable: {e}");
-                (Vec::new(), None, true)
+                (Vec::new(), None, Vec::new(), true)
             }
         };
-        let live = turn_snapshot.and_then(|(turn_id, snap)| {
-            (last_assistant_turn_id.as_deref() != Some(turn_id.as_str())).then_some(snap)
-        });
+        let (live, active_job) = match turn_snapshot {
+            Some((turn_id, snap, job))
+                if last_assistant_turn_id.as_deref() != Some(turn_id.as_str()) =>
+            {
+                (Some(snap), job)
+            }
+            _ => (None, None),
+        };
         let running = live.is_some();
         ChatThread {
             status: if unavailable {
                 "Chat history is unavailable".into()
             } else if running && has_pending {
                 "Waiting for your approval".into()
+            } else if active_job.is_some() {
+                "Running job".into()
             } else if running {
                 "Working".into()
             } else {
@@ -291,7 +514,33 @@ impl Inner {
             approvals,
             completed,
             live,
+            active_job,
+            queued,
         }
+    }
+
+    /// Acknowledges an active long-run or costly-job warning so the job continues until the next
+    /// warning checkpoint.
+    fn keep_going_job(&self, actor: &str) -> Result<ChatThread, ChatError> {
+        if actor != self.account {
+            return Err(ChatError::NotFound);
+        }
+        {
+            let mut st = self.state.lock().expect("chat lock");
+            let now = Instant::now();
+            if let Some(open) = st.turn.as_mut() {
+                let elapsed = now.saturating_duration_since(open.started_at);
+                if elapsed >= open.long_warn_next {
+                    open.long_warn_next = elapsed + self.limits.long_job_warn_after;
+                }
+                let tokens = open.estimated_tokens();
+                if tokens >= open.costly_warn_next_tokens {
+                    open.costly_warn_next_tokens =
+                        tokens.saturating_add(self.limits.costly_job_warn_tokens);
+                }
+            }
+        }
+        Ok(self.thread())
     }
 
     /// Answers every record whose time ran out. The runner is told no at that moment.
@@ -475,15 +724,67 @@ impl Inner {
                 break Err("Stopped.".to_string());
             }
             self.expire(Instant::now());
-            if started.elapsed() >= self.limits.turn {
-                break Err("this turn ran longer than the 15 minute limit".to_string());
+            if let Some(limit) = self.limits.turn {
+                if started.elapsed() >= limit {
+                    break Err("this turn ran longer than the 15 minute limit".to_string());
+                }
             }
-            let waiting = self.state.lock().expect("chat lock").book.has_pending();
-            // Time spent waiting on the person is not the runner going quiet.
-            if waiting {
+            // Promote a turn past the background-job threshold so it shows a job card, survives
+            // drawer close, and persists a restart-recovery marker.
+            let newly_promoted = {
+                let mut st = self.state.lock().expect("chat lock");
+                let has_pending = st.book.has_pending();
+                if let Some(open) = st.turn.as_mut() {
+                    if !open.promoted && started.elapsed() >= self.limits.job_promote_after {
+                        open.promoted = true;
+                        let notify_approval = if has_pending && !open.approval_notified {
+                            open.approval_notified = true;
+                            true
+                        } else {
+                            false
+                        };
+                        Some((
+                            open.thread,
+                            open.title.clone(),
+                            open.started_at_unix,
+                            open.live.snapshot().steps,
+                            notify_approval,
+                        ))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            if let Some((thread, title, started_at_unix, steps, notify_approval)) = newly_promoted {
+                if let Err(e) = self.store.record_running_job(
+                    thread,
+                    turn_id,
+                    &self.boot_id,
+                    &title,
+                    started_at_unix,
+                    &steps,
+                ) {
+                    eprintln!("moss-server: could not record running job marker: {e}");
+                }
+                if notify_approval {
+                    self.store
+                        .notify_job_event(thread, turn_id, "approval_needed");
+                }
+            }
+            let (waiting, tools_active) = {
+                let st = self.state.lock().expect("chat lock");
+                (
+                    st.book.has_pending(),
+                    st.turn.as_ref().is_some_and(|open| open.in_flight_tools > 0),
+                )
+            };
+            // Time spent waiting on the person or a running tool is not the runner going quiet.
+            if waiting || tools_active {
                 last_heard = Instant::now();
             }
-            if !waiting && last_heard.elapsed() >= self.limits.idle {
+            if !waiting && !tools_active && last_heard.elapsed() >= self.limits.idle {
                 break Err("the runner stopped answering".to_string());
             }
             let m = match events.recv_timeout(self.limits.tick) {
@@ -511,6 +812,7 @@ impl Inner {
                     let id = m["id"].as_str().unwrap_or_default();
                     let name = m["name"].as_str().unwrap_or_default();
                     if let Some(open) = self.state.lock().expect("chat lock").turn.as_mut() {
+                        open.in_flight_tools = open.in_flight_tools.saturating_add(1);
                         open.live.start_tool(id, name, &namer);
                     }
                     if let Some(name) = m["name"].as_str() {
@@ -525,14 +827,49 @@ impl Inner {
                 Some("tool_finished") => {
                     let id = m["id"].as_str().unwrap_or_default();
                     let ok = m["ok"].as_bool().unwrap_or(true);
+                    let persist_steps = {
+                        let mut st = self.state.lock().expect("chat lock");
+                        if let Some(open) = st.turn.as_mut() {
+                            open.in_flight_tools = open.in_flight_tools.saturating_sub(1);
+                            open.live.finish_tool(id, ok);
+                            open.promoted.then(|| {
+                                (
+                                    open.thread,
+                                    open.title.clone(),
+                                    open.started_at_unix,
+                                    open.live.snapshot().steps,
+                                )
+                            })
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some((thread, title, started_at_unix, steps)) = persist_steps {
+                        let _ = self.store.record_running_job(
+                            thread,
+                            turn_id,
+                            &self.boot_id,
+                            &title,
+                            started_at_unix,
+                            &steps,
+                        );
+                    }
+                }
+                Some("usage") => {
                     if let Some(open) = self.state.lock().expect("chat lock").turn.as_mut() {
-                        open.live.finish_tool(id, ok);
+                        if let Some(n) = m["inputTokens"].as_u64() {
+                            open.usage_input = open.usage_input.saturating_add(n);
+                        }
+                        if let Some(n) = m["outputTokens"].as_u64() {
+                            open.usage_output = open.usage_output.saturating_add(n);
+                        }
                     }
                 }
                 Some("text") => {
                     let delta = m["delta"].as_str().unwrap_or_default();
                     if !delta.is_empty() {
                         if let Some(open) = self.state.lock().expect("chat lock").turn.as_mut() {
+                            open.streamed_chars = open.streamed_chars.saturating_add(delta.len());
                             open.live.push_text(delta);
                         }
                     }
@@ -756,23 +1093,36 @@ impl Inner {
                 }
                 _ => return Err(failure("Unknown approval request")),
             };
-        let mut st = self.state.lock().expect("chat lock");
-        st.book.add(Record {
-            id: uuid::Uuid::new_v4(),
-            actor: self.account.clone(),
-            turn: turn.id.clone(),
-            kind,
-            runner_id,
-            title,
-            target,
-            fields,
-            content,
-            danger,
-            batch,
-            action,
-            expires: Instant::now() + self.limits.approval_ttl,
-            state: ApprovalState::Pending,
-        });
+        let notify_approval = {
+            let mut st = self.state.lock().expect("chat lock");
+            st.book.add(Record {
+                id: uuid::Uuid::new_v4(),
+                actor: self.account.clone(),
+                turn: turn.id.clone(),
+                kind,
+                runner_id,
+                title,
+                target,
+                fields,
+                content,
+                danger,
+                batch,
+                action,
+                expires: Instant::now() + self.limits.approval_ttl,
+                state: ApprovalState::Pending,
+            });
+            match st.turn.as_mut() {
+                Some(open) if open.promoted && !open.approval_notified => {
+                    open.approval_notified = true;
+                    true
+                }
+                _ => false,
+            }
+        };
+        if notify_approval {
+            self.store
+                .notify_job_event(turn_thread, &turn.id, "approval_needed");
+        }
         Ok(())
     }
 
@@ -852,20 +1202,80 @@ impl Inner {
     }
 
     fn finish_turn(
-        &self,
+        self: &Arc<Self>,
         turn_id: &str,
         result: Result<String, String>,
         quote: &str,
         report: TurnReport,
     ) {
-        let (thread, steps) = {
+        let (thread, steps, job_card, notify_kind, should_wake_queued) = {
             let mut st = self.state.lock().expect("chat lock");
             // Void this turn's approvals BEFORE committing the reply so a concurrent poll never
             // sees the committed reply beside a still-pending approval card.
             st.book.void_turn(turn_id);
             match st.turn.as_mut() {
-                Some(open) => (Some(open.thread), open.live.finalize(result.is_ok())),
-                None => (None, Vec::new()),
+                Some(open) => {
+                    let steps = open.live.finalize(result.is_ok());
+                    let cancelled = open.cancelled.load(Ordering::SeqCst);
+                    let steered = open.steered.load(Ordering::SeqCst);
+                    let (job_card, notify_kind) = if open.promoted {
+                        let elapsed_secs = open.started_at.elapsed().as_secs();
+                        let steps_done = steps
+                            .iter()
+                            .filter(|s| s.status == StepStatus::Done)
+                            .count();
+                        let step_word = if steps_done == 1 { "step" } else { "steps" };
+                        let (state, status_text, summary, notice) = if steered {
+                            (
+                                JobState::Stopped,
+                                Some("Steered".to_owned()),
+                                Some(format!("Steered after {steps_done} completed {step_word}.")),
+                                None,
+                            )
+                        } else if cancelled {
+                            (
+                                JobState::Stopped,
+                                Some("Stopped".to_owned()),
+                                Some(format!("Stopped after {steps_done} completed {step_word}.")),
+                                None,
+                            )
+                        } else if result.is_ok() {
+                            (JobState::Done, None, None, Some("finished"))
+                        } else {
+                            (
+                                JobState::Failed,
+                                Some("Failed".to_owned()),
+                                Some("This job couldn't finish.".to_owned()),
+                                Some("failed"),
+                            )
+                        };
+                        (
+                            Some(ChatJob {
+                                id: open.turn_id.clone(),
+                                title: open.title.clone(),
+                                state,
+                                status_text,
+                                elapsed_secs,
+                                steps_done,
+                                current_step: None,
+                                summary,
+                                warning: None,
+                                steps: steps.clone(),
+                            }),
+                            notice,
+                        )
+                    } else {
+                        (None, None)
+                    };
+                    (
+                        Some(open.thread),
+                        steps,
+                        job_card,
+                        notify_kind,
+                        !cancelled && !steered,
+                    )
+                }
+                None => (None, Vec::new(), None, None, false),
             }
         };
         let result = result.map(|reply| crate::chat_steps::clean_streamed_text(&reply));
@@ -876,13 +1286,19 @@ impl Inner {
                 Ok(reply) => Outcome::Reply(reply),
                 Err(why) => Outcome::Failed(why),
             };
-            match self
-                .store
-                .finish_turn_with_steps(thread, turn_id, outcome, &steps)
-            {
+            match self.store.finish_turn_with_job(
+                thread,
+                turn_id,
+                outcome,
+                &steps,
+                job_card.as_ref(),
+            ) {
                 Ok(_) => {
                     if result.is_ok() {
                         self.record_activity(turn_id, quote, &report);
+                    }
+                    if let Some(notice) = notify_kind {
+                        self.store.notify_job_event(thread, turn_id, notice);
                     }
                 }
                 Err(e) => eprintln!("moss-server: could not save the reply: {e}"),
@@ -901,6 +1317,21 @@ impl Inner {
         let waiting: Vec<uuid::Uuid> = st.waiting.drain().collect();
         let wake = st.wake.clone();
         drop(st);
+        // If the user queued a follow-up while this job ran, start the oldest one now.
+        if should_wake_queued {
+            if let Ok(queued) = self.store.list_queued_messages() {
+                if let Some(first) = queued.first() {
+                    if let Ok(message_id) = uuid::Uuid::parse_str(&first.id) {
+                        let runner = RunnerShellData {
+                            sample: StubShellData::default(),
+                            inner: self.clone(),
+                        };
+                        let _ = runner.start_queued_turn(message_id);
+                        return;
+                    }
+                }
+            }
+        }
         // The chat is free, so each waiting voice request is offered again now.
         if let Some(wake) = wake {
             for request in waiting {
@@ -950,6 +1381,29 @@ impl RunnerShellData {
             Begin::Voice(request, boot),
         )
         .map_err(|e| format!("{e:?}"))
+    }
+
+    pub fn start_queued_turn(&self, message_id: uuid::Uuid) -> Result<Start, ChatError> {
+        {
+            let st = self.inner.state.lock().expect("chat lock");
+            if st.turn.is_some() {
+                return Ok(Start::Deferred);
+            }
+        }
+        let turn_id = uuid::Uuid::new_v4().to_string();
+        let Some((thread, text)) = self
+            .inner
+            .store
+            .promote_queued_message(message_id, &turn_id)
+            .map_err(|_| ChatError::Unavailable)?
+        else {
+            return Ok(Start::Unclaimed);
+        };
+        let message = SendMessage {
+            text,
+            ..Default::default()
+        };
+        self.start_turn(&message, turn_id, Begin::Queued(thread))
     }
 
     /// Changes the conversation the drawer shows. Never while a turn is running, because the
@@ -1007,6 +1461,110 @@ impl ShellData for RunnerShellData {
 
     fn stop_chat_turn(&self, actor: &str) -> Result<ChatThread, ChatError> {
         self.inner.stop_turn(actor)
+    }
+
+    fn keep_going_job(&self, actor: &str) -> Result<ChatThread, ChatError> {
+        self.inner.keep_going_job(actor)
+    }
+
+    fn queue_message(&self, message: &SendMessage) -> Result<ChatThread, ChatError> {
+        let text = message.text.trim();
+        if text.is_empty() {
+            return Err(ChatError::Refused("Write a message first."));
+        }
+        if !message.attachment_ids.is_empty() {
+            return Err(ChatError::Refused(
+                "Wait for the running job to finish before sending attachments.",
+            ));
+        }
+        let is_running = self.inner.state.lock().expect("chat lock").turn.is_some();
+        if !is_running {
+            return self.send_message(message);
+        }
+        self.inner
+            .store
+            .enqueue_queued_message(text)
+            .map_err(|_| ChatError::Unavailable)?;
+        Ok(self.inner.thread())
+    }
+
+    fn discard_queued_message(&self, id: &str) -> Result<ChatThread, ChatError> {
+        let message_id = uuid::Uuid::parse_str(id).map_err(|_| ChatError::NotFound)?;
+        let dismissed = self
+            .inner
+            .store
+            .dismiss_queued_message(message_id)
+            .map_err(|_| ChatError::Unavailable)?;
+        if !dismissed {
+            return Err(ChatError::NotFound);
+        }
+        Ok(self.inner.thread())
+    }
+
+    fn steer_message(&self, message: &SendMessage) -> Result<ChatThread, ChatError> {
+        let text = message.text.trim();
+        if text.is_empty() {
+            return Err(ChatError::Refused("Write a message first."));
+        }
+        if !message.attachment_ids.is_empty() {
+            return Err(ChatError::Refused(
+                "Wait for the running job to finish before sending attachments.",
+            ));
+        }
+        let target = {
+            let mut st = self.inner.state.lock().expect("chat lock");
+            let Some(open) = st.turn.as_mut() else {
+                drop(st);
+                return self.send_message(message);
+            };
+            let turn_id = open.turn_id.clone();
+            let done_steps: Vec<String> = open
+                .live
+                .snapshot()
+                .steps
+                .into_iter()
+                .filter(|s| s.status == StepStatus::Done)
+                .map(|s| s.text)
+                .collect();
+            open.steered.store(true, Ordering::SeqCst);
+            open.cancelled.store(true, Ordering::SeqCst);
+            let writer = open.writer.clone();
+            let shutdown = open.shutdown.clone();
+            let pending_ids = st.book.cancel_turn(&self.inner.account, &turn_id);
+            (turn_id, writer, shutdown, pending_ids, done_steps)
+        };
+        let (turn_id, writer, shutdown, pending_ids, done_steps) = target;
+        for id in pending_ids {
+            let _ = send_line(&writer, &json!({"op":"answer","id":id,"allow":false}));
+        }
+        if let Some(shutdown) = shutdown {
+            shutdown();
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        {
+            let mut st = self.inner.state.lock().expect("chat lock");
+            while st.turn.as_ref().is_some_and(|open| open.turn_id == turn_id) {
+                let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                    break;
+                };
+                let (next, wait) = self.inner.turn_done.wait_timeout(st, rem).expect("chat lock");
+                st = next;
+                if wait.timed_out() {
+                    break;
+                }
+            }
+        }
+        let prefix = if done_steps.is_empty() {
+            "The user steered the running job with a new instruction. Continue from the conversation so far with this update:".to_owned()
+        } else {
+            format!(
+                "The user steered the running job after these completed steps ({}). Continue from the current state with this updated instruction:",
+                done_steps.join("; ")
+            )
+        };
+        let new_turn_id = uuid::Uuid::new_v4().to_string();
+        self.start_turn(message, new_turn_id, Begin::DrawerSteer(prefix))?;
+        Ok(self.inner.thread())
     }
 
     fn chat_threads(&self) -> Result<Vec<ChatThreadSummary>, ChatError> {

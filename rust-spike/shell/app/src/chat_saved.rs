@@ -46,6 +46,8 @@ pub struct View {
     /// The `turnId` of the newest saved assistant message, so `thread()` never renders live
     /// progress beside an already-committed reply.
     pub last_assistant_turn_id: Option<String>,
+    /// Pending follow-up messages queued to run after the active job finishes.
+    pub queued: Vec<moss_shell_contract::QueuedMessage>,
 }
 
 /// How a voice turn's start went.
@@ -93,6 +95,56 @@ pub trait ChatStore: Send + Sync {
         _steps: &[moss_shell_contract::ChatStep],
     ) -> Result<(), String> {
         self.finish_turn(thread, turn, outcome)
+    }
+    /// Saves the end of a turn along with its completed steps and settled background job card.
+    fn finish_turn_with_job(
+        &self,
+        thread: Uuid,
+        turn: &str,
+        outcome: Outcome<'_>,
+        steps: &[moss_shell_contract::ChatStep],
+        _job: Option<&moss_shell_contract::ChatJob>,
+    ) -> Result<(), String> {
+        self.finish_turn_with_steps(thread, turn, outcome, steps)
+    }
+    /// Persists a running background job marker on the turn's user message so a server restart
+    /// settles it cleanly as `Stopped: Moss restarted`.
+    fn record_running_job(
+        &self,
+        _thread: Uuid,
+        _turn: &str,
+        _boot_id: &str,
+        _title: &str,
+        _started_at_unix: i64,
+        _steps: &[moss_shell_contract::ChatStep],
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    /// Settles any background job left running by an earlier server boot as `Stopped: Moss restarted`.
+    fn reconcile_restarted_jobs(&self, _current_boot_id: &str) -> Result<usize, String> {
+        Ok(0)
+    }
+    /// Enqueues a metadata-only notification job (`chat.job-notify`, IDs + enum only).
+    fn notify_job_event(&self, _thread: Uuid, _turn_id: &str, _notice_kind: &str) {}
+    /// Stores a queued follow-up message in the current thread and enqueues its IDs-only job.
+    fn enqueue_queued_message(&self, _text: &str) -> Result<(Uuid, Uuid), String> {
+        Err("queued messages unavailable".into())
+    }
+    /// Lists queued follow-up messages for the current thread, oldest first.
+    fn list_queued_messages(&self) -> Result<Vec<moss_shell_contract::QueuedMessage>, String> {
+        Ok(Vec::new())
+    }
+    /// Atomically promotes a pending queued message to a sent turn and returns `(thread_id, text)`.
+    fn promote_queued_message(
+        &self,
+        _message_id: Uuid,
+        _turn_id: &str,
+    ) -> Result<Option<(Uuid, String)>, String> {
+        Ok(None)
+    }
+    /// Dismisses a pending queued message owned by this account.
+    fn dismiss_queued_message(&self, _message_id: Uuid) -> Result<bool, String> {
+        Ok(false)
     }
     /// Saves the result of a mute request in the turn's conversation, so the pill or the choices
     /// stay there after a reload.
@@ -174,11 +226,21 @@ async fn view_of(db: &tokio_postgres::Client, thread: Uuid) -> Result<View, toki
                 .steps
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default(),
+            job: m.job.and_then(|v| serde_json::from_value(v).ok()),
+        })
+        .collect();
+    let queued = store::list_queued_messages(db, thread)
+        .await?
+        .into_iter()
+        .map(|(id, text)| moss_shell_contract::QueuedMessage {
+            id: id.to_string(),
+            text,
         })
         .collect();
     Ok(View {
         messages,
         last_assistant_turn_id,
+        queued,
     })
 }
 
@@ -572,7 +634,7 @@ impl ChatStore for Pg {
     }
 
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String> {
-        self.finish_turn_with_steps(thread, turn, outcome, &[])
+        self.finish_turn_with_job(thread, turn, outcome, &[], None)
     }
 
     fn finish_turn_with_steps(
@@ -582,8 +644,20 @@ impl ChatStore for Pg {
         outcome: Outcome<'_>,
         steps: &[moss_shell_contract::ChatStep],
     ) -> Result<(), String> {
+        self.finish_turn_with_job(thread, turn, outcome, steps, None)
+    }
+
+    fn finish_turn_with_job(
+        &self,
+        thread: Uuid,
+        turn: &str,
+        outcome: Outcome<'_>,
+        steps: &[moss_shell_contract::ChatStep],
+        job: Option<&moss_shell_contract::ChatJob>,
+    ) -> Result<(), String> {
         let turn = turn.to_owned();
         let steps = steps.to_vec();
+        let job = job.cloned();
         let reply = match outcome {
             Outcome::Reply(r) => Some(r.to_owned()),
             Outcome::Failed(why) => {
@@ -608,16 +682,34 @@ impl ChatStore for Pg {
             let reserved = voice.filter(|v| replied && matches!(v.state.as_str(), "dispatching" | "interrupted"));
             let (body, status, mut tools) = match reply.as_deref().filter(|r| !r.trim().is_empty()) {
                 Some(r) => (r, store::Status::Stored, serde_json::json!({"selectedTools": [], "turnId": turn})),
-                None => (
-                    store::INTERRUPTED_REPLY_TEXT,
-                    store::Status::Error,
-                    serde_json::json!({"selectedTools": [], "turnId": turn, "interruptedTurn": true}),
-                ),
+                None => {
+                    let fallback = job
+                        .as_ref()
+                        .and_then(|j| j.summary.as_deref())
+                        .unwrap_or(store::INTERRUPTED_REPLY_TEXT);
+                    (
+                        fallback,
+                        store::Status::Error,
+                        serde_json::json!({"selectedTools": [], "turnId": turn, "interruptedTurn": true}),
+                    )
+                }
             };
             if !steps.is_empty() {
                 if let Some(obj) = tools.as_object_mut() {
                     obj.insert("steps".into(), serde_json::json!(steps));
                 }
+            }
+            if let Some(ref card) = job {
+                if let Some(obj) = tools.as_object_mut() {
+                    obj.insert("job".into(), serde_json::json!(card));
+                }
+                let final_state = match card.state {
+                    moss_shell_contract::JobState::Done => "done",
+                    moss_shell_contract::JobState::Stopped => "stopped",
+                    moss_shell_contract::JobState::Failed => "failed",
+                    moss_shell_contract::JobState::Running => "running",
+                };
+                let _ = store::clear_running_job_marker(db, thread, &turn, final_state).await;
             }
             let reply_id = store::insert_message(db, &store::NewMessage {
                 id: reserved.as_ref().map_or_else(Uuid::new_v4, |v| v.assistant_message), thread, role: store::Role::Assistant, status,
@@ -640,6 +732,125 @@ impl ChatStore for Pg {
         // Queued after the reply is committed, so each run reads the finished turn.
         self.queue_follow_ups(thread, user, reply_id, due);
         Ok(())
+    }
+
+    fn record_running_job(
+        &self,
+        thread: Uuid,
+        turn: &str,
+        boot_id: &str,
+        title: &str,
+        started_at_unix: i64,
+        steps: &[moss_shell_contract::ChatStep],
+    ) -> Result<(), String> {
+        let turn = turn.to_owned();
+        let meta = serde_json::json!({
+            "id": turn,
+            "title": title,
+            "state": "running",
+            "bootId": boot_id,
+            "startedAtUnix": started_at_unix,
+            "steps": steps,
+        });
+        self.run(move |db| {
+            Box::pin(async move {
+                if !store::owns_thread(db, thread).await? {
+                    return Ok(());
+                }
+                store::record_running_job(db, thread, &turn, &meta).await
+            })
+        })
+    }
+
+    fn reconcile_restarted_jobs(&self, current_boot_id: &str) -> Result<usize, String> {
+        let boot = current_boot_id.to_owned();
+        self.run(move |db| {
+            Box::pin(async move {
+                let Some(thread) = store::find_current(db).await? else {
+                    return Ok(0);
+                };
+                store::reconcile_restarted_jobs(db, thread, &boot).await
+            })
+        })
+    }
+
+    fn notify_job_event(&self, thread: Uuid, turn_id: &str, notice_kind: &str) {
+        let Some(queue) = self.summaries.and_then(|s| s.queue.get()).cloned() else {
+            return;
+        };
+        let Ok(turn_uuid) = Uuid::parse_str(turn_id) else {
+            return;
+        };
+        let actor = self.access.actor_user_id();
+        let notice = notice_kind.to_owned();
+        self.runtime.spawn(async move {
+            if let Err(e) = moss_host_jobs::chat_background_jobs::enqueue_job_notify(
+                &queue, actor, thread, turn_uuid, &notice,
+            )
+            .await
+            {
+                eprintln!("moss-server: could not enqueue chat job notification: {e:?}");
+            }
+        });
+    }
+
+    fn enqueue_queued_message(&self, text: &str) -> Result<(Uuid, Uuid), String> {
+        let body = text.to_owned();
+        let (thread, msg_id) = self.run(move |db| {
+            Box::pin(async move {
+                let thread = store::ensure_current(db).await?;
+                let id = store::insert_queued_message(db, thread, &body).await?;
+                Ok((thread, id))
+            })
+        })?;
+        if let Some(queue) = self.summaries.and_then(|s| s.queue.get()).cloned() {
+            let actor = self.access.actor_user_id();
+            self.runtime.spawn(async move {
+                if let Err(e) = moss_host_jobs::chat_background_jobs::enqueue_queued_turn(
+                    &queue, actor, thread, msg_id,
+                )
+                .await
+                {
+                    eprintln!("moss-server: could not enqueue queued chat turn: {e:?}");
+                }
+            });
+        }
+        Ok((thread, msg_id))
+    }
+
+    fn list_queued_messages(&self) -> Result<Vec<moss_shell_contract::QueuedMessage>, String> {
+        self.run(|db| {
+            Box::pin(async move {
+                let Some(thread) = store::find_current(db).await? else {
+                    return Ok(Vec::new());
+                };
+                Ok(store::list_queued_messages(db, thread)
+                    .await?
+                    .into_iter()
+                    .map(|(id, text)| moss_shell_contract::QueuedMessage {
+                        id: id.to_string(),
+                        text,
+                    })
+                    .collect())
+            })
+        })
+    }
+
+    fn promote_queued_message(
+        &self,
+        message_id: Uuid,
+        turn_id: &str,
+    ) -> Result<Option<(Uuid, String)>, String> {
+        let turn = turn_id.to_owned();
+        self.run(move |db| {
+            Box::pin(async move { store::promote_queued_message(db, message_id, &turn).await })
+        })
+    }
+
+    fn dismiss_queued_message(&self, message_id: Uuid) -> Result<bool, String> {
+        self.run(move |db| {
+            Box::pin(async move { store::dismiss_queued_message(db, message_id).await })
+        })
     }
 
     fn rollover(&self, thread: Uuid) -> Result<Option<String>, String> {
@@ -778,6 +989,26 @@ impl ChatStore for Pg {
 pub struct Memory {
     messages: Mutex<Vec<ChatMessage>>,
     last_assistant_turn_id: Mutex<Option<String>>,
+    running_job: Mutex<Option<MemoryRunningJob>>,
+    queued: Mutex<Vec<(Uuid, String)>>,
+    notices: Mutex<Vec<(Uuid, String, String)>>,
+}
+
+#[cfg(test)]
+#[derive(Clone)]
+struct MemoryRunningJob {
+    turn_id: String,
+    boot_id: String,
+    title: String,
+    started_at_unix: i64,
+    steps: Vec<moss_shell_contract::ChatStep>,
+}
+
+#[cfg(test)]
+impl Memory {
+    pub fn notices(&self) -> Vec<(Uuid, String, String)> {
+        self.notices.lock().expect("memory notices").clone()
+    }
 }
 
 #[cfg(test)]
@@ -790,6 +1021,16 @@ impl ChatStore for Memory {
                 .lock()
                 .expect("memory turn")
                 .clone(),
+            queued: self
+                .queued
+                .lock()
+                .expect("memory queued")
+                .iter()
+                .map(|(id, text)| moss_shell_contract::QueuedMessage {
+                    id: id.to_string(),
+                    text: text.clone(),
+                })
+                .collect(),
         })
     }
     fn current(&self) -> Result<Uuid, String> {
@@ -806,6 +1047,7 @@ impl ChatStore for Memory {
             attachments: Vec::new(),
             mute: None,
             steps: Vec::new(),
+            job: None,
         });
         Ok(Uuid::nil())
     }
@@ -825,6 +1067,7 @@ impl ChatStore for Memory {
             attachments: attachments.to_vec(),
             mute: None,
             steps: Vec::new(),
+            job: None,
         });
         Ok(Uuid::nil())
     }
@@ -839,25 +1082,38 @@ impl ChatStore for Memory {
             failed: false,
             mute: Some(result.clone()),
             steps: Vec::new(),
+            job: None,
         });
         Ok(())
     }
     fn finish_turn(&self, thread: Uuid, turn: &str, outcome: Outcome<'_>) -> Result<(), String> {
-        self.finish_turn_with_steps(thread, turn, outcome, &[])
+        self.finish_turn_with_job(thread, turn, outcome, &[], None)
     }
     fn finish_turn_with_steps(
+        &self,
+        thread: Uuid,
+        turn: &str,
+        outcome: Outcome<'_>,
+        steps: &[moss_shell_contract::ChatStep],
+    ) -> Result<(), String> {
+        self.finish_turn_with_job(thread, turn, outcome, steps, None)
+    }
+    fn finish_turn_with_job(
         &self,
         _: Uuid,
         turn: &str,
         outcome: Outcome<'_>,
         steps: &[moss_shell_contract::ChatStep],
+        job: Option<&moss_shell_contract::ChatJob>,
     ) -> Result<(), String> {
         let mut m = self.messages.lock().expect("memory chat");
         let n = m.len();
         let failed = matches!(outcome, Outcome::Failed(_));
         let text = match outcome {
             Outcome::Reply(r) => r.to_owned(),
-            Outcome::Failed(why) => format!("Moss could not reach your agent: {why}"),
+            Outcome::Failed(why) => job
+                .and_then(|j| j.summary.clone())
+                .unwrap_or_else(|| format!("Moss could not reach your agent: {why}")),
         };
         m.push(ChatMessage {
             id: format!("m{}", n + 1),
@@ -867,9 +1123,133 @@ impl ChatStore for Memory {
             failed,
             mute: None,
             steps: steps.to_vec(),
+            job: job.cloned(),
         });
         *self.last_assistant_turn_id.lock().expect("memory turn") = Some(turn.to_owned());
+        let mut running = self.running_job.lock().expect("memory running");
+        if running.as_ref().is_some_and(|r| r.turn_id == turn) {
+            *running = None;
+        }
         Ok(())
+    }
+    fn record_running_job(
+        &self,
+        _: Uuid,
+        turn: &str,
+        boot_id: &str,
+        title: &str,
+        started_at_unix: i64,
+        steps: &[moss_shell_contract::ChatStep],
+    ) -> Result<(), String> {
+        *self.running_job.lock().expect("memory running") = Some(MemoryRunningJob {
+            turn_id: turn.to_owned(),
+            boot_id: boot_id.to_owned(),
+            title: title.to_owned(),
+            started_at_unix,
+            steps: steps.to_vec(),
+        });
+        Ok(())
+    }
+    fn reconcile_restarted_jobs(&self, current_boot_id: &str) -> Result<usize, String> {
+        let stale = {
+            let mut running = self.running_job.lock().expect("memory running");
+            match running.as_ref() {
+                Some(r) if r.boot_id != current_boot_id => running.take(),
+                _ => None,
+            }
+        };
+        let Some(job) = stale else {
+            return Ok(0);
+        };
+        let elapsed_secs = (chrono::Utc::now().timestamp() - job.started_at_unix).max(0) as u64;
+        let steps_done = job
+            .steps
+            .iter()
+            .filter(|s| s.status == moss_shell_contract::StepStatus::Done)
+            .count();
+        let card = moss_shell_contract::ChatJob {
+            id: job.turn_id.clone(),
+            title: job.title,
+            state: moss_shell_contract::JobState::Stopped,
+            status_text: Some("Stopped: Moss restarted".into()),
+            elapsed_secs,
+            steps_done,
+            current_step: None,
+            summary: Some("Stopped: Moss restarted.".into()),
+            warning: None,
+            steps: job.steps.clone(),
+        };
+        let mut m = self.messages.lock().expect("memory chat");
+        let n = m.len();
+        m.push(ChatMessage {
+            id: format!("m{}", n + 1),
+            role: ChatRole::Assistant,
+            attachments: Vec::new(),
+            text: "Stopped: Moss restarted.".into(),
+            failed: true,
+            mute: None,
+            steps: job.steps,
+            job: Some(card),
+        });
+        *self.last_assistant_turn_id.lock().expect("memory turn") = Some(job.turn_id);
+        Ok(1)
+    }
+    fn notify_job_event(&self, thread: Uuid, turn_id: &str, notice_kind: &str) {
+        self.notices
+            .lock()
+            .expect("memory notices")
+            .push((thread, turn_id.to_owned(), notice_kind.to_owned()));
+    }
+    fn enqueue_queued_message(&self, text: &str) -> Result<(Uuid, Uuid), String> {
+        let id = Uuid::new_v4();
+        self.queued
+            .lock()
+            .expect("memory queued")
+            .push((id, text.to_owned()));
+        Ok((Uuid::nil(), id))
+    }
+    fn list_queued_messages(&self) -> Result<Vec<moss_shell_contract::QueuedMessage>, String> {
+        Ok(self
+            .queued
+            .lock()
+            .expect("memory queued")
+            .iter()
+            .map(|(id, text)| moss_shell_contract::QueuedMessage {
+                id: id.to_string(),
+                text: text.clone(),
+            })
+            .collect())
+    }
+    fn promote_queued_message(
+        &self,
+        message_id: Uuid,
+        _: &str,
+    ) -> Result<Option<(Uuid, String)>, String> {
+        let mut q = self.queued.lock().expect("memory queued");
+        let Some(pos) = q.iter().position(|(id, _)| *id == message_id) else {
+            return Ok(None);
+        };
+        let (_, text) = q.remove(pos);
+        drop(q);
+        let mut m = self.messages.lock().expect("memory chat");
+        let n = m.len();
+        m.push(ChatMessage {
+            id: format!("m{}", n + 1),
+            role: ChatRole::User,
+            text: text.clone(),
+            failed: false,
+            attachments: Vec::new(),
+            mute: None,
+            steps: Vec::new(),
+            job: None,
+        });
+        Ok(Some((Uuid::nil(), text)))
+    }
+    fn dismiss_queued_message(&self, message_id: Uuid) -> Result<bool, String> {
+        let mut q = self.queued.lock().expect("memory queued");
+        let before = q.len();
+        q.retain(|(id, _)| *id != message_id);
+        Ok(q.len() != before)
     }
     fn replay(&self, _: Uuid) -> Result<Replay, String> {
         Ok(Replay::Nothing)
@@ -1071,6 +1451,7 @@ mod follow_up_tests {
             mute: None,
             attachments: None,
             steps: None,
+            job: None,
             turn_id: None,
         }
     }

@@ -6,7 +6,10 @@ use leptos::ev;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_shell_contract::{ApprovalState, ChatMessage, ChatRole, ChatStep, ChatThread, StepStatus};
+use moss_shell_contract::{
+    ApprovalState, ChatJob, ChatMessage, ChatRole, ChatStep, ChatThread, JobState, QueuedMessage,
+    StepStatus,
+};
 
 use crate::frame::{BrandMark, Icon};
 use crate::{api, chat_attachments as files, icons};
@@ -28,6 +31,8 @@ pub fn ChatDrawer(
     let send_error = RwSignal::new(None::<String>);
     let waiting = RwSignal::new(false);
     let stopping = RwSignal::new(false);
+    let busy_prompt = RwSignal::new(None::<String>);
+    let busy_acting = RwSignal::new(false);
     let connected = RwSignal::new(true);
     let draft = RwSignal::new(drafts::load(&owner_id));
     let owner = StoredValue::new(owner_id);
@@ -73,10 +78,25 @@ pub fn ChatDrawer(
             text
         }
     });
+    let active_job = Memo::new(move |_| {
+        if !waiting.get() {
+            return None;
+        }
+        thread.with(|t| t.as_ref().and_then(|t| t.active_job.clone()))
+    });
+    let queued_messages = Memo::new(move |_| {
+        thread.with(|t| {
+            t.as_ref()
+                .map(|t| t.queued.clone())
+                .unwrap_or_default()
+        })
+    });
+    let has_active_job = Memo::new(move |_| active_job.with(Option::is_some));
     let has_live_steps = Memo::new(move |_| !live_steps.with(Vec::is_empty));
     let has_live_text = Memo::new(move |_| !live_text.with(String::is_empty));
-    let show_loading =
-        Memo::new(move |_| waiting.get() && !has_live_steps.get() && !has_live_text.get());
+    let show_loading = Memo::new(move |_| {
+        waiting.get() && !has_active_job.get() && !has_live_steps.get() && !has_live_text.get()
+    });
 
     let start_poll = move || {
         let next = poll_gen.get_value().wrapping_add(1);
@@ -84,7 +104,8 @@ pub fn ChatDrawer(
         poll_soon(thread, messages, waiting, poll_gen, next);
     };
 
-    // Load the thread the first time the drawer opens, and focus the composer on every open.
+    // Refresh the thread every time the drawer opens so background jobs that kept running while
+    // closed immediately show their current progress or settled result.
     Effect::new(move |_| {
         if !open.get() {
             return;
@@ -94,23 +115,25 @@ pub fn ChatDrawer(
                 connected.set(value["chatReady"].as_bool().unwrap_or(false));
             }
         });
-        if thread.get_untracked().is_none() {
-            spawn_local(async move {
-                match api::chat_thread().await {
-                    Ok(t) => {
-                        load_error.set(None);
-                        messages.set(t.messages.clone());
-                        waiting.set(t.running);
-                        let running = t.running;
-                        thread.set(Some(t));
-                        if running {
-                            start_poll();
-                        }
+        spawn_local(async move {
+            match api::chat_thread().await {
+                Ok(t) => {
+                    load_error.set(None);
+                    messages.set(t.messages.clone());
+                    waiting.set(t.running);
+                    let running = t.running;
+                    thread.set(Some(t));
+                    if running {
+                        start_poll();
                     }
-                    Err(e) => load_error.set(Some(e)),
                 }
-            });
-        }
+                Err(e) => {
+                    if thread.get_untracked().is_none() {
+                        load_error.set(Some(e));
+                    }
+                }
+            }
+        });
         request_animation_frame(move || {
             if let Some(input) = input_ref.get_untracked() {
                 let _ = input.focus();
@@ -236,9 +259,17 @@ pub fn ChatDrawer(
 
     let send = move || {
         let text = draft.get_untracked().trim().to_string();
-        if !files::can_send(&text, waiting.get_untracked(), &pending.get_untracked()) {
+        if waiting.get_untracked() {
+            if !text.is_empty() {
+                send_error.set(None);
+                busy_prompt.set(Some(text));
+            }
             return;
         }
+        if !files::can_send(&text, false, &pending.get_untracked()) {
+            return;
+        }
+        busy_prompt.set(None);
         let attachments = files::ready(&pending.get_untracked());
         let attachment_ids = attachments.iter().map(|a| a.id.clone()).collect();
         draft.set(String::new());
@@ -255,6 +286,7 @@ pub fn ChatDrawer(
                 failed: false,
                 mute: None,
                 steps: Vec::new(),
+                job: None,
             })
         });
         spawn_local(async move {
@@ -291,6 +323,97 @@ pub fn ChatDrawer(
                     }));
                     waiting.set(false);
                 }
+            }
+        });
+    };
+
+    let keep_going = move || {
+        send_error.set(None);
+        spawn_local(async move {
+            match api::keep_going_job().await {
+                Ok(t) => {
+                    messages.set(t.messages.clone());
+                    let running = t.running;
+                    waiting.set(running);
+                    thread.set(Some(t));
+                    if running {
+                        start_poll();
+                    }
+                }
+                Err(e) => send_error.set(Some(e)),
+            }
+        });
+    };
+
+    let queue_busy_message = move || {
+        let Some(text) = busy_prompt.get_untracked() else {
+            return;
+        };
+        if busy_acting.get_untracked() {
+            return;
+        }
+        busy_acting.set(true);
+        send_error.set(None);
+        spawn_local(async move {
+            match api::queue_message(text).await {
+                Ok(t) => {
+                    busy_prompt.set(None);
+                    draft.set(String::new());
+                    drafts::save(&owner.get_value(), "");
+                    messages.set(t.messages.clone());
+                    let running = t.running;
+                    waiting.set(running);
+                    thread.set(Some(t));
+                    if running {
+                        start_poll();
+                    }
+                }
+                Err(e) => send_error.set(Some(e)),
+            }
+            busy_acting.set(false);
+        });
+    };
+
+    let steer_busy_message = move || {
+        let Some(text) = busy_prompt.get_untracked() else {
+            return;
+        };
+        if busy_acting.get_untracked() {
+            return;
+        }
+        busy_acting.set(true);
+        send_error.set(None);
+        spawn_local(async move {
+            match api::steer_message(text).await {
+                Ok(t) => {
+                    busy_prompt.set(None);
+                    draft.set(String::new());
+                    drafts::save(&owner.get_value(), "");
+                    unticked_approvals.update(|set| set.clear());
+                    messages.set(t.messages.clone());
+                    let running = t.running;
+                    waiting.set(running);
+                    thread.set(Some(t));
+                    if running {
+                        start_poll();
+                    }
+                }
+                Err(e) => send_error.set(Some(e)),
+            }
+            busy_acting.set(false);
+        });
+    };
+
+    let discard_queued = move |id: String| {
+        send_error.set(None);
+        spawn_local(async move {
+            match api::discard_queued_message(&id).await {
+                Ok(t) => {
+                    messages.set(t.messages.clone());
+                    waiting.set(t.running);
+                    thread.set(Some(t));
+                }
+                Err(e) => send_error.set(Some(e)),
             }
         });
     };
@@ -491,10 +614,18 @@ pub fn ChatDrawer(
                     {move || load_error.get().map(|e| view! { <p class="form-error">{format!("Chat couldn't load. {e}")}</p> })}
                     <div class="chatd-thread">
                         <Show when=move ||!connected.get() && messages.get().is_empty()><div class="jds-empty"><p class="jds-empty__title">"Connect an AI to start chatting"</p><div class="jds-empty__actions"><a class="jds-btn jds-btn--primary" href="/settings/ai">"Connect"</a></div></div></Show>
-                        <For each=move || messages.get() key=|m| format!("{}:{}", m.id, m.steps.len()) let:message>
+                        <For each=move || messages.get() key=|m| format!("{}:{}:{}", m.id, m.steps.len(), m.job.as_ref().map_or(0, |j| j.steps.len() + 1)) let:message>
                             <MessageRow message=message />
                         </For>
-                        <Show when=move || has_live_steps.get()>
+                        {move || active_job.get().map(|job| view! {
+                            <JobCard
+                                job=job
+                                stopping=stopping
+                                on_stop=Callback::new(move |_| stop())
+                                on_keep_going=Callback::new(move |_| keep_going())
+                            />
+                        })}
+                        <Show when=move || has_live_steps.get() && !has_active_job.get()>
                             <ol class="chatd-steps" aria-label="Steps">
                                 <For
                                     each=move || live_steps.get()
@@ -550,6 +681,54 @@ pub fn ChatDrawer(
                     </div>
                     {move || send_error.get().map(|e| view! { <p class="form-error">{e}</p> })}
                     {move || attach_error.get().map(|e| view! { <p class="form-error" role="alert">{e}</p> })}
+                    <Show when=move || !queued_messages.with(Vec::is_empty)>
+                        <div class="chatd-queued-list" aria-label="Queued messages">
+                            <For each=move || queued_messages.get() key=|q: &QueuedMessage| q.id.clone() let:item>
+                                {
+                                    let id = item.id.clone();
+                                    view! {
+                                        <div class="chatd-queued" role="status">
+                                            <span class="chatd-queued__text">{format!("Queued next: {}", item.text)}</span>
+                                            <button
+                                                type="button"
+                                                class="jds-iconbtn"
+                                                aria-label="Discard queued message"
+                                                title="Discard"
+                                                on:click=move |_| discard_queued(id.clone())
+                                            >
+                                                <Icon svg=icons::X name="x" size=13 />
+                                            </button>
+                                        </div>
+                                    }
+                                }
+                            </For>
+                        </div>
+                    </Show>
+                    {move || busy_prompt.get().map(|_| view! {
+                        <div class="chatd-busy-choice" role="region" aria-label="Job already running">
+                            <p class="chatd-busy-choice__text">"Moss is already working. Queue this for next or steer the running job?"</p>
+                            <div class="chatd-busy-choice__actions">
+                                <button
+                                    type="button"
+                                    class="jds-btn jds-btn--primary jds-btn--sm"
+                                    disabled=move || busy_acting.get()
+                                    on:click=move |_| steer_busy_message()
+                                >"Steer job"</button>
+                                <button
+                                    type="button"
+                                    class="jds-btn jds-btn--secondary jds-btn--sm"
+                                    disabled=move || busy_acting.get()
+                                    on:click=move |_| queue_busy_message()
+                                >"Queue for next"</button>
+                                <button
+                                    type="button"
+                                    class="jds-btn jds-btn--quiet jds-btn--sm"
+                                    disabled=move || busy_acting.get()
+                                    on:click=move |_| busy_prompt.set(None)
+                                >"Cancel"</button>
+                            </div>
+                        </div>
+                    })}
                     <files::PendingChips pending=pending />
                     <input type="file" multiple accept=files::ACCEPT class="chatd-attach__input" aria-label="Choose attachment files" node_ref=file_input
                         on:change=move |event| {
@@ -591,6 +770,17 @@ pub fn ChatDrawer(
                         <button type="button" class="jds-iconbtn" aria-label="Record voice message" title="Voice arrives with the chat port" disabled>
                             <Icon svg=icons::MIC name="mic" />
                         </button>
+                        <Show when=move || waiting.get() && !draft.with(|d| d.trim().is_empty())>
+                            <button
+                                class="chatd-send"
+                                aria-label="Queue or steer"
+                                title="Queue or steer"
+                                type="button"
+                                on:click=move |_| send()
+                            >
+                                <Icon svg=icons::ARROW_UP name="arrow-up" size=17 />
+                            </button>
+                        </Show>
                         <button
                             class="chatd-send"
                             aria-label=move || if waiting.get() { "Stop generating" } else { "Send" }
@@ -712,15 +902,23 @@ fn StepList(steps: Vec<ChatStep>) -> impl IntoView {
 }
 
 #[component]
-fn FoldedSteps(steps: Vec<ChatStep>) -> impl IntoView {
+fn FoldedSteps(
+    steps: Vec<ChatStep>,
+    #[prop(optional, into)] extra_class: String,
+) -> impl IntoView {
     let count = steps.len();
     let label = if count == 1 {
         "1 step".to_owned()
     } else {
         format!("{count} steps")
     };
+    let cls = if extra_class.is_empty() {
+        "chatd-peek chatd-peek--quiet".to_owned()
+    } else {
+        format!("chatd-peek chatd-peek--quiet {extra_class}")
+    };
     view! {
-        <details class="chatd-peek chatd-peek--quiet">
+        <details class=cls>
             <summary class="chatd-peek__summary chatd-peek__summary--quiet">
                 <span class="chatd-peek__label">{label}</span>
                 <Icon svg=icons::CHEVRON_DOWN name="chevron-down" size=12 class="chatd-peek__chev" />
@@ -729,6 +927,128 @@ fn FoldedSteps(steps: Vec<ChatStep>) -> impl IntoView {
                 <StepList steps=steps />
             </div>
         </details>
+    }
+}
+
+fn format_elapsed(secs: u64) -> String {
+    if secs >= 3600 {
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        if m == 0 {
+            format!("{h} h")
+        } else {
+            format!("{h} h {m} min")
+        }
+    } else if secs >= 60 {
+        format!("{} min", secs / 60)
+    } else {
+        format!("{secs} s")
+    }
+}
+
+#[component]
+fn JobCard(
+    job: ChatJob,
+    #[prop(optional)] stopping: Option<RwSignal<bool>>,
+    #[prop(optional)] on_stop: Option<Callback<()>>,
+    #[prop(optional)] on_keep_going: Option<Callback<()>>,
+) -> impl IntoView {
+    let is_running = job.state == JobState::Running;
+    let (ind_class, head_text) = match job.state {
+        JobState::Running => {
+            let status = if job.warning.is_some() { "drift" } else { "ready" };
+            (
+                format!("jds-indicator jds-indicator--{status} jds-indicator--live"),
+                format!("Running · {}", format_elapsed(job.elapsed_secs)),
+            )
+        }
+        JobState::Stopped => (
+            "jds-indicator jds-indicator--idle".to_owned(),
+            job.status_text
+                .clone()
+                .unwrap_or_else(|| "Stopped".to_owned()),
+        ),
+        JobState::Done => (
+            "jds-indicator jds-indicator--ready".to_owned(),
+            format!("Done · {}", format_elapsed(job.elapsed_secs)),
+        ),
+        JobState::Failed => (
+            "jds-indicator jds-indicator--danger".to_owned(),
+            job.status_text
+                .clone()
+                .unwrap_or_else(|| "Failed".to_owned()),
+        ),
+    };
+    let done_steps: Vec<ChatStep> = if is_running {
+        job.steps
+            .iter()
+            .filter(|s| s.status != StepStatus::Now)
+            .cloned()
+            .collect()
+    } else {
+        job.steps.clone()
+    };
+    let aria_label = format!("Job: {}", job.title);
+    view! {
+        <section class="chatd-job jds-card jds-card--pad-sm" aria-label=aria_label>
+            <div class="chatd-job__stack">
+                <div class="chatd-job__head">
+                    <span class=ind_class>
+                        <span class="jds-indicator__dot"></span>
+                        {head_text}
+                    </span>
+                    {is_running.then(|| {
+                        let on_stop = on_stop;
+                        view! {
+                            <button
+                                type="button"
+                                class="jds-btn jds-btn--secondary jds-btn--sm"
+                                disabled=move || stopping.is_some_and(|s| s.get())
+                                on:click=move |_| {
+                                    if let Some(cb) = on_stop {
+                                        cb.run(());
+                                    }
+                                }
+                            >
+                                <Icon svg=icons::STOP name="stop" size=13 />
+                                "Stop"
+                            </button>
+                        }
+                    })}
+                </div>
+                <h2 class="chatd-job__title">{job.title}</h2>
+                {job.warning.map(|warn| {
+                    let on_keep_going = on_keep_going;
+                    view! {
+                        <div class="chatd-job__warn" role="status">
+                            <Icon svg=icons::ALERT name="alert" size=16 />
+                            <p>{warn.message}</p>
+                            <button
+                                type="button"
+                                class="jds-btn jds-btn--secondary jds-btn--sm"
+                                on:click=move |_| {
+                                    if let Some(cb) = on_keep_going {
+                                        cb.run(());
+                                    }
+                                }
+                            >"Keep going"</button>
+                        </div>
+                    }
+                })}
+                {job.current_step.map(|step| view! {
+                    <p class="chatd-job__now">
+                        <span class="chatd-spin"></span>
+                        {step}
+                    </p>
+                })}
+                {job.summary.map(|summary| view! {
+                    <p class="chatd-job__summary">{summary}</p>
+                })}
+                {(!done_steps.is_empty()).then(|| view! {
+                    <FoldedSteps steps=done_steps extra_class="chatd-job__steps" />
+                })}
+            </div>
+        </section>
     }
 }
 
@@ -757,16 +1077,28 @@ fn MessageRow(message: ChatMessage) -> impl IntoView {
             </div>
         }
         .into_any(),
-        ChatRole::Assistant => view! {
-            {(!message.steps.is_empty()).then(|| view! { <FoldedSteps steps=message.steps.clone() /> })}
-            <div class="chatd-msg">
-                <span class="chatd-msg__av"><BrandMark size=14 /></span>
-                <div class="chatd-bubble">
-                    <div class="chatd-md"><crate::chat_md::Markdown text=message.text /></div>
-                </div>
-            </div>
+        ChatRole::Assistant => {
+            let has_job = message.job.is_some();
+            let suppress_bubble = message.failed
+                && message
+                    .job
+                    .as_ref()
+                    .and_then(|j| j.summary.as_deref())
+                    .is_some_and(|s| s == message.text.trim());
+            view! {
+                {message.job.map(|job| view! { <JobCard job=job /> })}
+                {(!has_job && !message.steps.is_empty()).then(|| view! { <FoldedSteps steps=message.steps.clone() /> })}
+                {(!suppress_bubble).then(|| view! {
+                    <div class="chatd-msg">
+                        <span class="chatd-msg__av"><BrandMark size=14 /></span>
+                        <div class="chatd-bubble">
+                            <div class="chatd-md"><crate::chat_md::Markdown text=message.text /></div>
+                        </div>
+                    </div>
+                })}
+            }
+            .into_any()
         }
-        .into_any(),
     }
 }
 

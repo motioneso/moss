@@ -89,3 +89,7 @@ pub const PENCIL: &str =
     r#"<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>"#;
 
 pub const PLUS: &str = r##"<path d="M5 12h14"></path><path d="M12 5v14"></path>"##;
+
+pub const STOP: &str = r##"<rect x="6" y="6" width="12" height="12" rx="1.5"></rect>"##;
+
+pub const ALERT: &str = r##"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path>"##;

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::driver::*;
 use crate::transport::{Inbound, JsonLines, JsonRpc};
 
-const TURN_QUIET: Duration = Duration::from_secs(180);
+const TURN_QUIET: Duration = Duration::from_secs(600);
 
 pub struct AcpSession {
     rpc: JsonRpc,

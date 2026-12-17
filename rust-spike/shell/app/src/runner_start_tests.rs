@@ -8,6 +8,7 @@ impl ChatStore for FailedSave {
         Ok(View {
             messages: vec![],
             last_assistant_turn_id: None,
+            queued: vec![],
         })
     }
     fn current(&self) -> Result<uuid::Uuid, String> {

@@ -170,6 +170,65 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
             ),
         )
         .route(
+            "/api/chat/job/keep-going",
+            post(
+                |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
+                    let actor = access.actor_user_id().to_string();
+                    match d.for_actor(&access).keep_going_job(&actor) {
+                        Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                        Err(error) => chat_error(error),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/chat/queue",
+            post(
+                |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, Json(body): Json<SendMessage>| async move {
+                    let data = d.for_actor(&access);
+                    if let Some(runner) = &d.runner {
+                        if !runner_config::sync(&d.platform.app, runner, &access).await {
+                            let message = runner_config::failure_message(&d.platform.app, runner, &access).await;
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":message}))).into_response();
+                        }
+                    }
+                    match data.queue_message(&body) {
+                        Ok(thread) => (StatusCode::ACCEPTED, Json::<ChatThread>(thread)).into_response(),
+                        Err(error) => chat_error(error),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/chat/queue/{id}",
+            axum::routing::delete(
+                |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    match d.for_actor(&access).discard_queued_message(&id) {
+                        Ok(thread) => Json::<ChatThread>(thread).into_response(),
+                        Err(error) => chat_error(error),
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/chat/steer",
+            post(
+                |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, Json(body): Json<SendMessage>| async move {
+                    let data = d.for_actor(&access);
+                    if let Some(runner) = &d.runner {
+                        if !runner_config::sync(&d.platform.app, runner, &access).await {
+                            let message = runner_config::failure_message(&d.platform.app, runner, &access).await;
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":message}))).into_response();
+                        }
+                    }
+                    match data.steer_message(&body) {
+                        Ok(thread) => (StatusCode::ACCEPTED, Json::<ChatThread>(thread)).into_response(),
+                        Err(error) => chat_error(error),
+                    }
+                },
+            ),
+        )
+        .route(
             "/api/chat/approvals/batch",
             post(
                 |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, Json(body): Json<DecideApprovalBatch>| async move {

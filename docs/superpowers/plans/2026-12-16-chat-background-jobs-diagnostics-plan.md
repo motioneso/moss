@@ -60,7 +60,7 @@ This work naturally splits into two clean slices. Both can land in one PR (Slice
    - Promote any running turn past `job_promote_after` into a `ChatJob` with a plain-word title derived from the user's ask.
    - `POST /api/chat/job/keep-going` dismisses the active warning and advances the next warning checkpoint.
    - `POST /api/chat/stop` ends the job, voids/declines every pending approval card for that turn, saves the stopped `ChatJob` card with completed steps, and enqueues no finish notification.
-   - Persist completed/stopped `ChatJob` metadata in `chat_messages.tool_metadata->'job'` so the card stays in the thread after drawer close and reload.
+   - Persist running job markers (`bootId`, title, steps) and completed/stopped `ChatJob` metadata in `chat_messages.tool_metadata` so the card stays in the thread after drawer close and reload. If the server restarts while a job is running (stale `bootId` with no matching reply), opening/reading the thread settles the job card immediately as `"Stopped: Moss restarted"` instead of spinning forever.
 3. **Metadata-only queue jobs & notifications (`rust-spike/host-jobs/`, `rust-spike/shell/app/`):**
    - Register `chat.job-notify` and `chat.queued-turn` in `host-jobs::KINDS` with strict `Param::Uuid` / `Param::Enum` schemas (IDs only — never prompt text, tool output, private content, or secrets).
    - Enqueue `chat.job-notify` when a promoted job finishes/fails or raises an approval card; worker writes an owner-only notification to `app.notifications` via `chat_jobs::notify` and queues push delivery.

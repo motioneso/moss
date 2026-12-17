@@ -546,6 +546,12 @@ fn event_json(e: &AgentEvent) -> Value {
         AgentEvent::ToolFinished { id, ok } => {
             json!({"event": "tool_finished", "id": id, "ok": ok})
         }
+        AgentEvent::Usage {
+            input_tokens,
+            output_tokens,
+        } => {
+            json!({"event": "usage", "inputTokens": input_tokens, "outputTokens": output_tokens})
+        }
         other => json!({"event": "other", "detail": format!("{other:?}")}),
     }
 }

@@ -170,6 +170,67 @@ pub async fn stop_turn() -> Result<ChatThread, String> {
         .map_err(|_| "Could not read the chat state. Try again.".into())
 }
 
+/// Dismisses the active long-run or costly-job warning and keeps the job running.
+pub async fn keep_going_job() -> Result<ChatThread, String> {
+    let response = Request::post("/api/chat/job/keep-going")
+        .send()
+        .await
+        .map_err(|_| "Could not update the job. Try again.".to_string())?;
+    if !response.ok() {
+        return Err("Could not update the job. Try again.".into());
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| "Could not read the chat state. Try again.".into())
+}
+
+/// Queues a follow-up message to run automatically after the current job finishes.
+pub async fn queue_message(text: String) -> Result<ChatThread, String> {
+    let response = Request::post("/api/chat/queue")
+        .json(&SendMessage {
+            text,
+            ..Default::default()
+        })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !response.ok() {
+        return Err(failure(response).await);
+    }
+    response.json().await.map_err(|e| e.to_string())
+}
+
+/// Discards a queued follow-up message.
+pub async fn discard_queued_message(id: &str) -> Result<ChatThread, String> {
+    let response = Request::delete(&format!("/api/chat/queue/{id}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !response.ok() {
+        return Err(failure(response).await);
+    }
+    response.json().await.map_err(|e| e.to_string())
+}
+
+/// Steers the running job by cleanly stopping and continuing with the updated instruction.
+pub async fn steer_message(text: String) -> Result<ChatThread, String> {
+    let response = Request::post("/api/chat/steer")
+        .json(&SendMessage {
+            text,
+            ..Default::default()
+        })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !response.ok() {
+        return Err(failure(response).await);
+    }
+    response.json().await.map_err(|e| e.to_string())
+}
+
 /// Starts a turn. The reply arrives in the thread, which the drawer polls.
 pub async fn send_message(text: String, attachment_ids: Vec<String>) -> Result<ChatThread, String> {
     let response = Request::post("/api/chat/messages")

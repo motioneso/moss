@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::driver::*;
 use crate::transport::{Inbound, JsonLines, JsonRpc};
 
-const TURN_QUIET: Duration = Duration::from_secs(180);
+const TURN_QUIET: Duration = Duration::from_secs(600);
 
 pub struct CodexSession {
     rpc: JsonRpc,
@@ -142,11 +142,19 @@ impl CodexSession {
                     }
                     "thread/tokenUsage/updated" => {
                         let last = &params["tokenUsage"]["last"];
-                        if let Some(n) = last["inputTokens"].as_u64() {
+                        let last_in = last["inputTokens"].as_u64();
+                        let last_out = last["outputTokens"].as_u64();
+                        if let Some(n) = last_in {
                             input = Some(input.unwrap_or(0) + n);
                         }
-                        if let Some(n) = last["outputTokens"].as_u64() {
+                        if let Some(n) = last_out {
                             output = Some(output.unwrap_or(0) + n);
+                        }
+                        if last_in.is_some() || last_out.is_some() {
+                            events(AgentEvent::Usage {
+                                input_tokens: last_in,
+                                output_tokens: last_out,
+                            });
                         }
                     }
                     "turn/completed" => {
