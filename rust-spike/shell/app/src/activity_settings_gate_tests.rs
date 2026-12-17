@@ -113,9 +113,9 @@ async fn activity_is_own_only_and_the_server_log_is_admin_only() {
     server_log::note(&app, &as_admin, server_log::SHARING, Target::Setting("sharing"), json!({ "on": true }))
         .await;
     root.execute(
-        "INSERT INTO app.admin_audit_events(actor_user_id, action, target_type, target_id, metadata) \
-         VALUES ($1, 'user.promote', 'user', $2, '{}'::jsonb)",
-        &[&admin, &other.to_string()],
+        "INSERT INTO app.admin_audit_events(id, actor_user_id, action, target_type, target_id, metadata) \
+         VALUES ($1, $2, 'user.promote', 'user', $3, '{}'::jsonb)",
+        &[&Uuid::new_v4(), &admin, &other.to_string()],
     )
     .await
     .unwrap();
