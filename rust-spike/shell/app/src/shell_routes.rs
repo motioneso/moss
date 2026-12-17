@@ -53,7 +53,8 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                         unread: 0,
                     }],
                 });
-                shell.settings = moss_shell_contract::settings::settings_groups(shell.account.is_admin, d.can_install_modules);
+                let running = moss_shell_contract::settings::Running { modules: d.can_install_modules, jobs: HOST_JOBS.get().is_some() };
+                shell.settings = moss_shell_contract::settings::settings_groups(shell.account.is_admin, running);
                 let is_owner = cx
                     .db()
                     .query_opt("SELECT is_bootstrap_owner FROM app.users WHERE id=$1::uuid", &[&access.actor_user_id()])

@@ -5,7 +5,10 @@ use leptos::ev;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_shell_contract::{settings::pane_for_path, NavLink, ShellView};
+use moss_shell_contract::{
+    settings::{pane_for_path, SettingsGroup},
+    NavLink, ShellView,
+};
 use wasm_bindgen::{closure::Closure, JsCast};
 
 use crate::{api, chat::ChatDrawer, focus, icons, today::TodayPage};
@@ -376,7 +379,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let assistant_name = shell.assistant_name.clone();
     let chat_label = format!("Chat with {assistant_name}");
     let account = shell.account.clone();
-    let is_admin = account.is_admin;
+    let menu_settings = shell.settings.clone();
     let settings_groups = shell.settings.clone();
     let notice_unread = RwSignal::new(account.unread_notifications);
     provide_context(crate::notifications::NotificationUnread(notice_unread));
@@ -529,7 +532,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                         </button>
                         <Show when=move || account_menu_open.get()>
                             <div class="jds-menu__list jds-menu__list--top" role="menu">
-                                {account_items(is_admin, in_app).into_iter().map(|(label, to)| view! {
+                                {account_items(&menu_settings, in_app).into_iter().map(|(label, to)| view! {
                                     <button
                                         type="button"
                                         role="menuitem"
@@ -682,12 +685,26 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     }
 }
 
-/// The account menu's links. Admin panes are listed for admins only; the server still refuses
-/// members on every admin route.
-fn account_items(is_admin: bool, in_app: bool) -> Vec<(&'static str, &'static str)> {
-    let mut items = vec![("Notifications", "/notifications"), ("Settings", "/settings"), ("Your data", "/settings/data")];
-    if is_admin {
-        items.extend([("Sharing", "/settings/sharing"), ("Backups", "/settings/backups"), ("Updates", "/settings/updates")]);
+/// The account menu. Settings shortcuts follow the panes the server listed for this person.
+fn account_items(settings: &[SettingsGroup], in_app: bool) -> Vec<(&'static str, &'static str)> {
+    let listed = |slug: &str| {
+        settings
+            .iter()
+            .any(|g| g.panes.iter().any(|p| p.slug == slug))
+    };
+    let mut items = vec![
+        ("Notifications", "/notifications"),
+        ("Settings", "/settings"),
+    ];
+    for (slug, label, to) in [
+        ("data", "Your data", "/settings/data"),
+        ("sharing", "Sharing", "/settings/sharing"),
+        ("backups", "Backups", "/settings/backups"),
+        ("updates", "Updates", "/settings/updates"),
+    ] {
+        if listed(slug) {
+            items.push((label, to));
+        }
     }
     if in_app {
         items.push(("Switch server", "moss-app://servers"));

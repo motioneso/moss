@@ -30,7 +30,16 @@ pub enum PaneAccess {
     Everyone,
     /// Everyone, on a server installed with a module folder.
     WithModules,
+    /// Everyone, while the server's background jobs run. Exports need them.
+    WithJobs,
     Admin,
+}
+
+/// What this server is running, which decides whether some panes can open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Running {
+    pub modules: bool,
+    pub jobs: bool,
 }
 
 struct PaneDef {
@@ -50,14 +59,70 @@ const GROUPS: [(&str, &str, bool); 3] = [
 
 /// Spec section 4.2 order. Panes with nothing built behind them yet are left out.
 const PANES: [PaneDef; 8] = [
-    PaneDef { group: "you", slug: "data", label: "Your data", icon: "download", href: "/settings/data", access: PaneAccess::Everyone },
-    PaneDef { group: "server", slug: "ai", label: "AI", icon: "cpu", href: "/settings/ai", access: PaneAccess::Everyone },
-    PaneDef { group: "server", slug: "modules", label: "Modules", icon: "package", href: "/settings/modules", access: PaneAccess::WithModules },
-    PaneDef { group: "server", slug: "sharing", label: "Sharing", icon: "wifi", href: "/settings/sharing", access: PaneAccess::Admin },
-    PaneDef { group: "server", slug: "backups", label: "Backups", icon: "archive", href: "/settings/backups", access: PaneAccess::Admin },
-    PaneDef { group: "server", slug: "updates", label: "Updates", icon: "refresh-cw", href: "/settings/updates", access: PaneAccess::Admin },
-    PaneDef { group: "computer", slug: "desktop", label: "Desktop", icon: "monitor", href: "moss-app://desktop", access: PaneAccess::Everyone },
-    PaneDef { group: "computer", slug: "servers", label: "Servers", icon: "server", href: "moss-app://servers", access: PaneAccess::Everyone },
+    PaneDef {
+        group: "you",
+        slug: "data",
+        label: "Your data",
+        icon: "download",
+        href: "/settings/data",
+        access: PaneAccess::WithJobs,
+    },
+    PaneDef {
+        group: "server",
+        slug: "ai",
+        label: "AI",
+        icon: "cpu",
+        href: "/settings/ai",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "server",
+        slug: "modules",
+        label: "Modules",
+        icon: "package",
+        href: "/settings/modules",
+        access: PaneAccess::WithModules,
+    },
+    PaneDef {
+        group: "server",
+        slug: "sharing",
+        label: "Sharing",
+        icon: "wifi",
+        href: "/settings/sharing",
+        access: PaneAccess::Admin,
+    },
+    PaneDef {
+        group: "server",
+        slug: "backups",
+        label: "Backups",
+        icon: "archive",
+        href: "/settings/backups",
+        access: PaneAccess::Admin,
+    },
+    PaneDef {
+        group: "server",
+        slug: "updates",
+        label: "Updates",
+        icon: "refresh-cw",
+        href: "/settings/updates",
+        access: PaneAccess::Admin,
+    },
+    PaneDef {
+        group: "computer",
+        slug: "desktop",
+        label: "Desktop",
+        icon: "monitor",
+        href: "moss-app://desktop",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "computer",
+        slug: "servers",
+        label: "Servers",
+        icon: "server",
+        href: "moss-app://servers",
+        access: PaneAccess::Everyone,
+    },
 ];
 
 /// Who may open `slug`, or `None` when no such pane exists.
@@ -66,10 +131,11 @@ pub fn pane_access(slug: &str) -> Option<PaneAccess> {
 }
 
 /// The index for one actor. Groups left empty are dropped.
-pub fn settings_groups(is_admin: bool, has_modules: bool) -> Vec<SettingsGroup> {
+pub fn settings_groups(is_admin: bool, running: Running) -> Vec<SettingsGroup> {
     let visible = |access: PaneAccess| match access {
         PaneAccess::Everyone => true,
-        PaneAccess::WithModules => has_modules,
+        PaneAccess::WithModules => running.modules,
+        PaneAccess::WithJobs => running.jobs,
         PaneAccess::Admin => is_admin,
     };
     GROUPS
@@ -117,33 +183,61 @@ pub fn pane_for_path(path: &str) -> Option<Option<&'static str>> {
 mod tests {
     use super::*;
 
+    const ALL: Running = Running {
+        modules: true,
+        jobs: true,
+    };
+
     fn slugs(groups: &[SettingsGroup]) -> Vec<&str> {
-        groups.iter().flat_map(|g| g.panes.iter().map(|p| p.slug.as_str())).collect()
+        groups
+            .iter()
+            .flat_map(|g| g.panes.iter().map(|p| p.slug.as_str()))
+            .collect()
     }
 
     #[test]
     fn a_member_never_gets_an_admin_pane() {
-        for browse in [false, true] {
-            for slug in slugs(&settings_groups(false, browse)) {
-                assert_ne!(pane_access(slug), Some(PaneAccess::Admin), "member saw {slug}");
+        for modules in [false, true] {
+            for jobs in [false, true] {
+                for slug in slugs(&settings_groups(false, Running { modules, jobs })) {
+                    assert_ne!(
+                        pane_access(slug),
+                        Some(PaneAccess::Admin),
+                        "member saw {slug}"
+                    );
+                }
             }
         }
-        assert_eq!(slugs(&settings_groups(false, true)), ["data", "ai", "modules", "desktop", "servers"]);
+        assert_eq!(
+            slugs(&settings_groups(false, ALL)),
+            ["data", "ai", "modules", "desktop", "servers"]
+        );
     }
 
     #[test]
     fn an_admin_gets_every_pane_in_spec_order() {
         assert_eq!(
-            slugs(&settings_groups(true, true)),
+            slugs(&settings_groups(true, ALL)),
             ["data", "ai", "modules", "sharing", "backups", "updates", "desktop", "servers"]
         );
-        assert!(!slugs(&settings_groups(true, false)).contains(&"modules"));
+    }
+
+    #[test]
+    fn panes_that_cannot_open_are_left_out() {
+        let groups = settings_groups(true, Running::default());
+        let none = slugs(&groups);
+        assert!(!none.contains(&"modules"));
+        assert!(!none.contains(&"data"));
     }
 
     #[test]
     fn only_this_computer_is_desktop_only() {
-        let groups = settings_groups(true, true);
-        let desktop: Vec<_> = groups.iter().filter(|g| g.desktop_only).map(|g| g.key.as_str()).collect();
+        let groups = settings_groups(true, ALL);
+        let desktop: Vec<_> = groups
+            .iter()
+            .filter(|g| g.desktop_only)
+            .map(|g| g.key.as_str())
+            .collect();
         assert_eq!(desktop, ["computer"]);
     }
 
@@ -158,12 +252,21 @@ mod tests {
         assert_eq!(pane_for_path("/settings/updates"), Some(Some("updates")));
         assert_eq!(pane_for_path("/settings/ai"), Some(Some("ai")));
         assert_eq!(pane_for_path("/settings/modules"), Some(Some("modules")));
-        assert_eq!(pane_for_path("/settings/modules/registries"), Some(Some("modules")));
+        assert_eq!(
+            pane_for_path("/settings/modules/registries"),
+            Some(Some("modules"))
+        );
     }
 
     #[test]
     fn module_cogs_and_desktop_links_are_not_panes() {
-        for path in ["/settings/notes", "/settings/memory/people", "/settings/desktop", "/today", "/settingsx"] {
+        for path in [
+            "/settings/notes",
+            "/settings/memory/people",
+            "/settings/desktop",
+            "/today",
+            "/settingsx",
+        ] {
             assert_eq!(pane_for_path(path), None, "{path}");
         }
     }
