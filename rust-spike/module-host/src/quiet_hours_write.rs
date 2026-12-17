@@ -9,7 +9,10 @@ use safety_core::db::DataContext;
 use safety_core::error::ApiError;
 use serde_json::{json, Map, Value};
 
-use crate::quiet_hours::{authority, default_schedule, local_time, Authority, Schedule, Status};
+use crate::quiet_hours::{
+    alerts_side, authority, default_schedule, local_time, marker, profile_side, Authority,
+    Schedule, Side, Status,
+};
 
 pub const PROFILE_KEY: &str = "quiet-hours";
 const ALERTS_KEY: &str = "proactive.monitoring.v1";
@@ -285,6 +288,43 @@ pub fn assert_new_times_valid(
             "Quiet hours must start and end at different times",
         ));
     }
+    Ok(())
+}
+
+/// The marker a locale write stamps first. An unmarked pair whose comparison depends on the owner
+/// zone is frozen as judged under the old zone, so a zone change can neither create nor settle a
+/// conflict.
+fn locale_freeze_marker(before: &Read) -> Option<&'static str> {
+    if !matches!(marker(before.profile.as_ref()), Ok(None)) {
+        return None;
+    }
+    let profile = profile_side(before.profile.as_ref(), &|z| before.zone_ok(z));
+    let Side::Present(profile) = profile else {
+        return None;
+    };
+    if !matches!(alerts_side(before.alerts.as_ref()), Side::Present(_)) || profile.zone.is_none() {
+        return None;
+    }
+    match before.authority().status {
+        Status::Carried => Some("canonical"),
+        Status::Conflict => Some("unresolved"),
+        _ => None,
+    }
+}
+
+/// Runs before any write of the owner's locale, in the same transaction. Locks the quiet-hours
+/// inputs and freezes today's verdict into Profile when it depends on the owner zone.
+pub async fn freeze_before_locale_write(cx: &DataContext) -> Result<(), ApiError> {
+    lock(cx).await?;
+    let before = read(cx).await?;
+    let Some(next) = locale_freeze_marker(&before) else {
+        return Ok(());
+    };
+    let (Some(row), Some(revision)) = (record(before.profile.as_ref()), before.profile_revision)
+    else {
+        return Ok(());
+    };
+    upsert_with_revision(cx, PROFILE_KEY, &with_marker(row, Some(next)), Some(revision)).await?;
     Ok(())
 }
 

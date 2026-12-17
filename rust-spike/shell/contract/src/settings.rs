@@ -58,7 +58,23 @@ const GROUPS: [(&str, &str, bool); 3] = [
 ];
 
 /// Spec section 4.2 order. Panes with nothing built behind them yet are left out.
-const PANES: [PaneDef; 8] = [
+const PANES: [PaneDef; 10] = [
+    PaneDef {
+        group: "you",
+        slug: "profile",
+        label: "Profile",
+        icon: "user",
+        href: "/settings/profile",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "you",
+        slug: "appearance",
+        label: "Appearance",
+        icon: "palette",
+        href: "/settings/appearance",
+        access: PaneAccess::Everyone,
+    },
     PaneDef {
         group: "you",
         slug: "data",
@@ -210,7 +226,7 @@ mod tests {
         }
         assert_eq!(
             slugs(&settings_groups(false, ALL)),
-            ["data", "ai", "modules", "desktop", "servers"]
+            ["profile", "appearance", "data", "ai", "modules", "desktop", "servers"]
         );
     }
 
@@ -218,7 +234,7 @@ mod tests {
     fn an_admin_gets_every_pane_in_spec_order() {
         assert_eq!(
             slugs(&settings_groups(true, ALL)),
-            ["data", "ai", "modules", "sharing", "backups", "updates", "desktop", "servers"]
+            ["profile", "appearance", "data", "ai", "modules", "sharing", "backups", "updates", "desktop", "servers"]
         );
     }
 
@@ -247,6 +263,8 @@ mod tests {
         assert_eq!(pane_for_path("/settings/"), Some(None));
         assert_eq!(pane_for_path("/settings/export"), Some(Some("data")));
         assert_eq!(pane_for_path("/settings/data"), Some(Some("data")));
+        assert_eq!(pane_for_path("/settings/profile"), Some(Some("profile")));
+        assert_eq!(pane_for_path("/settings/appearance"), Some(Some("appearance")));
         assert_eq!(pane_for_path("/settings/sharing"), Some(Some("sharing")));
         assert_eq!(pane_for_path("/settings/backups"), Some(Some("backups")));
         assert_eq!(pane_for_path("/settings/updates"), Some(Some("updates")));

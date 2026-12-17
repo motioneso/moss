@@ -275,7 +275,7 @@ try {
       console.log(`response ${r.status()} ${new URL(r.url()).pathname}`);
   });
   await signIn(adminPage, "settings-admin@example.test");
-  await open(adminPage, "/settings", "Your data");
+  await open(adminPage, "/settings", "Profile");
   const adminNav = await navLabels(adminPage);
   console.log(`admin nav: ${adminNav.join(",")}`);
   for (const label of ["Sharing", "Backups", "Updates"])
@@ -339,7 +339,7 @@ try {
   const memberPage = await memberContext.newPage();
   watch(memberPage, "member");
   await signIn(memberPage, "settings-member@example.test");
-  await open(memberPage, "/settings", "Your data");
+  await open(memberPage, "/settings", "Profile");
   const memberNav = await navLabels(memberPage);
   console.log(`member nav: ${memberNav.join(",")}`);
   for (const label of ["Sharing", "Backups", "Updates"])
@@ -349,7 +349,7 @@ try {
   await memberPage.waitForURL((url) => url.pathname === "/settings");
   await memberPage
     .locator(".settings-pane")
-    .getByRole("heading", { name: "Your data", exact: true })
+    .getByRole("heading", { name: "Profile", exact: true })
     .waitFor();
   check(
     (await memberPage.getByRole("heading", { name: "Sharing", exact: true }).count()) === 0,

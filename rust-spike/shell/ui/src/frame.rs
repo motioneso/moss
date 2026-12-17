@@ -395,12 +395,17 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
         .map(|v| v.is_truthy())
         .unwrap_or(false);
     let account_menu_open = RwSignal::new(false);
-    let initial = account
-        .display_name
-        .chars()
-        .next()
-        .unwrap_or('?')
-        .to_string();
+    let account_name = RwSignal::new(account.display_name.clone());
+    provide_context(crate::you_settings::AccountName(account_name));
+    crate::you_settings::load_appearance();
+    let initial = move || {
+        account_name
+            .get()
+            .chars()
+            .next()
+            .unwrap_or('?')
+            .to_string()
+    };
 
     let on_toggle_chat = move |_| {
         if chat_open.get_untracked() {
@@ -523,7 +528,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                         >
                             <span class="jds-avatar jds-avatar--sm" aria-hidden="true">{initial}</span>
                             <span class="jds-usermenu__id">
-                                <span class="jds-usermenu__nm">{account.display_name.clone()}</span>
+                                <span class="jds-usermenu__nm">{move || account_name.get()}</span>
                             </span>
                             {move || (notice_unread.get() > 0).then(|| view! {
                                 <span class="jds-badge-count" aria-hidden="true">{move || notice_unread.get()}</span>
