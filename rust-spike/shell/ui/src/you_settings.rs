@@ -71,7 +71,17 @@ struct SessionList {
 
 /// Sends one change. A refusal carries the server's reason; a lost reply is unconfirmed.
 pub(crate) async fn send(method: Method, path: &str, body: Option<Value>) -> Result<Value, ActionFailure> {
-    let signal = web_sys::AbortSignal::timeout_with_u32(TIMEOUT_MS);
+    send_within(method, path, body, TIMEOUT_MS).await
+}
+
+/// `send` for an action the server may take longer than the usual limit to answer.
+pub(crate) async fn send_within(
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+    timeout_ms: u32,
+) -> Result<Value, ActionFailure> {
+    let signal = web_sys::AbortSignal::timeout_with_u32(timeout_ms);
     let builder = RequestBuilder::new(path)
         .method(method)
         .abort_signal(Some(&signal));

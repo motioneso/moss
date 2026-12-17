@@ -4125,6 +4125,7 @@ version = "0.0.0"
 dependencies = [
  "moss-network",
  "portability",
+ "serde",
  "serde_json",
  "uuid",
 ]

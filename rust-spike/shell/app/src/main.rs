@@ -545,6 +545,12 @@ fn main() {
             1
         });
     }
+    if std::env::args().nth(1).as_deref() == Some("update-install") {
+        let Some(instance) = std::env::args().nth(2) else {
+            std::process::exit(2);
+        };
+        std::process::exit(if updates::installer(instance.into()) { 0 } else { 1 });
+    }
     if std::env::args().nth(1).as_deref() == Some("migrate-keys") {
         if let Err(error) = migrate_keys(std::env::args().skip(2).collect()) {
             eprintln!("moss-server migrate-keys: {error}");
@@ -715,7 +721,7 @@ fn main() {
             app_actions: app_action_caller,
             can_install_modules: args.instance.is_some(),
             module_admin: admin.clone(),
-            runner: args.runner,
+            runner: args.runner.clone(),
             modules: modules.clone(),
             data: Mutex::new(HashMap::new()),
         });
@@ -828,7 +834,10 @@ fn main() {
                 module_refresh::start(admin.clone(), modules.clone(), stop.clone());
                 backups::schedule(admin.clone(), stop.clone());
                 let private = private.merge(backups::routes(admin.clone()));
-                let private = private.merge(updates::routes(admin.clone()));
+                let private = private.merge(updates::routes(Arc::new(updates::Server::new(
+                    admin.clone(),
+                    args.runner.clone(),
+                ))));
                 private.merge(module_admin::routes(admin))
             },
             None => private,
