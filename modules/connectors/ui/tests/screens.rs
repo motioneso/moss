@@ -8,7 +8,7 @@ fn account(id: &str, status: &str, sync: Value, scopes: Value) -> Value {
 }
 fn render(accounts: Vec<(Value, Value)>) -> String {
     view! {<AccountList accounts busy=Signal::derive(|| false)
-        on_switch=Callback::new(|_| {}) on_revoke=Callback::new(|_| {})/>}
+    on_switch=Callback::new(|_| {}) on_revoke=Callback::new(|_| {})/>}
     .to_html()
 }
 
@@ -22,9 +22,19 @@ fn health_words_and_labels() {
     assert_eq!(a("active", Value::Null, Value::Null), "Not synced yet");
     assert_eq!(a("active", json!("success"), Value::Null), "Healthy");
     assert_eq!(a("active", json!("partial"), Value::Null), "Partly synced");
-    assert_eq!(a("active", json!("failed"), Value::Null), "Last sync failed");
+    assert_eq!(
+        a("active", json!("failed"), Value::Null),
+        "Last sync failed"
+    );
     assert_eq!(a("error", json!("success"), Value::Null), "Needs attention");
-    assert_eq!(a("active", json!("success"), json!("2026-01-01T00:00:00.000Z")), "Revoked");
+    assert_eq!(
+        a(
+            "active",
+            json!("success"),
+            json!("2026-01-01T00:00:00.000Z")
+        ),
+        "Revoked"
+    );
 }
 
 #[test]
@@ -34,13 +44,24 @@ fn empty_list_says_so() {
 
 #[test]
 fn rows_show_switches_only_for_offered_features_and_default_on() {
-    let calendar = account("c", "active", json!("success"), json!(["https://www.googleapis.com/auth/calendar"]));
+    let calendar = account(
+        "c",
+        "active",
+        json!("success"),
+        json!(["https://www.googleapis.com/auth/calendar"]),
+    );
     let html = render(vec![(calendar, json!(null))]);
     assert!(html.contains("Calendar for Google"));
     assert!(!html.contains("Email for Google"));
     assert!(html.contains("Revoke"));
-    let off = render(vec![(account("c", "active", json!(null), json!(["calendar.read"])), json!({"calendar":false}))]);
-    assert!(!off.contains("checked"), "a saved off choice must render unchecked: {off}");
+    let off = render(vec![(
+        account("c", "active", json!(null), json!(["calendar.read"])),
+        json!({"calendar":false}),
+    )]);
+    assert!(
+        !off.contains("checked"),
+        "a saved off choice must render unchecked: {off}"
+    );
 }
 
 #[test]
@@ -54,9 +75,16 @@ fn revoked_rows_have_no_revoke_button_and_locked_switches() {
 
 #[test]
 fn audit_lines_map_to_connections() {
-    assert_eq!(model::audit_category("connector.feature_grant.set"), "Connections");
     assert_eq!(
-        model::audit_phrase("connector.feature_grant.set", &json!({"feature":"email","enabled":false})).unwrap(),
+        model::audit_category("connector.feature_grant.set"),
+        "Connections"
+    );
+    assert_eq!(
+        model::audit_phrase(
+            "connector.feature_grant.set",
+            &json!({"feature":"email","enabled":false})
+        )
+        .unwrap(),
         "turned Email off for a connection"
     );
     assert_eq!(model::audit_phrase("user.approve", &json!({})), None);
@@ -69,11 +97,11 @@ mod google_flow {
     fn render(phase: Phase, error: Option<&str>) -> String {
         let error = error.map(String::from);
         view! {<GoogleConnect phase=Signal::derive(move || phase)
-            client_id=RwSignal::new(String::new()) client_secret=RwSignal::new(String::new())
-            redirect=RwSignal::new(String::new()) error=Signal::derive(move || error.clone())
-            consent_url=Signal::derive(|| Some("https://accounts.example/consent?state=s1".to_string()))
-            busy=Signal::derive(|| false) on_open=Callback::new(|_| {}) on_finish=Callback::new(|_| {})
-            on_cancel=Callback::new(|_| {}) on_file=Callback::new(|_| {})/>}
+        client_id=RwSignal::new(String::new()) client_secret=RwSignal::new(String::new())
+        redirect=RwSignal::new(String::new()) error=Signal::derive(move || error.clone())
+        consent_url=Signal::derive(|| Some("https://accounts.example/consent?state=s1".to_string()))
+        busy=Signal::derive(|| false) on_open=Callback::new(|_| {}) on_finish=Callback::new(|_| {})
+        on_cancel=Callback::new(|_| {}) on_file=Callback::new(|_| {})/>}
         .to_html()
     }
 
@@ -91,7 +119,10 @@ mod google_flow {
     fn second_step_adds_the_paste_field_and_errors_show_as_alerts() {
         let html = render(Phase::Redirect, Some("Too many tries."));
         assert!(html.contains("Finish connection") && html.contains("Cancel"));
-        assert!(html.contains("consent?state=s1"), "the consent address must be copyable: {html}");
+        assert!(
+            html.contains("consent?state=s1"),
+            "the consent address must be copyable: {html}"
+        );
         assert!(html.contains("role=\"alert\"") && html.contains("Too many tries."));
     }
 
@@ -99,12 +130,19 @@ mod google_flow {
     fn local_checks_match_the_old_screen() {
         assert!(!model::google_credentials_ok("short", "secret-long"));
         assert!(model::google_credentials_ok("abcdefghi", "1234567"));
-        assert!(model::google_redirect_ok("http://localhost:1/?state=x&code=4%2Fabc"));
+        assert!(model::google_redirect_ok(
+            "http://localhost:1/?state=x&code=4%2Fabc"
+        ));
         assert!(!model::google_redirect_ok("http://example.com/?code=abc"));
         assert!(!model::google_redirect_ok("http://localhost:1/?state=x"));
-        assert!(!model::google_redirect_ok("http://localhost.evil.com/?code=a"));
+        assert!(!model::google_redirect_ok(
+            "http://localhost.evil.com/?code=a"
+        ));
         let json = r#"{"installed":{"client_id":"id.apps","client_secret":"sec"}}"#;
-        assert_eq!(model::google_client_from_json(json), Some(("id.apps".into(), "sec".into())));
+        assert_eq!(
+            model::google_client_from_json(json),
+            Some(("id.apps".into(), "sec".into()))
+        );
         assert_eq!(model::google_client_from_json("{}"), None);
         assert!(model::google_error_text(429, "x").contains("Too many"));
     }
