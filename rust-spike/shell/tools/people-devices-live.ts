@@ -583,20 +583,30 @@ try {
       () => true,
       () => false
     );
+  // Module sections render inside their own sandboxed frames.
   const planned = await phone
-    .getByText("Your day, laid out")
+    .frameLocator("[data-module-section=calendar] iframe")
+    .getByRole("heading", { name: "Your day, laid out" })
     .first()
     .waitFor({ state: "visible", timeout: 30_000 })
     .then(
       () => true,
       () => false
     );
+  const loadErrors: string[] = [];
+  for (const frame of phone.frames()) {
+    loadErrors.push(
+      ...(await frame
+        .getByText(/couldn.t load|could not be loaded|failed to load/i)
+        .allTextContents())
+    );
+  }
+  check(settled, "approved Jamie's Today finishes loading on the second device");
+  check(greeted, "approved Jamie's Today greets Jamie");
+  check(planned, "approved Jamie's Today shows the day plan");
   check(
-    settled &&
-      greeted &&
-      planned &&
-      (await phone.getByText(/couldn.t load|could not be loaded|failed to load/i).count()) === 0,
-    "approved Jamie's Today loads on the second device"
+    loadErrors.length === 0,
+    `approved Jamie's Today shows no load errors${loadErrors.length ? `: ${loadErrors.join(" | ")}` : ""}`
   );
   await shot(phone.locator("body"), "second-device-approved");
 
