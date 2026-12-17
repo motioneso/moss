@@ -2,22 +2,36 @@
  * Settings / This server, People and Devices, on a real Rust server and a disposable database.
  * Use verify-gate.
  *
- * Proves that the front door refuses sign-ups once an owner exists, that an administrator
- * approves, rejects, promotes, demotes, deactivates and reactivates accounts through the screen,
+ * Proves that the front door refuses sign-ups once an owner exists while New sign-ups is off,
+ * that with it on a second device signs up over the network address and waits, that an
+ * administrator approves, rejects, promotes, demotes, deactivates and reactivates accounts
+ * through the screen,
  * that removing a device signs its credential out, and that a member sees and removes only their
  * own devices.
  * No request interception or rewriting.
  *
- * Devices link through the real pairing routes, so the server must be a release build that
- * installs its bundled Meetings package on first start.
+ * Devices link through the real pairing routes, so the server installs its bundled Meetings
+ * package on first start.
  *
- * PEOPLE_SERVER  built moss-server (release, from build.sh)
+ * The owner turns Sharing on through the product's own switch. The operating system firewall
+ * prompt is scripted to approve, and the server runs with an empty PATH, so the box firewall is
+ * never probed or changed. A release build ignores the scripted prompt, so the server is a debug
+ * build that carries the module bundle:
+ *
+ *   python3 rust-spike/shell/tools/build-native-bundle.py <bundle>
+ *   MOSS_COMPILED_BUNDLE=<bundle>/release/compiled_bundle.rs cargo build -p moss-server
+ *
+ * and is copied into a folder holding build.sh's other output.
+ *
+ * PEOPLE_SERVER  that debug moss-server
  * PEOPLE_WEB     web bundle (wasm, CSS, index.html)
  * PEOPLE_OUT     scratch folder; screenshots land in PEOPLE_OUT/shots when PEOPLE_SHOTS=1
+ * PEOPLE_LAN     this computer's network address (default: the default route's source); the
+ *                server shares on it, and the second device reaches Moss there
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -48,11 +62,25 @@ const port = execFileSync("devports", ["claim", `js699-people-${process.pid}`], 
   encoding: "utf8"
 }).trim();
 const origin = `https://localhost:${port}`;
+
+// The source address of the default route, so link-local and bridge addresses are skipped.
+
+const lan =
+  process.env.PEOPLE_LAN ??
+  /\bsrc (\S+)/.exec(
+    execFileSync("ip", ["-4", "route", "get", "1.1.1.1"], { encoding: "utf8" })
+  )?.[1];
+assert(
+  lan && !lan.startsWith("127.") && !lan.startsWith("169.254."),
+  "PEOPLE_LAN names a network address"
+);
+const lanOrigin = `https://${lan}:${port}`;
 const password = "temporary-people-fixture-699-password";
 const root = new pg.Client({ connectionString: urls.bootstrap });
 const owner = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
 const jamie = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
 const anonymous = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+const remote = await request.newContext({ baseURL: lanOrigin, ignoreHTTPSErrors: true });
 execFileSync(
   "openssl",
   [
@@ -66,7 +94,7 @@ execFileSync(
     "-subj",
     "/CN=localhost",
     "-addext",
-    "subjectAltName=DNS:localhost",
+    `subjectAltName=DNS:localhost,IP:${lan}`,
     "-keyout",
     join(out, "key.pem"),
     "-out",
@@ -87,8 +115,8 @@ writeFileSync(
 writeFileSync(
   join(out, "network.json"),
   JSON.stringify({
-    listen: `127.0.0.1:${port}`,
-    origins: [origin],
+    listen: `${lan}:${port}`,
+    origins: [origin, lanOrigin],
     sharing: false,
     certificate: join(out, "certificate.pem"),
     private_key: join(out, "key.pem"),
@@ -114,14 +142,51 @@ const dbProgram = join(out, "moss-db-stand-in.sh");
 writeFileSync(dbProgram, `#!/bin/sh\necho '${JSON.stringify({ install_url: urls.bootstrap })}'\n`, {
   mode: 0o700
 });
+
+// Stands in for the operating system firewall prompt and approves the rule Moss asks for.
+
+const firewallPrompt = join(out, "firewall-prompt");
+writeFileSync(
+  firewallPrompt,
+  `#!/bin/sh
+set -eu
+[ "$2" = firewall-rule ] || exit 1
+action=$3
+shift 3
+[ "$action" = remove ] && exit 0
+name=
+port=
+while [ "$#" -gt 1 ]; do
+  case "$1" in
+    --name) name=$2 ;;
+    --port) port=$2 ;;
+  esac
+  shift 2
+done
+[ -n "$name" ] && [ -n "$port" ] || exit 1
+printf 'moss-firewall-confirmed:%s:%s\\n' "$name" "$port"
+`,
+  { mode: 0o700 }
+);
+const emptyPath = join(out, "no-programs");
+mkdirSync(emptyPath, { mode: 0o700 });
 const log = openSync(join(out, "server.log"), "a", 0o600);
 const server = spawn(
   serverBinary,
   ["serve", "--instance", out, "--web", web, "--modules", modules],
-  { stdio: ["ignore", log, log], env: { PATH: process.env.PATH, MOSS_DB_PROGRAM: dbProgram } }
+  {
+    stdio: ["ignore", log, log],
+    env: {
+      PATH: emptyPath,
+      MOSS_DB_PROGRAM: dbProgram,
+      MOSS_FIREWALL_STAND_IN: firewallPrompt,
+      MOSS_TEST_REFRESH_DIAGNOSTICS: "1"
+    }
+  }
 );
 closeSync(log);
 const headers = { origin };
+const lanHeaders = { origin: lanOrigin };
 const failures: string[] = [];
 function check(ok: boolean, label: string) {
   console.log(`${ok ? "PASS" : "FAIL"}: ${label}`);
@@ -134,9 +199,13 @@ async function pace() {
   if (tries.length >= 5) await delay(Math.max(0, tries[tries.length - 5] + 61_000 - Date.now()));
   tries.push(Date.now());
 }
+// A sign-up from another device, through the network address.
 async function signUp(name: string, email: string) {
   await pace();
-  return anonymous.post("/api/auth/sign-up/email", { headers, data: { name, email, password } });
+  return remote.post("/api/auth/sign-up/email", {
+    headers: lanHeaders,
+    data: { name, email, password }
+  });
 }
 async function signInApi(person: APIRequestContext, email: string) {
   await pace();
@@ -246,48 +315,39 @@ try {
     await delay(250);
   }
 
-  // The first account is the owner. The front door refuses every later sign-up, so the waiting
-  // accounts are added inside PostgreSQL as an imported instance would carry them, with a copy of
-  // the disposable hash, so no credential leaves the database.
+  // The first account is the owner, made on this computer.
   await pace();
   const first = await owner.post("/api/auth/sign-up/email", {
     headers,
     data: { email: "alex@example.test", name: "Alex Morgan", password }
   });
   assert.equal(first.status(), 200, "owner sign-up");
-  const ownerId = (await first.json()).user.id as string;
+
+  // The owner shares Moss on the network address, as the Sharing screen does.
+
+  await assert.rejects(anonymous.get(`${lanOrigin}/api/hello`), /ECONNREFUSED/);
+  const shared = await owner.put("/api/network", { headers, data: { sharing: true } });
+  assert.equal(shared.status(), 200, `sharing on: ${await shared.text()}`);
+  assert.equal((await remote.get("/api/hello")).status(), 200, "the network address answers");
+
+  // New sign-ups starts off: the network address is refused, and so is this computer.
+  const closed = await anonymous.get("/api/sign-up/status");
+  check((await closed.json()).open === false, "new sign-ups start off");
   const late = await signUp("Late Comer", "late@example.test");
   check(
-    late.status() === 403 && (await late.json()).code === "setup_is_complete",
-    `a sign-up after the owner is refused at the front door (${late.status()})`
+    late.status() === 403 && (await late.json()).code === "setup_is_local_only",
+    `a sign-up from another device is refused while off (${late.status()})`
   );
-  check((await userId("late@example.test")) === undefined, "no account made by a late sign-up");
-  for (const [name, email] of [
-    ["Jamie Cole", "jamie@example.test"],
-    ["Sam Lee", "sam@example.test"],
-    ["Rita Reed", "rita@example.test"]
-  ]) {
-    const id = randomUUID();
-    await root.query(
-      "INSERT INTO app.users(id,name,email,email_verified,created_at,updated_at,is_instance_admin,status) VALUES($1,$2,$3,false,now(),now(),false,'pending')",
-      [id, name, email]
-    );
-    await root.query(
-      "INSERT INTO app.auth_accounts(id,account_id,provider_id,user_id,password,created_at,updated_at) SELECT $1::uuid,$2::uuid::text,'credential',$2::uuid,password,now(),now() FROM app.auth_accounts WHERE user_id=$3 AND provider_id='credential'",
-      [randomUUID(), id, ownerId]
-    );
-  }
-  const pending = await root.query(
-    "SELECT count(*)::int AS n FROM app.users WHERE status = 'pending'"
-  );
-  check(pending.rows[0].n === 3, "three accounts wait for approval");
-  // Sign-in hands out a session, but every request on it is refused until approval.
-  await signInApi(jamie, "jamie@example.test");
-  const held = await jamie.get("/api/me", { headers });
+  await pace();
+  const local = await anonymous.post("/api/auth/sign-up/email", {
+    headers,
+    data: { name: "Late Comer", email: "late@example.test", password }
+  });
   check(
-    held.status() === 403 && (await held.json()).code === "account_pending_approval",
-    `a waiting account is refused until approved (${held.status()})`
+    local.status() === 403 && (await local.json()).code === "setup_is_complete",
+    `a sign-up on this computer is refused while off (${local.status()})`
   );
+  check((await userId("late@example.test")) === undefined, "no account made while off");
 
   browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
   const signIn = async (page: Page, email: string) => {
@@ -372,6 +432,84 @@ try {
   watch(admin, "administrator");
   await signIn(admin, "alex@example.test");
   await open(admin, "/settings/people", "People");
+  const pane = admin.locator(".you-pane");
+  const signups = section(admin, "Sign-ups");
+  const toggle = signups.getByLabel("Allow new sign-ups");
+  // The switch is disabled until the saved value has loaded.
+  await admin.waitForFunction(() => {
+    const input = document.querySelector<HTMLInputElement>(
+      "input[aria-label='Allow new sign-ups']"
+    );
+    return input !== null && !input.disabled;
+  });
+  check(!(await toggle.isChecked()), "People shows New sign-ups off");
+
+  // A second device on the network sees sign-ups closed.
+  const handset = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 390, height: 844 },
+    colorScheme: "light"
+  });
+  const phone = await handset.newPage();
+  watch(phone, "second device");
+  const panel = phone.locator(".auth-panel");
+  await phone.goto(lanOrigin + "/sign-up");
+  await panel.getByText("Moss is not taking new accounts.").waitFor();
+  check((await phone.locator("form#sign-up").count()) === 0, "the closed page offers no form");
+  check(await fits(phone), "the closed sign-up page fits a phone");
+  await shot(panel, "sign-up-closed");
+
+  // The administrator turns New sign-ups on.
+  await signups.locator(".jds-switch").click();
+  await says(signups, "Sign-ups allowed", "turning sign-ups on reports on the section");
+  check(await toggle.isChecked(), "New sign-ups is on");
+  await shot(signups, "people-sign-ups-on");
+  const audit0 = await root.query(
+    "SELECT count(*)::int AS n FROM app.admin_audit_events WHERE action = 'registration.update'"
+  );
+  check(audit0.rows[0].n === 1, "turning sign-ups on is in the audit log");
+
+  // Jamie signs up on the second device and waits.
+  await phone.goto(lanOrigin + "/sign-in");
+  await phone.getByRole("link", { name: "Create an account" }).click();
+  await phone.getByLabel("Name", { exact: true }).fill("Jamie Cole");
+  await phone.getByLabel("Email", { exact: true }).fill("jamie@example.test");
+  await phone.getByLabel("Password", { exact: true }).fill(password);
+  await pace();
+  await phone.getByRole("button", { name: "Create account", exact: true }).click();
+  await panel
+    .getByText("Account created. Your account is waiting for an admin to approve it.")
+    .waitFor();
+  check(await fits(phone), "the sign-up page fits a phone");
+  await shot(panel, "sign-up-waiting");
+  await phone.goto(lanOrigin + "/today");
+  check(new URL(phone.url()).pathname === "/sign-in", "a waiting account is sent to sign in");
+  await panel.getByText("Your account is waiting for an admin to approve it.").waitFor();
+  await shot(panel, "sign-in-waiting");
+
+  // Two more sign-ups from the network address.
+  for (const [name, email] of [
+    ["Sam Lee", "sam@example.test"],
+    ["Rita Reed", "rita@example.test"]
+  ]) {
+    const made = await signUp(name, email);
+    check(made.status() === 200, `${name} signs up from another device (${made.status()})`);
+  }
+  const pending = await root.query(
+    "SELECT count(*)::int AS n FROM app.users WHERE status = 'pending' AND NOT is_instance_admin"
+  );
+  check(pending.rows[0].n === 3, "three accounts wait for approval");
+  // Sign-in hands out a session, but every request on it is refused until approval.
+  await signInApi(jamie, "jamie@example.test");
+  for (const path of ["/api/me", "/api/admin/users", "/api/admin/devices"]) {
+    const held = await jamie.get(path, { headers });
+    check(
+      held.status() === 403 && (await held.json()).code === "account_pending_approval",
+      `a waiting account is refused at ${path} (${held.status()})`
+    );
+  }
+
+  await open(admin, "/settings/people", "People");
   const waiting = section(admin, "Waiting for approval");
   await item(admin, "Rita Reed").waitFor();
   check(
@@ -382,7 +520,6 @@ try {
     (await item(admin, "Alex Morgan").innerText()).includes("(you)"),
     "your own row is marked (you)"
   );
-  const pane = admin.locator(".you-pane");
   const paneText = await pane.innerText();
   check(!paneText.includes("@example.test"), "People shows no email addresses");
   await shot(pane, "people-admin-waiting");
@@ -405,6 +542,83 @@ try {
   await waiting.locator(".jds-caption", { hasText: "No one is waiting." }).waitFor();
   await shot(pane, "people-admin-rejected");
   check((await signInApi(jamie, "jamie@example.test")).status() === 200, "approved Jamie signs in");
+  check((await jamie.get("/api/me", { headers })).status() === 200, "approved Jamie reaches Moss");
+  await pace();
+  const rita = await remote.post("/api/auth/sign-in/email", {
+    headers: lanHeaders,
+    data: { email: "rita@example.test", password }
+  });
+  check(rita.status() === 401, `the rejected account cannot sign in (${rita.status()})`);
+
+  // Jamie signs in afresh on the second device and gets in. Today's sections come from modules,
+  // so the shot waits for the first-start module install to finish.
+
+  for (let attempt = 0; attempt < 90; attempt++) {
+    if ((await owner.get("/api/modules/catalog-view")).status() === 200) break;
+    await delay(2_000);
+  }
+  await handset.clearCookies();
+  await phone.goto(lanOrigin + "/sign-in");
+  await phone.getByLabel("Email", { exact: true }).fill("jamie@example.test");
+  await phone.getByLabel("Password", { exact: true }).fill(password);
+  await pace();
+  await phone.getByRole("button", { name: "Sign in", exact: true }).click();
+  await phone.waitForURL((url) => url.pathname === "/today", { timeout: 60_000 });
+  await phone
+    .locator("button[aria-haspopup=menu]")
+    .first()
+    .waitFor({ state: "attached", timeout: 60_000 });
+  const settled = await phone
+    .getByText("Loading Today")
+    .waitFor({ state: "detached", timeout: 60_000 })
+    .then(
+      () => true,
+      () => false
+    );
+  const greeted = await phone
+    .getByText(/,\s*Jamie/i)
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
+    .then(
+      () => true,
+      () => false
+    );
+  // Module sections render inside their own sandboxed frames.
+  const planned = await phone
+    .frameLocator("[data-module-section=calendar] iframe")
+    .getByRole("heading", { name: "Your day, laid out" })
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
+    .then(
+      () => true,
+      () => false
+    );
+  const loadErrors: string[] = [];
+  for (const frame of phone.frames()) {
+    loadErrors.push(
+      ...(await frame
+        .getByText(/couldn.t load|could not be loaded|failed to load/i)
+        .allTextContents())
+    );
+  }
+  check(settled, "approved Jamie's Today finishes loading on the second device");
+  check(greeted, "approved Jamie's Today greets Jamie");
+  check(planned, "approved Jamie's Today shows the day plan");
+  check(
+    loadErrors.length === 0,
+    `approved Jamie's Today shows no load errors${loadErrors.length ? `: ${loadErrors.join(" | ")}` : ""}`
+  );
+  await shot(phone.locator("body"), "second-device-approved");
+
+  // Turning New sign-ups off closes the door again.
+  await signups.locator(".jds-switch").click();
+  await says(signups, "Sign-ups stopped", "turning sign-ups off reports on the section");
+  const again = await signUp("Late Comer", "late@example.test");
+  check(
+    again.status() === 403 && (await again.json()).code === "setup_is_local_only",
+    `a sign-up from another device is refused once off again (${again.status()})`
+  );
+  check((await userId("late@example.test")) === undefined, "no account made once off again");
 
   // Promote, then demote with a confirm.
   const jamieRow = item(admin, "Jamie Cole");
@@ -483,12 +697,8 @@ try {
   );
 
   // Jamie removes their phone on a phone-sized screen.
-  const handset = await browser.newContext({
-    ignoreHTTPSErrors: true,
-    viewport: { width: 390, height: 844 },
-    colorScheme: "light"
-  });
   const mobile = await handset.newPage();
+  await mobile.context().clearCookies();
   watch(mobile, "member phone");
   await signIn(mobile, "jamie@example.test");
   await open(mobile, "/settings/devices", "Devices");
@@ -567,7 +777,7 @@ try {
     await ended;
   }
   if (connected) await root.end();
-  await Promise.all([owner.dispose(), jamie.dispose(), anonymous.dispose()]);
+  await Promise.all([owner.dispose(), jamie.dispose(), anonymous.dispose(), remote.dispose()]);
   execFileSync("devports", ["release", port], { stdio: "ignore" });
 }
 if (failures.length) {

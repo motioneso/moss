@@ -87,7 +87,7 @@ header cog, which stays the only way into module settings.
 | ----------------------------- | --------------------------------------------------------- | ---------------------------------------------------- | ------- | ------------------------ |
 | People and access: members    | `people`                                                  | This server / People (slice 6)                       | present | This server / People     |
 | Pending approval              | `people`                                                  | This server / People: approve and reject             | present | This server / People     |
-| Allow new registrations       | `people`                                                  | None: sign-up stays closed after the owner           | missing | This server / People     |
+| Allow new registrations       | `people`                                                  | This server / People: switch, new accounts wait      | present | This server / People     |
 | AI providers                  | `aiproviders`                                             | Settings / AI: providers, models, chat check         | present | This server / AI         |
 | Provider cards                | `aiproviders-provider-cards`                              | Settings / AI                                        | present | This server / AI         |
 | Model roles                   | `aiproviders-model-roles`                                 | Settings / AI, chat model only                       | partial | This server / AI         |

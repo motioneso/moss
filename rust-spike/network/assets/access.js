@@ -28,6 +28,8 @@ const explanation = (code, reason) =>
     INVALID_EMAIL_OR_PASSWORD: "The email or password did not match. Try again.",
     setup_is_complete: "Moss already has an owner. Go back and sign in.",
     setup_is_local_only: "Create the owner account on the computer running Moss.",
+    registration_disabled: "Moss is not taking new accounts.",
+    account_pending_approval: "Your account is waiting for an admin to approve it.",
     origin_or_sharing_refused: "This address is not allowed. Open Moss at a trusted address.",
     app_firewall_refused: "The firewall did not allow Moss. Try again.",
     host_refused: "This address is not trusted. Open Moss at its configured address."
@@ -54,27 +56,66 @@ async function call(path, method = "GET", body, timeout) {
   }
   return result;
 }
-for (const id of ["sign-in", "setup"]) {
+const waiting = "Your account is waiting for an admin to approve it.";
+// True when the signed-in account still waits for approval.
+const isWaiting = async () => {
+  const response = await fetch("/api/me", { credentials: "same-origin" });
+  if (response.status !== 403) return false;
+  const body = await response.json().catch(() => ({}));
+  return body.code === "account_pending_approval";
+};
+for (const id of ["sign-in", "setup", "sign-up"]) {
   const form = document.getElementById(id);
   if (!form) continue;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = form.querySelector("button");
     button.disabled = true;
-    say(id === "setup" ? "Creating your account…" : "Signing in…");
+    say(id === "sign-in" ? "Signing in…" : "Creating your account…");
     try {
       await call(
-        `/api/auth/${id === "setup" ? "sign-up" : "sign-in"}/email`,
+        `/api/auth/${id === "sign-in" ? "sign-in" : "sign-up"}/email`,
         "POST",
         Object.fromEntries(new FormData(form))
       );
       form.reset();
-      location.assign(id === "setup" ? "/settings/ai?setup=1" : "/today");
+      if (id === "sign-up") {
+        form.remove();
+        say(`Account created. ${waiting}`);
+      } else if (id === "sign-in" && (await isWaiting())) {
+        say(waiting);
+        button.disabled = false;
+      } else location.assign(id === "setup" ? "/settings/ai?setup=1" : "/today");
     } catch (error) {
       say(error.message);
       button.disabled = false;
     }
   });
+}
+if (document.getElementById("sign-in")) {
+  isWaiting()
+    .then((yes) => yes && say(waiting))
+    .catch(() => {});
+}
+if (document.getElementById("sign-up") || document.getElementById("sign-up-link")) {
+  call("/api/sign-up/status")
+    .then(({ open }) => {
+      const link = document.getElementById("sign-up-link");
+      if (link) link.hidden = !open;
+      const form = document.getElementById("sign-up");
+      if (!form) return;
+      if (open) {
+        form.hidden = false;
+        form.classList.add("auth-form");
+        say("");
+      } else {
+        form.remove();
+        say("Moss is not taking new accounts.");
+      }
+    })
+    .catch((error) => {
+      if (document.getElementById("sign-up")) say(error.message);
+    });
 }
 if (document.getElementById("setup") || document.getElementById("setup-link")) {
   call("/api/setup/status")

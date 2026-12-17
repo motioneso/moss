@@ -44,8 +44,12 @@ const TEST_AUTH_SECRET: &str = "jarv1s-test-better-auth-secret";
 const MIN_PASSWORD: usize = 8;
 const MAX_PASSWORD: usize = 128;
 
+/// Whether people may sign up once the owner exists. Every such account waits for approval.
+/// Only Rust Moss writes this key, so no setting carried over from an earlier install opens it.
+pub const SIGN_UPS_OPEN: &str = "registration.open";
+
 /// The settings sign-up may read before anyone is signed in.
-const PREAUTH_SETTINGS: [&str; 2] = ["registration.enabled", "registration.requires_approval"];
+const PREAUTH_SETTINGS: [&str; 1] = [SIGN_UPS_OPEN];
 
 /// The columns of `app.get_user_by_id` that [`serialize_user`] reads.
 pub const USER_FIELDS: &str = "id, email, email_verified, name, is_instance_admin, status, \
@@ -454,8 +458,9 @@ async fn insert_user(
     let client = auth_client(auth).await?;
     let sql = format!(
         "INSERT INTO app.users \
-           (id, name, email, email_verified, image, created_at, updated_at, is_instance_admin) \
-         VALUES ($1, $2, $3, false, $4, $5, $5, false) RETURNING {AUTH_USER_FIELDS}"
+           (id, name, email, email_verified, image, created_at, updated_at, is_instance_admin, \
+            status) \
+         VALUES ($1, $2, $3, false, $4, $5, $5, false, 'pending') RETURNING {AUTH_USER_FIELDS}"
     );
     let row = client
         .query_one(&sql, &[&Uuid::new_v4(), &name, &email, &image, &Utc::now()])
@@ -728,8 +733,8 @@ async fn bootstrap_owner_exists(db: &Client) -> Result<bool, ApiError> {
     Ok(row.get(0))
 }
 
-/// `readBooleanSetting` for the settings sign-up may read; both default to on.
-async fn read_flag(db: &Client, key: &'static str) -> Result<bool, ApiError> {
+/// Reads a setting sign-up may read before sign-in. A missing or malformed value is off.
+pub(crate) async fn read_flag(db: &Client, key: &'static str) -> Result<bool, ApiError> {
     if !PREAUTH_SETTINGS.contains(&key) {
         return Err(ApiError::Internal(format!(
             "pre-auth read not allowed for {key}"
@@ -744,22 +749,28 @@ async fn read_flag(db: &Client, key: &'static str) -> Result<bool, ApiError> {
     let value = row.map(|row| row.get::<_, Value>(0));
     Ok(value
         .and_then(|value| value.get("value").and_then(Value::as_bool))
-        .unwrap_or(true))
+        .unwrap_or(false))
 }
 
-/// `registrationGate`: once an owner exists, sign-up follows `registration.enabled`. It runs on
-/// the app role with no actor, reading only owner existence and the pre-auth settings.
+/// True once an owner exists and an admin has opened sign-ups. The network front door, the
+/// sign-in page and the inner gate all read this, so they cannot disagree. Runs on the app role
+/// with no actor, reading only owner existence and the pre-auth setting.
+pub async fn sign_ups_open(platform: &Platform) -> Result<bool, ApiError> {
+    let client = platform.app.client().await?;
+    Ok(bootstrap_owner_exists(&client).await? && read_flag(&client, SIGN_UPS_OPEN).await?)
+}
+
+/// `registrationGate`: the first sign-up makes the owner; later ones need sign-ups open.
 async fn registration_gate(platform: &Platform) -> Result<(), Failure> {
     let client = platform.app.client().await?;
-    if bootstrap_owner_exists(&client).await? && !read_flag(&client, "registration.enabled").await?
-    {
+    if bootstrap_owner_exists(&client).await? && !read_flag(&client, SIGN_UPS_OPEN).await? {
         return Err(registration_disabled());
     }
     Ok(())
 }
 
-/// `bootstrapFirstMossUser`: the first user becomes the owner and admin; later users are
-/// pending when the instance requires approval. Runs as the new user, under a lock, so two
+/// `bootstrapFirstMossUser`: the first user becomes the owner and admin. Later users need sign-ups
+/// open and always wait for approval. Runs as the new user, under a lock, so two
 /// first sign-ups cannot both become the owner.
 async fn bootstrap(platform: &Platform, user: &AuthUser) -> Result<(), Failure> {
     let request_id = format!("bootstrap:{}", user.id);
@@ -778,12 +789,10 @@ async fn bootstrap(platform: &Platform, user: &AuthUser) -> Result<(), Failure> 
     let owner = !bootstrap_owner_exists(db).await?;
     let status = if owner {
         "active"
-    } else if !read_flag(db, "registration.enabled").await? {
+    } else if !read_flag(db, SIGN_UPS_OPEN).await? {
         return Err(registration_disabled());
-    } else if read_flag(db, "registration.requires_approval").await? {
-        "pending"
     } else {
-        "active"
+        "pending"
     };
     db.execute(
         "UPDATE app.users SET name = $2, email = $3, is_instance_admin = $4, \

@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -21,7 +22,10 @@ use tokio_postgres::Row;
 use uuid::Uuid;
 
 use crate::access::AccessContext;
-use crate::auth::{delete_pending_user, is_uuid, resolve_access, serialize_user, USER_FIELDS};
+use crate::auth::{
+    delete_pending_user, is_uuid, read_flag, resolve_access, serialize_user, SIGN_UPS_OPEN,
+    USER_FIELDS,
+};
 use crate::db::{DataContext, Database, RuntimeRole};
 use crate::error::{json_reply, ApiError};
 use crate::http::Platform;
@@ -43,6 +47,10 @@ pub fn routes() -> Router<Arc<Platform>> {
         .route("/api/admin/users/{id}/promote", post(promote))
         .route("/api/admin/users/{id}/demote", post(demote))
         .route("/api/admin/users/{id}/reject", post(reject))
+        .route(
+            "/api/admin/registration",
+            get(read_registration).put(save_registration),
+        )
 }
 
 /// Signs one account out everywhere in a single transaction: companion devices and browser
@@ -423,6 +431,59 @@ async fn tear_down(
     audit(&cx, "user.reject", target, json!({ "status": "pending" })).await?;
     cx.commit().await?;
     Ok(json_reply(200, &json!({ "success": true })))
+}
+
+/// Whether new people may sign up after the owner. Off unless an admin turned it on.
+async fn read_registration(
+    State(platform): State<Arc<Platform>>,
+    pre_verified: Option<Extension<AccessContext>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let cx = open_as_admin(&platform, pre_verified, &headers).await?;
+    let enabled = read_flag(cx.db(), SIGN_UPS_OPEN).await?;
+    cx.commit().await?;
+    Ok(json_reply(200, &json!({ "registration": { "enabled": enabled } })))
+}
+
+/// Saves `{"enabled": bool}` as `{"value": bool}`, the shape sign-up reads.
+async fn save_registration(
+    State(platform): State<Arc<Platform>>,
+    pre_verified: Option<Extension<AccessContext>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let cx = open_as_admin(&platform, pre_verified, &headers).await?;
+    let body: Value = serde_json::from_slice(&body)
+        .ok()
+        .filter(|b: &Value| b.as_object().is_some_and(|o| o.len() == 1))
+        .ok_or_else(|| ApiError::http(400, "Send enabled"))?;
+    let on = body
+        .get("enabled")
+        .ok_or_else(|| ApiError::http(400, "Send enabled"))?
+        .as_bool()
+        .ok_or_else(|| ApiError::http(400, "Use true or false"))?;
+    cx.db()
+        .execute(
+            "INSERT INTO app.instance_settings (key, value, updated_by_user_id) \
+             VALUES ($1, $2, $3) \
+             ON CONFLICT (key) DO UPDATE \
+               SET value = EXCLUDED.value, \
+                   updated_by_user_id = EXCLUDED.updated_by_user_id, \
+                   updated_at = now()",
+            &[&SIGN_UPS_OPEN, &json!({ "value": on }), &cx.actor_user_id()],
+        )
+        .await?;
+    audit_event(
+        &cx,
+        "registration.update",
+        "setting",
+        SIGN_UPS_OPEN,
+        json!({ "value": on }),
+    )
+    .await?;
+    let enabled = read_flag(cx.db(), SIGN_UPS_OPEN).await?;
+    cx.commit().await?;
+    Ok(json_reply(200, &json!({ "registration": { "enabled": enabled } })))
 }
 
 async fn reject(
