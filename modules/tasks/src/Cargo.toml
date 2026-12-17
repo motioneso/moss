@@ -52,3 +52,7 @@ path = "../tests/briefing_tasks.rs"
 [[test]]
 name = "briefing_actions"
 path = "../tests/briefing_actions.rs"
+
+[[test]]
+name = "drift_tasks"
+path = "../tests/drift_tasks.rs"

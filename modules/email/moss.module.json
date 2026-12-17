@@ -4,9 +4,10 @@
   "name": "Email",
   "description": "Keeps the cached mail messages that Connectors fills in, and the Email settings for briefings, task capture and drafted replies. It never contacts a mail service.",
   "publisher": "Moss",
-  "version": "0.5.1",
+  "version": "0.5.3",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
+  "fuelLimit": 200000000,
   "capabilities": [
     {
       "port": "kv",
@@ -24,6 +25,11 @@
         "email.thread",
         "email.recent"
       ]
+    },
+    {
+      "port": "context",
+      "operations": ["read"],
+      "resources": ["call"]
     },
     {
       "port": "ai",
@@ -57,57 +63,109 @@
     {
       "method": "GET",
       "path": "/messages",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List email messages"
+      }
     },
     {
       "method": "GET",
       "path": "/messages/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email message"
+      }
     },
     {
       "method": "GET",
       "path": "/briefing-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email briefing settings",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/briefing-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email briefing settings",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/task-creation-mode",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email task creation mode",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/task-creation-mode",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email task creation mode",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/briefing-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email briefing source selection",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/briefing-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email briefing source selection",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/draft-policy",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email draft policy",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/draft-policy",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email draft policy",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/understand",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Analyze email thread"
+      }
     }
   ],
   "provides": {
@@ -209,6 +267,10 @@
     {
       "id": "email.thread-reads",
       "description": "Connectors reads saved threads, newer replies, recent messages and saved triage for the signed-in person only, asks Email to triage one message, and reads one message's reply details for drafting. Another person's mail is never reachable, even through a share."
+    },
+    {
+      "id": "email.monitor-signals",
+      "description": "The proactive scan reads recent cached mail from accounts that allow Email and collects reply or time-sensitive signals within the installed host's bounded call budget. A single ordinary email signal stays below the card threshold."
     }
   ],
   "tools": {},
@@ -230,5 +292,8 @@
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

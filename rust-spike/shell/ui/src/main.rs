@@ -1,6 +1,13 @@
+mod agent_signin;
+mod ai_chat_check;
+mod ai_settings;
+mod ai_yolo;
 mod api;
 mod chat;
+mod chat_attachments;
 mod chat_cards;
+mod chat_md;
+mod chat_mute;
 mod email_refresh;
 mod focus;
 mod frame;
@@ -10,6 +17,7 @@ mod module_catalog;
 mod module_controls;
 mod module_detail;
 mod module_install;
+mod module_keys;
 mod module_lifecycle;
 mod module_package_import;
 mod module_registries;
@@ -17,9 +25,15 @@ mod module_requests;
 mod module_trust;
 mod module_update;
 mod modules_page;
+mod notifications;
 mod scratchpad;
+mod server_people;
+mod settings_page;
 mod today;
+mod today_data;
 mod weather;
+mod you_assistant;
+mod you_settings;
 
 use wasm_bindgen::JsCast;
 

@@ -13,7 +13,8 @@ const FRESH_MINUTES: i64 = 15;
 const STALLED_MINUTES: i64 = 2;
 const MAX_FAILURES: i64 = 3;
 const NO_BROWSER: &str = "No dedicated Outlook browser is configured for this account.";
-const CHANGED: &str = "Dedicated browser binding changed. Restore the configured source before reconnecting.";
+const CHANGED: &str =
+    "Dedicated browser binding changed. Restore the configured source before reconnecting.";
 const CONNECT_FIRST: &str = "Connect Outlook calendar first.";
 
 fn now(host: &impl Host) -> Result<DateTime<Utc>> {
@@ -30,12 +31,19 @@ fn iso(at: DateTime<Utc>) -> String {
 }
 
 fn time(value: &Value) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value.as_str()?).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(value.as_str()?)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 fn account(host: &impl Host) -> Result<Option<Value>> {
     let rows = kv(host, "get", "connectors.accounts", json!({}))?;
-    Ok(rows.as_array().into_iter().flatten().find(|a| a["providerId"] == OUTLOOK_PROVIDER).cloned())
+    Ok(rows
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|a| a["providerId"] == OUTLOOK_PROVIDER)
+        .cloned())
 }
 
 fn health(host: &impl Host, id: &str) -> Result<Value> {
@@ -48,19 +56,35 @@ fn save(host: &impl Host, id: &str, previous: &Value, update: Value) -> Result<(
     for (k, v) in update.as_object().into_iter().flatten() {
         next.insert(k.clone(), v.clone());
     }
-    kv(host, "set", "connectors.outlook-health", json!({"accountId":id,"value":next}))?;
+    kv(
+        host,
+        "set",
+        "connectors.outlook-health",
+        json!({"accountId":id,"value":next}),
+    )?;
     Ok(())
 }
 
 /// Saves only while the stored health still names this run as current. The check and the write
 /// are one database statement, so a newer run cannot be overwritten. False means superseded.
-fn save_fenced(host: &impl Host, id: &str, previous: &Value, update: Value, run: &str) -> Result<bool> {
+fn save_fenced(
+    host: &impl Host,
+    id: &str,
+    previous: &Value,
+    update: Value,
+    run: &str,
+) -> Result<bool> {
     let mut next: Map<String, Value> = previous.as_object().cloned().unwrap_or_default();
     for (k, v) in update.as_object().into_iter().flatten() {
         next.insert(k.clone(), v.clone());
     }
     next.insert("currentRun".into(), json!(run));
-    let done = kv(host, "set", "connectors.outlook-health", json!({"accountId":id,"value":next,"fenceRun":run}))?;
+    let done = kv(
+        host,
+        "set",
+        "connectors.outlook-health",
+        json!({"accountId":id,"value":next,"fenceRun":run}),
+    )?;
     Ok(done["saved"] == true)
 }
 
@@ -70,7 +94,12 @@ fn shown_state(health: &Value, at: DateTime<Utc>) -> &'static str {
     let state = health["state"].as_str().unwrap_or("collecting");
     let finished = time(&health["lastCompleteAt"]);
     match state {
-        "collecting" if time(&health["attemptedAt"]).is_some_and(|t| at - t > Duration::minutes(STALLED_MINUTES)) => "stale",
+        "collecting"
+            if time(&health["attemptedAt"])
+                .is_some_and(|t| at - t > Duration::minutes(STALLED_MINUTES)) =>
+        {
+            "stale"
+        }
         "current" if finished.is_none_or(|f| at - f > Duration::minutes(FRESH_MINUTES)) => "stale",
         "collecting" => "collecting",
         "current" => "current",
@@ -88,13 +117,17 @@ fn status_body(host: &impl Host) -> Result<Value> {
     let available = binding["available"] == true && binding["mine"] == true;
     let found = account(host)?.filter(|a| a["status"] == "active");
     let Some(found) = found else {
-        return Ok(json!({"available":available,"connected":false,"state":"disconnected",
-            "lastCompleteAt":null,"windowStart":null,"windowEnd":null,"unconfirmed":0}));
+        return Ok(
+            json!({"available":available,"connected":false,"state":"disconnected",
+            "lastCompleteAt":null,"windowStart":null,"windowEnd":null,"unconfirmed":0}),
+        );
     };
     let h = health(host, found["id"].as_str().unwrap_or(""))?;
-    Ok(json!({"available":available,"connected":true,"state":shown_state(&h, now(host)?),
+    Ok(
+        json!({"available":available,"connected":true,"state":shown_state(&h, now(host)?),
         "lastCompleteAt":h["lastCompleteAt"],"windowStart":h["windowStart"],"windowEnd":h["windowEnd"],
-        "unconfirmed":h["unconfirmed"].as_i64().unwrap_or(0)}))
+        "unconfirmed":h["unconfirmed"].as_i64().unwrap_or(0)}),
+    )
 }
 
 pub fn status(host: &impl Host) -> Result<(u16, Value)> {
@@ -107,7 +140,10 @@ fn guard(host: &impl Host, existing: Option<&Value>) -> Result<Value> {
     if binding["available"] != true || binding["mine"] != true {
         return Err(Error::new(403, NO_BROWSER));
     }
-    let saved = existing.and_then(|a| a["id"].as_str()).map(|id| health(host, id)).transpose()?;
+    let saved = existing
+        .and_then(|a| a["id"].as_str())
+        .map(|id| health(host, id))
+        .transpose()?;
     let drifted = saved
         .as_ref()
         .and_then(|h| h["bindingFingerprint"].as_str())
@@ -165,10 +201,15 @@ fn unschedule(host: &impl Host, id: &str) {
 
 fn collecting(host: &impl Host, id: &str, binding: &Value) -> Result<()> {
     let previous = health(host, id)?;
-    save(host, id, &previous, json!({
-        "state":"collecting","attemptedAt":iso(now(host)?),"failures":0,
-        "bindingFingerprint":binding["fingerprint"],
-    }))
+    save(
+        host,
+        id,
+        &previous,
+        json!({
+            "state":"collecting","attemptedAt":iso(now(host)?),"failures":0,
+            "bindingFingerprint":binding["fingerprint"],
+        }),
+    )
 }
 
 pub fn connect(host: &impl Host) -> Result<(u16, Value)> {
@@ -176,18 +217,33 @@ pub fn connect(host: &impl Host) -> Result<(u16, Value)> {
     let binding = guard(host, existing.as_ref())?;
     let secret = json!({"kind":"browser-binding","readOnly":true});
     let saved = match &existing {
-        Some(a) => kv(host, "set", "connectors.account-write", json!({
-            "action":"update","id":a["id"],"status":"active","scopes":["calendar.readonly"],"tokenPayload":secret,
-        }))?,
-        None => kv(host, "set", "connectors.account-write", json!({
-            "action":"create","providerId":OUTLOOK_PROVIDER,"status":"active",
-            "scopes":["calendar.readonly"],"tokenPayload":secret,
-        }))?,
+        Some(a) => kv(
+            host,
+            "set",
+            "connectors.account-write",
+            json!({
+                "action":"update","id":a["id"],"status":"active","scopes":["calendar.readonly"],"tokenPayload":secret,
+            }),
+        )?,
+        None => kv(
+            host,
+            "set",
+            "connectors.account-write",
+            json!({
+                "action":"create","providerId":OUTLOOK_PROVIDER,"status":"active",
+                "scopes":["calendar.readonly"],"tokenPayload":secret,
+            }),
+        )?,
     };
     let Some(id) = saved["id"].as_str() else {
         return Err(Error::new(409, CONNECT_FIRST));
     };
-    kv(host, "set", "connectors.feature-grants", json!({"accountId":id,"value":{"calendar":true,"email":false},"audit":[]}))?;
+    kv(
+        host,
+        "set",
+        "connectors.feature-grants",
+        json!({"accountId":id,"value":{"calendar":true,"email":false},"audit":[]}),
+    )?;
     collecting(host, id, &binding)?;
     schedule(host, id);
     start(host, id)?;
@@ -211,7 +267,12 @@ pub fn disconnect(host: &impl Host) -> Result<(u16, Value)> {
     guard(host, existing.as_ref())?;
     if let Some(found) = existing.filter(|a| a["status"] == "active") {
         let id = found["id"].as_str().unwrap_or("");
-        kv(host, "set", "connectors.account-write", json!({"action":"revoke","id":id}))?;
+        kv(
+            host,
+            "set",
+            "connectors.account-write",
+            json!({"action":"revoke","id":id}),
+        )?;
         let previous = health(host, id)?;
         save(host, id, &previous, json!({"state":"disconnected"}))?;
         unschedule(host, id);
@@ -227,9 +288,15 @@ fn outcome(name: &str) -> std::result::Result<String, String> {
 /// view through the host and queues the next. The last step imports into Calendar.
 pub fn handle(host: &impl Host, payload: &str) -> std::result::Result<String, String> {
     let job: Value = serde_json::from_str(payload).map_err(|_| "Invalid Outlook calendar job")?;
-    let id = job["parameters"]["account-id"].as_str().ok_or("Invalid Outlook calendar job")?;
-    let run = job["parameters"]["run-id"].as_str().filter(|_| job["parameters"]["begun"] == true);
-    run_step(host, id, run).map_err(|e| e.message).and_then(outcome)
+    let id = job["parameters"]["account-id"]
+        .as_str()
+        .ok_or("Invalid Outlook calendar job")?;
+    let run = job["parameters"]["run-id"]
+        .as_str()
+        .filter(|_| job["parameters"]["begun"] == true);
+    run_step(host, id, run)
+        .map_err(|e| e.message)
+        .and_then(outcome)
 }
 
 fn run_step(host: &impl Host, id: &str, run: Option<&str>) -> Result<&'static str> {
@@ -243,12 +310,15 @@ fn run_step(host: &impl Host, id: &str, run: Option<&str>) -> Result<&'static st
     let at = now(host)?;
     let run = match run {
         // A newer run began after this one, so this one must not write over its result.
-        Some(run) if previous["currentRun"].as_str().is_some_and(|c| c != run) => return Ok("superseded"),
+        Some(run) if previous["currentRun"].as_str().is_some_and(|c| c != run) => {
+            return Ok("superseded")
+        }
         Some(run) => run.to_string(),
         None => {
             let state = previous["state"].as_str().unwrap_or("collecting");
             let busy = state == "collecting"
-                && time(&previous["attemptedAt"]).is_some_and(|t| at - t <= Duration::minutes(STALLED_MINUTES));
+                && time(&previous["attemptedAt"])
+                    .is_some_and(|t| at - t <= Duration::minutes(STALLED_MINUTES));
             if matches!(state, "sign-in-needed" | "source-changed" | "disconnected")
                 || previous["failures"].as_i64().unwrap_or(0) >= MAX_FAILURES
                 || binding["available"] != true
@@ -256,15 +326,31 @@ fn run_step(host: &impl Host, id: &str, run: Option<&str>) -> Result<&'static st
             {
                 return Ok("skipped");
             }
-            if previous["bindingFingerprint"].as_str().is_some_and(|f| Some(f) != binding["fingerprint"].as_str()) {
-                save(host, id, &previous, json!({"state":"source-changed","attemptedAt":iso(at)}))?;
+            if previous["bindingFingerprint"]
+                .as_str()
+                .is_some_and(|f| Some(f) != binding["fingerprint"].as_str())
+            {
+                save(
+                    host,
+                    id,
+                    &previous,
+                    json!({"state":"source-changed","attemptedAt":iso(at)}),
+                )?;
                 return Ok("skipped");
             }
             if busy {
                 return Ok("busy");
             }
-            let run = host.call("context", "uuid", "new", json!({}))?["id"].as_str().unwrap_or("").to_string();
-            save(host, id, &previous, json!({"state":"collecting","attemptedAt":iso(at),"bindingFingerprint":binding["fingerprint"],"currentRun":run}))?;
+            let run = host.call("context", "uuid", "new", json!({}))?["id"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            save(
+                host,
+                id,
+                &previous,
+                json!({"state":"collecting","attemptedAt":iso(at),"bindingFingerprint":binding["fingerprint"],"currentRun":run}),
+            )?;
             run
         }
     };
@@ -289,20 +375,36 @@ fn run_step(host: &impl Host, id: &str, run: Option<&str>) -> Result<&'static st
         return Ok("continued");
     }
     let scan = &step["scan"];
-    let imported = Client(host).api("calendar", "importCalendarMirror", json!({"connectorAccountId":id,"batch":scan}));
+    let imported = Client(host).api(
+        "calendar",
+        "importCalendarMirror",
+        json!({"connectorAccountId":id,"batch":scan}),
+    );
     let finished = now(host)?;
     match imported {
         Ok(done) => {
-            let saved = save_fenced(host, id, &previous, json!({
-                "state":"current","lastCompleteAt":scan["observedAt"].as_str().map_or_else(|| iso(finished), String::from),"failures":0,"attemptedAt":iso(at),
-                "windowStart":scan["windowStart"],"windowEnd":scan["windowEnd"],"timeZone":scan["timeZone"],
-                "unconfirmed":done["unconfirmed"].as_i64().unwrap_or(0),
-            }), &run)?;
+            let saved = save_fenced(
+                host,
+                id,
+                &previous,
+                json!({
+                    "state":"current","lastCompleteAt":scan["observedAt"].as_str().map_or_else(|| iso(finished), String::from),"failures":0,"attemptedAt":iso(at),
+                    "windowStart":scan["windowStart"],"windowEnd":scan["windowEnd"],"timeZone":scan["timeZone"],
+                    "unconfirmed":done["unconfirmed"].as_i64().unwrap_or(0),
+                }),
+                &run,
+            )?;
             Ok(if saved { "imported" } else { "superseded" })
         }
         Err(_) => {
             let failures = previous["failures"].as_i64().unwrap_or(0) + 1;
-            let saved = save_fenced(host, id, &previous, json!({"state":"partial","failures":failures,"attemptedAt":iso(at)}), &run)?;
+            let saved = save_fenced(
+                host,
+                id,
+                &previous,
+                json!({"state":"partial","failures":failures,"attemptedAt":iso(at)}),
+                &run,
+            )?;
             Ok(if saved { "failed" } else { "superseded" })
         }
     }

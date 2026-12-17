@@ -16,7 +16,7 @@ use std::{
 
 pub fn routes(admin: Arc<Admin>) -> Router {
     Router::new()
-        .route("/settings/updates", get(page))
+        .route("/settings-pane/updates", get(page))
         .route(
             "/updates-screen.js",
             get(|| async {
