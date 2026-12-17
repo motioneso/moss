@@ -1,6 +1,6 @@
 //! This server / Updates, for admins. Checks the signed feed, installs a found release through
 //! a detached helper that survives the restart, and reports server health as counts and sizes.
-use crate::module_admin::{require_admin, say, Admin};
+use crate::module_admin::{require_admin_for, say, Admin};
 use axum::{
     extract::State,
     http::StatusCode,
@@ -30,13 +30,20 @@ const JOBS_QUIET_SECS: u64 = 60;
 const JOB_RUN_LIMIT_SECS: u64 = 30 * 60;
 const STOPPED: &str = "app_update_stopped";
 
+const ADMIN_ONLY: &str = "Only an admin can see or change updates. Ask an admin.";
+
+async fn require_admin(admin: &Admin, access: &AccessContext) -> Result<(), Response> {
+    require_admin_for(admin, access, ADMIN_ONLY).await
+}
+
 pub struct Server {
     pub admin: Arc<Admin>,
     /// The chat helper's folder, when this server has one.
     pub runner: Option<PathBuf>,
     /// Unix seconds when this server started.
     pub started: u64,
-    check: tokio::sync::Mutex<()>,
+    /// Held by a check, and by an install while it starts, so the two never overlap.
+    busy: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Server {
@@ -45,7 +52,7 @@ impl Server {
             admin,
             runner,
             started: now(),
-            check: tokio::sync::Mutex::new(()),
+            busy: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 }
@@ -68,7 +75,7 @@ fn updates(instance: &Path) -> Option<Updates> {
 fn row_for(updates: Option<&Updates>) -> Value {
     let Some(updates) = updates else {
         return json!({"version":null,"checkedAt":null,"latest":null,"failed":false,
-                      "install":null,"canUpdate":false});
+                      "checkError":null,"install":null,"canUpdate":false});
     };
     let mut row = updates.version_row();
     row["failed"] = json!(row["failed"].as_bool().unwrap_or(false));
@@ -101,28 +108,46 @@ async fn check(
     let Some(updates) = updates(&server.admin.instance) else {
         return say(StatusCode::CONFLICT, "This copy of Moss can't update itself.");
     };
-    let Ok(_one) = server.check.try_lock() else {
-        return say(StatusCode::CONFLICT, "Already checking for updates.");
+    let Ok(_one) = server.busy.clone().try_lock_owned() else {
+        return busy_row(&server, "Moss is already checking or installing an update.").await;
     };
     let checked = tokio::task::spawn_blocking(move || {
         if install_running(&updates) {
-            return Err((StatusCode::CONFLICT, "An update is already installing."));
+            return Err(row_with_busy(
+                &updates,
+                "An update is already installing.",
+            ));
         }
-        updates
-            .run_check()
-            .map(|_| row_for(Some(&updates)))
-            .map_err(|failure| match failure.code {
-                "app_update_check_failed" => {
-                    (StatusCode::BAD_GATEWAY, "Couldn't reach the update server.")
-                }
-                code => (StatusCode::BAD_GATEWAY, message(code)),
-            })
+        // A failed check is still a row: it keeps the last release found and carries the cause.
+        let _ = updates.run_check();
+        Ok(row_for(Some(&updates)))
     })
     .await;
     match checked {
-        Ok(Ok(row)) => Json(row).into_response(),
-        Ok(Err((status, text))) => say(status, text),
-        Err(_) => say(StatusCode::BAD_GATEWAY, "Couldn't reach the update server."),
+        Ok(Ok(row)) | Ok(Err(row)) => Json(row).into_response(),
+        Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't check for updates."),
+    }
+}
+
+fn row_with_busy(updates: &Updates, text: &str) -> Value {
+    let mut row = row_for(Some(updates));
+    row["busy"] = json!(text);
+    row
+}
+
+/// The answer to a second check: the saved row plus the reason nothing ran.
+async fn busy_row(server: &Server, text: &'static str) -> Response {
+    let instance = server.admin.instance.clone();
+    match tokio::task::spawn_blocking(move || {
+        let updates = updates(&instance);
+        let mut row = row_for(updates.as_ref());
+        row["busy"] = json!(text);
+        row
+    })
+    .await
+    {
+        Ok(row) => Json(row).into_response(),
+        Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't check for updates."),
     }
 }
 
@@ -133,8 +158,16 @@ async fn install(
     if let Err(response) = require_admin(&server.admin, &access).await {
         return response;
     }
+    let Ok(one) = server.busy.clone().try_lock_owned() else {
+        return say(StatusCode::CONFLICT, "Moss is checking for updates. Try again in a moment.");
+    };
     let instance = server.admin.instance.clone();
-    match tokio::task::spawn_blocking(move || start(&instance)).await {
+    let started = tokio::task::spawn_blocking(move || {
+        let _one = one;
+        start(&instance)
+    })
+    .await;
+    match started {
         Ok(Ok(state)) => (StatusCode::ACCEPTED, Json(state)).into_response(),
         Ok(Err(text)) => say(StatusCode::CONFLICT, text),
         Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't start the update."),
@@ -152,9 +185,11 @@ fn start(instance: &Path) -> Result<Value, &'static str> {
     if row["latest"].as_str().is_none_or(|latest| latest == from) {
         return Err("Check for updates first.");
     }
-    let held = lock(&updates.programs).map_err(|_| "An update is already installing.")?;
+    let Ok(held) = lock(&updates.programs) else {
+        return Ok(already_running(&updates));
+    };
     if install_running(&updates) {
-        return Err("An update is already installing.");
+        return Ok(already_running(&updates));
     }
     let executable = std::env::current_exe().map_err(|_| "Couldn't start the update.")?;
     // A systemd service kills remaining members of its cgroup when its main process exits.
@@ -205,6 +240,16 @@ fn start(instance: &Path) -> Result<Value, &'static str> {
         let _ = child.wait();
     });
     Ok(public(&state))
+}
+
+/// The answer to an install asked for while one runs: that install's own state.
+fn already_running(updates: &Updates) -> Value {
+    let mut state = install_state(updates);
+    if !state.is_object() || state["state"] != "running" {
+        state = json!({"state":"running","from":updates.current(),"startedAt":now(),"finished":0});
+    }
+    state["alreadyRunning"] = json!(true);
+    state
 }
 
 /// The `moss-server update-install <instance>` helper. Runs the updater and records progress
@@ -458,6 +503,26 @@ mod tests {
         let settled = install_state(&updates);
         assert_eq!((settled["state"].as_str(), settled["version"].as_str()), (Some("done"), Some("7.2.0")));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_second_install_gets_the_running_one_not_an_error() {
+        let (root, updates) = programs();
+        let running = json!({"state":"running","from":"7.1.0","startedAt":now(),"finished":3});
+        write_install(&root, &running).unwrap();
+        let answer = already_running(&updates);
+        assert_eq!((answer["state"].as_str(), answer["finished"].as_u64()), (Some("running"), Some(3)));
+        assert_eq!(answer["alreadyRunning"], true);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_check_and_an_install_share_one_lock() {
+        let busy = Arc::new(tokio::sync::Mutex::new(()));
+        let first = busy.clone().try_lock_owned().unwrap();
+        assert!(busy.clone().try_lock_owned().is_err(), "second caller must be refused");
+        drop(first);
+        assert!(busy.clone().try_lock_owned().is_ok());
     }
 
     #[test]

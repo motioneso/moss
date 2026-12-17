@@ -36,28 +36,39 @@ pub fn message(code: &str) -> &'static str {
         "app_update_failed_rolled_back" => "Update failed. Your previous version is running.",
         "app_update_recovery_needed" => "Moss needs your help to finish the update.",
         "app_update_verify_failed" => "This update is not signed by Moss.",
+        "app_update_no_network" => "Moss can't reach the internet. Check the connection and try again.",
+        "app_update_feed_unavailable" => {
+            "The update server isn't answering right now. Try again later."
+        }
+        "app_update_busy" => "Another update check or install is already running.",
+        "app_update_not_set_up" => "Updates aren't set up on this server.",
+        "app_update_plan_unwritable" => {
+            "Moss can't save its update settings. Check that its program folder is writable."
+        }
+        "app_update_helper_missing" => {
+            "The Moss updater program is missing or won't start. Reinstall Moss."
+        }
+        "app_update_timeout" => "The update check took too long. Try again.",
+        "app_update_bad_reply" => "The update server's answer couldn't be read.",
         _ => "Could not check for updates.",
     }
 }
 
 /// Maps the updater's stderr to one of its fixed public codes.
 pub fn code_from(stderr: &str) -> &'static str {
-    // A rate-limited or erroring feed is only a failed check for the person at the desktop.
+    // A rate-limited or erroring feed is a temporary refusal, not a broken install.
     if stderr.contains("app_update_feed_skip") {
-        return "app_update_check_failed";
+        return "app_update_feed_unavailable";
     }
     for code in [
         "app_update_failed_rolled_back",
         "app_update_verify_failed",
+        "app_update_no_network",
         "app_update_check_failed",
         "app_update_busy",
     ] {
         if stderr.contains(code) {
-            return if code == "app_update_busy" {
-                "app_update_check_failed"
-            } else {
-                code
-            };
+            return code;
         }
     }
     "app_update_recovery_needed"
@@ -160,45 +171,61 @@ impl Updates {
 
     /// The row the Settings screens show.
     pub fn version_row(&self) -> Value {
-        let saved: Value = private_read(&self.programs.join(CHECK_FILE))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Value::Null);
+        let saved = self.saved_check();
+        let failed = saved["failed"].as_bool().unwrap_or(false);
+        // Only the plain message leaves here, never the stored code or any raw text.
+        let error = failed.then(|| {
+            message(saved["error"].as_str().unwrap_or("app_update_check_failed"))
+        });
         json!({
             "version": self.current(),
             "checkedAt": saved["checkedAt"],
             "latest": saved["latest"],
             "failed": saved["failed"],
+            "checkError": error,
         })
     }
 
-    pub fn save_check(&self, latest: Option<&str>, failed: bool) {
+    /// Saves one check. A failed check keeps the last release it found and records the cause.
+    pub fn save_check(&self, latest: Option<&str>, failure: Option<&str>) {
+        let kept = match (latest, failure) {
+            (None, Some(_)) => self.saved_check()["latest"].as_str().map(str::to_owned),
+            _ => latest.map(str::to_owned),
+        };
         let _ = private_write(
             &self.programs.join(CHECK_FILE),
-            json!({"checkedAt": now(), "latest": latest, "failed": failed})
-                .to_string()
-                .as_bytes(),
+            json!({"checkedAt": now(), "latest": kept, "failed": failure.is_some(),
+                   "error": failure})
+            .to_string()
+            .as_bytes(),
         );
+    }
+
+    fn saved_check(&self) -> Value {
+        private_read(&self.programs.join(CHECK_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or(Value::Null)
     }
 
     /// Asks the feed what it offers and saves the answer. Never stops or changes anything.
     pub fn run_check(&self) -> Result<String, Failure> {
         let result = self.ask_feed();
         match &result {
-            Ok(version) => self.save_check(Some(version), false),
-            Err(_) => self.save_check(None, true),
+            Ok(version) => self.save_check(Some(version), None),
+            Err(failure) => self.save_check(None, Some(failure.code)),
         }
         result
     }
 
     fn ask_feed(&self) -> Result<String, Failure> {
-        let failed = "app_update_check_failed";
-        let config = self
-            .config()
-            .ok_or(refuse(failed, "this install has no update settings"))?;
-        let plan = self
-            .plan(&config)
-            .map_err(|_| refuse(failed, "the update plan could not be written"))?;
+        let config = self.config().ok_or(refuse(
+            "app_update_not_set_up",
+            "this install has no update settings",
+        ))?;
+        let plan = self.plan(&config).map_err(|_| {
+            refuse("app_update_plan_unwritable", "the update plan could not be written")
+        })?;
         let mut child = crate::runtime::quiet_command(self.updater())
             .args(["check"])
             .arg(&plan)
@@ -206,7 +233,9 @@ impl Updates {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|_| refuse(failed, "the updater program could not be started"))?;
+            .map_err(|_| {
+                refuse("app_update_helper_missing", "the updater program could not be started")
+            })?;
         let started = Instant::now();
         let status = loop {
             match child.try_wait() {
@@ -217,7 +246,10 @@ impl Updates {
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(refuse(failed, "the updater timed out or could not be watched"));
+                    return Err(refuse(
+                        "app_update_timeout",
+                        "the updater timed out or could not be watched",
+                    ));
                 }
             }
         };
@@ -239,7 +271,7 @@ impl Updates {
         serde_json::from_str::<Value>(stdout.trim())
             .ok()
             .and_then(|v| v["version"].as_str().map(str::to_owned))
-            .ok_or(refuse(failed, "the updater reply named no version"))
+            .ok_or(refuse("app_update_bad_reply", "the updater reply named no version"))
     }
 
     fn journals(&self) -> Vec<PathBuf> {
@@ -267,13 +299,13 @@ impl Updates {
     /// Runs the updater and calls `progress` with the number of finished lines whenever it
     /// changes. Returns the version now current.
     pub fn run_apply(&self, mut progress: impl FnMut(usize)) -> Result<String, Failure> {
-        let failed = "app_update_check_failed";
-        let config = self
-            .config()
-            .ok_or(refuse(failed, "this install has no update settings"))?;
-        let plan = self
-            .plan(&config)
-            .map_err(|_| refuse(failed, "the update plan could not be written"))?;
+        let config = self.config().ok_or(refuse(
+            "app_update_not_set_up",
+            "this install has no update settings",
+        ))?;
+        let plan = self.plan(&config).map_err(|_| {
+            refuse("app_update_plan_unwritable", "the update plan could not be written")
+        })?;
         let before = self.journals();
         let mut child = crate::runtime::quiet_command(self.updater())
             .arg("apply")
@@ -282,7 +314,9 @@ impl Updates {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|_| refuse(failed, "the updater program could not be started"))?;
+            .map_err(|_| {
+                refuse("app_update_helper_missing", "the updater program could not be started")
+            })?;
         let mut shown = 0usize;
         progress(0);
         let status = loop {
@@ -348,11 +382,54 @@ mod tests {
             "This update is not signed by Moss."
         );
         assert_eq!(code_from("anything else"), "app_update_recovery_needed");
-        assert_eq!(code_from("app_update_busy"), "app_update_check_failed");
+        assert_eq!(code_from("app_update_busy"), "app_update_busy");
         assert_eq!(
             code_from("app_update_feed_skip:503: Keep"),
-            "app_update_check_failed"
+            "app_update_feed_unavailable"
         );
+        assert_eq!(code_from("app_update_no_network: Keep"), "app_update_no_network");
+    }
+
+    #[test]
+    fn every_refusal_code_has_a_plain_reason_of_its_own() {
+        let codes = [
+            "app_update_no_network",
+            "app_update_feed_unavailable",
+            "app_update_busy",
+            "app_update_not_set_up",
+            "app_update_plan_unwritable",
+            "app_update_helper_missing",
+            "app_update_timeout",
+            "app_update_bad_reply",
+            "app_update_verify_failed",
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for code in codes {
+            let text = message(code);
+            assert_ne!(text, message("anything else"), "{code} falls to the vague default");
+            assert!(seen.insert(text), "{code} repeats another reason");
+            assert!(!text.contains(['/', '\\']) && !text.contains("http"), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_failed_check_keeps_the_release_it_already_found() {
+        let root = std::env::temp_dir().join(format!("moss-update-keep-{}", uuid::Uuid::new_v4()));
+        let install = root.join("versions/7.0.0");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::write(root.join("current"), "7.0.0\n").unwrap();
+        let updates = Updates::new(&install, &root.join("instance")).unwrap();
+        updates.save_check(Some("7.1.0"), None);
+        updates.save_check(None, Some("app_update_no_network"));
+        let row = updates.version_row();
+        assert_eq!(row["latest"], "7.1.0");
+        assert_eq!(row["failed"], true);
+        assert_eq!(row["checkError"], message("app_update_no_network"));
+        updates.save_check(Some("7.2.0"), None);
+        let row = updates.version_row();
+        assert_eq!((row["latest"].as_str(), row["failed"].as_bool()), (Some("7.2.0"), Some(false)));
+        assert!(row["checkError"].is_null());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -370,7 +447,7 @@ mod tests {
         let updates = Updates::new(&install, &root.join("instance")).unwrap();
         let mut seen = Vec::new();
         let refused = updates.run_apply(|n| seen.push(n)).unwrap_err();
-        assert_eq!(refused.code, "app_update_check_failed");
+        assert_eq!(refused.code, "app_update_not_set_up");
         assert!(seen.is_empty(), "no progress before the updater starts");
         std::fs::remove_dir_all(root).unwrap();
     }

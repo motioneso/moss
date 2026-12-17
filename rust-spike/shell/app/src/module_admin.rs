@@ -107,12 +107,16 @@ pub(crate) fn custody_response(error: &anyhow::Error) -> Option<Response> {
 }
 
 pub(crate) async fn require_admin(admin: &Admin, access: &AccessContext) -> Result<(), Response> {
-    let refuse = || {
-        say(
-            StatusCode::FORBIDDEN,
-            "Only the instance owner can manage modules",
-        )
-    };
+    require_admin_for(admin, access, "Only the instance owner can manage modules").await
+}
+
+/// Same check as `require_admin`, with the refusal worded for the screen that asked.
+pub(crate) async fn require_admin_for(
+    admin: &Admin,
+    access: &AccessContext,
+    refusal: &'static str,
+) -> Result<(), Response> {
+    let refuse = || say(StatusCode::FORBIDDEN, refusal);
     let cx = DataContext::open(&admin.platform.app, access)
         .await
         .map_err(|_| refuse())?;
