@@ -27,12 +27,39 @@ struct Apply {
     programs: PathBuf,
     instance: PathBuf,
     feed: String,
-    key_id: String,
-    public_key: PathBuf,
+    /// Omit both `keyId` and `publicKey` for release builds to use Moss's pinned production key.
+    #[serde(default)]
+    key_id: Option<String>,
+    #[serde(default)]
+    public_key: Option<PathBuf>,
     /// An administrator-installed additional trust root, never one supplied by the feed.
     feed_ca: Option<PathBuf>,
     /// Test pause is only a barrier; it never changes the apply decisions.
     pause_after_snapshot: Option<PathBuf>,
+}
+fn client_for_plan(plan: &Apply, schema: u64) -> Result<Client> {
+    match (&plan.key_id, &plan.public_key) {
+        (None, None) => Ok(Client::release(
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            schema,
+        )),
+        (Some(key_id), Some(public_key_path)) => {
+            ensure!(!key_id.is_empty(), "Empty app update signing key ID");
+            Ok(Client {
+                key_id: key_id.clone(),
+                public_key: fs::read_to_string(public_key_path)?.trim().into(),
+                os: std::env::consts::OS.into(),
+                arch: std::env::consts::ARCH.into(),
+                schema,
+            })
+        }
+        (Some(_), None) | (None, Some(_)) => {
+            anyhow::bail!(
+                "Update plan must supply both keyId and publicKey, or neither for release trust"
+            )
+        }
+    }
 }
 fn result<T>(value: Result<T, String>) -> Result<T> {
     value.map_err(anyhow::Error::msg)
@@ -154,6 +181,8 @@ fn start_consumers(programs: &Path, instance: &Path, journal_path: &Path) -> Res
 fn launch_consumers(programs: &Path, instance: &Path) -> Result<()> {
     journal::remove(&instance.join(portability::update_fence::FILE))?;
     journal::remove(&instance.join(moss_launcher::service::STOPPED))?;
+    // Best effort: lets older installs drop the retired start limit without a hand edit.
+    let _ = moss_launcher::service::refresh_registration(programs, instance);
     let mut command =
         Command::new(programs.join(format!("moss-launcher{}", std::env::consts::EXE_SUFFIX)));
     command
@@ -267,13 +296,7 @@ fn apply(plan: Apply) -> Result<()> {
                 json!({"instance":member,"schema":schema}),
             )?;
         }
-        let client = Client {
-            key_id: plan.key_id,
-            public_key: fs::read_to_string(&plan.public_key)?.trim().into(),
-            os: std::env::consts::OS.into(),
-            arch: std::env::consts::ARCH.into(),
-            schema: schemas[0],
-        };
+        let client = client_for_plan(&plan, schemas[0])?;
         let http = download::http(plan.feed_ca.as_deref())?;
         let artifact = download::fetch(
             &http,
@@ -372,13 +395,14 @@ fn apply(plan: Apply) -> Result<()> {
         }
     }
 }
-/// Prints `{"version":"..."}` for the signed release the feed offers. Nothing is stopped,
+/// Prints `{"version":"...","notes":"..."}` for the signed release the feed offers. Nothing is stopped,
 /// downloaded or switched. Failures print one fixed code.
 fn check(plan: Apply) -> Result<()> {
     check_inner(plan).map_err(|error| match error.to_string().as_str() {
         known @ ("app_update_verify_failed" | "app_update_busy") => {
             anyhow::anyhow!(known.to_owned())
         }
+        skip if skip.starts_with("app_update_feed_skip:") => anyhow::anyhow!(skip.to_owned()),
         _ => anyhow::anyhow!("app_update_check_failed"),
     })
 }
@@ -387,16 +411,8 @@ fn check_inner(plan: Apply) -> Result<()> {
     let Some(_update) = try_lock(&programs.join("update.lock"))? else {
         anyhow::bail!("app_update_busy");
     };
-    let client = Client {
-        key_id: plan.key_id,
-        public_key: fs::read_to_string(&plan.public_key)
-            .map_err(|_| anyhow::anyhow!("app_update_check_failed"))?
-            .trim()
-            .into(),
-        os: std::env::consts::OS.into(),
-        arch: std::env::consts::ARCH.into(),
-        schema: 0,
-    };
+    let client =
+        client_for_plan(&plan, 0).map_err(|_| anyhow::anyhow!("app_update_check_failed"))?;
     let http = download::http(plan.feed_ca.as_deref())
         .map_err(|_| anyhow::anyhow!("app_update_check_failed"))?;
     let artifact = download::latest(
@@ -407,6 +423,10 @@ fn check_inner(plan: Apply) -> Result<()> {
     )
     .map_err(|error| {
         let text = format!("{error:#}");
+        if let Some(status) = text.split("feed_soft_skip:").nth(1) {
+            let digits: String = status.chars().take_while(char::is_ascii_digit).collect();
+            return anyhow::anyhow!("app_update_feed_skip:{digits}");
+        }
         // Signature, key and serial refusals are verification failures; the rest is the network.
         if text.contains("signing key")
             || text.contains("signature")
@@ -419,7 +439,10 @@ fn check_inner(plan: Apply) -> Result<()> {
             anyhow::anyhow!("app_update_check_failed")
         }
     })?;
-    println!("{}", json!({"version":artifact.version}));
+    println!(
+        "{}",
+        json!({"version":artifact.version,"notes":artifact.notes})
+    );
     Ok(())
 }
 #[cfg(windows)]
@@ -456,9 +479,60 @@ fn main() {
             "app_update_verify_failed" => "app_update_verify_failed",
             "app_update_check_failed" => "app_update_check_failed",
             "app_update_busy" => "app_update_busy",
+            skip if skip.starts_with("app_update_feed_skip:") => skip,
             _ => "app_update_recovery_needed",
         };
         eprintln!("{code}: Keep the update journal and both copies.");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod trust_tests {
+    use super::*;
+
+    fn sample_plan(key_id: Option<&str>, public_key: Option<PathBuf>) -> Apply {
+        Apply {
+            programs: PathBuf::from("/tmp/programs"),
+            instance: PathBuf::from("/tmp/instance"),
+            feed: "https://updates.example.invalid".into(),
+            key_id: key_id.map(str::to_owned),
+            public_key,
+            feed_ca: None,
+            pause_after_snapshot: None,
+        }
+    }
+
+    #[test]
+    fn release_plan_pins_real_production_app_update_key() {
+        let client = client_for_plan(&sample_plan(None, None), 42).unwrap();
+        assert_eq!(client.key_id, moss_app_update::RELEASE_SIGNING_KEY_ID);
+        assert_eq!(
+            client.public_key,
+            moss_app_update::RELEASE_SIGNING_PUBLIC_KEY
+        );
+        assert_eq!(client.key_id, "moss-app-2026");
+        assert_eq!(
+            client.public_key,
+            "1uBvRhQOhD0JULsL6WkeMvaF5TXiUl4TnL1lXsTPCEY="
+        );
+        assert_eq!(client.schema, 42);
+    }
+
+    #[test]
+    fn partial_trust_override_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let key_file = dir.path().join("public-key.txt");
+        fs::write(&key_file, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").unwrap();
+        assert!(client_for_plan(&sample_plan(Some("generated-ci"), None), 0).is_err());
+        assert!(client_for_plan(&sample_plan(None, Some(key_file.clone())), 0).is_err());
+        let explicit =
+            client_for_plan(&sample_plan(Some("generated-ci"), Some(key_file)), 7).unwrap();
+        assert_eq!(explicit.key_id, "generated-ci");
+        assert_eq!(
+            explicit.public_key,
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        );
+        assert_eq!(explicit.schema, 7);
     }
 }
