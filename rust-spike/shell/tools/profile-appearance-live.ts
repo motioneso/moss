@@ -199,6 +199,21 @@ try {
   const tokenless = (await (await admin.get("/api/me/sessions", { headers })).text()).toLowerCase();
   check(!tokenless.includes("token"), "session list carries no token");
 
+  // A legacy bearer sign-in is the request's own session too.
+  const memberOwn = (memberSessions as { id: string; isCurrent: boolean }[]).find(
+    (s) => s.isCurrent
+  )!.id;
+  const bearer = { ...headers, authorization: `Bearer ${memberOwn}` };
+  const viaBearer = (await (await anonymous.get("/api/me/sessions", { headers: bearer })).json())
+    .sessions as { id: string; isCurrent: boolean }[];
+  check(
+    viaBearer.find((s) => s.isCurrent)?.id === memberOwn,
+    "a bearer sign-in sees its own session as this device"
+  );
+  const selfEnd = await anonymous.delete(`/api/me/sessions/${memberOwn}`, { headers: bearer });
+  check(selfEnd.status() === 422, `a bearer sign-in cannot end itself (${selfEnd.status()})`);
+  check((await status(member, "/api/me")) === 200, "member still signed in");
+
   // 2. The real screen.
   browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
   const signIn = async (page: Page, email: string) => {
