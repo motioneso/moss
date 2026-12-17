@@ -705,6 +705,17 @@ async fn set_logging(
     Ok(Json(json!({"detailed_logging":body.detailed})).into_response())
 }
 
+async fn note_sharing(n: &Network, access: &AccessContext, on: bool) {
+    safety_core::server_log::note(
+        &n.platform.app,
+        access,
+        safety_core::server_log::SHARING,
+        safety_core::server_log::Target::Setting("sharing"),
+        json!({ "on": on }),
+    )
+    .await;
+}
+
 async fn set_sharing(
     State(n): State<Arc<Network>>,
     Extension(access): Extension<AccessContext>,
@@ -726,6 +737,8 @@ async fn set_sharing(
             .map_err(|_| ApiError::http(500, "Sharing was not saved. Try again."))?;
         n.policy.set_sharing(saved.sharing);
         *config = saved;
+        drop(config);
+        note_sharing(&n, &access, body.sharing).await;
         return Ok(Json(json!({"sharing":body.sharing})).into_response());
     };
     let save = |on: bool| {
@@ -741,6 +754,8 @@ async fn set_sharing(
     match result {
         Ok(()) => {
             *config = saved;
+            drop(config);
+            note_sharing(&n, &access, body.sharing).await;
             Ok(reply(body.sharing))
         }
         // Sharing is off either way; only the rule's removal was refused.

@@ -62,8 +62,8 @@ header cog, which stays the only way into module settings.
 | Fast model                                          | `assistant-fast-model`     | Settings / AI chooses the chat model                                    | partial | This server / AI               |
 | Priorities                                          | `priorities`               | None                                                                    | missing | Parked (question 5)            |
 | Memory and context                                  | `memory`                   | Memory cog                                                              | moved   | Memory cog                     |
-| Activity                                            | `activity`                 | None                                                                    | missing | You / Activity                 |
-| What's new                                          | `released`                 | None                                                                    | missing | You / What's new               |
+| Activity                                            | `activity`                 | You / Activity pane (slice 7b): own model calls                         | present | You / Activity                 |
+| What's new                                          | `released`                 | You / What's new pane (slice 7b): shipped notes                         | present | You / What's new               |
 | Search settings                                     | `settings`                 | None                                                                    | missing | Settings index search box      |
 | Scheduled tasks                                     | `scheduled`                | None                                                                    | missing | Parked (question 5)            |
 | Alerts and quiet hours                              | `alerts`                   | Phase 8 moved it to the Briefings cog                                   | moved   | Briefings cog                  |
@@ -83,33 +83,33 @@ header cog, which stays the only way into module settings.
 
 ### 2.3 Old Settings page, admin side
 
-| Old pane / setting            | App map id                                                | Rust today                                       | Status  | Where it goes            |
-| ----------------------------- | --------------------------------------------------------- | ------------------------------------------------ | ------- | ------------------------ |
-| People and access: members    | `people`                                                  | This server / People (slice 6)                   | present | This server / People     |
-| Pending approval              | `people`                                                  | This server / People: approve and reject         | present | This server / People     |
-| Allow new registrations       | `people`                                                  | None: sign-up stays closed after the owner       | missing | This server / People     |
-| AI providers                  | `aiproviders`                                             | Settings / AI: providers, models, chat check     | present | This server / AI         |
-| Provider cards                | `aiproviders-provider-cards`                              | Settings / AI                                    | present | This server / AI         |
-| Model roles                   | `aiproviders-model-roles`                                 | Settings / AI, chat model only                   | partial | This server / AI         |
-| Decision models and their use | `aiproviders-decision-models`, `aiproviders-decision-use` | None                                             | missing | This server / AI         |
-| Classifier                    | `aiproviders-classifier`                                  | None                                             | missing | This server / AI         |
-| Transcription                 | `aiproviders-transcription`                               | Meetings cog                                     | moved   | Meetings cog             |
-| Meeting chat                  | `aiproviders-meeting-chat`                                | Meetings cog                                     | moved   | Meetings cog             |
-| Web search key                | `aiproviders-web-search`                                  | Web research setting points at Settings / AI     | partial | This server / AI         |
-| CLI chat sign-in              | `aiproviders-cli-chat`                                    | Agent sign-in in Settings / AI                   | present | This server / AI         |
-| Codex connection              | `aiproviders-codex-connection`                            | Agent sign-in in Settings / AI                   | present | This server / AI         |
-| CLI software install          | `aiproviders-cli-software`                                | The desktop app ships the agents                 | drop    | Docker only              |
-| Instance modules              | `instmods`                                                | Modules page: On or Off for everyone, registries | present | This server / Modules    |
-| Connector oversight           | `oversight`                                               | None                                             | missing | Parked (question 5)      |
-| Audit: recent activity        | `audit`                                                   | None                                             | missing | This server / Server log |
-| Audit: export instance data   | `audit`                                                   | Replaced by Backups                              | drop    | Docker only              |
-| Audit: backup and restore     | `audit`                                                   | Backups page                                     | partial | This server / Backups    |
-| Restart app                   | `host`                                                    | Desktop app Start and Stop                       | partial | This computer / Server   |
-| Check system health           | `host`                                                    | None                                             | missing | This server / Updates    |
-| Advanced host setup           | `host`                                                    | No host to set up                                | drop    | Docker only              |
-| Runtime: session multiplexer  | `host`                                                    | No equivalent                                    | drop    | Docker only              |
-| Encryption keys (family keys) | `enckeys`                                                 | Recovery key in the desktop app                  | drop    | Docker only              |
-| Shadow report                 | `shadowreport`                                            | Hidden trial                                     | drop    | Not ported               |
+| Old pane / setting            | App map id                                                | Rust today                                           | Status  | Where it goes            |
+| ----------------------------- | --------------------------------------------------------- | ---------------------------------------------------- | ------- | ------------------------ |
+| People and access: members    | `people`                                                  | This server / People (slice 6)                       | present | This server / People     |
+| Pending approval              | `people`                                                  | This server / People: approve and reject             | present | This server / People     |
+| Allow new registrations       | `people`                                                  | None: sign-up stays closed after the owner           | missing | This server / People     |
+| AI providers                  | `aiproviders`                                             | Settings / AI: providers, models, chat check         | present | This server / AI         |
+| Provider cards                | `aiproviders-provider-cards`                              | Settings / AI                                        | present | This server / AI         |
+| Model roles                   | `aiproviders-model-roles`                                 | Settings / AI, chat model only                       | partial | This server / AI         |
+| Decision models and their use | `aiproviders-decision-models`, `aiproviders-decision-use` | None                                                 | missing | This server / AI         |
+| Classifier                    | `aiproviders-classifier`                                  | None                                                 | missing | This server / AI         |
+| Transcription                 | `aiproviders-transcription`                               | Meetings cog                                         | moved   | Meetings cog             |
+| Meeting chat                  | `aiproviders-meeting-chat`                                | Meetings cog                                         | moved   | Meetings cog             |
+| Web search key                | `aiproviders-web-search`                                  | Web research setting points at Settings / AI         | partial | This server / AI         |
+| CLI chat sign-in              | `aiproviders-cli-chat`                                    | Agent sign-in in Settings / AI                       | present | This server / AI         |
+| Codex connection              | `aiproviders-codex-connection`                            | Agent sign-in in Settings / AI                       | present | This server / AI         |
+| CLI software install          | `aiproviders-cli-software`                                | The desktop app ships the agents                     | drop    | Docker only              |
+| Instance modules              | `instmods`                                                | Modules page: On or Off for everyone, registries     | present | This server / Modules    |
+| Connector oversight           | `oversight`                                               | None                                                 | missing | Parked (question 5)      |
+| Audit: recent activity        | `audit`                                                   | This server / Server log pane, admin only (slice 7b) | present | This server / Server log |
+| Audit: export instance data   | `audit`                                                   | Replaced by Backups                                  | drop    | Docker only              |
+| Audit: backup and restore     | `audit`                                                   | Backups page                                         | partial | This server / Backups    |
+| Restart app                   | `host`                                                    | Desktop app Start and Stop                           | partial | This computer / Server   |
+| Check system health           | `host`                                                    | None                                                 | missing | This server / Updates    |
+| Advanced host setup           | `host`                                                    | No host to set up                                    | drop    | Docker only              |
+| Runtime: session multiplexer  | `host`                                                    | No equivalent                                        | drop    | Docker only              |
+| Encryption keys (family keys) | `enckeys`                                                 | Recovery key in the desktop app                      | drop    | Docker only              |
+| Shadow report                 | `shadowreport`                                            | Hidden trial                                         | drop    | Not ported               |
 
 ### 2.4 Rust Moss settings the old page never had
 
@@ -160,22 +160,25 @@ These stay behind each module's header cog. The Settings page never links to the
 
 ### 2.6 Rust settings routes today
 
-| Route                          | App map id                      | What it is                          | Where it goes         |
-| ------------------------------ | ------------------------------- | ----------------------------------- | --------------------- |
-| `/settings`                    | `settings`, `rust-settings`     | Settings index (slice 3)            | Settings index        |
-| `/settings/profile`            | `profile`, `rust-profile`       | Profile pane (slice 4)              | You / Profile         |
-| `/settings/appearance`         | `appearance`, `rust-appearance` | Appearance pane (slice 4)           | You / Appearance      |
-| `/settings/assistant`          | `assistant`, `rust-assistant`   | Assistant pane (slice 5)            | You / Assistant       |
-| `/settings/alerts`             | `alerts`, `rust-alerts`         | Alerts pane (slice 5)               | You / Alerts          |
-| `/settings/ai`                 | `aiproviders`                   | AI page in the app frame            | This server / AI      |
-| `/settings/modules`            | `modules`                       | Modules page in the app frame       | This server / Modules |
-| `/settings/modules/registries` | `instmods`                      | Module sources                      | This server / Modules |
-| `/settings/modules/local`      | `instmods`                      | Install a package from a file       | This server / Modules |
-| `/settings/sharing`            | `rust-network-sharing`          | Sharing pane, admin only (slice 3)  | This server / Sharing |
-| `/settings/export`             | `rust-data-export`              | Old address; opens `/settings/data` | You / Your data       |
-| `/settings/data`               | `rust-data-export`              | Your data pane (slice 3)            | You / Your data       |
-| `/settings/backups`            | `rust-backups`                  | Backups pane, admin only (slice 3)  | This server / Backups |
-| `/settings/updates`            | `rust-server-updates`           | Updates pane, admin only (slice 3)  | This server / Updates |
+| Route                          | App map id                      | What it is                          | Where it goes            |
+| ------------------------------ | ------------------------------- | ----------------------------------- | ------------------------ |
+| `/settings`                    | `settings`, `rust-settings`     | Settings index (slice 3)            | Settings index           |
+| `/settings/profile`            | `profile`, `rust-profile`       | Profile pane (slice 4)              | You / Profile            |
+| `/settings/appearance`         | `appearance`, `rust-appearance` | Appearance pane (slice 4)           | You / Appearance         |
+| `/settings/assistant`          | `assistant`, `rust-assistant`   | Assistant pane (slice 5)            | You / Assistant          |
+| `/settings/alerts`             | `alerts`, `rust-alerts`         | Alerts pane (slice 5)               | You / Alerts             |
+| `/settings/activity`           | `activity`, `rust-activity`     | Activity pane (slice 7b)            | You / Activity           |
+| `/settings/whatsnew`           | `released`, `rust-whats-new`    | What's new pane (slice 7b)          | You / What's new         |
+| `/settings/ai`                 | `aiproviders`                   | AI page in the app frame            | This server / AI         |
+| `/settings/modules`            | `modules`                       | Modules page in the app frame       | This server / Modules    |
+| `/settings/modules/registries` | `instmods`                      | Module sources                      | This server / Modules    |
+| `/settings/modules/local`      | `instmods`                      | Install a package from a file       | This server / Modules    |
+| `/settings/sharing`            | `rust-network-sharing`          | Sharing pane, admin only (slice 3)  | This server / Sharing    |
+| `/settings/export`             | `rust-data-export`              | Old address; opens `/settings/data` | You / Your data          |
+| `/settings/data`               | `rust-data-export`              | Your data pane (slice 3)            | You / Your data          |
+| `/settings/backups`            | `rust-backups`                  | Backups pane, admin only (slice 3)  | This server / Backups    |
+| `/settings/updates`            | `rust-server-updates`           | Updates pane, admin only (slice 3)  | This server / Updates    |
+| `/settings/log`                | `audit`, `rust-server-log`      | Server log, admin only (slice 7b)   | This server / Server log |
 
 Rust routes outside `/settings` that touch settings:
 

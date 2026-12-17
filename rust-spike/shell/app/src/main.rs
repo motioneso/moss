@@ -25,6 +25,7 @@ use moss_shell_contract::{
 use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;
 
+mod activity_settings;
 mod admin_devices;
 mod agent_catalog;
 mod agent_signin;
@@ -676,6 +677,8 @@ fn main() {
             .await.is_err() {
             eprintln!("moss-server: device lookup is unavailable; linking stays disabled until module installation or a successful restart");
         }
+        activity_settings::note_version(&platform.app, args.instance.as_deref(), instance::VERSION)
+            .await;
         // The host opens in the background, last: errors above must not drop its runtimes on
         // this executor, and a module installed later is picked up without a restart.
         let modules: modules::Slot = Arc::new(Mutex::new(None));
@@ -731,6 +734,7 @@ fn main() {
         }));
         let private = private.merge(yolo_routes::routes(platform.app.clone()));
         let private = private.merge(profile_settings::routes(platform.clone()));
+        let private = private.merge(activity_settings::routes(platform.clone()));
         let private = private.merge(assistant_settings::routes(platform.app.clone()));
         let private = private.merge(safety_core::admin::routes().with_state(platform.clone()));
         let private = private.merge(admin_devices::routes(platform.clone()));

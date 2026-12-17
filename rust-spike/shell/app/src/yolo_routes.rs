@@ -323,6 +323,17 @@ async fn put_instance(
         let _ = upsert_pref(&cx, access.actor_user_id(), YOLO_ALLOWED_PREF_KEY, true).await;
         let _ = upsert_pref(&cx, access.actor_user_id(), YOLO_ENABLED_PREF_KEY, true).await;
     }
+    if safety_core::server_log::record(
+        &cx,
+        safety_core::server_log::AUTO_APPROVE,
+        safety_core::server_log::Target::Setting("auto_approve"),
+        json!({ "on": body.enabled }),
+    )
+    .await
+    .is_err()
+    {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Settings unavailable");
+    }
     if cx.commit().await.is_err() {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Settings unavailable");
     }
@@ -413,6 +424,14 @@ async fn allow_all(
             let _ = ucx.commit().await;
         }
     }
+    safety_core::server_log::note(
+        &database,
+        &access,
+        safety_core::server_log::AUTO_APPROVE_ALL,
+        safety_core::server_log::Target::Setting("auto_approve"),
+        json!({}),
+    )
+    .await;
     match read_admin_view(&database, &access).await {
         Ok(view) => Json(view).into_response(),
         Err(resp) => resp,

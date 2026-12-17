@@ -272,6 +272,28 @@ async fn operation(
         Err(response) => *response,
     }
 }
+/// Adds a finished install or update to the server log.
+async fn note_installed(admin: &Admin, access: &AccessContext, id: &str) {
+    let Ok(saved) = Record::read(&admin.instance, id) else {
+        return;
+    };
+    let Some(review) = saved.view.review.as_ref() else {
+        return;
+    };
+    let action = if review.previous.is_some() {
+        safety_core::server_log::MODULE_UPDATE
+    } else {
+        safety_core::server_log::MODULE_INSTALL
+    };
+    safety_core::server_log::note(
+        &admin.platform.app,
+        access,
+        action,
+        safety_core::server_log::Target::Module(&review.module),
+        serde_json::json!({ "name": review.name, "version": review.version }),
+    )
+    .await;
+}
 pub(crate) async fn execute(
     State(admin): State<Arc<Admin>>,
     Extension(access): Extension<AccessContext>,
@@ -368,6 +390,9 @@ pub(crate) async fn execute(
                 _ => Err("Package verification or installation failed; review this module again"),
             }
         };
+        if result.is_ok() {
+            note_installed(&admin, &access, &id).await;
+        }
         if let Err(message) = result {
             if let Ok(file) = module_operation::operation_lock(&admin.instance, &id) {
                 if file.try_lock().is_ok() {

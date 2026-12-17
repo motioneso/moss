@@ -968,6 +968,14 @@ async fn sign_up(
     }
     insert_credential(&platform.auth, user.id, &hash).await?;
     let token = create_session(&platform.auth, user.id, &headers).await?;
+    crate::server_log::note(
+        &platform.app,
+        &AccessContext::new(user.id, format!("sign-up:{}", user.id)),
+        crate::server_log::SIGN_UP,
+        crate::server_log::Target::User(user.id),
+        json!({}),
+    )
+    .await;
     let reply = json_reply(200, &json!({ "token": token, "user": user.output() }));
     Ok(with_cookie(reply, &platform.sessions.set_cookie(&token))?)
 }
@@ -1010,6 +1018,14 @@ async fn sign_in(
         return Err(invalid_credentials());
     }
     let token = create_session(&platform.auth, user.id, &headers).await?;
+    crate::server_log::note(
+        &platform.app,
+        &AccessContext::new(user.id, format!("sign-in:{}", user.id)),
+        crate::server_log::SIGN_IN,
+        crate::server_log::Target::User(user.id),
+        json!({}),
+    )
+    .await;
     let reply = json_reply(
         200,
         &json!({ "redirect": false, "token": token, "user": user.output() }),

@@ -211,6 +211,22 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/me/sessions/{id}",
             "Sign out one other session",
         ),
+        // You / Activity, What's new and This server / Server log (activity_settings.rs)
+        read(
+            "GET",
+            "/api/me/activity",
+            "List your recent model calls (all, chat or jobs)",
+        ),
+        read(
+            "GET",
+            "/api/whats-new",
+            "Read the release notes for this version and earlier ones",
+        ),
+        admin_read(
+            "GET",
+            "/api/admin/server-log",
+            "List recent server events: sign-ins, setting changes and module installs",
+        ),
         // Backups (backups.rs)
         blocked("GET", "/settings-pane/backups", InternalTransport),
         blocked("GET", "/backup-screen.js", InternalTransport),
@@ -656,6 +672,9 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("GET", "/settings/sharing", InternalTransport),
         blocked("GET", "/settings/backups", InternalTransport),
         blocked("GET", "/settings/updates", InternalTransport),
+        blocked("GET", "/settings/activity", InternalTransport),
+        blocked("GET", "/settings/whatsnew", InternalTransport),
+        blocked("GET", "/settings/log", InternalTransport),
         read(
             "GET",
             "/api/shell",

@@ -26,6 +26,9 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/settings/appearance", page(index.clone()))
         .route("/settings/assistant", page(index.clone()))
         .route("/settings/alerts", page(index.clone()))
+        .route("/settings/activity", page(index.clone()))
+        .route("/settings/whatsnew", page(index.clone()))
+        .route("/settings/log", page(index.clone()))
         .route("/settings/people", page(index.clone()))
         .route("/settings/devices", page(index.clone()))
         .route(
