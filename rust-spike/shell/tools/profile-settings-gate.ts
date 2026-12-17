@@ -2,9 +2,12 @@ import { spawnSync } from "node:child_process";
 import { getMossDatabaseUrls } from "@moss/db";
 if (process.env.JARVIS_GATE_RUN !== "1") throw new Error("Use verify-gate");
 const urls = getMossDatabaseUrls();
+// MOSS_BUILD_LOCK serialises builds on a shared box.
+const lock = process.env.MOSS_BUILD_LOCK;
 const run = spawnSync(
-  "cargo",
+  lock ? "flock" : "cargo",
   [
+    ...(lock ? [lock, "cargo"] : []),
     "+1.95.0",
     "test",
     "--locked",
