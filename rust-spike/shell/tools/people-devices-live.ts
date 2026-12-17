@@ -16,7 +16,7 @@
  * PEOPLE_SERVER  built moss-server (release, from build.sh)
  * PEOPLE_WEB     web bundle (wasm, CSS, index.html)
  * PEOPLE_OUT     scratch folder; screenshots land in PEOPLE_OUT/shots when PEOPLE_SHOTS=1
- * PEOPLE_LAN     this computer's network address (default: the first from hostname -I); the
+ * PEOPLE_LAN     this computer's network address (default: the default route's source); the
  *                server shares on it, and the second device reaches Moss there
  */
 import assert from "node:assert/strict";
@@ -52,10 +52,18 @@ const port = execFileSync("devports", ["claim", `js699-people-${process.pid}`], 
   encoding: "utf8"
 }).trim();
 const origin = `https://localhost:${port}`;
+
+// The source address of the default route, so link-local and bridge addresses are skipped.
+
 const lan =
   process.env.PEOPLE_LAN ??
-  execFileSync("hostname", ["-I"], { encoding: "utf8" }).trim().split(/\s+/)[0];
-assert(lan && !lan.startsWith("127."), "PEOPLE_LAN names a network address");
+  /\bsrc (\S+)/.exec(
+    execFileSync("ip", ["-4", "route", "get", "1.1.1.1"], { encoding: "utf8" })
+  )?.[1];
+assert(
+  lan && !lan.startsWith("127.") && !lan.startsWith("169.254."),
+  "PEOPLE_LAN names a network address"
+);
 const lanOrigin = `https://${lan}:${port}`;
 const password = "temporary-people-fixture-699-password";
 const root = new pg.Client({ connectionString: urls.bootstrap });
