@@ -100,6 +100,10 @@ pub enum AgentEvent {
         id: String,
         ok: bool,
     },
+    Usage {
+        input_tokens: Option<u64>,
+        output_tokens: Option<u64>,
+    },
     Permission {
         tool: Option<String>,
         answer: Answer,

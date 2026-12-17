@@ -38,6 +38,20 @@ export const RUST_CHAT_FEATURES: readonly (AppMapItem & {
     runtime: "rust",
     description:
       "Every chat agent kind (Claude, Codex, OpenCode) receives three server tools — app_findAction, app_readSource, and app_callAction — with no server shell tool. At startup, moss-server builds a fail-closed route catalog from all shell HTTP routes and installed module manifests, refusing to start if any route lacks a risk class or violates HTTP method, block, or consent rules. app_findAction searches callable routes by plain words for the signed-in person's enabled modules and role, omitting blocked routes and hiding admin-only routes from members. app_readSource reads bounded excerpts (up to 400 lines and 16 KB per call) from the deterministic read-only source.pack shipped alongside that exact app version, covering public source and module manifests only while rejecting path traversal and secret-bearing text. app_callAction calls one allowed route as the signed-in person through the server's own front door using an in-memory single-use pass that expires in seconds, is rejected on external sockets, and never enters prompts, tool results, headers, or logs. Sign-in headers (Cookie, Authorization, Set-Cookie) are stripped; auth, secret-returning, companion, approval, and self-authority routes (including AI model overrides, module approval policies, and Auto-approve settings) are always blocked; admin routes stay admin-only and grant no private-data bypass under PostgreSQL row-level security; Wellness routes require the person's Wellness assistant consent and keep therapy notes and raw medication lists withheld; and every result, card, and receipt passes the secret cleaner and module credential sanitizer. In a clean conversation, reads and plain writes run with a change receipt while destructive actions and outside sends raise a server-authored approval card. Once outside content (web, notes, mail, attachments, connected-service data, or recalled memory) enters a conversation, it is durably marked so writes ask for approval when Auto-approve actions is off and run when Auto-approve actions is on, while destructive actions and outside sends always ask."
+  },
+  {
+    moduleId: "core",
+    id: "rust-chat-background-jobs",
+    runtime: "rust",
+    description:
+      "A Rust chat turn that runs past two minutes promotes into a background job card with its title, live status, current step, folded completed steps, and a Stop button. Background jobs keep running when the chat drawer closes and resume showing their live state or settled card when reopened. There is no hard time cap; long-running or high-usage jobs show a warning banner with Keep going to continue without stopping, and Stop ends the job, voids and clears every pending approval card for that turn, drops pending queued follow-ups, and records the stopped card. If Moss restarts while a job is running, the card settles as Stopped: Moss restarted instead of spinning forever. Background job notifications (chat.job-notify) alert you when a job finishes, fails, or needs an approval, and queued follow-up turns (chat.queued-turn) carry IDs and fixed enums only — never prompts, message text, tool output, private content, or secrets. One job runs per account at a time; sending a new message while one runs asks whether to steer the running job or queue the message for next, and queued messages can be discarded before they start."
+  },
+  {
+    moduleId: "core",
+    id: "rust-chat-diagnostics",
+    runtime: "rust",
+    description:
+      "Every chat agent kind receives three read-only, owner-scoped diagnostic tools — app_readJobHistory, app_readRecentErrors, and app_readConnectionHealth — backed by PostgreSQL row-level security so each person (including administrators) sees only their own background job history, recent recorded errors and failed actions, and connected-account sync health with fixed error labels. Secrets, credentials, tokens, and raw logs with private content are never returned, and every response is secret-cleaned and bounded to 16 KB."
   }
 ];
 
@@ -82,5 +96,13 @@ export const RUST_CHAT_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = 
     scope: "user",
     description:
       "Could not load conversations: choose Retry in the Conversations list. Switching or starting a side chat is refused while a reply is running, so wait for the reply first."
+  },
+  {
+    id: "rust-chat-job-stopped",
+    runtime: "rust",
+    path: "/",
+    scope: "user",
+    description:
+      "If a background job stopped because you clicked Stop or because Moss restarted (Stopped: Moss restarted), review its completed steps on the job card and ask Moss to continue if anything remains."
   }
 ];

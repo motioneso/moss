@@ -28,7 +28,8 @@ impl RunnerShellData {
             if st.turn.is_some() {
                 safety_core::diag::fail("chat", "turn-refused", "another turn is still running");
                 return match begin {
-                    Begin::Drawer => Err(ChatError::Busy),
+                    Begin::Drawer | Begin::DrawerSteer(_) => Err(ChatError::Busy),
+                    Begin::Queued(_, _) => Ok(Start::Deferred),
                     Begin::Voice(request, _) => {
                         st.waiting.insert(request.id);
                         Ok(Start::Deferred)
@@ -41,14 +42,8 @@ impl RunnerShellData {
             }
             // The turn is claimed before saving, so two sends cannot both start. Saving takes
             // a database round trip, so it runs with the claim held but not the lock's contents.
-            st.turn = Some(OpenTurn {
-                turn_id: turn_id.clone(),
-                thread: uuid::Uuid::nil(),
-                writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
-                shutdown: None,
-                cancelled: Arc::new(AtomicBool::new(false)),
-                live: crate::chat_steps::LiveTurn::default(),
-            });
+            let title = derive_job_title(&message.text);
+            st.turn = Some(OpenTurn::new(turn_id.clone(), title, self.inner.limits));
         }
         let release = |agent_unsure: bool| {
             let mut st = self.inner.state.lock().expect("chat lock");
@@ -87,6 +82,25 @@ impl RunnerShellData {
                 return Err(ChatError::Unavailable);
             }
         };
+        // Guard queued turns before recall/rollover/replay: the queued message must belong to the
+        // conversation currently on screen (mirroring Begin::Voice), and still exist.
+        if let Begin::Queued(queued_thread, message_id) = begin {
+            if thread != queued_thread {
+                release(false);
+                return Ok(Start::Deferred);
+            }
+            match self.inner.store.load_queued_message(message_id) {
+                Ok(Some((loaded_thread, _))) if loaded_thread == queued_thread => {}
+                Ok(_) => {
+                    release(false);
+                    return Ok(Start::Unclaimed);
+                }
+                Err(_) => {
+                    release(false);
+                    return Err(ChatError::Unavailable);
+                }
+            }
+        }
         // The agent has not seen this conversation (first turn since a restart, or after a
         // switch), so it gets the saved summary and turns first, as the old app replays them.
         // This runs before the question is saved, so the question is never part of the replay.
@@ -96,6 +110,9 @@ impl RunnerShellData {
         message.text = crate::chat_instructions::neutralize_framing(
             &moss_chat_attachments::neutralize_framing(&message.text),
         );
+        if let Begin::DrawerSteer(ref prefix) = begin {
+            message.text = format!("{prefix}\n\n{}", message.text);
+        }
         // Memory is recalled for every message from the person's own words. A failed search
         // leaves the message without memory; it never blocks the turn.
         let recall = match self.inner.store.recall_for_turn(&question) {
@@ -138,8 +155,14 @@ impl RunnerShellData {
                 Ok(Replay::Block(block)) => message.text = format!("{block}\n\n{}", message.text),
                 Ok(Replay::Nothing) => {}
                 Ok(Replay::Refused(why)) => {
-                    // Nothing was saved or sent, so the person can ask again once it is condensed.
                     release(true);
+                    if matches!(begin, Begin::Queued(..)) {
+                        // Keep the message visible in the queue so it is never silently lost, and
+                        // return Unclaimed so the background job stops retrying until a summary or
+                        // later turn lands.
+                        return Ok(Start::Unclaimed);
+                    }
+                    // Nothing was saved or sent, so the person can ask again once it is condensed.
                     return Err(ChatError::Refused(why));
                 }
                 Err(e) => {
@@ -182,11 +205,23 @@ impl RunnerShellData {
             return Err(ChatError::Unavailable);
         }
         let begun = match begin {
-            Begin::Drawer => self.inner.store.begin_attached(
+            Begin::Drawer | Begin::DrawerSteer(_) => self.inner.store.begin_attached(
                 &question,
                 &turn_id,
                 &attachments.iter().map(|m| m.display()).collect::<Vec<_>>(),
             ),
+            Begin::Queued(queued_thread, message_id) => {
+                match self.inner.store.promote_queued_message(message_id, &turn_id) {
+                    Ok(Some((promoted_thread, _))) if promoted_thread == queued_thread => {
+                        Ok(promoted_thread)
+                    }
+                    Ok(_) => {
+                        release(false);
+                        return Ok(Start::Unclaimed);
+                    }
+                    Err(e) => Err(e),
+                }
+            }
             Begin::Voice(request, boot) => match self.inner.store.begin_voice_turn(request, boot) {
                 Ok(VoiceBegin::Started(thread)) => Ok(thread),
                 Ok(VoiceBegin::Unclaimed) => {

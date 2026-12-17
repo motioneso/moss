@@ -117,3 +117,7 @@ pub const SERVER: &str = r##"<rect width="20" height="8" x="2" y="2" rx="2"></re
 pub const ARROW_LEFT: &str = r##"<path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path>"##;
 
 pub const CHEVRON_RIGHT: &str = r##"<path d="m9 18 6-6-6-6"></path>"##;
+
+pub const STOP: &str = r##"<rect x="6" y="6" width="12" height="12" rx="1.5"></rect>"##;
+
+pub const ALERT: &str = r##"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path>"##;

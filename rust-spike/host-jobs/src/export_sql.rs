@@ -522,6 +522,8 @@ pub const QUERIES: &[(&str, &str)] = &[
       updated_at AS "updatedAt"
     FROM app.preferences
     WHERE owner_user_id = $1::uuid
+      AND key NOT LIKE 'chat.active\_job:%' ESCAPE '\'
+      AND key NOT LIKE 'chat.queued\_msg:%' ESCAPE '\'
     ORDER BY key, id"#,
     ),
     (

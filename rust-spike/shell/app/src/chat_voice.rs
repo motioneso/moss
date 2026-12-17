@@ -87,6 +87,23 @@ impl VoiceTurns for RunnerTurns {
     }
 }
 
+#[async_trait]
+impl moss_host_jobs::chat_background_jobs::QueuedTurnPort for RunnerTurns {
+    async fn dispatch_queued(
+        &self,
+        owner: Uuid,
+        _thread_id: Uuid,
+        message_id: Uuid,
+    ) -> Result<bool, String> {
+        let runner = self.runner(owner)?;
+        let started = tokio::task::spawn_blocking(move || runner.start_queued_turn(message_id))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:?}"))?;
+        Ok(!matches!(started, Start::Deferred))
+    }
+}
+
 /// Offers a waiting voice request again as soon as the running turn ends. The job's own 15
 /// second retry stays as the fallback.
 pub fn wake_when_free(owner: Uuid) -> Arc<dyn Fn(Uuid) + Send + Sync> {

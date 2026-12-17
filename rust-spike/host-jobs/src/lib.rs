@@ -1,6 +1,7 @@
 //! Host job kinds that belong to no module: nightly purges and other upkeep the old server ran
 //! from its own worker. Payloads carry the owner id and the kind, never content.
 pub mod archive_job;
+pub mod chat_background_jobs;
 pub mod chat_jobs;
 pub mod digest_job;
 pub mod digest_settings;
@@ -58,6 +59,8 @@ pub enum Job {
     HeartbeatBeat,
     HeartbeatSweep,
     DigestCompose,
+    ChatJobNotify,
+    ChatQueuedTurn,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -395,6 +398,33 @@ pub const KINDS: &[Kind] = &[
         retention: 300,
         ..PUSH
     },
+    Kind {
+        queue: chat_background_jobs::CHAT_JOB_NOTIFY,
+        old_queue: "chat.job-notify",
+        job: Job::ChatJobNotify,
+        params: &[
+            ("threadId", Param::Uuid),
+            ("turnId", Param::Uuid),
+            ("noticeKind", Param::Enum(&chat_background_jobs::NOTICE_KINDS)),
+        ],
+        retry_limit: 2,
+        retry_delay: 15,
+        lease: 60,
+        retention: 3600,
+        ..PUSH
+    },
+    Kind {
+        queue: chat_background_jobs::CHAT_QUEUED_TURN,
+        old_queue: "chat.queued-turn",
+        job: Job::ChatQueuedTurn,
+        params: &[("threadId", Param::Uuid), ("messageId", Param::Uuid)],
+        retry_limit: 100,
+        retry_delay: 5,
+        backoff: false,
+        lease: 60,
+        retention: 3600,
+        ..PUSH
+    },
 ];
 
 impl Kind {
@@ -602,6 +632,8 @@ impl JobHandler for HostJobs {
             Job::HeartbeatBeat => self.heartbeat_beat(actor.user_id(), params).await,
             Job::HeartbeatSweep => self.heartbeat_sweep(actor.user_id()).await,
             Job::DigestCompose => self.digest_compose(actor.user_id()).await,
+            Job::ChatJobNotify => self.chat_job_notify(actor.user_id(), params).await,
+            Job::ChatQueuedTurn => self.chat_queued_turn(actor.user_id(), params).await,
         }
     }
 }

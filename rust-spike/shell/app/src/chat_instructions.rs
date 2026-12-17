@@ -20,6 +20,7 @@ pub struct StandingContext {
     pub has_memory_tools: bool,
     pub has_app_tools: bool,
     pub has_source_tool: bool,
+    pub has_diagnostic_tools: bool,
 }
 
 /// Builds the standing instructions text for a chat turn given the turn's offered tools.
@@ -51,6 +52,14 @@ pub fn has_source_tool(tools: &[ToolDef]) -> bool {
     tools
         .iter()
         .any(|t| t.name == crate::app_actions::READ_SOURCE_WIRE)
+}
+
+pub fn has_diagnostic_tools(tools: &[ToolDef]) -> bool {
+    tools.iter().any(|t| {
+        t.name == crate::chat_diagnostics::READ_JOB_HISTORY_WIRE
+            || t.name == crate::chat_diagnostics::READ_RECENT_ERRORS_WIRE
+            || t.name == crate::chat_diagnostics::READ_CONNECTION_HEALTH_WIRE
+    })
 }
 
 /// User text cannot forge or close the server's reserved standing-instructions framing,
@@ -151,6 +160,13 @@ pub fn render(ctx: &StandingContext) -> String {
     if ctx.has_source_tool {
         lines.push(
             "- When unsure how a Moss feature works, read its shipped code with `app_readSource` before explaining."
+                .to_owned(),
+        );
+    }
+
+    if ctx.has_diagnostic_tools {
+        lines.push(
+            "- When asked why a sync, job, connection, or action failed, inspect your own job history (`app_readJobHistory`), recent errors (`app_readRecentErrors`), and connection health (`app_readConnectionHealth`) instead of guessing."
                 .to_owned(),
         );
     }
@@ -296,6 +312,7 @@ impl InstructionSource for LiveInstructions {
             has_memory_tools: has_memory_tools(tools),
             has_app_tools: has_app_tools(tools),
             has_source_tool: has_source_tool(tools),
+            has_diagnostic_tools: has_diagnostic_tools(tools),
         };
         Some(render(&ctx))
     }

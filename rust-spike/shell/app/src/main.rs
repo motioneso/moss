@@ -34,6 +34,7 @@ mod backups;
 mod chat_approvals;
 mod chat_attachment_setup;
 mod chat_completed;
+mod chat_diagnostics;
 mod chat_mute;
 mod chat_provenance;
 mod chat_replay;
@@ -142,7 +143,7 @@ impl Accounts {
                                 self.attachments.clone(),
                                 Some(self.app_actions.clone()),
                             ),
-                            runner_data::Limits::default(),
+                            runner_data::Limits::from_env(),
                             Arc::new(
                                 chat_saved::Pg::new(self.platform.clone(), access.clone())
                                     .with_summaries(chat_saved::Summaries {
@@ -785,7 +786,9 @@ fn main() {
                 .into();
                 let archive = Arc::new(chat_archive::NotesArchive { modules: modules.clone() }) as moss_host_jobs::archive_job::Port;
                 let _ = chat_voice::RUNTIME.set(tokio::runtime::Handle::current());
-                let voice = Arc::new(chat_voice::RunnerTurns { accounts: data.clone() }) as moss_host_jobs::voice_request::Port;
+                let runner_turns = Arc::new(chat_voice::RunnerTurns { accounts: data.clone() });
+                moss_host_jobs::chat_background_jobs::set_queued_turn_port(runner_turns.clone());
+                let voice = runner_turns as moss_host_jobs::voice_request::Port;
                 let reads = Arc::new(heartbeat_reads::ModuleReads { modules: modules.clone() }) as moss_host_jobs::source_read::Reader;
                 let digest = Arc::new(digest_mail::ConnectorsDigest { modules: modules.clone() }) as moss_host_jobs::digest_job::Port;
                 let mut private = private;

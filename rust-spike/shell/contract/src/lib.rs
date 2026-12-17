@@ -93,6 +93,55 @@ pub struct ChatLiveProgress {
     pub text: String,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JobState {
+    Running,
+    Stopped,
+    Done,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JobWarningKind {
+    Long,
+    Costly,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct JobWarning {
+    pub kind: JobWarningKind,
+    pub message: String,
+}
+
+/// A long-running chat turn promoted to a background job card.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChatJob {
+    pub id: String,
+    pub title: String,
+    pub state: JobState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_text: Option<String>,
+    pub elapsed_secs: u64,
+    pub steps_done: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_step: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<JobWarning>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<ChatStep>,
+}
+
+/// A follow-up message queued to run after the current job finishes.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct QueuedMessage {
+    pub id: String,
+    pub text: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ChatMessage {
     pub id: String,
@@ -109,6 +158,9 @@ pub struct ChatMessage {
     /// Completed steps for this reply, shown folded above the final answer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<ChatStep>,
+    /// Settled background job card attached to this reply, when the turn ran as a job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<ChatJob>,
 }
 
 /// One saved check-in mute, as the old `HeartbeatMute` in `heartbeat-api.ts`.
@@ -179,6 +231,12 @@ pub struct ChatThread {
     /// Live steps and streamed reply text while a turn is running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live: Option<ChatLiveProgress>,
+    /// Promoted background job card while a long turn is running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_job: Option<ChatJob>,
+    /// Messages queued to run after the active job finishes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<QueuedMessage>,
 }
 
 /// `action` is a module tool card (part 3b). `permission` is the agent's own ask.
@@ -334,6 +392,22 @@ pub trait ShellData: Send + Sync + 'static {
     fn stop_chat_turn(&self, _actor: &str) -> Result<ChatThread, ChatError> {
         Err(ChatError::NotFound)
     }
+    /// Acknowledges an active long-run or costly-job warning and keeps the job running.
+    fn keep_going_job(&self, _actor: &str) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
+    /// Queues a follow-up message to run after the current job finishes (or starts it if idle).
+    fn queue_message(&self, _message: &SendMessage) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
+    /// Discards a queued follow-up message owned by the signed-in account.
+    fn discard_queued_message(&self, _id: &str) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
+    /// Steers a running turn/job by cleanly cancelling and continuing with the new instruction.
+    fn steer_message(&self, _message: &SendMessage) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
     /// The owner's saved conversations: Main first, then side chats, newest first.
     fn chat_threads(&self) -> Result<Vec<ChatThreadSummary>, ChatError> {
         Ok(Vec::new())
@@ -379,6 +453,7 @@ mod chat_result_tests {
             failed: true,
             mute: None,
             steps: Vec::new(),
+            job: None,
         };
         assert!(!reply.is_successful_reply());
         reply.text = "A vendor refused this request".into();

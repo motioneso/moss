@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use crate::driver::*;
 use crate::transport::JsonLines;
 
-const TURN_QUIET: Duration = Duration::from_secs(180);
+const TURN_QUIET: Duration = Duration::from_secs(600);
 
 pub struct ClaudeSession {
     lines: JsonLines,
@@ -130,6 +130,26 @@ impl ClaudeSession {
                         Some("message_start") => {
                             streamed_text = false;
                             unnamed_tools_started_in_msg = 0;
+                            let u = &ev["message"]["usage"];
+                            let input_tokens = u["input_tokens"].as_u64();
+                            let output_tokens = u["output_tokens"].as_u64();
+                            if input_tokens.is_some() || output_tokens.is_some() {
+                                events(AgentEvent::Usage {
+                                    input_tokens,
+                                    output_tokens,
+                                });
+                            }
+                        }
+                        Some("message_delta") => {
+                            let u = &ev["usage"];
+                            let input_tokens = u["input_tokens"].as_u64();
+                            let output_tokens = u["output_tokens"].as_u64();
+                            if input_tokens.is_some() || output_tokens.is_some() {
+                                events(AgentEvent::Usage {
+                                    input_tokens,
+                                    output_tokens,
+                                });
+                            }
                         }
                         Some("content_block_start") => {
                             let block = &ev["content_block"];
