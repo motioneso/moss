@@ -732,6 +732,7 @@ fn main() {
         let private = private.merge(yolo_routes::routes(platform.app.clone()));
         let private = private.merge(profile_settings::routes(platform.clone()));
         let private = private.merge(assistant_settings::routes(platform.app.clone()));
+        let private = private.merge(safety_core::admin::routes().with_state(platform.clone()));
         let private = private.merge(admin_devices::routes(platform.clone()));
         // Embedding settings are served by the host itself, so the credential never reaches a
         // module's guest code.

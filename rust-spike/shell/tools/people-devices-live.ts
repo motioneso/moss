@@ -109,11 +109,16 @@ writeFileSync(
   }),
   { mode: 0o600 }
 );
+// Meetings owns device linking; this stand-in hands the first-start install its database address.
+const dbProgram = join(out, "moss-db-stand-in.sh");
+writeFileSync(dbProgram, `#!/bin/sh\necho '${JSON.stringify({ install_url: urls.bootstrap })}'\n`, {
+  mode: 0o700
+});
 const log = openSync(join(out, "server.log"), "a", 0o600);
 const server = spawn(
   serverBinary,
   ["serve", "--instance", out, "--web", web, "--modules", modules],
-  { stdio: ["ignore", log, log], env: { PATH: process.env.PATH } }
+  { stdio: ["ignore", log, log], env: { PATH: process.env.PATH, MOSS_DB_PROGRAM: dbProgram } }
 );
 closeSync(log);
 const headers = { origin };
@@ -213,9 +218,12 @@ try {
     "SELECT count(*)::int AS n FROM app.users WHERE status = 'pending'"
   );
   check(pending.rows[0].n === 3, "three accounts wait for approval");
+  // Sign-in hands out a session, but every request on it is refused until approval.
+  await signInApi(jamie, "jamie@example.test");
+  const held = await jamie.get("/api/me", { headers });
   check(
-    (await signInApi(jamie, "jamie@example.test")).status() !== 200,
-    "a waiting account cannot sign in"
+    held.status() === 403 && (await held.json()).code === "account_pending_approval",
+    `a waiting account is refused until approved (${held.status()})`
   );
 
   browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
@@ -476,6 +484,13 @@ try {
   await item(adminPhone, "Jamie Cole").waitFor();
   check(await fits(adminPhone), "People fits a phone");
   await shot(adminPhone.locator(".you-pane"), "people-admin-phone");
+} catch (error) {
+  // Keeps what each open page showed, for diagnosis.
+  mkdirSync(shots, { recursive: true });
+  for (const [i, page] of (browser?.contexts().flatMap((c) => c.pages()) ?? []).entries()) {
+    await page.screenshot({ path: join(shots, `failure-${i}.png`) }).catch(() => {});
+  }
+  throw error;
 } finally {
   await browser?.close();
   if (server.exitCode === null) {
