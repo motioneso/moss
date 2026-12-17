@@ -18,7 +18,16 @@ fn bad() -> Error {
 }
 
 fn oldest_first() -> Vec<Order> {
-    vec![Order { column: "created_at".into(), descending: false }, Order { column: "id".into(), descending: false }]
+    vec![
+        Order {
+            column: "created_at".into(),
+            descending: false,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
+    ]
 }
 
 /// What the status line says about photos, worked out from the stored record.
@@ -38,11 +47,18 @@ fn photo_status(row: &Value) -> &'static str {
 }
 
 fn photos_found_by_moss(row: &Value) -> bool {
-    !row["photo_rule_json"].is_null() && matches!(row["photo_rule_state"].as_str(), Some("in_use") | Some("stale"))
+    !row["photo_rule_json"].is_null()
+        && matches!(
+            row["photo_rule_state"].as_str(),
+            Some("in_use") | Some("stale")
+        )
 }
 
 fn maybe(row: &Value, key: &str) -> Value {
-    row[key].as_str().map(|t| Value::String(t.to_owned())).unwrap_or(Value::Null)
+    row[key]
+        .as_str()
+        .map(|t| Value::String(t.to_owned()))
+        .unwrap_or(Value::Null)
 }
 
 pub fn assignment_dto(row: &Value) -> Result<Value> {
@@ -62,8 +78,15 @@ pub fn assignment_dto(row: &Value) -> Result<Value> {
 }
 
 pub fn source_dto(row: &Value, assignments: &[Value]) -> Result<Value> {
-    let dtos = assignments.iter().map(assignment_dto).collect::<Result<Vec<_>>>()?;
-    let followed: Vec<Value> = dtos.iter().filter(|a| !a["followId"].is_null()).map(|a| a["followId"].clone()).collect();
+    let dtos = assignments
+        .iter()
+        .map(assignment_dto)
+        .collect::<Result<Vec<_>>>()?;
+    let followed: Vec<Value> = dtos
+        .iter()
+        .filter(|a| !a["followId"].is_null())
+        .map(|a| a["followId"].clone())
+        .collect();
     Ok(json!({
         "id": row["id"].as_str().ok_or_else(bad)?,
         "label": row["label"].as_str().ok_or_else(bad)?,
@@ -88,9 +111,15 @@ pub fn source_dto(row: &Value, assignments: &[Value]) -> Result<Value> {
 
 /// The key two saved sources are compared on. Publications collide on domain; two subreddits
 /// collide on their lower-cased name, so r/nfl and r/NFL are one source.
-pub fn identity_key(method: &str, domain: &str, feed_url: Option<&str>, homepage_url: Option<&str>) -> String {
+pub fn identity_key(
+    method: &str,
+    domain: &str,
+    feed_url: Option<&str>,
+    homepage_url: Option<&str>,
+) -> String {
     if method == "reddit" {
-        let name = moss_news_reader::subreddit_name_from_url(feed_url).or_else(|| moss_news_reader::subreddit_name_from_url(homepage_url));
+        let name = moss_news_reader::subreddit_name_from_url(feed_url)
+            .or_else(|| moss_news_reader::subreddit_name_from_url(homepage_url));
         if let Some(name) = name {
             return format!("reddit:{}", name.to_lowercase());
         }
@@ -108,14 +137,28 @@ pub fn row_identity_key(row: &Value) -> String {
 }
 
 pub fn candidate_identity_key(candidate: &Candidate) -> String {
-    identity_key(&candidate.retrieval_method, &candidate.canonical_domain, Some(&candidate.feed_url), Some(&candidate.homepage_url))
+    identity_key(
+        &candidate.retrieval_method,
+        &candidate.canonical_domain,
+        Some(&candidate.feed_url),
+        Some(&candidate.homepage_url),
+    )
 }
 
 /// Every source row with the assignment rows of each, newest source first.
 pub fn rows<H: Host + ?Sized>(host: &H) -> Result<Vec<(Value, Vec<Value>)>> {
     let client = Client(host);
     let mut sources = Query::select(Filter::All);
-    sources.order = vec![Order { column: "created_at".into(), descending: true }, Order { column: "id".into(), descending: false }];
+    sources.order = vec![
+        Order {
+            column: "created_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
+    ];
     let sources = client.query(SOURCES, &sources)?;
     let mut assignments = Query::select(Filter::All);
     assignments.order = oldest_first();
@@ -123,25 +166,36 @@ pub fn rows<H: Host + ?Sized>(host: &H) -> Result<Vec<(Value, Vec<Value>)>> {
     Ok(sources
         .into_iter()
         .map(|source| {
-            let own = assignments.iter().filter(|a| a["source_id"] == source["id"]).cloned().collect();
+            let own = assignments
+                .iter()
+                .filter(|a| a["source_id"] == source["id"])
+                .cloned()
+                .collect();
             (source, own)
         })
         .collect())
 }
 
 pub fn list<H: Host + ?Sized>(host: &H) -> Result<Vec<Value>> {
-    rows(host)?.iter().map(|(source, own)| source_dto(source, own)).collect()
+    rows(host)?
+        .iter()
+        .map(|(source, own)| source_dto(source, own))
+        .collect()
 }
 
 pub fn count_assignments<H: Host + ?Sized>(host: &H) -> Result<usize> {
-    Ok(Client(host).query(ASSIGNMENTS, &Query::select(Filter::All))?.len())
+    Ok(Client(host)
+        .query(ASSIGNMENTS, &Query::select(Filter::All))?
+        .len())
 }
 
 pub fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<(Value, Vec<Value>)>> {
     let client = Client(host);
     let mut one = Query::select(Filter::eq("id", id));
     one.limit = Some(1);
-    let Some(source) = client.query(SOURCES, &one)?.into_iter().next() else { return Ok(None) };
+    let Some(source) = client.query(SOURCES, &one)?.into_iter().next() else {
+        return Ok(None);
+    };
     let mut own = Query::select(Filter::eq("source_id", id));
     own.order = oldest_first();
     Ok(Some((source, client.query(ASSIGNMENTS, &own)?)))
@@ -149,7 +203,9 @@ pub fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<(Value, Vec<V
 
 /// A source as the preview saw it, so a confirm can tell whether anything moved in between.
 pub fn baseline<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
-    let Some((source, own)) = find(host, id)? else { return Ok(None) };
+    let Some((source, own)) = find(host, id)? else {
+        return Ok(None);
+    };
     let assignments: Vec<Value> = own
         .iter()
         .map(|a| {
@@ -175,15 +231,32 @@ fn owned_follow_count<H: Host + ?Sized>(host: &H, ids: &[String]) -> Result<usiz
     if ids.is_empty() {
         return Ok(0);
     }
-    let filter = Filter::In { column: "id".into(), values: ids.iter().map(|id| json!(id)).collect() };
-    Ok(Client(host).query("app.sports_follows", &Query::select(filter))?.len())
+    let filter = Filter::In {
+        column: "id".into(),
+        values: ids.iter().map(|id| json!(id)).collect(),
+    };
+    Ok(Client(host)
+        .query("app.sports_follows", &Query::select(filter))?
+        .len())
 }
 
 fn follow_ids(targets: &[Target]) -> Vec<String> {
-    targets.iter().filter_map(|t| if let Target::Follow(id) = t { Some(id.clone()) } else { None }).collect()
+    targets
+        .iter()
+        .filter_map(|t| {
+            if let Target::Follow(id) = t {
+                Some(id.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
-fn assignment_row(source_id: &str, verified: &Verified) -> Result<std::collections::BTreeMap<String, Value>> {
+fn assignment_row(
+    source_id: &str,
+    verified: &Verified,
+) -> Result<std::collections::BTreeMap<String, Value>> {
     let target = Target::from_json(&verified.target).ok_or_else(|| Error::new("Invalid target"))?;
     let (follow, sport) = match &target {
         Target::Follow(id) => (json!(id), Value::Null),
@@ -215,13 +288,20 @@ pub fn create<H: Host + ?Sized>(host: &H, candidate: &Candidate, now: &str) -> R
     if client.query(SOURCES, &Query::select(Filter::All))?.len() >= MAX_CUSTOM_SOURCES {
         return Ok(Created::LimitExceeded);
     }
-    let targets: Vec<Target> = candidate.targets.iter().filter_map(|t| Target::from_json(&t.target)).collect();
-    if targets.len() != candidate.targets.len() || !crate::source_scope::has_valid_targets(&targets) {
+    let targets: Vec<Target> = candidate
+        .targets
+        .iter()
+        .filter_map(|t| Target::from_json(&t.target))
+        .collect();
+    if targets.len() != candidate.targets.len() || !crate::source_scope::has_valid_targets(&targets)
+    {
         return Err(Error::new("Sports source preview contains invalid targets"));
     }
     let follows = follow_ids(&targets);
     if owned_follow_count(host, &follows)? != follows.len() {
-        return Err(Error::new("Sports source preview contains an unavailable follow"));
+        return Err(Error::new(
+            "Sports source preview contains an unavailable follow",
+        ));
     }
     let reddit = candidate.retrieval_method == "reddit";
     let scrape = candidate.retrieval_method == "scrape";
@@ -232,16 +312,56 @@ pub fn create<H: Host + ?Sized>(host: &H, candidate: &Candidate, now: &str) -> R
         ("label", json!(candidate.label)),
         ("canonical_domain", json!(candidate.canonical_domain)),
         ("homepage_url", json!(candidate.homepage_url)),
-        ("feed_url", if scrape { Value::Null } else { json!(candidate.feed_url) }),
+        (
+            "feed_url",
+            if scrape {
+                Value::Null
+            } else {
+                json!(candidate.feed_url)
+            },
+        ),
         ("retrieval_method", json!(candidate.retrieval_method)),
-        ("validation_fingerprint", json!(candidate.validation_fingerprint)),
+        (
+            "validation_fingerprint",
+            json!(candidate.validation_fingerprint),
+        ),
         ("validated_at", json!(now)),
-        ("recipe_json", if scrape { candidate.recipe.clone().unwrap_or(Value::Null) } else { Value::Null }),
-        ("recipe_schema_version", if scrape { json!(1) } else { Value::Null }),
-        ("recipe_fingerprint", if scrape { json!(candidate.recipe_fingerprint) } else { Value::Null }),
-        ("recipe_status", json!(if scrape { "ready" } else { "feed" })),
-        ("icon_url", if reddit { json!(candidate.icon_url) } else { Value::Null }),
-        ("confirmed_fetch_hosts", json!(candidate.confirmed_fetch_hosts)),
+        (
+            "recipe_json",
+            if scrape {
+                candidate.recipe.clone().unwrap_or(Value::Null)
+            } else {
+                Value::Null
+            },
+        ),
+        (
+            "recipe_schema_version",
+            if scrape { json!(1) } else { Value::Null },
+        ),
+        (
+            "recipe_fingerprint",
+            if scrape {
+                json!(candidate.recipe_fingerprint)
+            } else {
+                Value::Null
+            },
+        ),
+        (
+            "recipe_status",
+            json!(if scrape { "ready" } else { "feed" }),
+        ),
+        (
+            "icon_url",
+            if reddit {
+                json!(candidate.icon_url)
+            } else {
+                Value::Null
+            },
+        ),
+        (
+            "confirmed_fetch_hosts",
+            json!(candidate.confirmed_fetch_hosts),
+        ),
         ("authorization_confirmed_at", json!(now)),
         ("health_state", json!("healthy")),
         ("health_reason_code", Value::Null),
@@ -253,7 +373,9 @@ pub fn create<H: Host + ?Sized>(host: &H, candidate: &Candidate, now: &str) -> R
     let Some(row) = client.query(SOURCES, &insert)?.into_iter().next() else {
         // A collision on the unique index: the source is already saved.
         let key = candidate_identity_key(candidate);
-        let existing = rows(host)?.into_iter().find(|(source, _)| row_identity_key(source) == key);
+        let existing = rows(host)?
+            .into_iter()
+            .find(|(source, _)| row_identity_key(source) == key);
         return match existing {
             Some((source, own)) => Ok(Created::Source(source_dto(&source, &own)?)),
             None => Err(Error::new("Source could not be saved")),
@@ -261,7 +383,9 @@ pub fn create<H: Host + ?Sized>(host: &H, candidate: &Candidate, now: &str) -> R
     };
     let id = row["id"].as_str().ok_or_else(bad)?.to_owned();
     for verified in &candidate.targets {
-        if let Err(error) = client.query(ASSIGNMENTS, &Query::insert(assignment_row(&id, verified)?)) {
+        if let Err(error) =
+            client.query(ASSIGNMENTS, &Query::insert(assignment_row(&id, verified)?))
+        {
             // Removing the source removes whatever targets were saved, so no half source stays.
             let _ = client.query(SOURCES, &Query::delete(Filter::eq("id", id.as_str())));
             return Err(error);
@@ -287,29 +411,54 @@ pub fn aggregate_health(enabled: bool, assignments: &[Value]) -> Value {
     }
     let first = &assignments[0];
     let head = state(first);
-    if (head == "unsupported" || head == "auth_required") && assignments.iter().all(|a| state(a) == head) {
+    if (head == "unsupported" || head == "auth_required")
+        && assignments.iter().all(|a| state(a) == head)
+    {
         return json!({"health_state":head,"health_reason_code":first["health_reason_code"],"health_message":first["health_message"]});
     }
-    if head == "failing" && assignments.iter().all(|a| state(a) == "failing" && a["health_reason_code"] == first["health_reason_code"]) {
+    if head == "failing"
+        && assignments.iter().all(|a| {
+            state(a) == "failing" && a["health_reason_code"] == first["health_reason_code"]
+        })
+    {
         return json!({"health_state":"failing","health_reason_code":first["health_reason_code"],"health_message":first["health_message"]});
     }
     json!({"health_state":"failing","health_reason_code":"partial_target_failure","health_message":"Some source targets could not be refreshed."})
 }
 
 pub fn newest(assignments: &[Value], key: &str) -> Value {
-    assignments.iter().filter_map(|a| a[key].as_str()).max().map(|t| json!(t)).unwrap_or(Value::Null)
+    assignments
+        .iter()
+        .filter_map(|a| a[key].as_str())
+        .max()
+        .map(|t| json!(t))
+        .unwrap_or(Value::Null)
 }
 
 /// Replaces a source's targets with the checked ones, keeping the rows the preview reused.
-pub fn replace_assignments<H: Host + ?Sized>(host: &H, source_id: &str, reused: &[String], verified: &[Verified]) -> Result<Option<Value>> {
-    let targets: Vec<Target> = verified.iter().filter_map(|t| Target::from_json(&t.target)).collect();
+pub fn replace_assignments<H: Host + ?Sized>(
+    host: &H,
+    source_id: &str,
+    reused: &[String],
+    verified: &[Verified],
+) -> Result<Option<Value>> {
+    let targets: Vec<Target> = verified
+        .iter()
+        .filter_map(|t| Target::from_json(&t.target))
+        .collect();
     if targets.len() != verified.len() || !crate::source_scope::has_valid_targets(&targets) {
-        return Err(Error::new("Sports assignment preview contains invalid targets"));
+        return Err(Error::new(
+            "Sports assignment preview contains invalid targets",
+        ));
     }
-    let Some((source, current)) = find(host, source_id)? else { return Ok(None) };
+    let Some((source, current)) = find(host, source_id)? else {
+        return Ok(None);
+    };
     let follows = follow_ids(&targets);
     if owned_follow_count(host, &follows)? != follows.len() {
-        return Err(Error::new("Sports assignment preview contains an unavailable follow"));
+        return Err(Error::new(
+            "Sports assignment preview contains an unavailable follow",
+        ));
     }
     let client = Client(host);
     for old in &current {
@@ -319,14 +468,20 @@ pub fn replace_assignments<H: Host + ?Sized>(host: &H, source_id: &str, reused: 
         }
     }
     for item in verified {
-        client.query(ASSIGNMENTS, &Query::insert(assignment_row(source_id, item)?))?;
+        client.query(
+            ASSIGNMENTS,
+            &Query::insert(assignment_row(source_id, item)?),
+        )?;
     }
     let mut own = Query::select(Filter::eq("source_id", source_id));
     own.order = oldest_first();
     let assignments = client.query(ASSIGNMENTS, &own)?;
     let update = if assignments.is_empty() {
         // Nothing to summarise, so only the change time moves.
-        values(vec![("updated_at", json!(crate::source_discovery::iso_now(host)?))])
+        values(vec![(
+            "updated_at",
+            json!(crate::source_discovery::iso_now(host)?),
+        )])
     } else {
         let health = aggregate_health(source["enabled"].as_bool().unwrap_or(true), &assignments);
         values(vec![
@@ -343,14 +498,27 @@ pub fn replace_assignments<H: Host + ?Sized>(host: &H, source_id: &str, reused: 
 }
 
 pub fn remove<H: Host + ?Sized>(host: &H, id: &str) -> Result<bool> {
-    Ok(!Client(host).query(SOURCES, &Query::delete(Filter::eq("id", id)))?.is_empty())
+    Ok(!Client(host)
+        .query(SOURCES, &Query::delete(Filter::eq("id", id)))?
+        .is_empty())
 }
 
 /// The saved address of a source's icon, for the icon route.
-pub fn icon_record<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<(String, Option<String>)>> {
-    let Some((source, _)) = find(host, id)? else { return Ok(None) };
-    let domain = source["canonical_domain"].as_str().ok_or_else(bad)?.to_owned();
-    Ok(Some((domain, source["icon_url"].as_str().map(str::to_owned))))
+pub fn icon_record<H: Host + ?Sized>(
+    host: &H,
+    id: &str,
+) -> Result<Option<(String, Option<String>)>> {
+    let Some((source, _)) = find(host, id)? else {
+        return Ok(None);
+    };
+    let domain = source["canonical_domain"]
+        .as_str()
+        .ok_or_else(bad)?
+        .to_owned();
+    Ok(Some((
+        domain,
+        source["icon_url"].as_str().map(str::to_owned),
+    )))
 }
 
 /// Writes one target's health after a refresh. Only a row that still holds the address that was
@@ -373,14 +541,22 @@ pub fn write_assignment_health<H: Host + ?Sized>(
     if state == "healthy" {
         changes.push(("last_success_at", json!(checked_at)));
     }
-    let filter = Filter::And { filters: vec![Filter::eq("id", id), Filter::eq("target_url", target_url)] };
+    let filter = Filter::And {
+        filters: vec![Filter::eq("id", id), Filter::eq("target_url", target_url)],
+    };
     Client(host).query(ASSIGNMENTS, &Query::update(filter, values(changes)))?;
     Ok(())
 }
 
 /// Recomputes a source's health from its targets. `recipe_status` moves only for a site source.
-pub fn recompute_health<H: Host + ?Sized>(host: &H, source_id: &str, recipe_status: Option<&str>) -> Result<()> {
-    let Some((source, assignments)) = find(host, source_id)? else { return Ok(()) };
+pub fn recompute_health<H: Host + ?Sized>(
+    host: &H,
+    source_id: &str,
+    recipe_status: Option<&str>,
+) -> Result<()> {
+    let Some((source, assignments)) = find(host, source_id)? else {
+        return Ok(());
+    };
     if assignments.is_empty() {
         return Ok(());
     }
@@ -395,20 +571,37 @@ pub fn recompute_health<H: Host + ?Sized>(host: &H, source_id: &str, recipe_stat
     if let Some(status) = recipe_status {
         changes.push(("recipe_status", json!(status)));
     }
-    Client(host).query(SOURCES, &Query::update(Filter::eq("id", source_id), values(changes)))?;
+    Client(host).query(
+        SOURCES,
+        &Query::update(Filter::eq("id", source_id), values(changes)),
+    )?;
     Ok(())
 }
 
 /// Replaces a source's recipe and targets with a rebuilt, replayed candidate.
-pub fn replace_recipe<H: Host + ?Sized>(host: &H, id: &str, candidate: &Candidate, now: &str) -> Result<Option<Value>> {
-    let targets: Vec<Target> = candidate.targets.iter().filter_map(|t| Target::from_json(&t.target)).collect();
-    if targets.len() != candidate.targets.len() || !crate::source_scope::has_valid_targets(&targets) {
+pub fn replace_recipe<H: Host + ?Sized>(
+    host: &H,
+    id: &str,
+    candidate: &Candidate,
+    now: &str,
+) -> Result<Option<Value>> {
+    let targets: Vec<Target> = candidate
+        .targets
+        .iter()
+        .filter_map(|t| Target::from_json(&t.target))
+        .collect();
+    if targets.len() != candidate.targets.len() || !crate::source_scope::has_valid_targets(&targets)
+    {
         return Err(Error::new("Sports source preview contains invalid targets"));
     }
-    let Some((_, current)) = find(host, id)? else { return Ok(None) };
+    let Some((_, current)) = find(host, id)? else {
+        return Ok(None);
+    };
     let follows = follow_ids(&targets);
     if owned_follow_count(host, &follows)? != follows.len() {
-        return Err(Error::new("Sports source preview contains an unavailable follow"));
+        return Err(Error::new(
+            "Sports source preview contains an unavailable follow",
+        ));
     }
     let scrape = candidate.retrieval_method == "scrape";
     let client = Client(host);
@@ -416,15 +609,48 @@ pub fn replace_recipe<H: Host + ?Sized>(host: &H, id: &str, candidate: &Candidat
         ("label", json!(candidate.label)),
         ("canonical_domain", json!(candidate.canonical_domain)),
         ("homepage_url", json!(candidate.homepage_url)),
-        ("feed_url", if scrape { Value::Null } else { json!(candidate.feed_url) }),
+        (
+            "feed_url",
+            if scrape {
+                Value::Null
+            } else {
+                json!(candidate.feed_url)
+            },
+        ),
         ("retrieval_method", json!(candidate.retrieval_method)),
-        ("validation_fingerprint", json!(candidate.validation_fingerprint)),
+        (
+            "validation_fingerprint",
+            json!(candidate.validation_fingerprint),
+        ),
         ("validated_at", json!(now)),
-        ("recipe_json", if scrape { candidate.recipe.clone().unwrap_or(Value::Null) } else { Value::Null }),
-        ("recipe_schema_version", if scrape { json!(1) } else { Value::Null }),
-        ("recipe_fingerprint", if scrape { json!(candidate.recipe_fingerprint) } else { Value::Null }),
-        ("recipe_status", json!(if scrape { "ready" } else { "feed" })),
-        ("confirmed_fetch_hosts", json!(candidate.confirmed_fetch_hosts)),
+        (
+            "recipe_json",
+            if scrape {
+                candidate.recipe.clone().unwrap_or(Value::Null)
+            } else {
+                Value::Null
+            },
+        ),
+        (
+            "recipe_schema_version",
+            if scrape { json!(1) } else { Value::Null },
+        ),
+        (
+            "recipe_fingerprint",
+            if scrape {
+                json!(candidate.recipe_fingerprint)
+            } else {
+                Value::Null
+            },
+        ),
+        (
+            "recipe_status",
+            json!(if scrape { "ready" } else { "feed" }),
+        ),
+        (
+            "confirmed_fetch_hosts",
+            json!(candidate.confirmed_fetch_hosts),
+        ),
         ("authorization_confirmed_at", json!(now)),
         ("health_state", json!("healthy")),
         ("health_reason_code", Value::Null),
@@ -437,7 +663,10 @@ pub fn replace_recipe<H: Host + ?Sized>(host: &H, id: &str, candidate: &Candidat
     let updated = client.query(SOURCES, &Query::update(Filter::eq("id", id), update))?;
     let row = updated.into_iter().next().ok_or_else(bad)?;
     for old in &current {
-        client.query(ASSIGNMENTS, &Query::delete(Filter::eq("id", old["id"].as_str().ok_or_else(bad)?)))?;
+        client.query(
+            ASSIGNMENTS,
+            &Query::delete(Filter::eq("id", old["id"].as_str().ok_or_else(bad)?)),
+        )?;
     }
     for item in &candidate.targets {
         client.query(ASSIGNMENTS, &Query::insert(assignment_row(id, item)?))?;

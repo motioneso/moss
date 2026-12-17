@@ -16,7 +16,9 @@ impl Host for Script {
         self.calls.borrow_mut().push((resource.to_string(), p));
         Ok(match (port, resource) {
             ("context", _) => json!({"now":"2026-03-02T08:00:00.000Z"}),
-            ("kv", "connectors.context-setup") => json!({"accounts":self.accounts,"grants":self.grants}),
+            ("kv", "connectors.context-setup") => {
+                json!({"accounts":self.accounts,"grants":self.grants})
+            }
             ("kv", _) => self.live.clone(),
             _ => return Err(Error::new("unexpected call")),
         })
@@ -41,8 +43,14 @@ fn search_uses_the_first_active_google_account_and_clamps_the_limit() {
     let out = search(&h, &json!({"limit":500,"query":"  from:ann "})).unwrap();
     assert_eq!(out["data"]["messages"][0]["id"], "m");
     let calls = h.calls.borrow();
-    let read = calls.iter().find(|c| c.0 == "connectors.live-gmail-list").unwrap();
-    assert_eq!(read.1, json!({"accountId":"g1","limit":20,"query":"from:ann"}));
+    let read = calls
+        .iter()
+        .find(|c| c.0 == "connectors.live-gmail-list")
+        .unwrap();
+    assert_eq!(
+        read.1,
+        json!({"accountId":"g1","limit":20,"query":"from:ann"})
+    );
 }
 
 #[test]
@@ -51,15 +59,25 @@ fn a_switched_off_feature_answers_with_the_refusal_and_reads_nothing() {
     h.grants = json!({"g1":{"email":false}});
     let out = search(&h, &json!({})).unwrap();
     assert_eq!(out["data"]["code"], "CONNECTOR_FEATURE_GRANT_DISABLED");
-    assert!(h.calls.borrow().iter().all(|c| !c.0.starts_with("connectors.live-")));
+    assert!(h
+        .calls
+        .borrow()
+        .iter()
+        .all(|c| !c.0.starts_with("connectors.live-")));
 }
 
 #[test]
 fn no_active_account_or_a_sign_in_failure_asks_to_connect_google() {
     let mut h = host(json!({"result":"auth_failed"}));
-    assert_eq!(message(&h, &json!({"id":"m"})).unwrap_err().message, "Connect Google in Settings first.");
+    assert_eq!(
+        message(&h, &json!({"id":"m"})).unwrap_err().message,
+        "Connect Google in Settings first."
+    );
     h.accounts = json!([]);
-    assert_eq!(search(&h, &json!({})).unwrap_err().message, "Connect Google in Settings first.");
+    assert_eq!(
+        search(&h, &json!({})).unwrap_err().message,
+        "Connect Google in Settings first."
+    );
 }
 
 #[test]
@@ -74,7 +92,10 @@ fn a_message_needs_an_id_and_its_body_is_capped() {
     let h = host(json!({"message":{"id":"m","bodyText":"x".repeat(20000)}}));
     assert_eq!(message(&h, &json!({})).unwrap_err().status, 400);
     let out = message(&h, &json!({"id":"m"})).unwrap();
-    assert_eq!(out["data"]["message"]["bodyText"].as_str().unwrap().len(), 12000);
+    assert_eq!(
+        out["data"]["message"]["bodyText"].as_str().unwrap().len(),
+        12000
+    );
 }
 
 #[test]
@@ -83,10 +104,16 @@ fn events_default_to_a_fourteen_day_window_and_keep_the_old_fields() {
         "location":null,"externalMetadata":{"htmlLink":"L","status":"confirmed","attendeeCount":3}}}]});
     let h = host(live);
     let out = events(&h, &json!({})).unwrap();
-    assert_eq!(out["data"]["events"][0], json!({"id":"e1","title":"Lunch","startsAt":"a","endsAt":"b",
-        "location":null,"htmlLink":"L","status":"confirmed","attendeeCount":3}));
+    assert_eq!(
+        out["data"]["events"][0],
+        json!({"id":"e1","title":"Lunch","startsAt":"a","endsAt":"b",
+        "location":null,"htmlLink":"L","status":"confirmed","attendeeCount":3})
+    );
     let calls = h.calls.borrow();
-    let read = calls.iter().find(|c| c.0 == "connectors.live-calendar").unwrap();
+    let read = calls
+        .iter()
+        .find(|c| c.0 == "connectors.live-calendar")
+        .unwrap();
     assert_eq!(read.1["timeMin"], "2026-03-02T08:00:00.000Z");
     assert_eq!(read.1["timeMax"], "2026-03-16T08:00:00.000Z");
 }

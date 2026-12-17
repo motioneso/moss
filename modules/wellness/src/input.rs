@@ -14,7 +14,8 @@ fn js_number(number: &serde_json::Number) -> String {
 }
 
 pub(crate) fn object(body: &Value) -> Result<&Map<String, Value>, String> {
-    body.as_object().ok_or_else(|| "body must be object".to_owned())
+    body.as_object()
+        .ok_or_else(|| "body must be object".to_owned())
 }
 
 pub(crate) fn required(map: &Map<String, Value>, name: &str) -> Result<(), String> {
@@ -28,7 +29,9 @@ pub(crate) fn required(map: &Map<String, Value>, name: &str) -> Result<(), Strin
 /// A one-item list stands in for its item.
 pub(crate) fn unwrap_single(value: &Value) -> &Value {
     match value.as_array() {
-        Some(items) if items.len() == 1 && !items[0].is_array() && !items[0].is_object() => &items[0],
+        Some(items) if items.len() == 1 && !items[0].is_array() && !items[0].is_object() => {
+            &items[0]
+        }
         _ => value,
     }
 }
@@ -51,7 +54,10 @@ pub(crate) fn union(at: &str, failures: &[&str]) -> String {
 }
 
 /// A text field that may also be null. Absent stays absent.
-pub(crate) fn nullable_text(map: &Map<String, Value>, name: &str) -> Result<Option<String>, String> {
+pub(crate) fn nullable_text(
+    map: &Map<String, Value>,
+    name: &str,
+) -> Result<Option<String>, String> {
     match map.get(name) {
         None => Ok(None),
         Some(value) => coerce_text(value)
@@ -68,11 +74,16 @@ pub(crate) fn int_or_null(
     min: i64,
     max: i64,
 ) -> Result<Option<Option<i64>>, String> {
-    let Some(value) = map.get(name) else { return Ok(None) };
+    let Some(value) = map.get(name) else {
+        return Ok(None);
+    };
     let at = format!("body/{name}");
     let value = unwrap_single(value);
     let whole: Option<i64> = match value {
-        Value::Number(n) => n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 1e15).map(|f| f as i64),
+        Value::Number(n) => n
+            .as_f64()
+            .filter(|f| f.fract() == 0.0 && f.abs() < 1e15)
+            .map(|f| f as i64),
         Value::Bool(b) => Some(*b as i64),
         Value::Null => Some(0),
         Value::String(t) => t
@@ -97,8 +108,14 @@ fn rating(map: &Map<String, Value>, name: &str) -> Result<Option<Option<i64>>, S
     int_or_null(map, name, 1, 5)
 }
 
-pub(crate) fn choice(map: &Map<String, Value>, name: &str, allowed: &[&str]) -> Result<Option<String>, String> {
-    let Some(value) = map.get(name) else { return Ok(None) };
+pub(crate) fn choice(
+    map: &Map<String, Value>,
+    name: &str,
+    allowed: &[&str],
+) -> Result<Option<String>, String> {
+    let Some(value) = map.get(name) else {
+        return Ok(None);
+    };
     let at = format!("body/{name}");
     let text = coerce_text(value).ok_or_else(|| format!("{at} must be string"))?;
     if allowed.contains(&text.as_str()) {
@@ -109,7 +126,9 @@ pub(crate) fn choice(map: &Map<String, Value>, name: &str, allowed: &[&str]) -> 
 }
 
 fn sensations(map: &Map<String, Value>) -> Result<Option<Vec<String>>, String> {
-    let Some(value) = map.get("sensations") else { return Ok(None) };
+    let Some(value) = map.get("sensations") else {
+        return Ok(None);
+    };
     let items: Vec<&Value> = match value {
         Value::Array(items) => items.iter().collect(),
         Value::Object(_) => return Err("body/sensations must be array".into()),
@@ -118,14 +137,22 @@ fn sensations(map: &Map<String, Value>) -> Result<Option<Vec<String>>, String> {
     items
         .iter()
         .enumerate()
-        .map(|(i, item)| coerce_text(item).ok_or_else(|| format!("body/sensations/{i} must be string")))
+        .map(|(i, item)| {
+            coerce_text(item).ok_or_else(|| format!("body/sensations/{i} must be string"))
+        })
         .collect::<Result<Vec<_>, _>>()
         .map(Some)
 }
 
 /// Empty text and null mean no selection. Other text is trimmed.
 pub(crate) fn trimmed(text: Option<String>) -> Option<Option<String>> {
-    text.map(|t| if t.is_empty() { None } else { Some(t.trim().to_owned()) })
+    text.map(|t| {
+        if t.is_empty() {
+            None
+        } else {
+            Some(t.trim().to_owned())
+        }
+    })
 }
 
 pub struct CheckinInput {
@@ -138,7 +165,8 @@ pub struct CheckinInput {
     pub identified_via: Option<String>,
 }
 
-const PATH_ERROR: &str = "feelingSecondary/feelingTertiary must form a valid path under feelingCore";
+const PATH_ERROR: &str =
+    "feelingSecondary/feelingTertiary must form a valid path under feelingCore";
 
 /// A new check-in (`create`) or a change to one. A change leaves omitted fields as they were.
 pub fn checkin(body: &Value, create: bool) -> Result<CheckinInput, String> {
@@ -151,13 +179,25 @@ pub fn checkin(body: &Value, create: bool) -> Result<CheckinInput, String> {
     let intensity = rating(map, "intensity")?;
     let energy = rating(map, "energy")?;
     let note = trimmed(nullable_text(map, "note")?);
-    let identified_via = if create { choice(map, "identifiedVia", &["wheel", "assisted"])? } else { None };
+    let identified_via = if create {
+        choice(map, "identifiedVia", &["wheel", "assisted"])?
+    } else {
+        None
+    };
     let secondary_label = secondary.as_ref().and_then(|s| s.as_deref());
     let tertiary_label = tertiary.as_ref().and_then(|s| s.as_deref());
     if !taxonomy::valid_path(&feeling_core, secondary_label, tertiary_label) {
         return Err(PATH_ERROR.into());
     }
-    Ok(CheckinInput { feeling_core, feeling_secondary: secondary, sensations, intensity, energy, note, identified_via })
+    Ok(CheckinInput {
+        feeling_core,
+        feeling_secondary: secondary,
+        sensations,
+        intensity,
+        energy,
+        note,
+        identified_via,
+    })
 }
 
 /// The consent answer. The old schema read "true", 1, "false", 0 and null as booleans.
@@ -187,11 +227,19 @@ fn date_text(map: &Map<String, Value>, name: &str) -> Result<String, String> {
     let at = format!("body/{name}");
     let text = coerce_text(&map[name]).ok_or_else(|| format!("{at} must be string"))?;
     let shaped = text.len() == 10
-        && text.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+        && text.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
     if shaped {
         Ok(text)
     } else {
-        Err(format!("{at} must match pattern \"^\\d{{4}}-\\d{{2}}-\\d{{2}}$\""))
+        Err(format!(
+            "{at} must match pattern \"^\\d{{4}}-\\d{{2}}-\\d{{2}}$\""
+        ))
     }
 }
 
@@ -221,5 +269,9 @@ pub fn export_request(body: &Value) -> Result<ExportInput, String> {
     if categories.is_empty() {
         return Err("body/categories must NOT have fewer than 1 items".into());
     }
-    Ok(ExportInput { from, to, categories })
+    Ok(ExportInput {
+        from,
+        to,
+        categories,
+    })
 }

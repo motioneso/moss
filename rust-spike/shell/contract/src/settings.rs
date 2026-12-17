@@ -1,0 +1,291 @@
+//! The Settings page index: which panes exist, who sees them, and which old links open them.
+//!
+//! The server builds the list per actor and sends it in `ShellView::settings`. The frame only
+//! draws what it gets. Hiding a pane is not the guard: every admin pane's routes refuse members
+//! on the server as well.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SettingsPane {
+    pub slug: String,
+    pub label: String,
+    /// Icon name from the shell's icon set.
+    pub icon: String,
+    pub href: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SettingsGroup {
+    pub key: String,
+    pub label: String,
+    /// Shown only inside the desktop app, which owns these screens.
+    pub desktop_only: bool,
+    pub panes: Vec<SettingsPane>,
+}
+
+/// Who may see a pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneAccess {
+    Everyone,
+    /// Everyone, on a server installed with a module folder.
+    WithModules,
+    /// Everyone, while the server's background jobs run. Exports need them.
+    WithJobs,
+    Admin,
+}
+
+/// What this server is running, which decides whether some panes can open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Running {
+    pub modules: bool,
+    pub jobs: bool,
+}
+
+struct PaneDef {
+    group: &'static str,
+    slug: &'static str,
+    label: &'static str,
+    icon: &'static str,
+    href: &'static str,
+    access: PaneAccess,
+}
+
+const GROUPS: [(&str, &str, bool); 3] = [
+    ("you", "You", false),
+    ("server", "This server", false),
+    ("computer", "This computer", true),
+];
+
+/// Spec section 4.2 order. Panes with nothing built behind them yet are left out.
+const PANES: [PaneDef; 10] = [
+    PaneDef {
+        group: "you",
+        slug: "profile",
+        label: "Profile",
+        icon: "user",
+        href: "/settings/profile",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "you",
+        slug: "appearance",
+        label: "Appearance",
+        icon: "palette",
+        href: "/settings/appearance",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "you",
+        slug: "data",
+        label: "Your data",
+        icon: "download",
+        href: "/settings/data",
+        access: PaneAccess::WithJobs,
+    },
+    PaneDef {
+        group: "server",
+        slug: "ai",
+        label: "AI",
+        icon: "cpu",
+        href: "/settings/ai",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "server",
+        slug: "modules",
+        label: "Modules",
+        icon: "package",
+        href: "/settings/modules",
+        access: PaneAccess::WithModules,
+    },
+    PaneDef {
+        group: "server",
+        slug: "sharing",
+        label: "Sharing",
+        icon: "wifi",
+        href: "/settings/sharing",
+        access: PaneAccess::Admin,
+    },
+    PaneDef {
+        group: "server",
+        slug: "backups",
+        label: "Backups",
+        icon: "archive",
+        href: "/settings/backups",
+        access: PaneAccess::Admin,
+    },
+    PaneDef {
+        group: "server",
+        slug: "updates",
+        label: "Updates",
+        icon: "refresh-cw",
+        href: "/settings/updates",
+        access: PaneAccess::Admin,
+    },
+    PaneDef {
+        group: "computer",
+        slug: "desktop",
+        label: "Desktop",
+        icon: "monitor",
+        href: "moss-app://desktop",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "computer",
+        slug: "servers",
+        label: "Servers",
+        icon: "server",
+        href: "moss-app://servers",
+        access: PaneAccess::Everyone,
+    },
+];
+
+/// Who may open `slug`, or `None` when no such pane exists.
+pub fn pane_access(slug: &str) -> Option<PaneAccess> {
+    PANES.iter().find(|p| p.slug == slug).map(|p| p.access)
+}
+
+/// The index for one actor. Groups left empty are dropped.
+pub fn settings_groups(is_admin: bool, running: Running) -> Vec<SettingsGroup> {
+    let visible = |access: PaneAccess| match access {
+        PaneAccess::Everyone => true,
+        PaneAccess::WithModules => running.modules,
+        PaneAccess::WithJobs => running.jobs,
+        PaneAccess::Admin => is_admin,
+    };
+    GROUPS
+        .iter()
+        .map(|&(key, label, desktop_only)| SettingsGroup {
+            key: key.into(),
+            label: label.into(),
+            desktop_only,
+            panes: PANES
+                .iter()
+                .filter(|p| p.group == key && visible(p.access))
+                .map(|p| SettingsPane {
+                    slug: p.slug.into(),
+                    label: p.label.into(),
+                    icon: p.icon.into(),
+                    href: p.href.into(),
+                })
+                .collect(),
+        })
+        .filter(|g| !g.panes.is_empty())
+        .collect()
+}
+
+/// Where a frame path lands in Settings: `Some(None)` for the bare index, `Some(Some(slug))`
+/// for a pane, `None` when the path is not a Settings pane (module cogs keep their own paths).
+pub fn pane_for_path(path: &str) -> Option<Option<&'static str>> {
+    let path = path.trim_end_matches('/');
+    if path == "/settings" {
+        return Some(None);
+    }
+    if path == "/settings/export" {
+        return Some(Some("data"));
+    }
+    if path.starts_with("/settings/modules/") {
+        return Some(Some("modules"));
+    }
+    let slug = path.strip_prefix("/settings/")?;
+    PANES
+        .iter()
+        .find(|p| p.slug == slug && p.href.starts_with('/'))
+        .map(|p| Some(p.slug))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: Running = Running {
+        modules: true,
+        jobs: true,
+    };
+
+    fn slugs(groups: &[SettingsGroup]) -> Vec<&str> {
+        groups
+            .iter()
+            .flat_map(|g| g.panes.iter().map(|p| p.slug.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn a_member_never_gets_an_admin_pane() {
+        for modules in [false, true] {
+            for jobs in [false, true] {
+                for slug in slugs(&settings_groups(false, Running { modules, jobs })) {
+                    assert_ne!(
+                        pane_access(slug),
+                        Some(PaneAccess::Admin),
+                        "member saw {slug}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            slugs(&settings_groups(false, ALL)),
+            ["profile", "appearance", "data", "ai", "modules", "desktop", "servers"]
+        );
+    }
+
+    #[test]
+    fn an_admin_gets_every_pane_in_spec_order() {
+        assert_eq!(
+            slugs(&settings_groups(true, ALL)),
+            ["profile", "appearance", "data", "ai", "modules", "sharing", "backups", "updates", "desktop", "servers"]
+        );
+    }
+
+    #[test]
+    fn panes_that_cannot_open_are_left_out() {
+        let groups = settings_groups(true, Running::default());
+        let none = slugs(&groups);
+        assert!(!none.contains(&"modules"));
+        assert!(!none.contains(&"data"));
+    }
+
+    #[test]
+    fn only_this_computer_is_desktop_only() {
+        let groups = settings_groups(true, ALL);
+        let desktop: Vec<_> = groups
+            .iter()
+            .filter(|g| g.desktop_only)
+            .map(|g| g.key.as_str())
+            .collect();
+        assert_eq!(desktop, ["computer"]);
+    }
+
+    #[test]
+    fn old_links_open_the_right_pane() {
+        assert_eq!(pane_for_path("/settings"), Some(None));
+        assert_eq!(pane_for_path("/settings/"), Some(None));
+        assert_eq!(pane_for_path("/settings/export"), Some(Some("data")));
+        assert_eq!(pane_for_path("/settings/data"), Some(Some("data")));
+        assert_eq!(pane_for_path("/settings/profile"), Some(Some("profile")));
+        assert_eq!(pane_for_path("/settings/appearance"), Some(Some("appearance")));
+        assert_eq!(pane_for_path("/settings/sharing"), Some(Some("sharing")));
+        assert_eq!(pane_for_path("/settings/backups"), Some(Some("backups")));
+        assert_eq!(pane_for_path("/settings/updates"), Some(Some("updates")));
+        assert_eq!(pane_for_path("/settings/ai"), Some(Some("ai")));
+        assert_eq!(pane_for_path("/settings/modules"), Some(Some("modules")));
+        assert_eq!(
+            pane_for_path("/settings/modules/registries"),
+            Some(Some("modules"))
+        );
+    }
+
+    #[test]
+    fn module_cogs_and_desktop_links_are_not_panes() {
+        for path in [
+            "/settings/notes",
+            "/settings/memory/people",
+            "/settings/desktop",
+            "/today",
+            "/settingsx",
+        ] {
+            assert_eq!(pane_for_path(path), None, "{path}");
+        }
+    }
+}
