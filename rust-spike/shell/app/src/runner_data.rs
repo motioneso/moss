@@ -396,6 +396,11 @@ impl RunnerShellData {
         self
     }
 
+    /// The tools a chat turn would offer right now.
+    pub fn offered_tools(&self) -> Result<Vec<moss_agents::gateway::ToolDef>, String> {
+        self.inner.tools.list()
+    }
+
     pub fn with_provenance(mut self, provenance: crate::chat_provenance::Source) -> Self {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.provenance = provenance;

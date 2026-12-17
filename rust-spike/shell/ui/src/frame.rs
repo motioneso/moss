@@ -439,7 +439,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                 <div class="brand-row">
                     <div class="brand-lockup">
                         <span class="brand-mark"><BrandMark /></span>
-                        <span class="brand-wordmark">{assistant_name.clone()}</span>
+                        <span class="brand-wordmark">"Moss"</span>
                     </div>
                     <Show when=move || mobile_nav_open.get()>
                         <span class="sidebar-mobile-close">

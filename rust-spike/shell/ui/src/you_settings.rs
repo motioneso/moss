@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 const TIMEOUT_MS: u32 = 15_000;
 
 /// Tracks a key's Working state, so a control re-enables when its save ends.
-fn busy(store: ActionStore, key: &'static str) -> Signal<bool> {
+pub(crate) fn busy(store: ActionStore, key: &'static str) -> Signal<bool> {
     Signal::derive(move || matches!(store.state(key).get(), ActionState::Working(_)))
 }
 
@@ -70,7 +70,7 @@ struct SessionList {
 }
 
 /// Sends one change. A refusal carries the server's reason; a lost reply is unconfirmed.
-async fn send(method: Method, path: &str, body: Option<Value>) -> Result<Value, ActionFailure> {
+pub(crate) async fn send(method: Method, path: &str, body: Option<Value>) -> Result<Value, ActionFailure> {
     let signal = web_sys::AbortSignal::timeout_with_u32(TIMEOUT_MS);
     let builder = RequestBuilder::new(path)
         .method(method)
@@ -90,7 +90,12 @@ async fn send(method: Method, path: &str, body: Option<Value>) -> Result<Value, 
                 .json::<Value>()
                 .await
                 .ok()
-                .and_then(|v| v["error"].as_str().map(str::to_owned))
+                .and_then(|v| {
+                    v["error"]
+                        .as_str()
+                        .or_else(|| v["message"].as_str())
+                        .map(str::to_owned)
+                })
                 .unwrap_or_else(|| "Change could not be saved".into()),
         ));
     }
@@ -172,7 +177,7 @@ fn seen_label(stamp: Option<&str>) -> String {
 }
 
 #[component]
-fn Row(
+pub(crate) fn Row(
     #[prop(into)] label: String,
     #[prop(optional, into)] control_id: Option<String>,
     children: Children,
@@ -190,7 +195,7 @@ fn Row(
 }
 
 #[component]
-fn PaneHead(#[prop(into)] title: String) -> impl IntoView {
+pub(crate) fn PaneHead(#[prop(into)] title: String) -> impl IntoView {
     view! { <Masthead title=title compact=true eyebrow="Settings / You" /> }
 }
 

@@ -153,6 +153,34 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("PUT", "/api/admin/yolo/instance", SelfAuthority),
         blocked("PUT", "/api/admin/yolo/users/{id}", SelfAuthority),
         blocked("POST", "/api/admin/yolo/allow-all", SelfAuthority),
+        // You / Assistant and Alerts (assistant_settings.rs)
+        read(
+            "GET",
+            "/api/me/assistant",
+            "Read your assistant's name, answer length and your own instructions",
+        ),
+        write(
+            "PUT",
+            "/api/me/assistant",
+            "Rename your assistant or change how long its answers are",
+        ),
+        // Chat must not rewrite the instructions it is given.
+        blocked("PUT", "/api/me/assistant/instructions", SelfAuthority),
+        read(
+            "GET",
+            "/api/me/assistant/told",
+            "Read the standing instructions Moss is given",
+        ),
+        read(
+            "GET",
+            "/api/me/notification-sensitivity",
+            "Read how often Moss sends you push alerts",
+        ),
+        write(
+            "PUT",
+            "/api/me/notification-sensitivity",
+            "Change how often Moss sends you push alerts (quiet, balanced or proactive)",
+        ),
         // You / Profile and Appearance (profile_settings.rs)
         read("GET", "/api/me/profile", "Read your display name"),
         write("PATCH", "/api/me/profile", "Change your display name"),
@@ -619,6 +647,8 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("GET", "/settings", InternalTransport),
         blocked("GET", "/settings/profile", InternalTransport),
         blocked("GET", "/settings/appearance", InternalTransport),
+        blocked("GET", "/settings/assistant", InternalTransport),
+        blocked("GET", "/settings/alerts", InternalTransport),
         blocked("GET", "/settings/data", InternalTransport),
         blocked("GET", "/settings/export", InternalTransport),
         blocked("GET", "/settings/sharing", InternalTransport),

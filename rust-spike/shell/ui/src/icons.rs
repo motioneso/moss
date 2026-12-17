@@ -1,4 +1,5 @@
 //! Icon paths copied from the lucide set the current app ships (lucide-react), and the Moss brand mark.
+pub const SPARKLES: &str = r#"<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>"#;
 pub const BELL: &str = r#"<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .738-1.674C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>"#;
 pub const CHECK: &str = r#"<path d="m20 6-11 11-5-5"/>"#;
 
@@ -59,6 +60,7 @@ pub const PALETTE: &str = r##"<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5
 pub fn by_name(name: &str) -> &'static str {
     match name {
         "bell" => BELL,
+        "sparkles" => SPARKLES,
         "house" => HOUSE,
         "wrench" => WRENCH,
         "square-check-big" | "check-square" => SQUARE_CHECK_BIG,

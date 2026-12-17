@@ -98,7 +98,9 @@ struct Account {
     _gateway: GatewayHost,
     slot: Slot,
     tools: Arc<TurnTools>,
-    instructions_sent: bool,
+    /// Digest of the standing instructions this session last received. Changed instructions
+    /// are sent again on the next turn.
+    instructions_sent: Option<String>,
 }
 
 pub struct Runner {
@@ -512,7 +514,7 @@ impl Runner {
             _gateway: gateway,
             slot,
             tools: account_tools,
-            instructions_sent: false,
+            instructions_sent: None,
         })))
     }
 
@@ -574,33 +576,30 @@ impl Runner {
         }
         a.tools.set_bridge(bridge);
         *a.slot.lock().unwrap() = Some(ask);
-        let mut applied_instructions = false;
-        let prompt_text: std::borrow::Cow<'_, str> = if !a.instructions_sent {
-            if let Some(instr) = instructions
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                applied_instructions = true;
+        let mut applied_instructions = None;
+        let standing = instructions
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|instr| (instr, instructions_digest(instr)));
+        let prompt_text: std::borrow::Cow<'_, str> = match standing {
+            Some((instr, digest)) if a.instructions_sent.as_deref() != Some(digest.as_str()) => {
                 let lines = instr.lines().count();
                 let bytes = instr.len();
-                let digest = instructions_digest(instr);
                 eprintln!(
                     "moss-runner: standing instructions attached to session for {account} (kind={}, lines={lines}, bytes={bytes}, fnv64={digest})",
                     setup.kind.label()
                 );
+                applied_instructions = Some(digest);
                 std::borrow::Cow::Owned(format!(
                     "<moss-instructions>\n{instr}\n</moss-instructions>\n\n{text}"
                 ))
-            } else {
-                std::borrow::Cow::Borrowed(text)
             }
-        } else {
-            std::borrow::Cow::Borrowed(text)
+            _ => std::borrow::Cow::Borrowed(text),
         };
         let out = a.session.prompt(&prompt_text, events).await;
-        if out.is_ok() && applied_instructions {
-            a.instructions_sent = true;
+        if out.is_ok() && applied_instructions.is_some() {
+            a.instructions_sent = applied_instructions;
         }
         *a.slot.lock().unwrap() = None;
         a.tools.set_bridge(None);
