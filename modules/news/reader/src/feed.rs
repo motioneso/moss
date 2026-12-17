@@ -80,7 +80,9 @@ impl ItemParser {
         }
         let depth = self.depth;
         let item_depth = self.item_depth;
-        let Some(current) = self.current.as_mut() else { return };
+        let Some(current) = self.current.as_mut() else {
+            return;
+        };
         let attribs = attributes(e);
         if tag == "media:content" || tag == "media:thumbnail" {
             current.has_media_image = true;
@@ -134,17 +136,17 @@ impl ItemParser {
                 }
                 None => self.field = Some(Field::Link),
             },
-            "pubdate" | "published" | "updated" | "dc:date" => {
-                if current.published_at.is_empty() {
-                    self.field = Some(Field::PublishedAt);
-                }
+            "pubdate" | "published" | "updated" | "dc:date" if current.published_at.is_empty() => {
+                self.field = Some(Field::PublishedAt);
             }
             _ => {}
         }
     }
 
     fn text(&mut self, text: &str) {
-        let (Some(current), Some(field)) = (self.current.as_mut(), self.field) else { return };
+        let (Some(current), Some(field)) = (self.current.as_mut(), self.field) else {
+            return;
+        };
         match field {
             Field::Title => current.title.push_str(text),
             Field::Link => current.link.push_str(text),
@@ -155,7 +157,10 @@ impl ItemParser {
     }
 
     fn close(&mut self, tag: &str) {
-        if (tag == "item" || tag == "entry") && self.current.is_some() && self.depth == self.item_depth {
+        if (tag == "item" || tag == "entry")
+            && self.current.is_some()
+            && self.depth == self.item_depth
+        {
             if let Some(done) = self.current.take() {
                 self.items.push(done);
             }
@@ -207,7 +212,9 @@ pub fn to_feed_items(xml: &str, image_hosts: &[&str]) -> Vec<FeedItem> {
         if items.len() >= ITEMS_PER_FEED_CAP {
             break;
         }
-        let Some(url) = sanitize_item_url(Some(&raw.link)) else { continue };
+        let Some(url) = sanitize_item_url(Some(&raw.link)) else {
+            continue;
+        };
         let id = stable_id_for_url(&url);
         if seen.contains(&id) {
             continue;
@@ -224,7 +231,11 @@ pub fn to_feed_items(xml: &str, image_hosts: &[&str]) -> Vec<FeedItem> {
         } else {
             feed_body_image_url(&raw.content_fallback, &raw.summary, image_hosts)
         };
-        let summary_source = if raw.summary.is_empty() { &raw.content_fallback } else { &raw.summary };
+        let summary_source = if raw.summary.is_empty() {
+            &raw.content_fallback
+        } else {
+            &raw.summary
+        };
         items.push(FeedItem {
             id,
             title,
@@ -287,17 +298,16 @@ pub fn is_public_feed_document(xml: &str) -> bool {
                     stack.pop();
                 }
             }
-            Event::Text(_) | Event::CData(_) | Event::GeneralRef(_) => {
-                if stack.is_empty() {
-                    let text = event_text(&event).unwrap_or_default();
-                    if !text.trim_start_matches('\u{feff}').trim().is_empty() {
-                        return false;
-                    }
+            Event::Text(_) | Event::CData(_) | Event::GeneralRef(_) if stack.is_empty() => {
+                let text = event_text(&event).unwrap_or_default();
+                if !text.trim_start_matches('\u{feff}').trim().is_empty() {
+                    return false;
                 }
             }
             Event::Eof => break,
             _ => {}
         }
     }
-    stack.is_empty() && (root.as_deref() == Some("feed") || (root.as_deref() == Some("rss") && rss_channel))
+    stack.is_empty()
+        && (root.as_deref() == Some("feed") || (root.as_deref() == Some("rss") && rss_channel))
 }
