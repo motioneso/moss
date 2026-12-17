@@ -30,7 +30,9 @@ Tracking: Herdr task JS-690. Spec: `docs/superpowers/specs/2026-12-16-moss-chat-
    - Every passage and fact goes through `safety_core::redact::redact_text` before it enters the block.
    - Passages from conversations marked as holding outside content (`chat_conversation_provenance.tainted_at`)
      are left out, so outside content does not re-enter through recall.
-   - When anything is recalled the conversation is marked with the existing "recalled memory" outside source.
+   - Recall never marks the conversation as outside content (coordinator ruling). The old per-session
+     seed, which did mark, is removed. Chats with no provenance row count as marked and are skipped.
+   - Passages and facts that look like credentials are dropped in SQL, because the redactor misses bare tokens.
 5. **Live step.** New `LiveTurn::push_done` adds a finished step "Recalled N memories" (singular for 1)
    when `count > 0`, shown as in mockup 1; nothing when empty. It is saved with the turn's steps.
 6. **Docs.** App map entry for the chat memory behaviour (`packages/shared/src/app-map-core.ts` and the
