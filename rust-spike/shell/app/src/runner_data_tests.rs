@@ -52,6 +52,9 @@ mod socket {
     mod replay {
         include!("runner_replay_tests.rs");
     }
+    mod recall {
+        include!("runner_recall_tests.rs");
+    }
     use super::*;
     use moss_agents::ipc::StdStream;
     use moss_shell_contract::ShellData;

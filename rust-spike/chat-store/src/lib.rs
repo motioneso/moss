@@ -566,29 +566,45 @@ pub async fn memory_settings(db: &Client) -> Result<(bool, bool), Error> {
     Ok(row.map_or((true, true), |r| (r.get(0), r.get(1))))
 }
 
+/// The memory block recalled for one message, and how many facts and passages it holds.
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
+pub struct Recall {
+    pub text: String,
+    pub count: usize,
+    /// True when a recalled passage came from a conversation with no provenance record.
+    pub unknown_history: bool,
+}
+
 /// One recalled passage from a past conversation, before ranking.
 pub struct Candidate {
     pub text: String,
     pub date: String,
     pub similarity: f64,
     pub days_ago: f64,
+    /// The conversation has no provenance record, so its history is unknown.
+    pub unknown: bool,
 }
 
-/// The owner's closest past-conversation passages for a question vector.
+/// The owner's closest past-conversation passages for a question vector. Passages from a
+/// conversation known to hold outside content, or that look like they hold a credential, are never
+/// returned. A conversation with no provenance record is returned and flagged `unknown`.
 pub async fn recall_candidates(db: &Client, vector: &str) -> Result<Vec<Candidate>, Error> {
     let rows = db
         .query(
             "WITH zone AS (SELECT coalesce((SELECT p.value_json->>'timezone' FROM app.preferences p WHERE p.key='locale' AND jsonb_typeof(p.value_json->'timezone')='string' AND EXISTS(SELECT 1 FROM pg_timezone_names WHERE lower(name)=lower(p.value_json->>'timezone') AND name NOT LIKE 'posix/%' AND name NOT LIKE 'right/%')), 'America/Los_Angeles') AS tz)
              SELECT c.text, 1 - (c.embedding <=> $1::text::vector),
                     to_char(coalesce(t.last_active_at, t.updated_at) AT TIME ZONE zone.tz, 'YYYY-MM-DD'),
-                    extract(epoch FROM now() - coalesce(t.last_active_at, t.updated_at))::float8 / 86400
+                    extract(epoch FROM now() - coalesce(t.last_active_at, t.updated_at))::float8 / 86400,
+                    NOT EXISTS (SELECT 1 FROM app.chat_conversation_provenance cp WHERE cp.thread_id::text = c.source_path AND cp.owner_user_id = app.current_actor_user_id())
                FROM app.memory_chunks c
                CROSS JOIN zone
                LEFT JOIN app.chat_threads t ON t.id::text = c.source_path AND t.owner_user_id = app.current_actor_user_id()
               WHERE c.embedding IS NOT NULL AND c.owner_user_id = app.current_actor_user_id() AND c.source_kind = 'chat'
+                AND NOT EXISTS (SELECT 1 FROM app.chat_conversation_provenance cp WHERE cp.thread_id::text = c.source_path AND cp.owner_user_id = app.current_actor_user_id() AND cp.tainted_at IS NOT NULL)
+                AND c.text !~* $2
               ORDER BY c.embedding <=> $1::text::vector
               LIMIT 20",
-            &[&vector],
+            &[&vector, &SENSITIVE],
         )
         .await?;
     Ok(rows
@@ -600,34 +616,42 @@ pub async fn recall_candidates(db: &Client, vector: &str) -> Result<Vec<Candidat
                 .get::<_, Option<String>>(2)
                 .unwrap_or_else(|| "unknown".to_owned()),
             days_ago: r.get::<_, Option<f64>>(3).unwrap_or(365.0),
+            unknown: r.get(4),
         })
         .collect())
 }
 
 /// The best passages as the old app picks them: 60% similarity plus 25% recency (halving about
 /// every 14 days), the top seven, and no more than 4,000 characters in all. Returns date and text.
-pub fn rank_candidates(mut candidates: Vec<Candidate>) -> Vec<(String, String)> {
+pub fn rank_candidates(candidates: Vec<Candidate>) -> Vec<(String, String)> {
+    rank_flagged(candidates).0
+}
+
+/// As `rank_candidates`, and whether any kept passage came from a conversation of unknown history.
+pub fn rank_flagged(mut candidates: Vec<Candidate>) -> (Vec<(String, String)>, bool) {
     let score = |c: &Candidate| 0.6 * c.similarity + 0.25 * (-0.05 * c.days_ago).exp();
     candidates.sort_by(|a, b| score(b).total_cmp(&score(a)));
     let mut kept = Vec::new();
     let mut chars = 0usize;
+    let mut unknown = false;
     for c in candidates.into_iter().take(7) {
         let len = c.text.encode_utf16().count();
         if chars + len > 4000 {
             break;
         }
         chars += len;
+        unknown |= c.unknown;
         kept.push((c.date, c.text));
     }
-    kept
+    (kept, unknown)
 }
 
 /// What the owner has asked Moss to remember, most important first.
 pub async fn active_facts(db: &Client) -> Result<Vec<String>, Error> {
     let rows = db
         .query(
-            "SELECT content FROM app.chat_memory_facts WHERE owner_user_id = app.current_actor_user_id() AND status = 'active' ORDER BY importance DESC, created_at DESC",
-            &[],
+            "SELECT content FROM app.chat_memory_facts WHERE owner_user_id = app.current_actor_user_id() AND status = 'active' AND content !~* $1 ORDER BY importance DESC, created_at DESC",
+            &[&SENSITIVE],
         )
         .await?;
     Ok(rows.iter().map(|r| r.get(0)).collect())
@@ -734,12 +758,27 @@ mod summary_tests {
     }
 
     #[test]
+    fn only_a_kept_passage_of_unknown_history_raises_the_flag() {
+        let c = |t: &str, unknown: bool| Candidate {
+            text: t.into(),
+            date: "d".into(),
+            similarity: 0.5,
+            days_ago: 0.0,
+            unknown,
+        };
+        assert!(!rank_flagged(vec![c("a", false), c("b", false)]).1);
+        assert!(rank_flagged(vec![c("a", false), c("b", true)]).1);
+        assert!(!rank_flagged(vec![]).1);
+    }
+
+    #[test]
     fn recalled_passages_rank_by_similarity_and_recency_within_the_old_limits() {
         let c = |t: &str, sim: f64, days: f64| Candidate {
             text: t.into(),
             date: "d".into(),
             similarity: sim,
             days_ago: days,
+            unknown: false,
         };
         let ranked = rank_candidates(vec![
             c("old close", 0.9, 400.0),

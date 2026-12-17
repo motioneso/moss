@@ -548,6 +548,27 @@ impl LiveTurn {
         });
     }
 
+    /// Adds a step that is already finished, such as the recall that ran before the agent did.
+    pub fn push_done(&mut self, text: &str) {
+        if self.steps.len() >= MAX_STEPS {
+            return;
+        }
+        self.next_synthetic_id += 1;
+        let id = format!("step-{}", self.next_synthetic_id);
+        let text = clean_step_text(text);
+        self.steps.push(LiveStep {
+            id: id.clone(),
+            done_label: text.clone(),
+            failed_label: text.clone(),
+            step: ChatStep {
+                id,
+                text,
+                status: StepStatus::Done,
+                meta: None,
+            },
+        });
+    }
+
     pub fn finish_tool(&mut self, raw_id: &str, ok: bool) {
         let target = if raw_id.trim().is_empty() {
             self.steps
