@@ -16,9 +16,14 @@
  * The owner turns Sharing on through the product's own switch. The operating system firewall
  * prompt is scripted to approve, and the server runs with an empty PATH, so the box firewall is
  * never probed or changed. A release build ignores the scripted prompt, so the server is a debug
- * build placed beside build.sh's output.
+ * build that carries the module bundle:
  *
- * PEOPLE_SERVER  debug moss-server, in a folder holding build.sh's other output
+ *   python3 rust-spike/shell/tools/build-native-bundle.py <bundle>
+ *   MOSS_COMPILED_BUNDLE=<bundle>/release/compiled_bundle.rs cargo build -p moss-server
+ *
+ * and is copied into a folder holding build.sh's other output.
+ *
+ * PEOPLE_SERVER  that debug moss-server
  * PEOPLE_WEB     web bundle (wasm, CSS, index.html)
  * PEOPLE_OUT     scratch folder; screenshots land in PEOPLE_OUT/shots when PEOPLE_SHOTS=1
  * PEOPLE_LAN     this computer's network address (default: the default route's source); the
@@ -171,7 +176,12 @@ const server = spawn(
   ["serve", "--instance", out, "--web", web, "--modules", modules],
   {
     stdio: ["ignore", log, log],
-    env: { PATH: emptyPath, MOSS_DB_PROGRAM: dbProgram, MOSS_FIREWALL_STAND_IN: firewallPrompt }
+    env: {
+      PATH: emptyPath,
+      MOSS_DB_PROGRAM: dbProgram,
+      MOSS_FIREWALL_STAND_IN: firewallPrompt,
+      MOSS_TEST_REFRESH_DIAGNOSTICS: "1"
+    }
   }
 );
 closeSync(log);
