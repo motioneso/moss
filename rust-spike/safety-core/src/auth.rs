@@ -471,6 +471,20 @@ async fn delete_user(auth: &Database, user_id: Uuid) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Removes a sign-up that is still waiting for approval. The status test is in the statement,
+/// so an account approved meanwhile is never removed. A pending account cannot sign in, so it
+/// holds no data beyond its user, credential and session rows, which cascade.
+pub(crate) async fn delete_pending_user(auth: &Database, user_id: Uuid) -> Result<bool, ApiError> {
+    let client = auth_client(auth).await?;
+    let removed = client
+        .execute(
+            "DELETE FROM app.users WHERE id = $1 AND status = 'pending'",
+            &[&user_id],
+        )
+        .await?;
+    Ok(removed > 0)
+}
+
 async fn insert_credential(auth: &Database, user_id: Uuid, hash: &str) -> Result<(), ApiError> {
     let client = auth_client(auth).await?;
     client
@@ -715,7 +729,7 @@ async fn bootstrap_owner_exists(db: &Client) -> Result<bool, ApiError> {
 }
 
 /// `readBooleanSetting` for the settings sign-up may read; both default to on.
-async fn read_flag(db: &Client, key: &'static str) -> Result<bool, ApiError> {
+pub(crate) async fn read_flag(db: &Client, key: &'static str) -> Result<bool, ApiError> {
     if !PREAUTH_SETTINGS.contains(&key) {
         return Err(ApiError::Internal(format!(
             "pre-auth read not allowed for {key}"

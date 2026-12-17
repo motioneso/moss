@@ -109,6 +109,14 @@ const PANES: [PaneDef; 12] = [
     },
     PaneDef {
         group: "server",
+        slug: "people",
+        label: "People",
+        icon: "users",
+        href: "/settings/people",
+        access: PaneAccess::Admin,
+    },
+    PaneDef {
+        group: "server",
         slug: "modules",
         label: "Modules",
         icon: "package",
@@ -138,6 +146,14 @@ const PANES: [PaneDef; 12] = [
         icon: "refresh-cw",
         href: "/settings/updates",
         access: PaneAccess::Admin,
+    },
+    PaneDef {
+        group: "server",
+        slug: "devices",
+        label: "Devices",
+        icon: "smartphone",
+        href: "/settings/devices",
+        access: PaneAccess::Everyone,
     },
     PaneDef {
         group: "computer",
@@ -242,7 +258,7 @@ mod tests {
         }
         assert_eq!(
             slugs(&settings_groups(false, ALL)),
-            ["profile", "appearance", "assistant", "alerts", "data", "ai", "modules", "desktop", "servers"]
+            ["profile", "appearance", "assistant", "alerts", "data", "ai", "modules", "devices", "desktop", "servers"]
         );
     }
 
@@ -250,7 +266,7 @@ mod tests {
     fn an_admin_gets_every_pane_in_spec_order() {
         assert_eq!(
             slugs(&settings_groups(true, ALL)),
-            ["profile", "appearance", "assistant", "alerts", "data", "ai", "modules", "sharing", "backups", "updates", "desktop", "servers"]
+            ["profile", "appearance", "assistant", "alerts", "data", "ai", "people", "modules", "sharing", "backups", "updates", "devices", "desktop", "servers"]
         );
     }
 
@@ -287,6 +303,8 @@ mod tests {
         assert_eq!(pane_for_path("/settings/backups"), Some(Some("backups")));
         assert_eq!(pane_for_path("/settings/updates"), Some(Some("updates")));
         assert_eq!(pane_for_path("/settings/ai"), Some(Some("ai")));
+        assert_eq!(pane_for_path("/settings/people"), Some(Some("people")));
+        assert_eq!(pane_for_path("/settings/devices"), Some(Some("devices")));
         assert_eq!(pane_for_path("/settings/modules"), Some(Some("modules")));
         assert_eq!(
             pane_for_path("/settings/modules/registries"),

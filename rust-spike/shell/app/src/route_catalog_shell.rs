@@ -649,6 +649,8 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("GET", "/settings/appearance", InternalTransport),
         blocked("GET", "/settings/assistant", InternalTransport),
         blocked("GET", "/settings/alerts", InternalTransport),
+        blocked("GET", "/settings/people", InternalTransport),
+        blocked("GET", "/settings/devices", InternalTransport),
         blocked("GET", "/settings/data", InternalTransport),
         blocked("GET", "/settings/export", InternalTransport),
         blocked("GET", "/settings/sharing", InternalTransport),
@@ -797,6 +799,22 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "POST",
             "/api/admin/users/{id}/reject",
             "Reject pending user signup",
+        ),
+        admin_read(
+            "GET",
+            "/api/admin/registration",
+            "Read whether new sign-ups are allowed",
+        ),
+        admin_write(
+            "PUT",
+            "/api/admin/registration",
+            "Allow or stop new sign-ups and set approval",
+        ),
+        admin_read("GET", "/api/admin/devices", "List every linked device"),
+        admin_destructive(
+            "DELETE",
+            "/api/admin/devices/{id}",
+            "Remove any linked device",
         ),
         // Authentication & /api/me (safety-core/src/auth.rs & views.rs)
         blocked("POST", "/api/auth/sign-up/email", AuthSession),
