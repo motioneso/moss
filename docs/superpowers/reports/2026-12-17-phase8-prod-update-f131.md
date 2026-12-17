@@ -69,16 +69,17 @@ the swap. Server errors run at the same rate as before: 108 of 5,904 requests in
   code's rules as above.
 - **Backups.** The product's listing code (`moss-backup list`) lists 3 backups after the swap
   (2 before the 03:00 run, 3 after it), each with its archive present in the chosen folder.
-- **Desktop app.** The app's saved choice is the live server's address on port 1533, and it is
-  the last one opened. The open app window's network process holds an established connection to
-  port 1533 after the restart. The old server process is gone, so it reached the new server.
+- **Desktop app (indirect).** The app's saved choice is the live server's address on port 1533,
+  and it is the last one opened. The open app window's network process holds an established
+  connection to port 1533 after the restart, and the old server process is gone, so that
+  connection is to the new server. Nobody looked at the window.
 
 ## Left on disk
 
 - The previous version folder sits beside the install for rollback, as on earlier runs. Eight
   older ones from F102 to F126 are still there too, on the nearly full main disk.
-- The registered program backup stays until its cleanup date. Build output and the target folder
-  were deleted.
+- The registered program backup stays until its cleanup date (14 days). Everything else in the
+  run's scratch folder, and the build target folder, was deleted after the proof was published.
 
 ## Lesson for the next update
 
@@ -92,7 +93,8 @@ product closes an interrupted turn cleanly, but the owner loses the work in flig
   swap and this report (the next is the 07:00 briefing).
 - The four settings screens as the owner sees them on the live server. They were proven on
   throwaway servers from the same build, and the owner's saved values were checked against the
-  rules.
+  rules. Signed-out route checks on the live server cannot stand in: every API path, real or
+  made up, answers 401 before routing.
 - The new desktop app program opening the server. The open window still runs the old app program
   until it is restarted.
 - Whether the stopped chat job was still making progress.
