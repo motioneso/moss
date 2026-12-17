@@ -24,6 +24,25 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/settings", page(index.clone()))
         .route("/settings/profile", page(index.clone()))
         .route("/settings/appearance", page(index.clone()))
+        .route("/settings/assistant", page(index.clone()))
+        .route("/settings/alerts", page(index.clone()))
+        .route(
+            "/api/me/assistant/told",
+            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
+                // The same builder and tool list a chat turn uses, so the text shown is the text sent.
+                let runner = d.runner_for(&access);
+                let (modules, database) = (d.modules.clone(), d.platform.app.clone());
+                let runtime = tokio::runtime::Handle::current();
+                let told = tokio::task::spawn_blocking(move || {
+                    let _entered = runtime.enter();
+                    let tools = runner.and_then(|r| r.offered_tools().ok()).unwrap_or_default();
+                    chat_instructions::told(modules, access, database, &tools)
+                })
+                .await
+                .map_err(|_| safety_core::error::ApiError::Internal("standing instructions: build failed".into()))?;
+                Ok::<_, safety_core::error::ApiError>(Json(serde_json::json!({ "told": told })))
+            }),
+        )
         .route("/settings/data", page(index.clone()))
         .route("/settings/export", page(index.clone()))
         .route("/settings/sharing", page(index.clone()))
@@ -37,6 +56,17 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 let mut shell = d.for_actor(&access).shell();
                 shell.account.display_name = row.get(0);
                 shell.account.is_admin = row.get(1);
+                let persona: Option<serde_json::Value> = cx
+                    .db()
+                    .query_opt(
+                        "SELECT value_json FROM app.preferences WHERE owner_user_id = $1::uuid AND key = $2",
+                        &[&access.actor_user_id(), &chat_instructions::PERSONA_KEY],
+                    )
+                    .await?
+                    .map(|r| r.get(0));
+                if let Some(name) = chat_instructions::saved_assistant_name(persona.as_ref()) {
+                    shell.assistant_name = name;
+                }
                 shell.account.owner_id = access.actor_user_id().to_string();
                 // The account, name and admin flag are real here. The sample label and the
                 // made-up unread count belong to the stub only.

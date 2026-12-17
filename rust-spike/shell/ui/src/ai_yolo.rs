@@ -1,27 +1,10 @@
-//! Auto-approve actions (YOLO mode) section on Settings / AI, ported from Node's
-//! `settings-ai-pane.tsx` (`YoloMode`) and `settings-yolo-admin-group.tsx` (`YoloAdminGroup`).
+//! Admin auto-approve (YOLO mode) controls on Settings / AI, ported from Node's
+//! `settings-yolo-admin-group.tsx`. Each person's own switch lives on You / Assistant.
 use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{Button, ButtonVariant, Switch};
 use serde::Deserialize;
 use serde_json::{json, Value};
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct YoloSelf {
-    allowed: bool,
-    enabled: bool,
-    #[allow(dead_code)]
-    active: bool,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct YoloSelfResponse {
-    instance_enabled: bool,
-    #[serde(rename = "self")]
-    self_state: YoloSelf,
-}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -85,19 +68,14 @@ fn role_label(user: &YoloAdminUser) -> &'static str {
 
 #[component]
 pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
-    let self_view = RwSignal::new(None::<YoloSelfResponse>);
     let admin_view = RwSignal::new(None::<YoloAdminResponse>);
     let pending = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let confirm_instance = RwSignal::new(false);
-    let confirm_self = RwSignal::new(false);
 
     let reload = Callback::new(move |()| {
         let admin_now = is_admin.get_untracked();
         spawn_local(async move {
-            if let Ok(v) = crate::api::get_json::<YoloSelfResponse>("/api/me/yolo").await {
-                self_view.set(Some(v));
-            }
             if admin_now {
                 if let Ok(v) = crate::api::get_json::<YoloAdminResponse>("/api/admin/yolo").await {
                     admin_view.set(Some(v));
@@ -136,29 +114,6 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
         });
     });
 
-    let apply_self = Callback::new(move |next: bool| {
-        if pending.get_untracked() {
-            return;
-        }
-        confirm_self.set(false);
-        pending.set(true);
-        error.set(None);
-        spawn_local(async move {
-            match send_json::<YoloSelfResponse>("PUT", "/api/me/yolo", json!({ "enabled": next }))
-                .await
-            {
-                Ok(v) => {
-                    self_view.set(Some(v));
-                    if is_admin.get_untracked() {
-                        reload.run(());
-                    }
-                }
-                Err(e) => error.set(Some(e)),
-            }
-            pending.set(false);
-        });
-    });
-
     let allow_all = Callback::new(move |_| {
         if pending.get_untracked() {
             return;
@@ -179,12 +134,9 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
         });
     });
 
-    let show_section = Signal::derive(move || {
-        is_admin.get() || self_view.get().is_some_and(|v| v.self_state.allowed)
-    });
 
     view! {
-        <Show when=move || show_section.get()>
+        <Show when=move || is_admin.get()>
             <section class="jds-brief">
                 <div class="jds-brief__head">
                     <h2 class="jds-brief__title">"Auto-approve actions"</h2>
@@ -298,50 +250,6 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
                             }
                         }
                     </For>
-                </Show>
-
-                <Show when=move || self_view.get().is_some_and(|v| v.self_state.allowed)>
-                    <div class="catalog-row">
-                        <div>
-                            <strong>"Auto-approve actions"</strong>
-                            <p class="jds-caption">
-                                {move || match self_view.get() {
-                                    Some(v) if v.instance_enabled && v.self_state.enabled => {
-                                        "On for chat. Destructive actions and outside sends still ask."
-                                    }
-                                    Some(v) if v.instance_enabled => {
-                                        "Off, because you have it switched off."
-                                    }
-                                    _ => {
-                                        "Off, because the owner turned it off for everyone. Your choice is saved."
-                                    }
-                                }}
-                            </p>
-                        </div>
-                        <div class="catalog-actions">
-                            <Switch
-                                aria_label="Auto-approve actions"
-                                checked=Signal::derive(move || self_view.get().is_some_and(|v| v.self_state.enabled))
-                                disabled=pending
-                                on_change=Callback::new(move |next: bool| {
-                                    if next {
-                                        confirm_self.set(true);
-                                    } else {
-                                        apply_self.run(false);
-                                    }
-                                })
-                            />
-                        </div>
-                    </div>
-                    <Show when=move || confirm_self.get()>
-                        <div class="catalog-row" role="region" aria-label="Confirm personal auto-approve">
-                            <p class="jds-caption">"Turn on auto-approve actions? Moss will run writes without asking even after reading outside content. Destructive actions and outside sends still ask."</p>
-                            <div class="catalog-actions">
-                                <Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_| confirm_self.set(false))>"Cancel"</Button>
-                                <Button variant=ButtonVariant::Danger disabled=pending on_click=Callback::new(move |_| apply_self.run(true))>"Turn on"</Button>
-                            </div>
-                        </div>
-                    </Show>
                 </Show>
             </section>
         </Show>

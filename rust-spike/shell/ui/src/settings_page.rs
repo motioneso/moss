@@ -126,6 +126,8 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
     let pane = match shown.as_deref() {
         Some("profile") => view! { <crate::you_settings::ProfilePane /> }.into_any(),
         Some("appearance") => view! { <crate::you_settings::AppearancePane /> }.into_any(),
+        Some("assistant") => view! { <crate::you_assistant::AssistantPane /> }.into_any(),
+        Some("alerts") => view! { <crate::you_assistant::AlertsPane /> }.into_any(),
         Some("ai") => view! { <crate::ai_settings::AiSettings /> }.into_any(),
         Some("modules") => match path.trim_end_matches('/') {
             "/settings/modules" => view! { <crate::modules_page::ModulesPage /> }.into_any(),

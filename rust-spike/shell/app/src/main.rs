@@ -97,6 +97,7 @@ mod module_updates;
 mod modules;
 mod proactive_feedback;
 mod proactive_scan;
+mod assistant_settings;
 mod profile_settings;
 mod proactive_sources;
 mod route_catalog;
@@ -729,6 +730,7 @@ fn main() {
         }));
         let private = private.merge(yolo_routes::routes(platform.app.clone()));
         let private = private.merge(profile_settings::routes(platform.clone()));
+        let private = private.merge(assistant_settings::routes(platform.app.clone()));
         // Embedding settings are served by the host itself, so the credential never reaches a
         // module's guest code.
         let private = match modules_path

@@ -58,7 +58,7 @@ const GROUPS: [(&str, &str, bool); 3] = [
 ];
 
 /// Spec section 4.2 order. Panes with nothing built behind them yet are left out.
-const PANES: [PaneDef; 10] = [
+const PANES: [PaneDef; 12] = [
     PaneDef {
         group: "you",
         slug: "profile",
@@ -73,6 +73,22 @@ const PANES: [PaneDef; 10] = [
         label: "Appearance",
         icon: "palette",
         href: "/settings/appearance",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "you",
+        slug: "assistant",
+        label: "Assistant",
+        icon: "sparkles",
+        href: "/settings/assistant",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "you",
+        slug: "alerts",
+        label: "Alerts",
+        icon: "bell",
+        href: "/settings/alerts",
         access: PaneAccess::Everyone,
     },
     PaneDef {
@@ -226,7 +242,7 @@ mod tests {
         }
         assert_eq!(
             slugs(&settings_groups(false, ALL)),
-            ["profile", "appearance", "data", "ai", "modules", "desktop", "servers"]
+            ["profile", "appearance", "assistant", "alerts", "data", "ai", "modules", "desktop", "servers"]
         );
     }
 
@@ -234,7 +250,7 @@ mod tests {
     fn an_admin_gets_every_pane_in_spec_order() {
         assert_eq!(
             slugs(&settings_groups(true, ALL)),
-            ["profile", "appearance", "data", "ai", "modules", "sharing", "backups", "updates", "desktop", "servers"]
+            ["profile", "appearance", "assistant", "alerts", "data", "ai", "modules", "sharing", "backups", "updates", "desktop", "servers"]
         );
     }
 
@@ -265,6 +281,8 @@ mod tests {
         assert_eq!(pane_for_path("/settings/data"), Some(Some("data")));
         assert_eq!(pane_for_path("/settings/profile"), Some(Some("profile")));
         assert_eq!(pane_for_path("/settings/appearance"), Some(Some("appearance")));
+        assert_eq!(pane_for_path("/settings/assistant"), Some(Some("assistant")));
+        assert_eq!(pane_for_path("/settings/alerts"), Some(Some("alerts")));
         assert_eq!(pane_for_path("/settings/sharing"), Some(Some("sharing")));
         assert_eq!(pane_for_path("/settings/backups"), Some(Some("backups")));
         assert_eq!(pane_for_path("/settings/updates"), Some(Some("updates")));
