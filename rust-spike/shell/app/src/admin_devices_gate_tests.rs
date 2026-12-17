@@ -240,8 +240,11 @@ async fn people_and_devices_admin_power_is_configuration_only() {
         ]
     );
 
-    // 5. The last active admin cannot demote or deactivate themselves. Other gate runs leave
-    //    admins behind, so they are set aside for this step and put back after.
+    // 5. No one can demote or deactivate the last active admin, themselves included. Other gate
+    //    runs leave admins behind, so they are set aside for this step and put back after. The
+    //    ghost is an inactive admin row that still passes the admin check, so it can act on the
+    //    last active admin without counting as another one.
+    let ghost = add_user(&root, "Ghost Admin", true, "deactivated").await;
     let others: Vec<Uuid> = root
         .query(
             "UPDATE app.users SET status = 'deactivated' \
@@ -266,7 +269,14 @@ async fn people_and_devices_admin_power_is_configuration_only() {
     let (demoted, demote_reply) = call(&router, Some(admin), "POST", &demote, None).await;
     let deactivate = format!("/api/admin/users/{admin}/deactivate");
     let (deactivated, _) = call(&router, Some(admin), "POST", &deactivate, None).await;
-    // A second admin may deactivate the first only while another active admin remains.
+    let (ghost_deactivated, ghost_reply) = call(&router, Some(ghost), "POST", &deactivate, None).await;
+    let (ghost_demoted, _) = call(&router, Some(ghost), "POST", &demote, None).await;
+    let untouched: (bool, String) = root
+        .query_one("SELECT is_instance_admin, status FROM app.users WHERE id = $1", &[&admin])
+        .await
+        .map(|r| (r.get(0), r.get(1)))
+        .unwrap();
+    // Once a second active admin exists, the first may be demoted.
     let second = add_user(&root, "Second Admin", true, "active").await;
     let (second_ok, _) = call(&router, Some(second), "POST", &demote, None).await;
     root.execute(
@@ -278,6 +288,10 @@ async fn people_and_devices_admin_power_is_configuration_only() {
     assert_eq!(demoted, 409, "the last admin demoted themselves");
     assert_eq!(demote_reply["error"], "Cannot remove the last active admin");
     assert_eq!(deactivated, 422, "an admin deactivated themselves");
+    assert_eq!(ghost_deactivated, 409, "another admin deactivated the last one: {ghost_reply}");
+    assert_eq!(ghost_reply["error"], "Cannot remove the last active admin");
+    assert_eq!(ghost_demoted, 409, "another admin demoted the last one");
+    assert_eq!(untouched, (true, "active".to_owned()));
     assert_eq!(second_ok, 200);
     let still: (bool, String) = root
         .query_one("SELECT is_instance_admin, status FROM app.users WHERE id = $1", &[&admin])
@@ -326,7 +340,14 @@ async fn people_and_devices_admin_power_is_configuration_only() {
     let email = format!("signup-{}@example.test", Uuid::new_v4());
     let sign_up = json!({ "name": "Newcomer", "email": email, "password": "a-long-gate-password" });
     let (refused, refusal) = call(&router, None, "POST", "/api/auth/sign-up/email", Some(sign_up.clone())).await;
-    let (status, _) = call(&router, Some(second), "PUT", "/api/admin/registration", Some(json!({ "enabled": true }))).await;
+    let (status, _) = call(
+        &router,
+        Some(second),
+        "PUT",
+        "/api/admin/registration",
+        Some(json!({ "enabled": true, "requiresApproval": true })),
+    )
+    .await;
     assert_eq!(status, 200);
     assert_eq!(refused, 403, "sign-up went through with sign-ups off: {refusal}");
     assert_eq!(refusal["code"], "registration_disabled");
@@ -338,4 +359,20 @@ async fn people_and_devices_admin_power_is_configuration_only() {
     assert_eq!(created, 0);
     let (accepted, reply) = call(&router, None, "POST", "/api/auth/sign-up/email", Some(sign_up)).await;
     assert_eq!(accepted, 200, "sign-up refused with sign-ups on: {reply}");
+
+    // 8. With approval on, that real sign-up waits, and reject deletes it.
+    let joined: (Uuid, String) = root
+        .query_one("SELECT id, status FROM app.users WHERE email = $1", &[&email])
+        .await
+        .map(|r| (r.get(0), r.get(1)))
+        .unwrap();
+    assert_eq!(joined.1, "pending");
+    let (status, _) = call(&router, Some(second), "POST", &format!("/api/admin/users/{}/reject", joined.0), None).await;
+    assert_eq!(status, 200);
+    let gone: i64 = root
+        .query_one("SELECT count(*) FROM app.users WHERE email = $1", &[&email])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(gone, 0, "the rejected sign-up is still there");
 }

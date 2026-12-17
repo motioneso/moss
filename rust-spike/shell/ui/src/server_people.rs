@@ -1,15 +1,16 @@
 //! Settings / This server: the People and Devices panes.
 //!
 //! People is admin-only and shows names, roles and status, never anyone's data. Devices lists
-//! every linked device for an admin and only the actor's own for a member. Each row keeps its own
-//! status line, and every change that removes or demotes asks first.
+//! every linked device for an admin and only the actor's own for a member. A change that keeps its
+//! row reports on that row; one that drops the row (approve, reject, remove) reports on its section.
+//! Every destructive change asks first, and the ones that cut a person off ask for their name.
 
 use gloo_net::http::Method;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use moss_module_ui::{
-    ActionState, ActionStore, Button, ButtonSize, ButtonVariant, Dialog, Masthead, Segmented,
-    StoredActionStatus, Switch,
+    ActionState, ActionStore, Button, ButtonSize, ButtonVariant, Dialog, Field, FormLabel, Masthead,
+    Segmented, StoredActionStatus, Switch,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -67,6 +68,8 @@ struct Ask {
     title: String,
     desc: String,
     button: &'static str,
+    /// The name the person must type before the button works.
+    typed: Option<String>,
     change: Change,
 }
 
@@ -80,6 +83,9 @@ struct Change {
     working: &'static str,
     done: String,
 }
+
+const WAITING: &str = "people:waiting";
+const LINKED: &str = "devices:linked";
 
 #[component]
 fn ServerHead(#[prop(into)] title: String) -> impl IntoView {
@@ -140,19 +146,36 @@ fn role(p: &Person) -> &'static str {
 
 #[component]
 fn Confirm(ask: RwSignal<Option<Ask>>, on_yes: Callback<Change>) -> impl IntoView {
+    let typing = RwSignal::new(String::new());
     let close = Callback::new(move |_| ask.set(None));
     move || {
         ask.get().map(|a| {
+            typing.set(String::new());
             let change = a.change.clone();
+            let need = a.typed.clone();
+            let field = need.clone().map(|name| view! {
+                <Field>
+                    <FormLabel control_id="confirm-name">{format!("Type {name} to confirm")}</FormLabel>
+                    <input id="confirm-name" class="jds-input" autocomplete="off"
+                        placeholder="Type the name to confirm"
+                        prop:value=move || typing.get()
+                        on:input=move |e| typing.set(event_target_value(&e)) />
+                </Field>
+            });
+            let blocked = Signal::derive(move || need.as_deref().is_some_and(|n| typing.get().trim() != n));
             view! {
                 <Dialog title=a.title.clone() on_close=close>
                     <div class="jds-dialog__head">
                         <h2 class="jds-dialog__title">{a.title.clone()}</h2>
                         <p class="jds-dialog__desc">{a.desc.clone()}</p>
                     </div>
+                    {field}
                     <div class="jds-dialog__foot">
                         <Button variant=ButtonVariant::Quiet on_click=close>"Cancel"</Button>
-                        <Button variant=ButtonVariant::Danger on_click=Callback::new(move |_| {
+                        <Button variant=ButtonVariant::Danger disabled=blocked on_click=Callback::new(move |_| {
+                            if blocked.get_untracked() {
+                                return;
+                            }
                             ask.set(None);
                             on_yes.run(change.clone());
                         })>
@@ -230,16 +253,24 @@ pub fn PeoplePane() -> impl IntoView {
                 title: format!("Remove {} as admin?", p.name),
                 desc: "They keep their account and lose server settings.".into(),
                 button: "Remove admin",
+                typed: None,
                 change: change(&p, "demote", "Saving", format!("{} is a member", p.name)),
             };
             let deactivate = Ask {
                 title: format!("Deactivate {}?", p.name),
-                desc: "They are signed out and cannot sign in until reactivated.".into(),
+                desc: format!("{} is signed out everywhere and cannot sign in until reactivated.", p.name),
                 button: "Deactivate",
+                typed: Some(p.name.clone()),
                 change: change(&p, "deactivate", "Deactivating", format!("{} is deactivated", p.name)),
             };
             let reactivate = change(&p, "reactivate", "Reactivating", format!("{} is active", p.name));
-            let sign_out = change(&p, "revoke-sessions", "Signing out", format!("{} is signed out", p.name));
+            let sign_out = Ask {
+                title: format!("Sign {} out?", p.name),
+                desc: "Every browser and linked device they use is signed out.".into(),
+                button: "Sign out",
+                typed: None,
+                change: change(&p, "revoke-sessions", "Signing out", format!("{} is signed out", p.name)),
+            };
             let admin = p.is_instance_admin;
             view! {
                 <div class="you-item__actions">
@@ -252,7 +283,7 @@ pub fn PeoplePane() -> impl IntoView {
                     })}
                     {active.then(|| view! {
                         <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=disabled
-                            on_click=Callback::new(move |_| apply.run(sign_out.clone()))>"Sign out"</Button>
+                            on_click=Callback::new(move |_| ask.set(Some(sign_out.clone())))>"Sign out"</Button>
                     })}
                     {if active {
                         view! { <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=disabled
@@ -278,24 +309,23 @@ pub fn PeoplePane() -> impl IntoView {
         }
     };
 
+    // Approve and reject both move the row out of this list, so they report on the section.
     let pending_row = move |p: Person| {
-        let key = format!("people:{}", p.id);
-        let disabled = row_busy(store, key.clone());
-        let approve = change(&p, "approve", "Approving", format!("{} can sign in", p.name));
+        let disabled = row_busy(store, WAITING.to_string());
+        let section = |mut c: Change| { c.key = WAITING.into(); c };
+        let approve = section(change(&p, "approve", "Approving", format!("{} approved. They can sign in now.", p.name)));
         let reject = Ask {
             title: format!("Reject {}?", p.name),
-            desc: "Their sign-up is deleted. They can ask again.".into(),
+            desc: "Their sign-up is deleted. They can sign up again.".into(),
             button: "Reject",
-            change: change(&p, "reject", "Rejecting", format!("{} was rejected", p.name)),
+            typed: Some(p.name.clone()),
+            change: section(change(&p, "reject", "Rejecting", format!("{} was rejected", p.name))),
         };
-        let k = key.clone();
         view! {
             <li class="you-item">
                 <div class="you-item__main">
                     <span class="you-item__name">{p.name.clone()}</span>
                     <span class="you-item__meta">"Waiting for approval"</span>
-                    <StoredActionStatus key=key
-                        on_check=Callback::new(move |_| { store.set(&k, ActionState::Idle); load.run(()); }) />
                 </div>
                 <div class="you-item__actions">
                     <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=disabled
@@ -331,14 +361,18 @@ pub fn PeoplePane() -> impl IntoView {
                         </div>
                         <ul class="you-items">{members.into_iter().map(member_row).collect_view()}</ul>
                     </section>
-                    {(!waiting.is_empty()).then(|| view! {
-                        <section class="you-section" aria-labelledby="people-waiting">
-                            <div class="you-section__head">
-                                <h2 id="people-waiting" class="you-section__title">"Waiting for approval"</h2>
-                            </div>
-                            <ul class="you-items">{waiting.into_iter().map(pending_row).collect_view()}</ul>
-                        </section>
-                    })}
+                    <section class="you-section" aria-labelledby="people-waiting">
+                        <div class="you-section__head">
+                            <h2 id="people-waiting" class="you-section__title">"Waiting for approval"</h2>
+                        </div>
+                        {if waiting.is_empty() {
+                            view! { <p class="jds-caption">"No one is waiting."</p> }.into_any()
+                        } else {
+                            view! { <ul class="you-items">{waiting.into_iter().map(pending_row).collect_view()}</ul> }.into_any()
+                        }}
+                        <StoredActionStatus key=WAITING
+                            on_check=Callback::new(move |_| { store.set(WAITING, ActionState::Idle); load.run(()); }) />
+                    </section>
                 }.into_any(),
             }}
             <section class="you-section" aria-labelledby="people-signup">
@@ -399,8 +433,7 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
     let apply = Callback::new(move |change: Change| run(store, change, "Devices", load));
 
     let row = move |d: Device| {
-        let key = format!("devices:{}", d.id);
-        let disabled = row_busy(store, key.clone());
+        let disabled = row_busy(store, LINKED.to_string());
         let mut meta = vec![kind(&d.platform).to_string()];
         if is_admin {
             if let Some(owner) = d.owner_name.clone() {
@@ -412,8 +445,9 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
             title: format!("Remove {}?", d.display_name),
             desc: "It is signed out and must be linked again to reconnect.".into(),
             button: "Remove",
+            typed: None,
             change: Change {
-                key: key.clone(),
+                key: LINKED.into(),
                 method: Method::DELETE,
                 path: format!("{base}/{}", d.id),
                 body: None,
@@ -421,14 +455,11 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
                 done: format!("{} removed. It is signed out.", d.display_name),
             },
         };
-        let k = key.clone();
         view! {
             <li class="you-item">
                 <div class="you-item__main">
                     <span class="you-item__name">{d.display_name.clone()}</span>
                     <span class="you-item__meta">{meta.join(" · ")}</span>
-                    <StoredActionStatus key=key
-                        on_check=Callback::new(move |_| { store.set(&k, ActionState::Idle); load.run(()); }) />
                 </div>
                 <div class="you-item__actions">
                     <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=disabled
@@ -455,6 +486,8 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
                         <ul class="you-items">{list.into_iter().map(row).collect_view()}</ul>
                     }.into_any(),
                 }}
+                <StoredActionStatus key=LINKED
+                    on_check=Callback::new(move |_| { store.set(LINKED, ActionState::Idle); load.run(()); }) />
             </section>
             <Confirm ask=ask on_yes=apply />
         </div>

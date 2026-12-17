@@ -58,7 +58,7 @@ const GROUPS: [(&str, &str, bool); 3] = [
 ];
 
 /// Spec section 4.2 order. Panes with nothing built behind them yet are left out.
-const PANES: [PaneDef; 12] = [
+const PANES: [PaneDef; 14] = [
     PaneDef {
         group: "you",
         slug: "profile",
