@@ -311,4 +311,15 @@ mod tests {
             Err(Error::InvalidPayload)
         );
     }
+
+    #[test]
+    fn preferences_export_excludes_internal_chat_job_and_queue_keys() {
+        let sql = crate::export_sql::QUERIES
+            .iter()
+            .find(|(name, _)| *name == "preferences")
+            .map(|(_, sql)| *sql)
+            .expect("preferences query present in export_sql::QUERIES");
+        assert!(sql.contains("chat.active\\_job:%"));
+        assert!(sql.contains("chat.queued\\_msg:%"));
+    }
 }

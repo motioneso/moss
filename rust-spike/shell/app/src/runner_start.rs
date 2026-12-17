@@ -29,7 +29,7 @@ impl RunnerShellData {
                 safety_core::diag::fail("chat", "turn-refused", "another turn is still running");
                 return match begin {
                     Begin::Drawer | Begin::DrawerSteer(_) => Err(ChatError::Busy),
-                    Begin::Queued(_) => Ok(Start::Deferred),
+                    Begin::Queued(_, _) => Ok(Start::Deferred),
                     Begin::Voice(request, _) => {
                         st.waiting.insert(request.id);
                         Ok(Start::Deferred)
@@ -82,6 +82,25 @@ impl RunnerShellData {
                 return Err(ChatError::Unavailable);
             }
         };
+        // Guard queued turns before recall/rollover/replay: the queued message must belong to the
+        // conversation currently on screen (mirroring Begin::Voice), and still exist.
+        if let Begin::Queued(queued_thread, message_id) = begin {
+            if thread != queued_thread {
+                release(false);
+                return Ok(Start::Deferred);
+            }
+            match self.inner.store.load_queued_message(message_id) {
+                Ok(Some((loaded_thread, _))) if loaded_thread == queued_thread => {}
+                Ok(_) => {
+                    release(false);
+                    return Ok(Start::Unclaimed);
+                }
+                Err(_) => {
+                    release(false);
+                    return Err(ChatError::Unavailable);
+                }
+            }
+        }
         // The agent has not seen this conversation (first turn since a restart, or after a
         // switch), so it gets the saved summary and turns first, as the old app replays them.
         // This runs before the question is saved, so the question is never part of the replay.
@@ -136,7 +155,11 @@ impl RunnerShellData {
                 Ok(Replay::Block(block)) => message.text = format!("{block}\n\n{}", message.text),
                 Ok(Replay::Nothing) => {}
                 Ok(Replay::Refused(why)) => {
-                    // Nothing was saved or sent, so the person can ask again once it is condensed.
+                    // Nothing was saved or sent; dismiss a queued message so a background retry
+                    // does not loop forever on a thread that needs condensation first.
+                    if let Begin::Queued(_, message_id) = begin {
+                        let _ = self.inner.store.dismiss_queued_message(message_id);
+                    }
                     release(true);
                     return Err(ChatError::Refused(why));
                 }
@@ -185,14 +208,18 @@ impl RunnerShellData {
                 &turn_id,
                 &attachments.iter().map(|m| m.display()).collect::<Vec<_>>(),
             ),
-            Begin::Queued(message_id) => match self.inner.store.promote_queued_message(message_id, &turn_id) {
-                Ok(Some((queued_thread, _))) => Ok(queued_thread),
-                Ok(None) => {
-                    release(false);
-                    return Ok(Start::Unclaimed);
+            Begin::Queued(queued_thread, message_id) => {
+                match self.inner.store.promote_queued_message(message_id, &turn_id) {
+                    Ok(Some((promoted_thread, _))) if promoted_thread == queued_thread => {
+                        Ok(promoted_thread)
+                    }
+                    Ok(_) => {
+                        release(false);
+                        return Ok(Start::Unclaimed);
+                    }
+                    Err(e) => Err(e),
                 }
-                Err(e) => Err(e),
-            },
+            }
             Begin::Voice(request, boot) => match self.inner.store.begin_voice_turn(request, boot) {
                 Ok(VoiceBegin::Started(thread)) => Ok(thread),
                 Ok(VoiceBegin::Unclaimed) => {

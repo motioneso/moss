@@ -1685,4 +1685,255 @@ mod socket {
             task.join().unwrap();
         }
     }
+
+    /// Major 1 regression: a queued message belongs to the conversation it was queued in. If the
+    /// drawer has switched to another conversation before `start_queued_turn` runs, the start must
+    /// return `Start::Deferred` without promoting or touching the active conversation.
+    #[test]
+    fn queued_message_defers_when_drawer_switched_to_another_conversation() {
+        struct SwitchingStore {
+            inner: crate::chat_saved::Memory,
+            current: Mutex<uuid::Uuid>,
+            queued: Mutex<Vec<(uuid::Uuid, uuid::Uuid, String)>>,
+            promoted: Mutex<usize>,
+        }
+        impl crate::chat_saved::ChatStore for SwitchingStore {
+            fn view(&self) -> Result<crate::chat_saved::View, String> {
+                let cur = *self.current.lock().unwrap();
+                let queued = self
+                    .queued
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|(_, t, _)| *t == cur)
+                    .map(|(id, _, text)| moss_shell_contract::QueuedMessage {
+                        id: id.to_string(),
+                        text: text.clone(),
+                    })
+                    .collect();
+                Ok(crate::chat_saved::View {
+                    messages: Vec::new(),
+                    last_assistant_turn_id: None,
+                    queued,
+                })
+            }
+            fn current(&self) -> Result<uuid::Uuid, String> {
+                Ok(*self.current.lock().unwrap())
+            }
+            fn begin_turn(&self, _: &str, _: &str) -> Result<uuid::Uuid, String> {
+                Ok(*self.current.lock().unwrap())
+            }
+            fn finish_turn(
+                &self,
+                thread: uuid::Uuid,
+                turn: &str,
+                outcome: crate::chat_saved::Outcome<'_>,
+            ) -> Result<(), String> {
+                self.inner.finish_turn(thread, turn, outcome)
+            }
+            fn record_mute(
+                &self,
+                thread: uuid::Uuid,
+                result: &moss_shell_contract::MuteResult,
+            ) -> Result<(), String> {
+                self.inner.record_mute(thread, result)
+            }
+            fn replay(&self, thread: uuid::Uuid) -> Result<crate::chat_saved::Replay, String> {
+                self.inner.replay(thread)
+            }
+            fn rollover(&self, thread: uuid::Uuid) -> Result<Option<String>, String> {
+                self.inner.rollover(thread)
+            }
+            fn threads(&self) -> Result<Vec<moss_shell_contract::ChatThreadSummary>, String> {
+                self.inner.threads()
+            }
+            fn open_side_chat(&self) -> Result<crate::chat_saved::View, String> {
+                self.inner.open_side_chat()
+            }
+            fn select(&self, thread: uuid::Uuid) -> Result<Option<crate::chat_saved::View>, String> {
+                self.inner.select(thread)
+            }
+            fn load_queued_message(
+                &self,
+                message_id: uuid::Uuid,
+            ) -> Result<Option<(uuid::Uuid, String)>, String> {
+                Ok(self
+                    .queued
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|(id, _, _)| *id == message_id)
+                    .map(|(_, t, text)| (*t, text.clone())))
+            }
+            fn promote_queued_message(
+                &self,
+                message_id: uuid::Uuid,
+                _: &str,
+            ) -> Result<Option<(uuid::Uuid, String)>, String> {
+                *self.promoted.lock().unwrap() += 1;
+                let mut q = self.queued.lock().unwrap();
+                let Some(pos) = q.iter().position(|(id, _, _)| *id == message_id) else {
+                    return Ok(None);
+                };
+                let (_, t, text) = q.remove(pos);
+                Ok(Some((t, text)))
+            }
+        }
+
+        let thread_a = uuid::Uuid::new_v4();
+        let thread_b = uuid::Uuid::new_v4();
+        let msg_id = uuid::Uuid::new_v4();
+        let store = Arc::new(SwitchingStore {
+            inner: crate::chat_saved::Memory::default(),
+            current: Mutex::new(thread_b),
+            queued: Mutex::new(vec![(msg_id, thread_a, "Belongs to thread A".into())]),
+            promoted: Mutex::new(0),
+        });
+        let rig = Rig::new();
+        let data = RunnerShellData::with_store(
+            rig.root.clone(),
+            ME.into(),
+            Arc::new(Tools(AtomicUsize::new(0))),
+            Limits::default(),
+            store.clone(),
+        );
+        let outcome = data.start_queued_turn(msg_id).unwrap();
+        assert_eq!(outcome, Start::Deferred);
+        assert_eq!(*store.promoted.lock().unwrap(), 0);
+        assert_eq!(store.queued.lock().unwrap().len(), 1);
+    }
+
+    /// Minor 2 regression: holding `promote_queued_message` mid-flight while polling `chat_thread`
+    /// must never observe `!running && queued.is_empty()` because `st.turn` is claimed before
+    /// promotion removes the queued item.
+    #[test]
+    fn poll_during_queued_promotion_always_sees_running_or_queued() {
+        struct BlockingPromoteStore {
+            inner: crate::chat_saved::Memory,
+            entered_tx: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+            release_rx: Mutex<std::sync::mpsc::Receiver<()>>,
+        }
+        impl crate::chat_saved::ChatStore for BlockingPromoteStore {
+            fn view(&self) -> Result<crate::chat_saved::View, String> {
+                self.inner.view()
+            }
+            fn current(&self) -> Result<uuid::Uuid, String> {
+                self.inner.current()
+            }
+            fn begin_turn(&self, text: &str, turn_id: &str) -> Result<uuid::Uuid, String> {
+                self.inner.begin_turn(text, turn_id)
+            }
+            fn finish_turn(
+                &self,
+                thread: uuid::Uuid,
+                turn_id: &str,
+                outcome: crate::chat_saved::Outcome<'_>,
+            ) -> Result<(), String> {
+                self.inner.finish_turn(thread, turn_id, outcome)
+            }
+            fn finish_turn_with_job(
+                &self,
+                thread: uuid::Uuid,
+                turn_id: &str,
+                outcome: crate::chat_saved::Outcome<'_>,
+                steps: &[moss_shell_contract::ChatStep],
+                job: Option<&ChatJob>,
+            ) -> Result<(), String> {
+                self.inner
+                    .finish_turn_with_job(thread, turn_id, outcome, steps, job)
+            }
+            fn record_mute(
+                &self,
+                thread: uuid::Uuid,
+                result: &moss_shell_contract::MuteResult,
+            ) -> Result<(), String> {
+                self.inner.record_mute(thread, result)
+            }
+            fn replay(&self, thread: uuid::Uuid) -> Result<crate::chat_saved::Replay, String> {
+                self.inner.replay(thread)
+            }
+            fn rollover(&self, thread: uuid::Uuid) -> Result<Option<String>, String> {
+                self.inner.rollover(thread)
+            }
+            fn threads(&self) -> Result<Vec<moss_shell_contract::ChatThreadSummary>, String> {
+                self.inner.threads()
+            }
+            fn open_side_chat(&self) -> Result<crate::chat_saved::View, String> {
+                self.inner.open_side_chat()
+            }
+            fn select(&self, thread: uuid::Uuid) -> Result<Option<crate::chat_saved::View>, String> {
+                self.inner.select(thread)
+            }
+            fn enqueue_queued_message(&self, text: &str) -> Result<(uuid::Uuid, uuid::Uuid), String> {
+                self.inner.enqueue_queued_message(text)
+            }
+            fn list_queued_messages(&self) -> Result<Vec<moss_shell_contract::QueuedMessage>, String> {
+                self.inner.list_queued_messages()
+            }
+            fn load_queued_message(
+                &self,
+                message_id: uuid::Uuid,
+            ) -> Result<Option<(uuid::Uuid, String)>, String> {
+                self.inner.load_queued_message(message_id)
+            }
+            fn promote_queued_message(
+                &self,
+                message_id: uuid::Uuid,
+                turn_id: &str,
+            ) -> Result<Option<(uuid::Uuid, String)>, String> {
+                let promoted = self.inner.promote_queued_message(message_id, turn_id)?;
+                if let Some(tx) = self.entered_tx.lock().unwrap().take() {
+                    let _ = tx.send(());
+                }
+                let _ = self
+                    .release_rx
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5));
+                Ok(promoted)
+            }
+        }
+
+        let rig = Rig::new();
+        let listener = rig.listener.try_clone().unwrap();
+        let runner_task = std::thread::spawn(move || {
+            let mut r = Runner::accept(&listener);
+            r.send(json!({"event":"done","text":"Promoted cleanly"}));
+        });
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let store = Arc::new(BlockingPromoteStore {
+            inner: crate::chat_saved::Memory::default(),
+            entered_tx: Mutex::new(Some(entered_tx)),
+            release_rx: Mutex::new(release_rx),
+        });
+        let (_, msg_id) = store.enqueue_queued_message("Queued during race check").unwrap();
+        let data = Arc::new(RunnerShellData::with_store(
+            rig.root.clone(),
+            ME.into(),
+            Arc::new(Tools(AtomicUsize::new(0))),
+            Limits::default(),
+            store,
+        ));
+        let data_bg = data.clone();
+        let start_thread = std::thread::spawn(move || data_bg.start_queued_turn(msg_id));
+
+        // Wait until promote_queued_message has ALREADY removed the item from `queued` but
+        // `start_turn` has not even opened the socket yet.
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let mid_flight = data.chat_thread();
+        assert!(
+            mid_flight.running || !mid_flight.queued.is_empty(),
+            "poll mid-promotion must never observe !running && queued.is_empty()"
+        );
+        assert!(mid_flight.running);
+
+        let _ = release_tx.send(());
+        assert_eq!(start_thread.join().unwrap().unwrap(), Start::Started);
+        let settled = wait_for(&data, "promoted reply", |t| {
+            !t.running && t.messages.iter().any(|m| m.text == "Promoted cleanly")
+        });
+        assert!(settled.queued.is_empty());
+        runner_task.join().unwrap();
+    }
 }

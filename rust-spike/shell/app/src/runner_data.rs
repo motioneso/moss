@@ -96,8 +96,8 @@ enum Begin<'a> {
     Drawer,
     /// A steering continuation: `context_prefix` is prepended only to the model prompt, never saved.
     DrawerSteer(String),
-    /// A previously queued pending message promoted to a real turn on `thread`.
-    Queued(uuid::Uuid),
+    /// A previously queued pending message `(thread, message_id)` promoted to a real turn.
+    Queued(uuid::Uuid, uuid::Uuid),
     Voice(&'a moss_chat_store::voice::Request, uuid::Uuid),
 }
 
@@ -1424,7 +1424,7 @@ impl RunnerShellData {
         }
         // Read without promoting yet: promotion runs inside `start_turn` AFTER `st.turn` is
         // claimed so a concurrent poll never observes both `running == false` and `queued == []`.
-        let Some((_thread, text)) = self
+        let Some((queued_thread, text)) = self
             .inner
             .store
             .load_queued_message(message_id)
@@ -1437,7 +1437,7 @@ impl RunnerShellData {
             text,
             ..Default::default()
         };
-        self.start_turn(&message, turn_id, Begin::Queued(message_id))
+        self.start_turn(&message, turn_id, Begin::Queued(queued_thread, message_id))
     }
 
     /// Changes the conversation the drawer shows. Never while a turn is running, because the
