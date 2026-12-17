@@ -686,8 +686,14 @@ fn pending_mail_reads_the_zone_from_the_saved_locale_else_utc() {
             "2026-01-01",
         ),
         (json!("America/Los_Angeles"), "2026-01-01"),
-        (json!({"region":"en-US","timezone":"Mars/Olympus_Mons"}), "2026-01-02"),
-        (json!({"region":"en-US","timezone":"posix/America/Los_Angeles"}), "2026-01-02"),
+        (
+            json!({"region":"en-US","timezone":"Mars/Olympus_Mons"}),
+            "2026-01-02",
+        ),
+        (
+            json!({"region":"en-US","timezone":"posix/America/Los_Angeles"}),
+            "2026-01-02",
+        ),
         (json!({"region":"en-US","timezone":7}), "2026-01-02"),
         (json!({"region":"en-US"}), "2026-01-02"),
         (json!("Mars/Olympus_Mons"), "2026-01-02"),
