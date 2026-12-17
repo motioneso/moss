@@ -33,6 +33,7 @@
     "test:rust-notifications-server": "tsx rust-spike/shell/tools/notifications-live.ts",
     "test:rust-settings-frame-server": "tsx rust-spike/shell/tools/settings-frame-live.ts",
     "test:rust-profile-appearance-server": "tsx rust-spike/shell/tools/profile-appearance-live.ts",
+    "test:rust-assistant-alerts-server": "tsx rust-spike/shell/tools/assistant-alerts-live.ts",
     "test:rust-phase8-rehearsal-copy-unit": "python3 -I rust-spike/cutover/rehearsal/test_inventory.py",
     "test:rust-phase8-rehearsal-unit": "python3 -m unittest discover -s rust-spike/cutover/rehearsal -p 'test_*.py'",
     "test:rust-phase8-first-start-ui": "node --test rust-spike/cutover/rehearsal/first-start-ui.test.mjs",
