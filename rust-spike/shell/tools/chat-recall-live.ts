@@ -141,20 +141,21 @@ try {
   chmodSync(stand, 0o755);
   mkdirSync(runnerDir, { recursive: true, mode: 0o700 });
   mkdirSync(join(root, "signin"), { recursive: true, mode: 0o700 });
-  const account = {
+  mkdirSync(join(root, "signin-b"), { recursive: true, mode: 0o700 });
+  const account = (home: string) => ({
     kind: "claude",
     program: stand,
-    sign_in_home: join(root, "signin"),
+    sign_in_home: join(root, home),
     person_home: false,
     model: null
-  };
+  });
   writeFileSync(
     join(root, "runner.json"),
     JSON.stringify({
       root: runnerDir,
       gateway_bin: join(target, "debug/moss-tool-gateway"),
       confine_bin: null,
-      accounts: { [idA]: account, [idB]: account }
+      accounts: { [idA]: account("signin"), [idB]: account("signin-b") }
     }),
     { mode: 0o600 }
   );
@@ -224,6 +225,7 @@ try {
     "What is my dog called?",
     /Prompt held a memory block: yes\. Biscuit: yes\. Mittens: no/
   );
+  await page.getByText("1 step", { exact: true }).click();
   await expect(page.getByText("Recalled 1 memory")).toBeVisible();
   await shot(page, "2-fact-recalled-on-a-later-message");
   note(
