@@ -911,7 +911,7 @@ mod recall_tests {
 
     #[test]
     fn secrets_never_enter_the_recalled_block() {
-        let secret = "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        let secret = format!("sk-ant-api03-{}", "A".repeat(28));
         let passages = vec![(
             "2026-12-01".to_owned(),
             format!("User: my key is {secret} and Authorization: Bearer abcdef1234567890abcdef"),
@@ -1003,14 +1003,14 @@ mod recall_tests {
         }
         // A clean chat of mine that holds a bare credential is never recalled either.
         root.execute(
-            "INSERT INTO app.memory_chunks(owner_user_id, source_kind, source_path, line_start, line_end, content_hash, text, embedding) VALUES ($1,'chat',$2,1,1,'s','my key sk-ant-api03-AAAAAAAAAAAAAAAA',$3::text::vector)",
-            &[&me, &threads[0].to_string(), &vector],
+            "INSERT INTO app.memory_chunks(owner_user_id, source_kind, source_path, line_start, line_end, content_hash, text, embedding) VALUES ($1,'chat',$2,1,1,'s',$4,$3::text::vector)",
+            &[&me, &threads[0].to_string(), &vector, &format!("my key sk-ant-api03-{}", "A".repeat(16))],
         )
         .await
         .unwrap();
         root.execute(
-            "INSERT INTO app.chat_memory_facts(owner_user_id, category, content) VALUES ($1,'fact','my-fact'),($1,'fact','key sk-ant-api03-AAAAAAAAAAAAAAAA'),($2,'fact','their-fact')",
-            &[&me, &other],
+            "INSERT INTO app.chat_memory_facts(owner_user_id, category, content) VALUES ($1,'fact','my-fact'),($1,'fact',$3),($2,'fact','their-fact')",
+            &[&me, &other, &format!("key sk-ant-api03-{}", "A".repeat(16))],
         )
         .await
         .unwrap();

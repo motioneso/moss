@@ -427,6 +427,7 @@
     "test:rust-meetings-companion-server": "MOSS_COMPANION_STARTUP_ONLY=1 bash modules/meetings/tools/live.sh",
     "test:rust-activity": "tsx rust-spike/shell/tools/activity-gate.ts",
     "test:rust-recall": "tsx rust-spike/shell/tools/recall-gate.ts",
+    "test:rust-recall-live": "bash rust-spike/shell/tools/chat-recall-live.sh",
     "test:rust-chat-bridge": "tsx rust-spike/shell/tools/chat-bridge-gate.ts",
     "test:rust-chat-bridge-live": "tsx rust-spike/shell/tools/chat-bridge-live.ts",
     "test:rust-phase6-offline-bundle": "bash rust-spike/module-publisher/tools/release-check.sh",
