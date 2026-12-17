@@ -405,54 +405,65 @@ pub async fn messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, E
         .collect())
 }
 
-/// Records or updates the running background job marker on the user message for `turn_id` so a
-/// server restart can settle it as `Stopped: Moss restarted` instead of leaving it spinning.
+const ACTIVE_JOB_KEY_PREFIX: &str = "chat.active_job:";
+const QUEUED_MSG_KEY_PREFIX: &str = "chat.queued_msg:";
+
+fn active_job_key(thread: Uuid, turn_id: &str) -> String {
+    format!("{ACTIVE_JOB_KEY_PREFIX}{thread}:{turn_id}")
+}
+
+fn queued_msg_key(message_id: Uuid) -> String {
+    format!("{QUEUED_MSG_KEY_PREFIX}{message_id}")
+}
+
+fn escape_like_prefix(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Records or updates the running background job marker in owner-scoped `app.preferences` so a
+/// server restart can settle it as `Stopped: Moss restarted` without mutating `app.chat_messages`.
+/// Skips incognito or unowned threads.
 pub async fn record_running_job(
     db: &Client,
     thread: Uuid,
     turn_id: &str,
     job_meta: &Value,
 ) -> Result<(), Error> {
+    if !owns_thread(db, thread).await? {
+        return Ok(());
+    }
+    let key = active_job_key(thread, turn_id);
     db.execute(
-        "UPDATE app.chat_messages
-            SET tool_metadata = jsonb_set(COALESCE(tool_metadata, '{}'::jsonb), '{backgroundJob}', $3::jsonb, true),
-                updated_at = now()
-          WHERE thread_id = $1
-            AND owner_user_id = app.current_actor_user_id()
-            AND role = 'user'
-            AND tool_metadata->>'turnId' = $2
-            AND EXISTS (
-                SELECT 1 FROM app.chat_threads t
-                 WHERE t.id = app.chat_messages.thread_id
-                   AND t.owner_user_id = app.current_actor_user_id()
-                   AND NOT t.incognito
-            )",
-        &[&thread, &turn_id, job_meta],
+        "INSERT INTO app.preferences (owner_user_id, key, value_json, updated_at)
+         VALUES (app.current_actor_user_id(), $1, $2::jsonb, now())
+         ON CONFLICT (owner_user_id, key)
+         DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = now()",
+        &[&key, job_meta],
     )
     .await?;
     Ok(())
 }
 
-/// Clears the running background job marker on the user message once its turn settles.
+/// Clears the running background job marker once its turn settles.
 pub async fn clear_running_job_marker(
     db: &Client,
     thread: Uuid,
     turn_id: &str,
-    final_state: &str,
+    _final_state: &str,
 ) -> Result<(), Error> {
+    let key = active_job_key(thread, turn_id);
     db.execute(
-        "UPDATE app.chat_messages
-            SET tool_metadata = CASE
-                WHEN tool_metadata ? 'backgroundJob'
-                THEN jsonb_set(tool_metadata, '{backgroundJob,state}', to_jsonb($3::text), true)
-                ELSE tool_metadata
-            END,
-            updated_at = now()
-          WHERE thread_id = $1
-            AND owner_user_id = app.current_actor_user_id()
-            AND role = 'user'
-            AND tool_metadata->>'turnId' = $2",
-        &[&thread, &turn_id, &final_state],
+        "DELETE FROM app.preferences
+          WHERE owner_user_id = app.current_actor_user_id()
+            AND key = $1",
+        &[&key],
     )
     .await?;
     Ok(())
@@ -466,113 +477,128 @@ pub async fn reconcile_restarted_jobs(
     thread: Uuid,
     current_boot_id: &str,
 ) -> Result<usize, Error> {
+    if !owns_thread(db, thread).await? {
+        return Ok(0);
+    }
+    let prefix = format!("{ACTIVE_JOB_KEY_PREFIX}{thread}:");
+    let pattern = format!("{}%", escape_like_prefix(&prefix));
     let rows = db
         .query(
-            "SELECT m.id, m.tool_metadata->>'turnId', m.tool_metadata->'backgroundJob', m.created_at
-               FROM app.chat_messages m
-               JOIN app.chat_threads t ON t.id = m.thread_id
-              WHERE m.thread_id = $1
-                AND m.owner_user_id = app.current_actor_user_id()
-                AND NOT t.incognito
-                AND m.role = 'user'
-                AND m.status = 'stored'
-                AND m.tool_metadata->>'turnId' IS NOT NULL
-                AND m.tool_metadata->'backgroundJob'->>'state' = 'running'
-                AND m.tool_metadata->'backgroundJob'->>'bootId' IS DISTINCT FROM $2
-                AND NOT EXISTS (
-                    SELECT 1 FROM app.chat_messages a
-                     WHERE a.thread_id = m.thread_id
-                       AND a.role = 'assistant'
-                       AND a.tool_metadata->>'turnId' = m.tool_metadata->>'turnId'
-                )
-              ORDER BY m.created_at, m.id",
-            &[&thread, &current_boot_id],
+            "SELECT key, value_json, updated_at
+               FROM app.preferences
+              WHERE owner_user_id = app.current_actor_user_id()
+                AND key LIKE $1 ESCAPE '\\'
+                AND value_json->>'state' = 'running'
+                AND value_json->>'bootId' IS DISTINCT FROM $2
+              ORDER BY updated_at, id",
+            &[&pattern, &current_boot_id],
         )
         .await?;
+    let mut settled = 0usize;
     for r in &rows {
-        let user_msg_id: Uuid = r.get(0);
-        let turn: String = r.get(1);
-        let bg: Value = r.get(2);
-        let at: DateTime<Utc> = r.get(3);
-        let title = bg["title"]
+        let key: String = r.get(0);
+        let bg: Value = r.get(1);
+        let at: DateTime<Utc> = r.get(2);
+        let turn = bg["id"]
             .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("Background job");
-        let steps_val = bg
-            .get("steps")
-            .cloned()
-            .filter(|v| v.is_array())
-            .unwrap_or_else(|| serde_json::json!([]));
-        let steps_done = steps_val
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter(|s| s["status"].as_str() == Some("done"))
-                    .count()
-            })
-            .unwrap_or(0);
-        let started_unix = bg["startedAtUnix"].as_i64().unwrap_or(at.timestamp());
-        let elapsed_secs = (Utc::now().timestamp() - started_unix).max(0) as u64;
-        let job_card = serde_json::json!({
-            "id": turn,
-            "title": title,
-            "state": "stopped",
-            "status_text": "Stopped: Moss restarted",
-            "elapsed_secs": elapsed_secs,
-            "steps_done": steps_done,
-            "summary": "Stopped: Moss restarted.",
-            "steps": steps_val,
-        });
-        let tools = serde_json::json!({
-            "selectedTools": [],
-            "turnId": turn,
-            "interruptedTurn": true,
-            "steps": steps_val,
-            "job": job_card,
-        });
-        insert_message(
-            db,
-            &NewMessage {
-                id: Uuid::new_v4(),
-                thread,
-                role: Role::Assistant,
-                status: Status::Error,
-                body: "Stopped: Moss restarted.",
-                origin: None,
-                tool_metadata: Some(&tools),
-                created_at: None,
-            },
-        )
-        .await?;
+            .filter(|s| !s.is_empty())
+            .or_else(|| key.strip_prefix(&prefix))
+            .unwrap_or("")
+            .to_owned();
+        if !turn.is_empty() {
+            let already_replied = db
+                .query_opt(
+                    "SELECT 1 FROM app.chat_messages
+                      WHERE thread_id = $1
+                        AND owner_user_id = app.current_actor_user_id()
+                        AND role = 'assistant'
+                        AND tool_metadata->>'turnId' = $2
+                      LIMIT 1",
+                    &[&thread, &turn],
+                )
+                .await?
+                .is_some();
+            if !already_replied {
+                let title = bg["title"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("Background job");
+                let steps_val = bg
+                    .get("steps")
+                    .cloned()
+                    .filter(|v| v.is_array())
+                    .unwrap_or_else(|| serde_json::json!([]));
+                let steps_done = steps_val
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter(|s| s["status"].as_str() == Some("done"))
+                            .count()
+                    })
+                    .unwrap_or(0);
+                let started_unix = bg["startedAtUnix"].as_i64().unwrap_or(at.timestamp());
+                let elapsed_secs = (Utc::now().timestamp() - started_unix).max(0) as u64;
+                let job_card = serde_json::json!({
+                    "id": turn,
+                    "title": title,
+                    "state": "stopped",
+                    "status_text": "Stopped: Moss restarted",
+                    "elapsed_secs": elapsed_secs,
+                    "steps_done": steps_done,
+                    "summary": "Stopped: Moss restarted.",
+                    "steps": steps_val,
+                });
+                let tools = serde_json::json!({
+                    "selectedTools": [],
+                    "turnId": turn,
+                    "interruptedTurn": true,
+                    "steps": steps_val,
+                    "job": job_card,
+                });
+                insert_message(
+                    db,
+                    &NewMessage {
+                        id: Uuid::new_v4(),
+                        thread,
+                        role: Role::Assistant,
+                        status: Status::Error,
+                        body: "Stopped: Moss restarted.",
+                        origin: None,
+                        tool_metadata: Some(&tools),
+                        created_at: None,
+                    },
+                )
+                .await?;
+                settled += 1;
+            }
+        }
         db.execute(
-            "UPDATE app.chat_messages
-                SET tool_metadata = jsonb_set(tool_metadata, '{backgroundJob,state}', '\"stopped\"'::jsonb, true),
-                    updated_at = now()
-              WHERE id = $1 AND owner_user_id = app.current_actor_user_id()",
-            &[&user_msg_id],
+            "DELETE FROM app.preferences
+              WHERE owner_user_id = app.current_actor_user_id()
+                AND key = $1",
+            &[&key],
         )
         .await?;
     }
-    Ok(rows.len())
+    Ok(settled)
 }
 
 /// Inserts a follow-up user message queued to run after the active background job finishes.
-/// The message text stays in Postgres under owner-only RLS; the job queue carries only its UUID.
+/// The message text stays in owner-scoped Postgres (`app.preferences` under FORCE RLS); the job
+/// queue carries only its UUID, and `app.chat_messages` is only written when the message runs.
 pub async fn insert_queued_message(db: &Client, thread: Uuid, body: &str) -> Result<Uuid, Error> {
     let id = Uuid::new_v4();
-    let tools = serde_json::json!({"selectedTools": [], "queued": true});
-    insert_message(
-        db,
-        &NewMessage {
-            id,
-            thread,
-            role: Role::User,
-            status: Status::Pending,
-            body,
-            origin: None,
-            tool_metadata: Some(&tools),
-            created_at: None,
-        },
+    let key = queued_msg_key(id);
+    let payload = serde_json::json!({
+        "id": id,
+        "threadId": thread,
+        "body": body,
+        "queuedAtMs": Utc::now().timestamp_millis(),
+    });
+    db.execute(
+        "INSERT INTO app.preferences (owner_user_id, key, value_json, updated_at)
+         VALUES (app.current_actor_user_id(), $1, $2::jsonb, now())",
+        &[&key, &payload],
     )
     .await?;
     Ok(id)
@@ -580,20 +606,27 @@ pub async fn insert_queued_message(db: &Client, thread: Uuid, body: &str) -> Res
 
 /// Lists pending queued follow-up messages for `thread`, oldest first.
 pub async fn list_queued_messages(db: &Client, thread: Uuid) -> Result<Vec<(Uuid, String)>, Error> {
+    let pattern = format!("{}%", escape_like_prefix(QUEUED_MSG_KEY_PREFIX));
+    let thread_str = thread.to_string();
     let rows = db
         .query(
-            "SELECT id, body FROM app.chat_messages
-              WHERE thread_id = $1
-                AND owner_user_id = app.current_actor_user_id()
-                AND role = 'user'
-                AND status = 'pending'
-                AND tool_metadata->'queued' = 'true'::jsonb
-                AND NOT COALESCE(tool_metadata->'queuedDismissed' = 'true'::jsonb, false)
-              ORDER BY created_at, id",
-            &[&thread],
+            "SELECT value_json->>'id', value_json->>'body'
+               FROM app.preferences
+              WHERE owner_user_id = app.current_actor_user_id()
+                AND key LIKE $1 ESCAPE '\\'
+                AND value_json->>'threadId' = $2
+              ORDER BY COALESCE((value_json->>'queuedAtMs')::bigint, 0), updated_at, id",
+            &[&pattern, &thread_str],
         )
         .await?;
-    Ok(rows.into_iter().map(|r| (r.get(0), r.get(1))).collect())
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| {
+            let id_str: String = r.get(0);
+            let body: String = r.get(1);
+            Uuid::parse_str(&id_str).ok().map(|id| (id, body))
+        })
+        .collect())
 }
 
 /// Loads one pending queued message owned by the current actor.
@@ -601,62 +634,76 @@ pub async fn load_queued_message(
     db: &Client,
     message_id: Uuid,
 ) -> Result<Option<(Uuid, String)>, Error> {
+    let key = queued_msg_key(message_id);
     let row = db
         .query_opt(
-            "SELECT thread_id, body FROM app.chat_messages
-              WHERE id = $1
-                AND owner_user_id = app.current_actor_user_id()
-                AND role = 'user'
-                AND status = 'pending'
-                AND tool_metadata->'queued' = 'true'::jsonb
-                AND NOT COALESCE(tool_metadata->'queuedDismissed' = 'true'::jsonb, false)",
-            &[&message_id],
+            "SELECT value_json->>'threadId', value_json->>'body'
+               FROM app.preferences
+              WHERE owner_user_id = app.current_actor_user_id()
+                AND key = $1",
+            &[&key],
         )
         .await?;
-    Ok(row.map(|r| (r.get(0), r.get(1))))
+    Ok(row.and_then(|r| {
+        let thread_str: String = r.get(0);
+        let body: String = r.get(1);
+        Uuid::parse_str(&thread_str).ok().map(|t| (t, body))
+    }))
 }
 
-/// Promotes a pending queued message into a stored user message for `turn_id`.
+/// Atomically claims a pending queued message and inserts it as a stored user message for
+/// `turn_id`. Using `DELETE ... RETURNING` guarantees at-most-once promotion across concurrent
+/// workers without needing `UPDATE` on `app.chat_messages`.
 pub async fn promote_queued_message(
     db: &Client,
     message_id: Uuid,
     turn_id: &str,
 ) -> Result<Option<(Uuid, String)>, Error> {
-    let tools = serde_json::json!({"selectedTools": [], "turnId": turn_id});
+    let key = queued_msg_key(message_id);
     let row = db
         .query_opt(
-            "UPDATE app.chat_messages
-                SET status = 'stored'::app.chat_message_status,
-                    tool_metadata = $2::jsonb,
-                    created_at = now(),
-                    updated_at = now()
-              WHERE id = $1
-                AND owner_user_id = app.current_actor_user_id()
-                AND role = 'user'
-                AND status = 'pending'
-                AND tool_metadata->'queued' = 'true'::jsonb
-                AND NOT COALESCE(tool_metadata->'queuedDismissed' = 'true'::jsonb, false)
-              RETURNING thread_id, body",
-            &[&message_id, &tools],
+            "DELETE FROM app.preferences
+              WHERE owner_user_id = app.current_actor_user_id()
+                AND key = $1
+              RETURNING value_json->>'threadId', value_json->>'body'",
+            &[&key],
         )
         .await?;
-    Ok(row.map(|r| (r.get(0), r.get(1))))
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let thread_str: String = row.get(0);
+    let body: String = row.get(1);
+    let Ok(thread) = Uuid::parse_str(&thread_str) else {
+        return Ok(None);
+    };
+    let tools = serde_json::json!({"selectedTools": [], "turnId": turn_id});
+    insert_message(
+        db,
+        &NewMessage {
+            id: message_id,
+            thread,
+            role: Role::User,
+            status: Status::Stored,
+            body: &body,
+            origin: None,
+            tool_metadata: Some(&tools),
+            created_at: None,
+        },
+    )
+    .await?;
+    Ok(Some((thread, body)))
 }
 
-/// Dismisses a pending queued message owned by the current actor without requiring DELETE grant.
+/// Dismisses a pending queued message owned by the current actor.
 pub async fn dismiss_queued_message(db: &Client, message_id: Uuid) -> Result<bool, Error> {
+    let key = queued_msg_key(message_id);
     let n = db
         .execute(
-            "UPDATE app.chat_messages
-                SET status = 'error'::app.chat_message_status,
-                    tool_metadata = jsonb_set(COALESCE(tool_metadata, '{}'::jsonb), '{queuedDismissed}', 'true'::jsonb, true),
-                    updated_at = now()
-              WHERE id = $1
-                AND owner_user_id = app.current_actor_user_id()
-                AND role = 'user'
-                AND status = 'pending'
-                AND tool_metadata->'queued' = 'true'::jsonb",
-            &[&message_id],
+            "DELETE FROM app.preferences
+              WHERE owner_user_id = app.current_actor_user_id()
+                AND key = $1",
+            &[&key],
         )
         .await?;
     Ok(n > 0)

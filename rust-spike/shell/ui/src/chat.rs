@@ -121,9 +121,9 @@ pub fn ChatDrawer(
                     load_error.set(None);
                     messages.set(t.messages.clone());
                     waiting.set(t.running);
-                    let running = t.running;
+                    let keep_polling = t.running || !t.queued.is_empty();
                     thread.set(Some(t));
-                    if running {
+                    if keep_polling {
                         start_poll();
                     }
                 }
@@ -223,12 +223,13 @@ pub fn ChatDrawer(
         send_error.set(None);
         messages.set(t.messages.clone());
         let running = t.running;
+        let keep_polling = running || !t.queued.is_empty();
         waiting.set(running);
         thread.set(Some(t));
         conv_open.set(false);
         let next = poll_gen.get_value().wrapping_add(1);
         poll_gen.set_value(next);
-        if running {
+        if keep_polling {
             poll_soon(thread, messages, waiting, poll_gen, next);
         }
     };
@@ -301,9 +302,9 @@ pub fn ChatDrawer(
                     });
                     messages.set(t.messages.clone());
                     waiting.set(t.running);
-                    let running = t.running;
+                    let keep_polling = t.running || !t.queued.is_empty();
                     thread.set(Some(t));
-                    if running {
+                    if keep_polling {
                         start_poll();
                     }
                 }
@@ -334,9 +335,10 @@ pub fn ChatDrawer(
                 Ok(t) => {
                     messages.set(t.messages.clone());
                     let running = t.running;
+                    let keep_polling = running || !t.queued.is_empty();
                     waiting.set(running);
                     thread.set(Some(t));
-                    if running {
+                    if keep_polling {
                         start_poll();
                     }
                 }
@@ -362,9 +364,10 @@ pub fn ChatDrawer(
                     drafts::save(&owner.get_value(), "");
                     messages.set(t.messages.clone());
                     let running = t.running;
+                    let keep_polling = running || !t.queued.is_empty();
                     waiting.set(running);
                     thread.set(Some(t));
-                    if running {
+                    if keep_polling {
                         start_poll();
                     }
                 }
@@ -392,9 +395,10 @@ pub fn ChatDrawer(
                     unticked_approvals.update(|set| set.clear());
                     messages.set(t.messages.clone());
                     let running = t.running;
+                    let keep_polling = running || !t.queued.is_empty();
                     waiting.set(running);
                     thread.set(Some(t));
-                    if running {
+                    if keep_polling {
                         start_poll();
                     }
                 }
@@ -846,11 +850,11 @@ fn poll_soon(
                         if waiting.get_untracked() != t.running {
                             waiting.set(t.running);
                         }
-                        let running = t.running;
+                        let keep_polling = t.running || !t.queued.is_empty();
                         if thread.with_untracked(|cur| cur.as_ref() != Some(&t)) {
                             thread.set(Some(t));
                         }
-                        if running {
+                        if keep_polling {
                             poll_soon(thread, messages, waiting, poll_gen, generation);
                         }
                     }

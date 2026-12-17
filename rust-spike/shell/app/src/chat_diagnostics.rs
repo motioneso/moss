@@ -374,8 +374,8 @@ pub async fn read_job_history(
     })))
 }
 
-/// Reads the asking person's own recent errors (`app.jarvis_error_log`) and failed action audit
-/// entries (`app.jarvis_action_audit_log`), strictly owner-only under RLS.
+/// Reads the asking person's own recent errors (`app.moss_error_log`) and failed action audit
+/// entries (`app.moss_action_audit_log`), strictly owner-only under RLS.
 pub async fn read_recent_errors(
     database: &Database,
     access: &AccessContext,
@@ -395,7 +395,7 @@ pub async fn read_recent_errors(
         .db()
         .query(
             "SELECT occurred_at, feature, operation, error_category, retryable, user_message, request_id
-               FROM app.jarvis_error_log
+               FROM app.moss_error_log
               WHERE owner_user_id = $1
                 AND occurred_at >= $2
                 AND ($3::text IS NULL OR feature = $3)
@@ -410,7 +410,7 @@ pub async fn read_recent_errors(
         .db()
         .query(
             "SELECT occurred_at, tool_module_id, tool_name, action_kind, approval_mode, outcome, error_class, request_id
-               FROM app.jarvis_action_audit_log
+               FROM app.moss_action_audit_log
               WHERE owner_user_id = $1
                 AND occurred_at >= $2
                 AND outcome IN ('failed', 'denied', 'cancelled')
@@ -723,70 +723,90 @@ mod tests {
         .await
         .unwrap();
 
-        // Insert a job, an error, an action audit failure, and a connector account for BOTH users,
-        // embedding distinct sentinel markers and secrets on member's rows.
-        let admin_job_id = Uuid::new_v4();
-        let member_job_id = Uuid::new_v4();
-        for (jid, owner, queue) in [
-            (admin_job_id, admin_id, "chat.admin-only-queue"),
-            (member_job_id, member_id, "chat.member-secret-queue"),
-        ] {
-            root.execute(
-                "INSERT INTO moss_queue.jobs(id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit, retry_delay_seconds, retry_backoff, lease_seconds)
-                 VALUES ($1, $2, $3, $4, $5, 'failed', now(), 1, 0, 60, false, 60)",
-                &[
-                    &jid,
-                    &owner,
-                    &queue,
-                    &Uuid::new_v4(),
-                    &json!({"actorUserId": owner, "jobKind": queue}),
-                ],
-            )
-            .await
-            .unwrap();
-        }
-
-        let member_secret_internal = format!("member secret sk-ant-api03-{}", "A".repeat(28));
-        root.execute(
-            "INSERT INTO app.jarvis_error_log(id, owner_user_id, feature, operation, error_category, retryable, user_message, internal_summary)
-             VALUES ($1, $2, 'calendar', 'sync', 'timeout', true, 'Admin calendar failed', 'admin internal'),
-                    ($3, $4, 'calendar', 'sync', 'timeout', true, 'MEMBER_PRIVATE_ERROR_SENTINEL', $5)",
-            &[
-                &Uuid::new_v4(),
-                &admin_id,
-                &Uuid::new_v4(),
-                &member_id,
-                &member_secret_internal,
-            ],
-        )
-        .await
-        .unwrap();
-
-        root.execute(
-            "INSERT INTO app.jarvis_action_audit_log(id, owner_user_id, tool_module_id, tool_name, action_kind, approval_mode, outcome, error_class)
-             VALUES ($1, $2, 'tasks', 'admin_tool', 'write', 'auto', 'failed', 'timeout'),
-                    ($3, $4, 'tasks', 'MEMBER_PRIVATE_TOOL_SENTINEL', 'write', 'auto', 'failed', 'timeout')",
-            &[&Uuid::new_v4(), &admin_id, &Uuid::new_v4(), &member_id],
-        )
-        .await
-        .unwrap();
-
-        let admin_conn_id = Uuid::new_v4();
-        let member_conn_id = Uuid::new_v4();
-        root.execute(
-            "INSERT INTO app.connector_accounts(id, provider_id, owner_user_id, scopes, status, encrypted_secret, last_sync_status, last_sync_error)
-             VALUES ($1, 'google-calendar', $2, ARRAY[]::text[], 'active', '{\"ciphertext\":\"ADMIN_SECRET_SENTINEL\"}'::jsonb, 'failed', '401 invalid_grant ADMIN_RAW_SECRET'),
-                    ($3, 'google-email', $4, ARRAY[]::text[], 'active', '{\"ciphertext\":\"MEMBER_SECRET_SENTINEL\"}'::jsonb, 'failed', '401 invalid_grant MEMBER_RAW_SECRET')",
-            &[&admin_conn_id, &admin_id, &member_conn_id, &member_id],
-        )
-        .await
-        .unwrap();
-
         let db = Database::connect(&app_url, 2, RuntimeRole::App)
             .await
             .unwrap();
         let admin_access = AccessContext::new(admin_id, Uuid::new_v4());
         let member_access = AccessContext::new(member_id, Uuid::new_v4());
+
+        // Insert a job, an error, an action audit failure, and a connector account for BOTH users
+        // under their own RLS-enforced DataContext, embedding distinct sentinels and secrets.
+        let admin_job_id = Uuid::new_v4();
+        let member_job_id = Uuid::new_v4();
+        let admin_conn_id = Uuid::new_v4();
+        let member_conn_id = Uuid::new_v4();
+        let member_secret_internal = format!("member secret sk-ant-api03-{}", "A".repeat(28));
+
+        for (access, owner, jid, queue, err_msg, err_int, tool_name, cid, provider, enc_secret, sync_err) in [
+            (
+                &admin_access,
+                admin_id,
+                admin_job_id,
+                "chat.admin-only-queue",
+                "Admin calendar failed",
+                "admin internal",
+                "admin_tool",
+                admin_conn_id,
+                "google-calendar",
+                r#"{"ciphertext":"ADMIN_SECRET_SENTINEL"}"#,
+                "401 invalid_grant ADMIN_RAW_SECRET",
+            ),
+            (
+                &member_access,
+                member_id,
+                member_job_id,
+                "chat.member-secret-queue",
+                "MEMBER_PRIVATE_ERROR_SENTINEL",
+                member_secret_internal.as_str(),
+                "MEMBER_PRIVATE_TOOL_SENTINEL",
+                member_conn_id,
+                "google-email",
+                r#"{"ciphertext":"MEMBER_SECRET_SENTINEL"}"#,
+                "401 invalid_grant MEMBER_RAW_SECRET",
+            ),
+        ] {
+            let cx = DataContext::open(&db, access).await.unwrap();
+            cx.db()
+                .execute(
+                    "INSERT INTO moss_queue.jobs(id, actor_user_id, queue, idempotency_key, payload, state, run_at, attempts, retry_limit, retry_delay_seconds, retry_backoff, lease_seconds)
+                     VALUES ($1, $2, $3, $4, $5, 'failed', now(), 1, 0, 60, false, 60)",
+                    &[
+                        &jid,
+                        &owner,
+                        &queue,
+                        &Uuid::new_v4(),
+                        &json!({"actorUserId": owner, "jobKind": queue}),
+                    ],
+                )
+                .await
+                .unwrap();
+            cx.db()
+                .execute(
+                    "INSERT INTO app.moss_error_log(id, owner_user_id, feature, operation, error_category, retryable, user_message, internal_summary)
+                     VALUES ($1, $2, 'calendar', 'sync', 'timeout', true, $3, $4)",
+                    &[&Uuid::new_v4(), &owner, &err_msg, &err_int],
+                )
+                .await
+                .unwrap();
+            cx.db()
+                .execute(
+                    "INSERT INTO app.moss_action_audit_log(id, owner_user_id, tool_module_id, tool_name, action_kind, approval_mode, outcome, error_class)
+                     VALUES ($1, $2, 'tasks', $3, 'write', 'auto', 'failed', 'timeout')",
+                    &[&Uuid::new_v4(), &owner, &tool_name],
+                )
+                .await
+                .unwrap();
+            let enc_json: Value = serde_json::from_str(enc_secret).unwrap();
+            cx.db()
+                .execute(
+                    "INSERT INTO app.connector_accounts(id, provider_id, owner_user_id, scopes, status, encrypted_secret, last_sync_status, last_sync_error)
+                     VALUES ($1, $2, $3, ARRAY[]::text[], 'active', $4, 'failed', $5)",
+                    &[&cid, &provider, &owner, &enc_json, &sync_err],
+                )
+                .await
+                .unwrap();
+            cx.commit().await.unwrap();
+        }
 
         // Even an instance admin MUST NOT see any of the member's jobs, errors, actions, or connections.
         let admin_jobs = read_job_history(&db, &admin_access, &json!({})).await.unwrap();
@@ -832,7 +852,7 @@ mod tests {
 
         let unfiltered_errors: Vec<String> = cx
             .db()
-            .query("SELECT user_message FROM app.jarvis_error_log WHERE feature = 'calendar' AND user_message IN ('Admin calendar failed', 'MEMBER_PRIVATE_ERROR_SENTINEL')", &[])
+            .query("SELECT user_message FROM app.moss_error_log WHERE feature = 'calendar' AND user_message IN ('Admin calendar failed', 'MEMBER_PRIVATE_ERROR_SENTINEL')", &[])
             .await
             .unwrap()
             .into_iter()
@@ -842,7 +862,7 @@ mod tests {
 
         let unfiltered_actions: Vec<String> = cx
             .db()
-            .query("SELECT tool_name FROM app.jarvis_action_audit_log WHERE tool_name IN ('admin_tool', 'MEMBER_PRIVATE_TOOL_SENTINEL')", &[])
+            .query("SELECT tool_name FROM app.moss_action_audit_log WHERE tool_name IN ('admin_tool', 'MEMBER_PRIVATE_TOOL_SENTINEL')", &[])
             .await
             .unwrap()
             .into_iter()
