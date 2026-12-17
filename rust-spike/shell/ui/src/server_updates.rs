@@ -464,7 +464,7 @@ pub fn UpdatesPane() -> impl IntoView {
     };
 
     view! {
-        <div class="catalog-page you-pane">
+        <div class="catalog-page you-pane updates-pane">
             <Masthead title="Updates" compact=true eyebrow="Settings / This server" />
             <section class="you-section" aria-labelledby="updates-version">
                 <div class="you-section__head">
