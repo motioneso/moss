@@ -46,6 +46,9 @@ pub struct ShellView {
     pub chat_unread: u32,
     /// True while the data comes from `StubShellData`. The frame says so on screen.
     pub sample_data: bool,
+    /// The Settings index for this actor, built on the server.
+    #[serde(default)]
+    pub settings: Vec<settings::SettingsGroup>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -415,3 +418,4 @@ mod mute_result_tests {
 }
 
 pub mod notifications;
+pub mod settings;

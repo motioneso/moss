@@ -10,6 +10,7 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
     let registry_page = index.clone();
     let local_page = index.clone();
     let ai_page = index.clone();
+    let page = |index: PathBuf| get(move |uri: Uri| app_page(uri, index.clone()));
     let router = Router::new()
         .route("/notifications", get(move |uri: Uri| app_page(uri, notifications_page.clone())))
         .route("/api/notifications", get(notifications::list))
@@ -19,6 +20,13 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/settings/modules", get(move |uri: Uri| app_page(uri, module_page.clone())))
         .route("/settings/modules/registries", get(move |uri: Uri| app_page(uri, registry_page.clone())))
         .route("/settings/modules/local", get(move |uri: Uri| app_page(uri, local_page.clone())))
+        // The Settings page. Export, Sharing, Backups and Updates were standalone pages here.
+        .route("/settings", page(index.clone()))
+        .route("/settings/data", page(index.clone()))
+        .route("/settings/export", page(index.clone()))
+        .route("/settings/sharing", page(index.clone()))
+        .route("/settings/backups", page(index.clone()))
+        .route("/settings/updates", page(index.clone()))
         .route(
             "/api/shell",
             get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
@@ -36,24 +44,17 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 shell.nav[0].links.push(moss_shell_contract::NavLink {
                     path: "/notifications".into(), label: "Notifications".into(), icon: "bell".into(), unread: 0,
                 });
-                let mut settings_links = vec![moss_shell_contract::NavLink {
-                    path: "/settings/ai".into(),
-                    label: "AI".into(),
-                    icon: "settings".into(),
-                    unread: 0,
-                }];
-                if d.can_install_modules {
-                    settings_links.push(moss_shell_contract::NavLink {
-                        path: "/settings/modules".into(),
-                        label: "Modules".into(),
-                        icon: "package".into(),
-                        unread: 0,
-                    });
-                }
                 shell.nav.push(moss_shell_contract::NavSection {
-                    label: Some("Settings".into()),
-                    links: settings_links,
+                    label: None,
+                    links: vec![moss_shell_contract::NavLink {
+                        path: "/settings".into(),
+                        label: "Settings".into(),
+                        icon: "settings".into(),
+                        unread: 0,
+                    }],
                 });
+                let running = moss_shell_contract::settings::Running { modules: d.can_install_modules, jobs: HOST_JOBS.get().is_some() };
+                shell.settings = moss_shell_contract::settings::settings_groups(shell.account.is_admin, running);
                 let is_owner = cx
                     .db()
                     .query_opt("SELECT is_bootstrap_owner FROM app.users WHERE id=$1::uuid", &[&access.actor_user_id()])

@@ -49,6 +49,8 @@ use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 const SCHEME: &str = "moss-app";
 const HOME: &str = "moss-app://localhost/index.html";
 const SERVERS_LINK: &str = "moss-app://servers";
+/// The Settings page's Desktop pane links here.
+const DESKTOP_LINK: &str = "moss-app://desktop";
 const RECOVERY_LINK: &str = "moss-app://recovery-key";
 const _: &str = RECOVERY_LINK;
 
@@ -65,6 +67,7 @@ enum UserEvent {
     Open(Opened),
     PublicServer(String),
     ShowServers,
+    ShowDesktop,
     /// Another program asked this window to show a saved server, and maybe one of its pages.
     OpenLink {
         server: Option<String>,
@@ -728,6 +731,10 @@ impl App {
             UserEvent::ShowServers => {
                 self.turn += 1;
                 self.list_servers();
+            }
+            UserEvent::ShowDesktop => {
+                self.turn += 1;
+                self.show_desktop(None);
             }
             UserEvent::OpenLink { server, path } => {
                 self.bring_forward();
@@ -1806,6 +1813,10 @@ impl App {
             .with_navigation_handler(move |url| {
                 if url == SERVERS_LINK || url == format!("{SERVERS_LINK}/") {
                     let _ = links.send_event(UserEvent::ShowServers);
+                    return false;
+                }
+                if url == DESKTOP_LINK || url == format!("{DESKTOP_LINK}/") {
+                    let _ = links.send_event(UserEvent::ShowDesktop);
                     return false;
                 }
                 if url == origin || url.starts_with(&format!("{origin}/")) {

@@ -29,7 +29,7 @@ pub struct Exports {
 pub fn routes(state: Arc<Exports>) -> Router {
     Router::new()
         .route(
-            "/settings/export",
+            "/settings-pane/data",
             get(|| async { Html(include_str!("../assets/export.html")) }),
         )
         .route(

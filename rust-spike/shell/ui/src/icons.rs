@@ -64,6 +64,14 @@ pub fn by_name(name: &str) -> &'static str {
         "trophy" => TROPHY,
         "heart-pulse" => HEART_PULSE,
         "package" => PACKAGE,
+        "settings" => SETTINGS,
+        "download" => DOWNLOAD,
+        "cpu" => CPU,
+        "wifi" => WIFI,
+        "archive" => ARCHIVE,
+        "refresh-cw" => REFRESH_CW,
+        "monitor" => MONITOR,
+        "server" => SERVER,
         _ => ELLIPSIS,
     }
 }
@@ -89,3 +97,23 @@ pub const PENCIL: &str =
     r#"<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>"#;
 
 pub const PLUS: &str = r##"<path d="M5 12h14"></path><path d="M12 5v14"></path>"##;
+
+pub const SETTINGS: &str = r##"<path d="m9 3-1 3-3 1-2 3 2 2-1 3 2 3 3-1 2 3h3l1-3 3-1 2-3-2-2 1-3-2-3-3 1-2-3Z"></path><circle cx="12" cy="12" r="3"></circle>"##;
+
+pub const DOWNLOAD: &str = r##"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path><path d="M12 15V3"></path>"##;
+
+pub const CPU: &str = r##"<rect width="16" height="16" x="4" y="4" rx="2"></rect><rect width="6" height="6" x="9" y="9" rx="1"></rect><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"></path>"##;
+
+pub const WIFI: &str = r##"<path d="M12 20h.01"></path><path d="M2 8.82a15 15 0 0 1 20 0"></path><path d="M5 12.86a10 10 0 0 1 14 0"></path><path d="M8.5 16.43a5 5 0 0 1 7 0"></path>"##;
+
+pub const ARCHIVE: &str = r##"<rect width="20" height="5" x="2" y="3" rx="1"></rect><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"></path><path d="M10 12h4"></path>"##;
+
+pub const REFRESH_CW: &str = r##"<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path>"##;
+
+pub const MONITOR: &str = r##"<rect width="20" height="14" x="2" y="3" rx="2"></rect><path d="M8 21h8M12 17v4"></path>"##;
+
+pub const SERVER: &str = r##"<rect width="20" height="8" x="2" y="2" rx="2"></rect><rect width="20" height="8" x="2" y="14" rx="2"></rect><path d="M6 6h.01M6 18h.01"></path>"##;
+
+pub const ARROW_LEFT: &str = r##"<path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path>"##;
+
+pub const CHEVRON_RIGHT: &str = r##"<path d="m9 18 6-6-6-6"></path>"##;

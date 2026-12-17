@@ -50,7 +50,7 @@ function say(text, code) {
 }
 function setBusy(value) {
   busy = value;
-  for (const button of document.querySelectorAll("main button, main select"))
+  for (const button of document.querySelectorAll(".backup-page button, .backup-page select"))
     button.disabled = value;
 }
 // A change with a time limit that passes with no answer reads as "Couldn't confirm".

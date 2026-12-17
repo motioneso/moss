@@ -91,7 +91,7 @@ pub fn router(network: Arc<Network>, private: Router, web: PathBuf) -> Router {
         .route("/moss-start.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], "const app = await import('/app.js'); await app.default({module_or_path:'/app_bg.wasm'});") }))
         .route("/api/setup/status", get(setup_status))
         .route("/api/hello", get(|| async { Json(crate::instance::hello()) }))
-        .route("/settings/sharing", get(|| async { Html(include_str!("../assets/sharing.html")) }))
+        .route("/settings-pane/sharing", get(sharing_pane))
         .route("/api/network", get(network_status).put(set_sharing))
         .route("/api/network/legacy", axum::routing::delete(clear_legacy))
         .route("/api/network/logging", axum::routing::put(set_logging))
@@ -565,6 +565,15 @@ async fn require_admin_to(
         return Err(ApiError::http(403, refusal));
     }
     Ok(())
+}
+
+/// The Sharing pane the Settings page loads. Members get the same refusal as the API.
+async fn sharing_pane(
+    State(n): State<Arc<Network>>,
+    Extension(access): Extension<AccessContext>,
+) -> Result<Html<&'static str>, ApiError> {
+    require_admin(&n, &access).await?;
+    Ok(Html(include_str!("../assets/sharing.html")))
 }
 
 async fn network_status(

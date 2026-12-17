@@ -154,7 +154,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("PUT", "/api/admin/yolo/users/{id}", SelfAuthority),
         blocked("POST", "/api/admin/yolo/allow-all", SelfAuthority),
         // Backups (backups.rs)
-        blocked("GET", "/settings/backups", InternalTransport),
+        blocked("GET", "/settings-pane/backups", InternalTransport),
         blocked("GET", "/backup-screen.js", InternalTransport),
         blocked("GET", "/backup-screen.css", InternalTransport),
         admin_read(
@@ -184,7 +184,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "Restore instance from backup",
         ),
         // Data export (data_export.rs)
-        blocked("GET", "/settings/export", InternalTransport),
+        blocked("GET", "/settings-pane/data", InternalTransport),
         blocked("GET", "/export-screen.js", InternalTransport),
         blocked("GET", "/export-screen.css", InternalTransport),
         write(
@@ -586,6 +586,12 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("GET", "/settings/modules", InternalTransport),
         blocked("GET", "/settings/modules/registries", InternalTransport),
         blocked("GET", "/settings/modules/local", InternalTransport),
+        blocked("GET", "/settings", InternalTransport),
+        blocked("GET", "/settings/data", InternalTransport),
+        blocked("GET", "/settings/export", InternalTransport),
+        blocked("GET", "/settings/sharing", InternalTransport),
+        blocked("GET", "/settings/backups", InternalTransport),
+        blocked("GET", "/settings/updates", InternalTransport),
         read(
             "GET",
             "/api/shell",
@@ -640,7 +646,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("POST", "/api/chat/approvals/batch", SelfAuthority),
         blocked("POST", "/api/chat/stop", SelfAuthority),
         // App updates (updates.rs)
-        blocked("GET", "/settings/updates", InternalTransport),
+        blocked("GET", "/settings-pane/updates", InternalTransport),
         blocked("GET", "/updates-screen.js", InternalTransport),
         read(
             "GET",
@@ -662,7 +668,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "Read initial instance setup status",
         ),
         read("GET", "/api/hello", "Check Moss server reachability"),
-        blocked("GET", "/settings/sharing", InternalTransport),
+        blocked("GET", "/settings-pane/sharing", InternalTransport),
         read(
             "GET",
             "/api/network",
