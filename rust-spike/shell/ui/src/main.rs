@@ -27,6 +27,7 @@ mod module_update;
 mod modules_page;
 mod notifications;
 mod scratchpad;
+mod server_people;
 mod settings_page;
 mod today;
 mod today_data;

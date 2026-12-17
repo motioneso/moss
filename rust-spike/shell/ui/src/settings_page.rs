@@ -60,6 +60,8 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         .map(|p| p.slug.clone())
         .collect();
 
+    // Only admins are offered People, so it doubles as the admin flag for Devices.
+    let admin = open.iter().any(|s| s == "people");
     let wanted = pane_for_path(&path).flatten();
     // Old links and panes this person cannot open settle on a real address.
     if path.trim_end_matches('/') == "/settings/export" {
@@ -128,6 +130,8 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         Some("appearance") => view! { <crate::you_settings::AppearancePane /> }.into_any(),
         Some("assistant") => view! { <crate::you_assistant::AssistantPane /> }.into_any(),
         Some("alerts") => view! { <crate::you_assistant::AlertsPane /> }.into_any(),
+        Some("people") => view! { <crate::server_people::PeoplePane /> }.into_any(),
+        Some("devices") => view! { <crate::server_people::DevicesPane is_admin=admin /> }.into_any(),
         Some("ai") => view! { <crate::ai_settings::AiSettings /> }.into_any(),
         Some("modules") => match path.trim_end_matches('/') {
             "/settings/modules" => view! { <crate::modules_page::ModulesPage /> }.into_any(),
