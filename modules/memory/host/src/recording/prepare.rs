@@ -47,7 +47,7 @@ pub(crate) async fn run(
         if !(1..=2147483645).contains(&expected_revision) {
             return Err(conflict());
         }
-        let ok = expected_fact.map_or(true, |s| {
+        let ok = expected_fact.is_none_or(|s| {
             s == "0"
                 || (s.len() <= 19 && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit()))
         });
@@ -112,7 +112,7 @@ pub(crate) async fn run(
     }
     let ids: Vec<String> = receipt.fact_id.iter().cloned().collect();
     let set = discover(cx, owner, &ids).await?;
-    let snap = snapshot(authority, owner, &[source.id.clone()], &set)?;
+    let snap = snapshot(authority, owner, std::slice::from_ref(&source.id), &set)?;
     let side = if kind == "undo" {
         receipt.side.clone()
     } else {

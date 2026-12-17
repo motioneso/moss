@@ -1,0 +1,271 @@
+//! The Settings page: the index on the left, the chosen pane on the right.
+//!
+//! The server decides which panes this person sees (`ShellView::settings`). Hiding a pane is
+//! not the guard; every admin pane's routes refuse members on the server too.
+//!
+//! AI and Modules are Leptos screens. Your data, Sharing, Backups and Updates are server
+//! fragments with their own scripts. Their scripts declare top-level names, so a document runs
+//! them once: after one has loaded, leaving the pane is a full page load.
+
+use gloo_net::http::Request;
+use leptos::html;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use moss_shell_contract::settings::{pane_for_path, SettingsGroup};
+use wasm_bindgen::JsCast;
+
+use crate::frame::{Icon, Navigate, NotPortedYet};
+use crate::icons;
+
+const LOADED_FLAG: &str = "mossSettingsPaneLoaded";
+
+/// True once a fragment pane's scripts have run in this document.
+pub fn pane_scripts_loaded() -> bool {
+    js_sys::Reflect::get(&window(), &LOADED_FLAG.into()).is_ok_and(|v| v.is_truthy())
+}
+
+fn in_app() -> bool {
+    js_sys::Reflect::get(&window(), &"mossApp".into()).is_ok_and(|v| v.is_truthy())
+}
+
+fn replace_url(to: &str) {
+    let _ = window()
+        .history()
+        .and_then(|h| h.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(to)));
+}
+
+fn is_fragment(slug: &str) -> bool {
+    matches!(slug, "data" | "sharing" | "backups" | "updates")
+}
+
+#[component]
+pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
+    let navigate = use_context::<Navigate>().map(|n| n.0);
+    let go = move |to: String| match navigate {
+        Some(cb) => cb.run(to),
+        None => {
+            let _ = window().location().assign(&to);
+        }
+    };
+
+    let app = in_app();
+    let groups: Vec<SettingsGroup> = groups
+        .into_iter()
+        .filter(|g| app || !g.desktop_only)
+        .collect();
+    let open: Vec<String> = groups
+        .iter()
+        .flat_map(|g| g.panes.iter())
+        .filter(|p| p.href.starts_with('/'))
+        .map(|p| p.slug.clone())
+        .collect();
+
+    let wanted = pane_for_path(&path).flatten();
+    // Old links and panes this person cannot open settle on a real address.
+    if path.trim_end_matches('/') == "/settings/export" {
+        replace_url("/settings/data");
+    }
+    if let Some(slug) = wanted {
+        if !open.iter().any(|s| s == slug) {
+            replace_url("/settings");
+            request_animation_frame(move || go("/settings".into()));
+            return ().into_any();
+        }
+    }
+    // A bare /settings shows the index alone on a phone and the first pane beside it on desktop.
+    let bare = wanted.is_none();
+    let shown = wanted.map(str::to_string).or_else(|| open.first().cloned());
+
+    let nav = groups
+        .iter()
+        .map(|group| {
+            let items = group
+                .panes
+                .iter()
+                .map(|pane| {
+                    let active = shown.as_deref() == Some(pane.slug.as_str());
+                    let class = if active {
+                        "set2__navitem settings-nav__item is-active"
+                    } else {
+                        "set2__navitem settings-nav__item"
+                    };
+                    let href = pane.href.clone();
+                    let target = pane.href.clone();
+                    view! {
+                        <a
+                            class=class
+                            href=href
+                            aria-current=active.then_some("page")
+                            on:click=move |event: leptos::ev::MouseEvent| {
+                                // The desktop app opens its own screens from moss-app links.
+                                if !target.starts_with('/') || event.ctrl_key() || event.meta_key() || event.shift_key() {
+                                    return;
+                                }
+                                event.prevent_default();
+                                go(target.clone());
+                            }
+                        >
+                            <Icon svg=icons::by_name(&pane.icon) name=pane.icon.clone() size=17 class="ic" />
+                            <span class="lbl">{pane.label.clone()}</span>
+                            <span class="settings-nav__chev">
+                                <Icon svg=icons::CHEVRON_RIGHT name="chevron-right" size=16 />
+                            </span>
+                        </a>
+                    }
+                })
+                .collect_view();
+            view! {
+                <div class="settings-nav__group">
+                    <p class="set2__navgroup settings-nav__label">{group.label.clone()}</p>
+                    {items}
+                </div>
+            }
+        })
+        .collect_view();
+
+    let pane = match shown.as_deref() {
+        Some("profile") => view! { <crate::you_settings::ProfilePane /> }.into_any(),
+        Some("appearance") => view! { <crate::you_settings::AppearancePane /> }.into_any(),
+        Some("assistant") => view! { <crate::you_assistant::AssistantPane /> }.into_any(),
+        Some("alerts") => view! { <crate::you_assistant::AlertsPane /> }.into_any(),
+        Some("ai") => view! { <crate::ai_settings::AiSettings /> }.into_any(),
+        Some("modules") => match path.trim_end_matches('/') {
+            "/settings/modules" => view! { <crate::modules_page::ModulesPage /> }.into_any(),
+            "/settings/modules/registries" => {
+                view! { <crate::module_registries::RegistriesPage /> }.into_any()
+            }
+            "/settings/modules/local" => {
+                view! { <crate::module_trust::LocalPackagePage /> }.into_any()
+            }
+            _ => view! { <NotPortedYet /> }.into_any(),
+        },
+        Some(slug) if is_fragment(slug) => {
+            let slug = slug.to_string();
+            view! { <FragmentPane slug=slug /> }.into_any()
+        }
+        _ => ().into_any(),
+    };
+
+    view! {
+        <div class="settings-frame" data-view=if bare { "index" } else { "pane" }>
+            <nav class="settings-nav" aria-label="Settings">{nav}</nav>
+            <div class="settings-pane">
+                <div class="settings-pane__back">
+                    <a
+                        class="jds-iconbtn"
+                        href="/settings"
+                        aria-label="All settings"
+                        on:click=move |event: leptos::ev::MouseEvent| {
+                            event.prevent_default();
+                            go("/settings".into());
+                        }
+                    >
+                        <Icon svg=icons::ARROW_LEFT name="arrow-left" size=18 />
+                    </a>
+                </div>
+                {pane}
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+/// Loads a server-rendered pane, then its stylesheets and scripts, in order.
+#[component]
+fn FragmentPane(slug: String) -> impl IntoView {
+    let host = NodeRef::<html::Div>::new();
+    let problem = RwSignal::new(None::<&'static str>);
+    let started = StoredValue::new(false);
+    Effect::new(move |_| {
+        let Some(el) = host.get() else { return };
+        if started.get_value() {
+            return;
+        }
+        started.set_value(true);
+        let slug = slug.clone();
+        spawn_local(async move {
+            let response = match Request::get(&format!("/settings-pane/{slug}")).send().await {
+                Ok(r) => r,
+                Err(_) => return problem.set(Some("This setting could not be loaded.")),
+            };
+            // A signed-out request is redirected to the sign-in page.
+            if response.redirected() {
+                let _ = window().location().assign("/sign-in");
+                return;
+            }
+            match response.status() {
+                200 => {}
+                401 => {
+                    let _ = window().location().assign("/sign-in");
+                    return;
+                }
+                403 => return problem.set(Some("Only an administrator can open this.")),
+                _ => return problem.set(Some("This setting could not be loaded.")),
+            }
+            let Ok(text) = response.text().await else {
+                return problem.set(Some("This setting could not be loaded."));
+            };
+            // The person may have moved to another pane while this one loaded.
+            if !el.is_connected() {
+                return;
+            }
+            el.set_inner_html(&text);
+
+            // Only a real pane carries its asset list. Anything else, such as the app page
+            // served for a pane this server does not run, is cleared.
+            match el.first_element_child() {
+                Some(root) if root.has_attribute("data-pane-scripts") => run_assets(&root),
+                _ => {
+                    el.set_inner_html("");
+                    problem.set(Some("This setting could not be loaded."));
+                }
+            }
+        });
+    });
+    view! {
+        {move || problem.get().map(|text| view! {
+            <div class="jds-empty"><div class="jds-empty__title">{text}</div></div>
+        })}
+        <div class="settings-fragment" node_ref=host></div>
+    }
+}
+
+fn run_assets(root: &web_sys::Element) {
+    let document = document();
+    let list = |name: &str| {
+        root.get_attribute(name)
+            .unwrap_or_default()
+            .split_whitespace()
+            // Same-origin paths only.
+            .filter(|path| path.starts_with('/') && !path.starts_with("//"))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    if let Some(head) = document.head() {
+        for href in list("data-pane-styles") {
+            let present = document
+                .query_selector(&format!("link[rel=\"stylesheet\"][href=\"{href}\"]"))
+                .ok()
+                .flatten()
+                .is_some();
+            if present {
+                continue;
+            }
+            if let Ok(link) = document.create_element("link") {
+                let _ = link.set_attribute("rel", "stylesheet");
+                let _ = link.set_attribute("href", &href);
+                let _ = head.append_child(&link);
+            }
+        }
+    }
+    let Some(body) = document.body() else { return };
+    let _ = js_sys::Reflect::set(&window(), &LOADED_FLAG.into(), &true.into());
+    for src in list("data-pane-scripts") {
+        if let Ok(script) = document.create_element("script") {
+            let _ = script.set_attribute("src", &src);
+            // Injected scripts run as they arrive unless told to keep their order.
+            let _ = js_sys::Reflect::set(script.unchecked_ref(), &"async".into(), &false.into());
+            let _ = body.append_child(&script);
+        }
+    }
+}
