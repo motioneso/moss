@@ -1520,4 +1520,126 @@ mod follow_up_tests {
             .sum();
         assert!(!chat_replay::fits(0, 0, tokens));
     }
+
+    /// Real Postgres test covering restart recovery (`Stopped: Moss restarted`) and queued
+    /// follow-up message insert / list / promote / dismiss / message-list filtering.
+    #[tokio::test]
+    #[ignore = "requires JS48_APP_URL and JS48_MIGRATION_URL"]
+    async fn pg_restart_recovery_and_queued_messages_round_trip() {
+        let app_url = std::env::var("JS48_APP_URL").expect("JS48_APP_URL");
+        let mig_url = std::env::var("JS48_MIGRATION_URL").expect("JS48_MIGRATION_URL");
+        let (root, conn) = tokio_postgres::connect(&mig_url, tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+
+        let owner = Uuid::new_v4();
+        root.execute(
+            "INSERT INTO app.users(id, email, name) VALUES ($1, $2, 'Restart Tester')",
+            &[&owner, &format!("{owner}@example.test")],
+        )
+        .await
+        .unwrap();
+
+        let db = safety_core::db::Database::connect(&app_url, 2, safety_core::db::RuntimeRole::App)
+            .await
+            .unwrap();
+        let access = AccessContext::new(owner, Uuid::new_v4());
+
+        // 1. Insert a user message for a turn and mark it as a running background job from an old boot.
+        let turn_id = Uuid::new_v4().to_string();
+        let thread = {
+            let cx = DataContext::open(&db, &access).await.unwrap();
+            let thread = store::ensure_main(cx.db()).await.unwrap();
+            let tools = serde_json::json!({"selectedTools": [], "turnId": turn_id});
+            store::insert_message(
+                cx.db(),
+                &store::NewMessage {
+                    id: Uuid::new_v4(),
+                    thread,
+                    role: store::Role::User,
+                    status: store::Status::Stored,
+                    body: "Process annual statements",
+                    origin: None,
+                    tool_metadata: Some(&tools),
+                    created_at: None,
+                },
+            )
+            .await
+            .unwrap();
+            let bg = serde_json::json!({
+                "id": turn_id,
+                "title": "Process annual statements",
+                "state": "running",
+                "bootId": "old-boot-1",
+                "startedAtUnix": chrono::Utc::now().timestamp() - 30,
+                "steps": [{"id": "s1", "text": "Read statements", "status": "done"}],
+            });
+            store::record_running_job(cx.db(), thread, &turn_id, &bg)
+                .await
+                .unwrap();
+            cx.commit().await.unwrap();
+            thread
+        };
+
+        // 2. Reconciling from a new boot settles the job card as "Stopped: Moss restarted".
+        {
+            let cx = DataContext::open(&db, &access).await.unwrap();
+            let settled = store::reconcile_restarted_jobs(cx.db(), thread, "new-boot-2")
+                .await
+                .unwrap();
+            assert_eq!(settled, 1);
+            // Re-running reconciliation is a no-op.
+            let second = store::reconcile_restarted_jobs(cx.db(), thread, "new-boot-2")
+                .await
+                .unwrap();
+            assert_eq!(second, 0);
+            let msgs = store::messages(cx.db(), thread).await.unwrap();
+            let last = msgs.last().unwrap();
+            let job: moss_shell_contract::ChatJob =
+                serde_json::from_value(last.job.clone().expect("job card")).unwrap();
+            assert_eq!(job.state, moss_shell_contract::JobState::Stopped);
+            assert_eq!(job.status_text.as_deref(), Some("Stopped: Moss restarted"));
+            assert_eq!(job.steps_done, 1);
+            cx.commit().await.unwrap();
+        }
+
+        // 3. Queued message insert, list, filter out of messages(), dismiss, and promote.
+        {
+            let cx = DataContext::open(&db, &access).await.unwrap();
+            let q1 = store::insert_queued_message(cx.db(), thread, "First queued")
+                .await
+                .unwrap();
+            let q2 = store::insert_queued_message(cx.db(), thread, "Second queued")
+                .await
+                .unwrap();
+            let listed = store::list_queued_messages(cx.db(), thread).await.unwrap();
+            assert_eq!(listed.len(), 2);
+            // Queued messages must NOT appear in sent messages().
+            let shown = store::messages(cx.db(), thread).await.unwrap();
+            assert!(!shown.iter().any(|m| m.body == "First queued" || m.body == "Second queued"));
+            // Dismiss q2.
+            assert!(store::dismiss_queued_message(cx.db(), q2).await.unwrap());
+            let listed = store::list_queued_messages(cx.db(), thread).await.unwrap();
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0].0, q1);
+            // Promote q1 -> now appears in messages() and disappears from queued list.
+            let promoted = store::promote_queued_message(cx.db(), q1, "turn-q1")
+                .await
+                .unwrap();
+            assert_eq!(promoted, Some((thread, "First queued".to_owned())));
+            let listed = store::list_queued_messages(cx.db(), thread).await.unwrap();
+            assert!(listed.is_empty());
+            let shown = store::messages(cx.db(), thread).await.unwrap();
+            assert!(shown.iter().any(|m| m.body == "First queued"));
+            assert!(!shown.iter().any(|m| m.body == "Second queued"));
+            cx.commit().await.unwrap();
+        }
+
+        let _ = root
+            .execute("DELETE FROM app.users WHERE id = $1", &[&owner])
+            .await;
+    }
 }

@@ -304,6 +304,8 @@ struct State {
     /// Voice requests that found a turn running. They are offered again when it ends.
     waiting: std::collections::HashSet<uuid::Uuid>,
     wake: Option<Arc<dyn Fn(uuid::Uuid) + Send + Sync>>,
+    /// True once stale jobs from an earlier server boot have been reconciled for this account.
+    reconciled_boot: bool,
 }
 
 /// What one finished agent turn reported, beyond its reply text.
@@ -460,24 +462,32 @@ impl Inner {
         // a poll that observes `running == false` is guaranteed to see the committed reply, while
         // `last_assistant_turn_id` prevents showing live progress beside an already-committed reply.
         let now = Instant::now();
-        let (turn_snapshot, has_pending, approvals, completed) = {
+        let (turn_snapshot, has_pending, approvals, completed, needs_reconcile) = {
             let mut st = self.state.lock().expect("chat lock");
+            let snap = st.turn.as_mut().map(|open| {
+                (
+                    open.turn_id.clone(),
+                    open.live.snapshot(),
+                    open.job_snapshot(now),
+                )
+            });
+            let needs_reconcile = snap.is_none() && !st.reconciled_boot;
             (
-                st.turn.as_mut().map(|open| {
-                    (
-                        open.turn_id.clone(),
-                        open.live.snapshot(),
-                        open.job_snapshot(now),
-                    )
-                }),
+                snap,
                 st.book.has_pending(),
                 st.book.views(&self.account),
                 st.completed.clone(),
+                needs_reconcile,
             )
         };
-        if turn_snapshot.is_none() {
-            if let Err(e) = self.store.reconcile_restarted_jobs(&self.boot_id) {
-                eprintln!("moss-server: could not settle restarted background jobs: {e}");
+        if needs_reconcile {
+            match self.store.reconcile_restarted_jobs(&self.boot_id) {
+                Ok(_) => {
+                    self.state.lock().expect("chat lock").reconciled_boot = true;
+                }
+                Err(e) => {
+                    eprintln!("moss-server: could not settle restarted background jobs: {e}");
+                }
             }
         }
         let (messages, last_assistant_turn_id, queued, unavailable) = match self.store.view() {
@@ -627,6 +637,15 @@ impl Inner {
                 st = next;
                 if wait.timed_out() {
                     break;
+                }
+            }
+        }
+        // Pressing Stop stops everything in flight and drops pending queued follow-ups so no
+        // follow-up starts unexpectedly after the user explicitly asked Moss to stop.
+        if let Ok(queued) = self.store.list_queued_messages() {
+            for item in queued {
+                if let Ok(id) = uuid::Uuid::parse_str(&item.id) {
+                    let _ = self.store.dismiss_queued_message(id);
                 }
             }
         }
@@ -1314,11 +1333,11 @@ impl Inner {
         st.book.void_turn(turn_id);
         st.turn = None;
         self.turn_done.notify_all();
-        let waiting: Vec<uuid::Uuid> = st.waiting.drain().collect();
-        let wake = st.wake.clone();
         drop(st);
         // If the user queued a follow-up while this job ran, start the oldest one now.
-        if should_wake_queued {
+        // Leave waiting voice requests intact when a queued turn takes over so they wake as soon
+        // as the queued turn finishes instead of being dropped.
+        let started_queued = if should_wake_queued {
             if let Ok(queued) = self.store.list_queued_messages() {
                 if let Some(first) = queued.first() {
                     if let Ok(message_id) = uuid::Uuid::parse_str(&first.id) {
@@ -1326,16 +1345,29 @@ impl Inner {
                             sample: StubShellData::default(),
                             inner: self.clone(),
                         };
-                        let _ = runner.start_queued_turn(message_id);
-                        return;
+                        matches!(runner.start_queued_turn(message_id), Ok(Start::Started))
+                    } else {
+                        false
                     }
+                } else {
+                    false
                 }
+            } else {
+                false
             }
-        }
-        // The chat is free, so each waiting voice request is offered again now.
-        if let Some(wake) = wake {
-            for request in waiting {
-                wake(request);
+        } else {
+            false
+        };
+        if !started_queued {
+            let (waiting, wake) = {
+                let mut st = self.state.lock().expect("chat lock");
+                (st.waiting.drain().collect::<Vec<_>>(), st.wake.clone())
+            };
+            // The chat is free, so each waiting voice request is offered again now.
+            if let Some(wake) = wake {
+                for request in waiting {
+                    wake(request);
+                }
             }
         }
     }
@@ -1481,10 +1513,16 @@ impl ShellData for RunnerShellData {
         if !is_running {
             return self.send_message(message);
         }
-        self.inner
+        let (_, msg_id) = self
+            .inner
             .store
             .enqueue_queued_message(text)
             .map_err(|_| ChatError::Unavailable)?;
+        // Close the race window where the running job finished while the queued message was
+        // saving: if the account is now free, start the queued message immediately.
+        if self.inner.state.lock().expect("chat lock").turn.is_none() {
+            let _ = self.start_queued_turn(msg_id);
+        }
         Ok(self.inner.thread())
     }
 
@@ -1540,8 +1578,8 @@ impl ShellData for RunnerShellData {
         if let Some(shutdown) = shutdown {
             shutdown();
         }
-        let deadline = Instant::now() + Duration::from_secs(2);
-        {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let still_running = {
             let mut st = self.inner.state.lock().expect("chat lock");
             while st.turn.as_ref().is_some_and(|open| open.turn_id == turn_id) {
                 let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
@@ -1553,6 +1591,16 @@ impl ShellData for RunnerShellData {
                     break;
                 }
             }
+            st.turn.is_some()
+        };
+        if still_running {
+            // Never lose the user's steering text if the runner takes longer than 10s to unwind:
+            // persist it as a queued follow-up so it runs as soon as the old turn clears.
+            self.inner
+                .store
+                .enqueue_queued_message(text)
+                .map_err(|_| ChatError::Unavailable)?;
+            return Ok(self.inner.thread());
         }
         let prefix = if done_steps.is_empty() {
             "The user steered the running job with a new instruction. Continue from the conversation so far with this update:".to_owned()

@@ -420,7 +420,13 @@ pub async fn record_running_job(
           WHERE thread_id = $1
             AND owner_user_id = app.current_actor_user_id()
             AND role = 'user'
-            AND tool_metadata->>'turnId' = $2",
+            AND tool_metadata->>'turnId' = $2
+            AND EXISTS (
+                SELECT 1 FROM app.chat_threads t
+                 WHERE t.id = app.chat_messages.thread_id
+                   AND t.owner_user_id = app.current_actor_user_id()
+                   AND NOT t.incognito
+            )",
         &[&thread, &turn_id, job_meta],
     )
     .await?;

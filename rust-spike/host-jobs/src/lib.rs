@@ -418,8 +418,9 @@ pub const KINDS: &[Kind] = &[
         old_queue: "chat.queued-turn",
         job: Job::ChatQueuedTurn,
         params: &[("threadId", Param::Uuid), ("messageId", Param::Uuid)],
-        retry_limit: 2,
-        retry_delay: 15,
+        retry_limit: 100,
+        retry_delay: 5,
+        backoff: false,
         lease: 60,
         retention: 3600,
         ..PUSH

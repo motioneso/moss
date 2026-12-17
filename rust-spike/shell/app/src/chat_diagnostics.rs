@@ -816,5 +816,57 @@ mod tests {
         assert!(!member_conns.contains(&admin_conn_id.to_string()), "{member_conns}");
         assert!(!member_conns.contains("MEMBER_SECRET_SENTINEL"), "{member_conns}");
         assert!(!member_conns.contains("MEMBER_RAW_SECRET"), "{member_conns}");
+
+        // Prove PostgreSQL RLS itself blocks cross-user rows EVEN WITHOUT any explicit WHERE
+        // owner_user_id / actor_user_id filter in SQL, including for an instance admin.
+        let cx = DataContext::open(&db, &admin_access).await.unwrap();
+        let unfiltered_jobs: Vec<String> = cx
+            .db()
+            .query("SELECT queue FROM moss_queue.jobs WHERE id IN ($1, $2)", &[&admin_job_id, &member_job_id])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.get(0))
+            .collect();
+        assert_eq!(unfiltered_jobs, vec!["chat.admin-only-queue"]);
+
+        let unfiltered_errors: Vec<String> = cx
+            .db()
+            .query("SELECT user_message FROM app.jarvis_error_log WHERE feature = 'calendar' AND user_message IN ('Admin calendar failed', 'MEMBER_PRIVATE_ERROR_SENTINEL')", &[])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.get(0))
+            .collect();
+        assert_eq!(unfiltered_errors, vec!["Admin calendar failed"]);
+
+        let unfiltered_actions: Vec<String> = cx
+            .db()
+            .query("SELECT tool_name FROM app.jarvis_action_audit_log WHERE tool_name IN ('admin_tool', 'MEMBER_PRIVATE_TOOL_SENTINEL')", &[])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.get(0))
+            .collect();
+        assert_eq!(unfiltered_actions, vec!["admin_tool"]);
+
+        let unfiltered_conns: Vec<Uuid> = cx
+            .db()
+            .query("SELECT id FROM app.connector_accounts WHERE id IN ($1, $2)", &[&admin_conn_id, &member_conn_id])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.get(0))
+            .collect();
+        assert_eq!(unfiltered_conns, vec![admin_conn_id]);
+        cx.commit().await.unwrap();
+
+        // Clean up inserted test rows and users.
+        let _ = root
+            .execute("DELETE FROM moss_queue.jobs WHERE id IN ($1, $2)", &[&admin_job_id, &member_job_id])
+            .await;
+        let _ = root
+            .execute("DELETE FROM app.users WHERE id IN ($1, $2)", &[&admin_id, &member_id])
+            .await;
     }
 }

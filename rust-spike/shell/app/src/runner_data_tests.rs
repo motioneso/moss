@@ -1608,4 +1608,77 @@ mod socket {
         assert!(final_thread.messages.iter().any(|m| m.text == "Steered to Tuesday"));
         task.join().unwrap();
     }
+
+    #[test]
+    fn stop_drops_queued_messages_and_queued_turn_preserves_waiting_voice_requests() {
+        // Part A: Stop drops queued messages so nothing starts unexpectedly afterwards.
+        {
+            let rig = Rig::new();
+            let listener = rig.listener.try_clone().unwrap();
+            let (accepted_tx, accepted_rx) = std::sync::mpsc::channel::<()>();
+            let task = std::thread::spawn(move || {
+                let mut r1 = Runner::accept(&listener);
+                let _ = accepted_tx.send(());
+                while r1.next().is_some() {}
+            });
+            let data = rig.data(Limits::default());
+            data.send_message(&SendMessage {
+                text: "Long job".into(),
+                ..Default::default()
+            })
+            .unwrap();
+            accepted_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let queued = data
+                .queue_message(&SendMessage {
+                    text: "Queued behind it".into(),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(queued.queued.len(), 1);
+            let stopped = data.stop_chat_turn(ME).unwrap();
+            assert!(!stopped.running);
+            assert!(stopped.queued.is_empty(), "Stop must drop pending queued messages");
+            task.join().unwrap();
+        }
+
+        // Part B: A waiting voice request is NOT dropped when a queued message runs first; it
+        // wakes once the queued turn completes.
+        {
+            let rig = Rig::new();
+            let listener = rig.listener.try_clone().unwrap();
+            let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+            let task = std::thread::spawn(move || {
+                let mut r1 = Runner::accept(&listener);
+                let _ = release_rx.recv_timeout(Duration::from_secs(5));
+                r1.send(json!({"event":"done","text":"First done"}));
+                let mut r2 = Runner::accept(&listener);
+                r2.send(json!({"event":"done","text":"Queued done"}));
+            });
+            let data = rig.data(Limits::default());
+            let woken = Arc::new(Mutex::new(Vec::<uuid::Uuid>::new()));
+            let woken_cb = woken.clone();
+            data.set_wake(Arc::new(move |id| {
+                woken_cb.lock().unwrap().push(id);
+            }));
+            data.send_message(&SendMessage {
+                text: "First".into(),
+                ..Default::default()
+            })
+            .unwrap();
+            data.queue_message(&SendMessage {
+                text: "Queued".into(),
+                ..Default::default()
+            })
+            .unwrap();
+            let voice_id = uuid::Uuid::new_v4();
+            data.inner.state.lock().unwrap().waiting.insert(voice_id);
+            let _ = release_tx.send(());
+            let settled = wait_for(&data, "queued done", |t| {
+                !t.running && t.messages.iter().any(|m| m.text == "Queued done")
+            });
+            assert!(settled.queued.is_empty());
+            assert_eq!(woken.lock().unwrap().as_slice(), &[voice_id]);
+            task.join().unwrap();
+        }
+    }
 }

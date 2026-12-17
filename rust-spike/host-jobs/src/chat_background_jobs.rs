@@ -185,6 +185,22 @@ impl HostJobs {
             ),
             _ => return Err(Error::InvalidPayload),
         };
+        let reply_msg: Option<Uuid> = cx
+            .db()
+            .query_opt(
+                "SELECT id FROM app.chat_messages
+                  WHERE thread_id = $1 AND owner_user_id = $2
+                    AND role = 'assistant' AND tool_metadata->>'turnId' = $3
+                  ORDER BY created_at DESC LIMIT 1",
+                &[&thread_id, &actor, &turn_id.to_string()],
+            )
+            .await
+            .map_err(chat_jobs::db)?
+            .map(|r| r.get(0));
+        let href = Some(match reply_msg {
+            Some(msg_id) => format!("/chat/messages/{msg_id}"),
+            None => "/today".to_owned(),
+        });
         let event_key = format!("chat:job:{turn_id}:{notice_kind}");
         chat_jobs::notify(
             self,
@@ -195,7 +211,7 @@ impl HostJobs {
                 title,
                 body,
                 event_key,
-                href: Some("/today".to_owned()),
+                href,
                 metadata: json!({
                     "kind": "chat_background_job",
                     "noticeKind": notice_kind,
@@ -219,10 +235,15 @@ impl HostJobs {
         let Some(port) = port else {
             return Ok(());
         };
-        let _ = port
+        let started = port
             .dispatch_queued(actor, thread_id, message_id)
             .await
             .map_err(|_| Error::Unavailable)?;
+        if !started {
+            // The account's job is still running; return retryable Unavailable so the queue
+            // retries until the account is free instead of marking the job done prematurely.
+            return Err(Error::Unavailable);
+        }
         Ok(())
     }
 }
