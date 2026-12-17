@@ -48,15 +48,16 @@ the server log use existing tables.
 Every change is live background work: the server's own job runner (queue and schedules) and the
 desktop notifier on this box checking in. Installed modules: 16 before and after, none changed.
 Folder digests (vault 1,812, notes 5,440, modules 100 files) equal. The service restarted 0 times,
-and its journal has 0 error lines since the swap. Server errors run at the same rate as before: 41
-of 3,000 requests before, 14 of 924 after.
+and its journal has 0 error lines since the swap. Server errors run at the same rate as before:
+1,861 of 109,914 requests in the server log before the swap (1.7%), 64 of 4,529 in the first half
+hour after (1.4%).
 
 ## Live proof
 
 - **Server answers.** Port 1533 answers with its sign-in redirect within 2 s of the start.
-- **Modules started.** The live server's log shows one module start attempt at 10:20:38, which
-  succeeded at once. Server errors since the swap run at 1.4% of requests, against 1.7% before
-  it, spread across the half hour rather than at startup.
+- **Modules started.** The live server's log shows one module-host start attempt at 10:20:38, which
+  succeeded at once. The server errors since the swap (see Data checks) are spread across the half
+  hour, not bunched at startup.
 - **Sign-ups stay off.** The live server's signed-out sign-up status answers `{"open":false}`. No
   sign-up was tried.
 - **Claude sign-in inputs unchanged.** The four AI tables (provider configs, configured models,
