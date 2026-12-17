@@ -44,6 +44,8 @@ pub struct Server {
     pub started: u64,
     /// Held by a check, and by an install while it starts, so the two never overlap.
     busy: Arc<tokio::sync::Mutex<()>>,
+    /// True while an install holds `busy`, so a second install can be told apart from a check.
+    installing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Server {
@@ -53,6 +55,7 @@ impl Server {
             runner,
             started: now(),
             busy: Arc::new(tokio::sync::Mutex::new(())),
+            installing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 }
@@ -158,19 +161,51 @@ async fn install(
     if let Err(response) = require_admin(&server.admin, &access).await {
         return response;
     }
-    let Ok(one) = server.busy.clone().try_lock_owned() else {
-        return say(StatusCode::CONFLICT, "Moss is checking for updates. Try again in a moment.");
-    };
+    use std::sync::atomic::Ordering::SeqCst;
     let instance = server.admin.instance.clone();
+    let Ok(one) = server.busy.clone().try_lock_owned() else {
+        if !server.installing.load(SeqCst) {
+            return say(StatusCode::CONFLICT, "Moss is checking for updates. Try again in a moment.");
+        }
+        // Another install is starting right now: answer with its state.
+        let answer = tokio::task::spawn_blocking(move || {
+            updates(&instance).map(|u| already_running(&u)).unwrap_or(Value::Null)
+        })
+        .await;
+        return match answer {
+            Ok(state) if !state.is_null() => (StatusCode::ACCEPTED, Json(state)).into_response(),
+            _ => say(StatusCode::CONFLICT, "An update is already installing."),
+        };
+    };
+    server.installing.store(true, SeqCst);
+    let installing = server.installing.clone();
     let started = tokio::task::spawn_blocking(move || {
         let _one = one;
-        start(&instance)
+        let state = start(&instance);
+        installing.store(false, SeqCst);
+        state
     })
     .await;
     match started {
         Ok(Ok(state)) => (StatusCode::ACCEPTED, Json(state)).into_response(),
         Ok(Err(text)) => say(StatusCode::CONFLICT, text),
         Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't start the update."),
+    }
+}
+
+/// Process creation flags for the Windows install helper: no console (detached, no window), its
+/// own process group, and optionally a breakaway from the server's job object.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_flags(breakaway: bool) -> u32 {
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    let base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+    if breakaway {
+        base | CREATE_BREAKAWAY_FROM_JOB
+    } else {
+        base
     }
 }
 
@@ -219,16 +254,29 @@ fn start(instance: &Path) -> Result<Value, &'static str> {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    // Try to leave the server's job object first, so a job that kills its members on close
+    // cannot take the helper down with the server it is about to stop.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
+        command.creation_flags(windows_flags(true));
     }
     let state = json!({"state":"running","from":from,"startedAt":now(),"finished":0});
     write_install(&updates.programs, &state).map_err(|_| "Couldn't start the update.")?;
     // The helper takes the lock itself; the start grace covers the gap.
     drop(held);
-    let mut child = command.spawn().map_err(|_| {
+    let spawned = command.spawn();
+    // A job that forbids breakaway refuses the flag; start without it rather than not at all.
+    #[cfg(windows)]
+    let spawned = match spawned {
+        Ok(child) => Ok(child),
+        Err(_) => {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(windows_flags(false));
+            command.spawn()
+        }
+    };
+    let mut child = spawned.map_err(|_| {
         let _ = write_install(
             &updates.programs,
             &json!({"state":"failed","from":from,"code":STOPPED}),
@@ -514,6 +562,16 @@ mod tests {
         assert_eq!((answer["state"].as_str(), answer["finished"].as_u64()), (Some("running"), Some(3)));
         assert_eq!(answer["alreadyRunning"], true);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_windows_helper_asks_to_leave_the_servers_job_and_can_fall_back() {
+        let with = windows_flags(true);
+        let without = windows_flags(false);
+        assert_eq!(with & 0x0100_0000, 0x0100_0000, "breakaway flag requested first");
+        assert_eq!(without & 0x0100_0000, 0, "fallback has no breakaway flag");
+        assert_eq!(with & !0x0100_0000, without, "fallback keeps every other flag");
+        assert_eq!(without & 0x0000_0008, 0x0000_0008, "detached");
     }
 
     #[tokio::test]
