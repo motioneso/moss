@@ -10,6 +10,7 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
     let registry_page = index.clone();
     let local_page = index.clone();
     let ai_page = index.clone();
+    let page = |index: PathBuf| get(move |uri: Uri| app_page(uri, index.clone()));
     let router = Router::new()
         .route("/notifications", get(move |uri: Uri| app_page(uri, notifications_page.clone())))
         .route("/api/notifications", get(notifications::list))
@@ -19,6 +20,13 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/settings/modules", get(move |uri: Uri| app_page(uri, module_page.clone())))
         .route("/settings/modules/registries", get(move |uri: Uri| app_page(uri, registry_page.clone())))
         .route("/settings/modules/local", get(move |uri: Uri| app_page(uri, local_page.clone())))
+        // The Settings page. Export, Sharing, Backups and Updates were standalone pages here.
+        .route("/settings", page(index.clone()))
+        .route("/settings/data", page(index.clone()))
+        .route("/settings/export", page(index.clone()))
+        .route("/settings/sharing", page(index.clone()))
+        .route("/settings/backups", page(index.clone()))
+        .route("/settings/updates", page(index.clone()))
         .route(
             "/api/shell",
             get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {

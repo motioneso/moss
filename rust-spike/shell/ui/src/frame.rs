@@ -5,7 +5,7 @@ use leptos::ev;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_shell_contract::{NavLink, ShellView};
+use moss_shell_contract::{settings::pane_for_path, NavLink, ShellView};
 use wasm_bindgen::{closure::Closure, JsCast};
 
 use crate::{api, chat::ChatDrawer, focus, icons, today::TodayPage};
@@ -270,6 +270,10 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     });
 
     let on_pop = Closure::<dyn Fn()>::new(move || {
+        if crate::settings_page::pane_scripts_loaded() {
+            let _ = window().location().reload();
+            return;
+        }
         path.set(current_path());
         focus.set(current_focus());
     });
@@ -280,6 +284,10 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let open_nav_button = NodeRef::<html::Button>::new();
 
     let navigate = move |to: String| {
+        if crate::settings_page::pane_scripts_loaded() {
+            let _ = window().location().assign(&to);
+            return;
+        }
         let route = to.split('?').next().unwrap_or_default().to_string();
         if current_url() != to {
             let _ = window()
@@ -341,6 +349,9 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let nav = Memo::new(move |_| merge_modules(base_shell.clone(), modules.get()).0.nav);
     let title = move || {
         let current = path.get();
+        if pane_for_path(&current).is_some() {
+            return "Settings".to_string();
+        }
         nav.get()
             .into_iter()
             .flat_map(|section| section.links)
@@ -365,6 +376,8 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let assistant_name = shell.assistant_name.clone();
     let chat_label = format!("Chat with {assistant_name}");
     let account = shell.account.clone();
+    let is_admin = account.is_admin;
+    let settings_groups = shell.settings.clone();
     let notice_unread = RwSignal::new(account.unread_notifications);
     provide_context(crate::notifications::NotificationUnread(notice_unread));
     let account_label = move || {
@@ -462,7 +475,10 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                                 let target = link.path.clone();
                                 let active = {
                                     let p = link.path.clone();
-                                    move || path.get() == p
+                                    move || {
+                                        let current = path.get();
+                                        current == p || (p == "/settings" && pane_for_path(&current).is_some())
+                                    }
                                 };
                                 let active_class = active.clone();
                                 view! {
@@ -497,16 +513,10 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                             type="button"
                             class="jds-menu__trigger jds-menu__trigger--content"
                             aria-label=account_label
-                            aria-haspopup=in_app.then_some("menu")
-                            aria-expanded=move || in_app.then(|| if account_menu_open.get() { "true" } else { "false" })
-                            title="Open account and sharing settings"
-                            on:click=move |_| {
-                                if in_app {
-                                    account_menu_open.update(|open| *open = !*open);
-                                } else {
-                                    let _ = window().location().set_href("/settings/sharing");
-                                }
-                            }
+                            aria-haspopup="menu"
+                            aria-expanded=move || if account_menu_open.get() { "true" } else { "false" }
+                            title="Account and settings"
+                            on:click=move |_| account_menu_open.update(|open| *open = !*open)
                         >
                             <span class="jds-avatar jds-avatar--sm" aria-hidden="true">{initial}</span>
                             <span class="jds-usermenu__id">
@@ -517,49 +527,42 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                             })}
                             <Icon svg=icons::CHEVRON_UP name="chevron-up" size=16 />
                         </button>
-                        <Show when=move || in_app && account_menu_open.get()>
+                        <Show when=move || account_menu_open.get()>
                             <div class="jds-menu__list jds-menu__list--top" role="menu">
+                                {account_items(is_admin, in_app).into_iter().map(|(label, to)| view! {
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            account_menu_open.set(false);
+                                            if to.starts_with('/') {
+                                                navigate(to.to_string());
+                                            } else {
+                                                let _ = window().location().set_href(to);
+                                            }
+                                        }
+                                    >
+                                        {label}
+                                    </button>
+                                }).collect_view()}
                                 <button
                                     type="button"
                                     role="menuitem"
-                                    on:click=move |_| { let _ = window().location().set_href("/notifications"); }
+                                    on:click=move |_| {
+                                        account_menu_open.set(false);
+                                        spawn_local(async {
+                                            let _ = match gloo_net::http::Request::post("/api/auth/sign-out")
+                                                .header("content-type", "application/json")
+                                                .body("{}")
+                                            {
+                                                Ok(request) => request.send().await.ok(),
+                                                Err(_) => None,
+                                            };
+                                            let _ = window().location().assign("/sign-in");
+                                        });
+                                    }
                                 >
-                                    "Notifications"
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    on:click=move |_| { let _ = window().location().set_href("/settings/sharing"); }
-                                >
-                                    "Sharing settings"
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    on:click=move |_| { let _ = window().location().set_href("/settings/export"); }
-                                >
-                                    "Your data"
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    on:click=move |_| { let _ = window().location().set_href("/settings/backups"); }
-                                >
-                                    "Backups"
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    on:click=move |_| { let _ = window().location().set_href("/settings/updates"); }
-                                >
-                                    "Updates"
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    on:click=move |_| { let _ = window().location().set_href("moss-app://servers"); }
-                                >
-                                    "Switch server"
+                                    "Sign out"
                                 </button>
                             </div>
                         </Show>
@@ -628,22 +631,16 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                     class
                 }>
                     <main class="content-surface" hidden=move || expanded.get()>
-                        {move || if path.get() == "/today" {
+                        {move || if pane_for_path(&path.get()).is_some() {
+                            view! { <crate::settings_page::SettingsPage groups=settings_groups.clone() path=path.get() /> }.into_any()
+                        } else if path.get() == "/today" {
                             view! { <TodayPage /> }.into_any()
                         } else if path.get() == "/notifications" {
                             view! { <crate::notifications::NotificationsPage assistant_name=assistant_name.clone()/> }.into_any()
                         } else if path.get() == "/scratchpad-settings" {
                             view! { <iframe id="scratchpad-settings-frame" class="module-screen" title="Scratchpad settings" src="/module-frame?module=scratchpad&path=%2Fscratchpad-settings"></iframe> }.into_any()
-                        } else if path.get() == "/modules" || path.get() == "/settings/modules" {
+                        } else if path.get() == "/modules" {
                             view! { <crate::modules_page::ModulesPage /> }.into_any()
-                        } else if path.get() == "/settings/ai" {
-                            view! { <crate::ai_settings::AiSettings /> }.into_any()
-                        } else if path.get() == "/settings/modules/registries" {
-                            view! { <crate::module_registries::RegistriesPage/> }.into_any()
-                        } else if path.get() == "/settings/modules/local" {
-                            view! { <crate::module_trust::LocalPackagePage/> }.into_any()
-                        } else if path.get().starts_with("/settings/modules/") {
-                            view! { <NotPortedYet /> }.into_any()
                         } else if let Some(m) = modules.get().into_iter().find(|m| m.path == path.get()) {
                             let mut src = format!(
                                 "/module-frame?module={}&path={}",
@@ -683,6 +680,19 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
             <moss_module_ui::Toasts />
         </div>
     }
+}
+
+/// The account menu's links. Admin panes are listed for admins only; the server still refuses
+/// members on every admin route.
+fn account_items(is_admin: bool, in_app: bool) -> Vec<(&'static str, &'static str)> {
+    let mut items = vec![("Notifications", "/notifications"), ("Settings", "/settings"), ("Your data", "/settings/data")];
+    if is_admin {
+        items.extend([("Sharing", "/settings/sharing"), ("Backups", "/settings/backups"), ("Updates", "/settings/updates")]);
+    }
+    if in_app {
+        items.push(("Switch server", "moss-app://servers"));
+    }
+    items
 }
 
 #[component]
