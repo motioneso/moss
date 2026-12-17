@@ -553,29 +553,6 @@ pub async fn browser_session_id(
         .map(|row| row.get(0)))
 }
 
-/// The sign-in a request arrived on, in `resolve_access` order: the legacy bearer (a session
-/// id) first, then the cookie. Only a live session of `actor` counts.
-async fn request_session_id(
-    platform: &Platform,
-    headers: &HeaderMap,
-    actor: Uuid,
-) -> Result<Option<Uuid>, ApiError> {
-    let Some(token) = read_bearer_token(headers) else {
-        return browser_session_id(platform, headers, actor).await;
-    };
-    let Ok(id) = Uuid::parse_str(&token) else {
-        return Ok(None);
-    };
-    let client = auth_client(&platform.auth).await?;
-    Ok(client
-        .query_opt(
-            "SELECT id FROM app.better_auth_sessions WHERE id = $1 AND user_id = $2 AND expires_at > now()",
-            &[&id, &actor],
-        )
-        .await?
-        .map(|row| row.get(0)))
-}
-
 /// One of the actor's live sign-ins. The token never leaves this module.
 pub struct OwnSession {
     pub id: Uuid,
@@ -595,13 +572,14 @@ pub enum Revoked {
     Missing,
 }
 
-/// The actor's live sign-ins, newest first.
+/// The actor's live sign-ins, newest first. Legacy bearer sessions live in `app.auth_sessions`
+/// and never appear here, so a bearer caller cannot end the session it arrived on.
 pub async fn own_sessions(
     platform: &Platform,
     headers: &HeaderMap,
     actor: Uuid,
 ) -> Result<Vec<OwnSession>, ApiError> {
-    let current = request_session_id(platform, headers, actor).await?;
+    let current = browser_session_id(platform, headers, actor).await?;
     let client = auth_client(&platform.auth).await?;
     let rows = client
         .query(
@@ -633,7 +611,7 @@ pub async fn revoke_own_session(
     actor: Uuid,
     id: Uuid,
 ) -> Result<Revoked, ApiError> {
-    if request_session_id(platform, headers, actor).await? == Some(id) {
+    if browser_session_id(platform, headers, actor).await? == Some(id) {
         return Ok(Revoked::Current);
     }
     let ended = end_session(&platform.auth, actor, id).await?;
@@ -644,17 +622,17 @@ pub async fn revoke_own_session(
     })
 }
 
-/// Ends every sign-in of the actor except the request's own. A request whose sign-in is not
-/// known is refused, so it cannot end the sign-in it arrived on.
+/// Ends every sign-in of the actor except the request's own. A request without a browser
+/// sign-in is refused, so it cannot end the sign-in it arrived on.
 pub async fn revoke_other_sessions(
     platform: &Platform,
     headers: &HeaderMap,
     actor: Uuid,
 ) -> Result<u64, ApiError> {
-    let Some(current) = request_session_id(platform, headers, actor).await? else {
+    let Some(current) = browser_session_id(platform, headers, actor).await? else {
         return Err(ApiError::http(
             422,
-            "Sign in again to sign out elsewhere",
+            "Sign in from a browser to sign out elsewhere",
         ));
     };
     end_sessions_except(&platform.auth, actor, current).await
