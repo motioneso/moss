@@ -646,10 +646,51 @@ pub async fn work(
 ) {
     use std::sync::atomic::Ordering;
     while !stop.load(Ordering::Relaxed) {
-        let _ = queue.tick().await;
-        match queue.run_one(jobs.as_ref()).await {
+        let ticked = queue.tick().await.is_ok();
+        liveness::beat(ticked);
+        liveness::BUSY.store(true, Ordering::Relaxed);
+        let ran = queue.run_one(jobs.as_ref()).await;
+        liveness::BUSY.store(false, Ordering::Relaxed);
+        match ran {
             Ok(true) => continue,
             _ => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+        }
+    }
+}
+
+/// When the job loop last went round. Settings health reads it; it carries no job content.
+pub mod liveness {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    static QUEUE_OK: AtomicBool = AtomicBool::new(false);
+    pub(crate) static BUSY: AtomicBool = AtomicBool::new(false);
+
+    pub(crate) fn beat(queue_ok: bool) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        LAST.store(now, Ordering::Relaxed);
+        QUEUE_OK.store(queue_ok, Ordering::Relaxed);
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Snapshot {
+        /// Unix seconds of the last loop, or `None` before the first.
+        pub last: Option<u64>,
+        /// The last scheduling pass reached the queue.
+        pub queue_ok: bool,
+        /// A job is running now, so a quiet loop is expected.
+        pub busy: bool,
+    }
+
+    pub fn snapshot() -> Snapshot {
+        let last = LAST.load(Ordering::Relaxed);
+        Snapshot {
+            last: (last > 0).then_some(last),
+            queue_ok: QUEUE_OK.load(Ordering::Relaxed),
+            busy: BUSY.load(Ordering::Relaxed),
         }
     }
 }
