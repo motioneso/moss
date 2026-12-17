@@ -550,7 +550,13 @@ try {
   });
   check(rita.status() === 401, `the rejected account cannot sign in (${rita.status()})`);
 
-  // Jamie signs in afresh on the second device and gets in.
+  // Jamie signs in afresh on the second device and gets in. Today's sections come from modules,
+  // so the shot waits for the first-start module install to finish.
+
+  for (let attempt = 0; attempt < 90; attempt++) {
+    if ((await owner.get("/api/modules/catalog-view")).status() === 200) break;
+    await delay(2_000);
+  }
   await handset.clearCookies();
   await phone.goto(lanOrigin + "/sign-in");
   await phone.getByLabel("Email", { exact: true }).fill("jamie@example.test");
@@ -562,6 +568,14 @@ try {
     .locator("button[aria-haspopup=menu]")
     .first()
     .waitFor({ state: "attached", timeout: 60_000 });
+  await phone
+    .getByText("Loading Today")
+    .waitFor({ state: "detached", timeout: 60_000 })
+    .catch(() => undefined);
+  check(
+    (await phone.getByText(/couldn.t load|could not be loaded/).count()) === 0,
+    "approved Jamie's Today loads on the second device"
+  );
   await shot(phone.locator("body"), "second-device-approved");
 
   // Turning New sign-ups off closes the door again.
