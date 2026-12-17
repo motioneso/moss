@@ -160,6 +160,12 @@ async fn people_and_devices_admin_power_is_configuration_only() {
     tokio::spawn(async move {
         let _ = conn.await;
     });
+
+    // The server adds the owner-only device view at startup; the gate database has only the
+    // core migrations.
+    crate::module_install::ensure_device_sql(&env("JS48_BOOTSTRAP_URL"))
+        .await
+        .unwrap();
     let platform = platform().await;
     let router = router(&platform);
 
