@@ -223,6 +223,11 @@ try {
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
+    // Let the app finish loading before the next navigation, or the browser aborts it mid-download.
+    await page
+      .locator("button[aria-haspopup=menu]")
+      .first()
+      .waitFor({ state: "attached", timeout: 60_000 });
   };
   const open = async (page: Page, path: string, heading: string) => {
     await page.goto(origin + path);
