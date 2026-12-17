@@ -49,7 +49,10 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
     };
 
     let app = in_app();
-    let groups: Vec<SettingsGroup> = groups.into_iter().filter(|g| app || !g.desktop_only).collect();
+    let groups: Vec<SettingsGroup> = groups
+        .into_iter()
+        .filter(|g| app || !g.desktop_only)
+        .collect();
     let open: Vec<String> = groups
         .iter()
         .flat_map(|g| g.panes.iter())
@@ -124,8 +127,12 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         Some("ai") => view! { <crate::ai_settings::AiSettings /> }.into_any(),
         Some("modules") => match path.trim_end_matches('/') {
             "/settings/modules" => view! { <crate::modules_page::ModulesPage /> }.into_any(),
-            "/settings/modules/registries" => view! { <crate::module_registries::RegistriesPage /> }.into_any(),
-            "/settings/modules/local" => view! { <crate::module_trust::LocalPackagePage /> }.into_any(),
+            "/settings/modules/registries" => {
+                view! { <crate::module_registries::RegistriesPage /> }.into_any()
+            }
+            "/settings/modules/local" => {
+                view! { <crate::module_trust::LocalPackagePage /> }.into_any()
+            }
             _ => view! { <NotPortedYet /> }.into_any(),
         },
         Some(slug) if is_fragment(slug) => {
@@ -194,6 +201,10 @@ fn FragmentPane(slug: String) -> impl IntoView {
             let Ok(text) = response.text().await else {
                 return problem.set(Some("This setting could not be loaded."));
             };
+            // The person may have moved to another pane while this one loaded.
+            if !el.is_connected() {
+                return;
+            }
             el.set_inner_html(&text);
 
             // Only a real pane carries its asset list. Anything else, such as the app page
@@ -221,6 +232,8 @@ fn run_assets(root: &web_sys::Element) {
         root.get_attribute(name)
             .unwrap_or_default()
             .split_whitespace()
+            // Same-origin paths only.
+            .filter(|path| path.starts_with('/') && !path.starts_with("//"))
             .map(str::to_string)
             .collect::<Vec<_>>()
     };
