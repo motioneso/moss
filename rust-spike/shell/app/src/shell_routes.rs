@@ -22,6 +22,8 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/settings/modules/local", get(move |uri: Uri| app_page(uri, local_page.clone())))
         // The Settings page. Export, Sharing, Backups and Updates were standalone pages here.
         .route("/settings", page(index.clone()))
+        .route("/settings/profile", page(index.clone()))
+        .route("/settings/appearance", page(index.clone()))
         .route("/settings/data", page(index.clone()))
         .route("/settings/export", page(index.clone()))
         .route("/settings/sharing", page(index.clone()))

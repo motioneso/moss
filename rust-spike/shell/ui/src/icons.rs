@@ -51,6 +51,10 @@ pub const SQUARE: &str =
 pub const CHEVRONS_RIGHT: &str =
     r##"<path d="m6 17 5-5-5-5"></path><path d="m13 17 5-5-5-5"></path>"##;
 
+pub const USER: &str = r##"<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle>"##;
+
+pub const PALETTE: &str = r##"<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"></path><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>"##;
+
 /// Lucide icon by the name the server uses in navigation entries.
 pub fn by_name(name: &str) -> &'static str {
     match name {
@@ -72,6 +76,8 @@ pub fn by_name(name: &str) -> &'static str {
         "refresh-cw" => REFRESH_CW,
         "monitor" => MONITOR,
         "server" => SERVER,
+        "user" => USER,
+        "palette" => PALETTE,
         _ => ELLIPSIS,
     }
 }

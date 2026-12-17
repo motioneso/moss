@@ -96,6 +96,7 @@ mod module_updates;
 mod modules;
 mod proactive_feedback;
 mod proactive_scan;
+mod profile_settings;
 mod proactive_sources;
 mod route_catalog;
 mod route_catalog_shell;
@@ -726,6 +727,7 @@ fn main() {
             database: platform.app.clone(), cipher: ai_cipher.map(Arc::new), runner: data.runner.clone(),
         }));
         let private = private.merge(yolo_routes::routes(platform.app.clone()));
+        let private = private.merge(profile_settings::routes(platform.clone()));
         // Embedding settings are served by the host itself, so the credential never reaches a
         // module's guest code.
         let private = match modules_path

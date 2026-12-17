@@ -31,6 +31,7 @@ mod settings_page;
 mod today;
 mod today_data;
 mod weather;
+mod you_settings;
 
 use wasm_bindgen::JsCast;
 

@@ -553,6 +553,112 @@ pub async fn browser_session_id(
         .map(|row| row.get(0)))
 }
 
+/// One of the actor's live sign-ins. The token never leaves this module.
+pub struct OwnSession {
+    pub id: Uuid,
+    pub current: bool,
+    pub created_at: DateTime<Utc>,
+    pub last_seen: DateTime<Utc>,
+    pub user_agent: Option<String>,
+}
+
+/// What a request to end one of the actor's sign-ins did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Revoked {
+    Ended,
+    /// The id names the request's own sign-in, which only sign out may end.
+    Current,
+    /// No live sign-in of the actor has that id, including one that belongs to someone else.
+    Missing,
+}
+
+/// The actor's live sign-ins, newest first.
+pub async fn own_sessions(
+    platform: &Platform,
+    headers: &HeaderMap,
+    actor: Uuid,
+) -> Result<Vec<OwnSession>, ApiError> {
+    let current = browser_session_id(platform, headers, actor).await?;
+    let client = auth_client(&platform.auth).await?;
+    let rows = client
+        .query(
+            "SELECT id, created_at, updated_at, user_agent FROM app.better_auth_sessions
+              WHERE user_id = $1 AND expires_at > now() ORDER BY updated_at DESC, id",
+            &[&actor],
+        )
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|row| {
+            let id: Uuid = row.get(0);
+            let created_at: DateTime<Utc> = row.get(1);
+            OwnSession {
+                id,
+                current: current == Some(id),
+                created_at,
+                last_seen: row.get::<_, Option<DateTime<Utc>>>(2).unwrap_or(created_at),
+                user_agent: row.get(3),
+            }
+        })
+        .collect())
+}
+
+/// Ends one of the actor's sign-ins other than the request's own.
+pub async fn revoke_own_session(
+    platform: &Platform,
+    headers: &HeaderMap,
+    actor: Uuid,
+    id: Uuid,
+) -> Result<Revoked, ApiError> {
+    if browser_session_id(platform, headers, actor).await? == Some(id) {
+        return Ok(Revoked::Current);
+    }
+    let ended = end_session(&platform.auth, actor, id).await?;
+    Ok(if ended == 0 {
+        Revoked::Missing
+    } else {
+        Revoked::Ended
+    })
+}
+
+/// Ends every sign-in of the actor except the request's own. A request without a browser
+/// sign-in is refused, so it cannot end the sign-in it arrived on.
+pub async fn revoke_other_sessions(
+    platform: &Platform,
+    headers: &HeaderMap,
+    actor: Uuid,
+) -> Result<u64, ApiError> {
+    let Some(current) = browser_session_id(platform, headers, actor).await? else {
+        return Err(ApiError::http(
+            422,
+            "Sign in from a browser to sign out elsewhere",
+        ));
+    };
+    end_sessions_except(&platform.auth, actor, current).await
+}
+
+/// Ends one of `actor`'s sessions. Another person's session id matches nothing.
+pub async fn end_session(auth: &Database, actor: Uuid, id: Uuid) -> Result<u64, ApiError> {
+    let client = auth_client(auth).await?;
+    Ok(client
+        .execute(
+            "DELETE FROM app.better_auth_sessions WHERE id = $1 AND user_id = $2",
+            &[&id, &actor],
+        )
+        .await?)
+}
+
+/// Ends every session of `actor` except `keep`.
+pub async fn end_sessions_except(auth: &Database, actor: Uuid, keep: Uuid) -> Result<u64, ApiError> {
+    let client = auth_client(auth).await?;
+    Ok(client
+        .execute(
+            "DELETE FROM app.better_auth_sessions WHERE user_id = $1 AND id <> $2",
+            &[&actor, &keep],
+        )
+        .await?)
+}
+
 async fn session_user(auth: &Database, token: &str) -> Result<Option<Uuid>, ApiError> {
     let client = auth_client(auth).await?;
     let Some(row) = client

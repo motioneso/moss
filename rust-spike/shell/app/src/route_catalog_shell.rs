@@ -153,6 +153,36 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("PUT", "/api/admin/yolo/instance", SelfAuthority),
         blocked("PUT", "/api/admin/yolo/users/{id}", SelfAuthority),
         blocked("POST", "/api/admin/yolo/allow-all", SelfAuthority),
+        // You / Profile and Appearance (profile_settings.rs)
+        read("GET", "/api/me/profile", "Read your display name"),
+        write("PATCH", "/api/me/profile", "Change your display name"),
+        read(
+            "GET",
+            "/api/me/locale",
+            "Read your time zone, clock and region",
+        ),
+        write(
+            "PUT",
+            "/api/me/locale",
+            "Change your time zone, clock or region",
+        ),
+        read("GET", "/api/me/appearance", "Read your theme and colour mode"),
+        write(
+            "PUT",
+            "/api/me/appearance",
+            "Change your theme or colour mode",
+        ),
+        read("GET", "/api/me/sessions", "List where you are signed in"),
+        destructive(
+            "DELETE",
+            "/api/me/sessions/others",
+            "Sign out everywhere else",
+        ),
+        destructive(
+            "DELETE",
+            "/api/me/sessions/{id}",
+            "Sign out one other session",
+        ),
         // Backups (backups.rs)
         blocked("GET", "/settings-pane/backups", InternalTransport),
         blocked("GET", "/backup-screen.js", InternalTransport),
@@ -587,6 +617,8 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("GET", "/settings/modules/registries", InternalTransport),
         blocked("GET", "/settings/modules/local", InternalTransport),
         blocked("GET", "/settings", InternalTransport),
+        blocked("GET", "/settings/profile", InternalTransport),
+        blocked("GET", "/settings/appearance", InternalTransport),
         blocked("GET", "/settings/data", InternalTransport),
         blocked("GET", "/settings/export", InternalTransport),
         blocked("GET", "/settings/sharing", InternalTransport),
