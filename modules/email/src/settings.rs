@@ -72,7 +72,12 @@ pub fn put_task_mode(host: &impl Host, body: &Value) -> Result<Value> {
     let body = fastify::object(body)?;
     fastify::required(body, &["mode"])?;
     let mode = fastify::one_of(&body["mode"], "mode", &TASK_MODES)?;
-    kv(host, "set", "email.preferences", json!({"values":{TASK_MODE:mode}}))?;
+    kv(
+        host,
+        "set",
+        "email.preferences",
+        json!({"values":{TASK_MODE:mode}}),
+    )?;
     Ok(json!({"mode":mode}))
 }
 
@@ -87,7 +92,12 @@ pub fn put_source(host: &impl Host, body: &Value) -> Result<Value> {
     let body = fastify::object(body)?;
     fastify::required(body, &["enabled"])?;
     let enabled = fastify::boolean(&body["enabled"], "enabled")?;
-    kv(host, "set", "email.source-behaviors", json!({"enabled":enabled}))?;
+    kv(
+        host,
+        "set",
+        "email.source-behaviors",
+        json!({"enabled":enabled}),
+    )?;
     Ok(json!({"enabled":enabled}))
 }
 
@@ -109,4 +119,3 @@ pub fn put_draft_policy(host: &impl Host, body: &Value) -> Result<Value> {
     kv(host, "set", "email.draft-policy", json!({"tier":tier}))?;
     Ok(json!({"tier":tier}))
 }
-
