@@ -1,6 +1,8 @@
 //! Real installed-package proofs. Run only through scripts/run-gate.sh.
 #[path = "support/registry.rs"]
 mod registry;
+#[path = "support/reminders.rs"]
+mod reminders;
 #[path = "support/replay.rs"]
 mod replay;
 mod support;
@@ -174,7 +176,10 @@ impl World {
 
 fn set_policy(w: &World, table: &str, policy: &str, using: &str) {
     w.f.rt
-        .block_on(w.f.root.execute(&format!("DROP POLICY {policy} ON app.{table}"), &[]))
+        .block_on(
+            w.f.root
+                .execute(&format!("DROP POLICY {policy} ON app.{table}"), &[]),
+        )
         .unwrap();
     w.f.rt
         .block_on(w.f.root.execute(
@@ -197,7 +202,10 @@ fn check_ins_stay_private_and_a_second_person_is_refused() {
         json!({"feelingCore":"happy","feelingSecondary":"Joy","note":MARK,"intensity":4}),
     );
     assert_eq!(created["status"], 201, "{created}");
-    let id = created["body"]["checkin"]["id"].as_str().unwrap().to_owned();
+    let id = created["body"]["checkin"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert_eq!(created["body"]["checkin"]["ownerUserId"], a.to_string());
 
     let list = w.call(a, "GET", "/wellness/checkins", json!(null));
@@ -223,14 +231,23 @@ fn check_ins_stay_private_and_a_second_person_is_refused() {
     // With the owner rule removed, the second person can read the row. The rule is put back.
     set_policy(&w, "wellness_checkins", "wellness_checkins_select", "true");
     let leaked = rows_as(&w.f, b, "SELECT id FROM app.wellness_checkins");
-    set_policy(&w, "wellness_checkins", "wellness_checkins_select", OWNER_ONLY);
+    set_policy(
+        &w,
+        "wellness_checkins",
+        "wellness_checkins_select",
+        OWNER_ONLY,
+    );
     // The database also holds rows from earlier runs, so look for this run's row by id.
     assert!(
-        leaked.iter().any(|row| row.get::<_, uuid::Uuid>(0).to_string() == id),
+        leaked
+            .iter()
+            .any(|row| row.get::<_, uuid::Uuid>(0).to_string() == id),
         "without the policy the second person must see the check-in"
     );
     assert!(rows_as(&w.f, b, "SELECT id FROM app.wellness_checkins").is_empty());
-    println!("PASS rls: removing the policy lets the second person in, restoring it shuts them out");
+    println!(
+        "PASS rls: removing the policy lets the second person in, restoring it shuts them out"
+    );
 
     // The saved choice is per person.
     let first = w.call(a, "GET", "/wellness/ai-consent", json!(null));
@@ -257,7 +274,10 @@ fn check_ins_stay_private_and_a_second_person_is_refused() {
     // empty today, and this check guards against check-in text ever entering it.
     for actor in [a, b, w.f.admin] {
         let activity = serde_json::to_string(
-            &w.app.services.activity("wellness", &w.f.access(actor)).unwrap(),
+            &w.app
+                .services
+                .activity("wellness", &w.f.access(actor))
+                .unwrap(),
         )
         .unwrap();
         assert!(!activity.contains(MARK), "activity holds check-in text");
@@ -267,7 +287,9 @@ fn check_ins_stay_private_and_a_second_person_is_refused() {
         .call(b, "GET", "/wellness/checkins", json!(null))
         .to_string()
         .contains(MARK));
-    println!("PASS privacy: the note is in no job payload, no activity row and no second-person answer");
+    println!(
+        "PASS privacy: the note is in no job payload, no activity row and no second-person answer"
+    );
     let _ = Host::new(Limits::default()).unwrap();
     let _ = AccessContext::new(a, "wellness-proof");
 }
@@ -344,13 +366,17 @@ fn rust_answers_match_the_old_routes_step_for_step() {
 
     // Steps that use a created check-in's id, run on each side with its own id.
     let seed = json!({"method":"POST","url":"/api/wellness/checkins","body":{"feelingCore":"happy","feelingSecondary":"Joy","note":"keep","energy":2}});
-    let old_id = replay::old_routes(old_actor, &[seed.clone()], &json!({}))[0]["body"]["checkin"]
-        ["id"]
+    let old_id = replay::old_routes(old_actor, std::slice::from_ref(&seed), &json!({}))[0]["body"]
+        ["checkin"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    let new_id = w.call(new_actor, "POST", "/wellness/checkins", seed["body"].clone())["body"]
-        ["checkin"]["id"]
+    let new_id = w.call(
+        new_actor,
+        "POST",
+        "/wellness/checkins",
+        seed["body"].clone(),
+    )["body"]["checkin"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -380,7 +406,10 @@ fn rust_answers_match_the_old_routes_step_for_step() {
     for (n, (o, r)) in old.iter().zip(&new).enumerate() {
         assert_eq!(r, o, "id step {n}: {}", id_steps[n]);
     }
-    println!("PASS parity: {} id steps match the old routes", id_steps.len());
+    println!(
+        "PASS parity: {} id steps match the old routes",
+        id_steps.len()
+    );
 }
 
 /// Counts rows in the queue and log tables that mention the marker.
@@ -421,34 +450,72 @@ const NOTE_MARK: &str = "THERAPY-MARKER-91c3be";
 fn therapy_notes_stay_private_and_export_runs_on_the_real_host() {
     let w = World::new();
     let (a, b) = (w.f.a, w.f.b);
-    let made = w.call(a, "POST", "/wellness/therapy-notes", json!({"body":NOTE_MARK}));
+    let made = w.call(
+        a,
+        "POST",
+        "/wellness/therapy-notes",
+        json!({"body":NOTE_MARK}),
+    );
     assert_eq!(made["status"], 201, "{made}");
     let id = made["body"]["note"]["id"].as_str().unwrap().to_owned();
     assert_eq!(made["body"]["note"]["ownerUserId"], a.to_string());
 
     // The second person sees nothing and deletes nothing, through the routes or the database.
-    assert_eq!(w.call(b, "GET", "/wellness/therapy-notes", json!(null))["body"]["notes"], json!([]));
-    let refused = w.call(b, "DELETE", &format!("/wellness/therapy-notes/{id}"), json!(null));
+    assert_eq!(
+        w.call(b, "GET", "/wellness/therapy-notes", json!(null))["body"]["notes"],
+        json!([])
+    );
+    let refused = w.call(
+        b,
+        "DELETE",
+        &format!("/wellness/therapy-notes/{id}"),
+        json!(null),
+    );
     assert_eq!(refused["status"], 404, "{refused}");
     assert!(rows_as(&w.f, b, "SELECT id FROM app.wellness_therapy_notes").is_empty());
-    assert_eq!(rows_as(&w.f, a, "SELECT id FROM app.wellness_therapy_notes").len(), 1);
+    assert_eq!(
+        rows_as(&w.f, a, "SELECT id FROM app.wellness_therapy_notes").len(),
+        1
+    );
     println!("PASS rls: the second person reads no therapy notes and deletes none");
 
     // With the owner rule relaxed, the second person reads the row. The rule is put back.
-    set_policy(&w, "wellness_therapy_notes", "wellness_therapy_notes_select", "true");
+    set_policy(
+        &w,
+        "wellness_therapy_notes",
+        "wellness_therapy_notes_select",
+        "true",
+    );
     let leaked = rows_as(&w.f, b, "SELECT id FROM app.wellness_therapy_notes");
-    set_policy(&w, "wellness_therapy_notes", "wellness_therapy_notes_select", OWNER_ONLY);
+    set_policy(
+        &w,
+        "wellness_therapy_notes",
+        "wellness_therapy_notes_select",
+        OWNER_ONLY,
+    );
     assert!(
-        leaked.iter().any(|row| row.get::<_, uuid::Uuid>(0).to_string() == id),
+        leaked
+            .iter()
+            .any(|row| row.get::<_, uuid::Uuid>(0).to_string() == id),
         "without the policy the second person must see the note"
     );
     assert!(rows_as(&w.f, b, "SELECT id FROM app.wellness_therapy_notes").is_empty());
     println!("PASS rls: relaxing the therapy-note policy lets the second person in, restoring it shuts them out");
 
     // A real check-in can be linked, and a second person's check-in cannot.
-    let ci = w.call(b, "POST", "/wellness/checkins", json!({"feelingCore":"happy"}));
+    let ci = w.call(
+        b,
+        "POST",
+        "/wellness/checkins",
+        json!({"feelingCore":"happy"}),
+    );
     let theirs = ci["body"]["checkin"]["id"].as_str().unwrap().to_owned();
-    let linked = w.call(a, "POST", "/wellness/therapy-notes", json!({"body":"x","linkedCheckinId":theirs}));
+    let linked = w.call(
+        a,
+        "POST",
+        "/wellness/therapy-notes",
+        json!({"body":"x","linkedCheckinId":theirs}),
+    );
     assert_eq!(linked["status"], 404, "{linked}");
 
     // Export: a note-only request leaves check-ins out, and the file reaches only its owner.
@@ -463,22 +530,49 @@ fn therapy_notes_stay_private_and_export_runs_on_the_real_host() {
     }
     let status = w.call(a, "GET", &format!("/wellness/export/{job}"), json!(null));
     assert_eq!(status["body"]["status"], "ready", "{status}");
-    let file = w.call(a, "GET", &format!("/wellness/export/{job}/download"), json!(null));
+    let file = w.call(
+        a,
+        "GET",
+        &format!("/wellness/export/{job}/download"),
+        json!(null),
+    );
     assert_eq!(file["status"], 200, "{file}");
     let html = file["body"]["html"].as_str().unwrap();
-    assert!(html.contains(NOTE_MARK), "the chosen category is in the file");
-    assert!(!html.contains("Mood check-ins"), "the unchosen category is absent");
+    assert!(
+        html.contains(NOTE_MARK),
+        "the chosen category is in the file"
+    );
+    assert!(
+        !html.contains("Mood check-ins"),
+        "the unchosen category is absent"
+    );
     for other in [b, w.f.admin] {
-        let seen = w.call(other, "GET", &format!("/wellness/export/{job}/download"), json!(null));
+        let seen = w.call(
+            other,
+            "GET",
+            &format!("/wellness/export/{job}/download"),
+            json!(null),
+        );
         assert_eq!(seen["status"], 404, "{seen}");
-        let state = w.call(other, "GET", &format!("/wellness/export/{job}"), json!(null));
+        let state = w.call(
+            other,
+            "GET",
+            &format!("/wellness/export/{job}"),
+            json!(null),
+        );
         assert_eq!(state["status"], 404, "{state}");
     }
     println!("PASS export: the file holds only chosen categories and only its owner can fetch it");
 
     // The marker is in no queue row, no activity row, no log and no other person's answer.
-    assert_eq!(mentions(&w, NOTE_MARK), 0, "therapy-note text reached the queue or a log");
-    let activity = serde_json::to_string(&w.app.services.activity("wellness", &w.f.access(a)).unwrap()).unwrap();
+    assert_eq!(
+        mentions(&w, NOTE_MARK),
+        0,
+        "therapy-note text reached the queue or a log"
+    );
+    let activity =
+        serde_json::to_string(&w.app.services.activity("wellness", &w.f.access(a)).unwrap())
+            .unwrap();
     assert!(!activity.contains(NOTE_MARK));
     println!("PASS privacy: therapy-note text is in no job payload, activity row or log");
 
@@ -487,7 +581,12 @@ fn therapy_notes_stay_private_and_export_runs_on_the_real_host() {
         serde_json::from_str(
             &w.app
                 .installer
-                .call("wellness", w.f.access(actor), "api", &json!({"name":name,"parameters":{}}).to_string())
+                .call(
+                    "wellness",
+                    w.f.access(actor),
+                    "api",
+                    &json!({"name":name,"parameters":{}}).to_string(),
+                )
                 .unwrap(),
         )
         .unwrap()
@@ -495,19 +594,37 @@ fn therapy_notes_stay_private_and_export_runs_on_the_real_host() {
     let section = api(a, "collectWellnessExportSection");
     assert_eq!(section["therapy_notes"].as_array().unwrap().len(), 1);
     assert_eq!(section["checkins"], json!([]));
-    assert_eq!(api(b, "collectWellnessExportSection")["therapy_notes"], json!([]));
+    assert_eq!(
+        api(b, "collectWellnessExportSection")["therapy_notes"],
+        json!([])
+    );
     let gone = api(a, "deleteWellnessAccountData");
     assert!(gone["deleted"].as_i64().unwrap() >= 1, "{gone}");
-    assert_eq!(w.call(a, "GET", "/wellness/therapy-notes", json!(null))["body"]["notes"], json!([]));
-    assert_eq!(w.call(a, "GET", &format!("/wellness/export/{job}"), json!(null))["status"], 404);
-    assert_eq!(w.call(b, "GET", "/wellness/checkins", json!(null))["body"]["checkins"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        w.call(a, "GET", "/wellness/therapy-notes", json!(null))["body"]["notes"],
+        json!([])
+    );
+    assert_eq!(
+        w.call(a, "GET", &format!("/wellness/export/{job}"), json!(null))["status"],
+        404
+    );
+    assert_eq!(
+        w.call(b, "GET", "/wellness/checkins", json!(null))["body"]["checkins"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     println!("PASS account: the sections cover only the caller and delete leaves the other person's rows");
 }
 
 /// A person's medicines and doses stay theirs. Row security is seen failing with the rule removed.
 fn set_medication_policy(w: &World, table: &str, policy: &str, using: &str) {
     w.f.rt
-        .block_on(w.f.root.execute(&format!("DROP POLICY {policy} ON app.{table}"), &[]))
+        .block_on(
+            w.f.root
+                .execute(&format!("DROP POLICY {policy} ON app.{table}"), &[]),
+        )
         .unwrap();
     w.f.rt
         .block_on(w.f.root.execute(
@@ -529,7 +646,10 @@ fn medicines_and_doses_stay_private_and_a_second_person_is_refused() {
         json!({"name":MARK,"dosage":MARK,"notes":MARK,"frequencyType":"once_daily","timesPerDay":1,"scheduleTimes":["08:00"]}),
     );
     assert_eq!(made["status"], 201, "{made}");
-    let id = made["body"]["medication"]["id"].as_str().unwrap().to_owned();
+    let id = made["body"]["medication"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let dose = w.call(
         a,
         "POST",
@@ -539,10 +659,23 @@ fn medicines_and_doses_stay_private_and_a_second_person_is_refused() {
     assert_eq!(dose["status"], 201, "{dose}");
 
     // The second person sees nothing and changes nothing, through the routes or the database.
-    assert_eq!(w.call(b, "GET", "/wellness/medications", json!(null))["body"]["medications"], json!([]));
-    let day = w.call(b, "GET", "/wellness/medications/schedule?date=2026-03-15", json!(null));
+    assert_eq!(
+        w.call(b, "GET", "/wellness/medications", json!(null))["body"]["medications"],
+        json!([])
+    );
+    let day = w.call(
+        b,
+        "GET",
+        "/wellness/medications/schedule?date=2026-03-15",
+        json!(null),
+    );
     assert_eq!(day["body"]["slots"], json!([]));
-    let patched = w.call(b, "PATCH", &format!("/wellness/medications/{id}"), json!({"name":"stolen"}));
+    let patched = w.call(
+        b,
+        "PATCH",
+        &format!("/wellness/medications/{id}"),
+        json!({"name":"stolen"}),
+    );
     assert_eq!(patched["status"], 404, "{patched}");
     let logged = w.call(
         b,
@@ -552,58 +685,111 @@ fn medicines_and_doses_stay_private_and_a_second_person_is_refused() {
     );
     assert_eq!(logged["status"], 404, "{logged}");
     for table in ["medications", "medication_logs"] {
-        assert!(rows_as(&w.f, b, &format!("SELECT id FROM app.{table}")).is_empty(), "{table}");
-        assert_eq!(rows_as(&w.f, a, &format!("SELECT id FROM app.{table}")).len(), 1, "{table}");
+        assert!(
+            rows_as(&w.f, b, &format!("SELECT id FROM app.{table}")).is_empty(),
+            "{table}"
+        );
+        assert_eq!(
+            rows_as(&w.f, a, &format!("SELECT id FROM app.{table}")).len(),
+            1,
+            "{table}"
+        );
     }
     println!("PASS rls: the second person reads no medicines or doses and changes none");
 
     // With each owner rule removed, the second person reads the rows. The rules are put back.
     let rule = "owner_user_id = app.current_actor_user_id()";
-    for (table, policy) in [("medications", "medications_select"), ("medication_logs", "medication_logs_select")] {
+    for (table, policy) in [
+        ("medications", "medications_select"),
+        ("medication_logs", "medication_logs_select"),
+    ] {
         set_medication_policy(&w, table, policy, "true");
         let leaked = rows_as(&w.f, b, &format!("SELECT id FROM app.{table}"));
         set_medication_policy(&w, table, policy, rule);
-        assert!(!leaked.is_empty(), "without the rule on {table} the second person must see its rows");
+        assert!(
+            !leaked.is_empty(),
+            "without the rule on {table} the second person must see its rows"
+        );
         assert!(rows_as(&w.f, b, &format!("SELECT id FROM app.{table}")).is_empty());
     }
     println!("PASS rls: removing each rule lets the second person in, restoring it shuts them out");
 
     // The text reaches no job payload, no activity row and no other person's answer.
-    let jobs: i64 = w.f.rt
-        .block_on(w.f.root.query_one(
-            "SELECT count(*) FROM moss_queue.jobs WHERE payload::text LIKE $1",
-            &[&format!("%{MARK}%")],
-        ))
-        .unwrap()
-        .get(0);
+    let jobs: i64 =
+        w.f.rt
+            .block_on(w.f.root.query_one(
+                "SELECT count(*) FROM moss_queue.jobs WHERE payload::text LIKE $1",
+                &[&format!("%{MARK}%")],
+            ))
+            .unwrap()
+            .get(0);
     assert_eq!(jobs, 0);
     for actor in [a, b, w.f.admin] {
-        let activity = serde_json::to_string(&w.app.services.activity("wellness", &w.f.access(actor)).unwrap()).unwrap();
+        let activity = serde_json::to_string(
+            &w.app
+                .services
+                .activity("wellness", &w.f.access(actor))
+                .unwrap(),
+        )
+        .unwrap();
         assert!(!activity.contains(MARK), "activity holds medication text");
         assert!(!activity.contains("stolen"));
     }
     for path in ["/wellness/medications", "/wellness/medications/logs"] {
-        assert!(!w.call(b, "GET", path, json!(null)).to_string().contains(MARK));
+        assert!(!w
+            .call(b, "GET", path, json!(null))
+            .to_string()
+            .contains(MARK));
     }
     println!("PASS privacy: medication text is in no job payload, no activity row and no second-person answer");
 }
 
-fn run_both(w: &World, old: uuid::Uuid, new: uuid::Uuid, steps: &[Value], old_vars: &Value, new_vars: &Value) {
+fn run_both(
+    w: &World,
+    old: uuid::Uuid,
+    new: uuid::Uuid,
+    steps: &[Value],
+    old_vars: &Value,
+    new_vars: &Value,
+) {
     let mut old_answers = replay::old_routes(old, steps, old_vars);
     let mut new_answers = vec![];
     for step in steps {
-        let mut url = step["url"].as_str().unwrap().replace("/api/wellness", "/wellness");
+        let mut url = step["url"]
+            .as_str()
+            .unwrap()
+            .replace("/api/wellness", "/wellness");
         for (name, value) in new_vars.as_object().unwrap() {
             url = url.replace(&format!("{{{name}}}"), value.as_str().unwrap());
         }
-        let answer = w.call(new, step["method"].as_str().unwrap(), &url, step.get("body").cloned().unwrap_or(json!(null)));
+        let answer = w.call(
+            new,
+            step["method"].as_str().unwrap(),
+            &url,
+            step.get("body").cloned().unwrap_or(json!(null)),
+        );
         new_answers.push(json!({"status":answer["status"],"body":answer["body"]}));
     }
     // Moments are compared as written before they are masked, because masking hides their shape.
     let moments = |answers: &[Value]| -> Vec<Value> {
-        answers.iter().map(|a| json!([a["body"]["log"]["scheduledFor"], a["body"]["slots"].as_array().map(|s| s.iter().map(|x| x["scheduledFor"].clone()).collect::<Vec<_>>())])).collect()
+        answers
+            .iter()
+            .map(|a| {
+                json!([
+                    a["body"]["log"]["scheduledFor"],
+                    a["body"]["slots"].as_array().map(|s| s
+                        .iter()
+                        .map(|x| x["scheduledFor"].clone())
+                        .collect::<Vec<_>>())
+                ])
+            })
+            .collect()
     };
-    assert_eq!(moments(&new_answers), moments(&old_answers), "scheduled moments differ");
+    assert_eq!(
+        moments(&new_answers),
+        moments(&old_answers),
+        "scheduled moments differ"
+    );
     old_answers.iter_mut().for_each(replay::mask);
     new_answers.iter_mut().for_each(replay::mask);
     // Every difference is listed at once, so one run shows them all.
@@ -622,7 +808,8 @@ fn run_both(w: &World, old: uuid::Uuid, new: uuid::Uuid, steps: &[Value], old_va
 fn rust_medications_match_the_old_routes_step_for_step() {
     let w = World::new();
     let (old, new) = (w.add_user(), w.add_user());
-    let create = |body: Value| json!({"method":"POST","url":"/api/wellness/medications","body":body});
+    let create =
+        |body: Value| json!({"method":"POST","url":"/api/wellness/medications","body":body});
     let kinds = [
         json!({"name":"Daily","frequencyType":"once_daily","timesPerDay":1,"scheduleTimes":["08:00"],"dosage":" 5 mg ","form":"tablet","notes":"with food"}),
         json!({"name":"Twice","frequencyType":"times_per_day","timesPerDay":2,"scheduleTimes":["08:00","20:30"],"remindersEnabled":true}),
@@ -655,16 +842,32 @@ fn rust_medications_match_the_old_routes_step_for_step() {
     steps.extend(bad.into_iter().map(create));
     steps.push(json!({"method":"GET","url":"/api/wellness/medications"}));
     run_both(&w, old, new, &steps, &json!({}), &json!({}));
-    println!("PASS parity: {} create and list steps match the old routes", steps.len());
+    println!(
+        "PASS parity: {} create and list steps match the old routes",
+        steps.len()
+    );
 
     // Steps that use created medicines run on each side with its own ids.
     let ids = |who: uuid::Uuid, old_side: bool| -> Value {
         let listed = if old_side {
-            replay::old_routes(who, &[json!({"method":"GET","url":"/api/wellness/medications"})], &json!({}))[0]["body"].clone()
+            replay::old_routes(
+                who,
+                &[json!({"method":"GET","url":"/api/wellness/medications"})],
+                &json!({}),
+            )[0]["body"]
+                .clone()
         } else {
             w.call(who, "GET", "/wellness/medications", json!(null))["body"].clone()
         };
-        let by = |name: &str| listed["medications"].as_array().unwrap().iter().find(|m| m["name"] == name).unwrap()["id"].clone();
+        let by = |name: &str| {
+            listed["medications"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["name"] == name)
+                .unwrap()["id"]
+                .clone()
+        };
         json!({"daily":by("Daily"),"twice":by("Twice"),"hours":by("Hours"),"prn":by("Prn"),"every":by("Every")})
     };
     let (old_ids, new_ids) = (ids(old, true), ids(new, false));
@@ -685,23 +888,47 @@ fn rust_medications_match_the_old_routes_step_for_step() {
         day("2026-03-08"),
         json!({"method":"GET","url":"/api/wellness/medications/schedule"}),
         day("soon"),
-        dose("daily", json!({"status":"taken","scheduledFor":"2026-03-15T08:00:00.000Z"})),
-        dose("daily", json!({"status":"skipped","scheduledFor":"2026-03-15T08:00:00.000Z"})),
-        dose("twice", json!({"status":"taken","scheduledFor":"2026-03-15T20:30:00Z","dose":"1"})),
-        dose("hours", json!({"status":"taken","scheduledFor":"2026-03-15T11:30:00.000Z"})),
-        dose("prn", json!({"status":"prn","prnReason":"headache","dose":"200 mg"})),
+        dose(
+            "daily",
+            json!({"status":"taken","scheduledFor":"2026-03-15T08:00:00.000Z"}),
+        ),
+        dose(
+            "daily",
+            json!({"status":"skipped","scheduledFor":"2026-03-15T08:00:00.000Z"}),
+        ),
+        dose(
+            "twice",
+            json!({"status":"taken","scheduledFor":"2026-03-15T20:30:00Z","dose":"1"}),
+        ),
+        dose(
+            "hours",
+            json!({"status":"taken","scheduledFor":"2026-03-15T11:30:00.000Z"}),
+        ),
+        dose(
+            "prn",
+            json!({"status":"prn","prnReason":"headache","dose":"200 mg"}),
+        ),
         dose("prn", json!({"status":"prn"})),
-        dose("prn", json!({"status":"prn","prnReason":"x","scheduledFor":"2026-03-15T08:00:00.000Z"})),
+        dose(
+            "prn",
+            json!({"status":"prn","prnReason":"x","scheduledFor":"2026-03-15T08:00:00.000Z"}),
+        ),
         dose("daily", json!({"status":"taken"})),
         dose("daily", json!({"status":"prn"})),
         dose("daily", json!({"status":"maybe"})),
         dose("daily", json!({})),
-        dose("every", json!({"status":"taken","scheduledFor":"2026-03-15T07:00:00.000Z"})),
+        dose(
+            "every",
+            json!({"status":"taken","scheduledFor":"2026-03-15T07:00:00.000Z"}),
+        ),
         json!({"method":"POST","url":format!("/api/wellness/medications/{missing}/logs"),"body":{"status":"taken","scheduledFor":"2026-03-15T08:00:00.000Z"}}),
         day("2026-03-15"),
         day("2026-03-14"),
         day("2026-03-16"),
-        dose("daily", json!({"status":"taken","scheduledFor":format!("{today}T08:00:00.000Z")})),
+        dose(
+            "daily",
+            json!({"status":"taken","scheduledFor":format!("{today}T08:00:00.000Z")}),
+        ),
         dose("prn", json!({"status":"prn","prnReason":"today"})),
         json!({"method":"GET","url":"/api/wellness/medications/logs"}),
         json!({"method":"GET","url":"/api/wellness/medications/logs?sinceDays=7"}),
@@ -711,8 +938,14 @@ fn rust_medications_match_the_old_routes_step_for_step() {
         json!({"method":"GET","url":"/api/wellness/medications/logs?sinceDays=x"}),
         patch("daily", json!({"name":"Renamed","active":false})),
         day("2026-03-15"),
-        patch("daily", json!({"active":true,"dosage":null,"form":null,"notes":null})),
-        patch("daily", json!({"frequencyType":"times_per_day","timesPerDay":2,"scheduleTimes":["07:00","19:00"]})),
+        patch(
+            "daily",
+            json!({"active":true,"dosage":null,"form":null,"notes":null}),
+        ),
+        patch(
+            "daily",
+            json!({"frequencyType":"times_per_day","timesPerDay":2,"scheduleTimes":["07:00","19:00"]}),
+        ),
         patch("daily", json!({"frequencyType":"as_needed"})),
         patch("daily", json!({"remindersEnabled":true})),
         patch("twice", json!({"remindersEnabled":false})),
@@ -723,7 +956,10 @@ fn rust_medications_match_the_old_routes_step_for_step() {
         json!({"method":"GET","url":"/api/wellness/medications"}),
     ];
     run_both(&w, old, new, &steps, &old_ids, &new_ids);
-    println!("PASS parity: {} schedule, dose, summary and change steps match the old routes", steps.len());
+    println!(
+        "PASS parity: {} schedule, dose, summary and change steps match the old routes",
+        steps.len()
+    );
 }
 
 #[path = "support/insights_tools.rs"]

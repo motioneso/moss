@@ -1,99 +1,496 @@
-//! M6 Version row for Settings. Read-only: the desktop app checks and installs updates.
-use crate::module_admin::{require_admin, Admin};
+//! This server / Updates, for admins. Checks the signed feed, installs a found release through
+//! a detached helper that survives the restart, and reports server health as counts and sizes.
+use crate::module_admin::{require_admin, say, Admin};
 use axum::{
     extract::State,
-    http::header,
-    response::{Html, IntoResponse, Response},
-    routing::get,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{get, post},
     Extension, Json, Router,
 };
-use safety_core::access::AccessContext;
+use moss_launcher::app_update::{message, now, Updates};
+use moss_network::config::{private_read, private_write};
+use safety_core::{access::AccessContext, db::DataContext};
 use serde_json::{json, Value};
 use std::{
+    fs,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::Arc,
 };
 
-pub fn routes(admin: Arc<Admin>) -> Router {
-    Router::new()
-        .route("/settings/updates", get(page))
-        .route(
-            "/updates-screen.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("../assets/updates.js"),
-                )
-            }),
-        )
-        .route("/api/updates", get(row))
-        .with_state(admin)
+/// Durable install state in the program folder, shared by the old and new server.
+const INSTALL: &str = "update-install.json";
+const INSTALL_LOCK: &str = "update-install.lock";
+/// A running record younger than this belongs to a helper that may not hold its lock yet.
+const START_GRACE_SECS: u64 = 30;
+/// The job loop sleeps 2 s between rounds; a quiet loop this long means it is stuck.
+const JOBS_QUIET_SECS: u64 = 60;
+/// The loop stamps its beat before each job, so a job running past this reads as stuck.
+const JOB_RUN_LIMIT_SECS: u64 = 30 * 60;
+const STOPPED: &str = "app_update_stopped";
+
+pub struct Server {
+    pub admin: Arc<Admin>,
+    /// The chat helper's folder, when this server has one.
+    pub runner: Option<PathBuf>,
+    /// Unix seconds when this server started.
+    pub started: u64,
+    check: tokio::sync::Mutex<()>,
 }
 
-async fn page(
-    State(admin): State<Arc<Admin>>,
-    Extension(access): Extension<AccessContext>,
-) -> Response {
-    if let Err(response) = require_admin(&admin, &access).await {
-        return response;
+impl Server {
+    pub fn new(admin: Arc<Admin>, runner: Option<PathBuf>) -> Self {
+        Self {
+            admin,
+            runner,
+            started: now(),
+            check: tokio::sync::Mutex::new(()),
+        }
     }
-    Html(include_str!("../assets/updates.html")).into_response()
+}
+
+pub fn routes(server: Arc<Server>) -> Router {
+    Router::new()
+        .route("/api/updates", get(row))
+        .route("/api/updates/check", post(check))
+        .route("/api/updates/install", post(install))
+        .route("/api/server/health", get(health))
+        .with_state(server)
+}
+
+/// An installed Moss runs from `programs/versions/<version>`; a build folder has none.
+fn updates(instance: &Path) -> Option<Updates> {
+    let exe = std::env::current_exe().ok()?;
+    Updates::new(exe.parent()?, instance)
+}
+
+fn row_for(updates: Option<&Updates>) -> Value {
+    let Some(updates) = updates else {
+        return json!({"version":null,"checkedAt":null,"latest":null,"failed":false,
+                      "install":null,"canUpdate":false});
+    };
+    let mut row = updates.version_row();
+    row["failed"] = json!(row["failed"].as_bool().unwrap_or(false));
+    row["install"] = install_state(updates);
+    row["canUpdate"] = json!(updates.config().is_some());
+    row
 }
 
 async fn row(
-    State(admin): State<Arc<Admin>>,
+    State(server): State<Arc<Server>>,
     Extension(access): Extension<AccessContext>,
 ) -> Response {
-    if let Err(response) = require_admin(&admin, &access).await {
+    if let Err(response) = require_admin(&server.admin, &access).await {
         return response;
     }
-    Json(read(programs().as_deref())).into_response()
+    let instance = server.admin.instance.clone();
+    match tokio::task::spawn_blocking(move || row_for(updates(&instance).as_ref())).await {
+        Ok(row) => Json(row).into_response(),
+        Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't read update status"),
+    }
 }
 
-/// An installed Moss runs from `programs/versions/<version>`; a build folder has no program folder.
-fn programs() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let versions = exe.parent()?.parent()?;
-    (versions.file_name()? == "versions").then(|| versions.parent().unwrap().to_path_buf())
-}
-
-fn read(programs: Option<&Path>) -> Value {
-    let Some(programs) = programs else {
-        return json!({"version":null,"checkedAt":null,"latest":null,"failed":false});
+async fn check(
+    State(server): State<Arc<Server>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
+    if let Err(response) = require_admin(&server.admin, &access).await {
+        return response;
+    }
+    let Some(updates) = updates(&server.admin.instance) else {
+        return say(StatusCode::CONFLICT, "This copy of Moss can't update itself.");
     };
-    let version = std::fs::read_to_string(programs.join("current"))
-        .map(|v| v.trim().to_owned())
-        .ok();
-    let saved: Value = std::fs::read(programs.join("update-check.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or(Value::Null);
-    json!({"version":version,"checkedAt":saved["checkedAt"],"latest":saved["latest"],
-           "failed":saved["failed"].as_bool().unwrap_or(false)})
+    let Ok(_one) = server.check.try_lock() else {
+        return say(StatusCode::CONFLICT, "Already checking for updates.");
+    };
+    let checked = tokio::task::spawn_blocking(move || {
+        if install_running(&updates) {
+            return Err((StatusCode::CONFLICT, "An update is already installing."));
+        }
+        updates
+            .run_check()
+            .map(|_| row_for(Some(&updates)))
+            .map_err(|failure| match failure.code {
+                "app_update_check_failed" => {
+                    (StatusCode::BAD_GATEWAY, "Couldn't reach the update server.")
+                }
+                code => (StatusCode::BAD_GATEWAY, message(code)),
+            })
+    })
+    .await;
+    match checked {
+        Ok(Ok(row)) => Json(row).into_response(),
+        Ok(Err((status, text))) => say(status, text),
+        Err(_) => say(StatusCode::BAD_GATEWAY, "Couldn't reach the update server."),
+    }
+}
+
+async fn install(
+    State(server): State<Arc<Server>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
+    if let Err(response) = require_admin(&server.admin, &access).await {
+        return response;
+    }
+    let instance = server.admin.instance.clone();
+    match tokio::task::spawn_blocking(move || start(&instance)).await {
+        Ok(Ok(state)) => (StatusCode::ACCEPTED, Json(state)).into_response(),
+        Ok(Err(text)) => say(StatusCode::CONFLICT, text),
+        Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't start the update."),
+    }
+}
+
+/// Starts the install helper. The release comes from the saved check, never the request.
+fn start(instance: &Path) -> Result<Value, &'static str> {
+    let updates = updates(instance).ok_or("This copy of Moss can't update itself.")?;
+    updates
+        .config()
+        .ok_or("Updates aren't set up on this server.")?;
+    let from = updates.current();
+    let row = updates.version_row();
+    if row["latest"].as_str().is_none_or(|latest| latest == from) {
+        return Err("Check for updates first.");
+    }
+    let held = lock(&updates.programs).map_err(|_| "An update is already installing.")?;
+    if install_running(&updates) {
+        return Err("An update is already installing.");
+    }
+    let executable = std::env::current_exe().map_err(|_| "Couldn't start the update.")?;
+    // A systemd service kills remaining members of its cgroup when its main process exits.
+    // Move the helper into its own scope before the updater stops this server.
+    #[cfg(target_os = "linux")]
+    let mut command = if std::env::var_os("INVOCATION_ID").is_some() {
+        let mut command = Command::new("systemd-run");
+        command
+            .args(["--user", "--scope", "--quiet"])
+            .arg(&executable);
+        command
+    } else {
+        Command::new(&executable)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let mut command = Command::new(&executable);
+    // Positional folder, never `--instance`: the helper must not hold the consumer guard the
+    // updater drains.
+    command
+        .arg("update-install")
+        .arg(instance)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
+    }
+    let state = json!({"state":"running","from":from,"startedAt":now(),"finished":0});
+    write_install(&updates.programs, &state).map_err(|_| "Couldn't start the update.")?;
+    // The helper takes the lock itself; the start grace covers the gap.
+    drop(held);
+    let mut child = command.spawn().map_err(|_| {
+        let _ = write_install(
+            &updates.programs,
+            &json!({"state":"failed","from":from,"code":STOPPED}),
+        );
+        "Couldn't start the update."
+    })?;
+    // Reap without keeping the request alive.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(public(&state))
+}
+
+/// The `moss-server update-install <instance>` helper. Runs the updater and records progress
+/// where the restarted server can read it.
+pub fn installer(instance: PathBuf) -> bool {
+    let Some(updates) = updates(&instance) else {
+        return false;
+    };
+    let Ok(_held) = lock(&updates.programs) else {
+        return false;
+    };
+    let saved = read_install(&updates.programs).unwrap_or(Value::Null);
+    let from = saved["from"]
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| updates.current());
+    let started = saved["startedAt"].as_u64().unwrap_or_else(now);
+    let programs = updates.programs.clone();
+    let result = updates.run_apply(|done| {
+        let _ = write_install(
+            &programs,
+            &json!({"state":"running","from":from,"startedAt":started,"finished":done}),
+        );
+    });
+    let end = match &result {
+        Ok(version) => json!({"state":"done","from":from,"version":version,"finishedAt":now()}),
+        Err(failure) => json!({"state":"failed","from":from,"code":failure.code}),
+    };
+    write_install(&programs, &end).is_ok() && result.is_ok()
+}
+
+fn lock(programs: &Path) -> Result<fs::File, ()> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(programs.join(INSTALL_LOCK)).map_err(|_| ())?;
+    match portability::file_lock::try_exclusive(&file) {
+        Ok(true) => Ok(file),
+        _ => Err(()),
+    }
+}
+
+fn read_install(programs: &Path) -> Option<Value> {
+    serde_json::from_slice(&private_read(&programs.join(INSTALL)).ok()?).ok()
+}
+
+fn write_install(programs: &Path, state: &Value) -> Result<(), String> {
+    private_write(&programs.join(INSTALL), state.to_string().as_bytes())
+}
+
+fn install_running(updates: &Updates) -> bool {
+    install_state(updates)["state"] == "running"
+}
+
+/// The saved install state, settled when its helper is gone without a final word.
+fn install_state(updates: &Updates) -> Value {
+    let Some(mut saved) = read_install(&updates.programs) else {
+        return Value::Null;
+    };
+    let old = now().saturating_sub(saved["startedAt"].as_u64().unwrap_or(0)) > START_GRACE_SECS;
+    if saved["state"] == "running" && old {
+        if let Ok(_free) = lock(&updates.programs) {
+            let current = updates.current();
+            saved = if saved["from"].as_str().is_some_and(|from| from != current) {
+                json!({"state":"done","from":saved["from"],"version":current,"finishedAt":now()})
+            } else {
+                json!({"state":"failed","from":saved["from"],"code":STOPPED})
+            };
+            let _ = write_install(&updates.programs, &saved);
+        }
+    }
+    public(&saved)
+}
+
+/// Rebuilds the public projection rather than returning a file's arbitrary fields.
+fn public(saved: &Value) -> Value {
+    match saved["state"].as_str() {
+        Some("running") => json!({"state":"running","from":saved["from"],
+            "startedAt":saved["startedAt"],"finished":saved["finished"].as_u64().unwrap_or(0)}),
+        Some("done") => json!({"state":"done","from":saved["from"],"version":saved["version"],
+            "finishedAt":saved["finishedAt"]}),
+        Some("failed") => {
+            let code = saved["code"].as_str().unwrap_or(STOPPED);
+            let text = match code {
+                STOPPED => "The update stopped before it finished.",
+                "app_update_check_failed" => "Couldn't start the update.",
+                code => message(code),
+            };
+            json!({"state":"failed","from":saved["from"],"message":text})
+        }
+        _ => Value::Null,
+    }
+}
+
+async fn health(
+    State(server): State<Arc<Server>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
+    if let Err(response) = require_admin(&server.admin, &access).await {
+        return response;
+    }
+    let database = match DataContext::open(&server.admin.platform.app, &access).await {
+        Ok(cx) => cx
+            .db()
+            .query_one("SELECT pg_database_size(current_database())", &[])
+            .await
+            .ok()
+            .map(|row| row.get::<_, i64>(0)),
+        Err(_) => None,
+    };
+    let instance = server.admin.instance.clone();
+    let runner = server.runner.clone();
+    let local = tokio::task::spawn_blocking(move || {
+        let backups = moss_backup::settings::read(&instance)
+            .ok()
+            .and_then(|s| s.folder)
+            .unwrap_or_else(|| instance.join(moss_backup::BACKUPS_FOLDER));
+        let version = updates(&instance).map(|u| u.current());
+        json!({
+            "version": version,
+            "disks": [disk("Data folder", &instance), disk("Backup folder", &backups)],
+            "chatHelper": chat_helper(runner.as_deref()),
+        })
+    })
+    .await
+    .unwrap_or(Value::Null);
+    Json(json!({
+        "version": local["version"],
+        "startedAt": server.started,
+        "now": now(),
+        "disks": local["disks"],
+        "database": database.map_or(json!({"error":true}), |bytes| json!({"bytes":bytes})),
+        "helpers": [
+            {"name":"Background jobs","state":jobs_state(crate::HOST_JOBS.get().is_some())},
+            {"name":"Chat helper","state":local["chatHelper"]},
+        ],
+    }))
+    .into_response()
+}
+
+/// Free and total bytes on the drive that holds a folder. Never lists what is inside it.
+fn disk(name: &str, folder: &Path) -> Value {
+    // A backup folder that does not exist yet lives on its parent's drive.
+    let probe = folder
+        .ancestors()
+        .find(|p| p.exists())
+        .unwrap_or(folder);
+    match (
+        portability::disk::free_bytes(probe),
+        portability::disk::total_bytes(probe),
+    ) {
+        (Ok(free), Ok(total)) if total > 0 => json!({"name":name,"free":free,"total":total}),
+        _ => json!({"name":name,"error":true}),
+    }
+}
+
+fn jobs_state(started: bool) -> &'static str {
+    if !started {
+        return "off";
+    }
+    read_jobs(moss_host_jobs::liveness::snapshot(), now())
+}
+
+fn read_jobs(beat: moss_host_jobs::liveness::Snapshot, now: u64) -> &'static str {
+    let Some(last) = beat.last else {
+        return "starting";
+    };
+    let age = now.saturating_sub(last);
+    let limit = if beat.busy { JOB_RUN_LIMIT_SECS } else { JOBS_QUIET_SECS };
+    if age > limit {
+        "stuck"
+    } else if beat.busy {
+        "running"
+    } else if !beat.queue_ok {
+        "queue"
+    } else {
+        "running"
+    }
+}
+
+fn chat_helper(root: Option<&Path>) -> &'static str {
+    let Some(root) = root else {
+        return "off";
+    };
+    let ready = fs::read_to_string(root.join("runner.secret")).is_ok()
+        && moss_agents::ipc::runner_address(root)
+            .is_some_and(|address| moss_agents::ipc::StdStream::connect(&address).is_ok());
+    if ready {
+        "running"
+    } else {
+        "stopped"
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn programs() -> (PathBuf, Updates) {
+        let root = std::env::temp_dir().join(format!("moss-updates-{}", uuid::Uuid::new_v4()));
+        let install = root.join("versions/7.1.0");
+        fs::create_dir_all(&install).unwrap();
+        fs::write(root.join("current"), "7.1.0\n").unwrap();
+        let updates = Updates::new(&install, &root.join("instance")).unwrap();
+        (root, updates)
+    }
+
     #[test]
     fn row_reads_the_version_and_the_saved_check() {
-        let folder = std::env::temp_dir().join(format!("moss-updates-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("current"), "7.1.0\n").unwrap();
-        assert_eq!(read(Some(&folder))["version"], "7.1.0");
-        assert!(read(Some(&folder))["checkedAt"].is_null());
-        std::fs::write(
-            folder.join("update-check.json"),
-            r#"{"checkedAt":100,"latest":"7.2.0","failed":false}"#,
+        let (root, updates) = programs();
+        let row = row_for(Some(&updates));
+        assert_eq!(row["version"], "7.1.0");
+        assert!(row["checkedAt"].is_null());
+        assert_eq!(row["canUpdate"], false);
+        private_write(
+            &root.join("update-check.json"),
+            br#"{"checkedAt":100,"latest":"7.2.0","failed":false}"#,
         )
         .unwrap();
-        let row = read(Some(&folder));
+        let row = row_for(Some(&updates));
         assert_eq!(
             (row["checkedAt"].as_u64(), row["latest"].as_str()),
             (Some(100), Some("7.2.0"))
         );
-        assert!(read(None)["version"].is_null());
-        std::fs::remove_dir_all(folder).unwrap();
+        assert!(row_for(None)["version"].is_null());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_stale_running_install_settles_once_its_helper_is_gone() {
+        let (root, updates) = programs();
+        let fresh = json!({"state":"running","from":"7.1.0","startedAt":now(),"finished":2});
+        write_install(&root, &fresh).unwrap();
+        assert_eq!(install_state(&updates)["state"], "running");
+
+        let stale = json!({"state":"running","from":"7.1.0","startedAt":1,"finished":2});
+        write_install(&root, &stale).unwrap();
+        let held = lock(&root).unwrap();
+        assert_eq!(install_state(&updates)["state"], "running", "helper still holds the lock");
+        drop(held);
+        let settled = install_state(&updates);
+        assert_eq!(settled["state"], "failed");
+        assert_eq!(settled["message"], "The update stopped before it finished.");
+
+        write_install(&root, &stale).unwrap();
+        fs::write(root.join("current"), "7.2.0\n").unwrap();
+        let settled = install_state(&updates);
+        assert_eq!((settled["state"].as_str(), settled["version"].as_str()), (Some("done"), Some("7.2.0")));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_public_state_never_echoes_the_file() {
+        let failed = public(&json!({"state":"failed","from":"7.1.0","code":"app_update_verify_failed",
+            "stderr":"secret detail"}));
+        assert_eq!(failed["message"], "This update is not signed by Moss.");
+        assert!(failed.get("stderr").is_none() && failed.get("code").is_none());
+        assert!(public(&json!({"state":"other"})).is_null());
+    }
+
+    #[test]
+    fn a_missing_backup_folder_reports_its_drive() {
+        let root = std::env::temp_dir();
+        let shown = disk("Backup folder", &root.join("moss-not-made-yet/backups"));
+        assert!(shown["total"].as_u64().unwrap() >= shown["free"].as_u64().unwrap());
+    }
+
+    #[test]
+    fn jobs_that_never_started_read_as_off() {
+        assert_eq!(jobs_state(false), "off");
+        assert_eq!(chat_helper(None), "off");
+    }
+
+    #[test]
+    fn a_job_that_never_finishes_reads_as_stuck() {
+        use moss_host_jobs::liveness::Snapshot;
+        let beat = |busy, queue_ok| Snapshot { last: Some(1_000), queue_ok, busy };
+        assert_eq!(read_jobs(Snapshot { last: None, queue_ok: false, busy: false }, 1_000), "starting");
+        assert_eq!(read_jobs(beat(true, true), 1_000 + 20 * 60), "running");
+        assert_eq!(read_jobs(beat(true, true), 1_000 + JOB_RUN_LIMIT_SECS + 1), "stuck");
+        assert_eq!(read_jobs(beat(false, true), 1_000 + JOBS_QUIET_SECS + 1), "stuck");
+        assert_eq!(read_jobs(beat(false, false), 1_010), "queue");
+        assert_eq!(read_jobs(beat(false, true), 1_010), "running");
     }
 }
