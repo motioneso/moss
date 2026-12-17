@@ -192,6 +192,8 @@ writeFileSync(
     feedCa: "feed-ca.crt"
   })
 );
+// While set, the feed holds every answer, so a check stays running on demand.
+let hold: Promise<void> | null = null;
 const feed = createServer(
   { key: readFileSync(join(out, "feed.key")), cert: readFileSync(join(out, "feed.crt")) },
   (req, res) => {
@@ -201,7 +203,7 @@ const feed = createServer(
       res.writeHead(404).end();
       return;
     }
-    res.writeHead(200).end(readFileSync(file));
+    void (hold ?? Promise.resolve()).then(() => res.writeHead(200).end(readFileSync(file)));
   }
 );
 feed.listen(Number(feedPort), "127.0.0.1");
@@ -420,13 +422,38 @@ try {
   );
   await shot(adminPage, "admin-updates-found");
 
+  // A second check during a running check is told so, and the first still finishes normally.
+  let release!: () => void;
+  hold = new Promise<void>((done) => (release = done));
+  const firstCheck = admin.post("/api/updates/check", { headers });
+  await delay(1500);
+  const secondCheck = await admin.post("/api/updates/check", { headers });
+  const secondRow = await secondCheck.json();
+  check(
+    secondCheck.status() === 200 && /already checking/i.test(String(secondRow.busy ?? "")),
+    `a second check during a running check is told it is already running (${secondCheck.status()}, ${secondRow.busy})`
+  );
+  release();
+  hold = null;
+  const firstRow = await (await firstCheck).json();
+  check(
+    !firstRow.busy && firstRow.latest === "7.1.0",
+    "the first check still finishes with the release"
+  );
+
   // A later check that fails keeps the release it already found, with a plain cause.
   feed.closeAllConnections();
   await new Promise((done) => feed.close(done));
   const failedCheck = await admin.post("/api/updates/check", { headers });
   const failedRow = await failedCheck.json();
-  check(failedCheck.status() === 200 && failedRow.failed === true, "a failed check answers with its row");
-  check(failedRow.latest === "7.1.0", `the failed check keeps the found release (${failedRow.latest})`);
+  check(
+    failedCheck.status() === 200 && failedRow.failed === true,
+    "a failed check answers with its row"
+  );
+  check(
+    failedRow.latest === "7.1.0",
+    `the failed check keeps the found release (${failedRow.latest})`
+  );
   const cause = String(failedRow.checkError ?? "");
   check(
     /update server/i.test(cause) && !/https?:|127\.0\.0\.1|\//.test(cause),
