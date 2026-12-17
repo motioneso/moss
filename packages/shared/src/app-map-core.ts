@@ -1,4 +1,5 @@
 import * as RustNotifications from "./app-map-rust-notifications.js";
+import { RUST_SETTINGS_SCREENS } from "./app-map-rust-settings.js";
 import { RUST_AI_SCREENS, RUST_AI_SETTINGS } from "./app-map-rust-ai.js";
 import { BACKUP_ERRORS, BACKUP_REMEDIATIONS, BACKUP_SETTINGS } from "./app-map-backups.js";
 import { RUST_SERVER_ERRORS, RUST_SERVER_REMEDIATIONS } from "./app-map-rust-server.js";
@@ -93,15 +94,7 @@ export const RUST_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     scope: "user"
   },
   ...RustNotifications.RUST_NOTIFICATION_SCREENS,
-  {
-    id: "rust-settings",
-    runtime: "rust",
-    label: "Rust Moss - Settings",
-    description:
-      "Settings opens from the Settings link in the navigation or from the account menu. The page lists its panes on the left in groups and shows the chosen pane beside them; on a phone the list is its own screen and a pane opens full width with a back arrow to All settings. You holds Your data. This server holds AI, Modules (on a server installed with modules), and, for administrators only, Sharing, Backups and Updates. This computer shows only inside the desktop app and holds Desktop and Servers, which open the app's own screens. A member never sees the administrator panes, and their addresses lead a member back to Settings; the server refuses members on every administrator pane and its actions as well. The old addresses still open the same panes, and /settings/export opens Your data. Module settings stay behind each module's own cog. The account menu, in a browser and in the desktop app, lists Notifications, Settings, Your data, the administrator panes for administrators, Switch server in the desktop app, and Sign out.",
-    path: "/settings",
-    scope: "user"
-  },
+  ...RUST_SETTINGS_SCREENS,
   {
     id: "rust-data-export",
     runtime: "rust",

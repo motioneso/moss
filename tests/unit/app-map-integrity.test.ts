@@ -144,6 +144,7 @@ describe("app-map integrity and truthfulness", () => {
       "rust-sign-in",
       "rust-today",
       "rust-notifications",
+      "rust-settings",
       "rust-data-export",
       "rust-desktop-restore",
       "rust-docker-import",
