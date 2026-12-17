@@ -553,10 +553,12 @@ try {
   // Jamie signs in afresh on the second device and gets in. Today's sections come from modules,
   // so the shot waits for the first-start module install to finish.
 
-  for (let attempt = 0; attempt < 90; attempt++) {
-    if ((await owner.get("/api/modules/catalog-view")).status() === 200) break;
-    await delay(2_000);
+  let modulesUp = false;
+  for (let attempt = 0; attempt < 90 && !modulesUp; attempt++) {
+    modulesUp = (await owner.get("/api/modules/catalog-view")).status() === 200;
+    if (!modulesUp) await delay(2_000);
   }
+  assert(modulesUp, "the first-start module install finished within 3 minutes");
   await handset.clearCookies();
   await phone.goto(lanOrigin + "/sign-in");
   await phone.getByLabel("Email", { exact: true }).fill("jamie@example.test");
