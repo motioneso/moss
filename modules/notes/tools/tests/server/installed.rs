@@ -483,7 +483,10 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
     println!("scheduled tick indexed a note added after the first sync");
     // The same tick ran retention: the old checkpoint is gone, the recent one stays.
     let kept = rows("SELECT id::text FROM app.notes_sync_checkpoints WHERE owner_user_id=$1 AND id::text LIKE '0a000000-%' ORDER BY id");
-    assert_eq!(kept, vec!["0a000000-0000-4000-8000-0000000000a2".to_string()]);
+    assert_eq!(
+        kept,
+        vec!["0a000000-0000-4000-8000-0000000000a2".to_string()]
+    );
     println!("tick retention removed the old checkpoint and kept the recent one: {kept:?}");
     // Sync now while a recent request for the same folder is still waiting reuses it
     // instead of stacking a second one.
@@ -535,22 +538,40 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
             Some(json!({"url":embedding_url,"model":"bag-of-words-768","apiKey":SAVED_KEY})),
         );
         assert_eq!(refused.0, 400, "{}", refused.1);
-        assert!(refused.1.contains("memory text will be sent"), "{}", refused.1);
+        assert!(
+            refused.1.contains("memory text will be sent"),
+            "{}",
+            refused.1
+        );
         let saved = settings(
             Method::PUT,
-            Some(json!({"url":embedding_url,"model":"bag-of-words-768","apiKey":SAVED_KEY,"confirmOffDevice":true})),
+            Some(
+                json!({"url":embedding_url,"model":"bag-of-words-768","apiKey":SAVED_KEY,"confirmOffDevice":true}),
+            ),
         );
         assert_eq!(saved.0, 200, "{}", saved.1);
         let moved = settings(
             Method::PUT,
-            Some(json!({"url":"https://other.example.test/v1/embeddings","model":"x","confirmOffDevice":true})),
+            Some(
+                json!({"url":"https://other.example.test/v1/embeddings","model":"x","confirmOffDevice":true}),
+            ),
         );
-        assert_eq!(moved.0, 400, "a new address must not inherit the old key: {}", moved.1);
+        assert_eq!(
+            moved.0, 400,
+            "a new address must not inherit the old key: {}",
+            moved.1
+        );
         let insecure = settings(
             Method::PUT,
-            Some(json!({"url":"http://203.0.113.9/v1/embeddings","model":"x","apiKey":"k","confirmOffDevice":true})),
+            Some(
+                json!({"url":"http://203.0.113.9/v1/embeddings","model":"x","apiKey":"k","confirmOffDevice":true}),
+            ),
         );
-        assert_eq!(insecure.0, 400, "plain http off this machine: {}", insecure.1);
+        assert_eq!(
+            insecure.0, 400,
+            "plain http off this machine: {}",
+            insecure.1
+        );
         let shown = settings(Method::GET, None);
         assert_eq!(shown.0, 200, "{}", shown.1);
         assert!(shown.1.contains("\"hasCredential\":true"), "{}", shown.1);
@@ -577,16 +598,30 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
         }
         let bearer = format!("Bearer {SAVED_KEY}");
         assert!(
-            SEEN_AUTHORIZATION.lock().unwrap().iter().any(|h| *h == bearer),
+            SEEN_AUTHORIZATION.lock().unwrap().contains(&bearer),
             "the endpoint never received the saved credential"
         );
         let log = fs::read_to_string(root.join("server.log")).unwrap_or_default();
-        assert!(!log.contains(SAVED_KEY), "the credential reached the server log");
-        assert!(!log.contains(MARKER_TEXT), "note text reached the server log");
+        assert!(
+            !log.contains(SAVED_KEY),
+            "the credential reached the server log"
+        );
+        assert!(
+            !log.contains(MARKER_TEXT),
+            "note text reached the server log"
+        );
         let activity = rows("SELECT coalesce(model_name,'') || '|' || action || '|' || outcome || '|' || coalesce(result,'') FROM app.moss_model_activity_log WHERE kind='embedding' AND owner_user_id=$1");
-        assert!(activity.iter().any(|r| r.starts_with("bag-of-words-768|embed document|ok|")), "{activity:?}");
+        assert!(
+            activity
+                .iter()
+                .any(|r| r.starts_with("bag-of-words-768|embed document|ok|")),
+            "{activity:?}"
+        );
         for row in &activity {
-            assert!(!row.contains(MARKER_TEXT) && !row.contains(SAVED_KEY), "{row}");
+            assert!(
+                !row.contains(MARKER_TEXT) && !row.contains(SAVED_KEY),
+                "{row}"
+            );
         }
         println!("PASS memory settings: the owner set the embedding endpoint over HTTPS (refused without the off-device confirmation), the credential was never in a response, the sealed file, the server log or an activity row, the endpoint received it, and a marker note indexed through the saved endpoint; {} activity rows", activity.len());
     }
@@ -612,13 +647,12 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
                 .unwrap()
         });
         let search_database = app.clone();
-        let cipher = safety_core::secret::SecretCipher::connectors(
-            &std::collections::HashMap::from([(
+        let cipher =
+            safety_core::secret::SecretCipher::connectors(&std::collections::HashMap::from([(
                 "JARVIS_CONNECTOR_SECRET_KEY".into(),
                 connector_key.clone(),
-            )]),
-        )
-        .unwrap();
+            )]))
+            .unwrap();
         let application = Application::open_extended_with(
             &root.join("data"),
             app,
@@ -696,13 +730,12 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
                 .unwrap()
         });
         let folder_database = app.clone();
-        let cipher = safety_core::secret::SecretCipher::connectors(
-            &std::collections::HashMap::from([(
+        let cipher =
+            safety_core::secret::SecretCipher::connectors(&std::collections::HashMap::from([(
                 "JARVIS_CONNECTOR_SECRET_KEY".into(),
                 connector_key.clone(),
-            )]),
-        )
-        .unwrap();
+            )]))
+            .unwrap();
         let private_base = root.join("private");
         let base_for_ports = private_base.clone();
         let application = Application::open_extended_with(
@@ -762,27 +795,49 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
             !file.starts_with(root.join("notes")),
             "the copy must stay outside every linked notes folder"
         );
-        assert_eq!(api(owner, "exportPrivateNote", 1, "# Meeting\nprivate text\n")["status"], "unchanged");
-        assert_eq!(api(owner, "exportPrivateNote", 1, "different")["status"], "conflict");
+        assert_eq!(
+            api(owner, "exportPrivateNote", 1, "# Meeting\nprivate text\n")["status"],
+            "unchanged"
+        );
+        assert_eq!(
+            api(owner, "exportPrivateNote", 1, "different")["status"],
+            "conflict"
+        );
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             "# Meeting\nprivate text\n",
             "a conflicting retry must not overwrite"
         );
-        assert_eq!(api(owner, "inspectPrivateNote", 2, "next")["status"], "missing");
+        assert_eq!(
+            api(owner, "inspectPrivateNote", 2, "next")["status"],
+            "missing"
+        );
         let other = uuid::Uuid::new_v4();
-        assert_eq!(api(other, "exportPrivateNote", 1, "someone else")["status"], "written");
+        assert_eq!(
+            api(other, "exportPrivateNote", 1, "someone else")["status"],
+            "written"
+        );
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             "# Meeting\nprivate text\n",
             "another account's copy must not touch this account's file"
         );
-        assert!(private_base.join(other.to_string()).join("notes/generated").join(source).join("v1.md").is_file());
-        println!("private export -> written, unchanged, conflict (kept), missing; second actor isolated");
+        assert!(private_base
+            .join(other.to_string())
+            .join("notes/generated")
+            .join(source)
+            .join("v1.md")
+            .is_file());
+        println!(
+            "private export -> written, unchanged, conflict (kept), missing; second actor isolated"
+        );
         // Memory's own index: the real server starts the sweep over HTTPS, the scheduler
         // keeps a fifteen-minute schedule, and the worker embeds the exported copy.
         let started = client
-            .request(Method::POST, format!("{notes_origin}/api/m/memory/vault-index/start"))
+            .request(
+                Method::POST,
+                format!("{notes_origin}/api/m/memory/vault-index/start"),
+            )
             .header("origin", &notes_origin)
             .header("cookie", &cookie)
             .json(&json!({}))
@@ -805,7 +860,10 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
             );
             std::thread::sleep(Duration::from_millis(500));
         };
-        assert!(memory_rows.iter().any(|p| p.ends_with("v1.md")), "{memory_rows:?}");
+        assert!(
+            memory_rows.iter().any(|p| p.ends_with("v1.md")),
+            "{memory_rows:?}"
+        );
         let memory_schedule = "SELECT cron FROM moss_queue.schedules WHERE actor_user_id=$1 AND queue LIKE '%memory.vault-ingest-tick' AND disabled_reason IS NULL";
         assert_eq!(rows(memory_schedule), vec!["*/15 * * * *".to_string()]);
         println!("PASS memory index: the server's sweep, started over HTTPS, embedded the private export {memory_rows:?} through the saved endpoint, and a fifteen-minute schedule was registered");
@@ -815,7 +873,9 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
     // The daily chat archive is a module-to-module API with no HTTP route. It runs in this
     // process against the real database, the folder the HTTPS steps linked, and real files.
     {
-        use moss_module_host::linked_notes::{LinkedNotesPorts, PreferenceFolder, PreferenceFolders};
+        use moss_module_host::linked_notes::{
+            LinkedNotesPorts, PreferenceFolder, PreferenceFolders,
+        };
         let ai: Arc<dyn moss_module_host::ai::Intelligence> = Arc::new(
             moss_module_host::ai::EmbeddingsOnly::new(moss_module_host::ai::FixedEmbeddings::new(
                 embedding_url.parse().unwrap(),
@@ -832,13 +892,12 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
         });
         let folder_database = app.clone();
         let archive_database = app.clone();
-        let cipher = safety_core::secret::SecretCipher::connectors(
-            &std::collections::HashMap::from([(
+        let cipher =
+            safety_core::secret::SecretCipher::connectors(&std::collections::HashMap::from([(
                 "JARVIS_CONNECTOR_SECRET_KEY".into(),
                 connector_key.clone(),
-            )]),
-        )
-        .unwrap();
+            )]))
+            .unwrap();
         let notes_base = root.join("notes");
         let application = Application::open_extended_with(
             &root.join("data"),
@@ -899,7 +958,7 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
                         "api",
                         &json!({"name":"writeDailyChatArchive","parameters":{
                             "localDate":"2026-11-10","folder":"Moss/Chats","sessions":sessions}})
-                            .to_string(),
+                        .to_string(),
                     )
                     .unwrap_or_else(|e| {
                         panic!(
@@ -914,22 +973,34 @@ fn installed_notes_package_serves_folder_settings_from_the_real_server() {
             "messages":[{"role":"user","body":"Where should we stay?"},
                         {"role":"assistant","body":"Near the station."}]}]);
         let first = archive(sessions.clone());
-        assert_eq!(first, json!({"written":true,"path":"Moss/Chats/2026-11-10.md"}), "{first}");
+        assert_eq!(
+            first,
+            json!({"written":true,"path":"Moss/Chats/2026-11-10.md"}),
+            "{first}"
+        );
         let file = journal.join("Moss/Chats/2026-11-10.md");
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.starts_with("<!-- moss-chat-archive:v1 -->\n"), "{text}");
+        assert!(
+            text.starts_with("<!-- moss-chat-archive:v1 -->\n"),
+            "{text}"
+        );
         assert!(text.contains("## 9:00 AM \u{2014} Trip plan"), "{text}");
         assert!(text.contains("**assistant:** Near the station."), "{text}");
         // A later run replaces only Moss's own file.
-        let again = archive(json!([{"threadId":"t1","title":"Trip plan","timeLabel":"9:00 AM",
-            "messages":[{"role":"user","body":"Updated question"}]}]));
+        let again = archive(
+            json!([{"threadId":"t1","title":"Trip plan","timeLabel":"9:00 AM",
+            "messages":[{"role":"user","body":"Updated question"}]}]),
+        );
         assert_eq!(again["path"], "Moss/Chats/2026-11-10.md");
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains("Updated question") && !text.contains("Near the station"));
         // A person's own file with the day's name is never touched.
         std::fs::write(&file, "# my own journal").unwrap();
         let beside = archive(sessions);
-        assert_eq!(beside["path"], "Moss/Chats/2026-11-10 (moss).md", "{beside}");
+        assert_eq!(
+            beside["path"], "Moss/Chats/2026-11-10 (moss).md",
+            "{beside}"
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "# my own journal");
         assert!(journal.join("Moss/Chats/2026-11-10 (moss).md").is_file());
         let refused = archive(json!([]));

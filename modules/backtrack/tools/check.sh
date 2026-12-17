@@ -13,4 +13,4 @@ memory="$CARGO_TARGET_DIR/memory-guest"
 CARGO_TARGET_DIR="$memory" RUSTFLAGS='-C link-arg=--import-memory -C link-arg=--initial-memory=2097152 -C link-arg=--max-memory=67108864' \
   cargo +1.95.0 build --locked --offline --release --lib --target wasm32-unknown-unknown --manifest-path modules/memory/src/Cargo.toml
 export MEMORY_CORE_WASM="$memory/wasm32-unknown-unknown/release/moss_memory.wasm"
-cargo +1.95.0 test --locked --offline --manifest-path modules/backtrack/host/Cargo.toml
+cargo +1.95.0 test --locked --offline --manifest-path modules/backtrack/host/Cargo.toml --features package-tests

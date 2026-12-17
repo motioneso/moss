@@ -1,13 +1,13 @@
 //! The Pantry and Staples tools. Reading never writes. Every edit then asks the shopping list
 //! to follow, so lines the Pantry now covers show as covered.
 use crate::input::{self, invalid, Checked, Fields};
+use crate::kitchen;
 use crate::list::ingredient_key;
 use crate::shopping::{
     on_pantry_change, read_pantry, read_quantity, read_unit, PANTRY_ITEMS, STAPLES, UNDO,
 };
 use crate::store::{find, insert_ignore, num, select, text, update};
 use crate::util::{jopt, new_id, values};
-use crate::kitchen;
 use moss_module_sdk::{
     query::{Filter, Query},
     Client, Host, Result,
@@ -105,7 +105,10 @@ fn edit_item<H: Host + ?Sized>(host: &H, action: &str, input: &Fields) -> Result
     let Some(row) = find(host, PANTRY_ITEMS, by_id("item_id", &item_id))? else {
         return Ok(invalid(NO_ITEM));
     };
-    let kitchen_id = kitchen::view(host)?["kitchenId"].as_str().unwrap_or_default().to_owned();
+    let kitchen_id = kitchen::view(host)?["kitchenId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     let action_id = new_id(host)?;
     let record = json!({
         "item_id": row["item_id"], "name": row["name"], "name_key": row["name_key"],
@@ -123,10 +126,15 @@ fn edit_item<H: Host + ?Sized>(host: &H, action: &str, input: &Fields) -> Result
             ("before_state", json!({"item": record})),
         ],
     )?;
-    if Client(host).query(PANTRY_ITEMS, &Query::delete(by_id("item_id", &item_id)))?.is_empty() {
+    if Client(host)
+        .query(PANTRY_ITEMS, &Query::delete(by_id("item_id", &item_id)))?
+        .is_empty()
+    {
         return Ok(invalid(NO_ITEM));
     }
-    Ok(Ok(json!({"actionId": action_id, "kind": "removed", "count": 1})))
+    Ok(Ok(
+        json!({"actionId": action_id, "kind": "removed", "count": 1}),
+    ))
 }
 
 fn edit_staple<H: Host + ?Sized>(host: &H, action: &str, input: &Fields) -> Result<Checked<Value>> {
@@ -162,35 +170,60 @@ fn edit_staple<H: Host + ?Sized>(host: &H, action: &str, input: &Fields) -> Resu
         if find(host, STAPLES, by_id("staple_id", &staple_id))?.is_none() {
             return Ok(invalid(NO_STAPLE));
         }
-        let taken = select(host, STAPLES, Query::select(Filter::eq("name_key", key.as_str())))?
-            .iter()
-            .any(|s| text(s, "staple_id") != staple_id);
+        let taken = select(
+            host,
+            STAPLES,
+            Query::select(Filter::eq("name_key", key.as_str())),
+        )?
+        .iter()
+        .any(|s| text(s, "staple_id") != staple_id);
         if taken {
             return Ok(invalid("That Staple is already on the list"));
         }
         // Staples carry no updated_at column, so this skips the shared update helper.
         let changed = Client(host).query(
             STAPLES,
-            &Query::update(by_id("staple_id", &staple_id), values(vec![("name", json!(name)), ("name_key", json!(key))])),
+            &Query::update(
+                by_id("staple_id", &staple_id),
+                values(vec![("name", json!(name)), ("name_key", json!(key))]),
+            ),
         )?;
-        return Ok(if changed.is_empty() { invalid(NO_STAPLE) } else { Ok(Value::Null) });
+        return Ok(if changed.is_empty() {
+            invalid(NO_STAPLE)
+        } else {
+            Ok(Value::Null)
+        });
     }
     let gone = Client(host).query(STAPLES, &Query::delete(by_id("staple_id", &staple_id)))?;
-    Ok(if gone.is_empty() { invalid(NO_STAPLE) } else { Ok(Value::Null) })
+    Ok(if gone.is_empty() {
+        invalid(NO_STAPLE)
+    } else {
+        Ok(Value::Null)
+    })
 }
 
 pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>> {
     let parsed = (|| {
-        input::no_unknown_keys(input, &["action", "target", "itemId", "stapleId", "name", "quantity", "unit"])?;
+        input::no_unknown_keys(
+            input,
+            &[
+                "action", "target", "itemId", "stapleId", "name", "quantity", "unit",
+            ],
+        )?;
         let action = input::required_choice(input, "action", &["add", "update", "remove"])?;
-        let target = input::choice(input, "target", &["item", "staple"])?.unwrap_or_else(|| "item".into());
+        let target =
+            input::choice(input, "target", &["item", "staple"])?.unwrap_or_else(|| "item".into());
         Ok((action, target))
     })();
     let (action, target) = match parsed {
         Ok(p) => p,
         Err(e) => return Ok(Err(e)),
     };
-    let result = if target == "item" { edit_item(host, &action, input)? } else { edit_staple(host, &action, input)? };
+    let result = if target == "item" {
+        edit_item(host, &action, input)?
+    } else {
+        edit_staple(host, &action, input)?
+    };
     let undo = match result {
         Ok(undo) => undo,
         Err(e) => return Ok(Err(e)),

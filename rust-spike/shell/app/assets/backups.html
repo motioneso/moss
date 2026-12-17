@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/app.css" />
     <link rel="stylesheet" href="/backup-screen.css" />
     <script src="/boot-theme.js"></script>
+    <script src="/status.js" defer></script>
     <script src="/backup-screen.js" defer></script>
   </head>
   <body>
@@ -17,6 +18,7 @@
           <h1>Backups</h1>
         </div>
         <button class="jds-btn jds-btn--primary" id="back-up" type="button">Back up now</button>
+        <p id="backup-status" aria-live="polite"></p>
       </header>
       <p id="status" role="status" aria-live="polite">Reading backups…</p>
       <div id="retry" hidden>
@@ -40,6 +42,7 @@
             <button class="jds-btn jds-btn--secondary jds-btn--sm" id="change-folder" type="button">
               Change
             </button>
+            <p id="folder-status" aria-live="polite"></p>
           </div>
           <div class="backup-row">
             <label for="schedule">Schedule</label
@@ -48,6 +51,7 @@
               <option value="23">Daily at 23:00</option>
               <option value="off">Off</option>
             </select>
+            <p id="schedule-status" aria-live="polite"></p>
           </div>
           <div class="backup-row">
             <div>
