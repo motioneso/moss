@@ -266,11 +266,17 @@ writeFileSync(
   }),
   { mode: 0o600 }
 );
+// First-start module setup asks the database program for an installer login. This stand-in
+// hands back the throwaway database's bootstrap login, so the job queue tables get created.
+const dbProgram = join(out, "moss-db-stand-in.sh");
+writeFileSync(dbProgram, `#!/bin/sh\necho '${JSON.stringify({ install_url: urls.bootstrap })}'\n`, {
+  mode: 0o700
+});
 const log = openSync(join(out, "server.log"), "a", 0o600);
 const server = spawn(
   join(installed, "moss-server"),
   ["serve", "--instance", instance, "--web", web, "--modules", modules],
-  { stdio: ["ignore", log, log], env: { PATH: process.env.PATH } }
+  { stdio: ["ignore", log, log], env: { PATH: process.env.PATH, MOSS_DB_PROGRAM: dbProgram } }
 );
 closeSync(log);
 const headers = { origin };
@@ -454,7 +460,13 @@ try {
   );
   await shot(memberPage, "member-updates-address");
 
-  // 5. Health after a minute idle: background jobs still read as running.
+  // 5. Health after a minute idle: background jobs still read as running. Module setup
+  // creates the queue after the owner signs up, so wait for it first.
+  for (let i = 0; ; i++) {
+    if (readFileSync(join(out, "server.log"), "utf8").includes("module host is running")) break;
+    assert(i < 150 && server.exitCode === null, "module host never came up");
+    await delay(1000);
+  }
   await delay(65_000);
   const later = await (await admin.get("/api/server/health", { headers })).json();
   const jobs = later.helpers.find((h: { name: string }) => h.name === "Background jobs");
