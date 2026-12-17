@@ -168,7 +168,7 @@ def main():
     parser.add_argument('--proof', default=str(target.parent / 'backup-screenshots'))
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--bulk-mb', type=int, default=0,
-                        help='add a real archive this large before the folder move, so its progress is visible')
+                        help='add two real archives at least this large before the folder move, so its progress is visible')
     parser.add_argument('--probe', choices=['permissions', 'metadata', 'locked', 'worker', 'rollback', 'activation'])
     args = parser.parse_args()
     if not args.postgres:

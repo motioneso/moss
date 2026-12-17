@@ -476,10 +476,13 @@ try {
   await page.locator("#folder-cancel").click();
   checkpoint = "folder move";
   if (config.bulk) {
-    // A larger real archive makes the move last long enough to watch.
-    await writeFile(path.join(config.instance, "vault/bulk.bin"), randomBytes(config.bulk));
+    // Two larger real archives make the move last long enough to watch it advance,
+    // whichever order the folder lists them in.
     const backUp = page.getByRole("button", { name: "Back up now", exact: true });
-    await action(backUp, 200, page, 900_000);
+    for (const name of ["bulk-1.bin", "bulk-2.bin"]) {
+      await writeFile(path.join(config.instance, "vault", name), randomBytes(config.bulk));
+      await action(backUp, 200, page, 900_000);
+    }
   }
   const before = await listing();
   const original = before.settings.folder;
@@ -495,7 +498,9 @@ try {
   await page.locator("#move-cancel").click();
   await moveFolder(config.folder, "Move backups");
   if (config.bulk) {
-    await page.locator("#folder-moving", { hasText: /^Moving backups\. \d+ of \d+$/ }).waitFor();
+    await page
+      .locator("#folder-moving", { hasText: /^Moving backups\. [1-9]\d* of \d+$/ })
+      .waitFor();
     await folderRow.screenshot({ path: path.join(config.proof, "folder-moving-desktop.png") });
   }
   // The success line holds its full wording for a few seconds, then settles to a stamp.
