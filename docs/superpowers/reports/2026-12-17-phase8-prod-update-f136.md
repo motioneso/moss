@@ -54,6 +54,9 @@ of 3,000 requests before, 14 of 924 after.
 ## Live proof
 
 - **Server answers.** Port 1533 answers with its sign-in redirect within 2 s of the start.
+- **Modules started.** The live server's log shows one module start attempt at 10:20:38, which
+  succeeded at once. Server errors since the swap run at 1.4% of requests, against 1.7% before
+  it, spread across the half hour rather than at startup.
 - **Sign-ups stay off.** The live server's signed-out sign-up status answers `{"open":false}`. No
   sign-up was tried.
 - **Claude sign-in inputs unchanged.** The four AI tables (provider configs, configured models,
@@ -72,9 +75,10 @@ of 3,000 requests before, 14 of 924 after.
 - **People and Devices.** `test:rust-people-devices-server` passed (68 checks) on a
   throwaway server from this build's server code (debug build) through `scripts/run-gate.sh`,
   after the swap. The first run failed 3 of 68, all on the newly approved second account's Today
-  page. Under heavy box load the module host took about four minutes to start, so Today loaded
-  before the modules existed. The rerun passed every check, including those three. The live
-  server has sign-ups off and no second account, so it cannot reach that path today.
+  page. In that run the throwaway server's module host failed its first start and only came up
+  about four minutes later; Today showed load errors in that window. The cause is not known (box
+  load was about the same on the passing rerun), so this may be an intermittent startup fault.
+  The rerun passed every check, including those three.
 - **Backups.** The product's listing code (`moss-backup list`) lists 3 backups after the swap,
   each with its archive present in the chosen folder. The newest is today's 03:00 run.
 - **Desktop app.** The app's saved last choice is the live server's address on port 1533. The
