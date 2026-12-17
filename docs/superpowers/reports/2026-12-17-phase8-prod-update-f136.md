@@ -68,7 +68,12 @@ of 3,000 requests before, 14 of 924 after.
 - **Updates.** `test:rust-updates-pane-server` passed (rc 0, 29 checks) the same way: Check now
   finds a signed release, Install asks first, a cancelled install writes nothing, and a member is
   refused the pane and every update action.
-- **People and Devices.** PEOPLE_RESULT
+- **People and Devices.** `test:rust-people-devices-server` passed (rc 0, 68 checks) on a
+  throwaway server from this build's server code (debug build) through `scripts/run-gate.sh`,
+  after the swap. The first run failed 3 of 68, all on the newly approved second account's Today
+  page. Under heavy box load the module host took about four minutes to start, so Today loaded
+  before the modules existed. The rerun passed every check, including those three. The live
+  server has sign-ups off and no second account, so it cannot reach that path today.
 - **Backups.** The product's listing code (`moss-backup list`) lists 3 backups after the swap,
   each with its archive present in the chosen folder. The newest is today's 03:00 run.
 - **Desktop app.** The app's saved last choice is the live server's address on port 1533. The
