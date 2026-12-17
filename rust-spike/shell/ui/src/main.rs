@@ -33,6 +33,7 @@ mod today;
 mod today_data;
 mod weather;
 mod server_updates;
+mod you_activity;
 mod you_assistant;
 mod you_settings;
 

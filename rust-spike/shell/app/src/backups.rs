@@ -299,6 +299,7 @@ async fn settings(
         return response;
     }
     let instance = admin.instance.clone();
+    let hour = pick.hour;
     match tokio::task::spawn_blocking(move || {
         let _lock = operation_lock(&instance)?;
         if pick.hour.is_some_and(|h| ![3, 23].contains(&h)) {
@@ -314,7 +315,17 @@ async fn settings(
     })
     .await
     {
-        Ok(Ok(value)) => Json(with_move(&admin, value)).into_response(),
+        Ok(Ok(value)) => {
+            safety_core::server_log::note(
+                &admin.platform.app,
+                &access,
+                safety_core::server_log::BACKUPS,
+                safety_core::server_log::Target::Setting("backups"),
+                json!({ "hour": hour }),
+            )
+            .await;
+            Json(with_move(&admin, value)).into_response()
+        }
         Ok(Err(response)) => *response,
         _ => failure("app_backup_unavailable"),
     }
@@ -408,6 +419,7 @@ async fn move_folder(
         return response;
     }
     let worker = admin.clone();
+    let runtime = tokio::runtime::Handle::current();
     match tokio::task::spawn_blocking(move || {
         let lock = operation_lock(&worker.instance)?;
         let check = moss_backup::settings::check_folder(&worker.instance, &pick.folder)
@@ -433,11 +445,25 @@ async fn move_folder(
                 )
             }));
             let state = match outcome {
-                Ok(Ok(moved)) => FolderMove::Done {
-                    moved: moved.count,
-                    folder: moved.folder,
-                    at: now_ms(),
-                },
+                Ok(Ok(moved)) => {
+                    // The log never holds the folder path.
+                    let logger = worker.clone();
+                    runtime.spawn(async move {
+                        safety_core::server_log::note(
+                            &logger.platform.app,
+                            &access,
+                            safety_core::server_log::BACKUP_FOLDER,
+                            safety_core::server_log::Target::Setting("backup_folder"),
+                            json!({}),
+                        )
+                        .await;
+                    });
+                    FolderMove::Done {
+                        moved: moved.count,
+                        folder: moved.folder,
+                        at: now_ms(),
+                    }
+                }
                 Ok(Err(problem)) => {
                     eprintln!("moss-server: backup folder move failed: {}", problem.code());
                     FolderMove::Failed {
