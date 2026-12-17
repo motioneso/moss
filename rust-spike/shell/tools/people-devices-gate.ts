@@ -16,7 +16,7 @@ const run = spawnSync(
     "rust-spike/shell/app/Cargo.toml",
     "--bin",
     "moss-server",
-    "people_and_devices_admin_power_is_configuration_only",
+    "people_and_devices_",
     "--",
     "--ignored",
     "--nocapture",

@@ -60,6 +60,21 @@ export const RUST_SERVER_ERRORS: readonly CoreAppErrorDeclaration[] = [
     description: "Rust Moss reached its sign-in attempt or concurrent password-check limit."
   },
   {
+    code: "registration_disabled",
+    runtime: "rust",
+    class: "permission",
+    remediationRef: "rust-sign-up-closed",
+    description:
+      "Rust Moss refused a sign-up because an administrator has not allowed new sign-ups."
+  },
+  {
+    code: "account_pending_approval",
+    runtime: "rust",
+    class: "permission",
+    remediationRef: "rust-sign-up-waiting",
+    description: "Rust Moss refused a request from an account that is still waiting for approval."
+  },
+  {
     code: "app_update_generation_mismatch",
     runtime: "rust",
     class: "permission",
@@ -86,6 +101,21 @@ export const RUST_SERVER_ERRORS: readonly CoreAppErrorDeclaration[] = [
 ];
 
 export const RUST_SERVER_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = [
+  {
+    id: "rust-sign-up-closed",
+    runtime: "rust",
+    description:
+      "Ask an administrator to turn on New sign-ups in People, then create the account again.",
+    path: "/sign-up",
+    scope: "user"
+  },
+  {
+    id: "rust-sign-up-waiting",
+    runtime: "rust",
+    description: "Wait for an administrator to approve the account in People, then sign in again.",
+    path: "/sign-in",
+    scope: "user"
+  },
   {
     id: "rust-update-rolled-back",
     runtime: "rust",

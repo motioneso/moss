@@ -1,11 +1,16 @@
 //! This server / People and Devices, through the real handlers on real PostgreSQL: a member
 //! cannot list or remove another member's device, the last admin cannot step down, the sign-up
-//! switch stops a real sign-up, and reject removes only a pending account. Run through
+//! switch stops a real sign-up, and reject removes only a pending account. The second test goes
+//! through the network front door: sign-ups from another device pass only while the switch is
+//! on, and the account waits, can do nothing, and once rejected cannot sign in. Run through
 //! `scripts/run-gate.sh` (`JARVIS_GATE_RUN=1`).
 
+use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::body::{to_bytes, Body};
+use axum::extract::ConnectInfo;
 use axum::http::Request;
 use axum::{Extension, Router};
 use chrono::{Duration, Utc};
@@ -388,30 +393,25 @@ async fn people_and_devices_admin_power_is_configuration_only() {
         .get(0);
     assert_eq!(left, 1, "reject removed the wrong account");
 
-    // 7. A waiting account, made through the sign-up handler beneath the front door with
-    //    approval on by default, can be rejected, and rejecting deletes it.
-    let owner_exists: bool = root
-        .query_one(
-            "SELECT EXISTS(SELECT 1 FROM app.users WHERE is_bootstrap_owner)",
-            &[],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    if !owner_exists {
-        root.execute(
-            "INSERT INTO app.users(id,email,name,is_instance_admin,is_bootstrap_owner,status) \
-             VALUES($1,$2,'Gate Owner',true,true,'active')",
-            &[
-                &Uuid::new_v4(),
-                &format!("owner-{}@example.test", Uuid::new_v4()),
-            ],
-        )
-        .await
-        .unwrap();
-    }
+    // 7. Members cannot change sign-ups. With the switch off, the sign-up handler beneath the
+    //    front door refuses; with it on, the account waits, and reject deletes it.
+    ensure_owner(&root).await;
+    let (status, _) = call(&router, Some(alice), "PUT", REGISTRATION, Some(json!({ "enabled": true }))).await;
+    assert_eq!(status, 403, "a member opened sign-ups");
+    let (status, _) = call(&router, Some(second), "PUT", REGISTRATION, Some(json!({ "other": true }))).await;
+    assert_eq!(status, 400);
+    let (status, _) = call(&router, Some(second), "PUT", REGISTRATION, Some(json!({ "enabled": true, "x": 1 }))).await;
+    assert_eq!(status, 400);
+    set_sign_ups(&router, second, false).await;
+    let (status, read) = call(&router, Some(second), "GET", REGISTRATION, None).await;
+    assert_eq!((status, &read["registration"]["enabled"]), (200, &json!(false)));
     let email = format!("signup-{}@example.test", Uuid::new_v4());
     let sign_up = json!({ "name": "Newcomer", "email": email, "password": "a-long-gate-password" });
+    let (refused, refusal) = call(&router, None, "POST", "/api/auth/sign-up/email", Some(sign_up.clone())).await;
+    assert_eq!(refused, 403, "sign-up went through with sign-ups off: {refusal}");
+    assert_eq!(refusal["code"], "registration_disabled");
+    assert_eq!(count_email(&root, &email).await, 0, "an account was made with sign-ups off");
+    set_sign_ups(&router, second, true).await;
     let (accepted, reply) = call(
         &router,
         None,
@@ -445,4 +445,206 @@ async fn people_and_devices_admin_power_is_configuration_only() {
         .unwrap()
         .get(0);
     assert_eq!(gone, 0, "the rejected sign-up is still there");
+    set_sign_ups(&router, second, false).await;
+}
+
+const REGISTRATION: &str = "/api/admin/registration";
+const PASSWORD: &str = "a-long-gate-password";
+
+async fn ensure_owner(root: &Client) {
+    root.execute(
+        "INSERT INTO app.users(id,email,name,is_instance_admin,is_bootstrap_owner,status) \
+         SELECT $1,$2,'Gate Owner',true,true,'active' \
+         WHERE NOT EXISTS (SELECT 1 FROM app.users WHERE is_bootstrap_owner)",
+        &[&Uuid::new_v4(), &format!("owner-{}@example.test", Uuid::new_v4())],
+    )
+    .await
+    .unwrap();
+}
+
+async fn count_email(root: &Client, email: &str) -> i64 {
+    root.query_one("SELECT count(*) FROM app.users WHERE email = $1", &[&email])
+        .await
+        .unwrap()
+        .get(0)
+}
+
+async fn set_sign_ups(router: &Router, admin: Uuid, on: bool) {
+    let (status, reply) = call(router, Some(admin), "PUT", REGISTRATION, Some(json!({ "enabled": on }))).await;
+    assert_eq!(status, 200, "switch sign-ups: {reply}");
+    assert_eq!(reply["registration"]["enabled"], on);
+}
+
+const LOCAL: &str = "https://localhost:4466";
+const LAN: &str = "https://moss.example:4466";
+
+/// The network front door the installed server runs, sharing on, over the admin and People
+/// routes.
+fn front_door(platform: &Arc<Platform>) -> Router {
+    let config = moss_network::config::Config {
+        listen: "127.0.0.1:4466".parse().unwrap(),
+        origins: vec![LOCAL.into(), LAN.into()],
+        sharing: true,
+        redirect_plain_http: false,
+        certificate: PathBuf::from("cert.pem"),
+        private_key: PathBuf::from("key.pem"),
+        credentials: PathBuf::from("creds.json"),
+    };
+    let network = moss_network::web::Network::new(platform.clone(), config, PathBuf::from("network.json")).unwrap();
+    let private = Router::new()
+        .merge(safety_core::admin::routes())
+        .with_state(platform.clone())
+        .merge(super::routes(platform.clone()));
+    moss_network::web::router(network, private, PathBuf::from("."))
+}
+
+struct Reply {
+    status: u16,
+    body: Value,
+    cookie: Option<String>,
+}
+
+/// One request from `peer`, as a browser on that device would send it. Each call uses its own
+/// peer so the per-address sign-in budget never decides an outcome.
+async fn knock(app: &Router, peer: [u8; 4], method: &str, path: &str, cookie: Option<&str>, body: Option<Value>) -> Reply {
+    let origin = if peer[0] == 127 { LOCAL } else { LAN };
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", origin.trim_start_matches("https://"))
+        .header("origin", origin)
+        .header("content-type", "application/json");
+    if let Some(cookie) = cookie {
+        request = request.header("cookie", cookie);
+    }
+    let mut request = request
+        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+        .unwrap();
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from((peer, 41000))));
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    let cookie = response
+        .headers()
+        .get("set-cookie")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .map(str::to_owned);
+    let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    Reply {
+        status,
+        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        cookie,
+    }
+}
+
+fn person(name: &str, email: &str) -> Value {
+    json!({ "name": name, "email": email, "password": PASSWORD })
+}
+
+/// Every way a waiting account could reach data or act is refused as waiting.
+async fn assert_waiting(app: &Router, peer: [u8; 4], cookie: &str, how: &str) {
+    for (method, path, body) in [
+        ("GET", "/api/me", None),
+        ("GET", "/api/admin/users", None),
+        ("GET", "/api/admin/devices", None),
+        ("PUT", REGISTRATION, Some(json!({ "enabled": false }))),
+        ("DELETE", "/api/admin/devices/00000000-0000-0000-0000-000000000000", None),
+    ] {
+        let reply = knock(app, peer, method, path, Some(cookie), body).await;
+        assert_eq!(
+            (reply.status, reply.body["code"].as_str()),
+            (403, Some("account_pending_approval")),
+            "{how}: a waiting account reached {method} {path}: {}",
+            reply.body
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
+async fn people_and_devices_open_sign_ups_wait_for_approval() {
+    assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
+    let (root, conn) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    crate::module_install::ensure_device_sql(&env("JS48_BOOTSTRAP_URL"))
+        .await
+        .unwrap();
+    let platform = platform().await;
+    let inner = router(&platform);
+    let app = front_door(&platform);
+    ensure_owner(&root).await;
+    let admin = add_user(&root, "Door Admin", true, "active").await;
+    let phone = [192, 0, 2, 21];
+    let laptop = [192, 0, 2, 22];
+
+    // 1. Switch off: a sign-up from another device, and one from this computer, are refused at
+    //    the front door exactly as before, and no account is made.
+    set_sign_ups(&inner, admin, false).await;
+    let status = knock(&app, [192, 0, 2, 11], "GET", "/api/sign-up/status", None, None).await;
+    assert_eq!(status.body, json!({ "open": false }));
+    let email = format!("door-off-{}@example.test", Uuid::new_v4());
+    let remote = knock(&app, [192, 0, 2, 12], "POST", "/api/auth/sign-up/email", None, Some(person("Off", &email))).await;
+    assert_eq!((remote.status, remote.body["code"].as_str()), (403, Some("setup_is_local_only")), "{}", remote.body);
+    let local = knock(&app, [127, 0, 0, 1], "POST", "/api/auth/sign-up/email", None, Some(person("Off", &email))).await;
+    assert_eq!((local.status, local.body["code"].as_str()), (403, Some("setup_is_complete")), "{}", local.body);
+    assert_eq!(count_email(&root, &email).await, 0, "an account was made with sign-ups off");
+
+    // 2. Switch on: a sign-up from a phone passes and the account waits. Its own session, and a
+    //    later sign-in from a laptop, can neither read nor change anything.
+    set_sign_ups(&inner, admin, true).await;
+    let status = knock(&app, [192, 0, 2, 13], "GET", "/api/sign-up/status", None, None).await;
+    assert_eq!(status.body, json!({ "open": true }));
+    let email = format!("door-on-{}@example.test", Uuid::new_v4());
+    let joined = knock(&app, phone, "POST", "/api/auth/sign-up/email", None, Some(person("Phone Person", &email))).await;
+    assert_eq!(joined.status, 200, "sign-up from a phone refused: {}", joined.body);
+    let (id, state, is_admin): (Uuid, String, bool) = root
+        .query_one("SELECT id, status, is_instance_admin FROM app.users WHERE email = $1", &[&email])
+        .await
+        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .unwrap();
+    assert_eq!((state.as_str(), is_admin), ("pending", false), "a new account did not wait");
+    let signup_cookie = joined.cookie.expect("sign-up sets a session cookie");
+    assert_waiting(&app, phone, &signup_cookie, "sign-up session").await;
+    let page = knock(&app, phone, "GET", "/today", Some(&signup_cookie), None).await;
+    assert_eq!(page.status, 303, "a waiting account opened a page");
+    let signed_in = knock(&app, laptop, "POST", "/api/auth/sign-in/email", None, Some(json!({ "email": email, "password": PASSWORD }))).await;
+    assert_eq!(signed_in.status, 200, "{}", signed_in.body);
+    let laptop_cookie = signed_in.cookie.expect("sign-in sets a session cookie");
+    assert_waiting(&app, laptop, &laptop_cookie, "sign-in session").await;
+
+    // 3. Approval lets the same session in.
+    let (status, _) = call(&inner, Some(admin), "POST", &format!("/api/admin/users/{id}/approve"), None).await;
+    assert_eq!(status, 200);
+    let me = knock(&app, laptop, "GET", "/api/me", Some(&laptop_cookie), None).await;
+    assert_eq!(me.status, 200, "an approved account was still held: {}", me.body);
+
+    // 4. A rejected account cannot sign in, and the session it already held is dead.
+    let email = format!("door-reject-{}@example.test", Uuid::new_v4());
+    let joined = knock(&app, [192, 0, 2, 31], "POST", "/api/auth/sign-up/email", None, Some(person("Rejected", &email))).await;
+    assert_eq!(joined.status, 200, "{}", joined.body);
+    let held = joined.cookie.expect("sign-up sets a session cookie");
+    let rejected: Uuid = root
+        .query_one("SELECT id FROM app.users WHERE email = $1", &[&email])
+        .await
+        .unwrap()
+        .get(0);
+    let (status, _) = call(&inner, Some(admin), "POST", &format!("/api/admin/users/{rejected}/reject"), None).await;
+    assert_eq!(status, 200);
+    let again = knock(&app, [192, 0, 2, 32], "POST", "/api/auth/sign-in/email", None, Some(json!({ "email": email, "password": PASSWORD }))).await;
+    assert_eq!(again.status, 401, "a rejected account signed in: {}", again.body);
+    let me = knock(&app, [192, 0, 2, 33], "GET", "/api/me", Some(&held), None).await;
+    assert_eq!(me.status, 401, "a rejected account's session still works: {}", me.body);
+
+    // 5. Turning the switch off closes the door again.
+    set_sign_ups(&inner, admin, false).await;
+    let email = format!("door-closed-{}@example.test", Uuid::new_v4());
+    let closed = knock(&app, [192, 0, 2, 41], "POST", "/api/auth/sign-up/email", None, Some(person("Closed", &email))).await;
+    assert_eq!((closed.status, closed.body["code"].as_str()), (403, Some("setup_is_local_only")));
+    assert_eq!(count_email(&root, &email).await, 0);
 }
