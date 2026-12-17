@@ -177,6 +177,11 @@ fn FragmentPane(slug: String) -> impl IntoView {
                 Ok(r) => r,
                 Err(_) => return problem.set(Some("This setting could not be loaded.")),
             };
+            // A signed-out request is redirected to the sign-in page.
+            if response.redirected() {
+                let _ = window().location().assign("/sign-in");
+                return;
+            }
             match response.status() {
                 200 => {}
                 401 => {
@@ -190,8 +195,15 @@ fn FragmentPane(slug: String) -> impl IntoView {
                 return problem.set(Some("This setting could not be loaded."));
             };
             el.set_inner_html(&text);
-            if let Some(root) = el.first_element_child() {
-                run_assets(&root);
+
+            // Only a real pane carries its asset list. Anything else, such as the app page
+            // served for a pane this server does not run, is cleared.
+            match el.first_element_child() {
+                Some(root) if root.has_attribute("data-pane-scripts") => run_assets(&root),
+                _ => {
+                    el.set_inner_html("");
+                    problem.set(Some("This setting could not be loaded."));
+                }
             }
         });
     });

@@ -77,6 +77,18 @@
     border-radius: 0;
   }
 
+  /* The phone index shows no open pane, so no item is marked current. */
+  .settings-frame[data-view="index"] .set2__navitem.is-active {
+    background: transparent;
+    border-color: transparent;
+    border-bottom-color: var(--border-subtle);
+    color: var(--text-muted);
+  }
+
+  .settings-frame[data-view="index"] .set2__navitem.is-active .ic {
+    color: var(--text-faint);
+  }
+
   .settings-nav__chev {
     display: inline-flex;
   }
