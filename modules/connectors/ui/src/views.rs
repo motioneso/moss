@@ -13,7 +13,10 @@ pub fn AccountRow(
     on_revoke: Callback<String>,
 ) -> impl IntoView {
     let id = account["id"].as_str().unwrap_or("").to_string();
-    let name = account["providerDisplayName"].as_str().unwrap_or("Account").to_string();
+    let name = account["providerDisplayName"]
+        .as_str()
+        .unwrap_or("Account")
+        .to_string();
     let word = model::health(&account);
     let (label, tone) = model::health_label(word);
     let revoked = word == "revoked";
