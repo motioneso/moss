@@ -241,6 +241,16 @@ try {
   };
   const navLabels = async (page: Page) =>
     (await page.locator(".settings-nav .lbl").allInnerTexts()).map((t) => t.trim());
+  const watch = (page: Page, who: string) =>
+    page.on("pageerror", (e) =>
+      check(false, `${who} page has no script error (${e.message.slice(0, 200)})`)
+    );
+  const navItem = (page: Page, label: string) =>
+    page
+      .locator(".settings-nav a")
+      .filter({ has: page.locator(".lbl", { hasText: new RegExp(`^${label}$`) }) });
+  const activeLabel = async (page: Page) =>
+    (await page.locator(".settings-nav .is-active .lbl").innerText()).trim();
   const shot = async (page: Page, name: string, selector = ".settings-frame") => {
     if (process.env.SETTINGS_SHOTS !== "1") return;
     mkdirSync(shots, { recursive: true });
@@ -251,7 +261,7 @@ try {
     await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } })
   ).newPage();
   adminPage.on("console", (m) => console.log(`console ${m.type()}: ${m.text().slice(0, 300)}`));
-  adminPage.on("pageerror", (e) => console.log(`page error: ${e.message.slice(0, 300)}`));
+  watch(adminPage, "administrator");
   adminPage.on("response", (r) => {
     if (r.url().includes("/settings-pane/") || r.status() >= 400)
       console.log(`response ${r.status()} ${new URL(r.url()).pathname}`);
@@ -270,8 +280,7 @@ try {
     ["/settings/updates", "Updates", "Updates"]
   ] as const) {
     await open(adminPage, path, heading);
-    const current = await adminPage.locator(".settings-nav .is-active .lbl").innerText();
-    check(current.trim() === active, `old link ${path} opens ${heading}`);
+    check((await activeLabel(adminPage)) === active, `old link ${path} opens ${heading}`);
     if (path === "/settings/backups") await shot(adminPage, "admin-settings-backups");
   }
   await open(adminPage, "/settings/export", "Your data");
@@ -280,11 +289,47 @@ try {
     "/settings/export becomes /settings/data"
   );
 
+  // Moving between panes by clicking, then with the browser's Back button.
+  await navItem(adminPage, "Sharing").click();
+  await adminPage
+    .locator(".settings-pane")
+    .getByRole("heading", { name: "Sharing", exact: true })
+    .first()
+    .waitFor({ timeout: 30_000 });
+  check(
+    new URL(adminPage.url()).pathname === "/settings/sharing",
+    "clicking Sharing opens Sharing"
+  );
+  await navItem(adminPage, "AI").click();
+  await adminPage.waitForURL((url) => url.pathname === "/settings/ai");
+  await adminPage.locator(".settings-pane .jds-brief").first().waitFor({ timeout: 30_000 });
+  check((await activeLabel(adminPage)) === "AI", "clicking AI opens AI");
+  await adminPage.goBack();
+  await adminPage
+    .locator(".settings-pane")
+    .getByRole("heading", { name: "Sharing", exact: true })
+    .first()
+    .waitFor({ timeout: 30_000 });
+  check(
+    new URL(adminPage.url()).pathname === "/settings/sharing" &&
+      (await activeLabel(adminPage)) === "Sharing",
+    "Back returns to Sharing"
+  );
+
+  const wide = await (
+    await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1920, height: 1080 } })
+  ).newPage();
+  watch(wide, "wide administrator");
+  await signIn(wide, "settings-admin@example.test");
+  await open(wide, "/settings/updates", "Updates");
+  await shot(wide, "admin-settings-wide", "body");
+
   const memberContext = await browser.newContext({
     ignoreHTTPSErrors: true,
     viewport: { width: 1440, height: 900 }
   });
   const memberPage = await memberContext.newPage();
+  watch(memberPage, "member");
   await signIn(memberPage, "settings-member@example.test");
   await open(memberPage, "/settings", "Your data");
   const memberNav = await navLabels(memberPage);
@@ -307,12 +352,14 @@ try {
   console.log(`member account menu: ${menu.join(",")}`);
   check(menu.includes("Sign out"), "member account menu offers Sign out");
   check(!menu.includes("Backups"), "member account menu hides Backups");
+  check(menu.includes("Your data"), "member account menu offers Your data");
   await shot(memberPage, "member-account-menu", "[role=menu]");
   await memberPage.keyboard.press("Escape");
 
   const phone = await (
     await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } })
   ).newPage();
+  watch(phone, "phone");
   await signIn(phone, "settings-member@example.test");
   await phone.goto(origin + "/settings");
   await phone.locator(".settings-nav .lbl").first().waitFor();
@@ -321,6 +368,21 @@ try {
     "phone Settings fits the screen"
   );
   await shot(phone, "member-settings-phone", "body");
+  const view = () => phone.locator(".settings-frame").getAttribute("data-view");
+  check(await phone.locator(".settings-nav").isVisible(), "phone shows the list first");
+  await navItem(phone, "AI").click();
+  await phone.waitForURL((url) => url.pathname === "/settings/ai");
+  await phone.locator(".settings-pane .jds-brief").first().waitFor({ timeout: 30_000 });
+  check(
+    (await view()) === "pane" && !(await phone.locator(".settings-nav").isVisible()),
+    "phone tap opens the pane on its own"
+  );
+  await phone.getByRole("link", { name: "All settings" }).click();
+  await phone.waitForURL((url) => url.pathname === "/settings");
+  check(
+    (await view()) === "index" && (await phone.locator(".settings-nav").isVisible()),
+    "phone back arrow returns to the list"
+  );
 } finally {
   await browser?.close();
   if (server.exitCode === null) {
