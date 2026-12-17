@@ -26,6 +26,7 @@ use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;
 
 mod activity_settings;
+mod admin_devices;
 mod agent_catalog;
 mod agent_signin;
 mod ai_settings;
@@ -735,6 +736,8 @@ fn main() {
         let private = private.merge(profile_settings::routes(platform.clone()));
         let private = private.merge(activity_settings::routes(platform.clone()));
         let private = private.merge(assistant_settings::routes(platform.app.clone()));
+        let private = private.merge(safety_core::admin::routes().with_state(platform.clone()));
+        let private = private.merge(admin_devices::routes(platform.clone()));
         // Embedding settings are served by the host itself, so the credential never reaches a
         // module's guest code.
         let private = match modules_path

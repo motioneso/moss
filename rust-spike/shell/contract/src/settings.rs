@@ -58,7 +58,7 @@ const GROUPS: [(&str, &str, bool); 3] = [
 ];
 
 /// Spec section 4.2 order. Panes with nothing built behind them yet are left out.
-const PANES: [PaneDef; 15] = [
+const PANES: [PaneDef; 16] = [
     PaneDef {
         group: "you",
         slug: "profile",
@@ -125,6 +125,14 @@ const PANES: [PaneDef; 15] = [
     },
     PaneDef {
         group: "server",
+        slug: "people",
+        label: "People",
+        icon: "users",
+        href: "/settings/people",
+        access: PaneAccess::Admin,
+    },
+    PaneDef {
+        group: "server",
         slug: "modules",
         label: "Modules",
         icon: "package",
@@ -154,6 +162,14 @@ const PANES: [PaneDef; 15] = [
         icon: "refresh-cw",
         href: "/settings/updates",
         access: PaneAccess::Admin,
+    },
+    PaneDef {
+        group: "server",
+        slug: "devices",
+        label: "Devices",
+        icon: "smartphone",
+        href: "/settings/devices",
+        access: PaneAccess::Everyone,
     },
     PaneDef {
         group: "server",
@@ -266,7 +282,7 @@ mod tests {
         }
         assert_eq!(
             slugs(&settings_groups(false, ALL)),
-            ["profile", "appearance", "assistant", "alerts", "data", "activity", "whatsnew", "ai", "modules", "desktop", "servers"]
+            ["profile", "appearance", "assistant", "alerts", "data", "activity", "whatsnew", "ai", "modules", "devices", "desktop", "servers"]
         );
     }
 
@@ -274,7 +290,7 @@ mod tests {
     fn an_admin_gets_every_pane_in_spec_order() {
         assert_eq!(
             slugs(&settings_groups(true, ALL)),
-            ["profile", "appearance", "assistant", "alerts", "data", "activity", "whatsnew", "ai", "modules", "sharing", "backups", "updates", "log", "desktop", "servers"]
+            ["profile", "appearance", "assistant", "alerts", "data", "activity", "whatsnew", "ai", "people", "modules", "sharing", "backups", "updates", "devices", "log", "desktop", "servers"]
         );
     }
 
@@ -314,6 +330,8 @@ mod tests {
         assert_eq!(pane_for_path("/settings/whatsnew"), Some(Some("whatsnew")));
         assert_eq!(pane_for_path("/settings/log"), Some(Some("log")));
         assert_eq!(pane_for_path("/settings/ai"), Some(Some("ai")));
+        assert_eq!(pane_for_path("/settings/people"), Some(Some("people")));
+        assert_eq!(pane_for_path("/settings/devices"), Some(Some("devices")));
         assert_eq!(pane_for_path("/settings/modules"), Some(Some("modules")));
         assert_eq!(
             pane_for_path("/settings/modules/registries"),

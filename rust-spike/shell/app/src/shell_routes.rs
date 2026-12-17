@@ -29,6 +29,8 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/settings/activity", page(index.clone()))
         .route("/settings/whatsnew", page(index.clone()))
         .route("/settings/log", page(index.clone()))
+        .route("/settings/people", page(index.clone()))
+        .route("/settings/devices", page(index.clone()))
         .route(
             "/api/me/assistant/told",
             get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {

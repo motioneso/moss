@@ -48,8 +48,8 @@ header cog, which stays the only way into module settings.
 | Active sessions, sign out elsewhere                 | `profile`                  | Admin can sign a person out everywhere (server only)                    | partial | You / Profile                  |
 | Your data export                                    | `profile-data-export`      | Standalone page, Prepare and Download with status                       | partial | You / Your data                |
 | Delete account                                      | `profile`                  | Admin delete exists (server only); no self-delete                       | missing | You / Your data                |
-| Trail Marker link                                   | `profile-trail-marker`     | Link page exists; no list of linked devices                             | partial | This server / Devices          |
-| Mac app link                                        | `profile-mac-app`          | Replaced by the desktop app and Switch server                           | partial | This server / Devices          |
+| Trail Marker link                                   | `profile-trail-marker`     | This server / Devices lists and removes linked Macs                     | present | This server / Devices          |
+| Mac app link                                        | `profile-mac-app`          | This server / Devices lists and removes linked Macs                     | present | This server / Devices          |
 | Backtrack link                                      | `profile-backtrack`        | Backtrack cog                                                           | moved   | Backtrack cog                  |
 | Appearance: theme                                   | `appearance`               | None                                                                    | missing | You / Appearance               |
 | Appearance: colour mode                             | `appearance`               | None                                                                    | missing | You / Appearance               |
@@ -83,33 +83,33 @@ header cog, which stays the only way into module settings.
 
 ### 2.3 Old Settings page, admin side
 
-| Old pane / setting            | App map id                                                | Rust today                                              | Status  | Where it goes            |
-| ----------------------------- | --------------------------------------------------------- | ------------------------------------------------------- | ------- | ------------------------ |
-| People and access: members    | `people`                                                  | Server has list, approve, promote, deactivate, sign out | partial | This server / People     |
-| Pending approval              | `people`                                                  | Server has approve and reject                           | partial | This server / People     |
-| Allow new registrations       | `people`                                                  | None                                                    | missing | This server / People     |
-| AI providers                  | `aiproviders`                                             | Settings / AI: providers, models, chat check            | present | This server / AI         |
-| Provider cards                | `aiproviders-provider-cards`                              | Settings / AI                                           | present | This server / AI         |
-| Model roles                   | `aiproviders-model-roles`                                 | Settings / AI, chat model only                          | partial | This server / AI         |
-| Decision models and their use | `aiproviders-decision-models`, `aiproviders-decision-use` | None                                                    | missing | This server / AI         |
-| Classifier                    | `aiproviders-classifier`                                  | None                                                    | missing | This server / AI         |
-| Transcription                 | `aiproviders-transcription`                               | Meetings cog                                            | moved   | Meetings cog             |
-| Meeting chat                  | `aiproviders-meeting-chat`                                | Meetings cog                                            | moved   | Meetings cog             |
-| Web search key                | `aiproviders-web-search`                                  | Web research setting points at Settings / AI            | partial | This server / AI         |
-| CLI chat sign-in              | `aiproviders-cli-chat`                                    | Agent sign-in in Settings / AI                          | present | This server / AI         |
-| Codex connection              | `aiproviders-codex-connection`                            | Agent sign-in in Settings / AI                          | present | This server / AI         |
-| CLI software install          | `aiproviders-cli-software`                                | The desktop app ships the agents                        | drop    | Docker only              |
-| Instance modules              | `instmods`                                                | Modules page: On or Off for everyone, registries        | present | This server / Modules    |
-| Connector oversight           | `oversight`                                               | None                                                    | missing | Parked (question 5)      |
-| Audit: recent activity        | `audit`                                                   | This server / Server log pane, admin only (slice 7b)    | present | This server / Server log |
-| Audit: export instance data   | `audit`                                                   | Replaced by Backups                                     | drop    | Docker only              |
-| Audit: backup and restore     | `audit`                                                   | Backups page                                            | partial | This server / Backups    |
-| Restart app                   | `host`                                                    | Desktop app Start and Stop                              | partial | This computer / Server   |
-| Check system health           | `host`                                                    | None                                                    | missing | This server / Updates    |
-| Advanced host setup           | `host`                                                    | No host to set up                                       | drop    | Docker only              |
-| Runtime: session multiplexer  | `host`                                                    | No equivalent                                           | drop    | Docker only              |
-| Encryption keys (family keys) | `enckeys`                                                 | Recovery key in the desktop app                         | drop    | Docker only              |
-| Shadow report                 | `shadowreport`                                            | Hidden trial                                            | drop    | Not ported               |
+| Old pane / setting            | App map id                                                | Rust today                                           | Status  | Where it goes            |
+| ----------------------------- | --------------------------------------------------------- | ---------------------------------------------------- | ------- | ------------------------ |
+| People and access: members    | `people`                                                  | This server / People (slice 6)                       | present | This server / People     |
+| Pending approval              | `people`                                                  | This server / People: approve and reject             | present | This server / People     |
+| Allow new registrations       | `people`                                                  | None: sign-up stays closed after the owner           | missing | This server / People     |
+| AI providers                  | `aiproviders`                                             | Settings / AI: providers, models, chat check         | present | This server / AI         |
+| Provider cards                | `aiproviders-provider-cards`                              | Settings / AI                                        | present | This server / AI         |
+| Model roles                   | `aiproviders-model-roles`                                 | Settings / AI, chat model only                       | partial | This server / AI         |
+| Decision models and their use | `aiproviders-decision-models`, `aiproviders-decision-use` | None                                                 | missing | This server / AI         |
+| Classifier                    | `aiproviders-classifier`                                  | None                                                 | missing | This server / AI         |
+| Transcription                 | `aiproviders-transcription`                               | Meetings cog                                         | moved   | Meetings cog             |
+| Meeting chat                  | `aiproviders-meeting-chat`                                | Meetings cog                                         | moved   | Meetings cog             |
+| Web search key                | `aiproviders-web-search`                                  | Web research setting points at Settings / AI         | partial | This server / AI         |
+| CLI chat sign-in              | `aiproviders-cli-chat`                                    | Agent sign-in in Settings / AI                       | present | This server / AI         |
+| Codex connection              | `aiproviders-codex-connection`                            | Agent sign-in in Settings / AI                       | present | This server / AI         |
+| CLI software install          | `aiproviders-cli-software`                                | The desktop app ships the agents                     | drop    | Docker only              |
+| Instance modules              | `instmods`                                                | Modules page: On or Off for everyone, registries     | present | This server / Modules    |
+| Connector oversight           | `oversight`                                               | None                                                 | missing | Parked (question 5)      |
+| Audit: recent activity        | `audit`                                                   | This server / Server log pane, admin only (slice 7b) | present | This server / Server log |
+| Audit: export instance data   | `audit`                                                   | Replaced by Backups                                  | drop    | Docker only              |
+| Audit: backup and restore     | `audit`                                                   | Backups page                                         | partial | This server / Backups    |
+| Restart app                   | `host`                                                    | Desktop app Start and Stop                           | partial | This computer / Server   |
+| Check system health           | `host`                                                    | None                                                 | missing | This server / Updates    |
+| Advanced host setup           | `host`                                                    | No host to set up                                    | drop    | Docker only              |
+| Runtime: session multiplexer  | `host`                                                    | No equivalent                                        | drop    | Docker only              |
+| Encryption keys (family keys) | `enckeys`                                                 | Recovery key in the desktop app                      | drop    | Docker only              |
+| Shadow report                 | `shadowreport`                                            | Hidden trial                                         | drop    | Not ported               |
 
 ### 2.4 Rust Moss settings the old page never had
 
@@ -119,7 +119,7 @@ header cog, which stays the only way into module settings.
 | Updates: version, check, install                                | `/settings/updates`                            | Standalone page, read only                                               | new, partial | This server / Updates                                   |
 | Share on your network                                           | `rust-network-sharing`, `rust-trusted-address` | Standalone page; success clears the status line                          | new, partial | This server / Sharing                                   |
 | Detailed logging                                                | `rust-network-sharing`                         | Standalone page; saves silently                                          | new, partial | This server / Sharing                                   |
-| Connected devices (phones, rings, computers, meeting recorders) | pairing routes                                 | Pairing flows work; no list to see or remove them                        | new, missing | This server / Devices                                   |
+| Connected devices (phones, rings, computers, meeting recorders) | pairing routes                                 | This server / Devices: Macs and Android phones, remove asks first        | present      | This server / Devices                                   |
 | Standing instructions for chat                                  | chat spec section 3.5                          | You / Assistant shows them read only, with Your instructions underneath  | new, present | You / Assistant                                         |
 | Auto-approve actions (YOLO)                                     | JS-684                                         | Personal switch in You / Assistant; instance switch in Settings / AI     | new, present | You / Assistant (personal), This server / AI (instance) |
 | Module automatic updates and quiet time                         | Modules page                                   | Per-module switches, silent on success                                   | new, present | This server / Modules                                   |

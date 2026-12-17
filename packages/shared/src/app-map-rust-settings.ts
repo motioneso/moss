@@ -6,7 +6,7 @@ export const RUST_SETTINGS_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - Settings",
     description:
-      "Settings opens from the Settings link in the navigation or from the account menu. The page lists its panes on the left in groups and shows the chosen pane beside them; on a phone the list is its own screen and a pane opens full width with a back arrow to All settings. You holds Profile, Appearance, Assistant, Alerts, Your data, Activity and What's new, and a bare /settings opens Profile. Your data is listed while the server runs its background jobs. This server holds AI, Modules (on a server installed with modules), and, for administrators only, Sharing, Backups, Updates and Server log. This computer shows only inside the desktop app and holds Desktop and Servers, which open the app's own screens. A member never sees the administrator panes, and their addresses lead a member back to Settings; the server refuses members on every administrator pane and its actions as well. The old addresses still open the same panes, and /settings/export opens Your data. Module settings stay behind each module's own cog. The account menu, in a browser and in the desktop app, lists Notifications, Settings, the same Your data and administrator panes the Settings list shows, Switch server in the desktop app, and Sign out.",
+      "Settings opens from the Settings link in the navigation or from the account menu. The page lists its panes on the left in groups and shows the chosen pane beside them; on a phone the list is its own screen and a pane opens full width with a back arrow to All settings. You holds Profile, Appearance, Assistant, Alerts, Your data, Activity and What's new, and a bare /settings opens Profile. Your data is listed while the server runs its background jobs. This server holds AI, Modules (on a server installed with modules), Devices, and, for administrators only, People, Sharing, Backups, Updates and Server log. This computer shows only inside the desktop app and holds Desktop and Servers, which open the app's own screens. A member never sees the administrator panes, and their addresses lead a member back to Settings; the server refuses members on every administrator pane and its actions as well. The old addresses still open the same panes, and /settings/export opens Your data. Module settings stay behind each module's own cog. The account menu, in a browser and in the desktop app, lists Notifications, Settings, the same Your data and administrator panes the Settings list shows, Switch server in the desktop app, and Sign out.",
     path: "/settings",
     scope: "user"
   },
@@ -69,8 +69,26 @@ export const RUST_SETTINGS_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - Server log",
     description:
-      "Server log, in Settings under This server and for administrators only, lists the last 100 server-wide events under Recent, newest first, each as one sentence with the time. It records sign-ins and new accounts, approving, promoting, demoting, deactivating and reactivating people, password resets, module installs, updates, removals, data deletions and restores, turning access from other devices on or off, changes to the backup time and backup folder, adding an AI provider, changing the default chat model, auto-approve for this server and allowing it for everyone, and the server updating to a new version. Each line names who did it but never carries message text, prompts, file paths, email addresses or other private content. A member never sees the pane and the server refuses them the list.",
+      "Server log, in Settings under This server and for administrators only, lists the last 100 server-wide events under Recent, newest first, each as one sentence with the time. It records sign-ins and new accounts, approving, turning down, promoting, demoting, deactivating and reactivating people, password resets, removing linked devices, module installs, updates, removals, data deletions and restores, turning access from other devices on or off, changes to the backup time and backup folder, adding an AI provider, changing the default chat model, auto-approve for this server and allowing it for everyone, and the server updating to a new version. Each line names who did it but never carries message text, prompts, file paths, email addresses or other private content. A member never sees the pane and the server refuses them the list.",
     path: "/settings/log",
     scope: "admin"
+  },
+  {
+    id: "rust-people",
+    runtime: "rust",
+    label: "Rust Moss - People",
+    description:
+      "People, in Settings under This server, is for administrators only. Members lists every account by name with its role (Owner, Admin or Member) and whether it is Active or Deactivated, never anything the person keeps in Moss. Make admin and Remove admin change the role, Sign out ends all of that person's sessions and linked devices, and Deactivate signs them out and stops them signing in until Reactivate. Your own row and the owner's row offer no actions, and the server refuses to remove the last active admin. Rust Moss does not take new sign-ups after the owner's, so Waiting for approval appears only when accounts moved over from an earlier install are still waiting; it offers Approve and Reject, and Reject deletes the account. There is no switch for new sign-ups. Remove admin, Deactivate and Reject ask first. Each change shows its progress on the row, then settles into the time; a refused change shows the reason. Members who open People are sent back to Settings, and the server refuses them as well.",
+    path: "/settings/people",
+    scope: "admin"
+  },
+  {
+    id: "rust-devices",
+    runtime: "rust",
+    label: "Rust Moss - Devices",
+    description:
+      "Devices, in Settings under This server, lists linked devices: the Mac app (meeting recorder) and the Android phone app. Each shows its name, its kind and when it was last seen. Administrators see every account's devices with the owner's name; members see only their own. Remove asks first, then signs the device out; it must be linked again from the device to reconnect. Browser and desktop sign-ins are under Profile, in Where you're signed in. A member cannot see or remove another person's device.",
+    path: "/settings/devices",
+    scope: "user"
   }
 ];

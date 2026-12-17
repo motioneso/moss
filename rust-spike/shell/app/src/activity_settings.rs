@@ -228,6 +228,8 @@ impl Event<'_> {
             "user.demote" => format!("{who} removed {them} as an administrator"),
             "user.reactivate" => format!("{who} reactivated {them}"),
             "user.deactivate" => format!("{who} deactivated {them}"),
+            "user.reject" => format!("{who} turned down a sign-up"),
+            "device.remove" => format!("{who} removed a linked device"),
             "admin_password_reset" => format!("{who} reset the password for {them}"),
             server_log::MODULE_INSTALL => match version {
                 Some(version) => format!("{who} installed {module} {version}"),
@@ -474,6 +476,14 @@ mod tests {
             "Moss updated to 0.9.4"
         );
         assert_eq!(said("user.sign_in", Some(""), None, json!({})), "Someone signed in");
+        assert_eq!(
+            said("user.reject", Some("Alex"), None, json!({ "status": "pending" })),
+            "Alex turned down a sign-up"
+        );
+        assert_eq!(
+            said("device.remove", Some("Alex"), None, json!({ "ownerId": "x" })),
+            "Alex removed a linked device"
+        );
         // Metadata that is not a plain short identifier is dropped, not shown.
         assert_eq!(
             said(

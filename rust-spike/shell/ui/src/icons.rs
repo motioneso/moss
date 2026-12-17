@@ -63,6 +63,10 @@ pub const STAR: &str = r##"<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12
 pub const LIST: &str = r##"<path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"></path>"##;
 
 /// Lucide icon by the name the server uses in navigation entries.
+pub const USERS: &str = r##"<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>"##;
+
+pub const SMARTPHONE: &str = r##"<rect width="14" height="20" x="5" y="2" rx="2" ry="2"></rect><path d="M12 18h.01"></path>"##;
+
 pub fn by_name(name: &str) -> &'static str {
     match name {
         "bell" => BELL,
@@ -85,6 +89,8 @@ pub fn by_name(name: &str) -> &'static str {
         "monitor" => MONITOR,
         "server" => SERVER,
         "user" => USER,
+        "users" => USERS,
+        "smartphone" => SMARTPHONE,
         "palette" => PALETTE,
         "activity" => ACTIVITY,
         "star" => STAR,
