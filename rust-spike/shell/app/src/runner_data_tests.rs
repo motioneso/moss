@@ -1594,14 +1594,18 @@ mod socket {
         });
         assert!(turn2_running.queued.is_empty());
 
-        // Steer turn 2 mid-flight -> cancels turn 2 and starts turn 3.
+        // Steer turn 2 mid-flight -> cancels turn 2 and starts turn 3 (which may finish before
+        // steer_message returns its thread snapshot under load).
         let steered = data
             .steer_message(&SendMessage {
                 text: "Change course to Tuesday".into(),
                 ..Default::default()
             })
             .unwrap();
-        assert!(steered.running);
+        assert!(
+            steered.running || steered.messages.iter().any(|m| m.text == "Steered to Tuesday"),
+            "steer must either still be running turn 3 or already show its reply"
+        );
         let final_thread = wait_for(&data, "steered reply", |t| {
             !t.running && t.messages.iter().any(|m| m.text == "Steered to Tuesday")
         });

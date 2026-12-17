@@ -456,7 +456,6 @@ pub async fn clear_running_job_marker(
     db: &Client,
     thread: Uuid,
     turn_id: &str,
-    _final_state: &str,
 ) -> Result<(), Error> {
     let key = active_job_key(thread, turn_id);
     db.execute(

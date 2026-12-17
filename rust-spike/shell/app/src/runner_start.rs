@@ -185,7 +185,14 @@ impl RunnerShellData {
                 &turn_id,
                 &attachments.iter().map(|m| m.display()).collect::<Vec<_>>(),
             ),
-            Begin::Queued(queued_thread) => Ok(queued_thread),
+            Begin::Queued(message_id) => match self.inner.store.promote_queued_message(message_id, &turn_id) {
+                Ok(Some((queued_thread, _))) => Ok(queued_thread),
+                Ok(None) => {
+                    release(false);
+                    return Ok(Start::Unclaimed);
+                }
+                Err(e) => Err(e),
+            },
             Begin::Voice(request, boot) => match self.inner.store.begin_voice_turn(request, boot) {
                 Ok(VoiceBegin::Started(thread)) => Ok(thread),
                 Ok(VoiceBegin::Unclaimed) => {

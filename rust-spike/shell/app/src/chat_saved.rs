@@ -134,6 +134,10 @@ pub trait ChatStore: Send + Sync {
     fn list_queued_messages(&self) -> Result<Vec<moss_shell_contract::QueuedMessage>, String> {
         Ok(Vec::new())
     }
+    /// Loads one pending queued message without promoting it, returning `(thread_id, text)`.
+    fn load_queued_message(&self, _message_id: Uuid) -> Result<Option<(Uuid, String)>, String> {
+        Ok(None)
+    }
     /// Atomically promotes a pending queued message to a sent turn and returns `(thread_id, text)`.
     fn promote_queued_message(
         &self,
@@ -703,14 +707,8 @@ impl ChatStore for Pg {
                 if let Some(obj) = tools.as_object_mut() {
                     obj.insert("job".into(), serde_json::json!(card));
                 }
-                let final_state = match card.state {
-                    moss_shell_contract::JobState::Done => "done",
-                    moss_shell_contract::JobState::Stopped => "stopped",
-                    moss_shell_contract::JobState::Failed => "failed",
-                    moss_shell_contract::JobState::Running => "running",
-                };
-                let _ = store::clear_running_job_marker(db, thread, &turn, final_state).await;
             }
+            let _ = store::clear_running_job_marker(db, thread, &turn).await;
             let reply_id = store::insert_message(db, &store::NewMessage {
                 id: reserved.as_ref().map_or_else(Uuid::new_v4, |v| v.assistant_message), thread, role: store::Role::Assistant, status,
                 body, origin: None, tool_metadata: Some(&tools), created_at: None,
@@ -833,6 +831,12 @@ impl ChatStore for Pg {
                     })
                     .collect())
             })
+        })
+    }
+
+    fn load_queued_message(&self, message_id: Uuid) -> Result<Option<(Uuid, String)>, String> {
+        self.run(move |db| {
+            Box::pin(async move { store::load_queued_message(db, message_id).await })
         })
     }
 
@@ -1220,6 +1224,12 @@ impl ChatStore for Memory {
             })
             .collect())
     }
+    fn load_queued_message(&self, message_id: Uuid) -> Result<Option<(Uuid, String)>, String> {
+        let q = self.queued.lock().expect("memory queued");
+        Ok(q.iter()
+            .find(|(id, _)| *id == message_id)
+            .map(|(_, text)| (Uuid::nil(), text.clone())))
+    }
     fn promote_queued_message(
         &self,
         message_id: Uuid,
@@ -1536,9 +1546,15 @@ mod follow_up_tests {
         });
 
         let owner = Uuid::new_v4();
+        let other = Uuid::new_v4();
         root.execute(
-            "INSERT INTO app.users(id, email, name) VALUES ($1, $2, 'Restart Tester')",
-            &[&owner, &format!("{owner}@example.test")],
+            "INSERT INTO app.users(id, email, name, is_instance_admin) VALUES ($1, $2, 'Restart Tester', false), ($3, $4, 'Other Admin', true)",
+            &[
+                &owner,
+                &format!("{owner}@example.test"),
+                &other,
+                &format!("{other}@example.test"),
+            ],
         )
         .await
         .unwrap();
@@ -1547,6 +1563,7 @@ mod follow_up_tests {
             .await
             .unwrap();
         let access = AccessContext::new(owner, Uuid::new_v4());
+        let other_access = AccessContext::new(other, Uuid::new_v4());
 
         // 1. Insert a user message for a turn and mark it as a running background job from an old boot.
         let turn_id = Uuid::new_v4().to_string();
@@ -1584,6 +1601,31 @@ mod follow_up_tests {
             thread
         };
 
+        // 1b. Another account (even an instance admin) must not see or reconcile owner's running marker.
+        {
+            let cx = DataContext::open(&db, &other_access).await.unwrap();
+            assert_eq!(
+                store::reconcile_restarted_jobs(cx.db(), thread, "new-boot-2")
+                    .await
+                    .unwrap(),
+                0
+            );
+            // Unfiltered SELECT proves PostgreSQL FORCE RLS blocks foreign job markers directly.
+            let leaked_keys: Vec<String> = cx
+                .db()
+                .query(
+                    "SELECT key FROM app.preferences WHERE key = $1",
+                    &[&format!("chat.active_job:{thread}:{turn_id}")],
+                )
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|r| r.get(0))
+                .collect();
+            assert!(leaked_keys.is_empty(), "RLS must hide owner's active job marker: {leaked_keys:?}");
+            cx.commit().await.unwrap();
+        }
+
         // 2. Reconciling from a new boot settles the job card as "Stopped: Moss restarted".
         {
             let cx = DataContext::open(&db, &access).await.unwrap();
@@ -1606,8 +1648,8 @@ mod follow_up_tests {
             cx.commit().await.unwrap();
         }
 
-        // 3. Queued message insert, list, filter out of messages(), dismiss, and promote.
-        {
+        // 3. Queued message insert, cross-account RLS isolation, list, dismiss, and promote.
+        let (q1, q2) = {
             let cx = DataContext::open(&db, &access).await.unwrap();
             let q1 = store::insert_queued_message(cx.db(), thread, "First queued")
                 .await
@@ -1615,6 +1657,35 @@ mod follow_up_tests {
             let q2 = store::insert_queued_message(cx.db(), thread, "Second queued")
                 .await
                 .unwrap();
+            cx.commit().await.unwrap();
+            (q1, q2)
+        };
+
+        // Another account (even an instance admin) cannot list, load, dismiss, promote, or read
+        // owner's queued messages via unfiltered SQL under FORCE RLS.
+        {
+            let cx = DataContext::open(&db, &other_access).await.unwrap();
+            assert!(store::list_queued_messages(cx.db(), thread).await.unwrap().is_empty());
+            assert!(store::load_queued_message(cx.db(), q1).await.unwrap().is_none());
+            assert!(!store::dismiss_queued_message(cx.db(), q1).await.unwrap());
+            assert!(store::promote_queued_message(cx.db(), q1, "turn-hijack").await.unwrap().is_none());
+            let leaked_queued: Vec<String> = cx
+                .db()
+                .query(
+                    "SELECT key FROM app.preferences WHERE key IN ($1, $2)",
+                    &[&format!("chat.queued_msg:{q1}"), &format!("chat.queued_msg:{q2}")],
+                )
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|r| r.get(0))
+                .collect();
+            assert!(leaked_queued.is_empty(), "RLS must hide owner's queued messages: {leaked_queued:?}");
+            cx.commit().await.unwrap();
+        }
+
+        {
+            let cx = DataContext::open(&db, &access).await.unwrap();
             let listed = store::list_queued_messages(cx.db(), thread).await.unwrap();
             assert_eq!(listed.len(), 2);
             // Queued messages must NOT appear in sent messages().
@@ -1639,7 +1710,7 @@ mod follow_up_tests {
         }
 
         let _ = root
-            .execute("DELETE FROM app.users WHERE id = $1", &[&owner])
+            .execute("DELETE FROM app.users WHERE id IN ($1, $2)", &[&owner, &other])
             .await;
     }
 }

@@ -1422,20 +1422,22 @@ impl RunnerShellData {
                 return Ok(Start::Deferred);
             }
         }
-        let turn_id = uuid::Uuid::new_v4().to_string();
-        let Some((thread, text)) = self
+        // Read without promoting yet: promotion runs inside `start_turn` AFTER `st.turn` is
+        // claimed so a concurrent poll never observes both `running == false` and `queued == []`.
+        let Some((_thread, text)) = self
             .inner
             .store
-            .promote_queued_message(message_id, &turn_id)
+            .load_queued_message(message_id)
             .map_err(|_| ChatError::Unavailable)?
         else {
             return Ok(Start::Unclaimed);
         };
+        let turn_id = uuid::Uuid::new_v4().to_string();
         let message = SendMessage {
             text,
             ..Default::default()
         };
-        self.start_turn(&message, turn_id, Begin::Queued(thread))
+        self.start_turn(&message, turn_id, Begin::Queued(message_id))
     }
 
     /// Changes the conversation the drawer shows. Never while a turn is running, because the
