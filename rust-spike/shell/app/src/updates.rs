@@ -26,6 +26,8 @@ const INSTALL_LOCK: &str = "update-install.lock";
 const START_GRACE_SECS: u64 = 30;
 /// The job loop sleeps 2 s between rounds; a quiet loop this long means it is stuck.
 const JOBS_QUIET_SECS: u64 = 60;
+/// The loop stamps its beat before each job, so a job running past this reads as stuck.
+const JOB_RUN_LIMIT_SECS: u64 = 30 * 60;
 const STOPPED: &str = "app_update_stopped";
 
 pub struct Server {
@@ -104,20 +106,22 @@ async fn check(
     };
     let checked = tokio::task::spawn_blocking(move || {
         if install_running(&updates) {
-            return Err("An update is already installing.");
+            return Err((StatusCode::CONFLICT, "An update is already installing."));
         }
         updates
             .run_check()
             .map(|_| row_for(Some(&updates)))
             .map_err(|failure| match failure.code {
-                "app_update_check_failed" => "Couldn't reach the update server.",
-                code => message(code),
+                "app_update_check_failed" => {
+                    (StatusCode::BAD_GATEWAY, "Couldn't reach the update server.")
+                }
+                code => (StatusCode::BAD_GATEWAY, message(code)),
             })
     })
     .await;
     match checked {
         Ok(Ok(row)) => Json(row).into_response(),
-        Ok(Err(text)) => say(StatusCode::BAD_GATEWAY, text),
+        Ok(Err((status, text))) => say(status, text),
         Err(_) => say(StatusCode::BAD_GATEWAY, "Couldn't reach the update server."),
     }
 }
@@ -365,13 +369,23 @@ fn jobs_state(started: bool) -> &'static str {
     if !started {
         return "off";
     }
-    let beat = moss_host_jobs::liveness::snapshot();
-    match beat.last {
-        None => "starting",
-        Some(_) if beat.busy => "running",
-        Some(last) if now().saturating_sub(last) > JOBS_QUIET_SECS => "stuck",
-        Some(_) if !beat.queue_ok => "queue",
-        Some(_) => "running",
+    read_jobs(moss_host_jobs::liveness::snapshot(), now())
+}
+
+fn read_jobs(beat: moss_host_jobs::liveness::Snapshot, now: u64) -> &'static str {
+    let Some(last) = beat.last else {
+        return "starting";
+    };
+    let age = now.saturating_sub(last);
+    let limit = if beat.busy { JOB_RUN_LIMIT_SECS } else { JOBS_QUIET_SECS };
+    if age > limit {
+        "stuck"
+    } else if beat.busy {
+        "running"
+    } else if !beat.queue_ok {
+        "queue"
+    } else {
+        "running"
     }
 }
 
@@ -466,5 +480,17 @@ mod tests {
     fn jobs_that_never_started_read_as_off() {
         assert_eq!(jobs_state(false), "off");
         assert_eq!(chat_helper(None), "off");
+    }
+
+    #[test]
+    fn a_job_that_never_finishes_reads_as_stuck() {
+        use moss_host_jobs::liveness::Snapshot;
+        let beat = |busy, queue_ok| Snapshot { last: Some(1_000), queue_ok, busy };
+        assert_eq!(read_jobs(Snapshot { last: None, queue_ok: false, busy: false }, 1_000), "starting");
+        assert_eq!(read_jobs(beat(true, true), 1_000 + 20 * 60), "running");
+        assert_eq!(read_jobs(beat(true, true), 1_000 + JOB_RUN_LIMIT_SECS + 1), "stuck");
+        assert_eq!(read_jobs(beat(false, true), 1_000 + JOBS_QUIET_SECS + 1), "stuck");
+        assert_eq!(read_jobs(beat(false, false), 1_010), "queue");
+        assert_eq!(read_jobs(beat(false, true), 1_010), "running");
     }
 }
