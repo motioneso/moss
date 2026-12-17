@@ -374,10 +374,13 @@ try {
   const pane = admin.locator(".you-pane");
   const signups = section(admin, "Sign-ups");
   const toggle = signups.getByLabel("Allow new sign-ups");
-  await admin.waitForFunction(
-    () =>
-      !document.querySelector<HTMLInputElement>("input[aria-label='Allow new sign-ups']")?.disabled
-  );
+  // The switch is disabled until the saved value has loaded.
+  await admin.waitForFunction(() => {
+    const input = document.querySelector<HTMLInputElement>(
+      "input[aria-label='Allow new sign-ups']"
+    );
+    return input !== null && !input.disabled;
+  });
   check(!(await toggle.isChecked()), "People shows New sign-ups off");
 
   // A second device on the network sees sign-ups closed.
@@ -392,6 +395,7 @@ try {
   await phone.goto(lanOrigin + "/sign-up");
   await panel.getByText("Moss is not taking new accounts.").waitFor();
   check((await phone.locator("form#sign-up").count()) === 0, "the closed page offers no form");
+  check(await fits(phone), "the closed sign-up page fits a phone");
   await shot(panel, "sign-up-closed");
 
   // The administrator turns New sign-ups on.
@@ -415,6 +419,7 @@ try {
   await panel
     .getByText("Account created. Your account is waiting for an admin to approve it.")
     .waitFor();
+  check(await fits(phone), "the sign-up page fits a phone");
   await shot(panel, "sign-up-waiting");
   await phone.goto(lanOrigin + "/today");
   check(new URL(phone.url()).pathname === "/sign-in", "a waiting account is sent to sign in");
@@ -484,7 +489,8 @@ try {
   });
   check(rita.status() === 401, `the rejected account cannot sign in (${rita.status()})`);
 
-  // Jamie signs in on the second device and gets in.
+  // Jamie signs in afresh on the second device and gets in.
+  await handset.clearCookies();
   await phone.goto(lanOrigin + "/sign-in");
   await phone.getByLabel("Email", { exact: true }).fill("jamie@example.test");
   await phone.getByLabel("Password", { exact: true }).fill(password);

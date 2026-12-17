@@ -582,6 +582,16 @@ async fn people_and_devices_open_sign_ups_wait_for_approval() {
     let admin = add_user(&root, "Door Admin", true, "active").await;
     let phone = [192, 0, 2, 21];
     let laptop = [192, 0, 2, 22];
+    // Settings carried over from the old app never open the door or skip approval.
+    for (key, value) in [("registration.enabled", true), ("registration.requires_approval", false)] {
+        root.execute(
+            "INSERT INTO app.instance_settings (key, value, updated_by_user_id) VALUES ($1, $2, $3) \
+             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            &[&key, &json!({ "value": value }), &admin],
+        )
+        .await
+        .unwrap();
+    }
 
     // 1. Switch off: a sign-up from another device, and one from this computer, are refused at
     //    the front door exactly as before, and no account is made.

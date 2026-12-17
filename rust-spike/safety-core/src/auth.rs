@@ -458,8 +458,9 @@ async fn insert_user(
     let client = auth_client(auth).await?;
     let sql = format!(
         "INSERT INTO app.users \
-           (id, name, email, email_verified, image, created_at, updated_at, is_instance_admin) \
-         VALUES ($1, $2, $3, false, $4, $5, $5, false) RETURNING {AUTH_USER_FIELDS}"
+           (id, name, email, email_verified, image, created_at, updated_at, is_instance_admin, \
+            status) \
+         VALUES ($1, $2, $3, false, $4, $5, $5, false, 'pending') RETURNING {AUTH_USER_FIELDS}"
     );
     let row = client
         .query_one(&sql, &[&Uuid::new_v4(), &name, &email, &image, &Utc::now()])
