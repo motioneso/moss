@@ -1020,8 +1020,11 @@ pub fn load_when_ready(
                 (step, Some(reason)) => safety_core::diag::fail("modules", step, reason),
             }
             if diagnostics {
-                if let Err(error) = &result {
-                    eprintln!("Module startup failed: {error:#}");
+                match &result {
+                    Err(error) if !error.is::<crate::module_bootstrap::AwaitingOwner>() => {
+                        eprintln!("Module startup failed: {error:#}");
+                    }
+                    _ => {}
                 }
             }
             result
