@@ -107,6 +107,20 @@ pub enum Redeemed {
     Not(Pending),
 }
 
+/// One linked device as an administrator sees it: what it is and whose, never its credential
+/// or what it recorded.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedDevice {
+    pub id: Uuid,
+    pub owner_id: Uuid,
+    pub owner_name: String,
+    pub display_name: String,
+    pub platform: String,
+    pub created_at: String,
+    pub last_contact_at: Option<String>,
+}
+
 pub struct RingSession {
     pub owner: Uuid,
     pub device_id: Uuid,
@@ -393,6 +407,53 @@ impl PairingStore {
             )
             .await?;
         Ok(removed > 0)
+    }
+
+    /// Every account's linked devices, for the administrator's Devices list. The caller checks
+    /// the actor is an admin first. Empty when Meetings has never created the table.
+    pub async fn list_all(&self) -> Result<Vec<LinkedDevice>> {
+        let c = self.client().await?;
+        let present: bool = c
+            .query_one("SELECT to_regclass('app.companion_devices') IS NOT NULL", &[])
+            .await?
+            .get(0);
+        if !present {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT d.id, d.user_id, u.name, d.display_name, d.platform, {}, {} \
+               FROM app.companion_devices d JOIN app.users u ON u.id = d.user_id \
+              ORDER BY d.created_at",
+            iso("d.created_at"),
+            iso("d.last_contact_at"),
+        );
+        let rows = c.query(&sql, &[]).await?;
+        Ok(rows
+            .iter()
+            .map(|r| LinkedDevice {
+                id: r.get(0),
+                owner_id: r.get(1),
+                owner_name: r.get(2),
+                display_name: r.get(3),
+                platform: r.get(4),
+                created_at: r.get(5),
+                last_contact_at: r.get(6),
+            })
+            .collect())
+    }
+
+    /// An administrator removes any account's device. The caller checks the actor is an admin
+    /// first. Returns the owner, or `None` when no such device exists. Its credential stops
+    /// working at once.
+    pub async fn remove_any(&self, device: Uuid) -> Result<Option<Uuid>> {
+        let c = self.client().await?;
+        let row = c
+            .query_opt(
+                "DELETE FROM app.companion_devices WHERE id = $1 RETURNING user_id",
+                &[&device],
+            )
+            .await?;
+        Ok(row.map(|r| r.get(0)))
     }
 
     /// The ring (Android) credential's owner and device, refreshing its expiry like any call.

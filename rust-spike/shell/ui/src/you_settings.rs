@@ -109,6 +109,9 @@ pub(crate) async fn send_within(
                 .unwrap_or_else(|| "Change could not be saved".into()),
         ));
     }
+    if response.status() == 204 {
+        return Ok(Value::Null);
+    }
     response
         .json()
         .await

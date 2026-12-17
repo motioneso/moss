@@ -6,7 +6,8 @@
 //! auth role, the only role allowed to touch the session tables.
 //!
 //! The guards run in the TypeScript order (`packages/settings/src/routes.ts`). Deleting an
-//! account's data is not ported, so delete and reject answer 501 once every guard has passed.
+//! account's data is not ported, so delete answers 501 once every guard has passed. Reject
+//! removes a pending sign-up, which cannot hold data yet.
 
 use std::sync::Arc;
 
@@ -20,7 +21,7 @@ use tokio_postgres::Row;
 use uuid::Uuid;
 
 use crate::access::AccessContext;
-use crate::auth::{is_uuid, resolve_access, serialize_user, USER_FIELDS};
+use crate::auth::{delete_pending_user, is_uuid, resolve_access, serialize_user, USER_FIELDS};
 use crate::db::{DataContext, Database, RuntimeRole};
 use crate::error::{json_reply, ApiError};
 use crate::http::Platform;
@@ -83,7 +84,16 @@ async fn open_as_admin(
         Some(Extension(access)) => access,
         None => resolve_access(platform, headers).await?,
     };
-    let cx = DataContext::open(&platform.app, &access).await?;
+    admin_context(&platform.app, &access).await
+}
+
+/// Opens the actor's data context and refuses anyone the database does not list as an admin.
+/// The flag is read inside that context, so the check shares the transaction it guards.
+pub async fn admin_context(
+    app: &Database,
+    access: &AccessContext,
+) -> Result<DataContext, ApiError> {
+    let cx = DataContext::open(app, access).await?;
     let row = cx
         .db()
         .query_opt(
@@ -150,16 +160,28 @@ async fn audit(
     target: Uuid,
     metadata: Value,
 ) -> Result<(), ApiError> {
+    audit_event(cx, action, "user", &target.to_string(), metadata).await
+}
+
+/// Records one admin change. The metadata names what changed, never private content.
+pub async fn audit_event(
+    cx: &DataContext,
+    action: &str,
+    target_type: &str,
+    target_id: &str,
+    metadata: Value,
+) -> Result<(), ApiError> {
     cx.db()
         .execute(
             "INSERT INTO app.admin_audit_events \
                (id, actor_user_id, action, target_type, target_id, metadata, request_id, created_at) \
-             VALUES ($1, $2, $3, 'user', $4, $5, $6, now())",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, now())",
             &[
                 &Uuid::new_v4(),
                 &cx.actor_user_id(),
                 &action,
-                &target.to_string(),
+                &target_type,
+                &target_id,
                 &metadata,
                 &cx.access().request_id(),
             ],
@@ -235,8 +257,16 @@ async fn list_users(
     let cx = open_as_admin(&platform, pre_verified, &headers).await?;
     let sql = format!("SELECT {USER_FIELDS} FROM app.list_all_users()");
     let rows = cx.db().query(&sql, &[]).await?;
+    let actor = cx.actor_user_id();
     cx.commit().await?;
-    let users: Vec<Value> = rows.iter().map(serialize_user).collect();
+    let users: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let mut user = serialize_user(row);
+            user["isYou"] = Value::Bool(row.get::<_, Uuid>("id") == actor);
+            user
+        })
+        .collect();
     Ok(json_reply(200, &json!({ "users": users })))
 }
 
@@ -354,7 +384,7 @@ async fn demote(
     change_admin(&platform, pre_verified, &headers, &id, false).await
 }
 
-/// `tearDownAccount`'s guards. Nothing is deleted: a request that passes them gets 501.
+/// `tearDownAccount`'s guards. Delete answers 501 once they pass; reject removes the sign-up.
 async fn tear_down(
     platform: &Platform,
     pre_verified: Option<Extension<AccessContext>>,
@@ -378,11 +408,21 @@ async fn tear_down(
         cx.db().execute(LAST_ADMIN_LOCK, &[]).await?;
         ensure_another_active_admin(&cx, target).await?;
     }
+    if !require_pending {
+        cx.commit().await?;
+        return Err(ApiError::http(
+            501,
+            "Deleting an account is not available on this server yet",
+        ));
+    }
+    // The audit row commits only once the sign-up is gone, and a sign-up approved meanwhile
+    // stays.
+    if !delete_pending_user(&platform.auth, target).await? {
+        return Err(ApiError::http(409, "Only pending accounts can be rejected"));
+    }
+    audit(&cx, "user.reject", target, json!({ "status": "pending" })).await?;
     cx.commit().await?;
-    Err(ApiError::http(
-        501,
-        "Deleting an account is not available on this server yet",
-    ))
+    Ok(json_reply(200, &json!({ "success": true })))
 }
 
 async fn reject(
