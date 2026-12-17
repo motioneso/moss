@@ -44,18 +44,20 @@ reported running.
   on the live server and no credential value was read.
 - **Updates pane: Check now, and a second Check.** The project's Updates live test
   (`test:rust-updates-pane-server`, through `scripts/run-gate.sh`) ran on a throwaway server from
-  this exact build. As an administrator the pane's Check now finds a signed release (status 200).
-  I added a step to that test (commit `bf6c7ab3a`): a Check held open by a slow update feed, then a
+  this exact build. As an administrator the pane's Check now finds a signed release.
+  I added a step to that test (commits `bf6c7ab3a` and `a6052a7ad`): a Check held open by a slow update feed, then a
   second Check. The second answers 200 with "Moss is already checking or installing an update." and
-  the first still finishes with the release. A failed check keeps the found release, and a member
+  the first still finishes with the release (status 200, not failed). A failed check keeps the found release, and a member
   is refused the pane and every update action. All checks pass.
 - **Activity, Server log, What's new.** `test:rust-activity-log-server` passed on a throwaway server
   from this build, with a real Claude chat on the cheapest model. Its first run failed one check
   (the member's own chat line counted 0 straight after their chat). The rerun passed every check.
   The cause of the first failure is not known; no Activity code changed in this update.
 - **Settings panes.** `test:rust-settings-frame-server` passed (51 checks) on a throwaway server
-  from this build. An admin sees Your data, AI, Modules, Sharing, Backups, Updates, Desktop and
-  Servers; a member is refused the admin panes.
+  from this build. The administrator's menu printed Profile, Appearance, Assistant, Alerts, Your
+  data, Activity, What's new, AI, People, Modules, Sharing, Backups, Updates, Devices and Server
+  log (the test asserts Sharing, Backups and Updates; the browser hides the desktop-only Desktop
+  group). A member is refused the admin panes and their APIs.
 - **People and Devices.** The test needs a debug server build and was not rerun. No People or
   Devices code changed since F136, where it passed (68 checks); the only change is a small test
   edit.
