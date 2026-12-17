@@ -89,3 +89,13 @@ update CLI for every refusal, and checks that the same server process still
 serves that account after each one. Run it **only through `scripts/run-gate.sh`**
 with task-owned `CARGO_HOME`, `CARGO_TARGET_DIR` and explicit `RUSTUP_HOME`; see
 the repository's verify-gate skill. CI includes it in the host gate tier.
+
+## Provisioning real signing keys (Ruling D4)
+
+`moss-signing-keys` generates both the module registry and app update Ed25519
+PKCS#8 v2 signing keys in one sitting, writes owner-only private backup files to
+an empty private directory outside the repository, uploads all four GitHub
+Actions secrets via `gh secret set` reading stdin, and prints only the public
+halves, key IDs, secret names, and backup paths. See
+`docs/superpowers/reports/2026-12-14-phase8-key-command-f93.md` for the full
+operator steps.
