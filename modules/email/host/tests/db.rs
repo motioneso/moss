@@ -658,6 +658,51 @@ fn pending_mail_carries_the_local_day_own_addresses_and_known_senders() {
     assert_eq!(m["attempts"], 0);
 }
 
+/// The local day of the fixture mail (2026-01-02T03:04Z) with `locale` saved as `value`.
+fn received_day_with_locale(f: &Fixture, value: Value) -> Value {
+    f.rt.block_on(f.root.execute(
+        "INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES($1,'locale',$2)
+         ON CONFLICT(owner_user_id,key) DO UPDATE SET value_json=EXCLUDED.value_json",
+        &[&f.a, &value],
+    ))
+    .unwrap();
+    let batch = pending(f, f.a);
+    assert_eq!(batch["today"].as_str().unwrap().len(), 10);
+    batch["messages"][0]["receivedDay"].clone()
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn pending_mail_reads_the_zone_from_the_saved_locale_else_utc() {
+    let f = Fixture::new();
+    f.cache("tz", "Zone");
+    let cases = [
+        (
+            json!({"region":"en-US","timezone":"America/Los_Angeles","dateFormat":"12"}),
+            "2026-01-01",
+        ),
+        (
+            json!({"region":"en-US","timezone":"america/los_angeles","dateFormat":"24"}),
+            "2026-01-01",
+        ),
+        (json!("America/Los_Angeles"), "2026-01-01"),
+        (json!({"region":"en-US","timezone":"Mars/Olympus_Mons"}), "2026-01-02"),
+        (json!({"region":"en-US","timezone":"posix/America/Los_Angeles"}), "2026-01-02"),
+        (json!({"region":"en-US","timezone":7}), "2026-01-02"),
+        (json!({"region":"en-US"}), "2026-01-02"),
+        (json!("Mars/Olympus_Mons"), "2026-01-02"),
+        (json!(""), "2026-01-02"),
+        (json!(null), "2026-01-02"),
+    ];
+    for (locale, day) in cases {
+        assert_eq!(
+            received_day_with_locale(&f, locale.clone()),
+            day,
+            "locale {locale}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "Only through verify-gate"]
 fn a_stored_result_leaves_the_pending_list_and_failures_stop_at_five() {
