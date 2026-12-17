@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/app.css" />
     <link rel="stylesheet" href="/backup-screen.css" />
     <script src="/boot-theme.js"></script>
+    <script src="/status.js" defer></script>
     <script src="/backup-screen.js" defer></script>
   </head>
   <body>
@@ -17,6 +18,7 @@
           <h1>Backups</h1>
         </div>
         <button class="jds-btn jds-btn--primary" id="back-up" type="button">Back up now</button>
+        <p id="backup-status" aria-live="polite"></p>
       </header>
       <p id="status" role="status" aria-live="polite">Reading backups…</p>
       <div id="retry" hidden>
@@ -40,6 +42,20 @@
             <button class="jds-btn jds-btn--secondary jds-btn--sm" id="change-folder" type="button">
               Change
             </button>
+            <div class="jds-action-progress" id="folder-move" hidden>
+              <div
+                class="jds-progress"
+                id="folder-bar"
+                role="progressbar"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              >
+                <div class="jds-progress__fill" id="folder-fill"></div>
+              </div>
+              <p id="folder-moving" aria-live="polite"></p>
+            </div>
+            <p id="folder-status" aria-live="polite"></p>
           </div>
           <div class="backup-row">
             <label for="schedule">Schedule</label
@@ -48,6 +64,7 @@
               <option value="23">Daily at 23:00</option>
               <option value="off">Off</option>
             </select>
+            <p id="schedule-status" aria-live="polite"></p>
           </div>
           <div class="backup-row">
             <div>
@@ -104,17 +121,52 @@
         </form>
       </dialog>
       <dialog class="jds-dialog" id="folder-dialog" aria-labelledby="folder-title">
-        <form id="folder-form">
+        <form id="folder-form" novalidate>
           <div class="jds-dialog__head">
-            <h2 class="jds-dialog__title" id="folder-title">Folder</h2>
+            <h2 class="jds-dialog__title" id="folder-title">Change backup folder</h2>
           </div>
           <div class="jds-dialog__body backup-form">
-            <label for="folder-input">Folder</label
-            ><input class="jds-input" id="folder-input" required />
+            <div class="backup-pick" id="folder-pick" hidden>
+              <span class="backup-meta" id="folder-chosen">No folder chosen</span
+              ><button
+                class="jds-btn jds-btn--secondary jds-btn--sm"
+                id="choose-folder"
+                type="button"
+              >
+                Choose folder
+              </button>
+            </div>
+            <div class="backup-form" id="folder-typed">
+              <label for="folder-input">Folder path</label
+              ><input
+                class="jds-input"
+                id="folder-input"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+              />
+            </div>
+            <p id="folder-check" aria-live="polite"></p>
           </div>
           <div class="jds-dialog__foot">
             <button class="jds-btn jds-btn--quiet" id="folder-cancel" type="button">Cancel</button
-            ><button class="jds-btn jds-btn--primary" type="submit">Change</button>
+            ><button class="jds-btn jds-btn--primary" id="folder-continue" type="submit">
+              Continue
+            </button>
+          </div>
+        </form>
+      </dialog>
+      <dialog class="jds-dialog" id="move-dialog" aria-labelledby="move-title">
+        <form id="move-form">
+          <div class="jds-dialog__head">
+            <h2 class="jds-dialog__title" id="move-title"></h2>
+          </div>
+          <div class="jds-dialog__body">
+            <p class="backup-meta" id="move-desc"></p>
+          </div>
+          <div class="jds-dialog__foot">
+            <button class="jds-btn jds-btn--quiet" id="move-cancel" type="button">Cancel</button
+            ><button class="jds-btn jds-btn--primary" id="move-confirm" type="submit"></button>
           </div>
         </form>
       </dialog>
