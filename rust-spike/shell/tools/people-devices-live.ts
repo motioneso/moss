@@ -127,10 +127,21 @@ function check(ok: boolean, label: string) {
   console.log(`${ok ? "PASS" : "FAIL"}: ${label}`);
   if (!ok) failures.push(label);
 }
-const signUp = (name: string, email: string) =>
-  anonymous.post("/api/auth/sign-up/email", { headers, data: { name, email, password } });
-const signInApi = (person: APIRequestContext, email: string) =>
-  person.post("/api/auth/sign-in/email", { headers, data: { email, password } });
+// The server takes five sign-in or sign-up tries a minute from one address, so the script keeps
+// any 61 seconds to five tries.
+const tries: number[] = [];
+async function pace() {
+  if (tries.length >= 5) await delay(Math.max(0, tries[tries.length - 5] + 61_000 - Date.now()));
+  tries.push(Date.now());
+}
+async function signUp(name: string, email: string) {
+  await pace();
+  return anonymous.post("/api/auth/sign-up/email", { headers, data: { name, email, password } });
+}
+async function signInApi(person: APIRequestContext, email: string) {
+  await pace();
+  return person.post("/api/auth/sign-in/email", { headers, data: { email, password } });
+}
 const userId = async (email: string) =>
   (await root.query("SELECT id FROM app.users WHERE email = $1", [email])).rows[0]?.id as
     | string
@@ -140,6 +151,7 @@ const sha = (text: string) => createHash("sha256").update(text).digest("base64ur
 async function link(person: APIRequestContext, name: string, platform: "macos" | "android") {
   const verifier = randomBytes(32).toString("base64url");
   const asked = await anonymous.post("/api/companion/pair", {
+    headers,
     data: {
       deviceName: name,
       platform,
@@ -157,6 +169,7 @@ async function link(person: APIRequestContext, name: string, platform: "macos" |
   });
   assert.equal(decided.status(), 200, `approve ${name}: ${await decided.text()}`);
   const redeemed = await anonymous.post("/api/companion/pair/redeem", {
+    headers,
     data: { attemptId, verifier }
   });
   assert.equal(redeemed.status(), 200, `redeem ${name}`);
@@ -165,7 +178,7 @@ async function link(person: APIRequestContext, name: string, platform: "macos" |
 }
 const heartbeat = (token: string) =>
   anonymous.post("/api/companion/heartbeat", {
-    headers: { authorization: `Bearer ${token}` },
+    headers: { ...headers, authorization: `Bearer ${token}` },
     data: { appVersion: "1.0", osVersion: "15" }
   });
 
@@ -187,6 +200,7 @@ try {
   // The first account is the owner. The front door refuses every later sign-up, so the waiting
   // accounts are added inside PostgreSQL as an imported instance would carry them, with a copy of
   // the disposable hash, so no credential leaves the database.
+  await pace();
   const first = await owner.post("/api/auth/sign-up/email", {
     headers,
     data: { email: "alex@example.test", name: "Alex Morgan", password }
@@ -228,6 +242,7 @@ try {
 
   browser = await chromium.launch({ args: ["--no-sandbox", "--force-prefers-reduced-motion"] });
   const signIn = async (page: Page, email: string) => {
+    await pace();
     await page.goto(origin + "/sign-in");
     await page.getByLabel("Email", { exact: true }).fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
