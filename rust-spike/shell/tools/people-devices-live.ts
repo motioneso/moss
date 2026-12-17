@@ -147,19 +147,68 @@ const userId = async (email: string) =>
     | string
     | undefined;
 const sha = (text: string) => createHash("sha256").update(text).digest("base64url");
+// Installs Meetings as an admin does on the Modules screen: review, then install. Meetings owns
+// device linking and is not one of the modules a new server installs by itself.
+async function installMeetings(person: APIRequestContext) {
+  const step = async (path: string, data?: object) => {
+    const reply = data ? await person.post(path, { headers, data }) : await person.get(path);
+    assert([200, 202].includes(reply.status()), `${path}: ${reply.status()} ${await reply.text()}`);
+    return (await reply.json()) as { id: string; stage: string };
+  };
+  const settle = async (id: string, done: (stage: string) => boolean) => {
+    for (let attempt = 0; attempt < 240; attempt++) {
+      const operation = await step(`/api/modules/operations/${id}`);
+      if (done(operation.stage)) return operation.stage;
+      await delay(1_000);
+    }
+    throw new Error("Meetings install did not settle");
+  };
+  // The list answers 503 until the first-start install, which retries after 30 s, has finished.
+  let catalog = await person.get("/api/modules/catalog-view");
+  for (let attempt = 0; catalog.status() === 503 && attempt < 90; attempt++) {
+    await delay(2_000);
+    catalog = await person.get("/api/modules/catalog-view");
+  }
+  assert.equal(catalog.status(), 200, `module catalog: ${await catalog.text()}`);
+  const listed = (await catalog.json()) as { modules: { id: string; source: string }[] };
+  const meetings = listed.modules.find((m) => m.id === "meetings");
+  assert(meetings, "Meetings is in the module catalog");
+  const reviewed = await step("/api/modules/review", {
+    module: "meetings",
+    source: meetings.source
+  });
+  assert.equal(
+    await settle(reviewed.id, (stage) => stage !== "queued" && stage !== "checking"),
+    "reviewed"
+  );
+  const started = await step(`/api/modules/operations/${reviewed.id}/execute`, { approve: true });
+  assert.equal(
+    await settle(started.id, (stage) => stage === "succeeded" || stage === "failed"),
+    "succeeded",
+    "Meetings installs"
+  );
+}
 // Links a device the way the apps do: ask, approve as its owner, then redeem the credential.
 async function link(person: APIRequestContext, name: string, platform: "macos" | "android") {
   const verifier = randomBytes(32).toString("base64url");
-  const asked = await anonymous.post("/api/companion/pair", {
-    headers,
-    data: {
-      deviceName: name,
-      platform,
-      appVersion: "1.0",
-      osVersion: "15",
-      verifierHash: sha(verifier)
-    }
-  });
+  const ask = () =>
+    anonymous.post("/api/companion/pair", {
+      headers,
+      data: {
+        deviceName: name,
+        platform,
+        appVersion: "1.0",
+        osVersion: "15",
+        verifierHash: sha(verifier)
+      }
+    });
+  // Linking answers 503 until the first-start install has Meetings running. The pace stays
+  // inside the 20 link requests a minute one address may make.
+  let asked = await ask();
+  for (let attempt = 0; asked.status() === 503 && attempt < 36; attempt++) {
+    await delay(5_000);
+    asked = await ask();
+  }
   assert.equal(asked.status(), 200, `link request for ${name}`);
   const { attemptId, approvalPath } = await asked.json();
   const code = String(approvalPath).split("#code=")[1];
@@ -362,7 +411,13 @@ try {
   await jamieRow.getByRole("button", { name: "Make admin" }).click();
   await says(jamieRow, "Jamie Cole is an admin", "make admin reports on the row");
   check(
-    (await jamieRow.locator(".you-item__meta").innerText()).startsWith("Admin"),
+    await jamieRow
+      .locator(".you-item__meta", { hasText: /^Admin/ })
+      .waitFor({ timeout: 15_000 })
+      .then(
+        () => true,
+        () => false
+      ),
     "Jamie shows as Admin"
   );
   await jamieRow.getByRole("button", { name: "Remove admin" }).click();
@@ -377,7 +432,13 @@ try {
   await confirm(admin, "Deactivate", "Sam Lee", "people-deactivate-dialog");
   await says(samRow, "Sam Lee is deactivated", "deactivate reports on the row");
   check((await sam.get("/api/me", { headers })).status() === 401, "Sam's session ended");
-  check((await signInApi(sam, "sam@example.test")).status() !== 200, "Sam cannot sign in");
+  // Sign-in hands out a session, but every request on it is refused while deactivated.
+  await signInApi(sam, "sam@example.test");
+  const barred = await sam.get("/api/me", { headers });
+  check(
+    barred.status() === 403 && (await barred.json()).code === "account_deactivated",
+    `a deactivated account is refused (${barred.status()})`
+  );
   await shot(pane, "people-admin-deactivated");
   await samRow.getByRole("button", { name: "Reactivate" }).click();
   await says(samRow, "Sam Lee is active", "reactivate reports on the row");
@@ -389,15 +450,7 @@ try {
   await sam.dispose();
 
   // Devices. Alex has a Mac; Jamie has a Mac and a phone.
-  // Linking opens once the first-start install has put Meetings in place.
-  for (let attempt = 0; ; attempt++) {
-    const ready = await root.query(
-      "SELECT to_regclass('app.companion_devices_owner') IS NOT NULL AS ready"
-    );
-    if (ready.rows[0].ready) break;
-    assert(attempt < 240, "Meetings installs on first start");
-    await delay(500);
-  }
+  await installMeetings(owner);
   const studio = await link(owner, "Studio Mac", "macos");
   const kitchen = await link(jamie, "Kitchen Mac", "macos");
   await link(jamie, "Jamie's phone", "android");
