@@ -168,6 +168,16 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/backups/settings",
             "Update automatic backup settings",
         ),
+        admin_write(
+            "POST",
+            "/api/backups/folder/check",
+            "Check a folder before moving backups to it",
+        ),
+        admin_write(
+            "POST",
+            "/api/backups/folder",
+            "Move instance backups to a new folder",
+        ),
         admin_destructive(
             "POST",
             "/api/backups/restore",

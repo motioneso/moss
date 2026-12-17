@@ -39,6 +39,8 @@ pub fn routes(admin: Arc<Admin>) -> Router {
         .route("/api/backups", get(list).post(action))
         .route("/api/backups/settings", axum::routing::put(settings))
         .route("/api/backups/restore", post(restore))
+        .route("/api/backups/folder/check", post(check_folder))
+        .route("/api/backups/folder", post(move_folder))
         .with_state(admin)
 }
 async fn page(
@@ -50,23 +52,30 @@ async fn page(
     }
     Html(include_str!("../assets/backups.html")).into_response()
 }
-fn failure(code: &str) -> Response {
-    let message = match code {
+fn message(code: &str) -> &'static str {
+    match code {
         "app_keystore_locked" => "Your key store is locked.",
         "app_keystore_unavailable" => "No key store found.",
         "app_backup_verify_failed" => "Verify failed",
         "app_backup_wrong_key" => "These words do not open this backup.",
         "app_backup_damaged" => "This backup is damaged.",
-        "app_backup_busy" => "Reading backups…",
+        "app_backup_busy" => "Another backup task is running. Try again when it ends.",
         "app_backup_disk_full" => "The backups drive is full. Free some space and try again.",
         "app_backup_permission" => "Moss is not allowed to write to the backups folder.",
         "app_backup_database" => "Moss could not read its data to back it up.",
         "app_backup_failed" => "The backup failed. The server log says why.",
+        "app_backup_folder_missing" => "Folder not found.",
+        "app_backup_folder_inside" => "Choose a folder outside Moss's own data.",
+        "app_backup_folder_same" => "Backups already go to this folder.",
+        "app_backup_folder_taken" => "This folder already holds Moss backups.",
+        "app_backup_copy_mismatch" => "A copied backup did not match the original.",
         _ => "The backups folder is not reachable.",
-    };
+    }
+}
+fn failure(code: &str) -> Response {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
-        Json(json!({"code":code,"message":message})),
+        Json(json!({"code":code,"message":message(code)})),
     )
         .into_response()
 }
@@ -175,7 +184,7 @@ async fn list(
     }
     let instance = admin.instance.clone();
     match tokio::task::spawn_blocking(move || listing(&instance)).await {
-        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Ok(value)) => Json(with_move(&admin, value)).into_response(),
         Ok(Err(response)) => *response,
         _ => failure("app_backup_unavailable"),
     }
@@ -255,7 +264,7 @@ async fn action(
     })
     .await;
     match result {
-        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Ok(value)) => Json(with_move(&admin, value)).into_response(),
         Ok(Err(response)) => *response,
         _ => failure("app_backup_unavailable"),
     }
@@ -279,7 +288,6 @@ pub(crate) fn operation_lock(instance: &Path) -> Result<std::fs::File, Box<Respo
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
-    folder: Option<PathBuf>,
     hour: Option<u32>,
 }
 async fn settings(
@@ -298,12 +306,7 @@ async fn settings(
         }
         let mut saved = moss_backup::settings::read(&instance)
             .map_err(|_| operation_error("app_backup_unavailable"))?;
-        if let Some(parent) = pick.folder {
-            moss_backup::settings::relocate(&instance, &parent, &mut saved)
-                .map_err(|_| operation_error("app_backup_unavailable"))?;
-        } else {
-            saved.hour = pick.hour;
-        }
+        saved.hour = pick.hour;
         saved
             .save(&instance)
             .map_err(|_| operation_error("app_backup_unavailable"))?;
@@ -311,7 +314,149 @@ async fn settings(
     })
     .await
     {
-        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Ok(value)) => Json(with_move(&admin, value)).into_response(),
+        Ok(Err(response)) => *response,
+        _ => failure("app_backup_unavailable"),
+    }
+}
+/// The running or last folder move. It lives in memory, so a restart forgets a finished one;
+/// a move cut short by a restart leaves the old folder in use.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum FolderMove {
+    Moving { done: u64, total: u64 },
+    Done { moved: u64, folder: PathBuf, at: i64 },
+    Failed { code: &'static str, at: i64 },
+}
+impl FolderMove {
+    fn json(&self) -> Value {
+        match self {
+            Self::Moving { done, total } => json!({"state":"moving","done":done,"total":total}),
+            Self::Done { moved, folder, at } => {
+                json!({"state":"done","moved":moved,"folder":folder,"at":at})
+            }
+            Self::Failed { code, at } => {
+                json!({"state":"failed","code":code,"message":message(code),"at":at})
+            }
+        }
+    }
+}
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+fn set_move(admin: &Admin, requested: &Path, state: FolderMove) {
+    *admin
+        .folder_move
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((requested.to_path_buf(), state));
+}
+fn with_move(admin: &Admin, mut value: Value) -> Value {
+    let state = admin
+        .folder_move
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .map_or(Value::Null, |(requested, state)| {
+            let mut value = state.json();
+            // The page reports only the outcome of the folder it asked for.
+            value["requested"] = json!(requested);
+            value
+        });
+    value["move"] = state;
+    value
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Folder {
+    folder: PathBuf,
+}
+/// Checks a folder before a move: it exists, Moss can write there, and the backups fit.
+async fn check_folder(
+    State(admin): State<Arc<Admin>>,
+    Extension(access): Extension<AccessContext>,
+    Json(pick): Json<Folder>,
+) -> Response {
+    if let Err(response) = require_admin(&admin, &access).await {
+        return response;
+    }
+    let instance = admin.instance.clone();
+    match tokio::task::spawn_blocking(move || {
+        moss_backup::settings::check_folder(&instance, &pick.folder)
+    })
+    .await
+    {
+        Ok(Ok(check)) => Json(json!({
+            "destination": check.destination,
+            "count": check.count,
+            "bytes": check.bytes,
+            "free": check.free,
+            "fresh": check.fresh,
+        }))
+        .into_response(),
+        Ok(Err(problem)) => failure(problem.code()),
+        _ => failure("app_backup_unavailable"),
+    }
+}
+/// Starts a folder move and answers 202. The move holds the operation lock until it ends,
+/// and the page follows it through the listing's `move`.
+async fn move_folder(
+    State(admin): State<Arc<Admin>>,
+    Extension(access): Extension<AccessContext>,
+    Json(pick): Json<Folder>,
+) -> Response {
+    if let Err(response) = require_admin(&admin, &access).await {
+        return response;
+    }
+    let worker = admin.clone();
+    match tokio::task::spawn_blocking(move || {
+        let lock = operation_lock(&worker.instance)?;
+        let check = moss_backup::settings::check_folder(&worker.instance, &pick.folder)
+            .map_err(|problem| operation_error(problem.code()))?;
+        set_move(
+            &worker,
+            &pick.folder,
+            FolderMove::Moving {
+                done: 0,
+                total: check.count,
+            },
+        );
+        let started = json!({"count": check.count, "bytes": check.bytes, "fresh": check.fresh});
+        std::thread::spawn(move || {
+            let _lock = lock;
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                moss_backup::settings::relocate_with(
+                    &worker.instance,
+                    &pick.folder,
+                    &mut |done, total| {
+                        set_move(&worker, &pick.folder, FolderMove::Moving { done, total })
+                    },
+                )
+            }));
+            let state = match outcome {
+                Ok(Ok(moved)) => FolderMove::Done {
+                    moved: moved.count,
+                    folder: moved.folder,
+                    at: now_ms(),
+                },
+                Ok(Err(problem)) => {
+                    eprintln!("moss-server: backup folder move failed: {}", problem.code());
+                    FolderMove::Failed {
+                        code: problem.code(),
+                        at: now_ms(),
+                    }
+                }
+                Err(_) => FolderMove::Failed {
+                    code: "app_backup_unavailable",
+                    at: now_ms(),
+                },
+            };
+            set_move(&worker, &pick.folder, state);
+        });
+        Ok::<_, Box<Response>>(started)
+    })
+    .await
+    {
+        Ok(Ok(value)) => (StatusCode::ACCEPTED, Json(value)).into_response(),
         Ok(Err(response)) => *response,
         _ => failure("app_backup_unavailable"),
     }
@@ -441,6 +586,31 @@ mod tests {
         );
         assert_eq!(backup_cause("archive: broken pipe"), "app_backup_failed");
         assert_eq!(backup_cause("write fence: busy"), "app_backup_failed");
+    }
+    #[test]
+    fn every_folder_problem_has_its_own_message() {
+        use moss_backup::settings::FolderProblem::*;
+        let fallback = message("app_backup_unavailable");
+        for problem in [
+            NotFound,
+            InsideMoss,
+            Same,
+            HasBackups,
+            NoSpace,
+            NotWritable,
+            Mismatch,
+        ] {
+            assert_ne!(message(problem.code()), fallback, "{problem:?}");
+        }
+        let failed = FolderMove::Failed {
+            code: Mismatch.code(),
+            at: 1,
+        }
+        .json();
+        assert_eq!(failed["state"], "failed");
+        assert_eq!(failed["message"], "A copied backup did not match the original.");
+        let moving = FolderMove::Moving { done: 12, total: 40 }.json();
+        assert_eq!((moving["done"].as_u64(), moving["total"].as_u64()), (Some(12), Some(40)));
     }
     #[test]
     fn a_recorded_cause_survives_saving_and_reading_the_settings() {

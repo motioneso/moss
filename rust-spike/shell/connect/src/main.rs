@@ -54,6 +54,8 @@ const _: &str = RECOVERY_LINK;
 
 enum UserEvent {
     Ipc(String),
+    /// A page on this computer's server asked for a backup folder.
+    PickFolder(String),
     Notice {
         server: String,
         kind: String,
@@ -139,12 +141,15 @@ struct Opened {
     origin: String,
     certificate: Vec<u8>,
     os_trust: bool,
+    /// The server runs on this computer, so its folders are this computer's folders.
+    local: bool,
 }
 
 /// Declared in this order so the web view drops before the profile it uses.
 struct ServerView {
     id: String,
     origin: String,
+    local: bool,
     view: WebView,
     _profile: Box<WebContext>,
 }
@@ -637,6 +642,26 @@ impl App {
                     let _ = view
                         .view
                         .evaluate_script(&format!("window.mossNoticeAck?.({token});"));
+                }
+            }
+            UserEvent::PickFolder(server) => {
+                let current = |app: &Self| {
+                    app.current.as_ref() == Some(&server)
+                        && app.server.as_ref().is_some_and(|v| v.id == server && v.local)
+                };
+                if !current(self) {
+                    return;
+                }
+                let picked = restore_picker::choose_folder();
+                // The view may have changed while the picker was open.
+                if !current(self) {
+                    return;
+                }
+                let path = picked.map(|p| p.to_string_lossy().into_owned());
+                if let (Some(view), Ok(reply)) = (self.server.as_ref(), serde_json::to_string(&path)) {
+                    let _ = view
+                        .view
+                        .evaluate_script(&format!("window.mossFolderPicked?.({reply});"));
                 }
             }
             UserEvent::Ipc(body) => {
@@ -1597,6 +1622,7 @@ impl App {
                     origin,
                     certificate,
                     os_trust: matches!(&target, Target::Remote(remote) if remote.pin.is_empty()),
+                    local: matches!(&target, Target::Local { .. }),
                     })
                 }
                 Err(problem) => UserEvent::Show(problem_screen(&target, &problem)),
@@ -1766,6 +1792,12 @@ impl App {
     }
 
     fn server_view(&self, opened: &Opened, landing: &str) -> Result<ServerView, String> {
+        // A remote server's folders are on another computer, so only a local one gets the picker.
+        let picker = if opened.local {
+            "window.mossFolderPicker = true;"
+        } else {
+            ""
+        };
         let dir = self.store.profile(&opened.id)?;
         let mut profile = Box::new(WebContext::new(Some(dir)));
         let origin = opened.origin.clone();
@@ -1791,6 +1823,7 @@ impl App {
                 let server = opened.id.clone();
                 let origin = opened.origin.clone();
                 let data = self.store.data.clone();
+                let local = opened.local;
                 let pin = if opened.os_trust {
                     String::new()
                 } else {
@@ -1801,6 +1834,9 @@ impl App {
                         .is_ok_and(|u| u.origin().ascii_serialization() == origin)
                     {
                         if let Ok(message) = serde_json::from_str::<Value>(request.body()) {
+                            if local && message["pickFolder"].as_bool() == Some(true) {
+                                let _ = proxy.send_event(UserEvent::PickFolder(server.clone()));
+                            }
                             if message["heartbeat"].as_bool() == Some(true) {
                                 notifier::mark_app_active(&data, &server);
                             }
@@ -1842,6 +1878,7 @@ impl App {
                 }
             })
             .with_initialization_script("window.mossApp = true;")
+            .with_initialization_script(picker)
             .with_initialization_script(include_str!("../assets/notices.js"));
         let view = build(builder, &self.window);
         #[cfg(target_os = "linux")]
@@ -1855,6 +1892,7 @@ impl App {
         Ok(ServerView {
             id: opened.id.clone(),
             origin: opened.origin.clone(),
+            local: opened.local,
             view,
             _profile: profile,
         })

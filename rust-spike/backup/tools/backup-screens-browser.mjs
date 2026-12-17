@@ -3,6 +3,7 @@
 import { chromium } from "@playwright/test";
 import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
@@ -80,13 +81,29 @@ try {
     }
     return result;
   }
-  async function action(button, status, actor = page) {
+  async function action(button, status, actor = page, timeout = 180_000) {
     const response = actor.waitForResponse(
-      (r) => r.url() === config.origin + "/api/backups" && r.request().method() === "POST"
+      (r) => r.url() === config.origin + "/api/backups" && r.request().method() === "POST",
+      { timeout }
     );
     await button.click();
     assert.ok((await response).status() === status, "backup action returns expected status");
-    await actor.locator("#back-up:not([disabled])").waitFor();
+    await actor.locator("#back-up:not([disabled])").waitFor({ timeout });
+  }
+  const folderRow = page.locator(".backup-row", { has: page.locator("#change-folder") });
+  async function chooseFolder(folder) {
+    await page.locator("#change-folder:not([disabled])").click();
+    await page.locator("#folder-input").fill(folder);
+    await page.locator("#folder-continue").click();
+  }
+  async function moveFolder(folder, confirm) {
+    await chooseFolder(folder);
+    const dialog = page.locator("#move-dialog");
+    await dialog.waitFor();
+    await dialog.getByRole("button", { name: confirm, exact: true }).click();
+    const moving = page.locator("#folder-move:not([hidden])");
+    const finished = page.locator('#folder-status:is([data-state="done"], [data-state="settled"])');
+    return { moving, finished };
   }
   checkpoint = "access controls";
   const anonymous = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -95,6 +112,8 @@ try {
     ["GET", "/api/backups"],
     ["POST", "/api/backups", { action: "backup" }],
     ["PUT", "/api/backups/settings", { hour: null }],
+    ["POST", "/api/backups/folder/check", { folder: config.folder }],
+    ["POST", "/api/backups/folder", { folder: config.folder }],
     ["POST", "/api/backups/restore", { id: "missing", words: "" }]
   ]) {
     const response = await anonymous.request.fetch(config.origin + route, {
@@ -153,6 +172,8 @@ try {
   for (const [method, route, data] of [
     ["POST", "/api/backups", { action: "backup" }],
     ["PUT", "/api/backups/settings", { hour: null }],
+    ["POST", "/api/backups/folder/check", { folder: config.folder }],
+    ["POST", "/api/backups/folder", { folder: config.folder }],
     ["POST", "/api/backups/restore", { id: "missing", words: "" }]
   ]) {
     assert.ok(
@@ -444,18 +465,63 @@ try {
     assert.ok(await item.page.locator("#done").isHidden(), "completed restore stays dismissed");
   }
   console.log("ok: Open Moss clears completed restore across desktop, phone and reload");
-  checkpoint = "folder and schedule";
-  await page.getByRole("button", { name: "Change", exact: true }).click();
-  await page.locator("#folder-input").fill(config.folder);
-  await page.locator("#folder-form").getByRole("button", { name: "Change", exact: true }).click();
-  await page.locator("#back-up:not([disabled])").waitFor();
+  checkpoint = "refused folder";
+  await chooseFolder(path.join(config.folder, "missing"));
+  await page.locator('#folder-check[data-state="failed"]').waitFor();
+  assert.equal(await page.locator("#folder-check").innerText(), "Folder not found.");
+  assert.ok(await page.locator("#move-dialog").isHidden(), "a refused folder asks nothing more");
+  await page.locator("#folder-dialog").screenshot({
+    path: path.join(config.proof, "folder-refused-desktop.png")
+  });
+  await page.locator("#folder-cancel").click();
+  checkpoint = "folder move";
+  if (config.bulk) {
+    // Two larger real archives make the move last long enough to watch it advance,
+    // whichever order the folder lists them in.
+    const backUp = page.getByRole("button", { name: "Back up now", exact: true });
+    for (const name of ["bulk-1.bin", "bulk-2.bin"]) {
+      await writeFile(path.join(config.instance, "vault", name), randomBytes(config.bulk));
+      await action(backUp, 200, page, 900_000);
+    }
+  }
+  const before = await listing();
+  const original = before.settings.folder;
+  await chooseFolder(config.folder);
+  await page.locator("#move-dialog").waitFor();
+  assert.equal(
+    await page.locator("#move-title").innerText(),
+    `Move ${before.backups.length} backups?`
+  );
+  await page.locator("#move-dialog").screenshot({
+    path: path.join(config.proof, "folder-confirm-desktop.png")
+  });
+  await page.locator("#move-cancel").click();
+  await moveFolder(config.folder, "Move backups");
+  if (config.bulk) {
+    await page
+      .locator("#folder-moving", { hasText: /^Moving backups\. [1-9]\d* of \d+$/ })
+      .waitFor();
+    await folderRow.screenshot({ path: path.join(config.proof, "folder-moving-desktop.png") });
+  }
+  // The success line holds its full wording for a few seconds, then settles to a stamp.
+  await page.locator('#folder-status[data-state="done"]').waitFor({ timeout: 600_000 });
+  assert.match(
+    await page.locator("#folder-status").innerText(),
+    new RegExp(`Backups now go to .+\\. ${before.backups.length} moved\\.`)
+  );
+  await folderRow.screenshot({ path: path.join(config.proof, "folder-moved-desktop.png") });
   current = await listing();
   assert.equal(
     await realpath(path.dirname(current.settings.folder)),
     await realpath(config.folder),
     "folder selection persists inside the chosen directory"
   );
-  assert.ok(current.backups.length === 2, "folder change retains archive list");
+  assert.ok(current.backups.length === before.backups.length, "move retains archive list");
+  assert.ok(current.move.state === "done", "listing reports the finished move");
+  for (const entry of current.backups) {
+    assert.ok((await stat(path.join(original, entry.id + ".mossbak"))).isFile(), "old copy kept");
+    assert.ok((await stat(path.join(current.settings.folder, entry.id + ".mossbak"))).isFile());
+  }
   await page.locator("#schedule").selectOption("23");
   await page.locator("#schedule:not([disabled])").waitFor();
   assert.ok((await listing()).settings.hour === 23, "daily schedule persists");
@@ -478,10 +544,7 @@ try {
   await assert.rejects(stat(unavailable), { code: "ENOENT" });
   const replacement = config.folder + "-replacement";
   await mkdir(replacement);
-  await page.getByRole("button", { name: "Change", exact: true }).click();
-  await page.locator("#folder-input").fill(replacement);
-  await page.locator("#folder-form").getByRole("button", { name: "Change", exact: true }).click();
-  await page.locator("#back-up:not([disabled])").waitFor();
+  await (await moveFolder(replacement, "Use folder")).finished.waitFor({ timeout: 60_000 });
   current = await listing();
   assert.equal(await realpath(path.dirname(current.settings.folder)), await realpath(replacement));
   assert.ok(current.settings.hour === 23, "replacement folder preserves the saved schedule");
