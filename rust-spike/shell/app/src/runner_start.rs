@@ -155,6 +155,13 @@ impl RunnerShellData {
             }
         }
         if recall.count > 0 {
+            // A passage from a chat with no provenance record may hold outside content.
+            if recall.unknown_history && !thread.is_nil() {
+                self.inner.provenance.mark_outside(
+                    thread,
+                    crate::chat_provenance::OutsideSource::RecalledMemory,
+                );
+            }
             message.text = format!("{}\n\n{}", recall.text, message.text);
             let noun = if recall.count == 1 { "memory" } else { "memories" };
             if let Some(open) = self.inner.state.lock().expect("chat lock").turn.as_mut() {

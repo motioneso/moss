@@ -2,6 +2,7 @@
 use super::*;
 use crate::chat_saved::{ChatStore, Memory, Outcome, Replay, View};
 use moss_shell_contract::{ChatThreadSummary, StepStatus};
+use crate::chat_provenance::ProvenancePort;
 use uuid::Uuid;
 
 /// Remembers what the person said, and recalls it when a later message asks about it.
@@ -57,6 +58,8 @@ impl ChatStore for Remembers {
                 crate::chat_replay::memory_seed(&[], &hits)
             },
             count: hits.len(),
+            // A fact that says "imported" stands for a passage from a chat with no record.
+            unknown_history: hits.iter().any(|h| h.contains("imported")),
         })
     }
     fn replay(&self, _: Uuid) -> Result<Replay, String> {
@@ -137,4 +140,33 @@ fn a_saved_fact_is_recalled_on_a_later_message_and_shown_as_a_step() {
             "Tell me a joke"
         ]
     );
+}
+
+#[test]
+fn only_a_passage_from_a_chat_of_unknown_history_marks_the_conversation() {
+    let rig = Rig::new();
+    let store = Arc::new(Remembers {
+        inner: Memory::default(),
+        saved: Mutex::new(Vec::new()),
+        searched: Mutex::new(Vec::new()),
+    });
+    let provenance = crate::chat_provenance::MemoryProvenance::clean();
+    let data = RunnerShellData::with_store(
+        rig.root.clone(),
+        ME.into(),
+        Arc::new(Tools(Default::default())),
+        Limits::default(),
+        store.clone(),
+    )
+    .with_provenance(provenance.clone());
+    let thread = Uuid::from_u128(7);
+    ask_once(&rig, &data, "Remember: my dog is called Biscuit");
+    let (known, _) = ask_once(&rig, &data, "What is my dog called?");
+    assert!(known.contains("Biscuit"));
+    assert!(!provenance.is_tainted(thread), "a known-clean chat never marks");
+
+    ask_once(&rig, &data, "Remember: my cat is called Mittens (imported)");
+    let (old, _) = ask_once(&rig, &data, "What is my cat called, Mittens?");
+    assert!(old.contains("Mittens"));
+    assert!(provenance.is_tainted(thread), "unknown history marks the chat");
 }

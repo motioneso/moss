@@ -393,7 +393,7 @@ impl Pg {
                 .and_then(|s| s.model.get())
                 .map(|model| self.block(model.embed_query(actor, &words)))
         };
-        let passages: Vec<(String, String)> = match vector {
+        let (passages, unknown): (Vec<(String, String)>, bool) = match vector {
             Some(Ok(done)) => {
                 let literal = format!(
                     "[{}]",
@@ -406,16 +406,18 @@ impl Pg {
                 match self.run(move |db| {
                     Box::pin(async move { store::recall_candidates(db, &literal).await })
                 }) {
-                    Ok(found) => store::rank_candidates(found),
+                    Ok(found) => store::rank_flagged(found),
                     Err(_) => {
                         eprintln!("moss-server: could not search past conversations for recall");
-                        Vec::new()
+                        (Vec::new(), false)
                     }
                 }
             }
-            _ => Vec::new(),
+            _ => (Vec::new(), false),
         };
-        Ok(assemble_recall(&passages, &facts))
+        let mut recall = assemble_recall(&passages, &facts);
+        recall.unknown_history = unknown && recall.count > 0;
+        Ok(recall)
     }
 
     /// Runs one short transaction. Safe from a plain thread and from a runtime worker.
@@ -896,7 +898,11 @@ fn assemble_recall(passages: &[(String, String)], facts: &[String]) -> moss_chat
         .collect();
     let facts: Vec<String> = facts.iter().map(|f| clean(f)).collect();
     let (text, count) = chat_replay::memory_seed_counted(&passages, &facts);
-    moss_chat_store::Recall { text, count }
+    moss_chat_store::Recall {
+        text,
+        count,
+        unknown_history: false,
+    }
 }
 
 #[cfg(test)]
@@ -1014,16 +1020,17 @@ mod recall_tests {
         let cx = DataContext::open(&database, &AccessContext::new(me, Uuid::new_v4()))
             .await
             .unwrap();
-        let mut found: Vec<String> = store::recall_candidates(cx.db(), &vector)
+        let mut found: Vec<(String, bool)> = store::recall_candidates(cx.db(), &vector)
             .await
             .unwrap()
             .into_iter()
-            .map(|c| c.text)
+            .map(|c| (c.text, c.unknown))
             .collect();
         found.sort();
         let facts = store::active_facts(cx.db()).await.unwrap();
         cx.commit().await.unwrap();
-        assert_eq!(found, ["mine-clean"], "marked, unknown and foreign chats stay out");
+        let expect = [("mine-clean".to_owned(), false), ("mine-no-provenance".to_owned(), true)];
+        assert_eq!(found, expect, "known-marked and foreign chats stay out; unknown ones are flagged");
         assert_eq!(facts, ["my-fact"]);
 
         // Row security already hides other people's rows. As the table owner it does not, so
@@ -1034,15 +1041,15 @@ mod recall_tests {
         )
         .await
         .unwrap();
-        let mut bare: Vec<String> = store::recall_candidates(&root, &vector)
+        let mut bare: Vec<(String, bool)> = store::recall_candidates(&root, &vector)
             .await
             .unwrap()
             .into_iter()
-            .map(|c| c.text)
+            .map(|c| (c.text, c.unknown))
             .collect();
         bare.sort();
         let bare_facts = store::active_facts(&root).await.unwrap();
-        assert_eq!(bare, ["mine-clean"], "the owner filter alone keeps foreign chats out");
+        assert_eq!(bare, expect, "the owner filter alone keeps foreign chats out");
         assert_eq!(bare_facts, ["my-fact"], "the owner filter alone keeps foreign facts out");
     }
 }
