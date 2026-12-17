@@ -568,12 +568,34 @@ try {
     .locator("button[aria-haspopup=menu]")
     .first()
     .waitFor({ state: "attached", timeout: 60_000 });
-  await phone
+  const settled = await phone
     .getByText("Loading Today")
     .waitFor({ state: "detached", timeout: 60_000 })
-    .catch(() => undefined);
+    .then(
+      () => true,
+      () => false
+    );
+  const greeted = await phone
+    .getByText(/,\s*Jamie/i)
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
+    .then(
+      () => true,
+      () => false
+    );
+  const planned = await phone
+    .getByText("Your day, laid out")
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
+    .then(
+      () => true,
+      () => false
+    );
   check(
-    (await phone.getByText(/couldn.t load|could not be loaded/).count()) === 0,
+    settled &&
+      greeted &&
+      planned &&
+      (await phone.getByText(/couldn.t load|could not be loaded|failed to load/i).count()) === 0,
     "approved Jamie's Today loads on the second device"
   );
   await shot(phone.locator("body"), "second-device-approved");
