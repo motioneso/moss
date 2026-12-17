@@ -54,11 +54,11 @@ header cog, which stays the only way into module settings.
 | Appearance: theme                                   | `appearance`               | None                                                                    | missing | You / Appearance               |
 | Appearance: colour mode                             | `appearance`               | None                                                                    | missing | You / Appearance               |
 | Appearance: custom theme editor                     | `appearance`               | None                                                                    | missing | You / Appearance (later slice) |
-| Your assistant                                      | `assistant`                | None                                                                    | missing | You / Assistant                |
-| Assistant name                                      | `assistant-name`           | Fixed "Moss" in the standing instructions                               | missing | You / Assistant                |
-| Behaviour (tone, length)                            | `assistant-behavior`       | None                                                                    | missing | You / Assistant                |
+| Your assistant                                      | `assistant`                | You / Assistant pane (slice 5)                                          | present | You / Assistant                |
+| Assistant name                                      | `assistant-name`           | You / Assistant; chat uses the saved name                               | present | You / Assistant                |
+| Behaviour (tone, length)                            | `assistant-behavior`       | You / Assistant: Brief, Balanced or Detailed answers                    | partial | You / Assistant                |
 | Chat panel position                                 | `assistant-chat-panel`     | Chat drawer, no setting                                                 | moved   | Chat drawer behaviour          |
-| Approvals and approved scopes                       | `assistant-approvals`      | Auto-approve section coming in Settings / AI (JS-684)                   | partial | You / Assistant                |
+| Approvals and approved scopes                       | `assistant-approvals`      | Personal auto-approve in You / Assistant; no approved scopes list       | partial | You / Assistant                |
 | Fast model                                          | `assistant-fast-model`     | Settings / AI chooses the chat model                                    | partial | This server / AI               |
 | Priorities                                          | `priorities`               | None                                                                    | missing | Parked (question 5)            |
 | Memory and context                                  | `memory`                   | Memory cog                                                              | moved   | Memory cog                     |
@@ -73,8 +73,8 @@ header cog, which stays the only way into module settings.
 | Check-ins                                           | `alerts-checkins`          | Phase 8 moved it to the Briefings cog                                   | moved   | Briefings cog                  |
 | Moss check-ins (heartbeat) and proactive monitoring | `alerts-checkins`          | Briefings module serves the heartbeat and proactive monitoring settings | moved   | Briefings cog                  |
 | Automatic email alerts                              | `alerts`                   | Switch in the Briefings cog check-ins view                              | moved   | Briefings cog                  |
-| Email digest (time, time zone)                      | `alerts`                   | Digest saved and sent by the server; no screen                          | partial | You / Alerts                   |
-| Push level (Quiet, Balanced, Proactive)             | `alerts`                   | Read by the server when sending pushes; no screen                       | partial | You / Alerts                   |
+| Email digest (time, time zone)                      | `alerts`                   | You / Alerts (slice 5)                                                  | present | You / Alerts                   |
+| Push level (Quiet, Balanced, Proactive)             | `alerts`                   | You / Alerts (slice 5)                                                  | present | You / Alerts                   |
 | Connections                                         | `connections`              | Connections cog                                                         | moved   | Connections cog                |
 | Connections: app panel                              | `connections-app-panel`    | Connections cog                                                         | moved   | Connections cog                |
 | Connections: tools                                  | `connections-tools`        | Connections cog                                                         | moved   | Connections cog                |
@@ -120,8 +120,8 @@ header cog, which stays the only way into module settings.
 | Share on your network                                           | `rust-network-sharing`, `rust-trusted-address` | Standalone page; success clears the status line                          | new, partial | This server / Sharing                                   |
 | Detailed logging                                                | `rust-network-sharing`                         | Standalone page; saves silently                                          | new, partial | This server / Sharing                                   |
 | Connected devices (phones, rings, computers, meeting recorders) | pairing routes                                 | Pairing flows work; no list to see or remove them                        | new, missing | This server / Devices                                   |
-| Standing instructions for chat                                  | chat spec section 3.5                          | Built automatically; the person cannot see or add to them                | new, missing | You / Assistant                                         |
-| Auto-approve actions (YOLO)                                     | JS-684                                         | Coming as a section in Settings / AI                                     | new, partial | You / Assistant (personal), This server / AI (instance) |
+| Standing instructions for chat                                  | chat spec section 3.5                          | You / Assistant shows them read only, with Your instructions underneath  | new, present | You / Assistant                                         |
+| Auto-approve actions (YOLO)                                     | JS-684                                         | Personal switch in You / Assistant; instance switch in Settings / AI     | new, present | You / Assistant (personal), This server / AI (instance) |
 | Module automatic updates and quiet time                         | Modules page                                   | Per-module switches, silent on success                                   | new, present | This server / Modules                                   |
 | Start Moss at login                                             | desktop app                                    | Desktop settings                                                         | new, present | This computer                                           |
 | Update automatically                                            | desktop app                                    | Desktop settings                                                         | new, present | This computer                                           |
@@ -165,6 +165,8 @@ These stay behind each module's header cog. The Settings page never links to the
 | `/settings`                    | `settings`, `rust-settings`     | Settings index (slice 3)            | Settings index        |
 | `/settings/profile`            | `profile`, `rust-profile`       | Profile pane (slice 4)              | You / Profile         |
 | `/settings/appearance`         | `appearance`, `rust-appearance` | Appearance pane (slice 4)           | You / Appearance      |
+| `/settings/assistant`          | `assistant`, `rust-assistant`   | Assistant pane (slice 5)            | You / Assistant       |
+| `/settings/alerts`             | `alerts`, `rust-alerts`         | Alerts pane (slice 5)               | You / Alerts          |
 | `/settings/ai`                 | `aiproviders`                   | AI page in the app frame            | This server / AI      |
 | `/settings/modules`            | `modules`                       | Modules page in the app frame       | This server / Modules |
 | `/settings/modules/registries` | `instmods`                      | Module sources                      | This server / Modules |
