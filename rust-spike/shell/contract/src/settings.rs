@@ -58,7 +58,7 @@ const GROUPS: [(&str, &str, bool); 3] = [
 ];
 
 /// Spec section 4.2 order. Panes with nothing built behind them yet are left out.
-const PANES: [PaneDef; 14] = [
+const PANES: [PaneDef; 17] = [
     PaneDef {
         group: "you",
         slug: "profile",
@@ -98,6 +98,22 @@ const PANES: [PaneDef; 14] = [
         icon: "download",
         href: "/settings/data",
         access: PaneAccess::WithJobs,
+    },
+    PaneDef {
+        group: "you",
+        slug: "activity",
+        label: "Activity",
+        icon: "activity",
+        href: "/settings/activity",
+        access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "you",
+        slug: "whatsnew",
+        label: "What's new",
+        icon: "star",
+        href: "/settings/whatsnew",
+        access: PaneAccess::Everyone,
     },
     PaneDef {
         group: "server",
@@ -154,6 +170,14 @@ const PANES: [PaneDef; 14] = [
         icon: "smartphone",
         href: "/settings/devices",
         access: PaneAccess::Everyone,
+    },
+    PaneDef {
+        group: "server",
+        slug: "log",
+        label: "Server log",
+        icon: "list",
+        href: "/settings/log",
+        access: PaneAccess::Admin,
     },
     PaneDef {
         group: "computer",
@@ -258,7 +282,7 @@ mod tests {
         }
         assert_eq!(
             slugs(&settings_groups(false, ALL)),
-            ["profile", "appearance", "assistant", "alerts", "data", "ai", "modules", "devices", "desktop", "servers"]
+            ["profile", "appearance", "assistant", "alerts", "data", "activity", "whatsnew", "ai", "modules", "devices", "desktop", "servers"]
         );
     }
 
@@ -266,7 +290,7 @@ mod tests {
     fn an_admin_gets_every_pane_in_spec_order() {
         assert_eq!(
             slugs(&settings_groups(true, ALL)),
-            ["profile", "appearance", "assistant", "alerts", "data", "ai", "people", "modules", "sharing", "backups", "updates", "devices", "desktop", "servers"]
+            ["profile", "appearance", "assistant", "alerts", "data", "activity", "whatsnew", "ai", "people", "modules", "sharing", "backups", "updates", "devices", "log", "desktop", "servers"]
         );
     }
 
@@ -302,6 +326,9 @@ mod tests {
         assert_eq!(pane_for_path("/settings/sharing"), Some(Some("sharing")));
         assert_eq!(pane_for_path("/settings/backups"), Some(Some("backups")));
         assert_eq!(pane_for_path("/settings/updates"), Some(Some("updates")));
+        assert_eq!(pane_for_path("/settings/activity"), Some(Some("activity")));
+        assert_eq!(pane_for_path("/settings/whatsnew"), Some(Some("whatsnew")));
+        assert_eq!(pane_for_path("/settings/log"), Some(Some("log")));
         assert_eq!(pane_for_path("/settings/ai"), Some(Some("ai")));
         assert_eq!(pane_for_path("/settings/people"), Some(Some("people")));
         assert_eq!(pane_for_path("/settings/devices"), Some(Some("devices")));

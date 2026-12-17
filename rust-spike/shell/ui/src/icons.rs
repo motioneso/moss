@@ -56,6 +56,12 @@ pub const USER: &str = r##"<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"><
 
 pub const PALETTE: &str = r##"<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"></path><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>"##;
 
+pub const ACTIVITY: &str = r##"<path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>"##;
+
+pub const STAR: &str = r##"<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path>"##;
+
+pub const LIST: &str = r##"<path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"></path>"##;
+
 /// Lucide icon by the name the server uses in navigation entries.
 pub const USERS: &str = r##"<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>"##;
 
@@ -86,6 +92,9 @@ pub fn by_name(name: &str) -> &'static str {
         "users" => USERS,
         "smartphone" => SMARTPHONE,
         "palette" => PALETTE,
+        "activity" => ACTIVITY,
+        "star" => STAR,
+        "list" => LIST,
         _ => ELLIPSIS,
     }
 }
