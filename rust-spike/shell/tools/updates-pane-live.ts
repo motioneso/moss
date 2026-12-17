@@ -18,7 +18,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -28,6 +28,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  realpathSync,
   writeFileSync
 } from "node:fs";
 import { createServer } from "node:https";
@@ -67,6 +68,21 @@ writeFileSync(join(programs, "current"), "7.0.0");
 // The updater writes its work folders beside the instance, so it gets a parent of its own.
 const instance = join(out, "servers", "instance");
 mkdirSync(instance, { recursive: true, mode: 0o700 });
+
+// Register the server with its program folder, as a first install does, or the server refuses to start.
+const realPrograms = realpathSync(programs);
+const realInstance = realpathSync(instance);
+writeFileSync(
+  join(instance, "program-generation.json"),
+  JSON.stringify({ programs: realPrograms, version: "7.0.0", instance: realInstance }),
+  { mode: 0o600 }
+);
+mkdirSync(join(programs, "instances"), { mode: 0o700 });
+writeFileSync(
+  join(programs, "instances", `${createHash("sha256").update(realInstance).digest("hex")}.json`),
+  JSON.stringify(realInstance),
+  { mode: 0o600 }
+);
 
 const claim = (name: string) =>
   execFileSync("devports", ["claim", `${name}-${process.pid}`], { encoding: "utf8" }).trim();
@@ -390,7 +406,7 @@ try {
   await installButton.click();
   const dialog = adminPage.getByRole("dialog");
   await dialog.getByText("Install Moss 7.1.0?").first().waitFor();
-  await shot(adminPage, "admin-install-confirm", "[role=dialog]");
+  await shot(adminPage, "admin-install-confirm", "dialog[open]");
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   await delay(1_000);
