@@ -34,6 +34,7 @@ mod backups;
 mod chat_approvals;
 mod chat_attachment_setup;
 mod chat_completed;
+mod chat_diagnostics;
 mod chat_mute;
 mod chat_provenance;
 mod chat_replay;

@@ -245,9 +245,10 @@ mod tests {
         assert!(validate_ids_only_payload(CHAT_JOB_NOTIFY, &payload).is_ok());
 
         // Injecting prompt text, tool output, private content, or a secret MUST be rejected.
+        let fake_secret = format!("secret-prompt-text-{}", "X".repeat(16));
         for forbidden_key in ["prompt", "text", "output", "secret", "summary"] {
             let mut leaked = payload.clone();
-            leaked["params"][forbidden_key] = json!("sk-live-secret-prompt-text");
+            leaked["params"][forbidden_key] = json!(fake_secret);
             assert_eq!(
                 validate_ids_only_payload(CHAT_JOB_NOTIFY, &leaked),
                 Err(Error::InvalidPayload),

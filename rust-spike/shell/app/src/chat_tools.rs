@@ -101,6 +101,7 @@ impl ChatTools for InstalledTools {
         if self.app_actions.is_some() {
             tools.extend(crate::app_actions::tool_defs());
         }
+        tools.extend(crate::chat_diagnostics::tool_defs());
         let application = self
             .modules
             .lock()
@@ -120,6 +121,9 @@ impl ChatTools for InstalledTools {
                     || def.wire_name == crate::app_actions::FIND_ACTION_WIRE
                     || def.wire_name == crate::app_actions::READ_SOURCE_WIRE
                     || def.wire_name == crate::app_actions::CALL_ACTION_WIRE
+                    || def.wire_name == crate::chat_diagnostics::READ_JOB_HISTORY_WIRE
+                    || def.wire_name == crate::chat_diagnostics::READ_RECENT_ERRORS_WIRE
+                    || def.wire_name == crate::chat_diagnostics::READ_CONNECTION_HEALTH_WIRE
                 {
                     continue;
                 }
@@ -290,6 +294,27 @@ impl ChatTools for InstalledTools {
             }
             if wire == crate::app_actions::CALL_ACTION_WIRE {
                 return self.run_app_call_action(&arguments);
+            }
+            if wire == crate::chat_diagnostics::READ_JOB_HISTORY_WIRE {
+                return self.block_on(crate::chat_diagnostics::read_job_history(
+                    &self.database,
+                    &self.access,
+                    &arguments,
+                ));
+            }
+            if wire == crate::chat_diagnostics::READ_RECENT_ERRORS_WIRE {
+                return self.block_on(crate::chat_diagnostics::read_recent_errors(
+                    &self.database,
+                    &self.access,
+                    &arguments,
+                ));
+            }
+            if wire == crate::chat_diagnostics::READ_CONNECTION_HEALTH_WIRE {
+                return self.block_on(crate::chat_diagnostics::read_connection_health(
+                    &self.database,
+                    &self.access,
+                    &arguments,
+                ));
             }
         }
         let application = self
