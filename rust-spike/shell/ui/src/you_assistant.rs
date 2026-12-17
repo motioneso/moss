@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::you_settings::{busy, send, PaneHead, Row};
 
-const INSTRUCTIONS_DONE: &str = "Instructions saved. Moss uses them from the next message.";
+const INSTRUCTIONS_DONE: &str = "Instructions saved.";
 
 #[derive(Deserialize, Clone, PartialEq)]
 struct Assistant {
@@ -64,6 +64,15 @@ pub fn AssistantPane() -> impl IntoView {
         instructions.set(view.instructions.clone());
         saved.set(Some(view));
     };
+    // A save settles only its own field, so unsaved typing elsewhere on the pane survives.
+    let settle = move |key: &str, view: Assistant| {
+        match key {
+            "assistant:name" => name.set(view.name.clone()),
+            "assistant:answers" => answers.set(view.answers.clone()),
+            _ => instructions.set(view.instructions.clone()),
+        }
+        saved.set(Some(view));
+    };
     let load_told = move || {
         spawn_local(async move {
             if let Ok(v) = crate::api::get_json::<Value>("/api/me/assistant/told").await {
@@ -93,7 +102,7 @@ pub fn AssistantPane() -> impl IntoView {
     load_told();
     load_yolo();
 
-    // One field per save. The reply is the saved whole, so every field settles to it.
+    // One field per save. The reply is the saved whole; only the saved field takes it.
     let save = move |key: &'static str, path: &'static str, body: Value, done: &'static str| {
         if store.is_busy(key) {
             return;
@@ -105,7 +114,7 @@ pub fn AssistantPane() -> impl IntoView {
             let outcome = match outcome {
                 Ok(v) => match serde_json::from_value::<Assistant>(v) {
                     Ok(view) => {
-                        show(view);
+                        settle(key, view);
                         load_told();
                         Ok(done.to_string())
                     }

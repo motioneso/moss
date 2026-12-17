@@ -7,6 +7,7 @@ use crate::chat_instructions::{self, PERSONA_KEY};
 use safety_core::access::AccessContext;
 use safety_core::db::{DataContext, Database, RuntimeRole};
 use serde_json::{json, Value};
+use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client, NoTls};
 use uuid::Uuid;
 
@@ -106,7 +107,13 @@ async fn assistant_settings_people_cannot_change_or_read_each_other() {
                 .unwrap();
             let changed = cx.db().execute(sql, &[&owner]).await;
             let _ = cx.commit().await;
-            changed.unwrap_or(0)
+            // Row security either filters the rows out or refuses the new row; any other
+            // error would hide a broken statement, so it fails the test.
+            match changed {
+                Ok(rows) => rows,
+                Err(e) if e.code() == Some(&SqlState::INSUFFICIENT_PRIVILEGE) => 0,
+                Err(e) => panic!("aimed write failed for another reason: {e:?}"),
+            }
         }
     };
     const RENAME_ASSISTANT: &str = "UPDATE app.preferences
@@ -132,18 +139,21 @@ async fn assistant_settings_people_cannot_change_or_read_each_other() {
     );
     assert_eq!(saved(&root, owner, "yolo.enabled").await, None);
 
-    // Row security is what stops step 3: without it the same statement renames the owner's
-    // assistant.
+    // Row security is what stops step 3: without it the same statements land.
     root.batch_execute("ALTER TABLE app.preferences DISABLE ROW LEVEL SECURITY")
         .await
         .unwrap();
-    let unguarded = aimed(other, RENAME_ASSISTANT).await;
+    let unguarded = [
+        aimed(other, RENAME_ASSISTANT).await,
+        aimed(other, RAISE_LEVEL).await,
+        aimed(other, TURN_ON_AUTO_APPROVE).await,
+    ];
     root.batch_execute(
         "ALTER TABLE app.preferences ENABLE ROW LEVEL SECURITY; ALTER TABLE app.preferences FORCE ROW LEVEL SECURITY",
     )
     .await
     .unwrap();
-    assert_eq!(unguarded, 1, "without row security the aimed rename lands");
+    assert_eq!(unguarded, [1, 1, 1], "without row security the aimed writes land");
 
     root.execute(
         "DELETE FROM app.preferences WHERE owner_user_id = ANY($1)",
