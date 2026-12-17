@@ -308,6 +308,12 @@ try {
     data: { email: "updates-admin@example.test", name: "Updates Admin", password }
   });
   assert.equal(signup.status(), 200, "owner sign-up");
+  // Module setup creates the job queue once the owner exists. Wait so health reads settled.
+  for (let i = 0; ; i++) {
+    if (readFileSync(join(out, "server.log"), "utf8").includes("module host is running")) break;
+    assert(i < 150 && server.exitCode === null, "module host never came up");
+    await delay(1000);
+  }
   const adminId = (await signup.json()).user.id as string;
   const memberId = randomUUID();
   await root.query(
@@ -460,13 +466,7 @@ try {
   );
   await shot(memberPage, "member-updates-address");
 
-  // 5. Health after a minute idle: background jobs still read as running. Module setup
-  // creates the queue after the owner signs up, so wait for it first.
-  for (let i = 0; ; i++) {
-    if (readFileSync(join(out, "server.log"), "utf8").includes("module host is running")) break;
-    assert(i < 150 && server.exitCode === null, "module host never came up");
-    await delay(1000);
-  }
+  // 5. Health after a minute idle: background jobs still read as running.
   await delay(65_000);
   const later = await (await admin.get("/api/server/health", { headers })).json();
   const jobs = later.helpers.find((h: { name: string }) => h.name === "Background jobs");
