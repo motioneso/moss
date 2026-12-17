@@ -78,6 +78,7 @@ impl ShellData for StubShellData {
             ],
             chat_unread: 1,
             sample_data: true,
+            settings: crate::settings::settings_groups(false, false),
         }
     }
 

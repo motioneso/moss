@@ -36,24 +36,16 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 shell.nav[0].links.push(moss_shell_contract::NavLink {
                     path: "/notifications".into(), label: "Notifications".into(), icon: "bell".into(), unread: 0,
                 });
-                let mut settings_links = vec![moss_shell_contract::NavLink {
-                    path: "/settings/ai".into(),
-                    label: "AI".into(),
-                    icon: "settings".into(),
-                    unread: 0,
-                }];
-                if d.can_install_modules {
-                    settings_links.push(moss_shell_contract::NavLink {
-                        path: "/settings/modules".into(),
-                        label: "Modules".into(),
-                        icon: "package".into(),
-                        unread: 0,
-                    });
-                }
                 shell.nav.push(moss_shell_contract::NavSection {
-                    label: Some("Settings".into()),
-                    links: settings_links,
+                    label: None,
+                    links: vec![moss_shell_contract::NavLink {
+                        path: "/settings".into(),
+                        label: "Settings".into(),
+                        icon: "settings".into(),
+                        unread: 0,
+                    }],
                 });
+                shell.settings = moss_shell_contract::settings::settings_groups(shell.account.is_admin, d.can_install_modules);
                 let is_owner = cx
                     .db()
                     .query_opt("SELECT is_bootstrap_owner FROM app.users WHERE id=$1::uuid", &[&access.actor_user_id()])
