@@ -520,11 +520,16 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                if app.tray.is_some() {
+                if hides_on_close(app.tray.is_some()) {
                     app.window.set_visible(false);
                 } else {
                     *control_flow = ControlFlow::Exit;
                 }
+            }
+            // A click on the Dock icon. Only macOS sends it.
+            Event::Reopen { .. } => {
+                app.window.set_minimized(false);
+                app.bring_forward();
             }
             Event::UserEvent(event) => app.handle(event),
             _ => {}
@@ -533,6 +538,13 @@ fn main() {
             *control_flow = ControlFlow::Exit;
         }
     });
+}
+
+/// True when the close button hides the window instead of quitting. A Mac app keeps running
+/// with its window closed, and its Dock icon brings the window back. Elsewhere the window hides
+/// to the tray, and the app quits when there is no tray.
+fn hides_on_close(tray: bool) -> bool {
+    cfg!(target_os = "macos") || tray
 }
 
 fn build(builder: WebViewBuilder, window: &Window) -> WebView {
@@ -652,7 +664,10 @@ impl App {
             UserEvent::PickFolder(server) => {
                 let current = |app: &Self| {
                     app.current.as_ref() == Some(&server)
-                        && app.server.as_ref().is_some_and(|v| v.id == server && v.local)
+                        && app
+                            .server
+                            .as_ref()
+                            .is_some_and(|v| v.id == server && v.local)
                 };
                 if !current(self) {
                     return;
@@ -663,7 +678,9 @@ impl App {
                     return;
                 }
                 let path = picked.map(|p| p.to_string_lossy().into_owned());
-                if let (Some(view), Ok(reply)) = (self.server.as_ref(), serde_json::to_string(&path)) {
+                if let (Some(view), Ok(reply)) =
+                    (self.server.as_ref(), serde_json::to_string(&path))
+                {
                     let _ = view
                         .view
                         .evaluate_script(&format!("window.mossFolderPicked?.({reply});"));
@@ -1978,5 +1995,24 @@ mod app_page_tests {
             "http://moss-app.localhost.example.com/index.html"
         ));
         assert!(!is_app_page("https://example.com/moss-app://localhost/"));
+    }
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::hides_on_close;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn mac_close_button_always_hides_the_window() {
+        assert!(hides_on_close(true));
+        assert!(hides_on_close(false));
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn close_button_hides_to_the_tray_or_quits() {
+        assert!(hides_on_close(true));
+        assert!(!hides_on_close(false));
     }
 }

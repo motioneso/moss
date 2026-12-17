@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, Once};
 
 static EVENTS: Mutex<Option<Box<dyn Fn(Action) + Send>>> = Mutex::new(None);
-/// Quit Moss in the app menu. Kept apart from `EVENTS`, which lives only as long as the tray.
-static MENU_QUIT: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
+/// The menu bar's own items. Kept apart from `EVENTS`, which lives only as long as the tray.
+static MENU: Mutex<Option<Box<dyn Fn(MenuAction) + Send>>> = Mutex::new(None);
 static REGISTER: Once = Once::new();
 static DELEGATE: Once = Once::new();
 /// The data folder that clicked alerts hand their page request to.
@@ -56,12 +56,18 @@ unsafe extern "C-unwind" fn quit(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
         }
     }
 }
-unsafe extern "C-unwind" fn menu_quit(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
-    if let Ok(quit) = MENU_QUIT.lock() {
-        if let Some(quit) = quit.as_ref() {
-            quit();
+fn menu_action(action: MenuAction) {
+    if let Ok(menu) = MENU.lock() {
+        if let Some(menu) = menu.as_ref() {
+            menu(action);
         }
     }
+}
+unsafe extern "C-unwind" fn menu_quit(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
+    menu_action(MenuAction::Quit);
+}
+unsafe extern "C-unwind" fn menu_settings(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
+    menu_action(MenuAction::Settings);
 }
 unsafe extern "C-unwind" fn update(_: *mut AnyObject, _: Sel, menu: *mut AnyObject) {
     let status = super::server_status();
@@ -118,6 +124,7 @@ unsafe fn register_actions() {
                 (sel!(checkUpdates:), check_updates),
                 (sel!(quit:), quit),
                 (sel!(menuQuit:), menu_quit),
+                (sel!(menuSettings:), menu_settings),
                 (sel!(menuNeedsUpdate:), update),
             ] {
                 let implementation = std::mem::transmute::<
@@ -170,90 +177,142 @@ pub fn tray(action: impl Fn(Action) + Send + 'static) -> Option<Tray> {
     }
 }
 
-/// Command, Shift and Option bits of `NSEventModifierFlags`.
+/// Command, Shift, Option and Control bits of `NSEventModifierFlags`.
 const COMMAND: usize = 1 << 20;
 const SHIFT: usize = 1 << 17;
 const OPTION: usize = 1 << 19;
+const CONTROL: usize = 1 << 18;
 
-/// The menu bar's app and Edit menus.
+/// What a menu bar item asks the app to do. Every other item goes straight to AppKit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuAction {
+    Quit,
+    Settings,
+}
+
+/// The menu bar's app, Edit, View and Window menus.
 ///
-/// AppKit delivers Command-key editing shortcuts (paste, copy, cut, select all, undo) only
-/// through menu items that carry them. Without an Edit menu, Cmd+V never reaches the page.
-/// Editing items have no target, so AppKit sends them to the focused web view.
-pub fn app_menu(quit: impl Fn() + Send + 'static) {
+/// AppKit delivers Command-key shortcuts (paste, copy, close, minimize, quit) only through menu
+/// items that carry them. Without an Edit menu, Cmd+V never reaches the page. Items with no
+/// target go to the focused web view, its window or the application.
+pub fn app_menu(action: impl Fn(MenuAction) + Send + 'static) {
     static INSTALL: Once = Once::new();
-    if let Ok(mut slot) = MENU_QUIT.lock() {
-        *slot = Some(Box::new(quit));
+    if let Ok(mut slot) = MENU.lock() {
+        *slot = Some(Box::new(action));
     }
-    // SAFETY: called on tao's main thread after creating the NSApplication. The Quit target
+    // SAFETY: called on tao's main thread after creating the NSApplication. The menu target
     // is never released, because a menu item does not retain its target and the menu bar
     // lives as long as the app.
     INSTALL.call_once(|| unsafe {
-        register_actions();
-        let (Some(app_class), Some(menu_class), Some(item_class), Some(actions)) = (
-            AnyClass::get(c"NSApplication"),
-            AnyClass::get(c"NSMenu"),
-            AnyClass::get(c"NSMenuItem"),
-            AnyClass::get(c"MossDesktopActions"),
-        ) else {
+        let Some(app_class) = AnyClass::get(c"NSApplication") else {
             return;
         };
-        let quit_target: *mut AnyObject = msg_send![actions, new];
-        let add = |menu: *mut AnyObject, title: &str, action: Sel, key: &str, mask: usize| {
-            let entry: *mut AnyObject = msg_send![menu, addItemWithTitle: &*NSString::from_str(title), action: action, keyEquivalent: &*NSString::from_str(key)];
-            let _: () = msg_send![entry, setKeyEquivalentModifierMask: mask];
-            entry
+        let Some((bar, window)) = menu_bar() else {
+            return;
         };
-        let separator = |menu: *mut AnyObject| {
-            let line: *mut AnyObject = msg_send![item_class, separatorItem];
-            let _: () = msg_send![menu, addItem: line];
-        };
-        let submenu = |bar: *mut AnyObject, title: &str| {
-            let name = NSString::from_str(title);
-            let menu: *mut AnyObject = msg_send![menu_class, new];
-            let _: () = msg_send![menu, setTitle: &*name];
-            let holder: *mut AnyObject = msg_send![bar, addItemWithTitle: &*name, action: None::<Sel>, keyEquivalent: &*NSString::from_str("")];
-            let _: () = msg_send![holder, setSubmenu: menu];
-            let _: () = msg_send![menu, release];
-            menu
-        };
-
-        let bar: *mut AnyObject = msg_send![menu_class, new];
-        // AppKit titles the first menu with the app's name.
-        let app = submenu(bar, "Moss");
-        add(app, "Hide Moss", sel!(hide:), "h", COMMAND);
-        add(
-            app,
-            "Hide Others",
-            sel!(hideOtherApplications:),
-            "h",
-            COMMAND | OPTION,
-        );
-        add(app, "Show All", sel!(unhideAllApplications:), "", 0);
-        separator(app);
-        let quit_item = add(app, "Quit Moss", sel!(menuQuit:), "q", COMMAND);
-        let _: () = msg_send![quit_item, setTarget: quit_target];
-
-        let edit = submenu(bar, "Edit");
-        add(edit, "Undo", sel!(undo:), "z", COMMAND);
-        add(edit, "Redo", sel!(redo:), "z", COMMAND | SHIFT);
-        separator(edit);
-        add(edit, "Cut", sel!(cut:), "x", COMMAND);
-        add(edit, "Copy", sel!(copy:), "c", COMMAND);
-        add(edit, "Paste", sel!(paste:), "v", COMMAND);
-        add(
-            edit,
-            "Paste and Match Style",
-            sel!(pasteAsPlainText:),
-            "v",
-            COMMAND | OPTION | SHIFT,
-        );
-        add(edit, "Select All", sel!(selectAll:), "a", COMMAND);
-
+        // Window tabs would add tab items to the View menu. Moss has one window.
+        if let Some(window_class) = AnyClass::get(c"NSWindow") {
+            let _: () = msg_send![window_class, setAllowsAutomaticWindowTabbing: false];
+        }
         let app_object: *mut AnyObject = msg_send![app_class, sharedApplication];
         let _: () = msg_send![app_object, setMainMenu: bar];
+        let _: () = msg_send![app_object, setWindowsMenu: window];
         let _: () = msg_send![bar, release];
     });
+}
+
+/// Builds the menu bar and returns it with its Window menu. The caller owns the bar.
+///
+/// # Safety
+/// Call on the main thread, or in a test that touches no window.
+unsafe fn menu_bar() -> Option<(*mut AnyObject, *mut AnyObject)> {
+    register_actions();
+    let menu_class = AnyClass::get(c"NSMenu")?;
+    let item_class = AnyClass::get(c"NSMenuItem")?;
+    let actions = AnyClass::get(c"MossDesktopActions")?;
+    let target: *mut AnyObject = msg_send![actions, new];
+    let add = |menu: *mut AnyObject, title: &str, action: Sel, key: &str, mask: usize| {
+        let entry: *mut AnyObject = msg_send![menu, addItemWithTitle: &*NSString::from_str(title), action: action, keyEquivalent: &*NSString::from_str(key)];
+        let _: () = msg_send![entry, setKeyEquivalentModifierMask: mask];
+        entry
+    };
+    let own = |menu: *mut AnyObject, title: &str, action: Sel, key: &str, mask: usize| {
+        let entry = add(menu, title, action, key, mask);
+        let _: () = msg_send![entry, setTarget: target];
+    };
+    let separator = |menu: *mut AnyObject| {
+        let line: *mut AnyObject = msg_send![item_class, separatorItem];
+        let _: () = msg_send![menu, addItem: line];
+    };
+    let submenu = |bar: *mut AnyObject, title: &str| {
+        let name = NSString::from_str(title);
+        let menu: *mut AnyObject = msg_send![menu_class, new];
+        let _: () = msg_send![menu, setTitle: &*name];
+        let holder: *mut AnyObject = msg_send![bar, addItemWithTitle: &*name, action: None::<Sel>, keyEquivalent: &*NSString::from_str("")];
+        let _: () = msg_send![holder, setSubmenu: menu];
+        let _: () = msg_send![menu, release];
+        menu
+    };
+
+    let bar: *mut AnyObject = msg_send![menu_class, new];
+    // AppKit titles the first menu with the app's name.
+    let app = submenu(bar, "Moss");
+    add(
+        app,
+        "About Moss",
+        sel!(orderFrontStandardAboutPanel:),
+        "",
+        0,
+    );
+    separator(app);
+    own(app, "Settings\u{2026}", sel!(menuSettings:), ",", COMMAND);
+    separator(app);
+    add(app, "Hide Moss", sel!(hide:), "h", COMMAND);
+    add(
+        app,
+        "Hide Others",
+        sel!(hideOtherApplications:),
+        "h",
+        COMMAND | OPTION,
+    );
+    add(app, "Show All", sel!(unhideAllApplications:), "", 0);
+    separator(app);
+    own(app, "Quit Moss", sel!(menuQuit:), "q", COMMAND);
+
+    let edit = submenu(bar, "Edit");
+    add(edit, "Undo", sel!(undo:), "z", COMMAND);
+    add(edit, "Redo", sel!(redo:), "z", COMMAND | SHIFT);
+    separator(edit);
+    add(edit, "Cut", sel!(cut:), "x", COMMAND);
+    add(edit, "Copy", sel!(copy:), "c", COMMAND);
+    add(edit, "Paste", sel!(paste:), "v", COMMAND);
+    add(
+        edit,
+        "Paste and Match Style",
+        sel!(pasteAsPlainText:),
+        "v",
+        COMMAND | OPTION | SHIFT,
+    );
+    add(edit, "Delete", sel!(delete:), "", 0);
+    add(edit, "Select All", sel!(selectAll:), "a", COMMAND);
+
+    let view = submenu(bar, "View");
+    add(
+        view,
+        "Enter Full Screen",
+        sel!(toggleFullScreen:),
+        "f",
+        COMMAND | CONTROL,
+    );
+
+    let window = submenu(bar, "Window");
+    add(window, "Minimize", sel!(performMiniaturize:), "m", COMMAND);
+    add(window, "Zoom", sel!(performZoom:), "", 0);
+    separator(window);
+    add(window, "Close", sel!(performClose:), "w", COMMAND);
+    separator(window);
+    add(window, "Bring All to Front", sel!(arrangeInFront:), "", 0);
+    Some((bar, window))
 }
 
 pub fn notify(title: &str, body: &str) -> Result<(), String> {
@@ -579,6 +638,138 @@ mod tests {
         assert_eq!(crate::link::take_request(&dir), Some(want));
         assert_eq!(crate::link::take_request(&dir), None);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    unsafe fn text(value: *mut AnyObject) -> String {
+        let bytes: *const std::ffi::c_char = msg_send![value, UTF8String];
+        std::ffi::CStr::from_ptr(bytes)
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// Reads back every menu as (menu, item, action, key, modifiers), skipping separators.
+    unsafe fn read_menus(bar: *mut AnyObject) -> Vec<(String, String, String, String, usize)> {
+        let mut out = Vec::new();
+        let menus: isize = msg_send![bar, numberOfItems];
+        for m in 0..menus {
+            let holder: *mut AnyObject = msg_send![bar, itemAtIndex: m];
+            let menu: *mut AnyObject = msg_send![holder, submenu];
+            let title: *mut AnyObject = msg_send![menu, title];
+            let menu_title = text(title);
+            let count: isize = msg_send![menu, numberOfItems];
+            for i in 0..count {
+                let entry: *mut AnyObject = msg_send![menu, itemAtIndex: i];
+                let line: bool = msg_send![entry, isSeparatorItem];
+                if line {
+                    continue;
+                }
+                let name: *mut AnyObject = msg_send![entry, title];
+                let key: *mut AnyObject = msg_send![entry, keyEquivalent];
+                let mask: usize = msg_send![entry, keyEquivalentModifierMask];
+                let action: Option<Sel> = msg_send![entry, action];
+                out.push((
+                    menu_title.clone(),
+                    text(name),
+                    action
+                        .map(|a| a.name().to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    text(key),
+                    mask,
+                ));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn menu_bar_has_the_standard_mac_menus_and_shortcuts() {
+        let rows = unsafe {
+            let (bar, window) = menu_bar().expect("menu bar");
+            let title: *mut AnyObject = msg_send![window, title];
+            assert_eq!(text(title), "Window");
+            let rows = read_menus(bar);
+            let _: () = msg_send![bar, release];
+            rows
+        };
+        let want: &[(&str, &str, &str, &str, usize)] = &[
+            ("Moss", "About Moss", "orderFrontStandardAboutPanel:", "", 0),
+            ("Moss", "Settings\u{2026}", "menuSettings:", ",", COMMAND),
+            ("Moss", "Hide Moss", "hide:", "h", COMMAND),
+            (
+                "Moss",
+                "Hide Others",
+                "hideOtherApplications:",
+                "h",
+                COMMAND | OPTION,
+            ),
+            ("Moss", "Show All", "unhideAllApplications:", "", 0),
+            ("Moss", "Quit Moss", "menuQuit:", "q", COMMAND),
+            ("Edit", "Undo", "undo:", "z", COMMAND),
+            ("Edit", "Redo", "redo:", "z", COMMAND | SHIFT),
+            ("Edit", "Cut", "cut:", "x", COMMAND),
+            ("Edit", "Copy", "copy:", "c", COMMAND),
+            ("Edit", "Paste", "paste:", "v", COMMAND),
+            (
+                "Edit",
+                "Paste and Match Style",
+                "pasteAsPlainText:",
+                "v",
+                COMMAND | OPTION | SHIFT,
+            ),
+            ("Edit", "Delete", "delete:", "", 0),
+            ("Edit", "Select All", "selectAll:", "a", COMMAND),
+            (
+                "View",
+                "Enter Full Screen",
+                "toggleFullScreen:",
+                "f",
+                COMMAND | CONTROL,
+            ),
+            ("Window", "Minimize", "performMiniaturize:", "m", COMMAND),
+            ("Window", "Zoom", "performZoom:", "", 0),
+            ("Window", "Close", "performClose:", "w", COMMAND),
+            ("Window", "Bring All to Front", "arrangeInFront:", "", 0),
+        ];
+        let want: Vec<_> = want
+            .iter()
+            .map(|(m, t, a, k, f)| {
+                (
+                    m.to_string(),
+                    t.to_string(),
+                    a.to_string(),
+                    k.to_string(),
+                    *f,
+                )
+            })
+            .collect();
+        assert_eq!(rows, want);
+    }
+
+    /// The app's own items reach the app through the menu callback.
+    #[test]
+    fn quit_and_settings_items_reach_the_app() {
+        let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let record = seen.clone();
+        *MENU.lock().unwrap() = Some(Box::new(move |action| record.lock().unwrap().push(action)));
+        unsafe {
+            let (bar, _) = menu_bar().expect("menu bar");
+            let app: *mut AnyObject = msg_send![bar, itemAtIndex: 0isize];
+            let app: *mut AnyObject = msg_send![app, submenu];
+            for title in ["Settings\u{2026}", "Quit Moss"] {
+                let entry: *mut AnyObject =
+                    msg_send![app, itemWithTitle: &*NSString::from_str(title)];
+                let target: *mut AnyObject = msg_send![entry, target];
+                let action: Option<Sel> = msg_send![entry, action];
+                let _: *mut AnyObject =
+                    msg_send![target, performSelector: action.unwrap(), withObject: entry];
+            }
+            let _: () = msg_send![bar, release];
+        }
+        *MENU.lock().unwrap() = None;
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [MenuAction::Settings, MenuAction::Quit]
+        );
     }
 
     #[test]
