@@ -214,8 +214,8 @@ mod tests {
             }
             let checked = updates.check();
             assert_eq!(checked["status"], "error");
-            assert_eq!(checked["code"], "app_update_check_failed");
-            assert_eq!(checked["message"], "Could not check for updates.");
+            assert_eq!(checked["code"], "app_update_not_set_up");
+            assert_eq!(checked["message"], "Updates aren't set up on this server.");
             assert_eq!(updates.version_row()["failed"], true);
             assert_eq!(updates.current(), "7.0.0");
         }

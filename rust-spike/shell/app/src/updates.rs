@@ -1,6 +1,6 @@
 //! This server / Updates, for admins. Checks the signed feed, installs a found release through
 //! a detached helper that survives the restart, and reports server health as counts and sizes.
-use crate::module_admin::{require_admin, say, Admin};
+use crate::module_admin::{require_admin_for, say, Admin};
 use axum::{
     extract::State,
     http::StatusCode,
@@ -30,13 +30,22 @@ const JOBS_QUIET_SECS: u64 = 60;
 const JOB_RUN_LIMIT_SECS: u64 = 30 * 60;
 const STOPPED: &str = "app_update_stopped";
 
+const ADMIN_ONLY: &str = "Only an admin can see or change updates. Ask an admin.";
+
+async fn require_admin(admin: &Admin, access: &AccessContext) -> Result<(), Response> {
+    require_admin_for(admin, access, ADMIN_ONLY).await
+}
+
 pub struct Server {
     pub admin: Arc<Admin>,
     /// The chat helper's folder, when this server has one.
     pub runner: Option<PathBuf>,
     /// Unix seconds when this server started.
     pub started: u64,
-    check: tokio::sync::Mutex<()>,
+    /// Held by a check, and by an install while it starts, so the two never overlap.
+    busy: Arc<tokio::sync::Mutex<()>>,
+    /// True while an install holds `busy`, so a second install can be told apart from a check.
+    installing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Server {
@@ -45,7 +54,8 @@ impl Server {
             admin,
             runner,
             started: now(),
-            check: tokio::sync::Mutex::new(()),
+            busy: Arc::new(tokio::sync::Mutex::new(())),
+            installing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 }
@@ -68,7 +78,7 @@ fn updates(instance: &Path) -> Option<Updates> {
 fn row_for(updates: Option<&Updates>) -> Value {
     let Some(updates) = updates else {
         return json!({"version":null,"checkedAt":null,"latest":null,"failed":false,
-                      "install":null,"canUpdate":false});
+                      "checkError":null,"install":null,"canUpdate":false});
     };
     let mut row = updates.version_row();
     row["failed"] = json!(row["failed"].as_bool().unwrap_or(false));
@@ -101,28 +111,48 @@ async fn check(
     let Some(updates) = updates(&server.admin.instance) else {
         return say(StatusCode::CONFLICT, "This copy of Moss can't update itself.");
     };
-    let Ok(_one) = server.check.try_lock() else {
-        return say(StatusCode::CONFLICT, "Already checking for updates.");
+    let Ok(_one) = server.busy.clone().try_lock_owned() else {
+        return busy_row(&server, "Moss is already checking or installing an update.").await;
     };
     let checked = tokio::task::spawn_blocking(move || {
+        // The lock lives as long as the work, even if the request is dropped.
+        let _one = _one;
         if install_running(&updates) {
-            return Err((StatusCode::CONFLICT, "An update is already installing."));
+            return Err(row_with_busy(
+                &updates,
+                "An update is already installing.",
+            ));
         }
-        updates
-            .run_check()
-            .map(|_| row_for(Some(&updates)))
-            .map_err(|failure| match failure.code {
-                "app_update_check_failed" => {
-                    (StatusCode::BAD_GATEWAY, "Couldn't reach the update server.")
-                }
-                code => (StatusCode::BAD_GATEWAY, message(code)),
-            })
+        // A failed check is still a row: it keeps the last release found and carries the cause.
+        let _ = updates.run_check();
+        Ok(row_for(Some(&updates)))
     })
     .await;
     match checked {
-        Ok(Ok(row)) => Json(row).into_response(),
-        Ok(Err((status, text))) => say(status, text),
-        Err(_) => say(StatusCode::BAD_GATEWAY, "Couldn't reach the update server."),
+        Ok(Ok(row)) | Ok(Err(row)) => Json(row).into_response(),
+        Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't check for updates."),
+    }
+}
+
+fn row_with_busy(updates: &Updates, text: &str) -> Value {
+    let mut row = row_for(Some(updates));
+    row["busy"] = json!(text);
+    row
+}
+
+/// The answer to a second check: the saved row plus the reason nothing ran.
+async fn busy_row(server: &Server, text: &'static str) -> Response {
+    let instance = server.admin.instance.clone();
+    match tokio::task::spawn_blocking(move || {
+        let updates = updates(&instance);
+        let mut row = row_for(updates.as_ref());
+        row["busy"] = json!(text);
+        row
+    })
+    .await
+    {
+        Ok(row) => Json(row).into_response(),
+        Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't check for updates."),
     }
 }
 
@@ -133,11 +163,52 @@ async fn install(
     if let Err(response) = require_admin(&server.admin, &access).await {
         return response;
     }
+    use std::sync::atomic::Ordering::SeqCst;
     let instance = server.admin.instance.clone();
-    match tokio::task::spawn_blocking(move || start(&instance)).await {
+    // The flag is the install gate, so no gap lets a second install look like a check.
+    if server.installing.swap(true, SeqCst) {
+        let answer = tokio::task::spawn_blocking(move || {
+            let updates = updates(&instance)?;
+            Some(already_running(&updates).unwrap_or_else(|| synthetic_running(&updates)))
+        })
+        .await;
+        return match answer {
+            Ok(Some(state)) => (StatusCode::ACCEPTED, Json(state)).into_response(),
+            _ => say(StatusCode::CONFLICT, "An update is already installing."),
+        };
+    }
+    let Ok(one) = server.busy.clone().try_lock_owned() else {
+        server.installing.store(false, SeqCst);
+        return say(StatusCode::CONFLICT, "Moss is checking for updates. Try again in a moment.");
+    };
+    let installing = server.installing.clone();
+    let started = tokio::task::spawn_blocking(move || {
+        let _one = one;
+        let state = start(&instance);
+        installing.store(false, SeqCst);
+        state
+    })
+    .await;
+    match started {
         Ok(Ok(state)) => (StatusCode::ACCEPTED, Json(state)).into_response(),
         Ok(Err(text)) => say(StatusCode::CONFLICT, text),
         Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't start the update."),
+    }
+}
+
+/// Process creation flags for the Windows install helper: no console (detached, no window), its
+/// own process group, and optionally a breakaway from the server's job object.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_flags(breakaway: bool) -> u32 {
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    let base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+    if breakaway {
+        base | CREATE_BREAKAWAY_FROM_JOB
+    } else {
+        base
     }
 }
 
@@ -152,9 +223,11 @@ fn start(instance: &Path) -> Result<Value, &'static str> {
     if row["latest"].as_str().is_none_or(|latest| latest == from) {
         return Err("Check for updates first.");
     }
-    let held = lock(&updates.programs).map_err(|_| "An update is already installing.")?;
+    let Ok(held) = lock(&updates.programs) else {
+        return already_running(&updates).ok_or("An update is already installing.");
+    };
     if install_running(&updates) {
-        return Err("An update is already installing.");
+        return already_running(&updates).ok_or("An update is already installing.");
     }
     let executable = std::env::current_exe().map_err(|_| "Couldn't start the update.")?;
     // A systemd service kills remaining members of its cgroup when its main process exits.
@@ -184,16 +257,30 @@ fn start(instance: &Path) -> Result<Value, &'static str> {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    // Try to leave the server's job object first, so a job that kills its members on close
+    // cannot take the helper down with the server it is about to stop.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
+        command.creation_flags(windows_flags(true));
     }
     let state = json!({"state":"running","from":from,"startedAt":now(),"finished":0});
     write_install(&updates.programs, &state).map_err(|_| "Couldn't start the update.")?;
     // The helper takes the lock itself; the start grace covers the gap.
     drop(held);
-    let mut child = command.spawn().map_err(|_| {
+    let spawned = command.spawn();
+    // A job that forbids breakaway refuses the flag; start without it rather than not at all.
+    #[cfg(windows)]
+    let spawned = match spawned {
+        Ok(child) => Ok(child),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(windows_flags(false));
+            command.spawn()
+        }
+        Err(error) => Err(error),
+    };
+    let mut child = spawned.map_err(|_| {
         let _ = write_install(
             &updates.programs,
             &json!({"state":"failed","from":from,"code":STOPPED}),
@@ -205,6 +292,21 @@ fn start(instance: &Path) -> Result<Value, &'static str> {
         let _ = child.wait();
     });
     Ok(public(&state))
+}
+
+/// The answer to an install asked for while one runs: that install's own saved state.
+fn already_running(updates: &Updates) -> Option<Value> {
+    let mut state = install_state(updates);
+    (state["state"] == "running").then(|| {
+        state["alreadyRunning"] = json!(true);
+        state
+    })
+}
+
+/// A running state for an install that has claimed the gate but not yet written its record.
+fn synthetic_running(updates: &Updates) -> Value {
+    json!({"state":"running","from":updates.current(),"startedAt":now(),"finished":0,
+           "alreadyRunning":true})
 }
 
 /// The `moss-server update-install <instance>` helper. Runs the updater and records progress
@@ -458,6 +560,39 @@ mod tests {
         let settled = install_state(&updates);
         assert_eq!((settled["state"].as_str(), settled["version"].as_str()), (Some("done"), Some("7.2.0")));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_second_install_gets_the_running_one_not_an_error() {
+        let (root, updates) = programs();
+        let running = json!({"state":"running","from":"7.1.0","startedAt":now(),"finished":3});
+        write_install(&root, &running).unwrap();
+        let answer = already_running(&updates).unwrap();
+        assert_eq!((answer["state"].as_str(), answer["finished"].as_u64()), (Some("running"), Some(3)));
+        assert_eq!(answer["alreadyRunning"], true);
+        let idle = json!({"state":"failed","from":"7.1.0","code":STOPPED});
+        write_install(&root, &idle).unwrap();
+        assert!(already_running(&updates).is_none(), "no running install, no running answer");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_windows_helper_asks_to_leave_the_servers_job_and_can_fall_back() {
+        let with = windows_flags(true);
+        let without = windows_flags(false);
+        assert_eq!(with & 0x0100_0000, 0x0100_0000, "breakaway flag requested first");
+        assert_eq!(without & 0x0100_0000, 0, "fallback has no breakaway flag");
+        assert_eq!(with & !0x0100_0000, without, "fallback keeps every other flag");
+        assert_eq!(without & 0x0000_0008, 0x0000_0008, "detached");
+    }
+
+    #[tokio::test]
+    async fn a_check_and_an_install_share_one_lock() {
+        let busy = Arc::new(tokio::sync::Mutex::new(()));
+        let first = busy.clone().try_lock_owned().unwrap();
+        assert!(busy.clone().try_lock_owned().is_err(), "second caller must be refused");
+        drop(first);
+        assert!(busy.clone().try_lock_owned().is_ok());
     }
 
     #[test]

@@ -399,12 +399,19 @@ fn apply(plan: Apply) -> Result<()> {
 /// downloaded or switched. Failures print one fixed code.
 fn check(plan: Apply) -> Result<()> {
     check_inner(plan).map_err(|error| match error.to_string().as_str() {
-        known @ ("app_update_verify_failed" | "app_update_busy") => {
+        known @ ("app_update_verify_failed" | "app_update_busy" | "app_update_no_network") => {
             anyhow::anyhow!(known.to_owned())
         }
         skip if skip.starts_with("app_update_feed_skip:") => anyhow::anyhow!(skip.to_owned()),
         _ => anyhow::anyhow!("app_update_check_failed"),
     })
+}
+/// True when the failure text says the connection itself never worked.
+fn reaches_nothing(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    ["dns error", "failed to lookup", "network is unreachable", "no route to host"]
+        .iter()
+        .any(|needle| text.contains(needle))
 }
 fn check_inner(plan: Apply) -> Result<()> {
     let programs = plan.programs.canonicalize()?;
@@ -435,6 +442,8 @@ fn check_inner(plan: Apply) -> Result<()> {
             || text.contains("expired")
         {
             anyhow::anyhow!("app_update_verify_failed")
+        } else if reaches_nothing(&text) {
+            anyhow::anyhow!("app_update_no_network")
         } else {
             anyhow::anyhow!("app_update_check_failed")
         }
@@ -479,6 +488,7 @@ fn main() {
             "app_update_verify_failed" => "app_update_verify_failed",
             "app_update_check_failed" => "app_update_check_failed",
             "app_update_busy" => "app_update_busy",
+            "app_update_no_network" => "app_update_no_network",
             skip if skip.starts_with("app_update_feed_skip:") => skip,
             _ => "app_update_recovery_needed",
         };
@@ -490,6 +500,15 @@ fn main() {
 #[cfg(test)]
 mod trust_tests {
     use super::*;
+
+    #[test]
+    fn a_dead_connection_reads_as_no_network_but_a_bad_feed_does_not() {
+        assert!(reaches_nothing("error trying to connect: dns error: failed to lookup address"));
+        assert!(!reaches_nothing("operation timed out"));
+        assert!(!reaches_nothing("tcp connect error: Connection refused"));
+        assert!(!reaches_nothing("invalid peer certificate: UnknownIssuer"));
+        assert!(!reaches_nothing("feed document is not valid JSON"));
+    }
 
     fn sample_plan(key_id: Option<&str>, public_key: Option<PathBuf>) -> Apply {
         Apply {

@@ -315,6 +315,10 @@ try {
     await delay(1000);
   }
   const adminId = (await signup.json()).user.id as string;
+  check(
+    (await root.query("SELECT to_regclass('moss_queue.jobs') AS jobs")).rows[0].jobs !== null,
+    "the installed-copy database has the job queue tables"
+  );
   const memberId = randomUUID();
   await root.query(
     "INSERT INTO app.users(id,name,email,email_verified,created_at,updated_at,is_instance_admin,status) VALUES($1,'Updates Member','updates-member@example.test',false,now(),now(),false,'active')",
@@ -339,6 +343,11 @@ try {
   ] as const) {
     const reply = await member.fetch(path, { method, headers, maxRedirects: 0 });
     check(reply.status() === 403, `member refused ${method} ${path} (${reply.status()})`);
+    const said = String((await reply.json()).error ?? "");
+    check(
+      /admin/i.test(said) && !/manage modules/i.test(said),
+      `member refusal says it needs an admin (${said})`
+    );
   }
   check(!existsSync(join(programs, "update-check.json")), "member check wrote nothing");
   check(!existsSync(join(programs, "update-install.json")), "member install wrote nothing");
@@ -411,6 +420,26 @@ try {
   );
   await shot(adminPage, "admin-updates-found");
 
+  // A later check that fails keeps the release it already found, with a plain cause.
+  feed.closeAllConnections();
+  await new Promise((done) => feed.close(done));
+  const failedCheck = await admin.post("/api/updates/check", { headers });
+  const failedRow = await failedCheck.json();
+  check(failedCheck.status() === 200 && failedRow.failed === true, "a failed check answers with its row");
+  check(failedRow.latest === "7.1.0", `the failed check keeps the found release (${failedRow.latest})`);
+  const cause = String(failedRow.checkError ?? "");
+  check(
+    /update server/i.test(cause) && !/https?:|127\.0\.0\.1|\//.test(cause),
+    `the failed check names a plain cause (${cause})`
+  );
+  await adminPage.reload();
+  await pane(adminPage).getByText("7.1.0 is ready").waitFor({ timeout: 30_000 });
+  await pane(adminPage).getByRole("button", { name: "Install and restart", exact: true }).waitFor();
+  await pane(adminPage).locator(".jds-action-status--failed").first().waitFor({ timeout: 30_000 });
+  check(true, "after the failed check the pane still offers Install and shows the cause");
+  await shot(adminPage, "admin-updates-failed-check-keeps-release");
+  feed.listen(Number(feedPort), "127.0.0.1");
+
   const installButton = pane(adminPage).getByRole("button", {
     name: "Install and restart",
     exact: true
@@ -446,6 +475,22 @@ try {
   await adminPage.reload();
   await pane(adminPage).locator(".jds-action-status--failed").first().waitFor({ timeout: 30_000 });
   check(true, "the refusal survives a reload");
+
+  // A second Install while one runs is answered, not refused.
+  await delay(500);
+  const first = await admin.post("/api/updates/install", { headers });
+  const second = await admin.post("/api/updates/install", { headers });
+  const secondBody = await second.json();
+  check(first.status() === 202, `the first install starts (${first.status()})`);
+  check(
+    second.status() === 202 && secondBody.alreadyRunning === true,
+    `a second install is told it is already running (${second.status()})`
+  );
+  for (let i = 0; i < 120; i++) {
+    const record = JSON.parse(readFileSync(join(programs, "update-install.json"), "utf8"));
+    if (record.state !== "running") break;
+    await delay(1000);
+  }
 
   // 4. The member: no Updates in the list, and the address leads back to Settings.
   const memberPage = await (

@@ -38,12 +38,25 @@ struct VersionRow {
     latest: Option<String>,
     #[serde(default)]
     failed: bool,
+    #[serde(default)]
+    check_error: Option<String>,
+    #[serde(default)]
+    busy: Option<String>,
     install: Option<Install>,
     #[serde(default)]
     can_update: bool,
 }
 
 impl VersionRow {
+    /// Why the last check failed, in the server's plain words.
+    fn check_failure(&self) -> Option<String> {
+        self.failed.then(|| {
+            self.check_error
+                .clone()
+                .unwrap_or_else(|| "Couldn't check for updates.".into())
+        })
+    }
+
     /// The found release, when it is newer than the running one.
     fn ready(&self) -> Option<String> {
         self.latest
@@ -277,7 +290,7 @@ pub fn UpdatesPane() -> impl IntoView {
                             });
                         } else if next.failed {
                             store.set(KEY, ActionState::Failed {
-                                text: "Couldn't reach the update server.".into(),
+                                text: next.check_failure().unwrap_or_default(),
                                 retry: true,
                             });
                         } else if let Some(at) = next.checked_at {
@@ -315,8 +328,13 @@ pub fn UpdatesPane() -> impl IntoView {
                             Some(latest) => format!("Found {latest}"),
                             None => "Up to date".into(),
                         };
+                        let outcome = match (next.busy.clone(), next.check_failure()) {
+                            (Some(busy), _) => Err(ActionFailure::Refused(busy)),
+                            (None, Some(why)) => Err(ActionFailure::Refused(why)),
+                            (None, None) => Ok(text),
+                        };
                         row.set(Some(next));
-                        Ok(text)
+                        outcome
                     }
                     Err(_) => Err(ActionFailure::Unconfirmed),
                 },
@@ -535,6 +553,20 @@ mod tests {
         assert!(disk_line(&fine).1.starts_with("41% used"));
         let unread = Disk { name: "Backup folder".into(), free: None, total: None };
         assert_eq!(disk_line(&unread).1, "Couldn't read");
+    }
+
+    #[test]
+    fn a_failed_check_shows_its_cause_and_keeps_the_found_release() {
+        let row = VersionRow {
+            version: Some("0.9.4".into()),
+            latest: Some("0.9.5".into()),
+            failed: true,
+            check_error: Some("Moss can't reach the internet.".into()),
+            ..Default::default()
+        };
+        assert_eq!(row.ready().as_deref(), Some("0.9.5"));
+        assert_eq!(row.check_failure().as_deref(), Some("Moss can't reach the internet."));
+        assert!(VersionRow::default().check_failure().is_none());
     }
 
     #[test]
