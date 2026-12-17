@@ -179,7 +179,8 @@ try {
   check(memberSlugs.includes("data"), "member is shown Your data");
 
   // 2. The server refuses administrator panes and their APIs to a member.
-  for (const slug of ADMIN_PANES) {
+  // Updates is a native pane, so it has no server-rendered fragment.
+  for (const slug of ADMIN_PANES.filter((s) => s !== "updates")) {
     const path = `/settings-pane/${slug}`;
     check((await status(member, path)) === 403, `member refused ${path}`);
     check((await status(admin, path)) === 200, `administrator opens ${path}`);
@@ -190,7 +191,7 @@ try {
       `signed-out refused ${path} (${signedOut.status()} ${signedOut.headers()["location"] ?? ""})`
     );
   }
-  for (const path of ["/api/backups", "/api/updates", "/api/network"]) {
+  for (const path of ["/api/backups", "/api/updates", "/api/server/health", "/api/network"]) {
     const m = await status(member, path);
     const a = await status(admin, path);
     check(m === 403, `member refused ${path} (${m})`);

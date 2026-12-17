@@ -105,7 +105,7 @@ header cog, which stays the only way into module settings.
 | Audit: export instance data   | `audit`                                                   | Replaced by Backups                                     | drop    | Docker only              |
 | Audit: backup and restore     | `audit`                                                   | Backups page                                            | partial | This server / Backups    |
 | Restart app                   | `host`                                                    | Desktop app Start and Stop                              | partial | This computer / Server   |
-| Check system health           | `host`                                                    | None                                                    | missing | This server / Updates    |
+| Check system health           | `host`                                                    | Server health on the Updates pane (slice 7a)            | present | This server / Updates    |
 | Advanced host setup           | `host`                                                    | No host to set up                                       | drop    | Docker only              |
 | Runtime: session multiplexer  | `host`                                                    | No equivalent                                           | drop    | Docker only              |
 | Encryption keys (family keys) | `enckeys`                                                 | Recovery key in the desktop app                         | drop    | Docker only              |
@@ -116,7 +116,7 @@ header cog, which stays the only way into module settings.
 | Setting                                                         | App map id / source                            | Rust today                                                               | Status       | Where it goes                                           |
 | --------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------ | ------------ | ------------------------------------------------------- |
 | Backups: folder, schedule, keep, back up now, restore           | `/settings/backups`                            | Standalone page outside the app frame; folder and schedule save silently | new, partial | This server / Backups                                   |
-| Updates: version, check, install                                | `/settings/updates`                            | Standalone page, read only                                               | new, partial | This server / Updates                                   |
+| Updates: version, check, install                                | `/settings/updates`                            | Check now, Install and restart with progress (slice 7a)                  | present      | This server / Updates                                   |
 | Share on your network                                           | `rust-network-sharing`, `rust-trusted-address` | Standalone page; success clears the status line                          | new, partial | This server / Sharing                                   |
 | Detailed logging                                                | `rust-network-sharing`                         | Standalone page; saves silently                                          | new, partial | This server / Sharing                                   |
 | Connected devices (phones, rings, computers, meeting recorders) | pairing routes                                 | Pairing flows work; no list to see or remove them                        | new, missing | This server / Devices                                   |
@@ -249,7 +249,7 @@ classes.
 | Sharing          | Detailed logging                                      | Saves with no message                                                                                                  |
 | Modules          | Automatic updates, Quiet time, On or Off for everyone | Switch flips, no message on success                                                                                    |
 | Module page      | Pin and Unpin                                         | Button changes, no message                                                                                             |
-| Updates          | Whole page                                            | No Check now, no Install                                                                                               |
+| Updates          | Whole page                                            | Fixed in slice 7a: both report next to the button                                                                      |
 | Desktop app      | Start at login, Update automatically, Notifications   | Switch flips, no message                                                                                               |
 | Standalone pages | All                                                   | Open outside the app frame, so the rail and back path are gone                                                         |
 

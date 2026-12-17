@@ -3,9 +3,9 @@
 //! The server decides which panes this person sees (`ShellView::settings`). Hiding a pane is
 //! not the guard; every admin pane's routes refuse members on the server too.
 //!
-//! AI and Modules are Leptos screens. Your data, Sharing, Backups and Updates are server
-//! fragments with their own scripts. Their scripts declare top-level names, so a document runs
-//! them once: after one has loaded, leaving the pane is a full page load.
+//! AI, Modules, Updates and the You panes are Leptos screens. Your data, Sharing and Backups
+//! are server fragments with their own scripts. Their scripts declare top-level names, so a
+//! document runs them once: after one has loaded, leaving the pane is a full page load.
 
 use gloo_net::http::Request;
 use leptos::html;
@@ -35,7 +35,7 @@ fn replace_url(to: &str) {
 }
 
 fn is_fragment(slug: &str) -> bool {
-    matches!(slug, "data" | "sharing" | "backups" | "updates")
+    matches!(slug, "data" | "sharing" | "backups")
 }
 
 #[component]
@@ -129,6 +129,7 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         Some("assistant") => view! { <crate::you_assistant::AssistantPane /> }.into_any(),
         Some("alerts") => view! { <crate::you_assistant::AlertsPane /> }.into_any(),
         Some("ai") => view! { <crate::ai_settings::AiSettings /> }.into_any(),
+        Some("updates") => view! { <crate::server_updates::UpdatesPane /> }.into_any(),
         Some("modules") => match path.trim_end_matches('/') {
             "/settings/modules" => view! { <crate::modules_page::ModulesPage /> }.into_any(),
             "/settings/modules/registries" => {
