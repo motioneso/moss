@@ -11,7 +11,7 @@ Counts, exit codes and pass/fail only. Same hand-run swap path as F105 to F131.
 | Install files   | 2,069 match the manifest, 0 mismatched, 0 unlisted, 0 missing                                                                                    |
 | Changed files   | 5 programs (server, database supervisor, app, launcher, updater), manifest, source pack, 3 web files; runner, tool gateway and confine unchanged |
 | Server program  | same hash as built (`ff8557f7cf12...`)                                                                                                           |
-| Down time       | about 4 s (stop 10:20:35, answers 303 at 10:20:39)                                                                                               |
+| Down time       | about 4 s (stopped 10:20:35, answering again at 10:20:39)                                                                                        |
 | Program backup  | 2,236 of 2,236 entries, registered with `backup-made`                                                                                            |
 | Build           | `-j 8`, each step under the shared build lock, own target folder                                                                                 |
 | Chat jobs       | 0 running markers at 09:38 and again inside the swap script, just before the stop                                                                |
@@ -31,8 +31,9 @@ the server log use existing tables.
   The old time zone expression fails with Postgres error 22023 (the same "time zone not
   recognized" error). The new one resolves to a known zone, not the UTC fallback, and the whole
   pending-mail query returns its 10-message batch.
-- **The live server runs the fixed query.** The new server program contains the fixed SQL text
-  (1 match); the old one has 0. The email host is linked into the server program.
+- **The live server carries the fixed query.** The new server program contains the fixed SQL text
+  (1 match); the old one has 0. The email code is built into the server program. It has not run
+  for real yet (see Not proven).
 - **Postgres log.** 28 "time zone" errors before the swap: 27 from the 07:00 and 19:00 runs since
   2026-12-15, and 1 from the read-only check above, which ran the old expression on purpose. The
   next run that reads mail is the 19:00 briefing. A timer at 19:06 counts new errors and analysed
@@ -52,7 +53,7 @@ of 3,000 requests before, 14 of 924 after.
 
 ## Live proof
 
-- **Server answers.** Port 1533 answers 303 within 2 s of the start.
+- **Server answers.** Port 1533 answers with its sign-in redirect within 2 s of the start.
 - **Sign-ups stay off.** The live server's signed-out sign-up status answers `{"open":false}`. No
   sign-up was tried.
 - **Claude sign-in inputs unchanged.** The four AI tables (provider configs, configured models,
@@ -61,14 +62,14 @@ of 3,000 requests before, 14 of 924 after.
   on every start. The code that stores and reads the sign-in did not change in this update (the
   AI settings file only gained two server-log writes on save). No chat was started on the live
   server and no credential value was read.
-- **Activity, Server log, What's new.** `test:rust-activity-log-server` passed (rc 0) on a
+- **Activity, Server log, What's new.** `test:rust-activity-log-server` passed on a
   throwaway server from this exact build through `scripts/run-gate.sh`, before the swap. The
   owner sees their own Activity, the Server log and What's new; a member sees only their own
   Activity and is refused the Server log. It ran a real Claude chat on the cheapest model.
-- **Updates.** `test:rust-updates-pane-server` passed (rc 0, 29 checks) the same way: Check now
+- **Updates.** `test:rust-updates-pane-server` passed (29 checks) the same way: Check now
   finds a signed release, Install asks first, a cancelled install writes nothing, and a member is
   refused the pane and every update action.
-- **People and Devices.** `test:rust-people-devices-server` passed (rc 0, 68 checks) on a
+- **People and Devices.** `test:rust-people-devices-server` passed (68 checks) on a
   throwaway server from this build's server code (debug build) through `scripts/run-gate.sh`,
   after the swap. The first run failed 3 of 68, all on the newly approved second account's Today
   page. Under heavy box load the module host took about four minutes to start, so Today loaded
@@ -86,9 +87,9 @@ of 3,000 requests before, 14 of 924 after.
 - The previous version folder sits beside the install for rollback, as on earlier runs. Nine
   older ones from F102 to F131 are still there too, on the nearly full main disk.
 - The registered program backup stays until its cleanup date (14 days).
-- The build target folder and the run's scratch were deleted after the proof was published,
-  except the 19:06 check script and its two small result files, which stay until the check has
-  run.
+- The build target folder and the run's scratch are deleted once the proof is published, except
+  the 19:06 check script, the email baseline it reads and the result file it writes, which stay
+  until the check has run.
 
 ## Not proven
 
@@ -98,7 +99,10 @@ of 3,000 requests before, 14 of 924 after.
 - The new server using the Claude sign-in. Proving it needs a chat turn or the owner's AI status
   view, and both need the owner's sign-in. The 19:00 briefing is the first scheduled model use.
 - The new Settings screens as the owner sees them on the live server. They were proven on
-  throwaway servers from the same build. Signed-out route checks on the live server cannot stand
-  in: every API path answers 401 before routing.
+  throwaway servers from the same commit (People and Devices on a debug build of the server, the
+  rest on the installed release programs). Signed-out checks on the live server cannot stand in,
+  because it refuses every signed-out request before it looks at the address.
+- The desktop app's window itself. The proof is its saved server choice and two live connections
+  to the new server; nobody looked at the screen.
 - The new desktop app program opening the server. The open window still runs the old app program
   until it is restarted.
