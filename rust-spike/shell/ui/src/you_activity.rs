@@ -175,11 +175,13 @@ pub fn WhatsNewPane() -> impl IntoView {
             }.into_any(),
             Some(Ok(notes)) => {
                 let total = notes.groups.len();
+                let has_older = total > RECENT_GROUPS;
                 let shown = if older.get() { total } else { total.min(RECENT_GROUPS) };
                 let groups = notes.groups.into_iter().take(shown).map(|group| {
                     let id = format!("whatsnew-{}", group.date);
+                    let labelled_by = id.clone();
                     view! {
-                        <section class="you-section" aria-labelledby=id.clone()>
+                        <section class="you-section" aria-labelledby=labelled_by>
                             <div class="you-section__head">
                                 <h2 id=id class="you-section__title">{group.label}</h2>
                             </div>
@@ -198,7 +200,7 @@ pub fn WhatsNewPane() -> impl IntoView {
                 }).collect_view();
                 view! {
                     {groups}
-                    <Show when=move || !older.get() && total > RECENT_GROUPS>
+                    <Show when=move || has_older && !older.get()>
                         <Button variant=ButtonVariant::Quiet size=ButtonSize::Small
                             on_click=Callback::new(move |_| older.set(true))>
                             "Show older"
