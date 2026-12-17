@@ -33,7 +33,13 @@ pub fn fits(seed_tokens: usize, summary_tokens: usize, replay_tokens: usize) -> 
 
 /// The memory block, worded as the old app words it: saved facts first while they fit the seed
 /// budget, then recalled passages best first. Empty when nothing is kept.
+#[cfg(test)]
 pub fn memory_seed(passages: &[(String, String)], facts: &[String]) -> String {
+    memory_seed_counted(passages, facts).0
+}
+
+/// The memory block and how many facts and passages it kept.
+pub fn memory_seed_counted(passages: &[(String, String)], facts: &[String]) -> (String, usize) {
     let lines = |chunks: &[String], facts: &[String]| -> String {
         if chunks.is_empty() && facts.is_empty() {
             return String::new();
@@ -76,7 +82,10 @@ pub fn memory_seed(passages: &[(String, String)], facts: &[String]) -> String {
             break;
         }
     }
-    lines(&kept_chunks, &kept_facts)
+    (
+        lines(&kept_chunks, &kept_facts),
+        kept_chunks.len() + kept_facts.len(),
+    )
 }
 
 /// The summary block, worded as the old app words it.

@@ -566,6 +566,13 @@ pub async fn memory_settings(db: &Client) -> Result<(bool, bool), Error> {
     Ok(row.map_or((true, true), |r| (r.get(0), r.get(1))))
 }
 
+/// The memory block recalled for one message, and how many facts and passages it holds.
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
+pub struct Recall {
+    pub text: String,
+    pub count: usize,
+}
+
 /// One recalled passage from a past conversation, before ranking.
 pub struct Candidate {
     pub text: String,
@@ -574,7 +581,9 @@ pub struct Candidate {
     pub days_ago: f64,
 }
 
-/// The owner's closest past-conversation passages for a question vector.
+/// The owner's closest past-conversation passages for a question vector. Passages from a
+/// conversation that holds outside content, or has no provenance row, or that look like they hold
+/// a credential, are never returned.
 pub async fn recall_candidates(db: &Client, vector: &str) -> Result<Vec<Candidate>, Error> {
     let rows = db
         .query(
@@ -586,9 +595,11 @@ pub async fn recall_candidates(db: &Client, vector: &str) -> Result<Vec<Candidat
                CROSS JOIN zone
                LEFT JOIN app.chat_threads t ON t.id::text = c.source_path AND t.owner_user_id = app.current_actor_user_id()
               WHERE c.embedding IS NOT NULL AND c.owner_user_id = app.current_actor_user_id() AND c.source_kind = 'chat'
+                AND EXISTS (SELECT 1 FROM app.chat_conversation_provenance cp WHERE cp.thread_id::text = c.source_path AND cp.owner_user_id = app.current_actor_user_id() AND cp.tainted_at IS NULL)
+                AND c.text !~* $2
               ORDER BY c.embedding <=> $1::text::vector
               LIMIT 20",
-            &[&vector],
+            &[&vector, &SENSITIVE],
         )
         .await?;
     Ok(rows
@@ -626,8 +637,8 @@ pub fn rank_candidates(mut candidates: Vec<Candidate>) -> Vec<(String, String)> 
 pub async fn active_facts(db: &Client) -> Result<Vec<String>, Error> {
     let rows = db
         .query(
-            "SELECT content FROM app.chat_memory_facts WHERE owner_user_id = app.current_actor_user_id() AND status = 'active' ORDER BY importance DESC, created_at DESC",
-            &[],
+            "SELECT content FROM app.chat_memory_facts WHERE owner_user_id = app.current_actor_user_id() AND status = 'active' AND content !~* $1 ORDER BY importance DESC, created_at DESC",
+            &[&SENSITIVE],
         )
         .await?;
     Ok(rows.iter().map(|r| r.get(0)).collect())

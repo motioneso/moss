@@ -96,6 +96,15 @@ impl RunnerShellData {
         message.text = crate::chat_instructions::neutralize_framing(
             &moss_chat_attachments::neutralize_framing(&message.text),
         );
+        // Memory is recalled for every message from the person's own words. A failed search
+        // leaves the message without memory; it never blocks the turn.
+        let recall = match self.inner.store.recall_for_turn(&question) {
+            Ok(found) => found,
+            Err(e) => {
+                eprintln!("moss-server: could not recall memory for this message: {e}");
+                Default::default()
+            }
+        };
         let (unseen, session_due) = {
             let st = self.inner.state.lock().expect("chat lock");
             let unseen = !thread.is_nil() && st.agent_thread != Some(thread);
@@ -143,6 +152,14 @@ impl RunnerShellData {
                     release(true);
                     return Err(ChatError::Unavailable);
                 }
+            }
+        }
+        if recall.count > 0 {
+            message.text = format!("{}\n\n{}", recall.text, message.text);
+            let noun = if recall.count == 1 { "memory" } else { "memories" };
+            if let Some(open) = self.inner.state.lock().expect("chat lock").turn.as_mut() {
+                open.live
+                    .push_done(&format!("Recalled {} {noun}", recall.count));
             }
         }
         if let Begin::Voice(request, _) = begin {
@@ -202,7 +219,8 @@ impl RunnerShellData {
                 st.agent_tokens = crate::chat_replay::estimate_tokens(&message.text);
                 st.agent_turns = 1;
             } else {
-                st.agent_tokens += crate::chat_replay::estimate_tokens(&question);
+                st.agent_tokens += crate::chat_replay::estimate_tokens(&question)
+                    + crate::chat_replay::estimate_tokens(&recall.text);
                 st.agent_turns += 1;
             }
         }

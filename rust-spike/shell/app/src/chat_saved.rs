@@ -121,6 +121,11 @@ pub trait ChatStore: Send + Sync {
     ) -> Result<(), String> {
         Err("voice requests need the saved store".into())
     }
+    /// The memory to put ahead of one message, found with the person's own words. Never marks
+    /// the conversation as holding outside content.
+    fn recall_for_turn(&self, _question: &str) -> Result<moss_chat_store::Recall, String> {
+        Ok(Default::default())
+    }
     /// What to put ahead of the next message when the agent starts a conversation it has not
     /// seen. Call it before `begin_turn`, so the new question is never part of it. A replay that
     /// does not fit is refused and a summary run is requested.
@@ -365,25 +370,30 @@ impl Pg {
         }
     }
 
-    /// The memory block a fresh agent session starts with: saved facts and passages recalled from
-    /// past conversations, when the owner allows them. Empty when there is nothing to recall. A
-    /// question vector that cannot be made, or a search that fails, leaves out the passages only.
-    fn memory_seed(&self) -> Result<String, String> {
+    /// The memory block for one message: saved facts and passages recalled from past
+    /// conversations by the person's own words, when the owner allows them. Empty when there is
+    /// nothing to recall. A question vector that cannot be made, or a search that fails, leaves
+    /// out the passages only. Every line is cleaned of secrets first.
+    fn memory_block(&self, question: &str) -> Result<moss_chat_store::Recall, String> {
         let (recall, facts_on) = self.run(|db| Box::pin(store::memory_settings(db)))?;
         if !recall {
-            return Ok(String::new());
+            return Ok(Default::default());
         }
-        let facts = if facts_on {
+        let facts: Vec<String> = if facts_on {
             self.run(|db| Box::pin(store::active_facts(db)))?
         } else {
             Vec::new()
         };
         let actor = self.access.actor_user_id();
-        let vector = self
-            .summaries
-            .and_then(|s| s.model.get())
-            .map(|model| self.block(model.embed_query(actor, "past conversations")));
-        let passages = match vector {
+        let words: String = question.chars().take(2_000).collect();
+        let vector = if words.trim().is_empty() {
+            None
+        } else {
+            self.summaries
+                .and_then(|s| s.model.get())
+                .map(|model| self.block(model.embed_query(actor, &words)))
+        };
+        let passages: Vec<(String, String)> = match vector {
             Some(Ok(done)) => {
                 let literal = format!(
                     "[{}]",
@@ -398,16 +408,14 @@ impl Pg {
                 }) {
                     Ok(found) => store::rank_candidates(found),
                     Err(_) => {
-                        eprintln!(
-                            "moss-server: could not search past conversations for the memory block"
-                        );
+                        eprintln!("moss-server: could not search past conversations for recall");
                         Vec::new()
                     }
                 }
             }
             _ => Vec::new(),
         };
-        Ok(chat_replay::memory_seed(&passages, &facts))
+        Ok(assemble_recall(&passages, &facts))
     }
 
     /// Runs one short transaction. Safe from a plain thread and from a runtime worker.
@@ -432,6 +440,9 @@ impl Pg {
 }
 
 impl ChatStore for Pg {
+    fn recall_for_turn(&self, question: &str) -> Result<moss_chat_store::Recall, String> {
+        self.memory_block(question)
+    }
     fn view(&self) -> Result<View, String> {
         self.run(|db| {
             Box::pin(async move {
@@ -680,26 +691,15 @@ impl ChatStore for Pg {
             Block(Option<String>),
             TooLong(Option<SummaryDue>),
         }
-        // Recalled memory comes first, as in the old launch. A database error stops the launch.
-        let seed = self.memory_seed()?;
-        let has_recalled_memory = !seed.trim().is_empty();
-        let actor_id = self.access.actor_user_id();
-        let seed_tokens = chat_replay::estimate_tokens(&seed);
+        // Memory is recalled for every message, so a fresh session carries none of its own.
+        let seed = String::new();
+        let seed_tokens = 0;
         let read = self.run(move |db| {
             Box::pin(async move {
                 // No turn of this conversation is running, so a question without a reply is a turn
                 // an earlier run left unfinished. It replays as the question plus the interrupted note.
                 if store::repair_interrupted(db, thread).await? > 0 {
                     eprintln!("moss-server: stored interrupted-reply notes for unfinished turns");
-                }
-                if has_recalled_memory {
-                    let _ = crate::chat_provenance::mark_outside_in_tx(
-                        db,
-                        thread,
-                        actor_id,
-                        crate::chat_provenance::OutsideSource::RecalledMemory,
-                    )
-                    .await;
                 }
                 let Some(state) = store::summary_state(db, thread).await? else {
                     return Ok(Read::Block(None));
@@ -883,6 +883,148 @@ impl ChatStore for Memory {
     }
     fn select(&self, _: Uuid) -> Result<Option<View>, String> {
         Ok(None)
+    }
+}
+
+/// Builds the memory block from ranked passages and facts. Secrets are cleaned out of every
+/// line first, and the block keeps to the memory token budget.
+fn assemble_recall(passages: &[(String, String)], facts: &[String]) -> moss_chat_store::Recall {
+    let clean = safety_core::redact::redact_text;
+    let passages: Vec<(String, String)> = passages
+        .iter()
+        .map(|(date, text)| (date.clone(), clean(text)))
+        .collect();
+    let facts: Vec<String> = facts.iter().map(|f| clean(f)).collect();
+    let (text, count) = chat_replay::memory_seed_counted(&passages, &facts);
+    moss_chat_store::Recall { text, count }
+}
+
+#[cfg(test)]
+mod recall_tests {
+    use super::*;
+
+    #[test]
+    fn secrets_never_enter_the_recalled_block() {
+        let secret = "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        let passages = vec![(
+            "2026-12-01".to_owned(),
+            format!("User: my key is {secret} and Authorization: Bearer abcdef1234567890abcdef"),
+        )];
+        let facts = vec![format!("The password=hunter2hunter2 is {secret}")];
+        let recall = assemble_recall(&passages, &facts);
+        assert!(recall.count > 0);
+        assert!(!recall.text.contains("abcdef1234567890abcdef"));
+        assert!(!recall.text.contains("hunter2hunter2"));
+    }
+
+    #[test]
+    fn the_block_keeps_to_the_budget_and_nothing_found_is_empty() {
+        let facts: Vec<String> = (0..600)
+            .map(|i| format!("fact {i} with enough padding to take real room in the block"))
+            .collect();
+        let passages: Vec<(String, String)> = (0..7)
+            .map(|i| ("2026-12-01".to_owned(), format!("{i} {}", "word ".repeat(500))))
+            .collect();
+        let recall = assemble_recall(&passages, &facts);
+        assert!(chat_replay::estimate_tokens(&recall.text) <= chat_replay::SEED_BUDGET_TOKENS);
+        assert!(recall.count > 0);
+        assert_eq!(assemble_recall(&[], &[]), Default::default());
+    }
+
+    /// Run only through the gate (needs the throwaway database).
+    #[tokio::test]
+    #[ignore]
+    async fn recall_stays_with_its_owner_and_skips_marked_chats() {
+        use safety_core::db::{Database, RuntimeRole};
+        assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
+        let url = |n: &str| std::env::var(n).unwrap_or_else(|_| panic!("{n} is not set"));
+        let (root, c) = tokio_postgres::connect(&url("JS48_BOOTSTRAP_URL"), tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = c.await;
+        });
+        let (me, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let vector = format!("[{}]", vec!["0.5"; 768].join(","));
+        let mut threads = Vec::new();
+        for (owner, label, tainted, has_row) in [
+            (me, "mine-clean", false, true),
+            (me, "mine-marked", true, true),
+            (me, "mine-no-provenance", false, false),
+            (other, "theirs-clean", false, true),
+        ] {
+            root.execute(
+                "INSERT INTO app.users(id,email,name) VALUES($1,$2,'Recall') ON CONFLICT DO NOTHING",
+                &[&owner, &format!("{owner}@example.test")],
+            )
+            .await
+            .unwrap();
+            let thread = Uuid::new_v4();
+            root.execute(
+                "INSERT INTO app.chat_threads (id, owner_user_id, title, incognito, surface, is_main, last_active_at) VALUES ($1,$2,'t',false,'drawer',false,now())",
+                &[&thread, &owner],
+            )
+            .await
+            .unwrap();
+            // The thread trigger may already have made a clean row.
+            root.execute("DELETE FROM app.chat_conversation_provenance WHERE thread_id=$1", &[&thread])
+                .await
+                .unwrap();
+            if has_row {
+                if tainted {
+                    root.execute(
+                        "INSERT INTO app.chat_conversation_provenance(thread_id, owner_user_id, tainted_at, first_admission_path) VALUES ($1,$2,now(),'agent.web')",
+                        &[&thread, &owner],
+                    )
+                    .await
+                    .unwrap();
+                } else {
+                    root.execute(
+                        "INSERT INTO app.chat_conversation_provenance(thread_id, owner_user_id) VALUES ($1,$2)",
+                        &[&thread, &owner],
+                    )
+                    .await
+                    .unwrap();
+                }
+            }
+            root.execute(
+                "INSERT INTO app.memory_chunks(owner_user_id, source_kind, source_path, line_start, line_end, content_hash, text, embedding) VALUES ($1,'chat',$2,0,0,$3,$4,$5::text::vector)",
+                &[&owner, &thread.to_string(), &label, &label, &vector],
+            )
+            .await
+            .unwrap();
+            threads.push(thread);
+        }
+        // A clean chat of mine that holds a bare credential is never recalled either.
+        root.execute(
+            "INSERT INTO app.memory_chunks(owner_user_id, source_kind, source_path, line_start, line_end, content_hash, text, embedding) VALUES ($1,'chat',$2,1,1,'s','my key sk-ant-api03-AAAAAAAAAAAAAAAA',$3::text::vector)",
+            &[&me, &threads[0].to_string(), &vector],
+        )
+        .await
+        .unwrap();
+        root.execute(
+            "INSERT INTO app.chat_memory_facts(owner_user_id, category, content) VALUES ($1,'fact','my-fact'),($1,'fact','key sk-ant-api03-AAAAAAAAAAAAAAAA'),($2,'fact','their-fact')",
+            &[&me, &other],
+        )
+        .await
+        .unwrap();
+        let database = Database::connect(&url("JS48_APP_URL"), 2, RuntimeRole::App)
+            .await
+            .unwrap();
+        let cx = DataContext::open(&database, &AccessContext::new(me, Uuid::new_v4()))
+            .await
+            .unwrap();
+        let mut found: Vec<String> = store::recall_candidates(cx.db(), &vector)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
+        found.sort();
+        let facts = store::active_facts(cx.db()).await.unwrap();
+        cx.commit().await.unwrap();
+        assert_eq!(found, ["mine-clean"], "marked, unknown and foreign chats stay out");
+        assert_eq!(facts, ["my-fact"]);
     }
 }
 
