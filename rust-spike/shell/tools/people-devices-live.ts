@@ -2,9 +2,10 @@
  * Settings / This server, People and Devices, on a real Rust server and a disposable database.
  * Use verify-gate.
  *
- * Proves that an administrator approves, rejects, promotes, demotes, deactivates and reactivates
- * real sign-ups through the screen, that the sign-up switch stops a real sign-up, that removing a
- * device signs its credential out, and that a member sees and removes only their own devices.
+ * Proves that the front door refuses sign-ups once an owner exists, that an administrator
+ * approves, rejects, promotes, demotes, deactivates and reactivates accounts through the screen,
+ * that removing a device signs its credential out, and that a member sees and removes only their
+ * own devices.
  * No request interception or rewriting.
  *
  * Devices link through the real pairing routes, so the server must be a release build that
@@ -16,7 +17,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -178,24 +179,40 @@ try {
     await delay(250);
   }
 
-  // The first account is the owner. Everyone after signs up for real and waits for approval.
+  // The first account is the owner. The front door refuses every later sign-up, so the waiting
+  // accounts are added inside PostgreSQL as an imported instance would carry them, with a copy of
+  // the disposable hash, so no credential leaves the database.
   const first = await owner.post("/api/auth/sign-up/email", {
     headers,
     data: { email: "alex@example.test", name: "Alex Morgan", password }
   });
   assert.equal(first.status(), 200, "owner sign-up");
+  const ownerId = (await first.json()).user.id as string;
+  const late = await signUp("Late Comer", "late@example.test");
+  check(
+    late.status() === 403 && (await late.json()).code === "setup_is_complete",
+    `a sign-up after the owner is refused at the front door (${late.status()})`
+  );
+  check((await userId("late@example.test")) === undefined, "no account made by a late sign-up");
   for (const [name, email] of [
     ["Jamie Cole", "jamie@example.test"],
     ["Sam Lee", "sam@example.test"],
     ["Rita Reed", "rita@example.test"]
   ]) {
-    const reply = await signUp(name, email);
-    check(reply.status() === 200, `${name} signs up (${reply.status()})`);
+    const id = randomUUID();
+    await root.query(
+      "INSERT INTO app.users(id,name,email,email_verified,created_at,updated_at,is_instance_admin,status) VALUES($1,$2,$3,false,now(),now(),false,'pending')",
+      [id, name, email]
+    );
+    await root.query(
+      "INSERT INTO app.auth_accounts(id,account_id,provider_id,user_id,password,created_at,updated_at) SELECT $1::uuid,$2::uuid::text,'credential',$2::uuid,password,now(),now() FROM app.auth_accounts WHERE user_id=$3 AND provider_id='credential'",
+      [randomUUID(), id, ownerId]
+    );
   }
   const pending = await root.query(
     "SELECT count(*)::int AS n FROM app.users WHERE status = 'pending'"
   );
-  check(pending.rows[0].n === 3, "all three sign-ups wait for approval");
+  check(pending.rows[0].n === 3, "three accounts wait for approval");
   check(
     (await signInApi(jamie, "jamie@example.test")).status() !== 200,
     "a waiting account cannot sign in"
@@ -347,21 +364,6 @@ try {
   await says(samRow, "Sam Lee is signed out", "sign out reports on the row");
   check((await sam.get("/api/me", { headers })).status() === 401, "Sam is signed out");
   await sam.dispose();
-
-  // Turning sign-ups off stops a real sign-up; turning them on lets one through to wait.
-  const signups = section(admin, "Sign-ups");
-  await signups.getByRole("switch", { name: "Allow new sign-ups" }).click();
-  await says(signups, "Sign-ups stopped", "sign-ups switch reports");
-  const refused = await signUp("Late Comer", "late@example.test");
-  check(
-    refused.status() === 403 && (await refused.json()).code === "registration_disabled",
-    `sign-up refused while off (${refused.status()})`
-  );
-  check((await userId("late@example.test")) === undefined, "no account made while off");
-  await shot(signups, "people-signups-off");
-  await signups.getByRole("switch", { name: "Allow new sign-ups" }).click();
-  await says(signups, "Sign-ups allowed", "sign-ups back on");
-  check((await signUp("Late Comer", "late@example.test")).status() === 200, "sign-up works again");
 
   // Devices. Alex has a Mac; Jamie has a Mac and a phone.
   // Linking opens once the first-start install has put Meetings in place.

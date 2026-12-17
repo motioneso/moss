@@ -729,7 +729,7 @@ async fn bootstrap_owner_exists(db: &Client) -> Result<bool, ApiError> {
 }
 
 /// `readBooleanSetting` for the settings sign-up may read; both default to on.
-pub(crate) async fn read_flag(db: &Client, key: &'static str) -> Result<bool, ApiError> {
+async fn read_flag(db: &Client, key: &'static str) -> Result<bool, ApiError> {
     if !PREAUTH_SETTINGS.contains(&key) {
         return Err(ApiError::Internal(format!(
             "pre-auth read not allowed for {key}"

@@ -10,12 +10,12 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use moss_module_ui::{
     ActionState, ActionStore, Button, ButtonSize, ButtonVariant, Dialog, Field, FormLabel, Masthead,
-    Segmented, StoredActionStatus, Switch,
+    StoredActionStatus,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 
-use crate::you_settings::{busy, send, Row};
+use crate::you_settings::send;
 
 #[derive(Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -32,18 +32,6 @@ struct Person {
 #[derive(Deserialize)]
 struct People {
     users: Vec<Person>,
-}
-
-#[derive(Deserialize, Clone, Copy, PartialEq)]
-#[serde(rename_all = "camelCase")]
-struct Registration {
-    enabled: bool,
-    requires_approval: bool,
-}
-
-#[derive(Deserialize)]
-struct RegistrationView {
-    registration: Registration,
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -192,7 +180,6 @@ fn Confirm(ask: RwSignal<Option<Ask>>, on_yes: Callback<Change>) -> impl IntoVie
 pub fn PeoplePane() -> impl IntoView {
     let store = expect_context::<ActionStore>();
     let people = RwSignal::new(None::<Result<Vec<Person>, String>>);
-    let signup = RwSignal::new(None::<Registration>);
     let ask = RwSignal::new(None::<Ask>);
 
     let load = Callback::new(move |_| {
@@ -201,34 +188,9 @@ pub fn PeoplePane() -> impl IntoView {
             people.set(Some(list.map(|l| l.users)));
         });
     });
-    let load_signup = move || {
-        spawn_local(async move {
-            if let Ok(view) = crate::api::get_json::<RegistrationView>("/api/admin/registration").await {
-                signup.set(Some(view.registration));
-            }
-        });
-    };
     load.run(());
-    load_signup();
 
     let apply = Callback::new(move |change: Change| run(store, change, "People", load));
-    let save_signup = move |body: Value, done: &'static str| {
-        let key = "people:signup";
-        if store.is_busy(key) {
-            return;
-        }
-        store.working(key, "Saving");
-        spawn_local(async move {
-            let outcome = send(Method::PUT, "/api/admin/registration", Some(body)).await;
-            if let Ok(view) = outcome.as_ref() {
-                if let Ok(v) = serde_json::from_value::<RegistrationView>(view.clone()) {
-                    signup.set(Some(v.registration));
-                }
-            }
-            store.finish(key, outcome.map(|_| done.to_string()), "Saved", true, "People");
-        });
-    };
-
     let change = |p: &Person, action: &str, working: &'static str, done: String| Change {
         key: format!("people:{}", p.id),
         method: Method::POST,
@@ -337,6 +299,7 @@ pub fn PeoplePane() -> impl IntoView {
         }
     };
 
+    let waiting_state = store.state(WAITING);
     let split = Memo::new(move |_| {
         people.get().map(|r| {
             r.map(|list| {
@@ -346,7 +309,6 @@ pub fn PeoplePane() -> impl IntoView {
             })
         })
     });
-    let signup_busy = busy(store, "people:signup");
 
     view! {
         <div class="you-pane">
@@ -361,55 +323,24 @@ pub fn PeoplePane() -> impl IntoView {
                         </div>
                         <ul class="you-items">{members.into_iter().map(member_row).collect_view()}</ul>
                     </section>
-                    <section class="you-section" aria-labelledby="people-waiting">
-                        <div class="you-section__head">
-                            <h2 id="people-waiting" class="you-section__title">"Waiting for approval"</h2>
-                        </div>
-                        {if waiting.is_empty() {
-                            view! { <p class="jds-caption">"No one is waiting."</p> }.into_any()
-                        } else {
-                            view! { <ul class="you-items">{waiting.into_iter().map(pending_row).collect_view()}</ul> }.into_any()
-                        }}
-                        <StoredActionStatus key=WAITING
-                            on_check=Callback::new(move |_| { store.set(WAITING, ActionState::Idle); load.run(()); }) />
-                    </section>
+                    // Only accounts moved over from an earlier install can wait, so the section
+                    // shows only while someone waits or the last approval is still reporting.
+                    {(!waiting.is_empty() || waiting_state.get() != ActionState::Idle).then(|| view! {
+                        <section class="you-section" aria-labelledby="people-waiting">
+                            <div class="you-section__head">
+                                <h2 id="people-waiting" class="you-section__title">"Waiting for approval"</h2>
+                            </div>
+                            {if waiting.is_empty() {
+                                view! { <p class="jds-caption">"No one is waiting."</p> }.into_any()
+                            } else {
+                                view! { <ul class="you-items">{waiting.into_iter().map(pending_row).collect_view()}</ul> }.into_any()
+                            }}
+                            <StoredActionStatus key=WAITING
+                                on_check=Callback::new(move |_| { store.set(WAITING, ActionState::Idle); load.run(()); }) />
+                        </section>
+                    })}
                 }.into_any(),
             }}
-            <section class="you-section" aria-labelledby="people-signup">
-                <div class="you-section__head">
-                    <h2 id="people-signup" class="you-section__title">"Sign-ups"</h2>
-                </div>
-                <Row label="New sign-ups">
-                    <Switch aria_label="Allow new sign-ups"
-                        checked=Signal::derive(move || signup.get().is_some_and(|r| r.enabled))
-                        disabled=Signal::derive(move || signup_busy.get() || signup.get().is_none())
-                        on_change=Callback::new(move |on: bool| save_signup(
-                            json!({ "enabled": on }),
-                            if on { "Sign-ups allowed" } else { "Sign-ups stopped" },
-                        )) />
-                </Row>
-                <Row label="New accounts">
-                    <Segmented aria_label="New accounts"
-                        value=Signal::derive(move || match signup.get() {
-                            Some(r) if !r.requires_approval => "open".to_string(),
-                            _ => "approval".to_string(),
-                        })
-                        options=vec![
-                            ("approval".into(), "Need approval".into()),
-                            ("open".into(), "Join straight away".into()),
-                        ]
-                        disabled=Signal::derive(move || signup_busy.get() || signup.get().is_none())
-                        on_change=Callback::new(move |choice: String| {
-                            let approval = choice != "open";
-                            save_signup(
-                                json!({ "requiresApproval": approval }),
-                                if approval { "New accounts need approval" } else { "New accounts join straight away" },
-                            )
-                        }) />
-                </Row>
-                <StoredActionStatus key="people:signup"
-                    on_check=Callback::new(move |_| { store.set("people:signup", ActionState::Idle); load_signup(); }) />
-            </section>
             <Confirm ask=ask on_yes=apply />
         </div>
     }

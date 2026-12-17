@@ -11,10 +11,10 @@ use axum::{Extension, Router};
 use chrono::{Duration, Utc};
 use moss_meetings_host::device_store::DeviceStore;
 use moss_meetings_host::pairing::PairingStore;
+use portability::secrets::Env;
 use safety_core::access::AccessContext;
 use safety_core::auth::SessionCookies;
 use safety_core::db::{Database, RuntimeRole};
-use portability::secrets::Env;
 use safety_core::error::ApiError;
 use safety_core::http::Platform;
 use safety_core::origin::TrustedOrigins;
@@ -100,14 +100,23 @@ async fn call(
     let response = routed.oneshot(request).await.unwrap();
     let status = response.status().as_u16();
     let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
 }
 
 async fn add_user(root: &Client, name: &str, admin: bool, status: &str) -> Uuid {
     let id = Uuid::new_v4();
     root.execute(
         "INSERT INTO app.users(id,email,name,is_instance_admin,status) VALUES($1,$2,$3,$4,$5)",
-        &[&id, &format!("people-{id}@example.test"), &name, &admin, &status],
+        &[
+            &id,
+            &format!("people-{id}@example.test"),
+            &name,
+            &admin,
+            &status,
+        ],
     )
     .await
     .unwrap();
@@ -185,7 +194,10 @@ async fn people_and_devices_admin_power_is_configuration_only() {
     assert!(device_exists(&root, bob_mac).await);
 
     // 2. Through the owner store a member sees and removes only their own device.
-    let own = DeviceStore::new(platform.app.clone()).list(alice).await.unwrap();
+    let own = DeviceStore::new(platform.app.clone())
+        .list(alice)
+        .await
+        .unwrap();
     let own: Vec<Uuid> = own.iter().map(|d| d.id).collect();
     assert!(own.contains(&alice_mac) && !own.contains(&bob_mac));
     let pairing = PairingStore::new(platform.auth.clone());
@@ -203,11 +215,24 @@ async fn people_and_devices_admin_power_is_configuration_only() {
         .iter()
         .find(|d| d["id"] == bob_mac.to_string())
         .unwrap();
-    let mut keys: Vec<&str> = bob_row.as_object().unwrap().keys().map(String::as_str).collect();
+    let mut keys: Vec<&str> = bob_row
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["createdAt", "displayName", "id", "lastContactAt", "ownerId", "ownerName", "platform"]
+        [
+            "createdAt",
+            "displayName",
+            "id",
+            "lastContactAt",
+            "ownerId",
+            "ownerName",
+            "platform"
+        ]
     );
     let (status, _) = call(&router, Some(admin), "DELETE", &path, None).await;
     assert_eq!(status, 200);
@@ -241,8 +266,16 @@ async fn people_and_devices_admin_power_is_configuration_only() {
     assert_eq!(
         keys,
         [
-            "createdAt", "email", "emailVerified", "id", "isBootstrapOwner", "isInstanceAdmin",
-            "isYou", "name", "status", "updatedAt"
+            "createdAt",
+            "email",
+            "emailVerified",
+            "id",
+            "isBootstrapOwner",
+            "isInstanceAdmin",
+            "isYou",
+            "name",
+            "status",
+            "updatedAt"
         ]
     );
 
@@ -275,10 +308,14 @@ async fn people_and_devices_admin_power_is_configuration_only() {
     let (demoted, demote_reply) = call(&router, Some(admin), "POST", &demote, None).await;
     let deactivate = format!("/api/admin/users/{admin}/deactivate");
     let (deactivated, _) = call(&router, Some(admin), "POST", &deactivate, None).await;
-    let (ghost_deactivated, ghost_reply) = call(&router, Some(ghost), "POST", &deactivate, None).await;
+    let (ghost_deactivated, ghost_reply) =
+        call(&router, Some(ghost), "POST", &deactivate, None).await;
     let (ghost_demoted, _) = call(&router, Some(ghost), "POST", &demote, None).await;
     let untouched: (bool, String) = root
-        .query_one("SELECT is_instance_admin, status FROM app.users WHERE id = $1", &[&admin])
+        .query_one(
+            "SELECT is_instance_admin, status FROM app.users WHERE id = $1",
+            &[&admin],
+        )
         .await
         .map(|r| (r.get(0), r.get(1)))
         .unwrap();
@@ -294,13 +331,19 @@ async fn people_and_devices_admin_power_is_configuration_only() {
     assert_eq!(demoted, 409, "the last admin demoted themselves");
     assert_eq!(demote_reply["error"], "Cannot remove the last active admin");
     assert_eq!(deactivated, 422, "an admin deactivated themselves");
-    assert_eq!(ghost_deactivated, 409, "another admin deactivated the last one: {ghost_reply}");
+    assert_eq!(
+        ghost_deactivated, 409,
+        "another admin deactivated the last one: {ghost_reply}"
+    );
     assert_eq!(ghost_reply["error"], "Cannot remove the last active admin");
     assert_eq!(ghost_demoted, 409, "another admin demoted the last one");
     assert_eq!(untouched, (true, "active".to_owned()));
     assert_eq!(second_ok, 200);
     let still: (bool, String) = root
-        .query_one("SELECT is_instance_admin, status FROM app.users WHERE id = $1", &[&admin])
+        .query_one(
+            "SELECT is_instance_admin, status FROM app.users WHERE id = $1",
+            &[&admin],
+        )
         .await
         .map(|r| (r.get(0), r.get(1)))
         .unwrap();
@@ -308,22 +351,50 @@ async fn people_and_devices_admin_power_is_configuration_only() {
 
     // 6. Reject removes a pending sign-up and refuses an active account.
     let waiting = add_user(&root, "Waiting", false, "pending").await;
-    let (status, _) = call(&router, Some(alice), "POST", &format!("/api/admin/users/{waiting}/reject"), None).await;
+    let (status, _) = call(
+        &router,
+        Some(alice),
+        "POST",
+        &format!("/api/admin/users/{waiting}/reject"),
+        None,
+    )
+    .await;
     assert_eq!(status, 403);
-    let (status, _) = call(&router, Some(second), "POST", &format!("/api/admin/users/{bob}/reject"), None).await;
+    let (status, _) = call(
+        &router,
+        Some(second),
+        "POST",
+        &format!("/api/admin/users/{bob}/reject"),
+        None,
+    )
+    .await;
     assert_eq!(status, 409);
-    let (status, _) = call(&router, Some(second), "POST", &format!("/api/admin/users/{waiting}/reject"), None).await;
+    let (status, _) = call(
+        &router,
+        Some(second),
+        "POST",
+        &format!("/api/admin/users/{waiting}/reject"),
+        None,
+    )
+    .await;
     assert_eq!(status, 200);
     let left: i64 = root
-        .query_one("SELECT count(*) FROM app.users WHERE id = ANY($1)", &[&vec![waiting, bob]])
+        .query_one(
+            "SELECT count(*) FROM app.users WHERE id = ANY($1)",
+            &[&vec![waiting, bob]],
+        )
         .await
         .unwrap()
         .get(0);
     assert_eq!(left, 1, "reject removed the wrong account");
 
-    // 7. Members cannot change sign-ups. With sign-ups off, a real sign-up is refused.
+    // 7. A waiting account, made through the sign-up handler beneath the front door with
+    //    approval on by default, can be rejected, and rejecting deletes it.
     let owner_exists: bool = root
-        .query_one("SELECT EXISTS(SELECT 1 FROM app.users WHERE is_bootstrap_owner)", &[])
+        .query_one(
+            "SELECT EXISTS(SELECT 1 FROM app.users WHERE is_bootstrap_owner)",
+            &[],
+        )
         .await
         .unwrap()
         .get(0);
@@ -331,49 +402,42 @@ async fn people_and_devices_admin_power_is_configuration_only() {
         root.execute(
             "INSERT INTO app.users(id,email,name,is_instance_admin,is_bootstrap_owner,status) \
              VALUES($1,$2,'Gate Owner',true,true,'active')",
-            &[&Uuid::new_v4(), &format!("owner-{}@example.test", Uuid::new_v4())],
+            &[
+                &Uuid::new_v4(),
+                &format!("owner-{}@example.test", Uuid::new_v4()),
+            ],
         )
         .await
         .unwrap();
     }
-    let (status, _) = call(&router, Some(alice), "PUT", "/api/admin/registration", Some(json!({ "enabled": false }))).await;
-    assert_eq!(status, 403);
-    let (status, _) = call(&router, Some(second), "PUT", "/api/admin/registration", Some(json!({ "other": true }))).await;
-    assert_eq!(status, 400);
-    let (status, saved) = call(&router, Some(second), "PUT", "/api/admin/registration", Some(json!({ "enabled": false }))).await;
-    assert_eq!(status, 200);
-    assert_eq!(saved["registration"]["enabled"], false);
     let email = format!("signup-{}@example.test", Uuid::new_v4());
     let sign_up = json!({ "name": "Newcomer", "email": email, "password": "a-long-gate-password" });
-    let (refused, refusal) = call(&router, None, "POST", "/api/auth/sign-up/email", Some(sign_up.clone())).await;
-    let (status, _) = call(
+    let (accepted, reply) = call(
         &router,
-        Some(second),
-        "PUT",
-        "/api/admin/registration",
-        Some(json!({ "enabled": true, "requiresApproval": true })),
+        None,
+        "POST",
+        "/api/auth/sign-up/email",
+        Some(sign_up),
     )
     .await;
-    assert_eq!(status, 200);
-    assert_eq!(refused, 403, "sign-up went through with sign-ups off: {refusal}");
-    assert_eq!(refusal["code"], "registration_disabled");
-    let created: i64 = root
-        .query_one("SELECT count(*) FROM app.users WHERE email = $1", &[&email])
-        .await
-        .unwrap()
-        .get(0);
-    assert_eq!(created, 0);
-    let (accepted, reply) = call(&router, None, "POST", "/api/auth/sign-up/email", Some(sign_up)).await;
-    assert_eq!(accepted, 200, "sign-up refused with sign-ups on: {reply}");
-
-    // 8. With approval on, that real sign-up waits, and reject deletes it.
+    assert_eq!(accepted, 200, "sign-up refused: {reply}");
     let joined: (Uuid, String) = root
-        .query_one("SELECT id, status FROM app.users WHERE email = $1", &[&email])
+        .query_one(
+            "SELECT id, status FROM app.users WHERE email = $1",
+            &[&email],
+        )
         .await
         .map(|r| (r.get(0), r.get(1)))
         .unwrap();
     assert_eq!(joined.1, "pending");
-    let (status, _) = call(&router, Some(second), "POST", &format!("/api/admin/users/{}/reject", joined.0), None).await;
+    let (status, _) = call(
+        &router,
+        Some(second),
+        "POST",
+        &format!("/api/admin/users/{}/reject", joined.0),
+        None,
+    )
+    .await;
     assert_eq!(status, 200);
     let gone: i64 = root
         .query_one("SELECT count(*) FROM app.users WHERE email = $1", &[&email])

@@ -14,7 +14,6 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use axum::body::Bytes;
 use axum::routing::{delete, get, post};
 use axum::{Extension, Router};
 use serde_json::{json, Value};
@@ -22,9 +21,7 @@ use tokio_postgres::Row;
 use uuid::Uuid;
 
 use crate::access::AccessContext;
-use crate::auth::{
-    delete_pending_user, is_uuid, read_flag, resolve_access, serialize_user, USER_FIELDS,
-};
+use crate::auth::{delete_pending_user, is_uuid, resolve_access, serialize_user, USER_FIELDS};
 use crate::db::{DataContext, Database, RuntimeRole};
 use crate::error::{json_reply, ApiError};
 use crate::http::Platform;
@@ -46,14 +43,7 @@ pub fn routes() -> Router<Arc<Platform>> {
         .route("/api/admin/users/{id}/promote", post(promote))
         .route("/api/admin/users/{id}/demote", post(demote))
         .route("/api/admin/users/{id}/reject", post(reject))
-        .route(
-            "/api/admin/registration",
-            get(read_registration).put(save_registration),
-        )
 }
-
-const REGISTRATION_ENABLED: &str = "registration.enabled";
-const REGISTRATION_APPROVAL: &str = "registration.requires_approval";
 
 /// Signs one account out everywhere in a single transaction: companion devices and browser
 /// sessions. The pairing store owns the device rows, so the shell registers it here at start-up.
@@ -99,7 +89,10 @@ async fn open_as_admin(
 
 /// Opens the actor's data context and refuses anyone the database does not list as an admin.
 /// The flag is read inside that context, so the check shares the transaction it guards.
-pub async fn admin_context(app: &Database, access: &AccessContext) -> Result<DataContext, ApiError> {
+pub async fn admin_context(
+    app: &Database,
+    access: &AccessContext,
+) -> Result<DataContext, ApiError> {
     let cx = DataContext::open(app, access).await?;
     let row = cx
         .db()
@@ -430,74 +423,6 @@ async fn tear_down(
     audit(&cx, "user.reject", target, json!({ "status": "pending" })).await?;
     cx.commit().await?;
     Ok(json_reply(200, &json!({ "success": true })))
-}
-
-async fn registration(cx: &DataContext) -> Result<Value, ApiError> {
-    Ok(json!({
-        "enabled": read_flag(cx.db(), REGISTRATION_ENABLED).await?,
-        "requiresApproval": read_flag(cx.db(), REGISTRATION_APPROVAL).await?,
-    }))
-}
-
-/// Whether new people may sign up, and whether they wait for approval. Both default to on.
-async fn read_registration(
-    State(platform): State<Arc<Platform>>,
-    pre_verified: Option<Extension<AccessContext>>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    let cx = open_as_admin(&platform, pre_verified, &headers).await?;
-    let view = registration(&cx).await?;
-    cx.commit().await?;
-    Ok(json_reply(200, &json!({ "registration": view })))
-}
-
-/// Saves `enabled`, `requiresApproval` or both. Stored as `{"value": bool}`, the shape sign-up
-/// reads.
-async fn save_registration(
-    State(platform): State<Arc<Platform>>,
-    pre_verified: Option<Extension<AccessContext>>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, ApiError> {
-    let cx = open_as_admin(&platform, pre_verified, &headers).await?;
-    let body: Value = serde_json::from_slice(&body)
-        .ok()
-        .filter(Value::is_object)
-        .ok_or_else(|| ApiError::http(400, "Send enabled or requiresApproval"))?;
-    let fields = body.as_object().expect("object");
-    if fields.is_empty()
-        || fields
-            .keys()
-            .any(|k| k != "enabled" && k != "requiresApproval")
-    {
-        return Err(ApiError::http(400, "Send enabled or requiresApproval"));
-    }
-    for (field, key) in [
-        ("enabled", REGISTRATION_ENABLED),
-        ("requiresApproval", REGISTRATION_APPROVAL),
-    ] {
-        let Some(value) = fields.get(field) else {
-            continue;
-        };
-        let on = value
-            .as_bool()
-            .ok_or_else(|| ApiError::http(400, "Use true or false"))?;
-        cx.db()
-            .execute(
-                "INSERT INTO app.instance_settings (key, value, updated_by_user_id) \
-                 VALUES ($1, $2, $3) \
-                 ON CONFLICT (key) DO UPDATE \
-                   SET value = EXCLUDED.value, \
-                       updated_by_user_id = EXCLUDED.updated_by_user_id, \
-                       updated_at = now()",
-                &[&key, &json!({ "value": on }), &cx.actor_user_id()],
-            )
-            .await?;
-        audit_event(&cx, "registration.update", "setting", key, json!({ "value": on })).await?;
-    }
-    let view = registration(&cx).await?;
-    cx.commit().await?;
-    Ok(json_reply(200, &json!({ "registration": view })))
 }
 
 async fn reject(

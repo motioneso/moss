@@ -800,16 +800,6 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/admin/users/{id}/reject",
             "Reject pending user signup",
         ),
-        admin_read(
-            "GET",
-            "/api/admin/registration",
-            "Read whether new sign-ups are allowed",
-        ),
-        admin_write(
-            "PUT",
-            "/api/admin/registration",
-            "Allow or stop new sign-ups and set approval",
-        ),
         admin_read("GET", "/api/admin/devices", "List every linked device"),
         admin_destructive(
             "DELETE",
