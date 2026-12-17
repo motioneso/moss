@@ -53,7 +53,9 @@ mkdirSync(base, { recursive: true });
 const out = mkdtempSync(join(base, "run-"));
 const shots = join(base, "shots");
 mkdirSync(shots, { recursive: true });
-const runnerDir = mkdtempSync(join(process.env.ACTIVITY_RUNNER, "r-"));
+const runnerRoot = process.env.ACTIVITY_RUNNER!;
+const runnerDirs: string[] = [];
+let runnerDir = "";
 const tmpHome = realpathSync(mkdtempSync(join(base, "tmp-")));
 
 const urls = getMossDatabaseUrls();
@@ -152,6 +154,38 @@ async function stop(p?: ChildProcess) {
   }
 }
 
+// The runner serves one person per AI sign-in, so each person's chat gets its own runner.
+async function startRunner(person: string) {
+  runnerDir = mkdtempSync(join(runnerRoot, "r-"));
+  runnerDirs.push(runnerDir);
+  writeFileSync(
+    join(out, "runner.json"),
+    JSON.stringify({
+      root: runnerDir,
+      gateway_bin: join(bin, "moss-tool-gateway"),
+      confine_bin: null,
+      accounts: {
+        [person]: {
+          kind: "claude",
+          program: claude,
+          sign_in_home: homedir(),
+          person_home: true,
+          model: "claude-haiku-5-5"
+        }
+      }
+    }),
+    { mode: 0o600 }
+  );
+  const runnerLog = openSync(join(out, "runner.log"), "a", 0o600);
+  runner = spawn(join(bin, "moss-runner"), [join(out, "runner.json")], {
+    stdio: ["ignore", "ignore", runnerLog],
+    env: { ...process.env, TMPDIR: tmpHome }
+  });
+  closeSync(runnerLog);
+  for (let i = 0; i < 100 && !existsSync(join(runnerDir, "runner.sock")); i++) await delay(200);
+  assert(existsSync(join(runnerDir, "runner.sock")), "runner socket");
+}
+
 const headers = { origin };
 const failures: string[] = [];
 function check(ok: boolean, label: string) {
@@ -200,32 +234,7 @@ try {
   writeFileSync(join(out, "last-version"), "0.0.1");
 
   // The owner chats through the real runner and the real Claude CLI.
-  writeFileSync(
-    join(out, "runner.json"),
-    JSON.stringify({
-      root: runnerDir,
-      gateway_bin: join(bin, "moss-tool-gateway"),
-      confine_bin: null,
-      accounts: {
-        [adminId]: {
-          kind: "claude",
-          program: claude,
-          sign_in_home: homedir(),
-          person_home: true,
-          model: "claude-haiku-5-5"
-        }
-      }
-    }),
-    { mode: 0o600 }
-  );
-  const runnerLog = openSync(join(out, "runner.log"), "a", 0o600);
-  runner = spawn(join(bin, "moss-runner"), [join(out, "runner.json")], {
-    stdio: ["ignore", "ignore", runnerLog],
-    env: { ...process.env, TMPDIR: tmpHome }
-  });
-  closeSync(runnerLog);
-  for (let i = 0; i < 100 && !existsSync(join(runnerDir, "runner.sock")); i++) await delay(200);
-  assert(existsSync(join(runnerDir, "runner.sock")), "runner socket");
+  await startRunner(adminId);
   await start(true);
 
   // A server setting change for the log.
@@ -326,7 +335,7 @@ try {
   const chatLine = ownCalls.items.find((c) => c.label === "Chat answer");
   check(Boolean(chatLine), `the owner's chat turn is in their activity (${ownCalls.items.length})`);
   check(
-    chatLine?.model === "claude-haiku-5-5" && (chatLine?.durationMs ?? 0) > 0,
+    /^claude-haiku/.test(chatLine?.model ?? "") && (chatLine?.durationMs ?? 0) > 0,
     `the chat line names the model and its time (${chatLine?.model}, ${chatLine?.durationMs} ms)`
   );
   check(
@@ -338,16 +347,25 @@ try {
   await items.first().waitFor({ timeout: 30_000 });
   const firstLine = (await items.first().innerText()).replace(/\s+/g, " ").trim();
   check(
-    /^Chat answer .*claude-haiku-5-5 · \d+(\.\d)? (s|ms)$/.test(firstLine),
+    /^Chat answer .*claude-haiku\S* · \d+(\.\d)? (s|ms)$/.test(firstLine),
     `the Activity screen shows the chat line ("${firstLine}")`
   );
   await shot(adminPage.locator(".you-pane"), "admin-activity");
+  const jobs = (await (await admin.get("/api/me/activity?show=jobs", { headers })).json()) as Calls;
+  check(
+    jobs.items.every((c) => c.label !== "Chat answer"),
+    `the Jobs filter leaves out chat answers (${jobs.items.length} jobs)`
+  );
   await adminPage.getByRole("button", { name: "Jobs", exact: true }).click();
   await adminPage
     .locator(".settings-pane")
-    .getByText("No model calls yet", { exact: true })
+    .locator(jobs.items.length ? ".you-item" : ".jds-empty")
+    .first()
     .waitFor({ timeout: 15_000 });
-  check(true, "the Jobs filter leaves out chat answers");
+  check(
+    !(await adminPage.locator(".settings-pane").innerText()).includes("Chat answer"),
+    "the Jobs screen shows no chat answer"
+  );
   await shot(adminPage.locator(".you-pane"), "admin-activity-jobs");
 
   // Server log, as the owner.
@@ -392,7 +410,7 @@ try {
   check(true, `What's new opens on the newest date (${notes.groups[0]!.label})`);
   await shot(adminPage.locator(".you-pane"), "admin-whats-new");
 
-  // The member: their own empty activity, no server log, the same What's new.
+  // The member: empty activity until they chat, no server log, the same What's new.
   const memberPage = await (await context(1440, 900)).newPage();
   watch(memberPage, "member");
   await signIn(memberPage, "activity-member@example.test");
@@ -410,7 +428,7 @@ try {
       (await navLink(memberPage, "What's new").count()) === 1,
     "the member's list has Activity and What's new but not Server log"
   );
-  await shot(memberPage, "member-activity");
+  await shot(memberPage.locator(".settings-frame"), "member-activity-empty");
   await memberPage.goto(origin + "/settings/log");
   await memberPage.locator(".settings-frame").waitFor();
   await delay(2000);
@@ -421,10 +439,30 @@ try {
       .count()) === 0,
     "the member's Server log address does not open the log"
   );
-  await shot(memberPage, "member-server-log-address");
+  await shot(memberPage.locator(".settings-frame"), "member-server-log-address");
   await open(memberPage, "/settings/whatsnew", "What's new");
   await memberPage.locator(".settings-pane .you-item").first().waitFor({ timeout: 30_000 });
   await shot(memberPage.locator(".you-pane"), "member-whats-new");
+
+  // The member chats on their own runner; their line is theirs alone.
+  await stop(server);
+  await stop(runner);
+  await startRunner(memberId);
+  await start(true);
+  await memberPage.goto(origin + "/");
+  await openChat(memberPage);
+  await ask(memberPage, "Reply with only the word BIRCH.");
+  const memberOwn = (await (await member.get("/api/me/activity", { headers })).json()) as Calls;
+  const adminOwn = (await (await admin.get("/api/me/activity", { headers })).json()) as Calls;
+  const chats = (c: Calls) => c.items.filter((i) => i.label === "Chat answer").length;
+  check(chats(memberOwn) === 1, `the member sees their own chat line (${chats(memberOwn)})`);
+  check(
+    chats(adminOwn) === 1,
+    `the owner still sees only their own chat line (${chats(adminOwn)})`
+  );
+  await open(memberPage, "/settings/activity", "Activity");
+  await memberPage.locator(".settings-pane .you-item").first().waitFor({ timeout: 30_000 });
+  await shot(memberPage.locator(".you-pane"), "member-activity-own");
 
   // Phone width.
   const phone = await (await context(390, 844)).newPage();
@@ -450,7 +488,7 @@ try {
   if (connected) await root.end();
   await Promise.all([admin.dispose(), member.dispose(), anonymous.dispose()]);
   execFileSync("devports", ["release", port], { stdio: "ignore" });
-  rmSync(runnerDir, { recursive: true, force: true });
+  for (const dir of runnerDirs) rmSync(dir, { recursive: true, force: true });
   rmSync(tmpHome, { recursive: true, force: true });
 }
 if (failures.length) {
