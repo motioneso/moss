@@ -1630,7 +1630,17 @@ impl ShellData for RunnerShellData {
 
     fn select_chat_thread(&self, id: &str) -> Result<ChatThread, ChatError> {
         let id = uuid::Uuid::parse_str(id).map_err(|_| ChatError::NotFound)?;
-        self.switch(|store| store.select(id))
+        let thread = self.switch(|store| store.select(id))?;
+        if !thread.running {
+            if let Some(first) = thread.queued.first() {
+                if let Ok(message_id) = uuid::Uuid::parse_str(&first.id) {
+                    if matches!(self.start_queued_turn(message_id), Ok(Start::Started)) {
+                        return Ok(self.inner.thread());
+                    }
+                }
+            }
+        }
+        Ok(thread)
     }
 }
 

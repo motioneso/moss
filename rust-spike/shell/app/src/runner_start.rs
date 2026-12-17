@@ -155,12 +155,14 @@ impl RunnerShellData {
                 Ok(Replay::Block(block)) => message.text = format!("{block}\n\n{}", message.text),
                 Ok(Replay::Nothing) => {}
                 Ok(Replay::Refused(why)) => {
-                    // Nothing was saved or sent; dismiss a queued message so a background retry
-                    // does not loop forever on a thread that needs condensation first.
-                    if let Begin::Queued(_, message_id) = begin {
-                        let _ = self.inner.store.dismiss_queued_message(message_id);
-                    }
                     release(true);
+                    if matches!(begin, Begin::Queued(..)) {
+                        // Keep the message visible in the queue so it is never silently lost, and
+                        // return Unclaimed so the background job stops retrying until a summary or
+                        // later turn lands.
+                        return Ok(Start::Unclaimed);
+                    }
+                    // Nothing was saved or sent, so the person can ask again once it is condensed.
                     return Err(ChatError::Refused(why));
                 }
                 Err(e) => {

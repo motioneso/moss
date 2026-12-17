@@ -1936,4 +1936,111 @@ mod socket {
         assert!(settled.queued.is_empty());
         runner_task.join().unwrap();
     }
+
+    /// Round 4 Major 1 + Minor 2 regression: when replay is refused on a queued turn, the queued
+    /// message must stay visible in the queue (never silently deleted) and `start_queued_turn`
+    /// must return `Ok(Start::Unclaimed)` so the background job stops retrying.
+    #[test]
+    fn queued_message_stays_queued_without_retry_when_replay_refused() {
+        struct RefusedReplayStore {
+            inner: crate::chat_saved::Memory,
+            thread_id: uuid::Uuid,
+            queued: Mutex<Vec<(uuid::Uuid, String)>>,
+        }
+        impl crate::chat_saved::ChatStore for RefusedReplayStore {
+            fn view(&self) -> Result<crate::chat_saved::View, String> {
+                Ok(crate::chat_saved::View {
+                    messages: Vec::new(),
+                    last_assistant_turn_id: None,
+                    queued: self
+                        .queued
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .map(|(id, text)| moss_shell_contract::QueuedMessage {
+                            id: id.to_string(),
+                            text: text.clone(),
+                        })
+                        .collect(),
+                })
+            }
+            fn current(&self) -> Result<uuid::Uuid, String> {
+                Ok(self.thread_id)
+            }
+            fn begin_turn(&self, text: &str, turn_id: &str) -> Result<uuid::Uuid, String> {
+                self.inner.begin_turn(text, turn_id)
+            }
+            fn finish_turn(
+                &self,
+                thread: uuid::Uuid,
+                turn: &str,
+                outcome: crate::chat_saved::Outcome<'_>,
+            ) -> Result<(), String> {
+                self.inner.finish_turn(thread, turn, outcome)
+            }
+            fn record_mute(
+                &self,
+                thread: uuid::Uuid,
+                result: &moss_shell_contract::MuteResult,
+            ) -> Result<(), String> {
+                self.inner.record_mute(thread, result)
+            }
+            fn replay(&self, _thread: uuid::Uuid) -> Result<crate::chat_saved::Replay, String> {
+                Ok(crate::chat_saved::Replay::Refused(
+                    "This conversation is too long to resume until it finishes condensing.",
+                ))
+            }
+            fn rollover(&self, thread: uuid::Uuid) -> Result<Option<String>, String> {
+                self.inner.rollover(thread)
+            }
+            fn threads(&self) -> Result<Vec<moss_shell_contract::ChatThreadSummary>, String> {
+                self.inner.threads()
+            }
+            fn open_side_chat(&self) -> Result<crate::chat_saved::View, String> {
+                self.inner.open_side_chat()
+            }
+            fn select(&self, thread: uuid::Uuid) -> Result<Option<crate::chat_saved::View>, String> {
+                self.inner.select(thread)
+            }
+            fn load_queued_message(
+                &self,
+                message_id: uuid::Uuid,
+            ) -> Result<Option<(uuid::Uuid, String)>, String> {
+                Ok(self
+                    .queued
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|(id, _)| *id == message_id)
+                    .map(|(_, text)| (self.thread_id, text.clone())))
+            }
+            fn dismiss_queued_message(&self, message_id: uuid::Uuid) -> Result<bool, String> {
+                let mut q = self.queued.lock().unwrap();
+                let before = q.len();
+                q.retain(|(id, _)| *id != message_id);
+                Ok(q.len() != before)
+            }
+        }
+
+        let thread_id = uuid::Uuid::new_v4();
+        let msg_id = uuid::Uuid::new_v4();
+        let store = Arc::new(RefusedReplayStore {
+            inner: crate::chat_saved::Memory::default(),
+            thread_id,
+            queued: Mutex::new(vec![(msg_id, "Do not lose this message".into())]),
+        });
+        let rig = Rig::new();
+        let data = RunnerShellData::with_store(
+            rig.root.clone(),
+            ME.into(),
+            Arc::new(Tools(AtomicUsize::new(0))),
+            Limits::default(),
+            store.clone(),
+        );
+        let outcome = data.start_queued_turn(msg_id).unwrap();
+        assert_eq!(outcome, Start::Unclaimed);
+        assert_eq!(store.queued.lock().unwrap().len(), 1);
+        assert_eq!(data.chat_thread().queued.len(), 1);
+        assert_eq!(data.chat_thread().queued[0].text, "Do not lose this message");
+    }
 }
