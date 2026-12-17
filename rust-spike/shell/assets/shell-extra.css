@@ -92,6 +92,22 @@ moss-goals-today {
 }
 
 /* One complete module disclosure scrolls independently; its decision controls stay outside. */
+.action-request-card {
+  margin: 0 0 var(--space-4);
+}
+.action-request-card .action-request-preview__label {
+  font-size: 11px;
+}
+.chatd-receipt {
+  margin-bottom: var(--space-3);
+}
+.chatd-receipt .chatd-status {
+  padding: 0 0 var(--space-1);
+}
+.chatd-was {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
 .action-request-details {
   max-block-size: min(55vh, 32rem);
   overflow-y: auto;
@@ -102,6 +118,68 @@ moss-goals-today {
   max-height: none;
   overflow: visible;
 }
+.action-request-details--batch {
+  max-block-size: min(40vh, 18rem);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.action-request-batch__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.action-request-batch__count {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.action-request-batch {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.action-request-batch__row + .action-request-batch__row {
+  border-top: 1px solid var(--border-subtle);
+}
+.action-request-batch__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+}
+.action-request-batch__item:hover {
+  background: var(--hover-tint);
+}
+.action-request-batch__check {
+  accent-color: var(--accent);
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  padding: 0;
+}
+.action-request-batch__check:focus-visible {
+  outline: var(--space-0-5) solid var(--text);
+  outline-offset: var(--space-0-5);
+}
+.action-request-batch__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.action-request-batch__label {
+  font-size: var(--text-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.action-request-batch__fields {
+  font-size: var(--text-xs);
+}
 @media (max-width: 600px) {
   .action-request-details .action-request-field {
     grid-template-columns: minmax(0, 1fr);
@@ -109,4 +187,300 @@ moss-goals-today {
   .action-request-card .action-request-actions {
     flex-direction: column;
   }
+  .action-request-batch__item {
+    min-height: 44px;
+    align-items: center;
+  }
+  .action-request-batch__check {
+    width: 20px;
+    height: 20px;
+    margin-top: 0;
+  }
+}
+
+/* Today with no quick-actions rail: one column. */
+.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+}
+.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) > .cmd-main {
+  grid-row: auto;
+}
+
+.today-hero__title {
+  word-spacing: 0.12em;
+}
+
+.today-hero--pending {
+  min-height: 340px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+/* P1 AI settings: shared primitives carry the visual treatment. */
+.ai-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-7);
+}
+.ai-settings-form {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+.ai-settings-grid > * {
+  min-width: 0;
+}
+.ai-settings input,
+.ai-settings select {
+  max-width: 100%;
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .ai-settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ai-agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* "Stop telling me about X" result in the chat: a Muted pill with Undo, or choices to pick from. */
+.hb-mute__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.hb-mute__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+/* Live steps and streamed reply caret (Moss chat like Claude Code, section 5). */
+.chatd-steps {
+  margin: 0 0 var(--space-3) 36px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.chatd-step {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.chatd-step--done {
+  color: var(--text-muted);
+}
+
+.chatd-step__icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-fg);
+}
+
+.chatd-step--failed .chatd-step__icon {
+  color: var(--danger-fg);
+}
+
+.chatd-step__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chatd-step__meta {
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.chatd-step--now {
+  color: var(--text);
+}
+
+.chatd-step--now .chatd-step__text {
+  animation: chatd-thinking 1.6s ease-in-out infinite;
+}
+
+.chatd-spin {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent-fg);
+  animation: spin 0.9s linear infinite;
+}
+
+.chatd-peek--quiet .chatd-steps {
+  margin: 0;
+}
+
+.chatd-peek--quiet .chatd-peek__body {
+  padding: var(--space-3) 0 0;
+}
+
+.chatd-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--accent-fg);
+  animation: chatd-thinking 1s steps(2, start) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chatd-step--now .chatd-step__text,
+  .chatd-spin,
+  .chatd-caret {
+    animation: none;
+  }
+}
+
+/* Background job card (Moss chat like Claude Code, section 5 mockup 2-job-card). */
+.chatd-job {
+  margin: 0 0 var(--space-4);
+}
+
+.chatd-job__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.chatd-job__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.chatd-job__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-snug);
+  color: var(--text);
+}
+
+.chatd-job__now {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.chatd-job__summary {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.chatd-job__warn {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+  color: var(--warn-soft-fg);
+  font-size: var(--text-sm);
+}
+
+.chatd-job__warn p {
+  margin: 0;
+}
+
+.chatd-peek--quiet.chatd-job__steps {
+  margin: 0;
+}
+
+.chatd-job__steps .chatd-peek__summary {
+  padding: 0;
+}
+
+/* Inline prompt when sending while a job/turn is already running. */
+.chatd-busy-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.chatd-busy-choice__text {
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.chatd-busy-choice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Queued follow-up chips waiting for the running job to finish. */
+.chatd-queued-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.chatd-queued {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.chatd-queued__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
