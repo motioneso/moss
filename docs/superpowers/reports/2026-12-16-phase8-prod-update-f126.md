@@ -18,7 +18,8 @@ Counts, exit codes and pass/fail only. Same hand-run swap path as F105 to F119.
 ## Migrations
 
 None. The 338 schema files in the new install are byte-identical to the installed ones, and the
-database tool's source did not change since `c8ab3f474`. Applied migrations: 339 before, 339 after.
+migration runner's source did not change since `c8ab3f474`. Applied migrations: 339 before, 339
+after.
 No table appeared or disappeared (376 before and after).
 
 ## Data checks
@@ -43,17 +44,20 @@ server errors in about 1,080 requests after, and 45 in the 3,250 requests before
 ## Live proof
 
 - **Server answers.** Port 1533 answers 303 within 2 s of the start.
-- **Claude sign-in held.** The AI provider rows are digest-identical before and after. So are the
-  module settings file that can carry the key used to open them and the runner account list. The
-  account home (24 files) is digest-identical. Nothing in the server log mentions sign-in,
-  credentials or the cipher. No chat was started and no credential value was read.
+- **Claude sign-in inputs unchanged.** The server decides "signed in" by opening the stored AI
+  provider row with its key. The provider rows are digest-identical before and after. So are the
+  module settings file that can carry that key, the runner account list and the account home (24
+  files). The code that reads them did not change in this update. Nothing in the server log since
+  the swap mentions sign-in, credentials or the cipher. No chat was started and no credential
+  value was read. The new server actually using the sign-in is under Not proven.
 - **New Settings page.** The live server is behind sign-in, and a made-up address answers the same
   as a real one (303 to sign-in), so signed-out route checks prove nothing. The project's own
   Settings live test (`test:rust-settings-frame-server`, via `scripts/run-gate.sh`) ran on a
   throwaway server from this exact build. Its admin has modules installed and background jobs
   running, as on the live server, which has one user and that user is an admin. Result: pass. The
   admin sees Your data, AI, Modules, Sharing, Backups, Updates, Desktop and Servers. A member is
-  refused the admin panes and their APIs.
+  refused the admin panes and their APIs. The throwaway server logged 503s on module screens it
+  had no modules for (scratchpad, goals, commitments). The Settings checks do not depend on them.
 - **Backups.** The backup settings file names a folder outside the server folder, and that folder
   exists. The product's own listing code (`moss-backup list`, the same ledger code behind the
   Backups pane) lists 2 backups, both with their archive present. A trace shows it opened the
@@ -70,6 +74,10 @@ server errors in about 1,080 requests after, and 45 in the 3,250 requests before
   were deleted.
 
 ## Not proven
+
+- The new server using the Claude sign-in. Proving it needs a chat turn or the owner's AI status
+  view, and both need the owner's sign-in. Only its inputs and the code reading them are shown
+  unchanged.
 
 - A chat turn, memory recall, background chat jobs and the confirmation prompts in the live UI
   (they need the owner's sign-in).
