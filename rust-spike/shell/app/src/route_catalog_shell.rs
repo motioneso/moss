@@ -726,6 +726,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         // Network & sharing (network/src/web.rs)
         blocked("GET", "/sign-in", InternalTransport),
         blocked("GET", "/setup", InternalTransport),
+        blocked("GET", "/sign-up", InternalTransport),
         blocked("GET", "/sharing.css", InternalTransport),
         blocked("GET", "/access.js", InternalTransport),
         blocked("GET", "/status.js", InternalTransport),
@@ -734,6 +735,11 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "GET",
             "/api/setup/status",
             "Read initial instance setup status",
+        ),
+        read(
+            "GET",
+            "/api/sign-up/status",
+            "Read whether new sign-ups are open",
         ),
         read("GET", "/api/hello", "Check Moss server reachability"),
         blocked("GET", "/settings-pane/sharing", InternalTransport),
@@ -799,6 +805,16 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "POST",
             "/api/admin/users/{id}/reject",
             "Reject pending user signup",
+        ),
+        admin_read(
+            "GET",
+            "/api/admin/registration",
+            "Read whether new sign-ups are allowed",
+        ),
+        admin_write(
+            "PUT",
+            "/api/admin/registration",
+            "Allow or stop new sign-ups",
         ),
         admin_read("GET", "/api/admin/devices", "List every linked device"),
         admin_destructive(

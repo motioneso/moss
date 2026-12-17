@@ -85,11 +85,13 @@ pub fn router(network: Arc<Network>, private: Router, web: PathBuf) -> Router {
     let pages = Router::new()
         .route("/sign-in", get(|| async { Html(include_str!("../assets/sign-in.html")) }))
         .route("/setup", get(|| async { Html(include_str!("../assets/setup.html")) }))
+        .route("/sign-up", get(|| async { Html(include_str!("../assets/sign-up.html")) }))
         .route("/sharing.css", get(|| async { ([(header::CONTENT_TYPE, "text/css")], include_str!("../assets/sharing.css")) }))
         .route("/access.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], include_str!("../assets/access.js")) }))
         .route("/status.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], include_str!("../assets/status.js")) }))
         .route("/moss-start.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], "const app = await import('/app.js'); await app.default({module_or_path:'/app_bg.wasm'});") }))
         .route("/api/setup/status", get(setup_status))
+        .route("/api/sign-up/status", get(sign_up_status))
         .route("/api/hello", get(|| async { Json(crate::instance::hello()) }))
         .route("/settings-pane/sharing", get(sharing_pane))
         .route("/api/network", get(network_status).put(set_sharing))
@@ -139,6 +141,8 @@ fn public(path: &str) -> bool {
             "/sign-in"
                 | "/setup"
                 | "/api/setup/status"
+                | "/sign-up"
+                | "/api/sign-up/status"
                 | "/api/hello"
                 | "/api/auth/sign-in/email"
                 | "/api/auth/sign-up/email"
@@ -347,7 +351,17 @@ async fn guarded(n: &Arc<Network>, request: &mut Request, next: Next) -> Respons
     } else {
         None
     };
-    let _setup = if signup {
+    // Once an owner exists and an admin has opened sign-ups, anyone may sign up from any device;
+    // the account waits for approval. Otherwise only first-owner setup on this computer passes.
+    let open = if signup {
+        match auth::sign_ups_open(&n.platform).await {
+            Ok(open) => open,
+            Err(e) => return e.into_response(),
+        }
+    } else {
+        false
+    };
+    let _setup = if signup && !open {
         if !loopback(peer.ip()) || !n.policy.local_authority(request.headers()) {
             return refused(
                 peer,
@@ -453,9 +467,14 @@ async fn guarded(n: &Arc<Network>, request: &mut Request, next: Next) -> Respons
             Ok(access) => {
                 request.extensions_mut().insert(access);
             }
-            Err(ApiError::Unauthorized)
-                if request.method() == Method::GET && !path.starts_with("/api/") =>
-            {
+            // A waiting account opening a page lands on sign-in, which says it is waiting.
+            Err(
+                ApiError::Unauthorized
+                | ApiError::AccountState {
+                    code: "account_pending_approval",
+                    ..
+                },
+            ) if request.method() == Method::GET && !path.starts_with("/api/") => {
                 return Redirect::to("/sign-in").into_response()
             }
             Err(error) => return access_refused(error, "no valid sign-in session"),
@@ -540,6 +559,11 @@ async fn setup_status(
         return Err(ApiError::http(403, "Set up Moss on this computer first"));
     }
     Ok(Json(json!({"complete":owner_exists(&n.platform).await?})))
+}
+
+/// Whether the sign-in page offers a sign-up. It tells a visitor only that sign-ups are open.
+async fn sign_up_status(State(n): State<Arc<Network>>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({"open":auth::sign_ups_open(&n.platform).await?})))
 }
 
 async fn require_admin(n: &Network, access: &AccessContext) -> Result<(), ApiError> {
