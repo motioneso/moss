@@ -124,6 +124,11 @@ writeFileSync(
   }),
   { mode: 0o600 }
 );
+// Meetings needs a database address for its install; this stand-in hands it over.
+const dbProgram = join(out, "moss-db-stand-in.sh");
+writeFileSync(dbProgram, `#!/bin/sh\necho '${JSON.stringify({ install_url: urls.bootstrap })}'\n`, {
+  mode: 0o700
+});
 
 let server: ChildProcess | undefined;
 let runner: ChildProcess | undefined;
@@ -133,7 +138,7 @@ async function start(withRunner: boolean) {
   const log = openSync(join(out, "server.log"), "a", 0o600);
   server = spawn(serverBinary, args, {
     stdio: ["ignore", log, log],
-    env: { PATH: process.env.PATH }
+    env: { PATH: process.env.PATH, MOSS_DB_PROGRAM: dbProgram }
   });
   closeSync(log);
   for (let attempt = 0; ; attempt++) {
@@ -145,6 +150,46 @@ async function start(withRunner: boolean) {
     }
     await delay(250);
   }
+}
+// Installs Meetings the way an administrator does on the Modules screen: review, then install.
+async function installMeetings() {
+  const step = async (path: string, data?: object) => {
+    const reply = data ? await admin.post(path, { headers, data }) : await admin.get(path);
+    assert([200, 202].includes(reply.status()), `${path}: ${reply.status()} ${await reply.text()}`);
+    return (await reply.json()) as { id: string; stage: string };
+  };
+  const settle = async (id: string, done: (stage: string) => boolean) => {
+    for (let attempt = 0; attempt < 240; attempt++) {
+      const operation = await step(`/api/modules/operations/${id}`);
+      if (done(operation.stage)) return operation.stage;
+      await delay(1_000);
+    }
+    throw new Error("Meetings install did not settle");
+  };
+  // The list answers 503 until the first-start install has finished.
+  let catalog = await admin.get("/api/modules/catalog-view");
+  for (let attempt = 0; catalog.status() === 503 && attempt < 90; attempt++) {
+    await delay(2_000);
+    catalog = await admin.get("/api/modules/catalog-view");
+  }
+  assert.equal(catalog.status(), 200, `module catalog: ${await catalog.text()}`);
+  const listed = (await catalog.json()) as { modules: { id: string; source: string }[] };
+  const meetings = listed.modules.find((m) => m.id === "meetings");
+  assert(meetings, "Meetings is in the module catalog");
+  const reviewed = await step("/api/modules/review", {
+    module: "meetings",
+    source: meetings.source
+  });
+  assert.equal(
+    await settle(reviewed.id, (stage) => stage !== "queued" && stage !== "checking"),
+    "reviewed"
+  );
+  const started = await step(`/api/modules/operations/${reviewed.id}/execute`, { approve: true });
+  assert.equal(
+    await settle(started.id, (stage) => stage === "succeeded" || stage === "failed"),
+    "succeeded",
+    "Meetings installs"
+  );
 }
 async function stop(p?: ChildProcess) {
   if (p && p.exitCode === null && p.signalCode === null) {
@@ -243,6 +288,7 @@ try {
     data: { enabled: true }
   });
   assert(instance.ok(), "administrator turns auto-approve on for the server");
+  await installMeetings();
 
   // 1. The server keeps the log to administrators and each person's activity to themselves.
   const refused = await member.get("/api/admin/server-log", { headers });
@@ -381,6 +427,10 @@ try {
   ]) {
     check(lines.includes(expected), `the server log says "${expected}"`);
   }
+  check(
+    lines.some((line) => /^Ada installed Meetings \d+\.\d+\.\d+/.test(line)),
+    "the server log says Ada installed Meetings with its version"
+  );
   const raw = JSON.stringify(log);
   check(
     !raw.includes("@example.test") && !raw.includes(password) && !raw.includes("ACORN"),
