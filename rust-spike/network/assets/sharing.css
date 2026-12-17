@@ -27,6 +27,10 @@
   grid-column: 2;
   grid-row: 1 / span 2;
 }
+.sharing-row > .jds-action-status {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
 .sharing-settings p,
 .sharing-settings ul {
   margin: 0;

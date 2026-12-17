@@ -178,7 +178,7 @@ pub fn verify(app: &Application, f: &Fixture) {
         if actor == f.a.to_string() {
             owner_plans = Some((ts_plan.clone(), rust_plan.clone()));
         }
-        let mut actual = vec![
+        let mut actual = [
             installed(
                 app,
                 f,

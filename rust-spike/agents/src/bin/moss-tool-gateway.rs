@@ -10,20 +10,36 @@ use serde_json::{json, Value};
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
 type Pending = Arc<Mutex<Waiters>>;
 
+enum Waiter {
+    Sync(mpsc::Sender<Value>),
+    ToolCall { rpc_id: Value, tool_name: String },
+}
+
 #[derive(Default)]
 struct Waiters {
-    replies: HashMap<u64, mpsc::Sender<Value>>,
+    replies: HashMap<u64, Waiter>,
     closed: bool,
 }
 
 impl Waiters {
     fn register(&mut self, id: u64, tx: mpsc::Sender<Value>) -> Result<(), ()> {
+        self.register_waiter(id, Waiter::Sync(tx))
+    }
+
+    fn register_waiter(&mut self, id: u64, waiter: Waiter) -> Result<(), ()> {
         if self.closed {
             return Err(());
         }
-        self.replies.insert(id, tx);
+        self.replies.insert(id, waiter);
         Ok(())
     }
+}
+
+fn tool_call_result(reply: &Value, tool_name: &str) -> Value {
+    json!({
+        "content": moss_agents::gateway::model_content(reply, tool_name),
+        "isError": reply["isError"] != false,
+    })
 }
 
 fn main() {
@@ -60,14 +76,19 @@ fn main() {
                 json!({"tools": tools})
             }
             "tools/call" => {
-                let reply = host.ask(json!({
-                    "op": "call", "name": msg["params"]["name"],
-                    "arguments": msg["params"].get("arguments").cloned().unwrap_or(json!({})),
-                }));
-                json!({
-                    "content": [{"type": "text", "text": moss_agents::gateway::model_text(&reply)}],
-                    "isError": reply["isError"] != false,
-                })
+                let tool_name = msg["params"]["name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                host.call_async(
+                    id,
+                    tool_name,
+                    json!({
+                        "op": "call", "name": msg["params"]["name"],
+                        "arguments": msg["params"].get("arguments").cloned().unwrap_or(json!({})),
+                    }),
+                );
+                continue;
             }
             _ => {
                 send(
@@ -113,40 +134,79 @@ fn read_replies(
             continue;
         };
         if let Some(id) = reply["id"].as_u64() {
-            if let Some(tx) = pending.lock().unwrap().replies.remove(&id) {
-                let _ = tx.send(reply);
+            let waiter = pending.lock().unwrap().replies.remove(&id);
+            match waiter {
+                Some(Waiter::Sync(tx)) => {
+                    let _ = tx.send(reply);
+                }
+                Some(Waiter::ToolCall { rpc_id, tool_name }) => {
+                    let result = tool_call_result(&reply, &tool_name);
+                    let mut out = output.lock().unwrap();
+                    if write_line(
+                        &mut **out,
+                        &json!({"jsonrpc": "2.0", "id": rpc_id, "result": result}),
+                    )
+                    .is_err()
+                    {
+                        break;
+                    }
+                }
+                None => {}
             }
         } else if reply["event"] == "list_changed" {
             let mut out = output.lock().unwrap();
-            if initialized.load(Ordering::Acquire) {
-                if write_line(
+            if initialized.load(Ordering::Acquire)
+                && write_line(
                     &mut **out,
                     &json!({"jsonrpc":"2.0", "method":"notifications/tools/list_changed"}),
                 )
                 .is_err()
-                {
-                    break;
-                }
+            {
+                break;
             }
         }
     }
-    // Dropping the senders wakes every request on disconnect, including a pending tool call.
-    let mut pending = pending.lock().unwrap();
-    pending.closed = true;
-    pending.replies.clear();
+    // Dropping the senders wakes every sync waiter on disconnect; fail any in-flight tool calls
+    // explicitly so an agent never hangs waiting for a reply that cannot arrive.
+    let dropped: Vec<Value> = {
+        let mut pending = pending.lock().unwrap();
+        pending.closed = true;
+        pending
+            .replies
+            .drain()
+            .filter_map(|(_, waiter)| match waiter {
+                Waiter::ToolCall { rpc_id, .. } => Some(rpc_id),
+                Waiter::Sync(_) => None,
+            })
+            .collect()
+    };
+    if !dropped.is_empty() {
+        let mut out = output.lock().unwrap();
+        for rpc_id in dropped {
+            let _ = write_line(
+                &mut **out,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": rpc_id,
+                    "result": {
+                        "content": [{"type": "text", "text": "Lost the connection to Moss."}],
+                        "isError": true,
+                    }
+                }),
+            );
+        }
+    }
 }
 
 struct Host {
-    #[cfg(unix)]
-    writer: std::os::unix::net::UnixStream,
+    writer: moss_agents::ipc::StdStream,
     pending: Pending,
     next: AtomicU64,
 }
 
 impl Host {
-    #[cfg(unix)]
     fn connect(socket: &str, lease: &str, output: Output, initialized: Arc<AtomicBool>) -> Self {
-        let mut stream = std::os::unix::net::UnixStream::connect(socket)
+        let mut stream = moss_agents::ipc::StdStream::connect(socket)
             .unwrap_or_else(|e| die(&format!("cannot reach Moss: {e}")));
         write_line(&mut stream, &json!({"op":"hello", "lease":lease}))
             .unwrap_or_else(|_| die("Moss disconnected"));
@@ -168,17 +228,14 @@ impl Host {
         }
     }
 
-    #[cfg(not(unix))]
-    fn connect(_: &str, _: &str, _: Output, _: Arc<AtomicBool>) -> Self {
-        die("the tool gateway is not built for this system yet")
-    }
-
-    #[cfg(unix)]
     fn ask(&mut self, mut value: Value) -> Value {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         value["id"] = json!(id);
         let (tx, rx) = mpsc::channel();
-        self.pending.lock().unwrap().register(id, tx)
+        self.pending
+            .lock()
+            .unwrap()
+            .register(id, tx)
             .unwrap_or_else(|_| die("lost the connection to Moss"));
         if write_line(&mut self.writer, &value).is_err() {
             die("lost the connection to Moss");
@@ -187,9 +244,19 @@ impl Host {
             .unwrap_or_else(|_| die("lost the connection to Moss"))
     }
 
-    #[cfg(not(unix))]
-    fn ask(&mut self, _: Value) -> Value {
-        Value::Null
+    /// Sends a `tools/call` without blocking stdin, so parallel tool calls from an agent reach
+    /// Moss together instead of queueing behind the first approval card.
+    fn call_async(&mut self, rpc_id: Value, tool_name: String, mut value: Value) {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        value["id"] = json!(id);
+        self.pending
+            .lock()
+            .unwrap()
+            .register_waiter(id, Waiter::ToolCall { rpc_id, tool_name })
+            .unwrap_or_else(|_| die("lost the connection to Moss"));
+        if write_line(&mut self.writer, &value).is_err() {
+            die("lost the connection to Moss");
+        }
     }
 }
 

@@ -58,7 +58,11 @@ fn text(value: &Value) -> Option<&str> {
 fn safe_href(value: &Value) -> Option<String> {
     value
         .as_str()
-        .filter(|h| h.starts_with('/') && !h.starts_with("//") && !h.chars().any(|c| c == '\\' || c.is_control()))
+        .filter(|h| {
+            h.starts_with('/')
+                && !h.starts_with("//")
+                && !h.chars().any(|c| c == '\\' || c.is_control())
+        })
         .map(str::to_owned)
 }
 
@@ -67,7 +71,11 @@ fn cut(value: String, max: usize) -> String {
 }
 
 fn item(raw: &Value) -> Option<Item> {
-    let (id, title, detail) = (text(&raw["id"])?, text(&raw["title"])?, text(&raw["detail"])?);
+    let (id, title, detail) = (
+        text(&raw["id"])?,
+        text(&raw["title"])?,
+        text(&raw["detail"])?,
+    );
     Some(Item {
         id: sanitize_text(id),
         title: cut(sanitize_text(title), MAX_TITLE),
@@ -79,7 +87,13 @@ fn item(raw: &Value) -> Option<Item> {
 /// A bad item is dropped alone. A bad headline drops the whole answer.
 pub fn parse(module_id: &str, raw: &Value) -> Option<Contribution> {
     let headline = text(&raw["headline"])?;
-    let items = raw["items"].as_array().into_iter().flatten().filter_map(item).take(MAX_ITEMS).collect();
+    let items = raw["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(item)
+        .take(MAX_ITEMS)
+        .collect();
     Some(Contribution {
         module_id: module_id.to_owned(),
         headline: cut(sanitize_text(headline), MAX_HEADLINE),
@@ -89,7 +103,11 @@ pub fn parse(module_id: &str, raw: &Value) -> Option<Contribution> {
 
 /// Only modules whose tool the person selected and whose sections include this one are asked.
 /// An unselected module is never called, not called and then filtered.
-pub fn collect<C: Contributors + ?Sized>(from: &C, selected: &[String], section: &str) -> Vec<Contribution> {
+pub fn collect<C: Contributors + ?Sized>(
+    from: &C,
+    selected: &[String],
+    section: &str,
+) -> Vec<Contribution> {
     from.offers()
         .into_iter()
         .filter(|o| selected.contains(&o.tool_name) && o.sections.iter().any(|s| s == section))

@@ -8,14 +8,18 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::chat_approvals::{self, Book, Record};
+#[cfg(test)]
+use crate::chat_saved::Memory;
+use crate::chat_saved::{ChatStore, Outcome, Replay, VoiceBegin};
 use moss_shell_contract::stub::StubShellData;
 use moss_shell_contract::{
-    ApprovalKind, ApprovalState, ChatError, ChatMessage, ChatRole, ChatThread, Decision,
-    SendMessage, ShellData, ShellView, TodayView,
+    ApprovalKind, ApprovalState, ChatError, ChatThread, ChatThreadSummary, Decision, SendMessage,
+    ShellData, ShellView,
 };
 use serde_json::{json, Value};
 
@@ -47,25 +51,92 @@ impl Default for Limits {
     }
 }
 
+/// How a turn begins. A voice request is claimed and saved on its reserved ids.
+enum Begin<'a> {
+    Drawer,
+    Voice(&'a moss_chat_store::voice::Request, uuid::Uuid),
+}
+
+/// How a start went. The drawer only ever sees `Started`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Start {
+    Started,
+    /// A turn is running, or Main is not the conversation shown.
+    Deferred,
+    /// A voice request that was no longer waiting.
+    Unclaimed,
+}
+
 struct OpenTurn {
+    /// The turn id for this open turn.
+    turn_id: String,
+    /// The saved conversation this turn belongs to.
+    thread: uuid::Uuid,
     /// The held socket's write half. Answers to the runner go through it.
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    /// Shuts down the runner socket when the person stops the turn mid-flight.
+    shutdown: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Set when the person explicitly stops the running turn.
+    cancelled: Arc<AtomicBool>,
+    /// Live steps and streamed text accumulated while this turn runs.
+    live: crate::chat_steps::LiveTurn,
 }
+
+/// Rough tokens one agent session may hold before the next turn hands off to a fresh one.
+const SESSION_BUDGET_TOKENS: usize = 64_000;
 
 #[derive(Default)]
 struct State {
-    messages: Vec<ChatMessage>,
     turn: Option<OpenTurn>,
+    /// The conversation the agent last answered in. The agent keeps one conversation per
+    /// account, so a turn in any other conversation starts it fresh.
+    agent_thread: Option<uuid::Uuid>,
+    /// Rough tokens the live agent session has been fed and has produced, and the turns it has
+    /// served. Counted as the old app counts them, one token per four characters.
+    agent_tokens: usize,
+    agent_turns: usize,
     book: Book,
     completed: Vec<moss_shell_contract::CompletedWrite>,
+    /// Voice requests that found a turn running. They are offered again when it ends.
+    waiting: std::collections::HashSet<uuid::Uuid>,
+    wake: Option<Arc<dyn Fn(uuid::Uuid) + Send + Sync>>,
+}
+
+/// What one finished agent turn reported, beyond its reply text.
+#[derive(Default)]
+struct TurnReport {
+    usage: Option<(Option<u64>, Option<u64>)>,
+    model: Option<String>,
+    tools: Vec<String>,
+    started: Option<Instant>,
+}
+
+/// Where a saved turn's activity row goes, and the runtime that writes it.
+struct ActivitySink {
+    writer: Arc<dyn moss_module_host::ai::EmbeddingActivity>,
+    runtime: tokio::runtime::Handle,
 }
 
 struct Inner {
+    activity: Option<ActivitySink>,
+    attachments: Option<(
+        Arc<moss_chat_attachments::Store>,
+        safety_core::access::AccessContext,
+    )>,
+    app_actions: Option<(
+        crate::app_actions::AppActionCaller,
+        safety_core::access::AccessContext,
+        tokio::runtime::Handle,
+    )>,
+    provenance: crate::chat_provenance::Source,
     root: PathBuf,
     account: String,
     tools: crate::chat_tools::Source,
+    instructions: Option<crate::chat_instructions::Source>,
     limits: Limits,
+    store: Arc<dyn ChatStore>,
     state: Mutex<State>,
+    turn_done: Condvar,
 }
 
 pub struct RunnerShellData {
@@ -74,24 +145,94 @@ pub struct RunnerShellData {
 }
 
 impl RunnerShellData {
-    pub fn new(root: PathBuf, account: String, tools: crate::chat_tools::Source) -> Self {
-        Self::with_limits(root, account, tools, Limits::default())
-    }
-
+    #[cfg(test)]
     pub fn with_limits(
         root: PathBuf,
         account: String,
         tools: crate::chat_tools::Source,
         limits: Limits,
     ) -> Self {
+        Self::with_store(root, account, tools, limits, Arc::new(Memory::default()))
+    }
+
+    /// Writes one activity row per saved agent turn. Needs a running runtime to write on.
+    pub fn with_activity(
+        mut self,
+        writer: Arc<dyn moss_module_host::ai::EmbeddingActivity>,
+    ) -> Self {
+        if let (Ok(runtime), Some(inner)) = (
+            tokio::runtime::Handle::try_current(),
+            Arc::get_mut(&mut self.inner),
+        ) {
+            inner.activity = Some(ActivitySink { writer, runtime });
+        }
+        self
+    }
+
+    pub fn with_attachments(
+        mut self,
+        store: Option<Arc<moss_chat_attachments::Store>>,
+        access: safety_core::access::AccessContext,
+    ) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.attachments = store.map(|s| (s, access));
+        }
+        self
+    }
+
+    /// Builds standing instructions for each agent session from the person's own profile and
+    /// enabled modules.
+    pub fn with_instructions(mut self, source: crate::chat_instructions::Source) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.instructions = Some(source);
+        }
+        self
+    }
+
+    pub fn with_provenance(mut self, provenance: crate::chat_provenance::Source) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.provenance = provenance;
+        }
+        self
+    }
+
+    pub fn with_app_actions(
+        mut self,
+        caller: crate::app_actions::AppActionCaller,
+        access: safety_core::access::AccessContext,
+    ) -> Self {
+        if let (Ok(runtime), Some(inner)) = (
+            tokio::runtime::Handle::try_current(),
+            Arc::get_mut(&mut self.inner),
+        ) {
+            inner.app_actions = Some((caller, access, runtime));
+        }
+        self
+    }
+
+    /// Saves and reads the conversation through `store`.
+    pub fn with_store(
+        root: PathBuf,
+        account: String,
+        tools: crate::chat_tools::Source,
+        limits: Limits,
+        store: Arc<dyn ChatStore>,
+    ) -> Self {
         Self {
             sample: StubShellData::default(),
             inner: Arc::new(Inner {
+                activity: None,
+                attachments: None,
+                app_actions: None,
+                provenance: crate::chat_provenance::MemoryProvenance::clean(),
                 root,
                 account,
                 tools,
+                instructions: None,
                 limits,
+                store,
                 state: Mutex::new(State::default()),
+                turn_done: Condvar::new(),
             }),
         }
     }
@@ -108,18 +249,48 @@ fn send_line(writer: &Mutex<Box<dyn Write + Send>>, v: &Value) -> Result<(), Str
 
 impl Inner {
     fn thread(&self) -> ChatThread {
-        let st = self.state.lock().expect("chat lock");
+        // Snapshot in-memory turn state BEFORE reading the database. `finish_turn` commits the
+        // saved reply to Postgres before setting `st.turn = None`, so reading state first ensures
+        // a poll that observes `running == false` is guaranteed to see the committed reply, while
+        // `last_assistant_turn_id` prevents showing live progress beside an already-committed reply.
+        let (turn_snapshot, has_pending, approvals, completed) = {
+            let mut st = self.state.lock().expect("chat lock");
+            (
+                st.turn
+                    .as_mut()
+                    .map(|open| (open.turn_id.clone(), open.live.snapshot())),
+                st.book.has_pending(),
+                st.book.views(&self.account),
+                st.completed.clone(),
+            )
+        };
+        let (messages, last_assistant_turn_id, unavailable) = match self.store.view() {
+            Ok(view) => (view.messages, view.last_assistant_turn_id, false),
+            Err(e) => {
+                eprintln!("moss-server: chat history unavailable: {e}");
+                (Vec::new(), None, true)
+            }
+        };
+        let live = turn_snapshot.and_then(|(turn_id, snap)| {
+            (last_assistant_turn_id.as_deref() != Some(turn_id.as_str())).then_some(snap)
+        });
+        let running = live.is_some();
         ChatThread {
-            status: if st.book.has_pending() {
+            status: if unavailable {
+                "Chat history is unavailable".into()
+            } else if running && has_pending {
                 "Waiting for your approval".into()
+            } else if running {
+                "Working".into()
             } else {
                 "Connected".into()
             },
             model_label: "Your agent".into(),
-            messages: st.messages.clone(),
-            running: st.turn.is_some(),
-            approvals: st.book.views(&self.account),
-            completed: st.completed.clone(),
+            messages,
+            running,
+            approvals,
+            completed,
+            live,
         }
     }
 
@@ -149,26 +320,131 @@ impl Inner {
         Ok(self.thread())
     }
 
-    #[cfg(unix)]
-    fn run_turn(&self, message: &SendMessage, turn_id: &str) -> Result<String, String> {
+    fn decide_batch(
+        &self,
+        actor: &str,
+        approved_ids: &[String],
+        declined_ids: &[String],
+    ) -> Result<ChatThread, ChatError> {
+        let now = Instant::now();
+        self.expire(now);
+        {
+            let mut st = self.state.lock().expect("chat lock");
+            let writer = st.turn.as_ref().ok_or(ChatError::Closed)?.writer.clone();
+            let answers = st.book.decide_batch(actor, approved_ids, declined_ids)?;
+            for (runner_id, allow) in answers {
+                send_line(
+                    &writer,
+                    &json!({"op":"answer","id":runner_id,"allow":allow}),
+                )
+                .map_err(|_| ChatError::Closed)?;
+            }
+        }
+        Ok(self.thread())
+    }
+
+    /// Stops the active turn for `actor`, refuses and clears every pending approval card for it,
+    /// closes the runner socket so the agent stops, and returns the settled thread.
+    fn stop_turn(&self, actor: &str) -> Result<ChatThread, ChatError> {
+        if actor != self.account {
+            return Err(ChatError::NotFound);
+        }
+        let target_turn = {
+            let mut st = self.state.lock().expect("chat lock");
+            let Some(open) = st.turn.as_mut() else {
+                return Ok(self.thread());
+            };
+            let turn_id = open.turn_id.clone();
+            open.cancelled.store(true, Ordering::SeqCst);
+            let writer = open.writer.clone();
+            let shutdown = open.shutdown.clone();
+            let pending_ids = st.book.cancel_turn(actor, &turn_id);
+            Some((turn_id, writer, shutdown, pending_ids))
+        };
+        if let Some((turn_id, writer, shutdown, pending_ids)) = target_turn {
+            for id in pending_ids {
+                let _ = send_line(&writer, &json!({"op":"answer","id":id,"allow":false}));
+            }
+            if let Some(shutdown) = shutdown {
+                shutdown();
+            }
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut st = self.state.lock().expect("chat lock");
+            while st.turn.as_ref().is_some_and(|open| open.turn_id == turn_id) {
+                let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                    break;
+                };
+                let (next, wait) = self.turn_done.wait_timeout(st, rem).expect("chat lock");
+                st = next;
+                if wait.timed_out() {
+                    break;
+                }
+            }
+        }
+        Ok(self.thread())
+    }
+
+    /// True when the runner's secret is readable and its address accepts a connection.
+    fn runner_ready(&self) -> bool {
+        std::fs::read_to_string(self.root.join("runner.secret")).is_ok()
+            && moss_agents::ipc::runner_address(&self.root)
+                .is_some_and(|address| moss_agents::ipc::StdStream::connect(&address).is_ok())
+    }
+
+    fn run_turn(
+        &self,
+        message: &SendMessage,
+        turn_id: &str,
+        report: &mut TurnReport,
+    ) -> Result<String, String> {
         let secret = std::fs::read_to_string(self.root.join("runner.secret"))
             .map_err(|e| format!("cannot read the runner secret: {e}"))?;
-        let stream = std::os::unix::net::UnixStream::connect(self.root.join("runner.sock"))
+        let address =
+            moss_agents::ipc::runner_address(&self.root).ok_or("the runner is not running")?;
+        let stream = moss_agents::ipc::StdStream::connect(&address)
             .map_err(|e| format!("the runner is not running: {e}"))?;
         let writer: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(
             stream.try_clone().map_err(|e| e.to_string())?,
         )));
-        {
+        let stopper = stream.try_clone().map_err(|e| e.to_string())?;
+        let shutdown: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = stopper.shutdown();
+        });
+        let (cancelled, turn_thread) = {
             let mut st = self.state.lock().expect("chat lock");
             let open = st.turn.as_mut().ok_or("the turn is not open")?;
             open.writer = writer.clone();
+            open.shutdown = Some(shutdown);
+            (open.cancelled.clone(), open.thread)
+        };
+        if cancelled.load(Ordering::SeqCst) {
+            let _ = stream.shutdown();
+            return Err("Stopped.".to_string());
         }
         send_line(&writer, &json!({"op": "hello", "secret": secret.trim()}))?;
-        let tools = self.tools.list()?;
+        let mut tools = self.tools.list()?;
+        let outside = self
+            .store
+            .view()?
+            .messages
+            .iter()
+            .any(|m| !m.attachments.is_empty());
+        if outside {
+            self.provenance.mark_outside(
+                turn_thread,
+                crate::chat_provenance::OutsideSource::Attachment,
+            );
+            moss_chat_attachments::require_write_approval(&mut tools);
+        }
+        let namer = crate::chat_steps::StepNamer::from_tools(&tools);
         let mut turn = ToolTurn::new(tools.clone(), turn_id.to_owned())?;
+        let instructions = self
+            .instructions
+            .as_ref()
+            .and_then(|source| source.build(&tools));
         send_line(
             &writer,
-            &json!({"op": "chat", "account": self.account, "text": message.text, "tools": tools, "turn_id": turn.id, "fresh_conversation": message.fresh_conversation}),
+            &json!({"op": "chat", "account": self.account, "text": message.text, "tools": tools, "turn_id": turn.id, "fresh_conversation": message.fresh_conversation, "instructions": instructions}),
         )?;
 
         let (lines, events) = std::sync::mpsc::channel::<Result<Value, String>>();
@@ -195,6 +471,9 @@ impl Inner {
         let started = Instant::now();
         let mut last_heard = started;
         let outcome = loop {
+            if cancelled.load(Ordering::SeqCst) {
+                break Err("Stopped.".to_string());
+            }
             self.expire(Instant::now());
             if started.elapsed() >= self.limits.turn {
                 break Err("this turn ran longer than the 15 minute limit".to_string());
@@ -209,43 +488,163 @@ impl Inner {
             }
             let m = match events.recv_timeout(self.limits.tick) {
                 Ok(Ok(m)) => m,
-                Ok(Err(e)) => break Err(e),
+                Ok(Err(e)) => {
+                    if cancelled.load(Ordering::SeqCst) {
+                        break Err("Stopped.".to_string());
+                    }
+                    break Err(e);
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(_) => break Err("the runner closed the chat".into()),
+                Err(_) => {
+                    if cancelled.load(Ordering::SeqCst) {
+                        break Err("Stopped.".to_string());
+                    }
+                    break Err("the runner closed the chat".into());
+                }
             };
             last_heard = Instant::now();
+            if cancelled.load(Ordering::SeqCst) {
+                break Err("Stopped.".to_string());
+            }
             match m["event"].as_str() {
+                Some("tool_started") => {
+                    let id = m["id"].as_str().unwrap_or_default();
+                    let name = m["name"].as_str().unwrap_or_default();
+                    if let Some(open) = self.state.lock().expect("chat lock").turn.as_mut() {
+                        open.live.start_tool(id, name, &namer);
+                    }
+                    if let Some(name) = m["name"].as_str() {
+                        if moss_agents::policy::family(name) == moss_agents::policy::Family::Web {
+                            self.provenance.mark_outside(
+                                turn_thread,
+                                crate::chat_provenance::OutsideSource::Web,
+                            );
+                        }
+                    }
+                }
+                Some("tool_finished") => {
+                    let id = m["id"].as_str().unwrap_or_default();
+                    let ok = m["ok"].as_bool().unwrap_or(true);
+                    if let Some(open) = self.state.lock().expect("chat lock").turn.as_mut() {
+                        open.live.finish_tool(id, ok);
+                    }
+                }
+                Some("text") => {
+                    let delta = m["delta"].as_str().unwrap_or_default();
+                    if !delta.is_empty() {
+                        if let Some(open) = self.state.lock().expect("chat lock").turn.as_mut() {
+                            open.live.push_text(delta);
+                        }
+                    }
+                }
+                Some("tool_resolve") => {
+                    let resolve_id = m["resolve_id"].as_str().unwrap_or_default();
+                    let name = m["name"].as_str().unwrap_or_default();
+                    let resolved = crate::chat_provenance::resolve_turn_call(
+                        &turn.defs,
+                        &*self.provenance,
+                        turn_thread,
+                        self.app_actions.as_ref().map(|(c, _, _)| c),
+                        self.app_actions.as_ref().map(|(_, a, _)| a),
+                        self.app_actions.as_ref().map(|(_, _, r)| r),
+                        name,
+                        &m["arguments"],
+                    );
+                    if let Err(e) = send_line(
+                        &writer,
+                        &json!({"op": "tool_resolved", "resolve_id": resolve_id, "resolved": resolved}),
+                    ) {
+                        break Err(e);
+                    }
+                }
                 Some("tool_call") => {
-                    let (ok, text) =
-                        match turn.dispatch_with(&m, &*self.tools, |module, tool, parameters| {
+                    let wire_name = m["name"].as_str().unwrap_or_default();
+                    let matched_app_entry = if wire_name == crate::app_actions::CALL_ACTION_WIRE {
+                        self.app_actions.as_ref().and_then(|(caller, _, _)| {
+                            let parsed =
+                                crate::app_actions::parse_call_input(&m["arguments"]).ok()?;
+                            let guard = caller.catalog.read().unwrap_or_else(|e| e.into_inner());
+                            guard
+                                .match_request(&parsed.method, &parsed.path)
+                                .map(|(e, _)| e.clone())
+                        })
+                    } else {
+                        None
+                    };
+                    let server_requires_approval = crate::chat_provenance::resolve_turn_call(
+                        &turn.defs,
+                        &*self.provenance,
+                        turn_thread,
+                        self.app_actions.as_ref().map(|(c, _, _)| c),
+                        self.app_actions.as_ref().map(|(_, a, _)| a),
+                        self.app_actions.as_ref().map(|(_, _, r)| r),
+                        wire_name,
+                        &m["arguments"],
+                    )
+                    .is_some_and(|r| {
+                        r.refusal.is_none()
+                            && matches!(
+                                moss_agents::approvals::route(&r.tool_facts, &r.call_facts),
+                                moss_agents::approvals::Route::Confirm
+                                    | moss_agents::approvals::Route::YoloConfirm
+                            )
+                    });
+                    let (ok, text) = match turn.dispatch_checked(
+                        &m,
+                        &*self.tools,
+                        server_requires_approval,
+                        |module, tool, parameters| {
                             self.state.lock().expect("chat lock").book.consume(
                                 &self.account,
-                                &turn_id,
+                                turn_id,
                                 module,
                                 tool,
                                 parameters,
                             )
-                        }) {
-                            Ok(text) => {
-                                if turn
-                                    .plain_writes
-                                    .contains(m["name"].as_str().unwrap_or_default())
+                        },
+                    ) {
+                        Ok(text) => {
+                            if let Some(module) = turn.offered.get(wire_name) {
+                                if let Some(source) =
+                                    crate::chat_provenance::tool_admits_outside_content(
+                                        module,
+                                        wire_name,
+                                        matched_app_entry.as_ref(),
+                                    )
                                 {
-                                    if let Some(done) = crate::chat_completed::from_reply(
-                                        m["call_id"].as_str().unwrap_or_default(),
-                                        &text,
-                                    ) {
-                                        let mut st = self.state.lock().expect("chat lock");
-                                        st.completed.push(done);
-                                        if st.completed.len() > 200 {
-                                            st.completed.remove(0);
-                                        }
+                                    self.provenance.mark_outside(turn_thread, source);
+                                }
+                            }
+                            if let Some(ref entry) = matched_app_entry {
+                                if let Some(done) = crate::chat_provenance::receipt_for_app_write(
+                                    m["call_id"].as_str().unwrap_or_default(),
+                                    entry,
+                                    &m["arguments"],
+                                    &text,
+                                ) {
+                                    let mut st = self.state.lock().expect("chat lock");
+                                    st.completed.push(done);
+                                    if st.completed.len() > 200 {
+                                        st.completed.remove(0);
                                     }
                                 }
-                                (true, text)
+                            } else if turn.plain_writes.contains(wire_name) {
+                                if let Some(done) = crate::chat_completed::from_reply(
+                                    m["call_id"].as_str().unwrap_or_default(),
+                                    &text,
+                                ) {
+                                    let mut st = self.state.lock().expect("chat lock");
+                                    st.completed.push(done);
+                                    if st.completed.len() > 200 {
+                                        st.completed.remove(0);
+                                    }
+                                }
                             }
-                            Err(e) => (false, e),
-                        };
+                            self.save_mute_result(wire_name, &text);
+                            (true, text)
+                        }
+                        Err(e) => (false, e),
+                    };
                     if let Err(e) = send_line(
                         &writer,
                         &json!({"op":"tool_result", "call_id":m["call_id"], "ok":ok, "text":text}),
@@ -254,7 +653,7 @@ impl Inner {
                     }
                 }
                 Some("approval") => {
-                    if let Err(error) = self.raise_approval(&m, &turn) {
+                    if let Err(error) = self.raise_approval(&m, &turn, turn_thread) {
                         if let Err(e) = send_line(
                             &writer,
                             &json!({"op": "answer", "id": m["id"], "allow": false,"error":error}),
@@ -264,6 +663,20 @@ impl Inner {
                     }
                 }
                 Some("done") => {
+                    let u = &m["usage"];
+                    if u.is_object() {
+                        report.usage =
+                            Some((u["inputTokens"].as_u64(), u["outputTokens"].as_u64()));
+                    }
+                    report.model = m["model"].as_str().map(str::to_owned);
+                    report.tools = m["tools_used"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|t| t.as_str().map(str::to_owned))
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     break Ok(m["text"].as_str().unwrap_or_default().to_string());
                 }
                 Some("error") => {
@@ -276,13 +689,8 @@ impl Inner {
             }
         };
         // Closing the socket tells the runner to end its side of the turn.
-        let _ = stream.shutdown(std::net::Shutdown::Both);
+        let _ = stream.shutdown();
         outcome
-    }
-
-    #[cfg(not(unix))]
-    fn run_turn(&self, _: &SendMessage, _: &str) -> Result<String, String> {
-        Err("the runner is not built for this system yet".into())
     }
 
     /// Store only a card built by the host for a tool offered in this open turn, or a fixed
@@ -291,6 +699,7 @@ impl Inner {
         &self,
         m: &Value,
         turn: &ToolTurn,
+        turn_thread: uuid::Uuid,
     ) -> Result<(), moss_agents::gateway::PreparationError> {
         let failure = |message: &str| moss_agents::gateway::PreparationError {
             code: "approval_preparation_failed".into(),
@@ -318,7 +727,10 @@ impl Inner {
                         return Err(failure("Approval request is not available for this turn"));
                     };
                     let name = tool.replace('_', ".");
-                    let card = self.tools.card(module, &name, parameters)?;
+                    let tainted = self.provenance.is_tainted(turn_thread);
+                    let card = self
+                        .tools
+                        .card_with_taint(module, &name, parameters, tainted)?;
                     let action = chat_approvals::Action {
                         module: module.clone(),
                         tool: name,
@@ -364,21 +776,199 @@ impl Inner {
         Ok(())
     }
 
-    fn finish_turn(&self, turn_id: &str, result: Result<String, String>) {
-        let text = match result {
-            Ok(reply) => reply,
-            Err(e) => format!("Moss could not reach your agent: {e}"),
+    /// One answer row for a saved turn: model, counts, tool count and an owner-only detail of
+    /// the person's question and the tool names used. The reply text never goes in.
+    fn record_activity(&self, turn_id: &str, quote: &str, report: &TurnReport) {
+        let (Some(sink), Ok(actor)) = (&self.activity, uuid::Uuid::parse_str(&self.account)) else {
+            return;
         };
+        let counts = moss_platform_routing::Usage {
+            input_tokens: report
+                .usage
+                .and_then(|u| u.0)
+                .and_then(|n| u32::try_from(n).ok()),
+            output_tokens: report
+                .usage
+                .and_then(|u| u.1)
+                .and_then(|n| u32::try_from(n).ok()),
+        };
+        let (input_tokens, output_tokens) = moss_module_host::ai::usage_columns(Some(counts));
+        let duration = report.started.map(|t| t.elapsed());
+        let model = report.model.clone().unwrap_or_else(|| "agent".into());
+        let mut steps: Vec<Value> = report
+            .tools
+            .iter()
+            .take(19)
+            .map(|t| json!({"title": t, "result": "Used."}))
+            .collect();
+        steps.push(json!({"title": "Answer", "result": format!("Answered. \u{b7} {model}")}));
+        let call = moss_module_host::ai::EmbeddingCall {
+            actor,
+            model,
+            action: "chat",
+            outcome: "ok",
+            result: "completed".into(),
+            kind: "chat",
+            action_code: Some("chat.answer"),
+            duration_ms: duration.and_then(|d| i32::try_from(d.as_millis()).ok()),
+            input_tokens,
+            output_tokens,
+            turn_id: Some(turn_id.to_owned()),
+            tools: i32::try_from(report.tools.len()).ok(),
+            detail: Some(moss_module_host::ai::ActivityDetail {
+                quote: Some(quote.to_owned()),
+                steps: Value::Array(steps),
+            }),
+            ..Default::default()
+        };
+        sink.runtime.block_on(sink.writer.record(call));
+    }
+
+    /// Keeps a mute request's result in the conversation, so the pill or the choices show and
+    /// survive a reload. Only a whole, well-formed result is kept. Old code: `durableResult`.
+    fn save_mute_result(&self, tool: &str, reply: &str) {
+        if tool != crate::chat_mute::WIRE_NAME {
+            return;
+        }
+        let Some(result) = serde_json::from_str::<Value>(reply)
+            .ok()
+            .as_ref()
+            .and_then(moss_shell_contract::MuteResult::read)
+        else {
+            return;
+        };
+        let thread = self
+            .state
+            .lock()
+            .expect("chat lock")
+            .turn
+            .as_ref()
+            .map(|t| t.thread);
+        if let Some(thread) = thread {
+            if let Err(e) = self.store.record_mute(thread, &result) {
+                eprintln!("moss-server: could not save the mute result: {e}");
+            }
+        }
+    }
+
+    fn finish_turn(
+        &self,
+        turn_id: &str,
+        result: Result<String, String>,
+        quote: &str,
+        report: TurnReport,
+    ) {
+        let (thread, steps) = {
+            let mut st = self.state.lock().expect("chat lock");
+            // Void this turn's approvals BEFORE committing the reply so a concurrent poll never
+            // sees the committed reply beside a still-pending approval card.
+            st.book.void_turn(turn_id);
+            match st.turn.as_mut() {
+                Some(open) => (Some(open.thread), open.live.finalize(result.is_ok())),
+                None => (None, Vec::new()),
+            }
+        };
+        let result = result.map(|reply| crate::chat_steps::clean_streamed_text(&reply));
+        // Save first, with no lock held. The turn closes even when saving fails, so the
+        // account never stays busy.
+        if let Some(thread) = thread {
+            let outcome = match &result {
+                Ok(reply) => Outcome::Reply(reply),
+                Err(why) => Outcome::Failed(why),
+            };
+            match self
+                .store
+                .finish_turn_with_steps(thread, turn_id, outcome, &steps)
+            {
+                Ok(_) => {
+                    if result.is_ok() {
+                        self.record_activity(turn_id, quote, &report);
+                    }
+                }
+                Err(e) => eprintln!("moss-server: could not save the reply: {e}"),
+            }
+        }
         let mut st = self.state.lock().expect("chat lock");
+        // A failed turn leaves the agent unsure what it saw, so the next turn replays again.
+        match &result {
+            Ok(reply) => st.agent_tokens += crate::chat_replay::estimate_tokens(reply),
+            Err(_) => st.agent_thread = None,
+        }
         // No approval outlives its turn.
         st.book.void_turn(turn_id);
-        let n = st.messages.len();
-        st.messages.push(ChatMessage {
-            id: format!("m{}", n + 1),
-            role: ChatRole::Assistant,
-            text,
-        });
         st.turn = None;
+        self.turn_done.notify_all();
+        let waiting: Vec<uuid::Uuid> = st.waiting.drain().collect();
+        let wake = st.wake.clone();
+        drop(st);
+        // The chat is free, so each waiting voice request is offered again now.
+        if let Some(wake) = wake {
+            for request in waiting {
+                wake(request);
+            }
+        }
+    }
+}
+
+impl RunnerShellData {
+    /// Sets what runs for each waiting voice request when the running turn ends.
+    pub fn set_wake(&self, wake: Arc<dyn Fn(uuid::Uuid) + Send + Sync>) {
+        self.inner.state.lock().expect("chat lock").wake = Some(wake);
+    }
+
+    /// Starts a Main turn for a stored voice request, the way the drawer starts one. Returns once
+    /// the turn is running. The turn saves its reply, queues the follow-up jobs and settles the
+    /// request on its own thread, exactly as a drawer turn does.
+    pub fn voice_load(
+        &self,
+        id: uuid::Uuid,
+    ) -> Result<Option<moss_chat_store::voice::Request>, String> {
+        self.inner.store.voice_load(id)
+    }
+
+    pub fn voice_settle(
+        &self,
+        id: uuid::Uuid,
+        how: moss_host_jobs::voice_request::Settle,
+    ) -> Result<(), String> {
+        self.inner.store.voice_settle(id, how)
+    }
+
+    pub fn start_voice_turn(
+        &self,
+        request: &moss_chat_store::voice::Request,
+        boot: uuid::Uuid,
+    ) -> Result<Start, String> {
+        let message = SendMessage {
+            text: request.transcript.clone(),
+            fresh_conversation: false,
+            ..Default::default()
+        };
+        self.start_turn(
+            &message,
+            request.turn_id.to_string(),
+            Begin::Voice(request, boot),
+        )
+        .map_err(|e| format!("{e:?}"))
+    }
+
+    /// Changes the conversation the drawer shows. Never while a turn is running, because the
+    /// turn's reply belongs to the conversation it started in.
+    fn switch(
+        &self,
+        change: impl FnOnce(&dyn ChatStore) -> Result<Option<crate::chat_saved::View>, String>,
+    ) -> Result<ChatThread, ChatError> {
+        if self.inner.state.lock().expect("chat lock").turn.is_some() {
+            return Err(ChatError::Busy);
+        }
+        match change(&*self.inner.store) {
+            Ok(Some(_)) => Ok(self.inner.thread()),
+            Ok(None) => Err(ChatError::NotFound),
+            Err(e) => {
+                eprintln!("moss-server: could not change conversation: {e}");
+                Err(ChatError::Unavailable)
+            }
+        }
     }
 }
 
@@ -387,41 +977,13 @@ impl ShellData for RunnerShellData {
         self.sample.shell()
     }
 
-    fn today(&self) -> TodayView {
-        self.sample.today()
-    }
-
     fn chat_thread(&self) -> ChatThread {
         self.inner.thread()
     }
 
     fn send_message(&self, message: &SendMessage) -> Result<ChatThread, ChatError> {
         let turn_id = uuid::Uuid::new_v4().to_string();
-        {
-            let mut st = self.inner.state.lock().expect("chat lock");
-            if st.turn.is_some() {
-                return Err(ChatError::Busy);
-            }
-            if message.fresh_conversation {
-                st.messages.clear();
-                st.book.clear();
-                st.completed.clear();
-            }
-            let n = st.messages.len();
-            st.messages.push(ChatMessage {
-                id: format!("m{}", n + 1),
-                role: ChatRole::User,
-                text: message.text.clone(),
-            });
-            st.turn = Some(OpenTurn {
-                writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
-            });
-        }
-        let (inner, message) = (self.inner.clone(), message.clone());
-        std::thread::spawn(move || {
-            let result = inner.run_turn(&message, &turn_id);
-            inner.finish_turn(&turn_id, result);
-        });
+        self.start_turn(message, turn_id, Begin::Drawer)?;
         Ok(self.inner.thread())
     }
 
@@ -433,12 +995,42 @@ impl ShellData for RunnerShellData {
     ) -> Result<ChatThread, ChatError> {
         self.inner.decide(actor, id, decision)
     }
+
+    fn decide_approval_batch(
+        &self,
+        actor: &str,
+        approved_ids: &[String],
+        declined_ids: &[String],
+    ) -> Result<ChatThread, ChatError> {
+        self.inner.decide_batch(actor, approved_ids, declined_ids)
+    }
+
+    fn stop_chat_turn(&self, actor: &str) -> Result<ChatThread, ChatError> {
+        self.inner.stop_turn(actor)
+    }
+
+    fn chat_threads(&self) -> Result<Vec<ChatThreadSummary>, ChatError> {
+        self.inner.store.threads().map_err(|e| {
+            eprintln!("moss-server: could not list conversations: {e}");
+            ChatError::Unavailable
+        })
+    }
+
+    fn new_side_chat(&self) -> Result<ChatThread, ChatError> {
+        self.switch(|store| store.open_side_chat().map(Some))
+    }
+
+    fn select_chat_thread(&self, id: &str) -> Result<ChatThread, ChatError> {
+        let id = uuid::Uuid::parse_str(id).map_err(|_| ChatError::NotFound)?;
+        self.switch(|store| store.select(id))
+    }
 }
 
 /// The socket owns this snapshot for exactly one turn. Only definitions sent in its chat op
 /// can select a module; the runner never supplies a module id or an actor.
 struct ToolTurn {
     id: String,
+    defs: Vec<moss_agents::gateway::ToolDef>,
     offered: std::collections::HashMap<String, String>,
     used: std::collections::HashSet<String>,
     plain_writes: std::collections::HashSet<String>,
@@ -448,6 +1040,7 @@ impl ToolTurn {
         let mut names = std::collections::HashSet::new();
         let mut offered = std::collections::HashMap::new();
         let mut plain_writes = std::collections::HashSet::new();
+        let defs = tools.clone();
         for def in tools {
             if def.facts.risk == moss_agents::approvals::Risk::Write && def.facts.execution_auto {
                 plain_writes.insert(def.name.clone());
@@ -461,6 +1054,7 @@ impl ToolTurn {
         }
         Ok(Self {
             id,
+            defs,
             offered,
             used: Default::default(),
             plain_writes,
@@ -472,12 +1066,13 @@ impl ToolTurn {
         event: &Value,
         tools: &dyn crate::chat_tools::ChatTools,
     ) -> Result<String, String> {
-        self.dispatch_with(event, tools, |_, _, _| None)
+        self.dispatch_checked(event, tools, false, |_, _, _| None)
     }
-    fn dispatch_with(
+    fn dispatch_checked(
         &mut self,
         event: &Value,
         tools: &dyn crate::chat_tools::ChatTools,
+        requires_approval: bool,
         approved: impl FnOnce(&str, &str, &Value) -> Option<chat_approvals::Action>,
     ) -> Result<String, String> {
         let id = event["call_id"].as_str().unwrap_or_default();
@@ -498,6 +1093,8 @@ impl ToolTurn {
         let parameters = event["arguments"].clone();
         if let Some(action) = approved(module, &tool, &parameters) {
             tools.run_approved(module, &tool, parameters, action.version.as_deref())
+        } else if requires_approval {
+            Err("This action requires an approved card before it can run.".into())
         } else {
             tools.run(module, &tool, parameters)
         }
@@ -507,3 +1104,6 @@ impl ToolTurn {
 #[cfg(test)]
 #[path = "runner_data_tests.rs"]
 mod tests;
+
+#[path = "runner_start.rs"]
+mod start;
