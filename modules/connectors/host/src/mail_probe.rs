@@ -70,6 +70,38 @@ pub struct Trust {
 const LIMIT: Duration = Duration::from_secs(15);
 
 pub async fn probe(servers: &Servers, trust: &Trust, username: &str, password: &str) -> Outcome {
+    let outcome = probe_servers(servers, trust, username, password).await;
+    // The host name and port are fixed provider presets; the account name and password never
+    // reach the log.
+    let port = servers.imap_port.to_string();
+    let fields = [
+        ("imap_host", servers.imap_host.as_str()),
+        ("imap_port", port.as_str()),
+        ("result", outcome.as_str()),
+    ];
+    if outcome == Outcome::Ok {
+        safety_core::diag::note("connector-signin", "mail-sign-in-checked", &fields);
+    } else {
+        safety_core::diag::fail_with(
+            "connector-signin",
+            "mail-sign-in-checked",
+            match outcome {
+                Outcome::AuthFailed => "the mail server refused the account name or password",
+                Outcome::TlsFailed => "the mail server's certificate was not trusted",
+                _ => "the mail server could not be reached in time",
+            },
+            &fields,
+        );
+    }
+    outcome
+}
+
+async fn probe_servers(
+    servers: &Servers,
+    trust: &Trust,
+    username: &str,
+    password: &str,
+) -> Outcome {
     match tokio::time::timeout(LIMIT, async {
         match imap(servers, trust, username, password).await {
             Outcome::Ok => smtp(servers, trust, username, password).await,
@@ -110,7 +142,10 @@ pub(crate) fn is_tls_error(error: &(dyn StdError + 'static)) -> bool {
             return true;
         }
         // An I/O error hides the error it wraps from `source`, so look inside it.
-        if let Some(inner) = e.downcast_ref::<std::io::Error>().and_then(|io| io.get_ref()) {
+        if let Some(inner) = e
+            .downcast_ref::<std::io::Error>()
+            .and_then(|io| io.get_ref())
+        {
             if is_tls_error(inner) {
                 return true;
             }
@@ -217,7 +252,10 @@ async fn smtp(servers: &Servers, trust: &Trust, username: &str, password: &str) 
         Ok(_) => Outcome::Ok,
         Err(e) if is_tls_error(&e) || e.is_tls() => Outcome::TlsFailed,
         // 530, 534, 535 and 538 are the refusals of a login.
-        Err(e) if e.status().is_some_and(|code| matches!(u16::from(code), 530 | 534 | 535 | 538)) => {
+        Err(e)
+            if e.status()
+                .is_some_and(|code| matches!(u16::from(code), 530 | 534 | 535 | 538)) =>
+        {
             Outcome::AuthFailed
         }
         Err(_) => Outcome::Unreachable,
