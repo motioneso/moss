@@ -197,8 +197,28 @@
     ];
   }
 
+  // The last result for each desktop control. The screen redraws from scratch after every
+  // change, so the line and its settle time live here.
+  const desktopResults = {};
+
   function desktopScreen(s) {
     const row = s.version;
+    if (s.result) desktopResults[s.result.control] = { ...s.result, at: Date.now() };
+    const statusFor = (control) => {
+      const host = el("p", { "aria-live": "polite" });
+      const result = desktopResults[control];
+      if (result && window.MossStatus) {
+        const line = window.MossStatus.line(host);
+        if (result.ok) line.done(result.text, "Saved", result.at);
+        else
+          line.failed(
+            result.text,
+            result.retry ? () => post(result.retry) : undefined,
+            result.code
+          );
+      }
+      return host;
+    };
     const switchFor = (label, checked, onchange) => {
       const input = el("input", { type: "checkbox", "aria-label": label });
       input.checked = checked;
@@ -218,7 +238,6 @@
           ? "Closing the window keeps Moss in the tray. Click its icon to open Moss again."
           : "The tray is unavailable. Closing the window quits the app; servers keep running."
       ),
-      s.error ? failure(s.error) : "",
       row
         ? entry(
             "Version",
@@ -236,6 +255,7 @@
             )
           )
         : "",
+      row ? statusFor("auto-update") : "",
       s.supported
         ? el(
             "div",
@@ -255,6 +275,7 @@
               : ""
           )
         : muted("Desktop integration is unavailable on this system."),
+      s.supported ? statusFor("integration") : "",
       muted(
         "Notifications report server connections and stops. While connected, new reminders and chat replies appear when the server page is in the background. Notification text stays in Moss."
       ),

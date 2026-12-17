@@ -7,18 +7,28 @@ use serde_json::Value;
 /// A string value with its whitespace collapsed. Anything that is not a string reads as empty.
 pub fn collapse(value: &Value) -> String {
     match value.as_str() {
-        Some(text) => js_trim(text).split_whitespace().collect::<Vec<_>>().join(" "),
+        Some(text) => js_trim(text)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
         None => String::new(),
     }
 }
 
 /// Escapes the three markup characters. `&` goes first so entities are never escaped twice.
 pub fn escape_markup(value: &str) -> String {
-    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
-const SENTINELS: [&str; 4] =
-    ["</trusted_instructions>", "<trusted_instructions", "</external_source>", "<external_source"];
+const SENTINELS: [&str; 4] = [
+    "</trusted_instructions>",
+    "<trusted_instructions",
+    "</external_source>",
+    "<external_source",
+];
 
 /// Removes the four block boundary tokens, matching without regard to case. After escaping none
 /// can remain, so this only guards against the escape step being weakened.
@@ -62,7 +72,11 @@ pub fn render_external_block(key: &str, lines: &[String]) -> String {
     let inner = if lines.is_empty() {
         "(none today)".to_owned()
     } else {
-        lines.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n")
+        lines
+            .iter()
+            .map(|l| format!("- {l}"))
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     format!("<external_source type=\"{key}\">\n{inner}\n</external_source>")
 }

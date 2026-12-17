@@ -12,7 +12,7 @@ pub fn component(core: &[u8]) -> Result<Vec<u8>> {
     let mut imports = String::new();
     let mut lowers = String::new();
     let mut exports = String::new();
-    for port in ["kv", "ai"] {
+    for port in ["context", "kv", "ai"] {
         imports += &format!(
             r#"(import "moss:module/{port}@1.0.0" (instance ${port} (export "call" (func (type $call)))))
             (alias export ${port} "call" (func ${port}-call))"#
@@ -131,9 +131,7 @@ pub fn files(root: &Path, core: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
     ]);
     let ui = std::env::var_os("EMAIL_UI_DIR")
         .map(std::path::PathBuf::from)
-        .ok_or_else(|| {
-            anyhow::anyhow!("Build Email UI and set EMAIL_UI_DIR before packaging")
-        })?;
+        .ok_or_else(|| anyhow::anyhow!("Build Email UI and set EMAIL_UI_DIR before packaging"))?;
     for name in [
         "settings.html",
         "boot.mjs",
