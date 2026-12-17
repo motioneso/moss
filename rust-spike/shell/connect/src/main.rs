@@ -383,7 +383,7 @@ fn main() {
         .build(&event_loop)
         .expect("window");
     #[cfg(target_os = "macos")]
-    desktop::app_menu();
+    desktop::app_menu(proxy.clone());
 
     let hand_off = proxy.clone();
     let hand_off_data = store.data.clone();

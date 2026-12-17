@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, Once};
 
 static EVENTS: Mutex<Option<Box<dyn Fn(Action) + Send>>> = Mutex::new(None);
+/// Quit Moss in the app menu. Kept apart from `EVENTS`, which lives only as long as the tray.
+static MENU_QUIT: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
 static REGISTER: Once = Once::new();
 static DELEGATE: Once = Once::new();
 /// The data folder that clicked alerts hand their page request to.
@@ -51,6 +53,13 @@ unsafe extern "C-unwind" fn quit(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
     if let Ok(events) = EVENTS.lock() {
         if let Some(events) = events.as_ref() {
             events(Action::Quit);
+        }
+    }
+}
+unsafe extern "C-unwind" fn menu_quit(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
+    if let Ok(quit) = MENU_QUIT.lock() {
+        if let Some(quit) = quit.as_ref() {
+            quit();
         }
     }
 }
@@ -108,6 +117,7 @@ unsafe fn register_actions() {
                 (sel!(stop:), stop),
                 (sel!(checkUpdates:), check_updates),
                 (sel!(quit:), quit),
+                (sel!(menuQuit:), menu_quit),
                 (sel!(menuNeedsUpdate:), update),
             ] {
                 let implementation = std::mem::transmute::<
@@ -170,8 +180,11 @@ const OPTION: usize = 1 << 19;
 /// AppKit delivers Command-key editing shortcuts (paste, copy, cut, select all, undo) only
 /// through menu items that carry them. Without an Edit menu, Cmd+V never reaches the page.
 /// Editing items have no target, so AppKit sends them to the focused web view.
-pub fn app_menu() {
+pub fn app_menu(quit: impl Fn() + Send + 'static) {
     static INSTALL: Once = Once::new();
+    if let Ok(mut slot) = MENU_QUIT.lock() {
+        *slot = Some(Box::new(quit));
+    }
     // SAFETY: called on tao's main thread after creating the NSApplication. The Quit target
     // is never released, because a menu item does not retain its target and the menu bar
     // lives as long as the app.
@@ -218,7 +231,7 @@ pub fn app_menu() {
         );
         add(app, "Show All", sel!(unhideAllApplications:), "", 0);
         separator(app);
-        let quit_item = add(app, "Quit Moss", sel!(quit:), "q", COMMAND);
+        let quit_item = add(app, "Quit Moss", sel!(menuQuit:), "q", COMMAND);
         let _: () = msg_send![quit_item, setTarget: quit_target];
 
         let edit = submenu(bar, "Edit");
