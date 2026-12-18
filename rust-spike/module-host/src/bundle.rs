@@ -355,9 +355,11 @@ impl Bundle<'_> {
         let mut pending: Vec<(&BundleItem<'_>, Vec<String>)> = self
             .packages
             .iter()
-            .filter_map(|item| {
-                let package = Package::read_for_review(item.bytes, item.package.digest).ok()?;
-                Some((item, package.manifest.requires.keys().cloned().collect()))
+            .map(|item| {
+                let requires = Package::read_for_review(item.bytes, item.package.digest)
+                    .map(|package| package.manifest.requires.keys().cloned().collect())
+                    .unwrap_or_default();
+                (item, requires)
             })
             .collect();
         let mut done = Vec::new();

@@ -203,7 +203,10 @@ fn same_or_older_bundled_copy_changes_nothing() {
     }
     let after = rig.state.load().unwrap();
     assert_eq!(after.revision, before.revision);
-    assert_eq!(after.installed["tasks"].manifest.version.to_string(), "1.1.0");
+    assert_eq!(
+        after.installed["tasks"].manifest.version.to_string(),
+        "1.1.0"
+    );
 }
 
 #[test]
@@ -218,6 +221,10 @@ fn locally_signed_and_registry_modules_are_never_replaced() {
     state.installed.get_mut("tasks").unwrap().local_owner = Some(uuid::Uuid::new_v4());
     state.revision += 1;
     *rig.state.0.lock().unwrap() = state;
+    assert!(upgrade_direct(&rig, &new, &new_keys.publisher)
+        .unwrap()
+        .is_none());
+    assert!(!has_upgrades(&rig, &new, &new_keys.publisher));
     assert_eq!(upgrade_with(&rig, &new, &new_keys.publisher), 0);
 
     // A module that came from another source is left alone.
@@ -226,6 +233,10 @@ fn locally_signed_and_registry_modules_are_never_replaced() {
     module.local_owner = None;
     module.registry = "someone-else".into();
     *rig.state.0.lock().unwrap() = state;
+    assert!(upgrade_direct(&rig, &new, &new_keys.publisher)
+        .unwrap()
+        .is_none());
+    assert!(!has_upgrades(&rig, &new, &new_keys.publisher));
     assert_eq!(upgrade_with(&rig, &new, &new_keys.publisher), 0);
 
     // Once any registry has been seen, the bundle no longer upgrades anything.
@@ -233,6 +244,10 @@ fn locally_signed_and_registry_modules_are_never_replaced() {
     state.installed.get_mut("tasks").unwrap().registry = "moss".into();
     state.registries.insert("sample".into(), Default::default());
     *rig.state.0.lock().unwrap() = state;
+    assert!(upgrade_direct(&rig, &new, &new_keys.publisher)
+        .unwrap()
+        .is_none());
+    assert!(!has_upgrades(&rig, &new, &new_keys.publisher));
     assert_eq!(upgrade_with(&rig, &new, &new_keys.publisher), 0);
     assert_eq!(
         rig.state.load().unwrap().installed["tasks"]
@@ -245,8 +260,11 @@ fn locally_signed_and_registry_modules_are_never_replaced() {
 
 #[test]
 fn a_bundled_copy_with_a_bad_signature_keeps_the_old_version() {
-    let (old_keys, new_keys, other_keys) =
-        (common::Keys::new(), common::Keys::new(), common::Keys::new());
+    let (old_keys, new_keys, other_keys) = (
+        common::Keys::new(),
+        common::Keys::new(),
+        common::Keys::new(),
+    );
     let rig = rig();
     install_old(&rig, "tasks", "1.0.0", &old_keys.publisher);
     let new = build("tasks", "1.1.0", &other_keys.publisher);
@@ -284,6 +302,12 @@ fn has_upgrades_is_false_for_the_same_package_and_for_older_ones() {
     install_old(&rig, "tasks", "1.1.0", &old_keys.publisher);
     let older = build("tasks", "1.0.0", &new_keys.publisher);
     assert!(!has_upgrades(&rig, &older, &new_keys.publisher));
+    let same = build("tasks", "1.1.0", &new_keys.publisher);
+    assert!(!has_upgrades(&rig, &same, &new_keys.publisher));
+    let installed = rig.state.load().unwrap().installed["tasks"].digest.clone();
+    let mut same_digest = build("tasks", "1.1.0", &old_keys.publisher);
+    same_digest.digest = installed;
+    assert!(!has_upgrades(&rig, &same_digest, &new_keys.publisher));
     let newer = build("tasks", "1.2.0", &new_keys.publisher);
     assert!(has_upgrades(&rig, &newer, &new_keys.publisher));
 }
@@ -299,7 +323,10 @@ fn an_upgrade_keeps_the_module_switched_off() {
     let new = build("tasks", "1.1.0", &new_keys.publisher);
     assert_eq!(upgrade_with(&rig, &new, &new_keys.publisher), 1);
     let state = rig.state.load().unwrap();
-    assert_eq!(state.installed["tasks"].manifest.version.to_string(), "1.1.0");
+    assert_eq!(
+        state.installed["tasks"].manifest.version.to_string(),
+        "1.1.0"
+    );
     assert_eq!(state.installed["tasks"].disabled.as_deref(), Some("off"));
 }
 
@@ -308,7 +335,12 @@ fn modules_that_need_each_other_upgrade_in_dependency_order() {
     let (old_keys, new_keys) = (common::Keys::new(), common::Keys::new());
     let rig = rig();
     install_old(&rig, "tasks", "1.0.0", &old_keys.publisher);
-    let old_calendar = build_requiring("calendar", "1.0.0", &old_keys.publisher, &[("tasks", "^1.0")]);
+    let old_calendar = build_requiring(
+        "calendar",
+        "1.0.0",
+        &old_keys.publisher,
+        &[("tasks", "^1.0")],
+    );
     rig.installer
         .install_bundled(
             &rig.access,
@@ -319,12 +351,20 @@ fn modules_that_need_each_other_upgrade_in_dependency_order() {
         )
         .unwrap();
     let tasks = build("tasks", "1.1.0", &new_keys.publisher);
-    let calendar = build_requiring("calendar", "1.1.0", &new_keys.publisher, &[("tasks", "^1.1")]);
+    let calendar = build_requiring(
+        "calendar",
+        "1.1.0",
+        &new_keys.publisher,
+        &[("tasks", "^1.1")],
+    );
     // The bundle lists the dependent module first.
     let done = upgrade_all(&rig, &[&calendar, &tasks], &new_keys.publisher);
     assert_eq!(done.len(), 2);
     let state = rig.state.load().unwrap();
-    assert_eq!(state.installed["tasks"].manifest.version.to_string(), "1.1.0");
+    assert_eq!(
+        state.installed["tasks"].manifest.version.to_string(),
+        "1.1.0"
+    );
     assert_eq!(
         state.installed["calendar"].manifest.version.to_string(),
         "1.1.0"

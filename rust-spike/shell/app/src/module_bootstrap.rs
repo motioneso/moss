@@ -122,42 +122,48 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
             Err(error) => return Err(error),
         }
         let rest = (|| -> Result<()> {
-        // Only incomplete first setup requests the supervisor's installer login. It is held in
-        // this call's lifecycle configuration; the stored module settings keep their normal role.
-        let url = match std::env::var(crate::module_install::INSTALL_URL_VARIABLE) {
-            Ok(url) => url,
-            Err(_) => crate::module_admin::elevated_url(instance).map_err(anyhow::Error::msg)?,
-        };
-        runtime
-            .block_on(crate::module_install::prepare_host_schema(&url))
-            .map_err(|_| InstallFailed("The module database could not be prepared".into()))?;
-        runtime
-            .block_on(crate::module_install::ensure_device_sql(&url))
-            .map_err(|_| InstallFailed("The module database could not be prepared".into()))?;
-        settings.migrations_url = url.clone();
-        let application = crate::modules::application(settings, database)?;
-        bundle
-            .bootstrap_once(&application.installer, &access)
-            .map_err(|error| InstallFailed(error.to_string()))?;
-        if !moved.is_empty() && bundle.packages.is_empty() {
-            eprintln!("Moved modules wait for a build that carries the shipped modules: {moved:?}");
-        } else if !moved.is_empty() {
-            let installed = bundle
-                .install_optional(&application.installer, &access, &moved)
+            // Only incomplete first setup requests the supervisor's installer login. It is held in
+            // this call's lifecycle configuration; the stored module settings keep their normal role.
+            let url = match std::env::var(crate::module_install::INSTALL_URL_VARIABLE) {
+                Ok(url) => url,
+                Err(_) => {
+                    crate::module_admin::elevated_url(instance).map_err(anyhow::Error::msg)?
+                }
+            };
+            runtime
+                .block_on(crate::module_install::prepare_host_schema(&url))
+                .map_err(|_| InstallFailed("The module database could not be prepared".into()))?;
+            runtime
+                .block_on(crate::module_install::ensure_device_sql(&url))
+                .map_err(|_| InstallFailed("The module database could not be prepared".into()))?;
+            settings.migrations_url = url.clone();
+            let application = crate::modules::application(settings, database)?;
+            bundle
+                .bootstrap_once(&application.installer, &access)
                 .map_err(|error| InstallFailed(error.to_string()))?;
-            let missing: Vec<&String> = moved
-                .iter()
-                .filter(|id| bundle.is_optional(id) && !installed.contains(id))
-                .collect();
-            if !missing.is_empty() {
-                eprintln!("Moved modules not newly installed from the shipped copy: {missing:?}");
+            if !moved.is_empty() && bundle.packages.is_empty() {
+                eprintln!(
+                    "Moved modules wait for a build that carries the shipped modules: {moved:?}"
+                );
+            } else if !moved.is_empty() {
+                let installed = bundle
+                    .install_optional(&application.installer, &access, &moved)
+                    .map_err(|error| InstallFailed(error.to_string()))?;
+                let missing: Vec<&String> = moved
+                    .iter()
+                    .filter(|id| bundle.is_optional(id) && !installed.contains(id))
+                    .collect();
+                if !missing.is_empty() {
+                    eprintln!(
+                        "Moved modules not newly installed from the shipped copy: {missing:?}"
+                    );
+                }
+                moss_network::instance::clear_moved_modules(instance);
             }
-            moss_network::instance::clear_moved_modules(instance);
-        }
-        // A newer bundled copy replaces an installed first-party module. This never fails
-        // the start: a module that cannot upgrade keeps its old version.
-        bundle.upgrade_installed(&application.installer, &access);
-        Ok(())
+            // A newer bundled copy replaces an installed first-party module. This never fails
+            // the start: a module that cannot upgrade keeps its old version.
+            bundle.upgrade_installed(&application.installer, &access);
+            Ok(())
         })();
         // With only upgrades pending, a preparation failure leaves the installed modules running.
         match rest {
