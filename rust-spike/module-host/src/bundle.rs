@@ -154,6 +154,74 @@ impl Installer {
     }
 }
 
+impl Installer {
+    /// Replaces an installed first-party module with a newer bundled copy and re-pins its key.
+    /// The entry, key and registry must come from the release-compiled allowlist. Returns the
+    /// installed and new versions, or `None` when nothing applies. Registry, locally signed,
+    /// retained and pinned-elsewhere modules are never touched, and a version never goes down.
+    pub fn upgrade_bundled(
+        &self,
+        access: &AccessContext,
+        registry: &str,
+        first_party_key: &str,
+        entry: &BundledPackage<'_>,
+        bytes: &[u8],
+    ) -> Result<Option<(semver::Version, semver::Version)>> {
+        self.admin(access)?;
+        let package = Package::read(bytes, entry.digest, &self.moss)?;
+        ensure!(
+            package.manifest.id == entry.id && !entry.id.contains('.'),
+            "Wrong bundled module"
+        );
+        trust::verify(first_party_key, entry.digest.as_bytes(), entry.signature)?;
+        let _fence = self
+            .fence
+            .write()
+            .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
+        let _disk = self.disk_lock(true)?;
+        self.recover_locked()?;
+        let state = self.catalog.load()?;
+        let Some(old) = state.installed.get(entry.id) else {
+            return Ok(None);
+        };
+        if !state.registries.is_empty()
+            || old.local_owner.is_some()
+            || old.registry != registry
+            || package.manifest.version <= old.manifest.version
+        {
+            return Ok(None);
+        }
+        for (id, range) in &package.manifest.requires {
+            ensure!(
+                state
+                    .installed
+                    .get(id)
+                    .is_some_and(|m| range.matches(&m.manifest.version)),
+                "A required module is missing or incompatible"
+            );
+        }
+        let from = old.manifest.version.clone();
+        let to = package.manifest.version.clone();
+        self.activate_verified(
+            access,
+            package,
+            bytes,
+            crate::activation::Origin {
+                publisher_key: "first-party".into(),
+                public_key: first_party_key.into(),
+                source: registry.into(),
+                local_owner: None,
+            },
+            Activation {
+                approved: true,
+                pin_override: None,
+            },
+            &|_| Ok(()),
+        )?;
+        Ok(Some((from, to)))
+    }
+}
+
 pub struct BundleItem<'a> {
     pub package: BundledPackage<'a>,
     pub bytes: &'a [u8],
@@ -255,6 +323,60 @@ impl Bundle<'_> {
             done.push(item.package.id.to_owned());
         }
         Ok(done)
+    }
+
+    /// True when some installed first-party module has a newer bundled copy that
+    /// `upgrade_installed` would try. Cheap: reads package headers only.
+    pub fn has_upgrades(&self, state: &crate::store::State) -> bool {
+        state.registries.is_empty()
+            && self.packages.iter().any(|item| {
+                state.installed.get(item.package.id).is_some_and(|old| {
+                    old.local_owner.is_none()
+                        && old.registry == self.registry
+                        && Package::read_for_review(item.bytes, item.package.digest)
+                            .is_ok_and(|p| p.manifest.version > old.manifest.version)
+                })
+            })
+    }
+
+    /// Upgrades installed first-party modules to their newer bundled copies, dependencies
+    /// first. A failure leaves that module on its old version and is logged by id and version
+    /// only. Returns the upgrades that happened as (id, from, to).
+    pub fn upgrade_installed(
+        &self,
+        installer: &Installer,
+        access: &AccessContext,
+    ) -> Vec<(String, semver::Version, semver::Version)> {
+        let mut done = Vec::new();
+        let mut pending: Vec<&BundleItem<'_>> = self.packages.iter().collect();
+        loop {
+            let mut progressed = false;
+            let mut later = Vec::new();
+            for item in pending {
+                match installer.upgrade_bundled(
+                    access,
+                    self.registry,
+                    self.first_party_key,
+                    &item.package,
+                    item.bytes,
+                ) {
+                    Ok(Some((from, to))) => {
+                        eprintln!("Module upgraded from the app: {} {from} -> {to}", item.package.id);
+                        done.push((item.package.id.to_owned(), from, to));
+                        progressed = true;
+                    }
+                    Ok(None) => {}
+                    Err(_) => later.push(item),
+                }
+            }
+            if later.is_empty() || !progressed {
+                for item in later {
+                    eprintln!("Module upgrade from the app failed; the old version keeps running: {}", item.package.id);
+                }
+                return done;
+            }
+            pending = later;
+        }
     }
 
     pub fn bootstrap(&self, installer: &Installer, access: &AccessContext) -> Result<()> {

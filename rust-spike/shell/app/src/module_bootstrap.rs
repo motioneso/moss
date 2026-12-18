@@ -105,7 +105,8 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
         match catalog.load() {
             Ok(state)
                 if moved.is_empty()
-                    && (state.bundled_bootstrap_complete || !state.registries.is_empty()) =>
+                    && (state.bundled_bootstrap_complete || !state.registries.is_empty())
+                    && !bundle.has_upgrades(&state) =>
             {
                 return Ok(())
             }
@@ -149,6 +150,9 @@ pub fn prepare(path: &Path, database: Database, instance: Option<&Path>) -> Resu
             }
             moss_network::instance::clear_moved_modules(instance);
         }
+        // A newer bundled copy replaces an installed first-party module. This never fails
+        // the start: a module that cannot upgrade keeps its old version.
+        bundle.upgrade_installed(&application.installer, &access);
         Ok(())
     })();
     // The owner exists from here on, so any failure is an install failure that logs and backs off.
