@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "connectors",
   "name": "Connectors",
-  "description": "Keeps the mail and calendar connections of each account, their sign-in secrets and the Email and Calendar permissions. Connecting Google works by pasting your own Google client details. Yahoo, Proton Bridge, iCloud and Fastmail mail connect with an app password. Google mail and calendar sync into the Email and Calendar caches. Outlook calendar syncing reads the Outlook web page through a dedicated browser, calendar only and read-only. Outlook mail and sign-in are not part of this package yet.",
+  "description": "Keeps the mail and calendar connections of each account, their sign-in secrets and the Email and Calendar permissions. Gmail connects with an app password over IMAP with IDLE push, and Google sign-in stays available for Calendar and full Google access. Yahoo, Proton Bridge, iCloud and Fastmail mail also connect with an app password and use IMAP IDLE push. Outlook calendar syncing reads the Outlook web page through a dedicated browser, calendar only and read-only. Outlook mail and sign-in are not part of this package yet.",
   "publisher": "Moss",
   "version": "0.7.4",
   "requiresMoss": ">=0.1.0, <1.0.0",
@@ -118,7 +118,8 @@
       "sql/0215_connector_sync_previous_run.sql",
       "sql/0244_email_refresh.sql",
       "sql/0248_connector_email_history_id.sql",
-      "sql/0331_outlook_browser_calendar.sql"
+      "sql/0331_outlook_browser_calendar.sql",
+      "sql/0332_connector_imap_gmail.sql"
     ],
     "ledger": "core-legacy",
     "access": {
@@ -423,13 +424,19 @@
     },
     {
       "id": "connectors.imap-connect",
-      "description": "Connects a Yahoo, Proton Bridge, iCloud or Fastmail mail account with an app password. Moss takes the server settings from the provider choice, signs in to the mail server and then to the sending server to test the details, and seals the password only when both work. The test answers ok, wrong password, secure connection failed or unreachable without saving anything. Once connected, Moss reads the Inbox every 15 minutes and also straight after connecting.",
+      "description": "Connects a Gmail, Yahoo, Proton Bridge, iCloud or Fastmail mail account with an app password. On Settings, Connections, Connect Gmail walks through turning on 2-Step Verification, opening Google's app passwords page, creating a 16-letter app password and pasting it. Moss takes the server settings from the provider choice, signs in to the mail server and sending server before saving, and seals the password only when both work. The test answers ok, wrong password, IMAP turned off, secure connection failed or unreachable without saving anything. Once connected, Moss watches the Inbox with IMAP IDLE for immediate sync on arrival alongside a 15-minute fallback poll, and syncs straight after connecting.",
       "errors": [
         {
           "code": "imap-auth-failed",
           "class": "validation",
           "description": "The mail server rejected the supplied username and password",
           "remediationRef": "connectors-imap-app-password"
+        },
+        {
+          "code": "imap-disabled",
+          "class": "validation",
+          "description": "IMAP is turned off for this mail account",
+          "remediationRef": "connectors-imap-enable"
         },
         {
           "code": "imap-tls-failed",
@@ -447,12 +454,17 @@
           "id": "connectors-imap-app-password",
           "description": "Make an app password with the mail provider and try again",
           "path": "/settings/connections"
+        },
+        {
+          "id": "connectors-imap-enable",
+          "description": "Turn on IMAP in your mail provider settings and try again",
+          "path": "/settings/connections"
         }
       ]
     },
     {
       "id": "connectors.imap-sync",
-      "description": "Reads the Inbox of each connected Yahoo, Proton Bridge, iCloud or Fastmail account every 15 minutes, looking back 30 days. New and changed messages are copied into Email as sender, recipients, subject, time and a short plain-text preview, and messages the mail server no longer lists are removed from Email. Sign-in code messages get no preview. The connection's health shows the last run, its result and the counts. Read and unread changes are not copied. Revoking the account stops the schedule.",
+      "description": "Keeps one host-side IMAP IDLE watcher per connected Gmail, Yahoo, Proton Bridge, iCloud or Fastmail account on the Inbox (re-IDLE every 20 minutes, reconnect with backoff, 15-minute fallback poll while IDLE is healthy, and 5-minute poll fallback when a provider refuses IDLE). When new mail arrives, Moss runs the account's normal sync at once, copying sender, recipients, subject, time and a short plain-text preview for the last 30 days into Email and removing messages the server no longer lists. Sign-in code messages get no preview. Passwords and mail content are never logged. Revoking the account stops both the IDLE watcher and the schedule.",
       "errors": [
         {
           "code": "auth-error",
@@ -949,7 +961,7 @@
       "label": "Connections",
       "path": "/settings/connections",
       "scope": "user",
-      "description": "Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Google is offered here. Mail connects by app password through the connection service, but this screen does not offer it yet, and it does not offer Outlook calendar yet either."
+      "description": "Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Gmail (app password over IMAP with IDLE push) and Connect Google (OAuth for Calendar and full Google access) are offered here. Other IMAP providers connect through the connection service; Outlook calendar is not offered on this screen yet."
     }
   ],
   "lifecycle": {

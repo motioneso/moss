@@ -44,9 +44,13 @@ fn message(subject: &str, body: &str, header_date: &str) -> String {
 
 #[tokio::main]
 async fn main() {
-    let path = std::env::args()
-        .nth(1)
-        .expect("usage: fake-mail <certificate-file>");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let no_idle = args.iter().any(|a| a == "--no-idle");
+    let path = args
+        .iter()
+        .find(|a| !a.starts_with("--"))
+        .cloned()
+        .expect("usage: fake-mail [--no-idle] <certificate-file>");
     std::fs::write(&path, tls::SELF_SIGNED.cert_pem).expect("write certificate");
     let mail = std::sync::Arc::new(
         MailStandIn::start(MailConfig {
@@ -55,6 +59,9 @@ async fn main() {
         })
         .await,
     );
+    if no_idle {
+        mail.set_idle_supported(false);
+    }
     let (internal, header) = today();
     for (subject, body) in [
         ("Quarterly plan", "PLAN-BODY-SENTINEL the plan is attached."),
@@ -78,19 +85,42 @@ async fn main() {
         let mail = handle;
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             let mut words = line.split_whitespace();
-            match (
-                words.next(),
-                words.next().and_then(|u| u.parse::<u32>().ok()),
-            ) {
-                (Some("replace"), Some(uid)) => {
-                    let raw = message(
-                        "Quarterly plan",
-                        "CHANGED-BODY-SENTINEL the plan was rewritten with a much longer body.",
-                        &header,
-                    );
-                    mail.replace_body("INBOX", uid, &raw);
+            match words.next() {
+                Some("replace") => {
+                    if let Some(uid) = words.next().and_then(|u| u.parse::<u32>().ok()) {
+                        let raw = message(
+                            "Quarterly plan",
+                            "CHANGED-BODY-SENTINEL the plan was rewritten with a much longer body.",
+                            &header,
+                        );
+                        mail.replace_body("INBOX", uid, &raw);
+                    }
                 }
-                (Some("delete"), Some(uid)) => mail.delete_message("INBOX", uid),
+                Some("delete") => {
+                    if let Some(uid) = words.next().and_then(|u| u.parse::<u32>().ok()) {
+                        mail.delete_message("INBOX", uid);
+                    }
+                }
+                Some("deliver") => {
+                    let subject: String = words.collect::<Vec<_>>().join(" ");
+                    let subject = if subject.is_empty() {
+                        "New arrival".to_string()
+                    } else {
+                        subject
+                    };
+                    let raw = message(&subject, "ARRIVAL-BODY-SENTINEL delivered live.", &header);
+                    mail.add_message_dated("INBOX", &raw, &format!("{internal} 09:30:00 +0000"));
+                }
+                Some("idle") => match words.next() {
+                    Some("on") => mail.set_idle_supported(true),
+                    Some("off") => mail.set_idle_supported(false),
+                    _ => {}
+                },
+                Some("imap-disabled") => match words.next() {
+                    Some("on") => mail.set_imap_disabled(true),
+                    Some("off") => mail.set_imap_disabled(false),
+                    _ => {}
+                },
                 _ => {}
             }
         }

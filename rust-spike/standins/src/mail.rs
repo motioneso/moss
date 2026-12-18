@@ -63,10 +63,21 @@ pub struct State {
     pub sent: Vec<SentMail>,
     /// Makes IMAP LOGIN answer with the connection-limit refusal.
     pub throttle_imap_login: bool,
+    /// Makes IMAP LOGIN answer that IMAP is disabled for the account.
+    pub imap_disabled: bool,
+    /// Whether CAPABILITY advertises IDLE and the IDLE command is accepted.
+    pub idle_supported: bool,
+    /// Advertises IDLE in CAPABILITY, but refuses the IDLE command with BAD.
+    pub refuse_idle_command: bool,
     /// Makes SMTP MAIL FROM answer with the daily-limit refusal.
     pub smtp_quota_exceeded: bool,
     pub imap_logins_seen: u32,
     pub smtp_auth_seen: u32,
+    pub idle_connections: u32,
+    pub idle_entries_seen: u32,
+    pub max_idle_connections_seen: u32,
+    /// Broadcasts `(folder_name, message_count)` when a message is delivered to a folder.
+    pub mailbox_notify: tokio::sync::broadcast::Sender<(String, usize)>,
 }
 
 pub struct MailStandIn {
@@ -98,6 +109,7 @@ impl MailStandIn {
             next_uid: 1,
             messages: vec![],
         };
+        let (mailbox_notify, _) = tokio::sync::broadcast::channel(64);
         let state: Shared = Arc::new(Mutex::new(State {
             username: config.username,
             password: config.password,
@@ -110,9 +122,16 @@ impl MailStandIn {
             modseq: 1,
             sent: vec![],
             throttle_imap_login: false,
+            imap_disabled: false,
+            idle_supported: true,
+            refuse_idle_command: false,
             smtp_quota_exceeded: false,
             imap_logins_seen: 0,
             smtp_auth_seen: 0,
+            idle_connections: 0,
+            idle_entries_seen: 0,
+            max_idle_connections_seen: 0,
+            mailbox_notify,
         }));
         let acceptor = config
             .tls
@@ -159,6 +178,8 @@ impl MailStandIn {
                 internal_date: "02-Mar-2026 09:15:00 +0000".into(),
                 modseq,
             });
+            let count = f.messages.len();
+            let _ = s.mailbox_notify.send((folder.to_string(), count));
             uid
         })
     }
@@ -265,6 +286,30 @@ impl MailStandIn {
 
     pub fn throttle_imap_login(&self, on: bool) {
         self.with(|s| s.throttle_imap_login = on)
+    }
+
+    pub fn set_imap_disabled(&self, on: bool) {
+        self.with(|s| s.imap_disabled = on)
+    }
+
+    pub fn set_idle_supported(&self, on: bool) {
+        self.with(|s| s.idle_supported = on)
+    }
+
+    pub fn set_refuse_idle_command(&self, on: bool) {
+        self.with(|s| s.refuse_idle_command = on)
+    }
+
+    pub fn idle_connections(&self) -> u32 {
+        self.with(|s| s.idle_connections)
+    }
+
+    pub fn idle_entries_seen(&self) -> u32 {
+        self.with(|s| s.idle_entries_seen)
+    }
+
+    pub fn max_idle_connections_seen(&self) -> u32 {
+        self.with(|s| s.max_idle_connections_seen)
     }
 
     pub fn smtp_quota_exceeded(&self, on: bool) {

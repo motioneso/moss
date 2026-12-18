@@ -28,6 +28,7 @@ pub mod google;
 pub mod google_parse;
 pub mod google_sync;
 pub mod imap;
+pub mod imap_idle;
 pub mod imap_sync;
 pub mod live;
 pub mod mail_probe;
@@ -52,6 +53,7 @@ pub struct ConnectorsPorts {
     runs: google_sync::SyncRuns,
     outlook: Option<outlook_scan::OutlookBinding>,
     outlook_runs: outlook_scan::OutlookRuns,
+    idle_nudge: Option<imap_idle::ImapIdleNudge>,
 }
 
 /// The cipher the old server used for connector secrets, from the same key setting.
@@ -89,6 +91,7 @@ impl ConnectorsPorts {
             runs: google_sync::SyncRuns::default(),
             outlook: None,
             outlook_runs: outlook_scan::OutlookRuns::default(),
+            idle_nudge: None,
         })
     }
 
@@ -173,6 +176,12 @@ impl ConnectorsPorts {
         self
     }
 
+    /// Wakes the IMAP IDLE watcher immediately when an IMAP account is connected or revoked.
+    pub fn with_idle_nudge(mut self, nudge: imap_idle::ImapIdleNudge) -> Self {
+        self.idle_nudge = Some(nudge);
+        self
+    }
+
     /// Points Google token requests somewhere else. Only for tests and the test-only setting.
     pub fn with_google(mut self, google: google::GoogleConfig) -> Self {
         self.google = google;
@@ -241,6 +250,14 @@ impl Ports for ConnectorsPorts {
                 cx.commit_bounded(scope.remaining())
                     .await
                     .map_err(|_| anyhow::anyhow!("Connectors data unavailable"))?;
+                if matches!(
+                    request.resource.as_str(),
+                    "connectors.imap-connect" | "connectors.account-write"
+                ) {
+                    if let Some(nudge) = &self.idle_nudge {
+                        nudge.notify();
+                    }
+                }
                 Ok(result)
             })
             .await

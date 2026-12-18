@@ -1,4 +1,5 @@
 use crate::{
+    gmail_imap::GmailImapConnect,
     google::{GoogleConnect, Phase},
     model,
     views::AccountList,
@@ -26,8 +27,11 @@ async fn attempt(method: &str, path: &str, body: Value) -> Result<Value, (u16, S
                 .unwrap_or_default();
             let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             let status = parsed["status"].as_u64().unwrap_or(0) as u16;
-            let message = parsed["error"]
+            let message = parsed["body"]["error"]
                 .as_str()
+                .or(parsed["body"]["message"].as_str())
+                .or(parsed["body"].as_str())
+                .or(parsed["error"].as_str())
                 .or(parsed["message"].as_str())
                 .unwrap_or("")
                 .to_string();
@@ -104,11 +108,15 @@ pub fn Connections() -> impl IntoView {
     });
     let phase = RwSignal::new(Phase::Credentials);
     let show_google = RwSignal::new(false);
+    let show_gmail_imap = RwSignal::new(false);
+    let gmail_email = RwSignal::new(String::new());
+    let gmail_password = RwSignal::new(String::new());
+    let gmail_error = RwSignal::new(None::<String>);
     let client_id = RwSignal::new(String::new());
     let client_secret = RwSignal::new(String::new());
     let redirect = RwSignal::new(String::new());
     let google_error = RwSignal::new(None::<String>);
-    let done = RwSignal::new(false);
+    let done = RwSignal::new(None::<String>);
     let consent_url = RwSignal::new(None::<String>);
     let reset = move || {
         phase.set(Phase::Credentials);
@@ -117,6 +125,39 @@ pub fn Connections() -> impl IntoView {
         redirect.set(String::new());
         consent_url.set(None);
     };
+    let reset_gmail = move || {
+        show_gmail_imap.set(false);
+        gmail_password.set(String::new());
+        gmail_error.set(None);
+    };
+    let on_gmail_connect = Callback::new(move |_| {
+        busy.set(true);
+        gmail_error.set(None);
+        spawn_local(async move {
+            let body = json!({
+                "providerId": "imap-gmail",
+                "username": gmail_email.get_untracked().trim(),
+                "password": gmail_password.get_untracked(),
+            });
+            match attempt("POST", "/imap/connect", body).await {
+                Ok(_) => {
+                    reset_gmail();
+                    done.set(Some(
+                        "Connected Gmail. Moss is syncing your inbox and watching for new mail."
+                            .into(),
+                    ));
+                    refresh();
+                }
+                Err((status, message)) => {
+                    gmail_error.set(Some(model::gmail_imap_error_text(status, &message)));
+                }
+            }
+            busy.set(false);
+        });
+    });
+    let on_gmail_cancel = Callback::new(move |_| {
+        reset_gmail();
+    });
     // The popup opens inside the click so the browser does not block it.
     let on_open = Callback::new(move |_| {
         let popup = web_sys::window().and_then(|w| {
@@ -156,7 +197,7 @@ pub fn Connections() -> impl IntoView {
             match attempt("POST", "/google/complete", body).await {
                 Ok(_) => {
                     reset();
-                    done.set(true);
+                    done.set(Some("Connected Google. Calendar and email are ready.".into()));
                     refresh();
                 }
                 Err((status, message)) => {
@@ -211,9 +252,25 @@ pub fn Connections() -> impl IntoView {
                 <div role="alert"><EmptyState title="Connections could not be loaded"
                     description="Use Reload page above to try again. Nothing was changed."/></div>
             })}
-            {move || done.get().then(|| view! { <p role="status">"Connected Google. Calendar and email are ready."</p> })}
-            {move || (!show_google.get()).then(|| view! {
-                <Button variant=ButtonVariant::Primary on_click=Callback::new(move |_| { done.set(false); show_google.set(true); })>"Connect Google"</Button>
+            {move || done.get().map(|text| view! { <p role="status">{text}</p> })}
+            {move || (!show_google.get() && !show_gmail_imap.get()).then(|| view! {
+                <div class="conn-actions">
+                    <Button variant=ButtonVariant::Primary on_click=Callback::new(move |_| {
+                        done.set(None);
+                        show_google.set(false);
+                        show_gmail_imap.set(true);
+                    })>"Connect Gmail"</Button>
+                    <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| {
+                        done.set(None);
+                        show_gmail_imap.set(false);
+                        show_google.set(true);
+                    })>"Connect Google"</Button>
+                </div>
+            })}
+            {move || show_gmail_imap.get().then(|| view! {
+                <GmailImapConnect email=gmail_email password=gmail_password
+                    error=gmail_error.into() busy=busy.into()
+                    on_connect=on_gmail_connect on_cancel=on_gmail_cancel/>
             })}
             {move || show_google.get().then(|| view! {
                 <GoogleConnect phase=phase.into() client_id client_secret redirect error=google_error.into() consent_url=consent_url.into()
