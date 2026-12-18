@@ -152,7 +152,7 @@ async fn list_active_imap_accounts(db: &Database) -> Result<Vec<AccountRecord>> 
     // Runs on RuntimeRole::Worker via DataContext; app.list_connected_imap_accounts() is a
     // narrow SECURITY DEFINER function granted only to jarvis_worker_runtime returning
     // account/owner/provider ids and updatedAt (never scopes or secrets).
-    let access = AccessContext::new(Uuid::nil(), "imap-idle-reconcile".into());
+    let access = AccessContext::new(Uuid::nil(), "imap-idle-reconcile");
     let cx = DataContext::open(db, &access)
         .await
         .map_err(|_| anyhow::anyhow!("Worker database unavailable"))?;
