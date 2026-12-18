@@ -88,8 +88,8 @@ await frame.getByRole("button", { name: "Connect Gmail" }).click();
 await frame.getByText("2-Step Verification", { exact: false }).waitFor({ timeout: 15_000 });
 await frame.getByText("App passwords page", { exact: false }).waitFor({ timeout: 15_000 });
 await page.screenshot({ path: join(OUT!, "gmail-connect-steps.png") });
-await frame.getByLabel("Gmail address").fill("bob@example.com");
-await frame.getByLabel("App password").fill("wrong-app-password");
+await frame.getByLabel("Gmail address", { exact: true }).fill("bob@example.com");
+await frame.getByLabel("App password", { exact: true }).fill("wrong-app-password");
 await frame.getByRole("button", { name: "Connect Gmail" }).click();
 await frame
   .getByText("Wrong email address or app password", { exact: false })
