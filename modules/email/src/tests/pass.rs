@@ -264,7 +264,7 @@ impl Host for JobHost {
 }
 
 #[test]
-fn enqueue_understand_coalesces_within_one_minute() {
+fn enqueue_understand_queues_metadata_only_sync_job() {
     let h1 = JobHost {
         now: "2026-12-17T12:34:05.000Z",
         messages: json!([]),
@@ -274,42 +274,16 @@ fn enqueue_understand_coalesces_within_one_minute() {
         replies: RefCell::new(vec![]),
         calls: RefCell::default(),
     };
-    let h2 = JobHost {
-        now: "2026-12-17T12:34:59.000Z",
-        messages: json!([]),
-        has_more: false,
-        analysed_today: 0,
-        alert_reply: json!({"outcome": "none"}),
-        replies: RefCell::new(vec![]),
-        calls: RefCell::default(),
-    };
-    let h3 = JobHost {
-        now: "2026-12-17T12:35:00.000Z",
-        messages: json!([]),
-        has_more: false,
-        analysed_today: 0,
-        alert_reply: json!({"outcome": "none"}),
-        replies: RefCell::new(vec![]),
-        calls: RefCell::default(),
-    };
     let req = json!({"name": "enqueueUnderstand", "parameters": {}}).to_string();
-    assert!(handle(&h1, "api", &req).is_ok());
-    assert!(handle(&h2, "api", &req).is_ok());
-    assert!(handle(&h3, "api", &req).is_ok());
-
-    let key = |h: &JobHost| {
-        h.calls
-            .borrow()
-            .iter()
-            .find(|c| c.0 == "jobs")
-            .unwrap()
-            .3["idempotencyKey"]
-            .as_str()
-            .unwrap()
-            .to_string()
-    };
-    assert_eq!(key(&h1), key(&h2));
-    assert_ne!(key(&h1), key(&h3));
+    let res: Value = serde_json::from_str(&handle(&h1, "api", &req).unwrap()).unwrap();
+    assert_eq!(res["enqueued"], true);
+    let calls = h1.calls.borrow();
+    let job = calls.iter().find(|c| c.0 == "jobs").unwrap();
+    assert_eq!(job.1, "enqueue-options");
+    assert_eq!(job.2, "email-understand");
+    assert_eq!(job.3["params"], json!({"trigger": "sync"}));
+    assert_eq!(job.3["idempotencyKey"], "00000000-0000-4000-8000-000000000099");
+    assert_eq!(job.3["availableAt"], "2026-12-17T12:34:05.000Z");
 }
 
 #[test]

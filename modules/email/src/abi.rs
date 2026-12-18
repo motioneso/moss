@@ -8,6 +8,7 @@ extern "C" {
     fn context(ptr: *const u8, len: usize, out: *mut usize);
     fn kv(ptr: *const u8, len: usize, out: *mut usize);
     fn ai(ptr: *const u8, len: usize, out: *mut usize);
+    fn jobs(ptr: *const u8, len: usize, out: *mut usize);
 }
 struct Bridge;
 impl Host for Bridge {
@@ -26,6 +27,7 @@ impl Host for Bridge {
                 "context" => context,
                 "kv" => kv,
                 "ai" => ai,
+                "jobs" => jobs,
                 _ => return Err(Error::new("Undeclared Email port")),
             };
             call(request.as_ptr(), request.len(), out.as_mut_ptr());

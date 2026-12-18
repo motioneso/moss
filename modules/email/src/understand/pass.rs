@@ -44,21 +44,26 @@ fn stable_uuid(seed: &str) -> String {
     )
 }
 
-/// Enqueues an on-arrival understanding pass, coalesced per owner within a 1-minute bucket.
+/// Enqueues an on-arrival understanding pass whenever a mail sync saves new messages.
+/// Uses a fresh idempotency key so a second arrival in the same minute (e.g. via IMAP IDLE)
+/// is never dropped against an already-completed pass; concurrent passes are serialized on
+/// the host by the per-owner alert lock and `pending()` skips already-analysed mail.
 pub fn enqueue_sync(host: &impl Host) -> Result<Value> {
     let context = host.call("context", "read", "call", json!({}))?;
     let now = context["now"]
         .as_str()
         .ok_or_else(|| Error::new(500, "Missing call clock"))?;
-    let bucket = now.get(..16).unwrap_or(now);
-    let key = stable_uuid(&format!("email-understand:sync:{bucket}"));
+    let key = host.call("context", "uuid", "new", json!({}))?;
+    let idempotency_key = key["id"]
+        .as_str()
+        .ok_or_else(|| Error::new(500, "Missing job key"))?;
     let queued = host.call(
         "jobs",
         "enqueue-options",
         QUEUE,
         json!({
             "params": {"trigger": "sync"},
-            "idempotencyKey": key,
+            "idempotencyKey": idempotency_key,
             "availableAt": now,
         }),
     )?;

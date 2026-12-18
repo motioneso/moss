@@ -76,7 +76,7 @@ impl Fixture {
             let out = if resource == "email.alert-settings" {
                 match op {
                     "get" => alert::read_settings(&cx).await.unwrap(),
-                    "set" => alert::write_settings(&cx, &parameters).await.unwrap(),
+                    "set" => alert::write_settings(&cx, &request.parameters).await.unwrap(),
                     _ => panic!("unknown op {op}"),
                 }
             } else if resource == "email.chat-alert" {
@@ -1018,6 +1018,7 @@ fn a_second_person_reads_none_of_the_mail_through_thread_and_context_reads() {
 }
 
 #[test]
+#[ignore = "Only through verify-gate"]
 fn recent_hours_and_daily_cap_bound_understanding() {
     let f = Fixture::new();
     let recent_id = f.call(
@@ -1056,6 +1057,7 @@ fn recent_hours_and_daily_cap_bound_understanding() {
 }
 
 #[test]
+#[ignore = "Only through verify-gate"]
 fn chat_alerts_post_once_group_bursts_and_respect_quiet_hours_and_toggle() {
     let f = Fixture::new();
     let now = chrono::Utc::now().to_rfc3339();
