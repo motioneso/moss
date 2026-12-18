@@ -6,7 +6,13 @@ use moss_module_sdk::Host;
 use serde_json::{json, Value};
 
 fn degrees(value: &Value, unit: &Value) -> String {
-    format!("{}\u{b0}{}", value.as_i64().map_or_else(|| value.to_string(), |n| n.to_string()), if unit == "metric" { "C" } else { "F" })
+    format!(
+        "{}\u{b0}{}",
+        value
+            .as_i64()
+            .map_or_else(|| value.to_string(), |n| n.to_string()),
+        if unit == "metric" { "C" } else { "F" }
+    )
 }
 
 /// One line for today's weather. No known place leaves the section empty, and a failed read
@@ -14,13 +20,19 @@ fn degrees(value: &Value, unit: &Value) -> String {
 pub fn section<H: Host + ?Sized>(host: &H, gaps: &mut Vec<Gap>) -> Section {
     let empty = Section::empty("weather", "WEATHER");
     let Ok(reply) = api(host, "weather", "weatherToday", json!({})) else {
-        gaps.push(Gap { source: "weather", reason: Reason::ToolFailed });
+        gaps.push(Gap {
+            source: "weather",
+            reason: Reason::ToolFailed,
+        });
         return empty;
     };
     let w = &reply["data"];
     if !w.is_object() {
         if reply["unavailable"] == true {
-            gaps.push(Gap { source: "weather", reason: Reason::ToolFailed });
+            gaps.push(Gap {
+                source: "weather",
+                reason: Reason::ToolFailed,
+            });
         }
         return empty;
     }
@@ -49,7 +61,13 @@ pub fn section<H: Host + ?Sized>(host: &H, gaps: &mut Vec<Gap>) -> Section {
         parts.push(format!("; {outlook}"));
     }
     let line = parts.join(" ").replace(" ;", ";");
-    Section { key: "weather", label: "WEATHER", lines: vec![line], count: 1, raw: vec![] }
+    Section {
+        key: "weather",
+        label: "WEATHER",
+        lines: vec![line],
+        count: 1,
+        raw: vec![],
+    }
 }
 
 #[cfg(test)]
@@ -61,7 +79,7 @@ mod tests {
     impl Host for Reply {
         fn call(&self, port: &str, op: &str, resource: &str, _: Value) -> Result<Value> {
             assert_eq!((port, op, resource), ("api", "call", "weather"));
-            self.0.as_ref().map(Clone::clone).map_err(|_| Error::new("down"))
+            self.0.clone().map_err(|_| Error::new("down"))
         }
     }
 
@@ -78,14 +96,27 @@ mod tests {
     #[test]
     fn no_place_is_an_empty_section_and_a_failure_is_a_gap() {
         let mut gaps = vec![];
-        assert!(section(&Reply(Ok(json!({"data": null}))), &mut gaps).lines.is_empty());
+        assert!(section(&Reply(Ok(json!({"data": null}))), &mut gaps)
+            .lines
+            .is_empty());
         assert!(gaps.is_empty());
-        assert!(section(&Reply(Err(Error::new("x"))), &mut gaps).lines.is_empty());
+        assert!(section(&Reply(Err(Error::new("x"))), &mut gaps)
+            .lines
+            .is_empty());
         assert_eq!(gaps.len(), 1);
         assert_eq!(gaps[0].reason, Reason::ToolFailed);
         let mut gaps = vec![];
-        assert!(section(&Reply(Ok(json!({"data": null, "unavailable": true}))), &mut gaps).lines.is_empty());
-        assert_eq!(gaps.len(), 1, "a known place with no reading is a visible gap");
+        assert!(section(
+            &Reply(Ok(json!({"data": null, "unavailable": true}))),
+            &mut gaps
+        )
+        .lines
+        .is_empty());
+        assert_eq!(
+            gaps.len(),
+            1,
+            "a known place with no reading is a visible gap"
+        );
     }
 
     #[test]

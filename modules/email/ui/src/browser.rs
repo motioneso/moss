@@ -1,6 +1,6 @@
 use crate::{model, views::SettingsForm};
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Masthead, EmptyState};
+use moss_module_ui::{EmptyState, Masthead};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -19,11 +19,12 @@ async fn request(method: &str, path: &str, body: Value) -> Result<Value, ()> {
 }
 
 async fn load() -> Result<Value, ()> {
+    let alerts = request("GET", "/alert-settings", Value::Null).await?;
     let source = request("GET", "/briefing-source", Value::Null).await?;
     let briefing = request("GET", "/briefing-settings", Value::Null).await?;
     let mode = request("GET", "/task-creation-mode", Value::Null).await?;
     let policy = request("GET", "/draft-policy", Value::Null).await?;
-    Ok(model::combine(&source, &briefing, &mode, &policy))
+    Ok(model::combine(&alerts, &source, &briefing, &mode, &policy))
 }
 
 #[component]
@@ -48,7 +49,9 @@ pub fn EmailSettings() -> impl IntoView {
     };
     refresh();
     let on_change = Callback::new(move |(key, value): (String, Value)| {
-        let Some((method, path, body)) = model::save_request(&key, &value) else { return };
+        let Some((method, path, body)) = model::save_request(&key, &value) else {
+            return;
+        };
         busy.set(true);
         save_failed.set(false);
         spawn_local(async move {
