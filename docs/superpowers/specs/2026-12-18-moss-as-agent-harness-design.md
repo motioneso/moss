@@ -17,7 +17,7 @@ connections and the modules. Ben's rulings of 2026-12-18:
 | Topic    | Ruling                                                                                             |
 | -------- | -------------------------------------------------------------------------------------------------- |
 | Goal     | Fork herdr into Moss as far as the licences allow, or build Moss's own harness modelled on it      |
-| Engine   | Each person chooses whether Moss's own runner or the herdr-style harness runs their assistant      |
+| Engine   | One engine: the forked herdr harness runs every agent, the assistant included                      |
 | Reach    | Moss can do everything inside the person's spaces, live terminals included                         |
 | Sessions | Every person's sessions run on the server, always on, kept apart without losing tools or schedules |
 | Link     | A versioned interface between Moss and the harness, never file scraping                            |
@@ -91,7 +91,7 @@ Moss server (Moss's own account)
         | harness link (versioned, one per person)
         v
 moss-harness for person A (person A's own account)
-  assistant (Moss runner or terminal engine)
+  assistant (a terminal agent)
   space coordinators and task agents
   live terminals
 
@@ -172,24 +172,21 @@ never receives the value.
 - A scheduled agent run is a new job kind, `harness.scheduled-run`. Its payload carries the owner
   id and the schedule id only (read in code: existing chat jobs carry ids only,
   `host-jobs/src/chat_background_jobs.rs`).
-- The prompt, the space and the engine live in an owner-only schedule row under row-level
+- The prompt and the space live in an owner-only schedule row under row-level
   security. The job reads the row as its owner, then asks that person's harness to start the run.
 - Autopilot's heartbeat (herdr's coordinator check-ins) becomes one such schedule per space.
 - If the harness is down, the job retries and then posts a message in the person's chat, as the
   scheduled-read watchdog already does (stated, `host-jobs/src/scheduled_read.rs`).
 
-### 2.5 Two engines per person
+### 2.5 One engine
 
-Each person picks the engine for their **assistant** in AI settings. Space coordinators and task
-agents always run as terminal agents, as in herdr today.
+Every agent runs as a terminal agent in the harness: the assistant, space coordinators and task
+agents alike (Ben, 2026-12-18). There is no engine setting and no engine mark on chats. Today's
+Moss runner is not carried into the harness.
 
-| Engine                    | How the agent runs                                                                                                                                                                        | What Moss sees                                                                    | Gaps                                                                              |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| **Moss runner** (default) | Today's runner moves into the harness and keeps the structured channels: Claude Code stream mode, OpenCode over the Agent Client Protocol, Codex app-server (read in code, `agents/src/`) | Every tool ask with exact inputs, live steps, token counts, cleaned streamed text | No live terminal for the assistant                                                |
-| **Terminal**              | The agent runs in a harness terminal, like a herdr agent                                                                                                                                  | Turns and asks from the agent's hooks (2.6); a live terminal on request           | Exact-input approvals only where the agent program offers a hook; no token counts |
-
-One agent process cannot be both. Switching engine ends the current conversation and starts a new
-one; the chat record carries on.
+| What Moss sees                                                          | What it gives up against today's runner                                           |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Turns and asks from the agent's hooks (2.6); a live terminal on request | Exact-input approvals only where the agent program offers a hook; no token counts |
 
 ### 2.6 The link: versioned, no file scraping
 
@@ -204,11 +201,10 @@ one; the chat record carries on.
   device signature from 3.2, which the harness checks itself.
 - **Turns without scraping.** Herdr today reads chat history from the agent program's own log file
   and takes approvals through request and answer files (F150, 1.3). Inside the harness:
-  - Moss runner: turns come from the structured channel. No files.
-  - Terminal engine, Claude Code: the harness installs hooks that hand each prompt, tool ask and
+  - Claude Code: the harness installs hooks that hand each prompt, tool ask and
     reply to the harness over its socket, with exact inputs. Stated by Claude Code's hook
     documentation; not tried with the harness.
-  - Terminal engine, other agent programs: where no hook exists, the harness reads the program's
+  - Other agent programs: where no hook exists, the harness reads the program's
     log itself. This is a **known weak spot**. It stays inside the harness behind the versioned
     link, with a test per supported program version, so Moss itself never reads a file.
 - **Marking the person's words.** Herdr marks the person's reactions and notes with plain text
@@ -394,16 +390,17 @@ Nothing is lost at any step:
 
 Ben approves these before any build starts.
 
-1. **Conversation list**: the assistant, spaces, coordinators and task agents, with level and engine
-   shown.
+1. **Conversation list**: the assistant, spaces, coordinators and task agents, with a level tag
+   only where access is limited.
 2. **Agent chat in the drawer**: a coordinator or task chat, with origin marks, asks and the "open
    terminal" action.
 3. **Live terminal**: desktop and phone, with the Drive lock state and time left.
 4. **Drive unlock**: fresh sign-in and the device key or passkey step.
 5. **Devices**: approve a new device, list and remove devices.
-6. **Spaces**: list, create, link a folder or machine.
+6. **Spaces**: list, create (the folder lives on this server or a linked machine), link a
+   machine.
 7. **Tasks and artifacts**: the task board and an artifact view inside Moss.
-8. **Assistant engine** setting in AI settings.
+8. **Assistant engine**: dropped. One engine runs every agent (2.5).
 9. **Server tools** (admin): register a tool secret or group, grant it to people, with the root
    warning for the container engine.
 10. **Harness accounts** (admin): add a person's harness, the polkit step, its status.
@@ -413,7 +410,7 @@ Ben approves these before any build starts.
 
 ### Mockups
 
-Static mockups of all 13 screens, made-up data, built on the shipped shell CSS:
+Static mockups of the 12 remaining screens (screen 8 was dropped), made-up data, built on the shipped shell CSS:
 [2026-12-18-moss-as-agent-harness-design/index.html](2026-12-18-moss-as-agent-harness-design/index.html).
 The index lists what the mockups decided and what stays open for Ben.
 
@@ -450,6 +447,11 @@ Ben's answers to the mockups' open questions (2026-12-18):
   as chief of staff.
 - Devices move under You, and each person sees their own. An admin also sees everyone's.
 - A new device needs a fresh sign-in, then a confirmation from email or an already-approved device.
+- Creating a space asks where its folder lives: this server or a linked machine such as a Mac.
+  Machines stay linked from the Spaces page.
+- A conversation row shows a level tag only when access is limited, such as Look only.
+- One engine: the forked herdr harness runs every agent. The assistant engine setting and the
+  engine marks on chats are gone (2.5).
 
 ## 8. Questions for Ben
 
