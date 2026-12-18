@@ -1,10 +1,17 @@
 # Email Read on Arrival & Daytime Alerts — Design Proposal (F141)
 
 **Date:** 2026-12-17
-**Status:** Proposed — awaiting option choice before building
+**Status:** Approved (2026-12-17)
 **Scope:** Rust Moss (`modules/email/`, `modules/connectors/`, `rust-spike/`)
 
 > Goal: *"Moss should really be reading the emails as they come in and bring up the important ones throughout the day, not just twice."*
+
+---
+
+## Decisions (2026-12-17)
+
+1. **Alerts go through chat only (Part A / F145).** Moss raises important emails only as a message in the user's main chat; phone and desktop notifications fire for the arriving chat message. No standalone bell items (Option A) and no Today proactive cards (Option C). Part A implements the shared on-arrival `email-understand` job triggered on any saved new mail, posting important findings directly to main chat with existing chat push delivery.
+2. **Gmail connects with an app password over IMAP and uses IMAP IDLE for push (Part B / F146).** Following Path A from `2026-12-17-gmail-connect-and-push-options.md`, Gmail gets an app-password IMAP preset with a guided connect walkthrough and connection verification before saving. A host-side IMAP IDLE watcher runs per IMAP account (Gmail and existing IMAP providers): re-IDLE every 20 minutes, reconnect with backoff, 15-minute fallback poll while IDLE is healthy, and 5-minute poll fallback when a provider refuses IDLE. The existing Google OAuth sign-in stays for Calendar and anything else that needs it.
 
 ---
 
