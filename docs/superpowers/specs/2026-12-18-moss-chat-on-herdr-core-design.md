@@ -22,9 +22,10 @@ the Moss assistant itself inside herdr core is option 2. That would become the b
 herdr can pass an agent's tool asks to Moss with their exact inputs, so Moss's approval rules still
 hold.
 
-Every security statement is marked **read in code** (the code that does it was read on 2026-12-18),
-**stated in comments** (the source's own comments or the schema say so, but the code that acts on it
-was not followed) or **assumed** (likely, not checked). The "Assumed, not proven" list at the end collects the second kind.
+Every security statement is marked **read in code** (the code or the published schema that defines
+it was read on 2026-12-18), **stated in comments** (the source's own comments say so, but the code
+that acts on it was not followed) or **assumed** (likely, not checked). The "Assumed, not proven"
+list at the end collects the last kind.
 
 ## 1. What herdr offers a front end
 
@@ -61,8 +62,10 @@ Facts that shape the design:
 - **Named sessions.** The socket is named `default`, and the schema lets a client pick "the hc
   session" on a machine. So one account can hold more than one named core. Read in code (schema);
   not tried here.
-- **A terminal's record repeats its command line and first message** (the Terminal record has
-  `argv` and `first_message` fields). A secret must never go in either. Read in code (schema). The record does not list
+- **A terminal's record repeats its command line** (the Terminal record has an `argv` field). It
+  also tracks the first message sent to the agent, and the schema says the core keeps a first message
+  that was not sent. A secret must never go in either. Read in code (schema) for the command line;
+  stated in comments for the kept first message. The record does not list
   the environment, but any program running as the same account can read another's environment.
   Assumed (standard Linux behaviour).
 - **Platforms.** The schema describes Windows behaviour (its shell, its logout) and a Homebrew
@@ -256,7 +259,8 @@ Moss's current Landlock rules cannot keep several herdr cores apart under one OS
 keeps confined agents away from the terminal devices, because opening them reaches every terminal of
 that account. A herdr core must open new terminals, so these rules would have to allow exactly that.
 Read in code (`agents/src/confine.rs`). A sandbox that gives each core its own private terminal
-devices, such as bubblewrap (which the ring server's agent already runs under), might work. Nobody
+devices, such as bubblewrap (which Claude Code's sandbox already uses for the ring agent's shell
+commands), might work. Nobody
 has tried it with herdr core.
 
 Creating an OS account per person normally needs an administrator of the machine. Moss runs as an
@@ -341,11 +345,13 @@ Each has options; the recommendation is first.
 2. **Where does another person's herdr run?**
    - (a) On their own computer, linked to Moss; a separate server account if they have none.
      Strongest privacy. **Recommended.**
-   - (b) Always a separate account on the shared server. Easier for the person, but someone with
-     administrator rights must create each account, and the server's owner can read it.
+   - (b) Always a separate account on the shared server. Easier for the person, but each account
+     likely needs someone with administrator rights to create it (assumed), and the server's owner
+     can read it.
    - (c) Inside Moss's own account on the server, each core in its own sandbox. Easiest setup, and
-     closest to the 2026-12-15 ruling that easy setup beats extra security. Needs a proof first
-     that the sandbox really keeps cores apart.
+     closest to the 2026-12-15 ruling that easy setup beats extra security, provided row-level
+     security, private by default and secret handling still hold. So it needs a proof first that
+     the sandbox really keeps cores apart.
 3. **How much can Moss do in Ben's own spaces?**
    - (a) Read, send, react, answer asks, tasks and artifacts. No run-any-program or write-any-file.
      **Recommended.**
