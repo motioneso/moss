@@ -361,7 +361,10 @@ impl Bundle<'_> {
                     item.bytes,
                 ) {
                     Ok(Some((from, to))) => {
-                        eprintln!("Module upgraded from the app: {} {from} -> {to}", item.package.id);
+                        eprintln!(
+                            "Module upgraded from the app: {} {from} -> {to}",
+                            item.package.id
+                        );
                         done.push((item.package.id.to_owned(), from, to));
                         progressed = true;
                     }
@@ -371,7 +374,10 @@ impl Bundle<'_> {
             }
             if later.is_empty() || !progressed {
                 for item in later {
-                    eprintln!("Module upgrade from the app failed; the old version keeps running: {}", item.package.id);
+                    eprintln!(
+                        "Module upgrade from the app failed; the old version keeps running: {}",
+                        item.package.id
+                    );
                 }
                 return done;
             }
