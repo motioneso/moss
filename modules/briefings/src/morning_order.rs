@@ -2,7 +2,8 @@
 //! this step puts timed sections in clock order, leaves News and Sports last and drops a section
 //! that only restates an event title. It acts only when sure. Text with no `##` section is
 //! returned as written.
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
+use std::sync::OnceLock;
 
 const FILLER: [&str; 29] = [
     "a",
@@ -46,19 +47,27 @@ struct Patterns {
     list_start: Regex,
 }
 
-fn patterns() -> Patterns {
-    let re = |p: &str| Regex::new(p).expect("fixed pattern");
-    Patterns {
-        time: re(r"(?i)\b(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b"),
-        range: re(
-            r"(?i)\b(\d{1,2})(?::(\d{2}))?\s*[-\u{2013}\u{2014}]\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b",
-        ),
-        time24: re(r"\b([01]?\d|2[0-3]):([0-5]\d)\b"),
-        tail: re(r"(?i)\b(news|sports?)\b"),
-        digits: re(r"\d{1,2}(:\d{2})?"),
-        sentence_end: re(r"[.!?](\s|$)"),
-        list_start: re(r"^[-*]\s"),
-    }
+fn patterns() -> &'static Patterns {
+    static PATTERNS: OnceLock<Patterns> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        let re = |p: &str| {
+            RegexBuilder::new(p)
+                .unicode(false)
+                .build()
+                .expect("fixed pattern")
+        };
+        Patterns {
+            time: re(r"(?i)\b(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b"),
+            range: re(
+                r"(?i)\b(\d{1,2})(?::(\d{2}))?\s*(?:-|\u{2013}|\u{2014})\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b",
+            ),
+            time24: re(r"\b([01]?\d|2[0-3]):([0-5]\d)\b"),
+            tail: re(r"(?i)\b(news|sports?)\b"),
+            digits: re(r"\d{1,2}(:\d{2})?"),
+            sentence_end: re(r"[.!?](\s|$)"),
+            list_start: re(r"^[-*]\s"),
+        }
+    })
 }
 
 struct Part {
@@ -169,14 +178,14 @@ pub fn tidy_morning_sections(text: &str, event_titles: &[String], clock24: bool)
 
     let kept: Vec<Part> = parts
         .into_iter()
-        .filter(|s| !only_restates_title(&p, s, event_titles))
+        .filter(|s| !only_restates_title(p, s, event_titles))
         .collect();
     let (tail, main): (Vec<Part>, Vec<Part>) =
         kept.into_iter().partition(|s| p.tail.is_match(&s.heading));
     let mut timed: Vec<(u32, usize)> = vec![];
     let mut untimed: Vec<usize> = vec![];
     for (i, s) in main.iter().enumerate() {
-        match minutes_of(&p, s, clock24) {
+        match minutes_of(p, s, clock24) {
             Some(at) => timed.push((at, i)),
             None => untimed.push(i),
         }

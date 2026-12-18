@@ -1,5 +1,9 @@
 # Briefings package
 
+## 0.1.5
+
+- Cache compiled regular expressions in ASCII mode across mail evidence, signal derivation and morning section ordering so runs with gathered email finish well within the WebAssembly fuel budget.
+
 ## 0.1.4
 
 - A morning run may take up to 30 seconds per call, the longest the host allows, so a slow computer finishes the briefing instead of failing at the 5 second default.
