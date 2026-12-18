@@ -51,33 +51,35 @@ Facts that shape the design:
 - **Access is by operating-system account.** The socket sits in the person's private runtime folder
   (owner-only permissions). The schema has no sign-in method. Whoever can open the socket can run any
   program and read or write any file as that account. Read in code.
-- **One core per account by default.** The socket is named `default`, which suggests more than one
-  named core per account is possible. Assumed.
+- **Named sessions.** The socket is named `default`, and the schema lets a client pick "the hc
+  session" on a machine. So one account can hold more than one named core. Read in code (schema);
+  not tried here.
 - **A terminal's record repeats its command line** (the Terminal record has an `argv` field). A
   secret must never go on an agent's command line. Read in code (schema). The record does not list
   the environment, but any program running as the same account can read another's environment.
   Assumed (standard Linux behaviour).
-- **Platforms.** The installed build is Linux. Whether herdr core runs on macOS and Windows was not
-  checked. Assumed: at least macOS, since the service layer has launchd support.
+- **Platforms.** The schema describes Windows behaviour (its shell, its logout) and a Homebrew
+  install, so herdr core targets Linux, macOS and Windows. Read in code (schema). Only the Linux
+  build was seen running.
 
 ### 1.3 The service layer: where chat actually lives
 
 Chat, reactions, spaces, tasks, artifacts, push, voice and sign-in all live in the service layer,
 not in herdr core. Read in code (the service's source and the shared scripts):
 
-| Feature            | How it works today                                                                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Chat history       | Read from the agent program's own session log on disk. Only Claude Code and Codex logs are understood.                                                                   |
-| Sending a message  | Pasted into the agent's terminal and Enter pressed, after any draft the person is typing.                                                                                |
-| Reactions          | A plain text line, `<hc from="person" reaction="…" to="…"/>`, pasted into the terminal like a message.                                                                   |
-| Asks and approvals | Claude Code's permission hook writes a request file; the window or web card writes an answer file; the first answer wins. Claude only.                                   |
-| Spaces             | A folder on a machine with its own coordinator agent. Kept by the window, or in the service's own shared document when there is no window.                               |
-| Tasks              | The task tool (`herdr-task`), one store file per space. Each task runs as an ordinary agent in its own git worktree.                                                     |
-| Artifacts          | The artifact tool (`herdr-artifact`), a registry folder per account. Recipe artifacts draw on the web and in the window.                                                 |
-| Secrets            | The secret tool (`herdr-secret`): used by name, a masked card to ask for one, an owner-only vault file.                                                                  |
-| Files and photos   | The web app uploads up to 25 MB into a folder the service owns, then the path goes into the message. Another machine's agent gets a copy via herdr core.                 |
-| Phone surface      | The service serves a web app with push alerts (Web Push), a voice call, dictation and a browser relay.                                                                   |
-| Sign-in            | **Owner only.** On the machine, a token file in the owner's home. From the private network, the network's login header must be the machine owner's. Nobody else gets in. |
+| Feature            | How it works today                                                                                                                                                                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Chat history       | Read from the agent program's own session log on disk. Only Claude Code and Codex logs are understood.                                                                                                                                                                                                       |
+| Sending a message  | Pasted into the agent's terminal and Enter pressed, after any draft the person is typing.                                                                                                                                                                                                                    |
+| Reactions          | A plain text line, `<hc from="person" reaction="…" to="…"/>`, pasted into the terminal like a message.                                                                                                                                                                                                       |
+| Asks and approvals | Claude Code's permission hook writes a request file; the window or web card writes an answer file; the first answer wins. Claude only.                                                                                                                                                                       |
+| Spaces             | A folder on a machine with its own coordinator agent. Kept by the window, or in the service's own shared document when there is no window.                                                                                                                                                                   |
+| Tasks              | The task tool (`herdr-task`), one store file per space. Each task runs as an ordinary agent in its own git worktree.                                                                                                                                                                                         |
+| Artifacts          | The artifact tool (`herdr-artifact`), a registry folder per account. Recipe artifacts draw on the web and in the window.                                                                                                                                                                                     |
+| Secrets            | The secret tool (`herdr-secret`): used by name, a masked card to ask for one, an owner-only vault file.                                                                                                                                                                                                      |
+| Files and photos   | The web app uploads up to 25 MB into a folder the service owns, then the path goes into the message. Another machine's agent gets a copy via herdr core.                                                                                                                                                     |
+| Phone surface      | The service serves a web app with push alerts (Web Push), a voice call, dictation and a browser relay.                                                                                                                                                                                                       |
+| Sign-in            | Three ways in. On the machine, a token file in the owner's home. From the private network, the network's login header must be the machine owner's. From the home network, a second plain-http listener with **no sign-in**: anyone on the same home subnet gets in. That listener is on unless switched off. |
 
 Other front ends already exist. A small connector lets the Claude app list Ben's agents, send to
 them and read recent output, with its own sign-in. That shows the shape of an outside client.
@@ -85,7 +87,8 @@ them and read recent output, with its own sign-in. That shows the shape of an ou
 ### 1.4 What this means
 
 herdr core is a good, stable base for running agents. Everything a chat screen needs sits one layer
-up, has no contract, and admits only one person. Any plan has to say which layer Moss leans on.
+up, has no contract, and knows only one person: the owner, or anyone on the owner's home network.
+Any plan has to say which layer Moss leans on.
 
 ## 2. How Moss chat works today
 
@@ -95,7 +98,7 @@ end to end. The parts that matter here:
 - **Structured agent driving.** The chat runner keeps one agent process per account. It drives
   Claude Code through its stream mode, OpenCode through the Agent Client Protocol, and Codex through
   its app-server protocol. Every permission ask arrives as a structured request with the real tool name and
-  inputs. Read in code (`agents/src/claude.rs`, `agents/src/acp.rs`).
+  inputs. Read in code (`agents/src/claude.rs`, `agents/src/acp.rs`, `agents/src/codex.rs`).
 - **Approvals tied to exact inputs.** The server matches each approval to the person, turn, module,
   tool and exact inputs. Raw parameters never reach the browser. Cards expire after 10 minutes.
   Read in code (`shell/app/src/chat_approvals.rs`).
@@ -191,7 +194,8 @@ Risks:
   loses live steps, token counts and secret cleaning of streamed text unless herdr provides them.
 - Replay, summaries, recall and export are built on Postgres rows. Moving the record to log files
   rebuilds all of them.
-- Confinement moves from around the agent to around a whole herdr core.
+- Confinement moves from around the agent to around a whole herdr core, and Landlock cannot hold
+  a herdr core shared by several people (see 4.2).
 
 ### 3.4 Option 3: herdr core embedded in the Moss server
 
@@ -232,11 +236,16 @@ Revisit option 2 only when herdr has a structured ask path that matches Moss's a
 
 The strength of the boundary depends on where the agents run.
 
-| Where                                          | Who enforces the boundary                          | Strength                                                                                      |
-| ---------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| The person's own computer, linked to Moss      | Separate machines                                  | Strongest. The Moss server's owner cannot see in.                                             |
-| A separate OS account per person on the server | The kernel                                         | Strong against other people. The server's owner, with root access, can still read everything. |
-| Confined cores inside Moss's own account       | Landlock around each herdr core (assumed workable) | Weak. Files only, as today's runner. Process list and session bus are shared.                 |
+| Where                                          | Who enforces the boundary | Strength                                                                                      |
+| ---------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
+| The person's own computer, linked to Moss      | Separate machines         | Strongest. The Moss server's owner cannot see in.                                             |
+| A separate OS account per person on the server | The kernel                | Strong against other people. The server's owner, with root access, can still read everything. |
+| Several cores inside Moss's own account        | Nothing that holds        | None between people. See below.                                                               |
+
+Several cores under one OS account cannot be kept apart. Today's runner keeps confined agents away
+from the terminal devices, because opening them reaches every terminal of the same OS account. A
+herdr core must open new terminals, so confining it means allowing exactly that. Read in code
+(`agents/src/confine.rs`). Each person therefore needs their own machine or their own OS account.
 
 Recommended: the person's own computer by default, a separate server account when they have none.
 The screen tells each person plainly which one they have.
@@ -256,7 +265,11 @@ The screen tells each person plainly which one they have.
   - Moss may read, send, react, answer asks and handle tasks and artifacts; it never calls herdr
     core's run-any-program or write-any-file methods;
   - every send from Moss is recorded in the person's own activity log;
-  - reachable only on the home or private network, like the herdr web app today.
+  - the link signs in; it never uses the herdr web app's home-network listener, which has no
+    sign-in.
+- **The home-network listener.** Today anyone on the same home network can open the herdr web app
+  with no sign-in (see 1.3). On a Moss server shared by a household, that lets one person open
+  another's herdr. Anyone whose herdr is linked to a shared Moss should switch that listener off.
 
 ### 4.4 Chats, files and secrets
 
@@ -316,7 +329,6 @@ Each has options; the recommendation is first.
      Strongest privacy. **Recommended.**
    - (b) Always a separate account on the shared server, made by Moss. Easier setup; the server's
      owner can read it.
-   - (c) Confined inside Moss's own account on the server. Easiest; weakest boundary.
 3. **How much can Moss do in Ben's own spaces?**
    - (a) Read, send, react, answer asks, tasks and artifacts. No run-any-program or write-any-file.
      **Recommended.**
@@ -342,9 +354,8 @@ list), and a task.
 
 ## Assumed, not proven
 
-- More than one herdr core can run per OS account, or under a separate runtime folder.
-- A herdr core can be wrapped in Landlock the way the chat runner wraps an agent.
-- herdr core runs on macOS and Windows.
+- Named herdr core sessions work as the schema describes (not tried here).
+- herdr core behaves on macOS and Windows as the schema describes (only Linux seen running).
 - Any program running as the same OS account can read an agent's environment.
 - The service layer's sign-in can be extended to a second, non-owner client without weakening it.
 - The phone's speech step can move from the ring server into Moss.
