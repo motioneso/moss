@@ -7,7 +7,7 @@
 
 ## Ask
 
-Ben's idea: Moss chat runs on herdr core, the harness that already runs his coding agents in
+Ben's idea is that Moss chat runs on herdr core, the harness that already runs his coding agents in
 terminals. Moss chat becomes the same kind of chat, shows his other herdr spaces too, and so becomes a
 new front end for his agents. Every person on a shared Moss server gets their own herdr session, with
 privacy designed properly. The phone app (today a separate ring app with its own server) moves onto
@@ -16,8 +16,15 @@ Moss chat, and sending photos to Moss builds on this.
 This note studies what herdr offers, how Moss chat works now, three ways to join them, privacy for
 several people, and the phone. It ends with questions for Ben.
 
-Every security statement is marked **read in code** (seen in source, a schema or help text on
-2026-12-18) or **assumed** (likely, not checked). The "Assumed, not proven" list at the end collects the second kind.
+The note recommends a softer first step than the idea as stated. Moss keeps its own chat engine for
+the Moss assistant, and Ben's herdr spaces appear beside it in the same chat list (option 1). Running
+the Moss assistant itself inside herdr core is option 2. That would become the better choice once
+herdr can pass an agent's tool asks to Moss with their exact inputs, so Moss's approval rules still
+hold.
+
+Every security statement is marked **read in code** (the code that does it was read on 2026-12-18),
+**stated in comments** (the source's own comments or the schema say so, but the code that acts on it
+was not followed) or **assumed** (likely, not checked). The "Assumed, not proven" list at the end collects the second kind.
 
 ## 1. What herdr offers a front end
 
@@ -54,8 +61,8 @@ Facts that shape the design:
 - **Named sessions.** The socket is named `default`, and the schema lets a client pick "the hc
   session" on a machine. So one account can hold more than one named core. Read in code (schema);
   not tried here.
-- **A terminal's record repeats its command line** (the Terminal record has an `argv` field). A
-  secret must never go on an agent's command line. Read in code (schema). The record does not list
+- **A terminal's record repeats its command line and first message** (the Terminal record has
+  `argv` and `first_message` fields). A secret must never go in either. Read in code (schema). The record does not list
   the environment, but any program running as the same account can read another's environment.
   Assumed (standard Linux behaviour).
 - **Platforms.** The schema describes Windows behaviour (its shell, its logout) and a Homebrew
@@ -65,7 +72,8 @@ Facts that shape the design:
 ### 1.3 The service layer: where chat actually lives
 
 Chat, reactions, spaces, tasks, artifacts, push, voice and sign-in all live in the service layer,
-not in herdr core. Read in code (the service's source and the shared scripts):
+not in herdr core. Sign-in and reactions are read in code; the rest is stated in the service's
+comments and the shared scripts:
 
 | Feature            | How it works today                                                                                                                                                                                                                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -101,7 +109,7 @@ end to end. The parts that matter here:
   inputs. Read in code (`agents/src/claude.rs`, `agents/src/acp.rs`, `agents/src/codex.rs`).
 - **Approvals tied to exact inputs.** The server matches each approval to the person, turn, module,
   tool and exact inputs. Raw parameters never reach the browser. Cards expire after 10 minutes.
-  Read in code (`shell/app/src/chat_approvals.rs`).
+  Stated in comments (`shell/app/src/chat_approvals.rs`, `agents/README.md`).
 - **Tools.** Each turn offers the installed modules' tools and a few built-ins through a Moss tool
   gateway with a fresh lease. Module calls run on the server as the signed-in person.
 - **Provider-agnostic AI.** Each account uses its own agent sign-in or configured model; the runner
@@ -114,9 +122,11 @@ end to end. The parts that matter here:
   (`chat-store/src/lib.rs`, `shell/app/src/chat_saved.rs`).
 - **Attachments.** Uploads go into the owner's vault and are read through an owner-scoped tool.
   Read in code (`shell/attachments/src/lib.rs`).
-- **Secrets.** The agent's credential reaches the runner over a private socket, never a command line
-  or file. Streamed text is cleaned of secret-shaped strings before the browser sees it. Read in code
-  (`agents/src/credential.rs`, `shell/app/src/chat_steps.rs`).
+- **Secrets.** The server sends the agent's credential to the runner over a private socket (stated
+  in comments). The runner hands it to the agent in its launch environment, not its command line.
+  Read in code (`agents/src/credential.rs`). Step labels and streamed text pass through a secret
+  cleaner before the browser sees them. Read in code for step labels (`shell/app/src/chat_steps.rs`);
+  stated in comments for streamed text.
 - **Phone today.** The approved Android plan (2026-10-25) opens the Moss site inside the app. Moss
   already has ring pairing routes. The ring app (Aside) still talks to its own separate server,
   which runs one long-lived Claude Code per person. Read in code (`shell/app/src/companion.rs`, the
@@ -194,8 +204,8 @@ Risks:
   loses live steps, token counts and secret cleaning of streamed text unless herdr provides them.
 - Replay, summaries, recall and export are built on Postgres rows. Moving the record to log files
   rebuilds all of them.
-- Confinement moves from around the agent to around a whole herdr core, and Landlock cannot hold
-  a herdr core shared by several people (see 4.2).
+- Confinement moves from around the agent to around a whole herdr core, and today's Landlock rules
+  cannot keep several people's cores apart (see 4.2).
 
 ### 3.4 Option 3: herdr core embedded in the Moss server
 
@@ -236,19 +246,24 @@ Revisit option 2 only when herdr has a structured ask path that matches Moss's a
 
 The strength of the boundary depends on where the agents run.
 
-| Where                                          | Who enforces the boundary | Strength                                                                                      |
-| ---------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
-| The person's own computer, linked to Moss      | Separate machines         | Strongest. The Moss server's owner cannot see in.                                             |
-| A separate OS account per person on the server | The kernel                | Strong against other people. The server's owner, with root access, can still read everything. |
-| Several cores inside Moss's own account        | Nothing that holds        | None between people. See below.                                                               |
+| Where                                          | Who enforces the boundary    | Strength                                                                                      |
+| ---------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------- |
+| The person's own computer, linked to Moss      | Separate machines            | Strongest. The Moss server's owner cannot see in.                                             |
+| A separate OS account per person on the server | The kernel                   | Strong against other people. The server's owner, with root access, can still read everything. |
+| Several cores inside Moss's own account        | A sandbox per core, untested | Unknown until proven. Today's Landlock rules cannot do it.                                    |
 
-Several cores under one OS account cannot be kept apart. Today's runner keeps confined agents away
-from the terminal devices, because opening them reaches every terminal of the same OS account. A
-herdr core must open new terminals, so confining it means allowing exactly that. Read in code
-(`agents/src/confine.rs`). Each person therefore needs their own machine or their own OS account.
+Moss's current Landlock rules cannot keep several herdr cores apart under one OS account. The runner
+keeps confined agents away from the terminal devices, because opening them reaches every terminal of
+that account. A herdr core must open new terminals, so these rules would have to allow exactly that.
+Read in code (`agents/src/confine.rs`). A sandbox that gives each core its own private terminal
+devices, such as bubblewrap (which the ring server's agent already runs under), might work. Nobody
+has tried it with herdr core.
 
-Recommended: the person's own computer by default, a separate server account when they have none.
-The screen tells each person plainly which one they have.
+Creating an OS account per person normally needs an administrator of the machine. Moss runs as an
+ordinary account, so it cannot do that by itself. Assumed.
+
+The recommendation is the person's own computer by default, and a separate server account when they
+have none. The screen tells each person plainly which one they have.
 
 ### 4.3 What the server owner and the admin can see
 
@@ -289,15 +304,14 @@ Herdr marks the person's reactions and notes with plain text lines in the termin
 page or file the agent reads can contain the same line, and the agent cannot tell the difference.
 Moss's outside-content rule depends on knowing what came from the person. Option 1 must either
 accept herdr's rule for herdr conversations or get herdr to mark person input in a way outside text
-cannot copy. Flagged as a risk, not solved here.
+cannot copy. This note flags the risk and does not solve it.
 
 ## 5. Phone
 
 Today the ring app pairs with its own server by a one-time code and a device token. It sends ring
 voice clips for speech-to-text, gets streamed replies, and can speak replies back. Read in code
 (ring app README and server routes). The approved Android plan opens the Moss site inside the app.
-
-Proposed:
+The brief already settles that the phone app moves onto Moss chat. The proposal below says how.
 
 - **One pairing.** The phone pairs with Moss through Moss's existing ring and device pairing, not a
   second server.
@@ -327,8 +341,11 @@ Each has options; the recommendation is first.
 2. **Where does another person's herdr run?**
    - (a) On their own computer, linked to Moss; a separate server account if they have none.
      Strongest privacy. **Recommended.**
-   - (b) Always a separate account on the shared server, made by Moss. Easier setup; the server's
-     owner can read it.
+   - (b) Always a separate account on the shared server. Easier for the person, but someone with
+     administrator rights must create each account, and the server's owner can read it.
+   - (c) Inside Moss's own account on the server, each core in its own sandbox. Easiest setup, and
+     closest to the 2026-12-15 ruling that easy setup beats extra security. Needs a proof first
+     that the sandbox really keeps cores apart.
 3. **How much can Moss do in Ben's own spaces?**
    - (a) Read, send, react, answer asks, tasks and artifacts. No run-any-program or write-any-file.
      **Recommended.**
@@ -338,10 +355,10 @@ Each has options; the recommendation is first.
    - (a) A published, versioned front-end API added to the herdr service in the fork. **Recommended.**
    - (b) herdr core directly, with Moss reading logs and terminals itself. Faster to start; breaks
      when the service layer changes.
-5. **The phone app.**
-   - (a) The ring app moves onto Moss's chat and pairing; the ring server retires after it matches.
-     **Recommended.**
-   - (b) The ring server stays as a voice front end that forwards to Moss.
+5. **Where does the phone's speech step live?** The phone app moving onto Moss chat is settled.
+   - (a) Speech-to-text and spoken replies move into the Moss server, and the ring server retires
+     once Moss matches it. **Recommended.**
+   - (b) The ring server stays as a voice front end that forwards text to Moss.
 6. **Herdr chats in Moss's memory.**
    - (a) Read live only; not in Moss search, memory or export. **Recommended.** Keeps one record.
    - (b) Copied into Moss, owner-only, so Moss can search and recall them.
@@ -357,6 +374,8 @@ list), and a task.
 - Named herdr core sessions work as the schema describes (not tried here).
 - herdr core behaves on macOS and Windows as the schema describes (only Linux seen running).
 - Any program running as the same OS account can read an agent's environment.
+- A sandbox such as bubblewrap can keep several herdr cores apart under one OS account.
+- Moss cannot create OS accounts by itself.
 - The service layer's sign-in can be extended to a second, non-owner client without weakening it.
 - The phone's speech step can move from the ring server into Moss.
 
