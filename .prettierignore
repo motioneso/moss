@@ -146,3 +146,5 @@ modules/meetings/moss.module.json
 docs/superpowers/specs/mockups/moss-chat-like-claude-code/
 # Rust Settings and confirmations mockups (JS-686): generated self-contained pages, frozen for review.
 docs/superpowers/specs/mockups/rust-settings/
+# Moss as the agent harness mockups (JS-720): generated self-contained pages, frozen for review.
+docs/superpowers/specs/2026-12-18-moss-as-agent-harness-design/

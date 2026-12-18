@@ -407,6 +407,18 @@ Ben approves these before any build starts.
 12. **Phone**: offline banner, queued messages, the stale-message hold, voice on and off.
 13. **Migration**: import from herdr, progress, the switch-over for the stand-ins.
 
+### Mockups
+
+Static mockups of all 13 screens, made-up data, built on the shipped shell CSS:
+[2026-12-18-moss-as-agent-harness-design/index.html](2026-12-18-moss-as-agent-harness-design/index.html).
+The index lists what the mockups decided and what stays open for Ben.
+
+- Screens use "agent account" for a harness account; it is the plainer word for people.
+- Spaces, agent tasks, artifacts, the terminal and migration live under a new **Agents** sidebar
+  item.
+- Server tools is a new admin settings page; agent accounts are a section of People.
+- The phone screens follow Material 3 in Moss colours.
+
 ## 8. Questions for Ben
 
 Each has options; the recommendation is first.
