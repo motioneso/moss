@@ -427,6 +427,8 @@ Ben's review of the mockups (2026-12-18) set the conversation list:
   (key, title, state, status line).
 - Expanding a space reaches each task agent's chat and the task board. Task agent chats are not
   top-level rows.
+- Task status dots are steady, never pulsing: yellow for working, red for needs input, green for
+  finished and ready to accept. A red task is answered through its coordinator, not from the task row.
 - The drawer stays docked on desktop. On the phone, opening it fills the screen.
 
 ## 8. Questions for Ben
