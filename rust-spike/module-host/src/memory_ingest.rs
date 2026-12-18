@@ -25,7 +25,10 @@ pub trait DocumentEmbeddings: Send + Sync {
     fn embed_document(&self, scope: &CallScope, text: &str) -> Result<Vec<f64>>;
     /// Name and version recorded with every vector this call writes.
     fn model(&self, _scope: &CallScope) -> Result<(String, String)> {
-        Ok((self.model_name().to_owned(), self.model_version().to_owned()))
+        Ok((
+            self.model_name().to_owned(),
+            self.model_version().to_owned(),
+        ))
     }
 }
 
@@ -499,10 +502,7 @@ impl MemoryIngestPorts {
                 // Legacy also requires the saved snapshot key to match the
                 // current one, which is always none here. A managed row is
                 // therefore read again instead of skipped.
-                if *hash == file_hash
-                    && *model == model_name
-                    && snapshot.is_none()
-                {
+                if *hash == file_hash && *model == model_name && snapshot.is_none() {
                     return Ok(json!({"status": "skipped", "chunksProcessed": 0}));
                 }
             }
@@ -658,6 +658,22 @@ pub(crate) fn account_roots(
     }
 }
 
+pub(crate) fn error_code(error: &anyhow::Error) -> &'static str {
+    let text = format!("{error:#}");
+    if text.contains("no longer exists")
+        || text.contains("No such file")
+        || text.contains("not found")
+    {
+        "ENOENT"
+    } else if text.contains("outside") || text.contains("Outside") || text.contains("not within") {
+        "OUTSIDE"
+    } else if text.contains("Permission denied") {
+        "EACCES"
+    } else {
+        "failed"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_document;
@@ -711,21 +727,5 @@ mod tests {
             count += 1;
         }
         assert!(count >= 400);
-    }
-}
-
-pub(crate) fn error_code(error: &anyhow::Error) -> &'static str {
-    let text = format!("{error:#}");
-    if text.contains("no longer exists")
-        || text.contains("No such file")
-        || text.contains("not found")
-    {
-        "ENOENT"
-    } else if text.contains("outside") || text.contains("Outside") || text.contains("not within") {
-        "OUTSIDE"
-    } else if text.contains("Permission denied") {
-        "EACCES"
-    } else {
-        "failed"
     }
 }
