@@ -427,8 +427,15 @@ Ben's review of the mockups (2026-12-18) set the conversation list:
   (key, title, state, status line).
 - Expanding a space reaches each task agent's chat and the task board. Task agent chats are not
   top-level rows.
-- Task status dots are steady, never pulsing: yellow for working, red for needs input, green for
-  finished and ready to accept. A red task is answered through its coordinator, not from the task row.
+- Task rows show the statuses the task panel shows today, with steady dots. Nothing pulses.
+  - Working is yellow.
+  - Needs you is red. It is answered through the coordinator, not from the task row.
+  - Ready is green. Accept happens there and stays the person's decision.
+  - Merging is green with a Merging label.
+  - To do, Queued and On hold are plain grey.
+  - Done tasks drop off the list.
+- An agent that goes idle or stops, or a merge that fails, keeps the task yellow and goes to the
+  coordinator. None of these turn a task red.
 - The drawer stays docked on desktop. On the phone, opening it fills the screen.
 
 ## 8. Questions for Ben
