@@ -8,7 +8,7 @@
 ## Answer
 
 - **Does Composio do both?** Partly. Composio's own Google app gives sign-in plus a Gmail new-message trigger. Its Gmail page says those events arrive in seconds. But production delivery is a webhook to a public web address. The outward connection its SDK offers is labelled prototyping-only. Composio also keeps the Google tokens, cannot hand them back, and logs event contents for a year by default.
-- **Does any service fit a self-hosted Moss with no public address?** None does cleanly. Every vendor assumes the developer runs a public server. Each one also holds the user's Google tokens and can read mail passing through it.
+- **Does any service fit a self-hosted Moss with no public address?** None does cleanly. Most deliver fast events only by webhook to a public server. Pipedream can be pulled without one, but its shared app only checks every 15 minutes. Each one also holds the user's Google tokens and can read mail passing through it.
 - **Do we need a custom app?** Yes, if we want both halves without a middleman. The custom app is a Moss-owned Google project: one shared "Sign in with Google" for every install, plus a small Moss-run relay for push. Google requires the push topic to live in the same project as the sign-in client, so the two come as a pair.
 - **Recommendation:** ship the 2-minute Gmail poll now (F141 step 1). Build the Moss-owned sign-in and relay together, once Google confirms what its verification will demand. Fallback: stay on each user's own sign-in client with the 2-minute poll.
 
