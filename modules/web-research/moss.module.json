@@ -50,12 +50,22 @@
     {
       "method": "GET",
       "path": "/status",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read public web reader status",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/read",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Read a public web page",
+        "outbound": true
+      }
     }
   ],
   "requires": {},
@@ -215,5 +225,8 @@
       "description": "Moss can search and read public web pages through installed Web Research tools without an approval card."
     }
   ],
-  "optionalRequires": {}
+  "optionalRequires": {},
+  "chatDefaults": {
+    "content": "outside"
+  }
 }
