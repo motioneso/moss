@@ -15,11 +15,18 @@ pub struct StoreLinks {
 
 impl MacLinks for StoreLinks {
     fn resolve(&self, owner: Uuid, request_id: &str) -> Result<Link> {
-        let Some(device) = self.requests.get(request_id) else { return Ok(Link::None) };
-        Ok(match self.devices.check_device_blocking(owner, device, Use::ScreenHistory)? {
-            Check::Allowed { .. } => Link::Device(device),
-            Check::Refused(_) => Link::None,
-        })
+        let Some(device) = self.requests.get(request_id) else {
+            return Ok(Link::None);
+        };
+        Ok(
+            match self
+                .devices
+                .check_device_blocking(owner, device, Use::ScreenHistory)?
+            {
+                Check::Allowed { .. } => Link::Device(device),
+                Check::Refused(_) => Link::None,
+            },
+        )
     }
 }
 
@@ -32,7 +39,13 @@ mod tests {
     #[test]
     fn a_request_without_a_resolved_device_is_not_linked() {
         let db = Database::unconnected("postgres://nobody@127.0.0.1:1/none", RuntimeRole::App);
-        let links = StoreLinks { devices: DeviceStore::new(db), requests: DeviceRequests::shared() };
-        assert!(matches!(links.resolve(Uuid::new_v4(), "no-such-request").unwrap(), Link::None));
+        let links = StoreLinks {
+            devices: DeviceStore::new(db),
+            requests: DeviceRequests::shared(),
+        };
+        assert!(matches!(
+            links.resolve(Uuid::new_v4(), "no-such-request").unwrap(),
+            Link::None
+        ));
     }
 }

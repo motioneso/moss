@@ -2,6 +2,8 @@
 //! migration-hash rules so the fixtures in `../fixtures` can prove or disprove parity.
 
 #[cfg(any(unix, windows))]
+pub mod disk;
+#[cfg(any(unix, windows))]
 pub mod file_lock;
 pub mod js;
 pub mod migrations;

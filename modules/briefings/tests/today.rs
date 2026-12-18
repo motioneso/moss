@@ -36,7 +36,13 @@ fn seeded(tasks: Vec<Value>, rows: Vec<Value>) -> Fake {
         "schedule_metadata": {}, "enabled": true, "selected_tool_names": [],
         "last_run_at": null, "created_at": "2026-11-01T00:00:00.000Z", "updated_at": "2026-11-01T00:00:00.000Z"
     }));
-    fake.seed_run(DEFINITION, A, RUN, "2026-11-11T07:00:00.000Z", json!({"structuredPayload":{"version":1,"actionRows":rows,"catchUp":null}}));
+    fake.seed_run(
+        DEFINITION,
+        A,
+        RUN,
+        "2026-11-11T07:00:00.000Z",
+        json!({"structuredPayload":{"version":1,"actionRows":rows,"catchUp":null}}),
+    );
     *fake.tasks.borrow_mut() = Some(tasks);
     fake
 }
@@ -48,21 +54,58 @@ fn today(fake: &Fake) -> Value {
 }
 
 fn act(fake: &Fake, id: &str, action: &str) -> (u16, Value) {
-    fake.route("POST", "/today/rows/:task_id", &[("task_id", id)], json!({"action": action}))
+    fake.route(
+        "POST",
+        "/today/rows/:task_id",
+        &[("task_id", id)],
+        json!({"action": action}),
+    )
 }
 
 fn statuses(body: &Value) -> Vec<(String, Value)> {
-    body["rows"].as_array().unwrap().iter().map(|r| (r["taskId"].as_str().unwrap().to_owned(), r["status"].clone())).collect()
+    body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["taskId"].as_str().unwrap().to_owned(),
+                r["status"].clone(),
+            )
+        })
+        .collect()
 }
 
 #[test]
 fn accept_then_reload_shows_accepted_and_dismiss_then_reload_shows_dismissed() {
-    let fake = seeded(vec![task(MINE, A, "suggested"), task(MINE2, A, "suggested")], vec![row(MINE), row(MINE2)]);
-    assert_eq!(statuses(&today(&fake)), vec![(MINE.into(), json!("suggested")), (MINE2.into(), json!("suggested"))]);
+    let fake = seeded(
+        vec![task(MINE, A, "suggested"), task(MINE2, A, "suggested")],
+        vec![row(MINE), row(MINE2)],
+    );
+    assert_eq!(
+        statuses(&today(&fake)),
+        vec![
+            (MINE.into(), json!("suggested")),
+            (MINE2.into(), json!("suggested"))
+        ]
+    );
     assert_eq!(act(&fake, MINE, "accept").0, 200);
     assert_eq!(act(&fake, MINE2, "dismiss").0, 200);
-    assert_eq!(statuses(&today(&fake)), vec![(MINE.into(), json!("accepted")), (MINE2.into(), json!("dismissed"))]);
-    let stored: Vec<_> = fake.tasks.borrow().clone().unwrap().iter().map(|t| t["status"].clone()).collect();
+    assert_eq!(
+        statuses(&today(&fake)),
+        vec![
+            (MINE.into(), json!("accepted")),
+            (MINE2.into(), json!("dismissed"))
+        ]
+    );
+    let stored: Vec<_> = fake
+        .tasks
+        .borrow()
+        .clone()
+        .unwrap()
+        .iter()
+        .map(|t| t["status"].clone())
+        .collect();
     assert_eq!(stored, vec![json!("todo"), json!("archived")]);
 }
 
@@ -70,7 +113,10 @@ fn accept_then_reload_shows_accepted_and_dismiss_then_reload_shows_dismissed() {
 fn the_status_comes_from_tasks_not_from_the_run() {
     // The run still says suggested. Tasks says the person finished it elsewhere.
     let fake = seeded(vec![task(MINE, A, "done")], vec![row(MINE)]);
-    assert_eq!(statuses(&today(&fake)), vec![(MINE.into(), json!("accepted"))]);
+    assert_eq!(
+        statuses(&today(&fake)),
+        vec![(MINE.into(), json!("accepted"))]
+    );
 }
 
 #[test]
@@ -79,9 +125,21 @@ fn another_accounts_task_is_not_found_and_stays_suggested() {
     let fake = seeded(vec![task(THEIRS, B, "suggested")], vec![row(THEIRS)]);
     let (status, _) = act(&fake, THEIRS, "dismiss");
     assert_eq!(status, 404);
-    assert_eq!(fake.tasks.borrow().clone().unwrap()[0]["status"], "suggested");
-    assert!(fake.api_calls.borrow().iter().any(|c| c.2 == "setBriefingTaskStatus"), "Tasks was asked");
-    assert!(today(&fake)["rows"].as_array().unwrap().is_empty(), "a row for another account's task is not shown");
+    assert_eq!(
+        fake.tasks.borrow().clone().unwrap()[0]["status"],
+        "suggested"
+    );
+    assert!(
+        fake.api_calls
+            .borrow()
+            .iter()
+            .any(|c| c.2 == "setBriefingTaskStatus"),
+        "Tasks was asked"
+    );
+    assert!(
+        today(&fake)["rows"].as_array().unwrap().is_empty(),
+        "a row for another account's task is not shown"
+    );
 }
 
 #[test]
@@ -94,17 +152,29 @@ fn a_task_that_cannot_move_is_refused_and_left_alone() {
 #[test]
 fn bad_requests_write_nothing() {
     let fake = seeded(vec![task(MINE, A, "suggested")], vec![row(MINE)]);
-    for body in [json!({"action":"delete"}), json!({}), json!({"action":"accept","status":"done"}), json!("accept")] {
+    for body in [
+        json!({"action":"delete"}),
+        json!({}),
+        json!({"action":"accept","status":"done"}),
+        json!("accept"),
+    ] {
         let (status, _) = fake.route("POST", "/today/rows/:task_id", &[("task_id", MINE)], body);
         assert_eq!(status, 400);
     }
     assert_eq!(act(&fake, "not-a-uuid", "accept").0, 404);
-    assert!(fake.api_calls.borrow().iter().all(|c| c.2 != "setBriefingTaskStatus"));
+    assert!(fake
+        .api_calls
+        .borrow()
+        .iter()
+        .all(|c| c.2 != "setBriefingTaskStatus"));
 }
 
 #[test]
 fn with_no_run_the_rows_come_from_suggested_tasks() {
-    let fake = seeded(vec![task(MINE, A, "suggested"), task(MINE2, A, "todo")], vec![]);
+    let fake = seeded(
+        vec![task(MINE, A, "suggested"), task(MINE2, A, "todo")],
+        vec![],
+    );
     fake.runs.borrow_mut().clear();
     let body = today(&fake);
     assert_eq!(body["run"], Value::Null);
