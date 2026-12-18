@@ -43,6 +43,7 @@ pub enum Job {
     PushSummary,
     NotifyReminder,
     HeartbeatNotify,
+    EmailNotify,
     DeliverReminder,
     ScheduledRead,
     ScheduledReadBookkeeping,
@@ -190,6 +191,13 @@ pub const KINDS: &[Kind] = &[
             ("version", Param::Int(0, 1_000_000)),
             ("idempotencyKey", Param::Uuid),
         ],
+        ..PUSH
+    },
+    Kind {
+        queue: chat_jobs::EMAIL_NOTIFY,
+        old_queue: "chat.email-notify",
+        job: Job::EmailNotify,
+        params: &[("messageId", Param::Uuid)],
         ..PUSH
     },
     Kind {
@@ -608,6 +616,7 @@ impl JobHandler for HostJobs {
             Job::PushSummary => self.push_summary(actor.user_id(), params).await,
             Job::NotifyReminder => self.notify_reminder(actor.user_id(), params).await,
             Job::HeartbeatNotify => self.heartbeat_notify(actor.user_id(), params).await,
+            Job::EmailNotify => self.email_notify(actor.user_id(), params).await,
             Job::DeliverReminder => self.deliver_reminder(actor.user_id(), params).await,
             Job::ScheduledRead => self
                 .scheduled_read(actor.user_id(), params)

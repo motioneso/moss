@@ -37,6 +37,7 @@ fn notification(row: &tokio_postgres::Row) -> Notification {
 pub async fn unread(cx: &DataContext) -> Result<u32, ApiError> {
     let count: i64 = cx.db().query_one(
         "SELECT count(*) FROM app.notifications n WHERE (n.deferred_until IS NULL OR n.deferred_until<=now())
+         AND COALESCE(n.metadata->>'kind', '') <> 'chat_email_alert'
          AND NOT EXISTS (SELECT 1 FROM app.notification_reads r WHERE r.notification_id=n.id AND r.user_id=app.current_actor_user_id())", &[]
     ).await?.get(0);
     Ok(count.try_into().unwrap_or(u32::MAX))
@@ -50,7 +51,8 @@ pub async fn list(
     let rows = cx.db().query(
         "SELECT n.id::text,n.title,n.body,n.created_at,r.read_at,n.href,n.metadata->>'kind'
          FROM app.notifications n LEFT JOIN app.notification_reads r ON r.notification_id=n.id AND r.user_id=app.current_actor_user_id()
-         WHERE n.deferred_until IS NULL OR n.deferred_until<=now()
+         WHERE (n.deferred_until IS NULL OR n.deferred_until<=now())
+           AND COALESCE(n.metadata->>'kind', '') <> 'chat_email_alert'
          ORDER BY coalesce(n.updated_at,n.created_at) DESC,n.id", &[]).await?;
     let unread_count = unread(&cx).await?;
     let notifications = rows.iter().map(notification).collect();
@@ -104,7 +106,8 @@ pub async fn mark_all(
         .execute(
             "INSERT INTO app.notification_reads(notification_id,user_id,read_at)
          SELECT n.id,app.current_actor_user_id(),now() FROM app.notifications n
-         WHERE n.deferred_until IS NULL OR n.deferred_until<=now()
+         WHERE (n.deferred_until IS NULL OR n.deferred_until<=now())
+           AND COALESCE(n.metadata->>'kind', '') <> 'chat_email_alert'
          ON CONFLICT(notification_id,user_id) DO UPDATE SET read_at=excluded.read_at",
             &[],
         )

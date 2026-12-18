@@ -388,6 +388,9 @@ fn finish(host: &impl Host, run: &mut Job) -> &'static str {
             run.email_failures,
         );
     }
+    if run.email_upserted > 0 {
+        let _ = Client(host).api("email", "enqueueUnderstand", json!({}));
+    }
     if run.error == "auth-error" {
         cancel_schedule(host, &run.account);
     }

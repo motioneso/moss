@@ -210,6 +210,22 @@ async fn still_wanted(cx: &DataContext, actor: Uuid, n: &Notice) -> Result<bool,
             }
             _ => Ok(false),
         },
+        Some("chat_email_alert") => match id("messageId") {
+            Some(message) => {
+                let row = cx
+                    .db()
+                    .query_opt(
+                        "SELECT 1 FROM app.chat_messages
+                          WHERE id = $1 AND owner_user_id = $2
+                            AND role = 'assistant' AND status = 'stored'",
+                        &[&message, &actor],
+                    )
+                    .await
+                    .map_err(db)?;
+                Ok(row.is_some())
+            }
+            None => Ok(false),
+        },
         _ => Ok(true),
     }
 }

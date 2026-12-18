@@ -4,7 +4,7 @@
   "name": "Connectors",
   "description": "Keeps the mail and calendar connections of each account, their sign-in secrets and the Email and Calendar permissions. Gmail connects with an app password over IMAP with IDLE push, and Google sign-in stays available for Calendar and full Google access. Yahoo, Proton Bridge, iCloud and Fastmail mail also connect with an app password and use IMAP IDLE push. Outlook calendar syncing reads the Outlook web page through a dedicated browser, calendar only and read-only. Outlook mail and sign-in are not part of this package yet.",
   "publisher": "Moss",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "callLimitMs": 30000,
@@ -307,7 +307,7 @@
     }
   ],
   "requires": {
-    "email": ">=0.4.0, <1.0.0",
+    "email": ">=0.5.4, <1.0.0",
     "calendar": ">=0.30.0, <1.0.0"
   },
   "optionalRequires": {

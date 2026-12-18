@@ -42,6 +42,34 @@ impl moss_meetings_host::chat::VoiceQueue for HostVoiceQueue {
     }
 }
 
+/// Queues `chat.email-notify` after an important email alert is written into Main chat.
+pub struct HostEmailAlertQueue {
+    queue: &'static OnceLock<Arc<moss_platform_jobs::Queue>>,
+}
+
+impl HostEmailAlertQueue {
+    pub fn new(queue: &'static OnceLock<Arc<moss_platform_jobs::Queue>>) -> Self {
+        Self { queue }
+    }
+}
+
+impl moss_email_host::alert::AlertNotifyQueue for HostEmailAlertQueue {
+    fn notify(&self, owner: Uuid, message: Uuid) -> anyhow::Result<()> {
+        let queue = self
+            .queue
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("Chat awaits Main"))?;
+        let runtime = RUNTIME
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("Chat awaits Main"))?;
+        runtime
+            .block_on(moss_host_jobs::chat_jobs::enqueue_email_notify(
+                queue, owner, message,
+            ))
+            .map_err(|_| anyhow::anyhow!("Email alert notify queue unavailable"))
+    }
+}
+
 /// The same per-account runner the drawer uses. One runner, so a job's turn and a drawer turn
 /// take turns and share the saved conversation.
 pub struct RunnerTurns {

@@ -845,7 +845,11 @@ fn application_with_idle(
             }
             let services = Arc::new(connectors) as Arc<dyn Ports>;
             // Email answers only its own cached-message and preference calls.
-            let services = Arc::new(EmailPorts::new(email_database, services)?) as Arc<dyn Ports>;
+            let services = Arc::new(
+                EmailPorts::new(email_database, services)?.with_alert_notify(Arc::new(
+                    crate::chat_voice::HostEmailAlertQueue::new(&crate::HOST_JOBS),
+                )),
+            ) as Arc<dyn Ports>;
             // Memory answers only its own graph calls, as the signed-in person.
             Ok(Arc::new(
                 MemoryPorts::new(memory_database, memory_embeddings, services)?.with_authority(

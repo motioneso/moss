@@ -1,5 +1,9 @@
 # Connectors package
 
+## 0.7.5
+
+- Trigger `email.enqueueUnderstand` after Google and IMAP syncs whenever new mail is saved, requiring Email `>=0.5.4`.
+
 ## 0.7.4
 
 - Add the public `listGrantedAccounts` call. It returns the ids of the caller's active accounts that have Email or Calendar switched on and hold the scope for it, so the proactive scan reads mail only from accounts that allow it. It reads only the caller's own accounts and returns no secrets.

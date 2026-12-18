@@ -13,6 +13,7 @@ use crate::HostJobs;
 
 pub const NOTIFY_REMINDER: &str = "chat.notify-reminder";
 pub const HEARTBEAT_NOTIFY: &str = "chat.heartbeat-notify";
+pub const EMAIL_NOTIFY: &str = "chat.email-notify";
 
 /// Queues the reminder notification for a delivered reminder message.
 pub async fn enqueue_notify_reminder(
@@ -54,6 +55,25 @@ pub async fn enqueue_heartbeat_notify(
                 HEARTBEAT_NOTIFY,
                 json!({"resourceId": occurrence, "version": 0, "idempotencyKey": message}),
             ),
+            message,
+            Utc::now(),
+        )
+        .await
+        .map(|_| ())
+}
+
+/// Queues the phone & desktop chat notification for a Main-chat important-email message.
+/// Carries only the message UUID (no email content).
+pub async fn enqueue_email_notify(
+    queue: &moss_platform_jobs::Queue,
+    actor: Uuid,
+    message: Uuid,
+) -> Result<(), Error> {
+    queue
+        .enqueue(
+            moss_platform_contracts::Actor::from_authenticated_session(actor, Uuid::new_v4()),
+            EMAIL_NOTIFY,
+            crate::payload_with(actor, EMAIL_NOTIFY, json!({"messageId": message})),
             message,
             Utc::now(),
         )
@@ -431,6 +451,52 @@ impl HostJobs {
                 module: "chat",
                 title: "Check-in from Moss",
                 body: &body,
+                event_key,
+                href: Some(message_href(message)),
+                metadata,
+                quiet_ok: false,
+            },
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub(crate) async fn email_notify(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
+        let message = uuid_param(params, "messageId")?;
+        let cx = self.open_cx(actor).await?;
+        let event_key = format!("email-alert:{message}");
+        if let Some(saved) = saved_notice(&cx, actor, &event_key).await? {
+            cx.commit().await.map_err(db)?;
+            return queue_push(self, actor, saved).await;
+        }
+        let row = cx
+            .db()
+            .query_opt(
+                "SELECT model_metadata FROM app.chat_messages
+                  WHERE id = $1 AND owner_user_id = $2
+                    AND role = 'assistant' AND status = 'stored'",
+                &[&message, &actor],
+            )
+            .await
+            .map_err(db)?;
+        let Some(row) = row else {
+            return cx.commit().await.map_err(db);
+        };
+        let meta = row.get::<_, Option<Value>>(0).unwrap_or(Value::Null);
+        let push_body = meta["origin"]["pushBody"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("You have an important email in chat.")
+            .to_owned();
+        let metadata = json!({"kind": "chat_email_alert", "messageId": message});
+        notify(
+            self,
+            cx,
+            actor,
+            NewNotice {
+                module: "chat",
+                title: "New message from Moss",
+                body: &push_body,
                 event_key,
                 href: Some(message_href(message)),
                 metadata,

@@ -59,6 +59,16 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
             .map_err(|e| e.message)?;
             serde_json::to_string(&data).map_err(|_| "Invalid email response".into())
         }
+        "job" => {
+            let job: Value = serde_json::from_str(payload).map_err(|_| "Invalid email job")?;
+            match job["queue"].as_str() {
+                Some(understand::pass::QUEUE) => {
+                    let data = understand::pass::run_job(host).map_err(|e| e.message)?;
+                    serde_json::to_string(&data).map_err(|_| "Invalid email response".into())
+                }
+                _ => Err("Email job is unavailable".into()),
+            }
+        }
         "route" => {
             let response = match serde_json::from_str::<RouteRequest>(payload) {
                 Ok(request) => match route(host, request) {
@@ -95,6 +105,7 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "understandMessages" => {
             understand::pass::run(host, input["limit"].as_i64().unwrap_or(10).clamp(1, 50))
         }
+        "enqueueUnderstand" => understand::pass::enqueue_sync(host),
         "replyContext" => kv(
             host,
             "get",
@@ -140,6 +151,10 @@ fn route(host: &impl Host, request: RouteRequest) -> Result<(u16, Value)> {
         ("GET", "/draft-policy") => settings::draft_policy(host).map(|b| (200, b)),
         ("PUT", "/draft-policy") => {
             settings::put_draft_policy(host, &request.body).map(|b| (200, b))
+        }
+        ("GET", "/alert-settings") => settings::alert_settings(host).map(|b| (200, b)),
+        ("PUT", "/alert-settings") => {
+            settings::put_alert_settings(host, &request.body).map(|b| (200, b))
         }
         _ => Err(Error::new(404, "Email route not found")),
     }

@@ -28,6 +28,16 @@ pub fn SettingsForm(
     on_change: Callback<(String, Value)>,
 ) -> impl IntoView {
     let flag = |key: &str| settings[key].as_bool().unwrap_or(false);
+    let alerts_enabled = settings["alertsEnabled"].as_bool().unwrap_or(true);
+    let qh_enabled = settings["quietHoursEnabled"].as_bool().unwrap_or(false);
+    let qh_start = settings["quietHoursStart"]
+        .as_str()
+        .unwrap_or("22:00")
+        .to_string();
+    let qh_end = settings["quietHoursEnd"]
+        .as_str()
+        .unwrap_or("07:00")
+        .to_string();
     let mode = settings["mode"].as_str().unwrap_or("suggest").to_string();
     let toggle = move |key: &'static str| {
         Callback::new(move |on: bool| on_change.run((key.to_string(), json!(on))))
@@ -46,6 +56,27 @@ pub fn SettingsForm(
         .collect::<Vec<_>>()
         .join(" ");
     view! {
+        <section class="email-settings-section" aria-label="Alerts">
+            <h2>"Alerts"</h2>
+            <Switch label="Raise important email in chat" checked=alerts_enabled busy
+                on_toggle=toggle("alertsEnabled")/>
+            <Switch label="Quiet hours" checked=qh_enabled busy
+                on_toggle=toggle("quietHoursEnabled")/>
+            <div class="email-quiet-hours">
+                <Field><FormLabel control_id="email-quiet-start">"Start"</FormLabel>
+                    <input id="email-quiet-start" type="time" class="jds-input"
+                        value=qh_start.clone() prop:value=qh_start
+                        disabled=move || busy.get() || !qh_enabled
+                        on:change=move |event| on_change.run(("quietHoursStart".into(), json!(event_target_value(&event))))/>
+                </Field>
+                <Field><FormLabel control_id="email-quiet-end">"End"</FormLabel>
+                    <input id="email-quiet-end" type="time" class="jds-input"
+                        value=qh_end.clone() prop:value=qh_end
+                        disabled=move || busy.get() || !qh_enabled
+                        on:change=move |event| on_change.run(("quietHoursEnd".into(), json!(event_target_value(&event))))/>
+                </Field>
+            </div>
+        </section>
         <section class="email-settings-section" aria-label="Briefings">
             <h2>"Briefings"</h2>
             <Switch label="Include important email in briefings" checked=flag("enabled") busy
