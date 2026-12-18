@@ -16,16 +16,28 @@ fn addr(x: &str) -> String {
     format!("lower(coalesce((regexp_match({x}, '<([^>]+)>'))[1], btrim({x})))")
 }
 
-/// The signed-in person's timezone from the `locale` preference, else UTC.
-const ZONE: &str = "COALESCE((SELECT NULLIF(value_json #>> '{}', '') FROM app.preferences
-    WHERE owner_user_id = app.current_actor_user_id() AND key = 'locale'), 'UTC')";
+/// The signed-in person's timezone, else UTC. `locale` is an object with a `timezone`
+/// field; an older install may hold a bare zone string. Only names Postgres knows are used.
+const ZONE: &str = "COALESCE((
+    SELECT z.name FROM app.preferences p
+    JOIN pg_timezone_names z ON lower(z.name) = lower(CASE jsonb_typeof(p.value_json)
+        WHEN 'object' THEN CASE WHEN jsonb_typeof(p.value_json->'timezone') = 'string'
+                                THEN p.value_json->>'timezone' END
+        WHEN 'string' THEN p.value_json #>> '{}' END)
+    WHERE p.owner_user_id = app.current_actor_user_id() AND p.key = 'locale'
+      AND z.name NOT LIKE 'posix/%' AND z.name NOT LIKE 'right/%'
+    ORDER BY z.name LIMIT 1), 'UTC')";
 
 pub async fn run(cx: &DataContext, request: &Request) -> Result<Value> {
     let p = &request.parameters;
     match (request.operation.as_str(), request.resource.as_str()) {
         ("get", "email.understand") => {
             // A context-only read returns the date and own addresses with no messages.
-            let limit = if p["contextOnly"] == true { 0 } else { p["limit"].as_i64().unwrap_or(10).clamp(1, 50) };
+            let limit = if p["contextOnly"] == true {
+                0
+            } else {
+                p["limit"].as_i64().unwrap_or(10).clamp(1, 50)
+            };
             pending(cx, limit).await
         }
         ("set", "email.understand") => write(cx, p).await,
@@ -56,6 +68,7 @@ async fn pending(cx: &DataContext, limit: i64) -> Result<Value> {
     let sender_o = addr("o.sender");
     let sql = format!(
         "WITH me AS (SELECT app.current_actor_user_id() AS id),
+         zone AS (SELECT {zone} AS tz),
          recent AS (
            SELECT id, recipients FROM app.email_messages
            WHERE owner_user_id = (SELECT id FROM me)
@@ -75,12 +88,12 @@ async fn pending(cx: &DataContext, limit: i64) -> Result<Value> {
              AND m.analysis_attempts < {max}
            ORDER BY m.received_at DESC, m.id LIMIT $1)
          SELECT jsonb_build_object(
-           'today', to_char(now() AT TIME ZONE ({zone}), 'YYYY-MM-DD'),
+           'today', to_char(now() AT TIME ZONE (SELECT tz FROM zone), 'YYYY-MM-DD'),
            'ownAddresses', to_jsonb((SELECT list FROM own)),
            'messages', COALESCE((SELECT jsonb_agg(jsonb_build_object(
              'id', m.id::text, 'sender', m.sender, 'subject', m.subject,
              'snippet', m.snippet, 'bodyExcerpt', m.body_excerpt,
-             'receivedDay', to_char(m.received_at AT TIME ZONE ({zone}), 'YYYY-MM-DD'),
+             'receivedDay', to_char(m.received_at AT TIME ZONE (SELECT tz FROM zone), 'YYYY-MM-DD'),
              'hasListUnsubscribe', m.external_metadata->'hasListUnsubscribe',
              'attempts', m.analysis_attempts,
              'knownSender', EXISTS (
@@ -110,11 +123,18 @@ async fn pending(cx: &DataContext, limit: i64) -> Result<Value> {
 
 /// Stores a result, counts a failure, or marks a message as sent by the person.
 async fn write(cx: &DataContext, p: &Value) -> Result<Value> {
-    let id = Uuid::parse_str(p["id"].as_str().unwrap_or("")).map_err(|_| anyhow::anyhow!("Invalid message id"))?;
+    let id = Uuid::parse_str(p["id"].as_str().unwrap_or(""))
+        .map_err(|_| anyhow::anyhow!("Invalid message id"))?;
     let changed = match p["action"].as_str() {
         Some("result") => {
-            let summary = p["summary"].as_str().map(|s| s.chars().take(600).collect::<String>());
-            let signals = if p["signals"].is_object() { p["signals"].clone() } else { json!({}) };
+            let summary = p["summary"]
+                .as_str()
+                .map(|s| s.chars().take(600).collect::<String>());
+            let signals = if p["signals"].is_object() {
+                p["signals"].clone()
+            } else {
+                json!({})
+            };
             cx.db()
                 .execute(
                     "UPDATE app.email_messages SET summary = $2, signals = $3,
@@ -142,7 +162,11 @@ async fn suppression(cx: &DataContext, p: &Value) -> Result<Value> {
     require(cx, "app.email_action_suppression").await?;
     let signatures: Vec<String> = p["signatures"]
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     // Row-level security alone limits these reads to the signed-in person.
     let sql = "SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -165,7 +189,9 @@ async fn suppression(cx: &DataContext, p: &Value) -> Result<Value> {
 async fn suppression_set(cx: &DataContext, p: &Value) -> Result<Value> {
     require(cx, "app.email_action_suppression").await?;
     let sig = p["signature"].as_str().unwrap_or("");
-    let key = p["key"].as_str().map(|k| k.chars().take(500).collect::<String>());
+    let key = p["key"]
+        .as_str()
+        .map(|k| k.chars().take(500).collect::<String>());
     let db = cx.db();
     match p["action"].as_str() {
         Some("dismiss") => {
@@ -197,7 +223,9 @@ async fn suppression_set(cx: &DataContext, p: &Value) -> Result<Value> {
             }
         }
         Some(kind @ ("context" | "deadline")) => {
-            let Some(key) = key else { bail!("Evidence key required") };
+            let Some(key) = key else {
+                bail!("Evidence key required")
+            };
             db.execute(
                 "INSERT INTO app.email_action_suppression_evidence
                    (owner_user_id, subject_signature, evidence_kind, evidence_key)
@@ -205,7 +233,11 @@ async fn suppression_set(cx: &DataContext, p: &Value) -> Result<Value> {
                 &[&sig, &kind, &key],
             )
             .await?;
-            let column = if kind == "context" { "last_context_message_key" } else { "last_deadline_evidence_key" };
+            let column = if kind == "context" {
+                "last_context_message_key"
+            } else {
+                "last_deadline_evidence_key"
+            };
             db.execute(
                 &format!(
                     "UPDATE app.email_action_suppression SET {column} = $2, updated_at = now()
@@ -230,9 +262,16 @@ async fn feedback_record(cx: &DataContext, p: &Value) -> Result<Value> {
     let (Some(actionability), Some(sender)) = (text("actionability"), text("sender")) else {
         bail!("Actionability and sender required");
     };
-    let domain = sender.rsplit('@').next().unwrap_or("").trim_end_matches('>').to_lowercase();
+    let domain = sender
+        .rsplit('@')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('>')
+        .to_lowercase();
     let prefix = text("subject").map(|s| s.chars().take(120).collect::<String>());
-    let account = p["connectorAccountId"].as_str().and_then(|s| Uuid::parse_str(s).ok());
+    let account = p["connectorAccountId"]
+        .as_str()
+        .and_then(|s| Uuid::parse_str(s).ok());
     let confidence = p["confidence"].as_f64().map(|c| c as f32);
     cx.db()
         .execute(

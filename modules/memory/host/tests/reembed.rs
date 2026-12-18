@@ -12,10 +12,19 @@ const DIMENSIONS: usize = 768;
 const SECRET: &str = "secret passage about the blue door";
 
 fn axis(at: usize) -> Vec<f64> {
-    (0..DIMENSIONS).map(|i| if i == at { 1.0 } else { 0.0 }).collect()
+    (0..DIMENSIONS)
+        .map(|i| if i == at { 1.0 } else { 0.0 })
+        .collect()
 }
 fn text(at: usize) -> String {
-    format!("[{}]", axis(at).iter().map(f64::to_string).collect::<Vec<_>>().join(","))
+    format!(
+        "[{}]",
+        axis(at)
+            .iter()
+            .map(f64::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    )
 }
 
 /// A search model the test can switch. The new model puts every text on the second axis.
@@ -34,7 +43,10 @@ impl Embedder for Switch {
     }
     fn document(&self, _: &CallScope, _: &str) -> anyhow::Result<(Vec<f64>, (String, String))> {
         anyhow::ensure!(!*self.fail.lock().unwrap(), "embedding service is down");
-        Ok((axis(self.at()), (self.model.lock().unwrap().clone(), "1".into())))
+        Ok((
+            axis(self.at()),
+            (self.model.lock().unwrap().clone(), "1".into()),
+        ))
     }
     fn model(&self, _: &CallScope) -> anyhow::Result<(String, String)> {
         Ok((self.model.lock().unwrap().clone(), "1".into()))
@@ -51,7 +63,10 @@ impl Ports for Queue {
             ("context", "uuid") => return Ok(json!({"id": Uuid::new_v4()})),
             _ => {}
         }
-        self.0.lock().unwrap().push((format!("{port}:{}:{}", r.operation, r.resource), r.parameters.clone()));
+        self.0.lock().unwrap().push((
+            format!("{port}:{}:{}", r.operation, r.resource),
+            r.parameters.clone(),
+        ));
         Ok(json!({"id": Uuid::new_v4(), "deferred": true}))
     }
 }
@@ -62,9 +77,14 @@ async fn provision(root: &mut Client) {
     let manifest = moss_memory_host::package::manifest().unwrap();
     let role = moss_module_host::database::runtime_role(&manifest.id);
     let tx = root.transaction().await.unwrap();
-    tx.batch_execute("SELECT pg_advisory_xact_lock(246246)").await.unwrap();
+    tx.batch_execute("SELECT pg_advisory_xact_lock(246246)")
+        .await
+        .unwrap();
     let made: bool = tx
-        .query_one("SELECT to_regclass('app.memory_reembed_runs') IS NOT NULL", &[])
+        .query_one(
+            "SELECT to_regclass('app.memory_reembed_runs') IS NOT NULL",
+            &[],
+        )
         .await
         .unwrap()
         .get(0);
@@ -84,10 +104,14 @@ async fn provision(root: &mut Client) {
             "0366_memory_reembed_staged.sql",
         ] {
             let path = format!("{}/../sql/{file}", env!("CARGO_MANIFEST_DIR"));
-            tx.batch_execute(&std::fs::read_to_string(path).unwrap()).await.unwrap();
+            tx.batch_execute(&std::fs::read_to_string(path).unwrap())
+                .await
+                .unwrap();
         }
         for table in ["app.memory_reembed_runs", "app.memory_reembed_staged"] {
-            moss_module_host::rls::emit(&tx, &manifest, table).await.unwrap();
+            moss_module_host::rls::emit(&tx, &manifest, table)
+                .await
+                .unwrap();
         }
     }
     tx.commit().await.unwrap();
@@ -130,7 +154,10 @@ impl Fixture {
             rt,
             root,
             db,
-            switch: Arc::new(Switch { model: Mutex::new("old-model".into()), fail: Mutex::new(false) }),
+            switch: Arc::new(Switch {
+                model: Mutex::new("old-model".into()),
+                fail: Mutex::new(false),
+            }),
             queue: Arc::new(Queue::default()),
             wasm: moss_memory_host::package::component(&core).unwrap(),
             a,
@@ -147,8 +174,9 @@ impl Fixture {
     }
 
     fn try_guest(&self, actor: Uuid, kind: &str, payload: Value) -> Result<Value, String> {
-        let ports: Arc<dyn Ports> =
-            Arc::new(MemoryPorts::new(self.db.clone(), self.switch.clone(), self.queue.clone()).unwrap());
+        let ports: Arc<dyn Ports> = Arc::new(
+            MemoryPorts::new(self.db.clone(), self.switch.clone(), self.queue.clone()).unwrap(),
+        );
         let out = Host::new(Limits::default())
             .unwrap()
             .call(
@@ -164,11 +192,19 @@ impl Fixture {
     }
 
     fn route(&self, actor: Uuid, method: &str, path: &str) -> Value {
-        self.guest(actor, "route", json!({"method":method,"path":path,"params":{},"query":{},"body":null}))
+        self.guest(
+            actor,
+            "route",
+            json!({"method":method,"path":path,"params":{},"query":{},"body":null}),
+        )
     }
 
     fn step(&self, actor: Uuid, run: &str) -> Value {
-        let out = self.guest(actor, "job", json!({"queue":"memory.reembed-step","parameters":{"run-id":run}}));
+        let out = self.guest(
+            actor,
+            "job",
+            json!({"queue":"memory.reembed-step","parameters":{"run-id":run}}),
+        );
         match out.as_str() {
             Some(text) => serde_json::from_str(text).unwrap(),
             None => out,
@@ -186,11 +222,16 @@ impl Fixture {
     }
 
     fn sql(&self, statement: &str) {
-        self.rt.block_on(self.root.batch_execute(statement)).unwrap();
+        self.rt
+            .block_on(self.root.batch_execute(statement))
+            .unwrap();
     }
 
     fn one(&self, statement: &str) -> String {
-        self.rt.block_on(self.root.query_one(statement, &[])).unwrap().get(0)
+        self.rt
+            .block_on(self.root.query_one(statement, &[]))
+            .unwrap()
+            .get(0)
     }
 
     /// Plants `n` passages on the old model, each on the first axis.
@@ -214,16 +255,28 @@ impl Fixture {
     }
 
     fn staged(&self, owner: Uuid) -> String {
-        self.one(&format!("SELECT count(*)::text FROM app.memory_reembed_staged WHERE owner_user_id='{owner}'"))
+        self.one(&format!(
+            "SELECT count(*)::text FROM app.memory_reembed_staged WHERE owner_user_id='{owner}'"
+        ))
     }
 
     /// Rows `app` can see for `actor`, through the runtime role and its row security.
     fn visible(&self, actor: Uuid, table: &str) -> i64 {
         self.rt.block_on(async {
-            let cx = DataContext::open(&self.db, &AccessContext::new(actor, "reembed-proof")).await.unwrap();
+            let cx = DataContext::open(&self.db, &AccessContext::new(actor, "reembed-proof"))
+                .await
+                .unwrap();
             let role = moss_module_host::database::runtime_role(moss_memory_host::MODULE_ID);
-            cx.db().batch_execute(&format!("SET LOCAL ROLE {role}")).await.unwrap();
-            let n: i64 = cx.db().query_one(&format!("SELECT count(*) FROM {table}"), &[]).await.unwrap().get(0);
+            cx.db()
+                .batch_execute(&format!("SET LOCAL ROLE {role}"))
+                .await
+                .unwrap();
+            let n: i64 = cx
+                .db()
+                .query_one(&format!("SELECT count(*) FROM {table}"), &[])
+                .await
+                .unwrap()
+                .get(0);
             n
         })
     }
@@ -302,7 +355,10 @@ fn a_service_error_keeps_staged_work_and_a_retry_finishes_the_run() {
     let staged = f.staged(f.a);
     *f.switch.fail.lock().unwrap() = true;
     let job = json!({"queue":"memory.reembed-step","parameters":{"run-id":run}});
-    assert!(f.try_guest(f.a, "job", job).is_err(), "a service error must fail the job so it retries");
+    assert!(
+        f.try_guest(f.a, "job", job).is_err(),
+        "a service error must fail the job so it retries"
+    );
     assert_eq!(f.status(f.a)["run"]["status"], "running");
     assert_eq!(f.staged(f.a), staged, "staged work survives the error");
     *f.switch.fail.lock().unwrap() = false;
@@ -335,12 +391,17 @@ fn a_passage_edited_after_staging_keeps_its_old_vector() {
     let id = f.one(&format!(
         "SELECT target_id::text FROM app.memory_reembed_staged WHERE run_id='{run}' LIMIT 1"
     ));
-    f.sql(&format!("UPDATE app.memory_chunks SET text = 'edited later' WHERE id = '{id}'"));
+    f.sql(&format!(
+        "UPDATE app.memory_chunks SET text = 'edited later' WHERE id = '{id}'"
+    ));
     assert_eq!(f.step(f.a, &run)["status"], "done");
     let kept = f.one(&format!(
         "SELECT embed_model_name FROM app.memory_chunks WHERE id='{id}'"
     ));
-    assert_eq!(kept, "old-model", "the swap must not apply a vector made from older text");
+    assert_eq!(
+        kept, "old-model",
+        "the swap must not apply a vector made from older text"
+    );
 }
 
 #[test]
@@ -378,10 +439,17 @@ fn search_never_compares_two_models() {
     );
     let found = out["body"]["items"].as_array().cloned().unwrap_or_default();
     let score = |name: &str| {
-        found.iter().find(|c| c["text"] == name).and_then(|c| c["score"].as_f64()).unwrap_or(-1.0)
+        found
+            .iter()
+            .find(|c| c["text"] == name)
+            .and_then(|c| c["score"].as_f64())
+            .unwrap_or(-1.0)
     };
     // Both facts match the words equally. Only the one on the current model gains from its vector.
-    assert!(score("tea 1") > score("tea 0") && score("tea 0") >= 0.0, "scores {found:?}");
+    assert!(
+        score("tea 1") > score("tea 0") && score("tea 0") >= 0.0,
+        "scores {found:?}"
+    );
 }
 
 #[test]
@@ -395,7 +463,11 @@ fn facts_saved_without_a_vector_are_retried_on_the_tick() {
     ));
     f.model("new-model");
     assert_eq!(f.status(f.a)["missing"], 1);
-    f.guest(f.a, "job", json!({"queue":"memory.vault-ingest-tick","parameters":{}}));
+    f.guest(
+        f.a,
+        "job",
+        json!({"queue":"memory.vault-ingest-tick","parameters":{}}),
+    );
     assert_eq!(f.status(f.a)["missing"], 0);
     assert_eq!(f.one("SELECT embed_model_name FROM app.memory_search_documents WHERE search_text='no vector yet'"), "new-model");
 }
@@ -405,10 +477,18 @@ fn facts_saved_without_a_vector_are_retried_on_the_tick() {
 fn a_second_start_is_refused_and_so_is_a_start_with_nothing_to_do() {
     let f = Fixture::new();
     f.chunks(f.a, 2);
-    assert_eq!(f.route(f.a, "POST", "/reembed/start")["status"], 409, "same model, nothing to do");
+    assert_eq!(
+        f.route(f.a, "POST", "/reembed/start")["status"],
+        409,
+        "same model, nothing to do"
+    );
     f.model("new-model");
     f.start(f.a);
-    assert_eq!(f.route(f.a, "POST", "/reembed/start")["status"], 409, "already running");
+    assert_eq!(
+        f.route(f.a, "POST", "/reembed/start")["status"],
+        409,
+        "already running"
+    );
 }
 
 #[test]
@@ -420,8 +500,14 @@ fn jobs_carry_only_the_run_id_and_no_passage_text_is_stored_in_the_run() {
     let run = f.start(f.a);
     f.step(f.a, &run);
     let sent = f.queue.0.lock().unwrap().clone();
-    let steps: Vec<_> = sent.iter().filter(|(k, _)| k.contains("memory.reembed-step")).collect();
-    assert!(steps.len() >= 2, "start and a running step each queue the next step");
+    let steps: Vec<_> = sent
+        .iter()
+        .filter(|(k, _)| k.contains("memory.reembed-step"))
+        .collect();
+    assert!(
+        steps.len() >= 2,
+        "start and a running step each queue the next step"
+    );
     for (_, params) in &steps {
         assert_eq!(params["params"], json!({"run-id": run}));
     }
@@ -444,8 +530,15 @@ fn a_second_person_sees_and_touches_nothing_of_the_first_persons_run() {
     assert_eq!(seen["otherModel"], 0);
     assert!(seen["run"].is_null());
     assert_eq!(f.step(f.b, &run)["status"], "stopped");
-    assert_eq!(f.route(f.b, "POST", "/reembed/cancel")["body"]["cancelled"], false);
-    assert_eq!(f.status(f.a)["run"]["status"], "running", "B must not cancel A's run");
+    assert_eq!(
+        f.route(f.b, "POST", "/reembed/cancel")["body"]["cancelled"],
+        false
+    );
+    assert_eq!(
+        f.status(f.a)["run"]["status"],
+        "running",
+        "B must not cancel A's run"
+    );
     assert_eq!(f.visible(f.b, "app.memory_reembed_runs"), 0);
     assert_eq!(f.visible(f.b, "app.memory_reembed_staged"), 0);
     assert_eq!(f.visible(f.a, "app.memory_reembed_staged"), 16);
@@ -454,10 +547,16 @@ fn a_second_person_sees_and_touches_nothing_of_the_first_persons_run() {
     for table in ["app.memory_reembed_runs", "app.memory_reembed_staged"] {
         f.sql(&format!("ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY; ALTER TABLE {table} DISABLE ROW LEVEL SECURITY"));
     }
-    let leaked = (f.visible(f.b, "app.memory_reembed_runs"), f.visible(f.b, "app.memory_reembed_staged"));
+    let leaked = (
+        f.visible(f.b, "app.memory_reembed_runs"),
+        f.visible(f.b, "app.memory_reembed_staged"),
+    );
     for table in ["app.memory_reembed_runs", "app.memory_reembed_staged"] {
         f.sql(&format!("ALTER TABLE {table} ENABLE ROW LEVEL SECURITY; ALTER TABLE {table} FORCE ROW LEVEL SECURITY"));
     }
-    assert!(leaked.0 > 0 && leaked.1 > 0, "without row security B would see {leaked:?}");
+    assert!(
+        leaked.0 > 0 && leaked.1 > 0,
+        "without row security B would see {leaked:?}"
+    );
     assert_eq!(f.visible(f.b, "app.memory_reembed_staged"), 0);
 }

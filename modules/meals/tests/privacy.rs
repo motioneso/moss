@@ -24,9 +24,15 @@ fn private_text_reaches_no_host_call_beyond_the_meals_tables() {
         json!({"memberId":ana["memberId"]}),
     );
     // The list and pantry tools write private text too. Their host calls stay on their own tables.
-    f.ok("meals.list.edit", json!({"action":"add","name":MARK,"quantity":1,"unit":MARK}));
+    f.ok(
+        "meals.list.edit",
+        json!({"action":"add","name":MARK,"quantity":1,"unit":MARK}),
+    );
     f.ok("meals.pantry.edit", json!({"action":"add","name":MARK}));
-    f.ok("meals.pantry.edit", json!({"target":"staple","action":"add","name":MARK}));
+    f.ok(
+        "meals.pantry.edit",
+        json!({"target":"staple","action":"add","name":MARK}),
+    );
     f.ok("meals.list.get", json!({}));
     // Every host call is a database query on a Meals table, a clock read or an id.
     // There are no job, log, model, network or file calls in this package at all.

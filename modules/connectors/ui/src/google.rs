@@ -24,11 +24,15 @@ pub fn GoogleConnect(
     on_cancel: Callback<()>,
     on_file: Callback<()>,
 ) -> impl IntoView {
-    let steps = model::GOOGLE_STEPS.iter().map(|s| view! { <li>{*s}</li> }).collect_view();
+    let steps = model::GOOGLE_STEPS
+        .iter()
+        .map(|s| view! { <li>{*s}</li> })
+        .collect_view();
     let can_open = Signal::derive(move || {
         busy.get() || !model::google_credentials_ok(&client_id.get(), &client_secret.get())
     });
-    let can_finish = Signal::derive(move || busy.get() || !model::google_redirect_ok(&redirect.get()));
+    let can_finish =
+        Signal::derive(move || busy.get() || !model::google_redirect_ok(&redirect.get()));
     view! {
         <section class="conn-google" aria-label="Connect Google">
             <h2 class="conn-google__title">"Connect Google"</h2>

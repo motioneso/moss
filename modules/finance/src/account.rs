@@ -23,8 +23,14 @@ pub struct Api {
 pub const TABLES: [(&str, &[&str]); 28] = [
     ("app.finance_shared_transactions", &["id"]),
     ("app.finance_shared_accounts", &["account_id"]),
-    ("app.finance_provider_handoffs", &["item_id", "transaction_id"]),
-    ("app.finance_transfer_corrections", &["original_transfer_id"]),
+    (
+        "app.finance_provider_handoffs",
+        &["item_id", "transaction_id"],
+    ),
+    (
+        "app.finance_transfer_corrections",
+        &["original_transfer_id"],
+    ),
     ("app.finance_manual_transfers", &["id"]),
     ("app.finance_reconciliations", &["id"]),
     ("app.finance_activity", &["id"]),
@@ -32,9 +38,15 @@ pub const TABLES: [(&str, &[&str]); 28] = [
     ("app.finance_imports", &["id"]),
     ("app.finance_bill_adjustments", &["plan_id", "due_date"]),
     ("app.finance_bill_occurrences", &["plan_id", "due_date"]),
-    ("app.finance_bill_suggestion_dismissals", &["account_id", "payee_key", "cadence", "amount_cents"]),
+    (
+        "app.finance_bill_suggestion_dismissals",
+        &["account_id", "payee_key", "cadence", "amount_cents"],
+    ),
     ("app.finance_bill_plans", &["id"]),
-    ("app.finance_budget_draft_lines", &["draft_id", "category_key"]),
+    (
+        "app.finance_budget_draft_lines",
+        &["draft_id", "category_key"],
+    ),
     ("app.finance_budget_drafts", &["id"]),
     ("app.finance_card_assignments", &["account_id", "month"]),
     ("app.finance_card_policies", &["account_id"]),
@@ -62,12 +74,21 @@ const NOT_EXPORTED: [&str; 4] = [
 /// Rows per page. The host cuts an unpaged read at 1000 rows, so the export pages below that.
 const PAGE: u32 = 500;
 
-fn read_table<H: Host + ?Sized>(client: &Client<'_, H>, table: &str, key: &[&str]) -> Result<Vec<Value>> {
+fn read_table<H: Host + ?Sized>(
+    client: &Client<'_, H>,
+    table: &str,
+    key: &[&str],
+) -> Result<Vec<Value>> {
     let mut rows = Vec::new();
     loop {
         let mut query = Query::select(Filter::Owned);
-        query.order =
-            key.iter().map(|column| Order { column: (*column).to_owned(), descending: false }).collect();
+        query.order = key
+            .iter()
+            .map(|column| Order {
+                column: (*column).to_owned(),
+                descending: false,
+            })
+            .collect();
         query.limit = Some(PAGE);
         query.offset = rows.len() as u32;
         let page = client.query(table, &query)?;
@@ -87,7 +108,10 @@ fn collect<H: Host + ?Sized>(host: &H) -> Result<Value> {
             continue;
         }
         let name = table.trim_start_matches("app.finance_");
-        out.insert(name.to_owned(), Value::Array(read_table(&client, table, key)?));
+        out.insert(
+            name.to_owned(),
+            Value::Array(read_table(&client, table, key)?),
+        );
     }
     Ok(Value::Object(out))
 }
@@ -101,11 +125,19 @@ fn delete_all<H: Host + ?Sized>(host: &H) -> Result<Value> {
     let client = Client(host);
     let slots: Vec<String> = read_table(&client, bank::LINKS, &["item_id"])?
         .iter()
-        .filter_map(|link| link["slot"].as_str().filter(|s| !s.is_empty()).map(str::to_owned))
+        .filter_map(|link| {
+            link["slot"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
         .collect();
     let mut unlink = std::collections::BTreeMap::new();
     unlink.insert("transfer_id".to_owned(), Value::Null);
-    client.query("app.finance_transactions", &Query::update(Filter::Owned, unlink))?;
+    client.query(
+        "app.finance_transactions",
+        &Query::update(Filter::Owned, unlink),
+    )?;
     let mut removed = 0;
     for (table, _) in TABLES {
         removed += client.query(table, &Query::delete(Filter::Owned))?.len();
