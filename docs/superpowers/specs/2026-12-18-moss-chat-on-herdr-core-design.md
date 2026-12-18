@@ -1,6 +1,8 @@
 # Moss chat on herdr core
 
-- Status: **Draft for discussion. Not an approved spec.** Nothing here is built or agreed.
+- Status: **Superseded as a proposal by `2026-12-18-moss-as-agent-harness-design.md` (F151).**
+  Ben's answers to section 6 overturned its recommendations. Kept as the study of what herdr
+  offers.
 - Task: JS-718 (F150)
 - Date: 2026-12-18
 - Scope: Rust Moss (`rust-spike/`), herdr core and the herdr service layer above it, the phone app
