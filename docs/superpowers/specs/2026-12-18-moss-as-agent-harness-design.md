@@ -49,7 +49,9 @@ The "Assumed, not proven" list at the end collects the last kind.
 | Moss itself                                                                                                      | Rust, TypeScript   | MIT                                     | Repo `LICENSE`                                                                                                                                                              |
 | Fluid Speech models (phone speech, section 5)                                                                    | ONNX models        | CC BY 4.0                               | Model cards, per the 2026-12-18 ring speech test                                                                                                                            |
 
-All read in code (licence files and schema). This is a reading of licence text, not legal advice.
+The herdr, Shepherdr and Moss rows are read in code (licence files and schema). The Fluid Speech row
+is stated, from the ring speech test, not the model cards. This is a reading of licence text, not
+legal advice.
 
 ### 1.2 What Moss may do with each
 
@@ -222,20 +224,28 @@ a remote shell. The guards below cover sending as well as terminals.
 
 ### 3.2 Three levels of access
 
-| Level     | What it allows                                                                            | What it needs                                                                                                                       |
-| --------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Look**  | Read chats, lists, tasks, artifacts                                                       | Signed in                                                                                                                           |
-| **Talk**  | Send to agents, react, answer asks, accept tasks, start scheduled runs                    | Signed in **on an approved device**                                                                                                 |
-| **Drive** | Live terminal (type, attach), run a program, write a file, change a space's approval mode | Approved device **and** a fresh sign-in in the last 15 minutes, signed by that device; unlocks for 30 minutes idle, 4 hours at most |
+| Level     | What it allows                                                                            | What it needs                                                                                                                                        |
+| --------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Look**  | Read chats, lists, tasks, artifacts                                                       | Signed in                                                                                                                                            |
+| **Talk**  | Send to agents, react, answer asks, accept tasks, start scheduled runs                    | Signed in **on an approved device**                                                                                                                  |
+| **Drive** | Live terminal (type, attach), run a program, write a file, change a space's approval mode | Approved device **and** a fresh sign-in in the last 15 minutes, signed by that device's key or passkey; unlocks for 30 minutes idle, 4 hours at most |
 
 - **Approved devices.** The first device is approved at account setup. A new browser or phone
   stays at Look until an already-approved device approves it, the way ring pairing already
   requires a signed-in browser session to approve a code (read in code,
   `shell/app/src/companion.rs`, `safety-core/src/auth.rs`).
 - **Drive is checked twice.** The server checks the session; the harness checks a signature from
-  the device's own key, held in the phone's or computer's key store. So a stolen cookie alone
-  cannot open a terminal, and nor can a compromised Moss server on its own. Proposed; nothing like it
-  exists today (searched, not found).
+  the device's own key. The phone and desktop apps keep that key in the operating system's key
+  store. A browser uses a passkey. So a stolen cookie alone cannot open a terminal. Proposed;
+  nothing like it exists today (searched, not found).
+- **The harness keeps its own device list.** The first device is enrolled into the harness on the
+  machine itself, when the harness account is created (2.2). After that, the harness accepts a new
+  device key only when an already-enrolled device has signed it. The Moss server passes these
+  approvals along but cannot add a device. So a compromised Moss server cannot open a terminal on
+  its own.
+- **What a compromised server can still do.** It can still send messages at the Talk level, and an
+  agent in auto mode will act on them (3.1). The device check protects terminals, not chat. Question
+  1 in section 8 decides how far to extend it.
 - **Fresh sign-in.** Web Moss has no step-up sign-in today (searched, not found). The desktop app
   has an operating-system re-authorisation for the recovery sheet (read in code,
   `keystore/src/reauth.rs`), a precedent for the desktop half.
@@ -261,14 +271,14 @@ a remote shell. The guards below cover sending as well as terminals.
 
 ### 3.5 Secrets
 
-| Where a secret could leak | Guard                                                                                                                                                                                           | Mark                           |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| Command lines             | Never. Herdr core's terminal record repeats the command line (read in code, schema). Secrets go in the launch environment, as the runner does today (read in code, `agents/src/credential.rs`). | Read in code, then proposed    |
-| Live terminal output      | A program can print a secret. The harness replaces every secret value it injected with a mask before bytes leave it. This catches exact copies only; an encoded or split copy gets through.     | Proposed; partial by design    |
-| Chat steps and text       | Pass through Moss's secret cleaner before the browser or storage sees them (read in code for step labels, `shell/app/src/chat_steps.rs`)                                                        | Read in code (labels)          |
-| Logs and job payloads     | Payloads carry ids only (2.4). Logs carry fixed sentences (3.4).                                                                                                                                | Read in code (existing jobs)   |
-| Prompts                   | Secrets are used by name. An agent asks for a secret by name and gets it in its process, never in its context.                                                                                  | Stated (herdr-secret's design) |
-| Phone cache               | No secret or terminal content is cached on the phone (5.2).                                                                                                                                     | Proposed                       |
+| Where a secret could leak | Guard                                                                                                                                                                                                                     | Mark                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Command lines             | Never. Herdr core's terminal record repeats the command line (read in code, schema). Secrets go in the launch environment, as the runner does today (read in code, `agents/src/credential.rs`).                           | Read in code, then proposed                                       |
+| Live terminal output      | A program can print a secret. The harness replaces every secret value it injected with a mask before bytes leave it. This catches exact copies only; an encoded or split copy gets through.                               | Proposed; partial by design                                       |
+| Chat steps and text       | Pass through Moss's secret cleaner before the browser or storage sees them. Step labels are cleaned today (`shell/app/src/chat_steps.rs`); streamed text is cleaned per the comments; cleaning before storage is proposed | Read in code (labels); stated (streamed text); proposed (storage) |
+| Logs and job payloads     | Payloads carry ids only (2.4). Logs carry fixed sentences (3.4).                                                                                                                                                          | Read in code (existing jobs)                                      |
+| Prompts                   | Secrets are used by name. An agent asks for a secret by name and gets it in its process, never in its context.                                                                                                            | Stated (herdr-secret's design)                                    |
+| Phone cache               | No secret or terminal content is cached on the phone (5.2).                                                                                                                                                               | Proposed                                                          |
 
 "Secrets never reach the front end" cannot be absolute for a live terminal, because the person can
 type a command that prints one. The masking keeps accidents out; the Drive level limits who can
@@ -344,15 +354,20 @@ the app (stated, F150 section 2); speech and the offline cache sit beside that v
 
 ## 6. Migration
 
-Each stage is useful alone, and herdr keeps running until stage 5. Ben can stop at any stage.
+Each stage is useful alone. herdr core keeps running until stage 4 and the herdr window until
+stage 5. Ben can stop at any stage.
 
-| Stage                        | What changes                                                                                                                                                                                                                                                                                        | Useful because                                                |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| **1. See and remember**      | The harness link runs beside Ben's herdr core as his account. Moss lists his spaces, tasks and artifacts and shows each chat. Old chats are imported (section 4). **Name-compatible stand-ins** for `hc send`, `herdr-task`, `herdr-artifact` and `herdr-secret` are ready but not yet switched on. | Search and recall across all agent chats; spaces on the phone |
-| **2. Talk back**             | Send, react, answer asks, accept tasks, open artifacts from Moss and the phone. Approved devices and the Talk level go live.                                                                                                                                                                        | Run the fleet from Moss and the phone                         |
-| **3. Moss owns the records** | Tasks, artifacts, spaces and secrets move into Moss. The stand-ins switch on: the same commands, same arguments, now talking to Moss. Agent briefs and Ben's global rules need no edit.                                                                                                             | One record; Moss search over tasks and artifacts              |
-| **4. Drive**                 | Live terminals in Moss and the phone, behind the Drive level. Scheduled runs and autopilot move to Moss's job queue.                                                                                                                                                                                | Everything the herdr window does, from Moss                   |
-| **5. Moss's own harness**    | moss-harness (forked herdr core) replaces herdr core for Ben. Other people get their own harness accounts. The herdr window retires when Ben says so.                                                                                                                                               | Moss replaces herdr; other people can use it                  |
+In stages 1 to 3 the link is served by a **bridge**: a small Moss program running as Ben's account
+beside herdr core. It speaks the versioned link to Moss and talks to herdr core and herdr's stores
+behind it. It is the only part that reads herdr's files, and it goes away in stage 4.
+
+| Stage                               | What changes                                                                                                                                                                                                                                                                                                                                 | Useful because                                                |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| **1. See and remember**             | The bridge runs beside Ben's herdr core as his account. Moss lists his spaces, tasks and artifacts and shows each chat. Old chats are imported (section 4). **Name-compatible stand-ins** for `hc send`, `herdr-task`, `herdr-artifact` and `herdr-secret` are ready but not yet switched on.                                                | Search and recall across all agent chats; spaces on the phone |
+| **2. Talk back**                    | Send, react, answer asks, accept tasks, open artifacts from Moss and the phone. Approved devices and the Talk level go live.                                                                                                                                                                                                                 | Run the fleet from Moss and the phone                         |
+| **3. Moss owns the records**        | Tasks, artifacts, spaces and secrets move into Moss. The stand-ins switch on: the same commands, same arguments, now talking to Moss. Agent briefs and Ben's global rules need no edit.                                                                                                                                                      | One record; Moss search over tasks and artifacts              |
+| **4. Moss's own harness and Drive** | moss-harness (forked herdr core) replaces herdr core and the bridge for Ben. Ben's devices are enrolled into it. Live terminals go live in Moss and the phone behind the Drive level. Scheduled runs and autopilot move to Moss's job queue. The harness keeps herdr core's protocol, so the herdr window can still attach until it retires. | Everything the herdr window does, from Moss                   |
+| **5. Other people**                 | Other people get their own harness accounts. The herdr window retires when Ben says so.                                                                                                                                                                                                                                                      | Moss replaces herdr; other people can use it                  |
 
 Nothing is lost at any step:
 
@@ -363,7 +378,8 @@ Nothing is lost at any step:
 - **Secrets** move by name into Moss's key store, never shown on the way.
 - **hc chat**: messages between agents become turns in the receiving conversation with an "agent"
   origin. The `hc send` stand-in keeps the same address form.
-- **Reversal**: until stage 5, switching the stand-ins off returns Ben to herdr as it was.
+- **Reversal**: until stage 4, switching the stand-ins off returns Ben to herdr as it was. After
+  stage 4, herdr core can be started again on the same folders.
 
 ## 7. Screens that need mockups
 
@@ -374,7 +390,7 @@ Ben approves these before any build starts.
 2. **Agent chat in the drawer**: a coordinator or task chat, with origin marks, asks and the "open
    terminal" action.
 3. **Live terminal**: desktop and phone, with the Drive lock state and time left.
-4. **Drive unlock**: fresh sign-in and the device signature step.
+4. **Drive unlock**: fresh sign-in and the device key or passkey step.
 5. **Devices**: approve a new device, list and remove devices.
 6. **Spaces**: list, create, link a folder or machine.
 7. **Tasks and artifacts**: the task board and an artifact view inside Moss.
@@ -406,8 +422,7 @@ Each has options; the recommendation is first.
    - (a) Fork herdr core into the Rust tree as the harness; rewrite the service layer in Rust;
      keep the window as reference only. **Recommended.**
    - (b) Run herdr core unchanged as a separate program and build only the service layer in Moss.
-     Less code to own, but Moss cannot add origin marks, the device check or per-person accounts
-     to the runtime.
+     Less code to own, but Moss cannot add origin marks or the harness-side device check to the runtime.
 4. **Should fact extraction run on agent chats?**
    - (a) Yes, with a per-space switch, off by default for coding spaces. **Recommended.**
    - (b) Yes, everywhere.
@@ -429,6 +444,8 @@ steps are mockups of section 7, a spec for stage 1, and a phone speed test for F
 - Masking injected secret values in terminal output catches exact copies without breaking terminal
   programs.
 - Importing herdr's task, artifact and secret stores keeps every id and link.
+- The harness can check a browser passkey itself, without trusting the Moss server.
+- A forked harness can keep herdr core's protocol, so the herdr window still attaches to it.
 
 ## Not in scope
 
