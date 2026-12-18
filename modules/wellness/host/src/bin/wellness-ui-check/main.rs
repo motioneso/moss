@@ -230,7 +230,8 @@ async fn private(
             let app = app.as_ref().unwrap();
             if method == Method::GET && matches!(uri.path(), "/" | "/wellness") {
                 let screen = app.installer.screen(&access, "wellness", "/wellness")?;
-                let html = include_str!("../../../fixture/host.html").replace("__SCREEN__", &screen.src);
+                let html =
+                    include_str!("../../../fixture/host.html").replace("__SCREEN__", &screen.src);
                 return Ok(Html(html).into_response());
             }
             if uri.path().starts_with("/api/m/wellness/") {

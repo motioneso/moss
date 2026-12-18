@@ -8,7 +8,7 @@ use moss_module_host::network::{Network, Outbound, Response, Transport};
 use moss_module_host::runtime::Request;
 use portability::secrets::JsonSecretCipher;
 use reqwest::{header::HeaderMap, Method};
-use safety_core::db::DataContext;
+use safety_core::{db::DataContext, diag};
 use serde_json::{json, Map, Value};
 use std::{
     collections::{BTreeSet, HashMap, VecDeque},
@@ -58,24 +58,33 @@ impl GoogleConfig {
     /// Token requests to a stand-in Google on this machine, over plain http. This exists only
     /// for tests and the test-only setting, and it refuses any address that is not loopback.
     pub fn test_only_loopback(token_url: &str) -> Result<Self> {
-        let url = Url::parse(token_url).map_err(|_| anyhow!("The test-only Google address is not a URL"))?;
+        let url = Url::parse(token_url)
+            .map_err(|_| anyhow!("The test-only Google address is not a URL"))?;
         let loopback = match url.host() {
             Some(url::Host::Domain(name)) => name == "localhost",
             Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
             Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
             None => false,
         };
-        ensure!(url.scheme() == "http" && loopback, "The test-only Google address must be http on this machine");
+        ensure!(
+            url.scheme() == "http" && loopback,
+            "The test-only Google address must be http on this machine"
+        );
         let mut config = Self::with_transport(Arc::new(PlainHttp), url.clone(), true);
         let origin = url.origin().ascii_serialization();
         config.gmail_base = Url::parse(&format!("{origin}/gmail/v1")).expect("loopback origin");
-        config.calendar_base = Url::parse(&format!("{origin}/calendar/v3")).expect("loopback origin");
+        config.calendar_base =
+            Url::parse(&format!("{origin}/calendar/v3")).expect("loopback origin");
         config.api_hosts = url.host_str().map(String::from).into_iter().collect();
         Ok(config)
     }
 
     /// A transport that may reach any address, for a stand-in Google. Never used in a normal install.
-    pub fn with_transport(transport: Arc<dyn Transport>, token_url: Url, allow_private: bool) -> Self {
+    pub fn with_transport(
+        transport: Arc<dyn Transport>,
+        token_url: Url,
+        allow_private: bool,
+    ) -> Self {
         let hosts = token_url.host_str().map(String::from).into_iter().collect();
         Self {
             transport,
@@ -84,7 +93,9 @@ impl GoogleConfig {
             allow_private,
             gmail_base: Url::parse(GMAIL_BASE).expect("fixed address"),
             calendar_base: Url::parse(CALENDAR_BASE).expect("fixed address"),
-            api_hosts: ["gmail.googleapis.com", "www.googleapis.com"].map(String::from).into(),
+            api_hosts: ["gmail.googleapis.com", "www.googleapis.com"]
+                .map(String::from)
+                .into(),
             retry_delay: Duration::from_millis(250),
             now: Arc::new(Utc::now),
             attempts: Mutex::default(),
@@ -116,7 +127,8 @@ impl GoogleConfig {
     /// A read from the Gmail or Calendar API. The outer error is a transport failure. The
     /// answer is the status and the body. Nothing here records the token or the body.
     pub(crate) async fn get(&self, url: Url, token: &str) -> Result<(u16, Vec<u8>)> {
-        self.request(Method::GET, url, token, None, HTTP_LIMIT).await
+        self.request(Method::GET, url, token, None, HTTP_LIMIT)
+            .await
     }
 
     /// A write to the Gmail or Calendar API. It is sent once and never retried, because a
@@ -135,7 +147,9 @@ impl GoogleConfig {
         let mut headers = HeaderMap::new();
         headers.insert(
             reqwest::header::AUTHORIZATION,
-            format!("Bearer {token}").parse().map_err(|_| anyhow!("Unusable access token"))?,
+            format!("Bearer {token}")
+                .parse()
+                .map_err(|_| anyhow!("Unusable access token"))?,
         );
         let response = tokio::task::spawn_blocking(move || {
             transport.send(Outbound {
@@ -163,7 +177,10 @@ impl GoogleConfig {
         let mut all = self.attempts.lock().expect("limiter");
         let queue = all.entry(actor).or_default();
         let now = Instant::now();
-        while queue.front().is_some_and(|t| now.duration_since(*t) >= COMPLETE_WINDOW) {
+        while queue
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= COMPLETE_WINDOW)
+        {
             queue.pop_front();
         }
         if queue.len() >= COMPLETE_MAX {
@@ -192,8 +209,29 @@ pub async fn run(
 ) -> Result<Value> {
     let p = &request.parameters;
     match (request.operation.as_str(), request.resource.as_str()) {
-        ("set", "connectors.google-authorize") => authorize(cx, cipher, p).await,
-        ("set", "connectors.google-complete") => complete(cx, cipher, config, p).await,
+        ("set", "connectors.google-authorize") => {
+            let result = authorize(cx, cipher, p).await;
+            match &result {
+                Ok(_) => diag::step("connector-signin", "google-authorize-started"),
+                Err(_) => diag::fail(
+                    "connector-signin",
+                    "google-authorize-started",
+                    "the sign-in could not be prepared",
+                ),
+            }
+            result
+        }
+        ("set", "connectors.google-complete") => {
+            let result = complete(cx, cipher, config, p).await;
+            if let Err(_) = &result {
+                diag::fail(
+                    "connector-signin",
+                    "google-complete",
+                    "the sign-in failed before it finished",
+                );
+            }
+            result
+        }
         _ => bail!("Unknown connectors resource"),
     }
 }
@@ -216,7 +254,8 @@ pub fn build_auth_url(client_id: &str, state: &str) -> Url {
 /// Pulls the code and state out of the pasted address. A failure here was a plain error in
 /// the old server, so it answers 500 with the generic text.
 pub fn parse_redirect(pasted: &str) -> Result<(String, String)> {
-    let url = Url::parse(pasted.trim()).map_err(|_| anyhow!("Pasted redirect URL is not a valid URL"))?;
+    let url =
+        Url::parse(pasted.trim()).map_err(|_| anyhow!("Pasted redirect URL is not a valid URL"))?;
     let get = |name: &str| {
         url.query_pairs()
             .find(|(k, _)| k == name)
@@ -236,9 +275,15 @@ async fn authorize(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Re
     let client_id = store::text(p, "clientId")?;
     let client_secret = store::text(p, "clientSecret")?;
     let state = Uuid::new_v4().to_string();
-    let sealed = store::seal(cipher, &json!({"clientId":client_id,"clientSecret":client_secret}))?;
+    let sealed = store::seal(
+        cipher,
+        &json!({"clientId":client_id,"clientSecret":client_secret}),
+    )?;
     cx.db()
-        .execute("DELETE FROM app.connector_oauth_pending WHERE provider_id = $1", &[&PROVIDER])
+        .execute(
+            "DELETE FROM app.connector_oauth_pending WHERE provider_id = $1",
+            &[&PROVIDER],
+        )
         .await?;
     cx.db()
         .execute(
@@ -266,7 +311,13 @@ async fn complete(
             "statusCode":429,"error":"Too Many Requests",
             "message":"Rate limit exceeded, retry in 1 minute"}}}));
     }
-    let (code, state) = parse_redirect(store::text(p, "redirectUrl")?)?;
+    let (code, state) = parse_redirect(store::text(p, "redirectUrl")?).inspect_err(|_| {
+        diag::fail(
+            "connector-signin",
+            "google-complete",
+            "the pasted address was not usable",
+        );
+    })?;
     let pending = cx
         .db()
         .query_opt(
@@ -275,10 +326,24 @@ async fn complete(
         )
         .await?;
     let Some(pending) = pending else {
-        return Ok(failure("No pending Google authorization found \u{2014} start the connect flow again"));
+        diag::fail(
+            "connector-signin",
+            "google-complete",
+            "no sign-in was waiting",
+        );
+        return Ok(failure(
+            "No pending Google authorization found \u{2014} start the connect flow again",
+        ));
     };
     if pending.get::<_, String>(0) != state {
-        return Ok(failure("Authorization state did not match \u{2014} please retry the connect flow"));
+        diag::fail(
+            "connector-signin",
+            "google-complete",
+            "the sign-in state did not match",
+        );
+        return Ok(failure(
+            "Authorization state did not match \u{2014} please retry the connect flow",
+        ));
     }
     let credentials = open(cipher, &pending.get::<_, Value>(1))?;
     let client_id = string(&credentials, "clientId")?;
@@ -294,9 +359,24 @@ async fn complete(
         ],
     )
     .await?
-    .map_err(|status| anyhow!("Google token endpoint returned {status}"))?;
+    .map_err(|status| {
+        diag::fail_with(
+            "connector-signin",
+            "google-complete",
+            "Google's token endpoint refused the code",
+            &[("status", &status.to_string())],
+        );
+        anyhow!("Google token endpoint returned {status}")
+    })?;
     let Some(refresh) = tokens.refresh_token else {
-        return Ok(failure("Google did not return a refresh token \u{2014} re-consent with prompt=consent"));
+        diag::fail(
+            "connector-signin",
+            "google-complete",
+            "Google sent no refresh token",
+        );
+        return Ok(failure(
+            "Google did not return a refresh token \u{2014} re-consent with prompt=consent",
+        ));
     };
     let granted: Vec<String> = match &tokens.scope {
         Some(scope) if !scope.is_empty() => scope.split(' ').map(String::from).collect(),
@@ -309,7 +389,10 @@ async fn complete(
     });
     let existing = cx
         .db()
-        .query_opt("SELECT id FROM app.connector_accounts WHERE provider_id = $1", &[&PROVIDER])
+        .query_opt(
+            "SELECT id FROM app.connector_accounts WHERE provider_id = $1",
+            &[&PROVIDER],
+        )
         .await?;
     let account = match existing {
         Some(row) => {
@@ -331,8 +414,12 @@ async fn complete(
         }
     };
     cx.db()
-        .execute("DELETE FROM app.connector_oauth_pending WHERE provider_id = $1", &[&PROVIDER])
+        .execute(
+            "DELETE FROM app.connector_oauth_pending WHERE provider_id = $1",
+            &[&PROVIDER],
+        )
         .await?;
+    diag::step("connector-signin", "google-complete");
     Ok(json!({"account":account}))
 }
 
@@ -344,7 +431,9 @@ pub async fn fresh_access_token(
     config: &GoogleConfig,
     force: bool,
 ) -> Result<std::result::Result<String, RefreshFailure>> {
-    Ok(fresh_access_token_traced(cx, cipher, config, force).await?.0)
+    Ok(fresh_access_token_traced(cx, cipher, config, force)
+        .await?
+        .0)
 }
 
 /// Same as `fresh_access_token`, and also says whether Google was asked. Callers that
@@ -405,14 +494,30 @@ pub async fn fresh_access_token_traced(
     }
     let tokens = match refreshed {
         Ok(Ok(tokens)) => tokens,
-        Ok(Err(400 | 401 | 403)) => {
+        Ok(Err(status @ (400 | 401 | 403))) => {
+            diag::fail_with(
+                "connector-signin",
+                "google-token-refresh",
+                "Google refused the saved sign-in",
+                &[("status", &status.to_string())],
+            );
             mark_needs_sign_in(cx, id).await?;
             return Ok((Err(RefreshFailure::NeedsSignIn), true));
         }
-        _ => return Ok((Err(RefreshFailure::Unreachable), true)),
+        _ => {
+            diag::fail(
+                "connector-signin",
+                "google-token-refresh",
+                "Google could not be reached or answered with an error",
+            );
+            return Ok((Err(RefreshFailure::Unreachable), true));
+        }
     };
     bundle.insert("accessToken".into(), json!(tokens.access_token));
-    bundle.insert("tokenExpiry".into(), json!(expiry(config, tokens.expires_in)));
+    bundle.insert(
+        "tokenExpiry".into(),
+        json!(expiry(config, tokens.expires_in)),
+    );
     if let Some(next) = tokens.refresh_token {
         bundle.insert("refreshToken".into(), json!(next));
     }
@@ -477,9 +582,16 @@ async fn post_token(
     config: &GoogleConfig,
     form: &[(&str, &str)],
 ) -> Result<std::result::Result<Tokens, u16>> {
-    let body: Map<String, Value> = form.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
+    let body: Map<String, Value> = form
+        .iter()
+        .map(|(k, v)| (k.to_string(), json!(v)))
+        .collect();
     let transport = Arc::clone(&config.transport);
-    let (url, hosts, allow_private) = (config.token_url.clone(), config.hosts.clone(), config.allow_private);
+    let (url, hosts, allow_private) = (
+        config.token_url.clone(),
+        config.hosts.clone(),
+        config.allow_private,
+    );
     let response = tokio::task::spawn_blocking(move || {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -545,6 +657,9 @@ impl Transport for PlainHttp {
             .send()
             .map_err(|_| anyhow!("The remote service request failed"))?;
         let status = response.status().as_u16();
-        Ok(Response { status, body: response.bytes()?.to_vec() })
+        Ok(Response {
+            status,
+            body: response.bytes()?.to_vec(),
+        })
     }
 }

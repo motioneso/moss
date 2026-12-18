@@ -41,6 +41,7 @@ pub fn publish_update(
         method: "GET".into(),
         path: "/health".into(),
         sign_in: true,
+        chat: None,
     });
     let mut files = common::files(&manifest);
     let reply = r#"{"status":200,"body":{"live":true}}"#;

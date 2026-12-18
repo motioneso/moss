@@ -6,17 +6,40 @@ use moss_module_sdk::{Host, RouteRequest};
 use serde_json::{json, Map, Value};
 
 const PREDICATES: &[&str] = &[
-    "prefers", "works_on", "has_goal", "has_constraint", "decided", "related_to", "owes",
-    "waiting_on", "mentioned_in", "alias_of",
+    "prefers",
+    "works_on",
+    "has_goal",
+    "has_constraint",
+    "decided",
+    "related_to",
+    "owes",
+    "waiting_on",
+    "mentioned_in",
+    "alias_of",
 ];
 const RECORD_KINDS: &[&str] = &[
-    "fact", "preference", "goal", "constraint", "decision", "relationship", "alias", "inference",
+    "fact",
+    "preference",
+    "goal",
+    "constraint",
+    "decision",
+    "relationship",
+    "alias",
+    "inference",
 ];
 const PROVENANCE: &[&str] = &["volunteered", "inferred", "confirmed", "imported"];
 const SOURCE_KINDS: &[&str] = &["chat", "note", "task", "email", "calendar", "manual"];
 const ENTITY_KINDS: &[&str] = &[
-    "person", "project", "preference", "goal", "constraint", "decision", "topic", "place",
-    "organization", "self",
+    "person",
+    "project",
+    "preference",
+    "goal",
+    "constraint",
+    "decision",
+    "topic",
+    "place",
+    "organization",
+    "self",
 ];
 
 fn s() -> Schema {
@@ -102,7 +125,7 @@ fn checked(schema: &Schema, value: &Value, data_var: &str) -> Result<Value> {
 /// `Math.max(1, Math.trunc(Number(limit)))` when the limit is a finite number.
 fn limit_from(value: &Value) -> Option<usize> {
     let n = value.as_f64().filter(|n| n.is_finite())?;
-    Some(n.trunc().max(1.0).min(1e9) as usize)
+    Some(n.trunc().clamp(1.0, 1e9) as usize)
 }
 
 /// A host answer that carries a refusal becomes that plain status.
@@ -110,13 +133,20 @@ fn answer(value: Value) -> Result<Value> {
     if let Some(refused) = value.get("refused") {
         return Err(Error::new(
             refused["status"].as_u64().unwrap_or(503) as u16,
-            refused["message"].as_str().unwrap_or("Memory search is unavailable"),
+            refused["message"]
+                .as_str()
+                .unwrap_or("Memory search is unavailable"),
         ));
     }
     Ok(value)
 }
 
-fn recall_items(host: &impl Host, query: &str, limit: Option<usize>, flags: (bool, bool, bool)) -> Result<Vec<Value>> {
+fn recall_items(
+    host: &impl Host,
+    query: &str,
+    limit: Option<usize>,
+    flags: (bool, bool, bool),
+) -> Result<Vec<Value>> {
     let found = answer(kv(
         host,
         "get",
@@ -153,13 +183,22 @@ pub fn recall_route(host: &impl Host, request: &RouteRequest) -> Result<Value> {
         host,
         &query,
         limit_from(&q["limit"]),
-        (flag("includeInactive"), flag("includeStale"), flag("includeLowConfidence")),
+        (
+            flag("includeInactive"),
+            flag("includeStale"),
+            flag("includeLowConfidence"),
+        ),
     )?;
     Ok(json!({"query": query, "items": without_subject(items)}))
 }
 
 pub fn core_route(host: &impl Host) -> Result<Value> {
-    let found = answer(kv(host, "get", "memory.core", json!({"limit": score::CORE_LIMIT}))?)?;
+    let found = answer(kv(
+        host,
+        "get",
+        "memory.core",
+        json!({"limit": score::CORE_LIMIT}),
+    )?)?;
     Ok(json!({"query": "", "items": without_subject(score::core(&found))}))
 }
 
@@ -201,7 +240,10 @@ fn truthy(value: &Value) -> bool {
 /// stored leaves the fact saved and sets `searchPending`.
 fn remember(host: &impl Host, input: &Value) -> Result<(Value, bool)> {
     if truthy(&input["objectEntityId"]) == truthy(&input["objectText"]) {
-        return Err(Error::new(400, "memory fact requires exactly one object target"));
+        return Err(Error::new(
+            400,
+            "memory fact requires exactly one object target",
+        ));
     }
     let predicate = input["predicate"].as_str().unwrap_or("");
     let provenance = input["provenance"].as_str().unwrap_or("inferred");
@@ -265,7 +307,11 @@ fn optional(value: &Value) -> Value {
 }
 
 fn finite(value: &Value) -> Value {
-    if value.as_f64().is_some_and(f64::is_finite) { value.clone() } else { Value::Null }
+    if value.as_f64().is_some_and(f64::is_finite) {
+        value.clone()
+    } else {
+        Value::Null
+    }
 }
 
 pub fn recall_tool(host: &impl Host, parameters: &Value) -> Result<Value> {
@@ -274,7 +320,12 @@ pub fn recall_tool(host: &impl Host, parameters: &Value) -> Result<Value> {
     if query.is_empty() {
         return Ok(json!({"data": {"query": "", "items": []}}));
     }
-    let items = recall_items(host, &query, limit_from(&input["limit"]), (false, false, false))?;
+    let items = recall_items(
+        host,
+        &query,
+        limit_from(&input["limit"]),
+        (false, false, false),
+    )?;
     Ok(json!({"data": {"query": query, "items": items}}))
 }
 
@@ -311,7 +362,9 @@ pub fn remember_tool(host: &impl Host, parameters: &Value) -> Result<Value> {
     }
     let mut saved = tidy.clone();
     for (key, value) in fact.as_object().into_iter().flatten() {
-        if saved.get(key).is_some() { saved[key] = value.clone(); }
+        if saved.get(key).is_some() {
+            saved[key] = value.clone();
+        }
     }
     saved["source"] = tidy["source"].clone();
     data["changed"] = json!(crate::chat::completed(&saved));
@@ -336,7 +389,11 @@ pub(crate) fn recall_api(host: &impl Host, parameters: &Value) -> Result<Value> 
         host,
         &query,
         limit_from(&parameters["limit"]),
-        (flag("includeInactive"), flag("includeStale"), flag("includeLowConfidence")),
+        (
+            flag("includeInactive"),
+            flag("includeStale"),
+            flag("includeLowConfidence"),
+        ),
     )?;
     Ok(json!({"items": items}))
 }
