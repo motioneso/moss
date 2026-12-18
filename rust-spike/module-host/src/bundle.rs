@@ -187,6 +187,8 @@ impl Installer {
         if !state.registries.is_empty()
             || old.local_owner.is_some()
             || old.registry != registry
+            || old.publisher_key != "first-party"
+            || old.pin.is_some()
             || package.manifest.version <= old.manifest.version
         {
             return Ok(None);
@@ -326,63 +328,71 @@ impl Bundle<'_> {
     }
 
     /// True when some installed first-party module has a newer bundled copy that
-    /// `upgrade_installed` would try. Cheap: reads package headers only.
+    /// `upgrade_installed` would try. Unpacks a package only when its digest differs.
     pub fn has_upgrades(&self, state: &crate::store::State) -> bool {
         state.registries.is_empty()
             && self.packages.iter().any(|item| {
                 state.installed.get(item.package.id).is_some_and(|old| {
                     old.local_owner.is_none()
                         && old.registry == self.registry
+                        && old.publisher_key == "first-party"
+                        && old.pin.is_none()
+                        && old.digest != item.package.digest
                         && Package::read_for_review(item.bytes, item.package.digest)
                             .is_ok_and(|p| p.manifest.version > old.manifest.version)
                 })
             })
     }
 
-    /// Upgrades installed first-party modules to their newer bundled copies, dependencies
-    /// first. A failure leaves that module on its old version and is logged by id and version
-    /// only. Returns the upgrades that happened as (id, from, to).
+    /// Upgrades installed first-party modules to their newer bundled copies, a module's
+    /// dependencies first. Each module is tried once. A failure leaves that module on its old
+    /// version and is logged by id only. Returns the upgrades as (id, from, to).
     pub fn upgrade_installed(
         &self,
         installer: &Installer,
         access: &AccessContext,
     ) -> Vec<(String, semver::Version, semver::Version)> {
+        let mut pending: Vec<(&BundleItem<'_>, Vec<String>)> = self
+            .packages
+            .iter()
+            .filter_map(|item| {
+                let package = Package::read_for_review(item.bytes, item.package.digest).ok()?;
+                Some((item, package.manifest.requires.keys().cloned().collect()))
+            })
+            .collect();
         let mut done = Vec::new();
-        let mut pending: Vec<&BundleItem<'_>> = self.packages.iter().collect();
-        loop {
-            let mut progressed = false;
-            let mut later = Vec::new();
-            for item in pending {
-                match installer.upgrade_bundled(
-                    access,
-                    self.registry,
-                    self.first_party_key,
-                    &item.package,
-                    item.bytes,
-                ) {
-                    Ok(Some((from, to))) => {
-                        eprintln!(
-                            "Module upgraded from the app: {} {from} -> {to}",
-                            item.package.id
-                        );
-                        done.push((item.package.id.to_owned(), from, to));
-                        progressed = true;
-                    }
-                    Ok(None) => {}
-                    Err(_) => later.push(item),
-                }
-            }
-            if later.is_empty() || !progressed {
-                for item in later {
+        while !pending.is_empty() {
+            let next = pending
+                .iter()
+                .position(|(_, requires)| {
+                    !requires
+                        .iter()
+                        .any(|id| pending.iter().any(|(other, _)| other.package.id == id))
+                })
+                .unwrap_or(0);
+            let (item, _) = pending.remove(next);
+            match installer.upgrade_bundled(
+                access,
+                self.registry,
+                self.first_party_key,
+                &item.package,
+                item.bytes,
+            ) {
+                Ok(Some((from, to))) => {
                     eprintln!(
-                        "Module upgrade from the app failed; the old version keeps running: {}",
+                        "Module upgraded from the app: {} {from} -> {to}",
                         item.package.id
                     );
+                    done.push((item.package.id.to_owned(), from, to));
                 }
-                return done;
+                Ok(None) => {}
+                Err(_) => eprintln!(
+                    "Module upgrade from the app failed; the old version keeps running: {}",
+                    item.package.id
+                ),
             }
-            pending = later;
         }
+        done
     }
 
     pub fn bootstrap(&self, installer: &Installer, access: &AccessContext) -> Result<()> {
