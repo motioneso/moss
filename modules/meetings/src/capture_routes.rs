@@ -3,7 +3,9 @@
 use crate::capture_auth as auth;
 use crate::capture_errors::{respond, CaptureCode, Failure, Stop};
 use crate::capture_input as input;
-use crate::{capture_audio_service, capture_connection, capture_service, capture_start, capture_status};
+use crate::{
+    capture_audio_service, capture_connection, capture_service, capture_start, capture_status,
+};
 use moss_module_sdk::{Host, Response, RouteRequest};
 use serde_json::{json, Value};
 
@@ -31,19 +33,31 @@ pub fn dispatch<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Option<Re
         ("POST", "/capture/commands") => capture_connection::commands(host, body),
         ("POST", "/capture/claim") => capture_connection::claim(host, body),
         ("GET", "/capture/devices") => capture_connection::devices(host),
-        ("POST", "/records/:id/capture/start") => meeting(request).map_err(Stop::from).and_then(|id| capture_start::start(host, &id, body)),
-        ("POST", "/records/:id/capture/cancel-start") => {
-            meeting(request).map_err(Stop::from).and_then(|id| capture_start::cancel_start(host, &id, body))
+        ("POST", "/records/:id/capture/start") => meeting(request)
+            .map_err(Stop::from)
+            .and_then(|id| capture_start::start(host, &id, body)),
+        ("POST", "/records/:id/capture/cancel-start") => meeting(request)
+            .map_err(Stop::from)
+            .and_then(|id| capture_start::cancel_start(host, &id, body)),
+        ("POST", "/capture/status") => small(body)
+            .and_then(|_| input::status(body).map_err(Stop::from))
+            .and_then(|r| capture_status::native_status(host, &r)),
+        ("POST", "/capture/control") => small(body)
+            .and_then(|_| input::control(body, true).map_err(Stop::from))
+            .and_then(|c| capture_service::native_control(host, &c)),
+        ("POST", "/capture/audio") => capped(body, 5_200_000)
+            .and_then(|_| input::audio(body).map_err(Stop::from))
+            .and_then(|_| capture_audio_service::audio(host, body)),
+        ("GET", "/records/:id/capture") => meeting(request)
+            .map_err(Stop::from)
+            .and_then(|id| capture_status::browser_status(host, &id)),
+        ("POST", "/records/:id/capture/control") => {
+            meeting(request).map_err(Stop::from).and_then(|id| {
+                small(body)?;
+                let control = input::control(body, false)?;
+                capture_service::browser_control(host, &id, &control)
+            })
         }
-        ("POST", "/capture/status") => small(body).and_then(|_| input::status(body).map_err(Stop::from)).and_then(|r| capture_status::native_status(host, &r)),
-        ("POST", "/capture/control") => small(body).and_then(|_| input::control(body, true).map_err(Stop::from)).and_then(|c| capture_service::native_control(host, &c)),
-        ("POST", "/capture/audio") => capped(body, 5_200_000).and_then(|_| input::audio(body).map_err(Stop::from)).and_then(|_| capture_audio_service::audio(host, body)),
-        ("GET", "/records/:id/capture") => meeting(request).map_err(Stop::from).and_then(|id| capture_status::browser_status(host, &id)),
-        ("POST", "/records/:id/capture/control") => meeting(request).map_err(Stop::from).and_then(|id| {
-            small(body)?;
-            let control = input::control(body, false)?;
-            capture_service::browser_control(host, &id, &control)
-        }),
         ("POST", "/recording-capability/attempt") => attempt(host, body),
         ("POST", "/recording-capability/decide") => decide(host, body),
         _ => return None,
@@ -55,7 +69,9 @@ pub fn dispatch<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Option<Re
 fn gone<T>(result: Result<T, Stop>) -> Result<T, Stop> {
     result.map_err(|stop| match stop {
         Stop::Host(error) => Stop::Host(error),
-        Stop::Fail(failure) if failure.status == 401 => Failure::new(CaptureCode::ConnectionUnavailable).into(),
+        Stop::Fail(failure) if failure.status == 401 => {
+            Failure::new(CaptureCode::ConnectionUnavailable).into()
+        }
         other => other,
     })
 }
@@ -66,7 +82,11 @@ fn policy_one(value: &Value) -> bool {
 
 /// A linked Mac cannot open a second recording-approval flow, so the answer is always 410.
 fn attempt<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop> {
-    let map = input::object(body, &["requestKey", "proofHash", "policyVersion"], &["requestKey", "proofHash", "policyVersion"])?;
+    let map = input::object(
+        body,
+        &["requestKey", "proofHash", "policyVersion"],
+        &["requestKey", "proofHash", "policyVersion"],
+    )?;
     input::uuid(&map["requestKey"])?;
     input::hex64(&map["proofHash"])?;
     if !policy_one(&map["policyVersion"]) {
@@ -78,9 +98,15 @@ fn attempt<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop> {
 
 /// Only versioned initial pairing may create recording authority, so the answer is always 410.
 fn decide<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop> {
-    let map = input::object(body, &["attemptId", "decision", "policyVersion"], &["attemptId", "decision", "policyVersion"])?;
+    let map = input::object(
+        body,
+        &["attemptId", "decision", "policyVersion"],
+        &["attemptId", "decision", "policyVersion"],
+    )?;
     input::uuid(&map["attemptId"])?;
-    if !matches!(map["decision"].as_str(), Some("approve" | "deny")) || !policy_one(&map["policyVersion"]) {
+    if !matches!(map["decision"].as_str(), Some("approve" | "deny"))
+        || !policy_one(&map["policyVersion"])
+    {
         return Err(Failure::new(CaptureCode::InvalidInput).into());
     }
     gone(auth::browser(host))?;
