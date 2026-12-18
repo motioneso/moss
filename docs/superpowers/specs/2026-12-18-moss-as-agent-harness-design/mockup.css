@@ -1391,7 +1391,7 @@
 
 .mk-m3__scroll {
   flex: 1;
-  overflow: hidden;
+  overflow-y: auto;
   padding-bottom: var(--space-5);
 }
 
@@ -1466,7 +1466,10 @@
 }
 
 .mk-m3__litrail {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .mk-m3__count {
@@ -1483,7 +1486,7 @@
 }
 
 .mk-m3__glance .mk-glance {
-  padding: 0 var(--space-4) var(--space-2) calc(var(--space-4) + 40px + var(--space-4));
+  padding: var(--space-3) var(--space-4) var(--space-2) calc(var(--space-4) + 40px + var(--space-4));
 }
 
 .mk-m3__listfoot {
@@ -1512,4 +1515,8 @@
 
 .mk-m3__lisub .mk-convo__state {
   max-width: 100%;
+}
+
+.mk-convo-tasks .jds-navindex__item {
+  align-items: center;
 }
