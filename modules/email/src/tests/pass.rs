@@ -210,3 +210,172 @@ fn prompts_carry_only_cached_text_and_the_result_carries_none() {
         .iter()
         .any(|w| w["summary"].as_str().is_some_and(|s| s.contains(SECRET))));
 }
+
+struct JobHost {
+    now: &'static str,
+    messages: Value,
+    has_more: bool,
+    analysed_today: i64,
+    alert_reply: Value,
+    replies: RefCell<Vec<std::result::Result<String, String>>>,
+    calls: RefCell<Vec<(String, String, String, Value)>>,
+}
+
+impl Host for JobHost {
+    fn call(&self, port: &str, operation: &str, resource: &str, p: Value) -> Result<Value> {
+        self.calls.borrow_mut().push((
+            port.into(),
+            operation.into(),
+            resource.into(),
+            p.clone(),
+        ));
+        match (port, operation, resource) {
+            ("context", "read", "call") => Ok(json!({"now": self.now})),
+            ("context", "uuid", "new") => {
+                Ok(json!({"id": "00000000-0000-4000-8000-000000000099"}))
+            }
+            ("jobs", "enqueue-options", "email-understand") => {
+                Ok(json!({"id": "00000000-0000-4000-8000-000000000001"}))
+            }
+            ("kv", "get", "email.understand") => Ok(json!({
+                "today": "2026-12-17",
+                "ownAddresses": ["me@example.test"],
+                "analysedToday": self.analysed_today,
+                "hasMore": self.has_more,
+                "messages": self.messages,
+            })),
+            ("kv", "set", "email.understand") => Ok(json!({"changed": 1})),
+            ("kv", "set", "email.chat-alert") => Ok(self.alert_reply.clone()),
+            ("kv", "get", "email.alert-settings") => Ok(json!({
+                "enabled": true,
+                "quietHours": {"enabled": false, "start": "22:00", "end": "07:00"}
+            })),
+            ("kv", "set", "email.alert-settings") => Ok(p),
+            ("ai", "generate", _) => {
+                let mut replies = self.replies.borrow_mut();
+                replies
+                    .remove(0)
+                    .map(|t| json!({"text": t}))
+                    .map_err(Error::new)
+            }
+            _ => panic!("unexpected call {port} {operation} {resource}"),
+        }
+    }
+}
+
+#[test]
+fn enqueue_understand_coalesces_within_one_minute() {
+    let h1 = JobHost {
+        now: "2026-12-17T12:34:05.000Z",
+        messages: json!([]),
+        has_more: false,
+        analysed_today: 0,
+        alert_reply: json!({"outcome": "none"}),
+        replies: RefCell::new(vec![]),
+        calls: RefCell::default(),
+    };
+    let h2 = JobHost {
+        now: "2026-12-17T12:34:59.000Z",
+        messages: json!([]),
+        has_more: false,
+        analysed_today: 0,
+        alert_reply: json!({"outcome": "none"}),
+        replies: RefCell::new(vec![]),
+        calls: RefCell::default(),
+    };
+    let h3 = JobHost {
+        now: "2026-12-17T12:35:00.000Z",
+        messages: json!([]),
+        has_more: false,
+        analysed_today: 0,
+        alert_reply: json!({"outcome": "none"}),
+        replies: RefCell::new(vec![]),
+        calls: RefCell::default(),
+    };
+    let req = json!({"name": "enqueueUnderstand", "parameters": {}}).to_string();
+    assert!(handle(&h1, "api", &req).is_ok());
+    assert!(handle(&h2, "api", &req).is_ok());
+    assert!(handle(&h3, "api", &req).is_ok());
+
+    let key = |h: &JobHost| {
+        h.calls
+            .borrow()
+            .iter()
+            .find(|c| c.0 == "jobs")
+            .unwrap()
+            .3["idempotencyKey"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(key(&h1), key(&h2));
+    assert_ne!(key(&h1), key(&h3));
+}
+
+#[test]
+fn job_analyses_24h_window_defers_quiet_hours_and_continues_when_more_remain() {
+    let host = JobHost {
+        now: "2026-12-17T23:10:00.000Z",
+        messages: json!([message("m10", "Ann <ann@example.test>", "Urgent", "Please reply today.")]),
+        has_more: true,
+        analysed_today: 5,
+        alert_reply: json!({"outcome": "deferred", "releaseAt": "2026-12-18T07:00:00Z", "count": 1}),
+        replies: RefCell::new(vec![Ok(FYI.into())]),
+        calls: RefCell::default(),
+    };
+    let raw = handle(
+        &host,
+        "job",
+        &json!({"queue": "email-understand", "parameters": {"trigger": "sync"}}).to_string(),
+    )
+    .unwrap();
+    let out: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(out["analysed"], 1);
+    assert_eq!(out["alert"]["outcome"], "deferred");
+
+    let calls = host.calls.borrow();
+    let fetch = calls
+        .iter()
+        .find(|c| c.0 == "kv" && c.1 == "get" && c.2 == "email.understand")
+        .unwrap();
+    assert_eq!(fetch.3["recentHours"], 24);
+    assert_eq!(fetch.3["dailyCap"], 200);
+
+    let jobs: Vec<&Value> = calls.iter().filter(|c| c.0 == "jobs").map(|c| &c.3).collect();
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(jobs[0]["params"]["trigger"], "quiet-release");
+    assert_eq!(jobs[0]["availableAt"], "2026-12-18T07:00:00Z");
+    assert_eq!(jobs[1]["params"]["trigger"], "continue");
+}
+
+#[test]
+fn alert_settings_route_validates_quiet_hours() {
+    let host = JobHost {
+        now: "2026-12-17T12:00:00.000Z",
+        messages: json!([]),
+        has_more: false,
+        analysed_today: 0,
+        alert_reply: json!({"outcome": "none"}),
+        replies: RefCell::new(vec![]),
+        calls: RefCell::default(),
+    };
+    let bad = handle(
+        &host,
+        "route",
+        &json!({"method":"PUT","path":"/alert-settings","params":{},"query":{},
+                "body":{"quietHours":{"start":"22:00","end":"22:00"}}}).to_string(),
+    )
+    .unwrap();
+    let bad: Value = serde_json::from_str(&bad).unwrap();
+    assert_eq!(bad["status"], 400);
+
+    let ok = handle(
+        &host,
+        "route",
+        &json!({"method":"PUT","path":"/alert-settings","params":{},"query":{},
+                "body":{"enabled":false,"quietHours":{"enabled":true,"start":"21:00","end":"07:00"}}}).to_string(),
+    )
+    .unwrap();
+    let ok: Value = serde_json::from_str(&ok).unwrap();
+    assert_eq!(ok["status"], 200);
+}

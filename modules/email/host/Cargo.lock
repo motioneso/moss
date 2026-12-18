@@ -1600,6 +1600,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "moss-chat-store"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio-postgres",
+ "uuid",
+]
+
+[[package]]
 name = "moss-email"
 version = "0.1.0"
 dependencies = [
@@ -1618,6 +1629,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
+ "moss-chat-store",
  "moss-email",
  "moss-module-host",
  "moss-module-sdk",

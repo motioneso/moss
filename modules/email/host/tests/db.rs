@@ -1,6 +1,6 @@
 //! Database proofs for the Email adapter. Run only through scripts/run-gate.sh.
 use access_context::AccessContext;
-use moss_email_host::{store, threads, understand};
+use moss_email_host::{alert, store, threads, understand};
 use moss_module_host::runtime::Request;
 use safety_core::db::{DataContext, Database, RuntimeRole};
 use serde_json::{json, Value};
@@ -73,7 +73,15 @@ impl Fixture {
                 resource: resource.into(),
                 parameters,
             };
-            let out = if resource == "email.suppression"
+            let out = if resource == "email.alert-settings" {
+                match op {
+                    "get" => alert::read_settings(&cx).await.unwrap(),
+                    "set" => alert::write_settings(&cx, &parameters).await.unwrap(),
+                    _ => panic!("unknown op {op}"),
+                }
+            } else if resource == "email.chat-alert" {
+                alert::process_alerts(&cx, actor).await.unwrap().response
+            } else if resource == "email.suppression"
                 || resource == "email.triage-feedback"
                 || resource.starts_with("email.understand")
             {
@@ -1007,4 +1015,185 @@ fn a_second_person_reads_none_of_the_mail_through_thread_and_context_reads() {
             "a view share let another person read {i}: {out}"
         );
     }
+}
+
+#[test]
+fn recent_hours_and_daily_cap_bound_understanding() {
+    let f = Fixture::new();
+    let recent_id = f.call(
+        f.a,
+        "set",
+        "email.cache-write",
+        json!({"action":"insert","connectorAccountId":f.account_a.to_string(),"externalId":"rec-1",
+               "fields":{"sender":"alice@example.test","recipients":["me@example.test"],"subject":"Fresh mail",
+                         "receivedAt":chrono::Utc::now().to_rfc3339(),"snippet":"hi","bodyExcerpt":"hi","signals":{}}}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let old_time = (chrono::Utc::now() - chrono::Duration::hours(48)).to_rfc3339();
+    f.call(
+        f.a,
+        "set",
+        "email.cache-write",
+        json!({"action":"insert","connectorAccountId":f.account_a.to_string(),"externalId":"old-1",
+               "fields":{"sender":"alice@example.test","recipients":["me@example.test"],"subject":"Old mail",
+                         "receivedAt":old_time,"snippet":"old","bodyExcerpt":"old","signals":{}}}),
+    );
+    let batch = f.call(
+        f.a,
+        "get",
+        "email.understand",
+        json!({"limit":10,"recentHours":24,"dailyCap":200}),
+    );
+    let ids: Vec<&str> = batch["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["id"].as_str())
+        .collect();
+    assert_eq!(ids, vec![recent_id.as_str()], "only 24h mail should be picked");
+}
+
+#[test]
+fn chat_alerts_post_once_group_bursts_and_respect_quiet_hours_and_toggle() {
+    let f = Fixture::new();
+    let now = chrono::Utc::now().to_rfc3339();
+    // Default alert settings: alerts on, quiet hours off.
+    let defaults = f.call(f.a, "get", "email.alert-settings", json!({}));
+    assert_eq!(defaults["enabled"], true);
+    assert_eq!(defaults["quietHours"]["enabled"], false);
+
+    // Insert two important recent emails and one ordinary FYI email.
+    let m1 = f.call(
+        f.a,
+        "set",
+        "email.cache-write",
+        json!({"action":"insert","connectorAccountId":f.account_a.to_string(),"externalId":"imp-1",
+               "fields":{"sender":"Alice <alice@example.test>","recipients":["me@example.test"],"subject":"Contract due today",
+                         "receivedAt":now,"snippet":"Please sign","bodyExcerpt":"Please sign","signals":{}}}),
+    )["id"].as_str().unwrap().to_string();
+    let m2 = f.call(
+        f.a,
+        "set",
+        "email.cache-write",
+        json!({"action":"insert","connectorAccountId":f.account_a.to_string(),"externalId":"imp-2",
+               "fields":{"sender":"Bob <bob@example.test>","recipients":["me@example.test"],"subject":"Flight gate change",
+                         "receivedAt":now,"snippet":"Gate B4","bodyExcerpt":"Gate B4","signals":{}}}),
+    )["id"].as_str().unwrap().to_string();
+    let m3 = f.call(
+        f.a,
+        "set",
+        "email.cache-write",
+        json!({"action":"insert","connectorAccountId":f.account_a.to_string(),"externalId":"fyi-1",
+               "fields":{"sender":"News <news@example.test>","recipients":["me@example.test"],"subject":"Weekly digest",
+                         "receivedAt":now,"snippet":"Digest","bodyExcerpt":"Digest","signals":{}}}),
+    )["id"].as_str().unwrap().to_string();
+
+    f.call(
+        f.a,
+        "set",
+        "email.understand",
+        json!({"action":"result","id":m1,"summary":"Alice needs the contract signed today.",
+               "signals":{"actionability":{"category":"needs_reply"},"confidence":0.92}}),
+    );
+    f.call(
+        f.a,
+        "set",
+        "email.understand",
+        json!({"action":"result","id":m2,"summary":"Flight moved to Gate B4.",
+               "signals":{"pendingJudgement":true,"confidence":0.88}}),
+    );
+    f.call(
+        f.a,
+        "set",
+        "email.understand",
+        json!({"action":"result","id":m3,"summary":"Weekly digest.",
+               "signals":{"actionability":{"category":"fyi"},"confidence":0.95}}),
+    );
+
+    // First alert run posts ONE grouped Main-chat message for m1 & m2 (not fyi m3).
+    let posted = f.call(f.a, "set", "email.chat-alert", json!({}));
+    assert_eq!(posted["outcome"], "posted");
+    assert_eq!(posted["count"], 2);
+
+    let chat_rows: Vec<(String, Value)> = f.rt.block_on(async {
+        f.root
+            .query(
+                "SELECT body, model_metadata FROM app.chat_messages WHERE owner_user_id = $1 ORDER BY created_at",
+                &[&f.a],
+            )
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.get(0), r.get(1)))
+            .collect()
+    });
+    assert_eq!(chat_rows.len(), 1);
+    assert!(chat_rows[0].0.contains("Contract due today"));
+    assert!(chat_rows[0].0.contains("Flight gate change"));
+    assert!(!chat_rows[0].0.contains("Weekly digest"));
+    assert_eq!(chat_rows[0].1["origin"]["kind"], "email_alert");
+
+    // Second alert run does NOT raise them again (alertedAt watermark is set).
+    let second = f.call(f.a, "set", "email.chat-alert", json!({}));
+    assert_eq!(second["outcome"], "none");
+
+    // User B saw nothing in their chat.
+    let b_alert = f.call(f.b, "set", "email.chat-alert", json!({}));
+    assert_eq!(b_alert["outcome"], "none");
+
+    // Now enable quiet hours covering now in UTC (explicit locale so timezone is deterministic).
+    f.sql(&format!(
+        "INSERT INTO app.preferences(owner_user_id,key,value_json) VALUES('{}','locale','{{\"timezone\":\"UTC\"}}'::jsonb)
+         ON CONFLICT (owner_user_id,key) DO UPDATE SET value_json = EXCLUDED.value_json",
+        f.a
+    ));
+    let utc_now = chrono::Utc::now();
+    let start = (utc_now - chrono::Duration::hours(1)).format("%H:%M").to_string();
+    let end = (utc_now + chrono::Duration::hours(2)).format("%H:%M").to_string();
+    let qh_saved = f.call(
+        f.a,
+        "set",
+        "email.alert-settings",
+        json!({"quietHours":{"enabled":true,"start":start,"end":end}}),
+    );
+    assert_eq!(qh_saved["quietHours"]["enabled"], true);
+
+    let m4 = f.call(
+        f.a,
+        "set",
+        "email.cache-write",
+        json!({"action":"insert","connectorAccountId":f.account_a.to_string(),"externalId":"imp-3",
+               "fields":{"sender":"Carol <carol@example.test>","recipients":["me@example.test"],"subject":"Late night alert",
+                         "receivedAt":now,"snippet":"Call me","bodyExcerpt":"Call me","signals":{}}}),
+    )["id"].as_str().unwrap().to_string();
+    f.call(
+        f.a,
+        "set",
+        "email.understand",
+        json!({"action":"result","id":m4,"summary":"Carol asked for a call.",
+               "signals":{"actionability":{"category":"needs_action"},"confidence":0.90}}),
+    );
+
+    // Quiet hours holds m4 without posting or setting alertedAt.
+    let deferred = f.call(f.a, "set", "email.chat-alert", json!({}));
+    assert_eq!(deferred["outcome"], "deferred");
+    assert!(deferred["releaseAt"].as_str().is_some());
+
+    // Turning email alerts OFF disables posting even when quiet hours are turned off.
+    f.call(
+        f.a,
+        "set",
+        "email.alert-settings",
+        json!({"enabled":false,"quietHours":{"enabled":false}}),
+    );
+    let disabled = f.call(f.a, "set", "email.chat-alert", json!({}));
+    assert_eq!(disabled["outcome"], "disabled");
+
+    // Re-enabling alerts delivers the held message m4!
+    f.call(f.a, "set", "email.alert-settings", json!({"enabled":true}));
+    let released = f.call(f.a, "set", "email.chat-alert", json!({}));
+    assert_eq!(released["outcome"], "posted");
+    assert_eq!(released["count"], 1);
 }

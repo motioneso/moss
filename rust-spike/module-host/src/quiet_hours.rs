@@ -343,7 +343,7 @@ pub async fn saved(cx: &DataContext, actor: Uuid) -> Result<Saved> {
 }
 
 /// Reads the actor's three preference rows and returns their quiet window.
-pub(crate) async fn window(cx: &DataContext, actor: Uuid) -> Result<Option<Window>> {
+pub async fn window(cx: &DataContext, actor: Uuid) -> Result<Option<Window>> {
     Ok(match saved(cx, actor).await?.resolve() {
         Resolved::Window(w) => Some(w),
         _ => None,

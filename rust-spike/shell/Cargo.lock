@@ -4045,6 +4045,8 @@ version = "0.1.0"
 dependencies = [
  "access-context",
  "anyhow",
+ "chrono",
+ "moss-chat-store",
  "moss-email",
  "moss-module-host",
  "moss-module-sdk",

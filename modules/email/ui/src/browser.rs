@@ -19,11 +19,12 @@ async fn request(method: &str, path: &str, body: Value) -> Result<Value, ()> {
 }
 
 async fn load() -> Result<Value, ()> {
+    let alerts = request("GET", "/alert-settings", Value::Null).await?;
     let source = request("GET", "/briefing-source", Value::Null).await?;
     let briefing = request("GET", "/briefing-settings", Value::Null).await?;
     let mode = request("GET", "/task-creation-mode", Value::Null).await?;
     let policy = request("GET", "/draft-policy", Value::Null).await?;
-    Ok(model::combine(&source, &briefing, &mode, &policy))
+    Ok(model::combine(&alerts, &source, &briefing, &mode, &policy))
 }
 
 #[component]

@@ -263,6 +263,9 @@ fn finish(
             "counts":{"emailUpserted":upserted,"emailFailures":failures,"truncated":truncated},
         }),
     );
+    if upserted > 0 {
+        let _ = Client(host).api("email", "enqueueUnderstand", json!({}));
+    }
     if let Some(id) = refresh {
         let (status, error) = refresh::outcome(error.unwrap_or("none"));
         refresh::finish(host, id, account, status, error, upserted, failures);
