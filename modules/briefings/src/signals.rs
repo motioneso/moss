@@ -2,9 +2,9 @@
 //! the writer may use. Rules are plain keyword and timing checks over the gathered items.
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::OnceLock};
 
 /// How many signals of each kind reach the writer.
 pub const SIGNAL_LIMIT: usize = 5;
@@ -46,7 +46,42 @@ impl Default for EmailSettings {
 }
 
 fn re(p: &str) -> Regex {
-    Regex::new(p).expect("fixed pattern")
+    RegexBuilder::new(p)
+        .unicode(false)
+        .build()
+        .expect("fixed pattern")
+}
+
+struct CalendarRules {
+    high: Regex,
+    prep: Regex,
+}
+
+fn calendar_rules() -> &'static CalendarRules {
+    static RULES: OnceLock<CalendarRules> = OnceLock::new();
+    RULES.get_or_init(|| CalendarRules {
+        high: re(
+            r"(client|demo|review|interview|presentation|board|handoff|decision|launch|doctor|onsite|travel|1:1)",
+        ),
+        prep: re(
+            r"(prep|review|presentation|interview|deck|decision|handoff|travel|doctor|deadline|demo)",
+        ),
+    })
+}
+
+struct EmailRules {
+    time_words: Regex,
+    reply_words: Regex,
+    plan_words: Regex,
+}
+
+fn email_rules() -> &'static EmailRules {
+    static RULES: OnceLock<EmailRules> = OnceLock::new();
+    RULES.get_or_init(|| EmailRules {
+        time_words: re(r"(urgent|today|deadline|asap|eod|before|expires|due)"),
+        reply_words: re(r"\?|reply|respond|let me know|can you|please review|follow up"),
+        plan_words: re(r"(meeting|review|deck|draft|document|contract|prep|schedule|agenda)"),
+    })
 }
 
 fn text(value: &Value) -> String {
@@ -202,14 +237,7 @@ pub fn derive_calendar_signals(
     context: &HashSet<String>,
     settings: &CalendarSettings,
 ) -> Vec<Value> {
-    let (high, prep) = (
-        re(
-            r"(client|demo|review|interview|presentation|board|handoff|decision|launch|doctor|onsite|travel|1:1)",
-        ),
-        re(
-            r"(prep|review|presentation|interview|deck|decision|handoff|travel|doctor|deadline|demo)",
-        ),
-    );
+    let CalendarRules { high, prep } = calendar_rules();
     let today_day = local_day(now, zone);
     let events: Vec<Event> = items
         .iter()
@@ -459,11 +487,11 @@ pub fn derive_email_signals(
     context: &HashSet<String>,
     settings: &EmailSettings,
 ) -> Vec<Value> {
-    let (time_words, reply_words, plan_words) = (
-        re(r"(urgent|today|deadline|asap|eod|before|expires|due)"),
-        re(r"\?|reply|respond|let me know|can you|please review|follow up"),
-        re(r"(meeting|review|deck|draft|document|contract|prep|schedule|agenda)"),
-    );
+    let EmailRules {
+        time_words,
+        reply_words,
+        plan_words,
+    } = email_rules();
     let mut scored: Vec<Scored> = vec![];
     for item in items {
         let sender = Some(text(&item["sender"]))

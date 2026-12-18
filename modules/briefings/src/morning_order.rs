@@ -2,7 +2,8 @@
 //! this step puts timed sections in clock order, leaves News and Sports last and drops a section
 //! that only restates an event title. It acts only when sure. Text with no `##` section is
 //! returned as written.
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
+use std::sync::OnceLock;
 
 const FILLER: [&str; 29] = [
     "a",
@@ -46,19 +47,27 @@ struct Patterns {
     list_start: Regex,
 }
 
-fn patterns() -> Patterns {
-    let re = |p: &str| Regex::new(p).expect("fixed pattern");
-    Patterns {
-        time: re(r"(?i)\b(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b"),
-        range: re(
-            r"(?i)\b(\d{1,2})(?::(\d{2}))?\s*[-\u{2013}\u{2014}]\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b",
-        ),
-        time24: re(r"\b([01]?\d|2[0-3]):([0-5]\d)\b"),
-        tail: re(r"(?i)\b(news|sports?)\b"),
-        digits: re(r"\d{1,2}(:\d{2})?"),
-        sentence_end: re(r"[.!?](\s|$)"),
-        list_start: re(r"^[-*]\s"),
-    }
+fn patterns() -> &'static Patterns {
+    static PATTERNS: OnceLock<Patterns> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        let re = |p: &str| {
+            RegexBuilder::new(p)
+                .unicode(false)
+                .build()
+                .expect("fixed pattern")
+        };
+        Patterns {
+            time: re(r"(?i)\b(\d{1,2})(?::(\d{2}))?(?u:\s)*(AM|PM)\b"),
+            range: re(
+                r"(?i)\b(\d{1,2})(?::(\d{2}))?(?u:\s)*(?u:[-\u{2013}\u{2014}])(?u:\s)*(\d{1,2})(?::(\d{2}))?(?u:\s)*(AM|PM)\b",
+            ),
+            time24: re(r"\b([01]?\d|2[0-3]):([0-5]\d)\b"),
+            tail: re(r"(?i)\b(news|sports?)\b"),
+            digits: re(r"\d{1,2}(:\d{2})?"),
+            sentence_end: re(r"[.!?]((?u:\s)|$)"),
+            list_start: re(r"^[-*](?u:\s)"),
+        }
+    })
 }
 
 struct Part {
@@ -169,14 +178,14 @@ pub fn tidy_morning_sections(text: &str, event_titles: &[String], clock24: bool)
 
     let kept: Vec<Part> = parts
         .into_iter()
-        .filter(|s| !only_restates_title(&p, s, event_titles))
+        .filter(|s| !only_restates_title(p, s, event_titles))
         .collect();
     let (tail, main): (Vec<Part>, Vec<Part>) =
         kept.into_iter().partition(|s| p.tail.is_match(&s.heading));
     let mut timed: Vec<(u32, usize)> = vec![];
     let mut untimed: Vec<usize> = vec![];
     for (i, s) in main.iter().enumerate() {
-        match minutes_of(&p, s, clock24) {
+        match minutes_of(p, s, clock24) {
             Some(at) => timed.push((at, i)),
             None => untimed.push(i),
         }
@@ -195,5 +204,20 @@ pub fn tidy_morning_sections(text: &str, event_titles: &[String], clock24: bool)
         ordered
     } else {
         format!("{}\n\n{ordered}", preamble.trim_end())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orders_sections_when_models_emit_unicode_no_break_spaces_before_am_pm() {
+        let input = "Good morning.\n\n## Afternoon\n2:00\u{2013}3:00\u{202F}PM review.\n\n## News\nTop story.\n\n## Morning\n9:15\u{00A0}AM stand-up.";
+        let tidied = tidy_morning_sections(input, &[], false);
+        assert_eq!(
+            tidied,
+            "Good morning.\n\n## Morning\n9:15\u{00A0}AM stand-up.\n\n## Afternoon\n2:00\u{2013}3:00\u{202F}PM review.\n\n## News\nTop story."
+        );
     }
 }
