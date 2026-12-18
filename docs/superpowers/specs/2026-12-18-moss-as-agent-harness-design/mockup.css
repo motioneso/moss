@@ -1529,6 +1529,7 @@
   --status-ready: #279150;
   --status-waiting: var(--ink-4);
 }
+[data-color-mode="dark"],
 [data-theme="dark"] {
   --status-ready: #5cc283;
 }

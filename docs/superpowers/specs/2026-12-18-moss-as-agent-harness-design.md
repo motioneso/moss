@@ -210,7 +210,7 @@ Moss runner is not carried into the harness.
 - **Marking the person's words.** Herdr marks the person's reactions and notes with plain text
   lines that an email or web page could copy (F150, 4.5). The harness instead records each
   message's origin (person, Moss, another agent, a schedule) in the turn it sends to Moss, and
-  hands it to the agent through the hook or channel, not as typed text. Outside content can no
+  hands it to the agent through its hook, not as typed text. Outside content can no
   longer pass as the person. For terminal agents without hooks the old risk remains, and the screen
   labels those conversations.
 
@@ -236,7 +236,7 @@ a remote shell. The guards below cover sending as well as terminals.
   session to approve an Android or recording pairing code (read in code,
   `shell/app/src/companion.rs`, `safety-core/src/auth.rs`). The harness enrols only keys an
   enrolled device signed (below), so how an email-confirmed device reaches Drive is left to the
-  stage 5 spec.
+  stage 4 spec.
 - **Drive is checked twice.** The server checks the session; the harness checks a signature from
   the device's own key. The phone and desktop apps keep that key in the operating system's key
   store. A browser uses a passkey. So a stolen cookie alone cannot open a terminal. Proposed;
@@ -478,6 +478,9 @@ Each has options; the recommendation is first.
    - (a) Yes, with a per-space switch, off by default for coding spaces. **Recommended.**
    - (b) Yes, everywhere.
    - (c) No; agent chats are searchable and recallable but never become facts.
+
+   Ben ruled on sharing (2026-12-18): a space's facts stay in that space until its sharing switch
+   is on, and main Moss sees every space.
 
 ## 9. Next step
 
