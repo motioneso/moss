@@ -1,7 +1,7 @@
 # Email Read on Arrival & Daytime Alerts — Design Proposal (F141)
 
 **Date:** 2026-12-17
-**Status:** Approved (2026-12-17) — building in Part A (F145) and Part B (F146)
+**Status:** Approved (2026-12-17) — Part A (F145) and Part B (F146)
 **Scope:** Rust Moss (`modules/email/`, `modules/connectors/`, `rust-spike/`)
 
 > Goal: _"Moss should really be reading the emails as they come in and bring up the important ones throughout the day, not just twice."_
@@ -14,8 +14,7 @@ Ben approved two decisions governing the build, split into Part A (F145) and Par
 
 1. **Alerts via Main chat only (Part A — F145):** Moss talks to the user only through chat. An important new email becomes one short message from Moss in the user's Main chat (grouped if several arrive together, respecting quiet hours and the Email alerts setting). Phone and desktop notify the user that a chat message arrived. **No bell items, no Today cards.**
    - _Option taken:_ Shared on-arrival `email-understand` foundation (§3, triggered on `email_upserted > 0` for both Google and IMAP syncs, 24-hour window, daily cap, `alertedAt` watermark) paired with direct Main-chat alerting and normal chat phone/desktop notifications (rather than Option A's email bell item, Option B's 30–60 min Heartbeat cadence, or Option C's Today cards). Per §3 Anti-nagging rules, high-confidence (`>= 0.70`) fast-sorted `pendingJudgement` messages are eligible for immediate alerting so time-sensitive mail is raised on arrival without an extra model round-trip.
-2. **Gmail via app password + IMAP IDLE (Part B — F146):** Gmail connects with an app password over IMAP, with IMAP IDLE for push (Path A from `2026-12-17-gmail-connect-and-push-options.md`). The existing Google OAuth sign-in stays for Calendar and anything else that needs it.
-   - _Option taken:_ Host-side IMAP `IDLE` watcher (§5) plus Gmail app-password IMAP preset, keeping the 15-minute sync poll as a backstop. Its IMAP sync triggers Part A's `email-understand` pass automatically when new mail is saved.
+2. **Gmail via app password + IMAP IDLE (Part B — F146):** Following Path A from `2026-12-17-gmail-connect-and-push-options.md`, Gmail connects with an app password over IMAP with a guided connect walkthrough and connection verification before saving, and uses IMAP IDLE for push. A host-side IMAP IDLE watcher runs per IMAP account (Gmail and existing IMAP providers): re-IDLE every 20 minutes, reconnect with backoff, 15-minute fallback poll while IDLE is healthy, and 5-minute poll fallback when a provider refuses IDLE. Its IMAP sync triggers Part A's `email-understand` pass automatically when new mail is saved. The existing Google OAuth sign-in stays for Calendar and anything else that needs it.
 
 ---
 

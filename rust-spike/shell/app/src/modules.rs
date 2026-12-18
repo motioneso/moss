@@ -130,6 +130,15 @@ pub struct TestOnlyMail {
     /// The one certificate the login test trusts. Absent trusts nothing.
     #[serde(default)]
     trusted_certificate: Option<PathBuf>,
+    /// TEST ONLY. Optional overrides for IMAP IDLE watcher timings in debug builds.
+    #[serde(default)]
+    reidle_ms: Option<u64>,
+    #[serde(default)]
+    fallback_poll_ms: Option<u64>,
+    #[serde(default)]
+    no_idle_poll_ms: Option<u64>,
+    #[serde(default)]
+    reconcile_ms: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -349,7 +358,8 @@ fn linked_notes(
 }
 
 pub struct ServerModules {
-    // Stop/join before dropping the application and its blocking runtimes.
+    // Stop/join before dropping the worker, application and its blocking runtimes.
+    _imap_idle: Option<moss_connectors_host::imap_idle::ImapIdleManager>,
     _worker: Worker,
     pub application: Arc<Application>,
 }
@@ -485,13 +495,104 @@ pub fn read_settings(path: &Path) -> Result<Settings> {
     Ok(settings)
 }
 
+fn build_mail_config(
+    mail_test: Option<&TestOnlyMail>,
+) -> Result<(
+    moss_connectors_host::imap::MailConfig,
+    moss_connectors_host::imap_idle::IdlePolicy,
+)> {
+    let mut policy = moss_connectors_host::imap_idle::IdlePolicy::default();
+    let Some(mail) = mail_test else {
+        return Ok((moss_connectors_host::imap::MailConfig::production(), policy));
+    };
+    anyhow::ensure!(
+        cfg!(debug_assertions),
+        "test_only_mail is only allowed in a debug build"
+    );
+    let pem = mail
+        .trusted_certificate
+        .as_ref()
+        .map(std::fs::read_to_string)
+        .transpose()?;
+    let config = moss_connectors_host::imap::MailConfig::test_only_ports(
+        mail.imap_port,
+        mail.imap_tls,
+        mail.smtp_port,
+        &mail.smtp_security,
+        pem.as_deref(),
+    )?;
+    if let Some(ms) = mail.reidle_ms {
+        policy.reidle_interval = std::time::Duration::from_millis(ms);
+    }
+    if let Some(ms) = mail.fallback_poll_ms {
+        policy.fallback_poll_interval = std::time::Duration::from_millis(ms);
+    }
+    if let Some(ms) = mail.no_idle_poll_ms {
+        policy.no_idle_poll_interval = std::time::Duration::from_millis(ms);
+    }
+    if let Some(ms) = mail.reconcile_ms {
+        policy.reconcile_interval = std::time::Duration::from_millis(ms);
+    }
+    Ok((config, policy))
+}
+
 /// Opens the serving host and its worker. Fails until the installer has recorded an owner.
 pub fn open(path: &Path, database: Database) -> Result<ServerModules> {
     let settings = read_settings(path)?;
     let worker_url = settings.worker_url.clone();
-    let application = Arc::new(application(settings, database)?);
-    let worker = Worker::start(application.installer.clone(), Secret::new(worker_url))?;
+    let producer_url = settings.producer_url.clone();
+    let connectors_key = settings.connector_key.clone();
+    let (mail_config, idle_policy) = build_mail_config(settings.test_only_mail.as_ref())?;
+    let (idle_nudge, idle_nudge_rx) = moss_connectors_host::imap_idle::ImapIdleManager::channel();
+    let application = Arc::new(application_with_idle(settings, database, Some(idle_nudge))?);
+    let worker = Worker::start(
+        application.installer.clone(),
+        Secret::new(worker_url.clone()),
+    )?;
+    let idle_cipher = moss_connectors_host::connector_cipher_from_env(&connector_keyring_env(
+        &connectors_key,
+    ))?;
+    let installer = application.installer.clone();
+    let producer = Arc::new(Secret::new(producer_url));
+    let trigger_sync: moss_connectors_host::imap_idle::SyncTrigger =
+        Arc::new(move |owner_user_id, account_id| {
+            let installer = installer.clone();
+            let producer = producer.clone();
+            Box::pin(async move {
+                let params = serde_json::json!({
+                    "account-id": account_id.to_string(),
+                    "cursor": 0,
+                    "upserted": 0,
+                    "failures": 0,
+                });
+                let res = tokio::task::spawn_blocking(move || {
+                    installer.enqueue_module_job(
+                        &producer,
+                        "connectors",
+                        "imap-sync",
+                        owner_user_id,
+                        params,
+                    )
+                })
+                .await;
+                if !matches!(res, Ok(Ok(_))) {
+                    safety_core::http::log(serde_json::json!({
+                        "event": "imap_idle_enqueue_failed",
+                        "accountId": account_id.to_string(),
+                    }));
+                }
+            })
+        });
+    let imap_idle = moss_connectors_host::imap_idle::ImapIdleManager::start(
+        worker_url,
+        idle_cipher,
+        mail_config,
+        idle_policy,
+        trigger_sync,
+        idle_nudge_rx,
+    )?;
     Ok(ServerModules {
+        _imap_idle: Some(imap_idle),
         _worker: worker,
         application,
     })
@@ -499,6 +600,14 @@ pub fn open(path: &Path, database: Database) -> Result<ServerModules> {
 
 /// The module application without a worker, for the installer.
 pub fn application(settings: Settings, database: Database) -> Result<Application> {
+    application_with_idle(settings, database, None)
+}
+
+fn application_with_idle(
+    settings: Settings,
+    database: Database,
+    idle_nudge: Option<moss_connectors_host::imap_idle::ImapIdleNudge>,
+) -> Result<Application> {
     let admin_user_id = settings
         .admin_user_id
         .ok_or_else(|| anyhow::anyhow!("No module has been installed yet"))?;
@@ -731,6 +840,9 @@ pub fn application(settings: Settings, database: Database) -> Result<Application
                     )?);
             }
             connectors = connectors.with_outlook(outlook.clone());
+            if let Some(nudge) = &idle_nudge {
+                connectors = connectors.with_idle_nudge(nudge.clone());
+            }
             let services = Arc::new(connectors) as Arc<dyn Ports>;
             // Email answers only its own cached-message and preference calls.
             let services = Arc::new(

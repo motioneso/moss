@@ -13,6 +13,13 @@ use uuid::Uuid;
 
 pub(crate) fn preset(provider: &str) -> Option<Servers> {
     let (imap, imap_tls, smtp, smtp_port, security) = match provider {
+        "imap-gmail" => (
+            "imap.gmail.com:993",
+            true,
+            "smtp.gmail.com",
+            465,
+            Smtp::ImplicitTls,
+        ),
         "imap-yahoo" => (
             "imap.mail.yahoo.com:993",
             true,
@@ -59,6 +66,7 @@ fn security_name(security: Smtp) -> &'static str {
 /// Where the login test goes. Production uses each provider's own servers and the bundled
 /// public certificates. A test-only setting points every provider at a stand-in on this
 /// machine and trusts only the certificates it lists.
+#[derive(Clone)]
 pub struct MailConfig {
     stand_in: Option<(Servers, Trust)>,
 }

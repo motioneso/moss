@@ -27,6 +27,7 @@ use tokio_rustls::{
 pub enum Outcome {
     Ok,
     AuthFailed,
+    ImapDisabled,
     TlsFailed,
     Unreachable,
 }
@@ -36,6 +37,7 @@ impl Outcome {
         match self {
             Outcome::Ok => "ok",
             Outcome::AuthFailed => "auth_failed",
+            Outcome::ImapDisabled => "imap_disabled",
             Outcome::TlsFailed => "tls_failed",
             Outcome::Unreachable => "unreachable",
         }
@@ -87,6 +89,7 @@ pub async fn probe(servers: &Servers, trust: &Trust, username: &str, password: &
             "mail-sign-in-checked",
             match outcome {
                 Outcome::AuthFailed => "the mail server refused the account name or password",
+                Outcome::ImapDisabled => "IMAP is turned off for this mail account",
                 Outcome::TlsFailed => "the mail server's certificate was not trusted",
                 _ => "the mail server could not be reached in time",
             },
@@ -188,6 +191,14 @@ async fn imap(servers: &Servers, trust: &Trust, username: &str, password: &str) 
     }
 }
 
+fn is_imap_disabled_message(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("imap")
+        && (lower.contains("disabled")
+            || lower.contains("not enabled")
+            || lower.contains("turned off"))
+}
+
 /// `greeted` says the server greeting has already been read.
 async fn sign_in<T>(mut client: Client<T>, greeted: bool, username: &str, password: &str) -> Outcome
 where
@@ -201,9 +212,13 @@ where
             let _ = session.logout().await;
             Outcome::Ok
         }
-        // The old server counted every refused LOGIN, including a connection limit, as a bad password.
-        Err((async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_), _)) => {
-            Outcome::AuthFailed
+        // Distinguish a disabled-IMAP refusal from a wrong password.
+        Err((async_imap::error::Error::No(msg) | async_imap::error::Error::Bad(msg), _)) => {
+            if is_imap_disabled_message(&msg) {
+                Outcome::ImapDisabled
+            } else {
+                Outcome::AuthFailed
+            }
         }
         Err((async_imap::error::Error::Validate(_), _)) => Outcome::AuthFailed,
         Err(_) => Outcome::Unreachable,
