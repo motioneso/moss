@@ -44,7 +44,7 @@ The "Assumed, not proven" list at the end collects the last kind.
 | **Herdr app** (the desktop window)                                                                               | Rust (GPUI)        | Apache-2.0                              | `LICENSE` in `github.com/herdrdev/herdr-app` and in the installed app's folder; a large `THIRD-PARTY-NOTICES` file, no `NOTICE` file                                        |
 | **Service layer** (Shepherdr: the always-on service, web app, voice service, window mods)                        | TypeScript, Python | MIT                                     | `LICENSE` and `NOTICE` at the root of the Shepherdr repository and of Ben's fork                                                                                            |
 | **The task, artifact and secret commands** (`herdr-task`, `herdr-artifact`, `herdr-secret`)                      | Python             | MIT, as part of Shepherdr               | They live in the fork's `mods/tasks/bin`, `mods/artifacts/bin` and `bin`                                                                                                    |
-| Four Shepherdr mods first copied from the Herdr app (`task-files`, `task-changes`, `machine-add-chat`, `toasts`) | TypeScript         | Apache-2.0, kept by the fork's `NOTICE` | Fork `NOTICE` and `LICENSE-herdr`. The upstream `NOTICE` lists only the last two, so the fork's list may be newer.                                                          |
+| Four Shepherdr mods first copied from the Herdr app (`task-files`, `task-changes`, `machine-add-chat`, `toasts`) | TypeScript         | Apache-2.0, kept by the fork's `NOTICE` | Fork `NOTICE` and `LICENSE-herdr`. A web read of the upstream `NOTICE` named only the last two, so the fork's list may be newer.                                            |
 | Icons the mods ship                                                                                              | SVG                | Lucide (ISC) and others                 | Fork `NOTICE`; the app's icon licence files                                                                                                                                 |
 | Moss itself                                                                                                      | Rust, TypeScript   | MIT                                     | Repo `LICENSE`                                                                                                                                                              |
 | Fluid Speech models (phone speech, section 5)                                                                    | ONNX models        | CC BY 4.0                               | Model cards, per the 2026-12-18 ring speech test                                                                                                                            |
@@ -57,11 +57,11 @@ legal advice.
 
 Every part is permissive, so Moss may fork, copy and change any of it. The duties differ.
 
-| Licence    | Moss may                                 | Moss must                                                                                                                                                                                   | Moss may not                                                                |
-| ---------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Apache-2.0 | Fork, copy, change, ship inside MIT Moss | Ship the licence text; mark every changed file as changed; keep existing copyright and attribution notices; carry the bundled third-party notices (`hc --licenses`, the app's notices file) | Relabel those files as MIT; use the Herdr name or logo for Moss (section 6) |
-| MIT        | Fork, copy, change, translate, ship      | Keep the copyright line and permission text with any substantial copy or translation                                                                                                        | Nothing further                                                             |
-| CC BY 4.0  | Ship the models in the phone app         | Credit "Fluid Speech by FluidVoice" in the app's credits                                                                                                                                    | Imply FluidVoice endorses Moss                                              |
+| Licence    | Moss may                                 | Moss must                                                                                                                                                                                   | Moss may not                                                                           |
+| ---------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Apache-2.0 | Fork, copy, change, ship inside MIT Moss | Ship the licence text; mark every changed file as changed; keep existing copyright and attribution notices; carry the bundled third-party notices (`hc --licenses`, the app's notices file) | Relabel those files as MIT; use the Herdr name or logo for Moss (Apache-2.0 section 6) |
+| MIT        | Fork, copy, change, translate, ship      | Keep the copyright line and permission text with any substantial copy or translation                                                                                                        | Nothing further                                                                        |
+| CC BY 4.0  | Ship the models in the phone app         | Credit "Fluid Speech by FluidVoice" in the app's credits                                                                                                                                    | Imply FluidVoice endorses Moss                                                         |
 
 Apache-2.0 also grants a patent licence that ends for anyone who sues over the work. That matters
 only if Moss ever sues a herdr contributor.
@@ -136,6 +136,10 @@ How option A gets its accounts:
   it through polkit once per person.
 - Ben's own account is the exception. His harness runs as his existing account, so his tools,
   sign-ins and files stay exactly where they are.
+- **The Moss server gets its own service account** on a server that runs harnesses. Today it runs
+  as the account that installed it, which on Ben's server is his own. A server process in Ben's
+  account could open his harness socket and edit its device list directly, so the device check in
+  3.2 would protect nothing for him. Moving the server to its own account is part of stage 4.
 - The harness inside each account still confines each agent with today's file rules where it
   helps (one space's agent kept out of another space's secrets). That is a convenience, not the
   boundary between people.
@@ -231,9 +235,8 @@ a remote shell. The guards below cover sending as well as terminals.
 | **Drive** | Live terminal (type, attach), run a program, write a file, change a space's approval mode | Approved device **and** a fresh sign-in in the last 15 minutes, signed by that device's key or passkey; unlocks for 30 minutes idle, 4 hours at most |
 
 - **Approved devices.** The first device is approved at account setup. A new browser or phone
-  stays at Look until an already-approved device approves it, the way ring pairing already
-  requires a signed-in browser session to approve a code (read in code,
-  `shell/app/src/companion.rs`, `safety-core/src/auth.rs`).
+  stays at Look until an already-approved device approves it, much as ring pairing already requires a signed-in browser session to approve an Android or
+  recording pairing code (read in code, `shell/app/src/companion.rs`, `safety-core/src/auth.rs`).
 - **Drive is checked twice.** The server checks the session; the harness checks a signature from
   the device's own key. The phone and desktop apps keep that key in the operating system's key
   store. A browser uses a passkey. So a stolen cookie alone cannot open a terminal. Proposed;
@@ -241,7 +244,8 @@ a remote shell. The guards below cover sending as well as terminals.
 - **The harness keeps its own device list.** The first device is enrolled into the harness on the
   machine itself, when the harness account is created (2.2). After that, the harness accepts a new
   device key only when an already-enrolled device has signed it. The Moss server passes these
-  approvals along but cannot add a device. So a compromised Moss server cannot open a terminal on its own. A person whose first device is
+  approvals along but cannot add a device. So a compromised Moss server cannot open a terminal on its own, provided the server and the
+  harness run as different accounts (2.2). A person whose first device is
   not at the server enrols it by comparing a short key code with the admin who creates their
   harness account; the stage 5 spec settles the exact steps.
 - **What a compromised server can still do.** It can still send messages at the Talk level, and an
@@ -362,13 +366,13 @@ In stages 1 to 3 the link is served by a **bridge**: a small Moss program runnin
 beside herdr core. It speaks the versioned link to Moss and talks to herdr core and herdr's stores
 behind it. It is the only part that reads herdr's files, and it goes away in stage 4.
 
-| Stage                               | What changes                                                                                                                                                                                                                                                                                                                                 | Useful because                                                |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| **1. See and remember**             | The bridge runs beside Ben's herdr core as his account. Moss lists his spaces, tasks and artifacts and shows each chat. Old chats are imported (section 4). **Name-compatible stand-ins** for `hc send`, `herdr-task`, `herdr-artifact` and `herdr-secret` are ready but not yet switched on.                                                | Search and recall across all agent chats; spaces on the phone |
-| **2. Talk back**                    | Send, react, answer asks, accept tasks, open artifacts from Moss and the phone. Approved devices and the Talk level go live.                                                                                                                                                                                                                 | Run the fleet from Moss and the phone                         |
-| **3. Moss owns the records**        | Tasks, artifacts, spaces and secrets move into Moss. The stand-ins switch on: the same commands, same arguments, now talking to Moss. Agent briefs and Ben's global rules need no edit.                                                                                                                                                      | One record; Moss search over tasks and artifacts              |
-| **4. Moss's own harness and Drive** | moss-harness (forked herdr core) replaces herdr core and the bridge for Ben. Ben's devices are enrolled into it. Live terminals go live in Moss and the phone behind the Drive level. Scheduled runs and autopilot move to Moss's job queue. The harness keeps herdr core's protocol, so the herdr window can still attach until it retires. | Everything the herdr window does, from Moss                   |
-| **5. Other people**                 | Other people get their own harness accounts. The herdr window retires when Ben says so.                                                                                                                                                                                                                                                      | Moss replaces herdr; other people can use it                  |
+| Stage                               | What changes                                                                                                                                                                                                                                                                                                                                                                                         | Useful because                                                |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| **1. See and remember**             | The bridge runs beside Ben's herdr core as his account. Moss lists his spaces, tasks and artifacts and shows each chat. Old chats are imported (section 4). **Name-compatible stand-ins** for `hc send`, `herdr-task`, `herdr-artifact` and `herdr-secret` are ready but not yet switched on.                                                                                                        | Search and recall across all agent chats; spaces on the phone |
+| **2. Talk back**                    | Send, react, answer asks, accept tasks, open artifacts from Moss and the phone. Approved devices and the Talk level go live.                                                                                                                                                                                                                                                                         | Run the fleet from Moss and the phone                         |
+| **3. Moss owns the records**        | Tasks, artifacts, spaces and secrets move into Moss. The stand-ins switch on: the same commands, same arguments, now talking to Moss. Agent briefs and Ben's global rules need no edit.                                                                                                                                                                                                              | One record; Moss search over tasks and artifacts              |
+| **4. Moss's own harness and Drive** | moss-harness (forked herdr core) replaces herdr core and the bridge for Ben. The Moss server moves to its own service account first. Ben's devices are enrolled into it. Live terminals go live in Moss and the phone behind the Drive level. Scheduled runs and autopilot move to Moss's job queue. The harness keeps herdr core's protocol, so the herdr window can still attach until it retires. | Everything the herdr window does, from Moss                   |
+| **5. Other people**                 | Other people get their own harness accounts. The herdr window retires when Ben says so.                                                                                                                                                                                                                                                                                                              | Moss replaces herdr; other people can use it                  |
 
 Nothing is lost at any step:
 
@@ -446,6 +450,8 @@ steps are mockups of section 7, a spec for stage 1, and a phone speed test for F
   programs.
 - Importing herdr's task, artifact and secret stores keeps every id and link.
 - The harness can check a browser passkey itself, without trusting the Moss server.
+- The Moss server can move to its own service account without breaking modules, sign-ins or
+  backups.
 - A forked harness can keep herdr core's protocol, so the herdr window still attaches to it.
 
 ## Not in scope
