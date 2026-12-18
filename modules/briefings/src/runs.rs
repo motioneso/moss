@@ -41,7 +41,11 @@ fn collapse(part: &str) -> String {
 }
 
 pub(crate) fn short_hash(parts: &[&str]) -> String {
-    let joined = parts.iter().map(|p| collapse(p)).collect::<Vec<_>>().join("|");
+    let joined = parts
+        .iter()
+        .map(|p| collapse(p))
+        .collect::<Vec<_>>()
+        .join("|");
     let digest = Sha256::digest(joined.as_bytes());
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
@@ -58,7 +62,10 @@ fn priority_band(score: &Value) -> Value {
 
 /// The stable feedback id of one stored signal.
 pub(crate) fn signal_item_id(kind: &str, signal_type: &str, summary: &str) -> String {
-    format!("{kind}:{signal_type}:{}", short_hash(&[kind, signal_type, summary]))
+    format!(
+        "{kind}:{signal_type}:{}",
+        short_hash(&[kind, signal_type, summary])
+    )
 }
 
 /// What the caller's own ratings hide from the reader. Every set comes from the feedback port,
@@ -73,26 +80,49 @@ pub(crate) struct Hidden {
 impl Hidden {
     /// Runs are read only for the list, because a single run opened by id stays readable.
     pub(crate) fn load<H: Host + ?Sized>(host: &H, with_runs: bool) -> Self {
-        let runs = if with_runs { feedback::active_refs(host, "briefing_run", "dismiss") } else { HashSet::new() };
+        let runs = if with_runs {
+            feedback::active_refs(host, "briefing_run", "dismiss")
+        } else {
+            HashSet::new()
+        };
         let items = feedback::active_refs(host, "briefing_item", "dismiss");
         let mut handled = feedback::active_refs(host, "briefing_item", "more_like_this");
         handled.extend(items.iter().cloned());
-        Self { runs, items, handled }
+        Self {
+            runs,
+            items,
+            handled,
+        }
     }
 }
 
 /// Feedback targets the stored calendar and email signals give rise to.
 fn feedback_items(metadata: &Value, hidden: &Hidden) -> Vec<Value> {
     let mut items = Vec::new();
-    for (field, kind, label) in [("calendarSignals", "calendar", "Calendar"), ("emailSignals", "email", "Email")] {
-        let Some(signals) = metadata[field].as_array() else { continue };
+    for (field, kind, label) in [
+        ("calendarSignals", "calendar", "Calendar"),
+        ("emailSignals", "email", "Email"),
+    ] {
+        let Some(signals) = metadata[field].as_array() else {
+            continue;
+        };
         for signal in signals {
-            let text = |key: &str| signal[key].as_str().map(str::trim).filter(|s| !s.is_empty());
-            let (Some(kind_of), Some(summary)) = (text("type"), text("summary")) else { continue };
+            let text = |key: &str| {
+                signal[key]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            };
+            let (Some(kind_of), Some(summary)) = (text("type"), text("summary")) else {
+                continue;
+            };
             let mut meta = Map::new();
             meta.insert("signalType".into(), json!(kind_of));
             if !signal["followThrough"].is_null() && signal["followThrough"] != json!(false) {
-                meta.insert("calendarFollowThrough".into(), signal["followThrough"].clone());
+                meta.insert(
+                    "calendarFollowThrough".into(),
+                    signal["followThrough"].clone(),
+                );
             }
             let id = signal_item_id(kind, kind_of, summary);
             if hidden.items.contains(&id) {
@@ -146,7 +176,11 @@ pub(crate) fn dto(row: &Value, hidden: &Hidden) -> Result<(Value, Value)> {
     source.remove("structuredPayload");
     let mut payload = payload_of(metadata);
     payload["catchUp"] = visible_catch_up(&payload["catchUp"], &hidden.handled);
-    let summary = if is_fallback(metadata) { String::new() } else { text("summary_text")? };
+    let summary = if is_fallback(metadata) {
+        String::new()
+    } else {
+        text("summary_text")?
+    };
     let shaped = json!({
         "id": text("id")?,
         "definitionId": text("definition_id")?,
@@ -171,8 +205,14 @@ fn not_found(error: &str) -> Response {
 pub(crate) fn run_rows<H: Host + ?Sized>(host: &H, definition_id: &str) -> Result<Vec<Value>> {
     let mut query = Query::select(Filter::eq("definition_id", definition_id));
     query.order = vec![
-        Order { column: "created_at".into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "created_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ];
     Client(host).query(TABLE, &query)
 }
@@ -185,14 +225,21 @@ pub fn list<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
     let hidden = Hidden::load(host, true);
     let runs = run_rows(host, definition["id"].as_str().unwrap_or_default())?
         .iter()
-        .filter(|row| !row["id"].as_str().is_some_and(|id| hidden.runs.contains(id)))
+        .filter(|row| {
+            !row["id"]
+                .as_str()
+                .is_some_and(|id| hidden.runs.contains(id))
+        })
         .map(|row| dto(row, &hidden).map(|(shaped, _)| shaped))
         .collect::<Result<Vec<_>>>()?;
     Ok(Response::new(200, json!({"runs":runs})))
 }
 
 fn missing() -> Response {
-    Response::new(404, json!({"error":NOT_AVAILABLE,"code":NOT_AVAILABLE_CODE}))
+    Response::new(
+        404,
+        json!({"error":NOT_AVAILABLE,"code":NOT_AVAILABLE_CODE}),
+    )
 }
 
 /// What the saved day plan says now. No plan read is wired in this package yet, so the answer
@@ -220,13 +267,18 @@ pub(crate) fn is_uuid(text: &str) -> bool {
 }
 
 fn pending_state(state: &str) -> Response {
-    Response::new(200, json!({"state":state,"run":null,"latest":false,"plan":null}))
+    Response::new(
+        200,
+        json!({"state":state,"run":null,"latest":false,"plan":null}),
+    )
 }
 
 pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
     let id = request.params.get("id").cloned().unwrap_or_default();
     let run_id = request.params.get("run_id").cloned().unwrap_or_default();
-    let Some(definition) = definitions::find(host, &id)? else { return Ok(missing()) };
+    let Some(definition) = definitions::find(host, &id)? else {
+        return Ok(missing());
+    };
     if !is_uuid(&run_id) {
         return Ok(missing());
     }
@@ -234,11 +286,16 @@ pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respons
     let actor = call(host)?.actor;
     // The row is fetched by id, so it stays reachable however many newer runs exist.
     let query = Query::select(Filter::And {
-        filters: vec![Filter::eq("id", run_id.as_str()), Filter::eq("definition_id", definition_id.as_str())],
+        filters: vec![
+            Filter::eq("id", run_id.as_str()),
+            Filter::eq("definition_id", definition_id.as_str()),
+        ],
     });
     let found: Vec<Value> = Client(host).query(TABLE, &query)?;
     // The row must be the caller's own run of this definition.
-    let row = found.iter().find(|r| r["owner_user_id"].as_str() == Some(actor.as_str()));
+    let row = found
+        .iter()
+        .find(|r| r["owner_user_id"].as_str() == Some(actor.as_str()));
     // Without a row, the caller's own queued job for this run says whether it is still coming.
     let job = match (row, request.query.get("jobId").and_then(Value::as_str)) {
         (None, Some(job_id)) if is_uuid(job_id) => queue::read_job(host, job_id)?,
@@ -246,11 +303,21 @@ pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respons
     };
     let mut newest = Query::select(Filter::eq("definition_id", definition_id.as_str()));
     newest.order = vec![
-        Order { column: "created_at".into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "created_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ];
     newest.limit = Some(1);
-    let first: Vec<Value> = if row.is_some() { Client(host).query(TABLE, &newest)? } else { vec![] };
+    let first: Vec<Value> = if row.is_some() {
+        Client(host).query(TABLE, &newest)?
+    } else {
+        vec![]
+    };
     let first_id = first.first().and_then(|r| r["id"].as_str());
     let resolved = status::resolve(&Facts {
         row: row.is_some(),
@@ -284,18 +351,26 @@ pub fn start<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respo
     let actor = call(host)?.actor;
     let owned = definitions::find(host, &id)?
         .filter(|definition| definition["owner_user_id"].as_str() == Some(actor.as_str()));
-    let Some(definition) = owned else { return Ok(not_found("Briefing definition not found")) };
+    let Some(definition) = owned else {
+        return Ok(not_found("Briefing definition not found"));
+    };
     let kind = definition["briefing_type"].as_str().unwrap_or("morning");
     let definition_id = definition["id"].as_str().unwrap_or_default();
-    Ok(match queue::start_manual(host, definition_id, kind, key.as_deref())? {
-        Started::Queued { job_id, run_id } => Response::new(202, json!({"jobId":job_id,"runId":run_id})),
-        Started::InFlight => Response::new(
-            409,
-            json!({
-                "error": "A briefing run with this idempotency key is already queued or running",
-                "code": IN_FLIGHT_CODE,
-            }),
-        ),
-        Started::Failed => Response::new(500, json!({"error":"Briefing run could not be queued"})),
-    })
+    Ok(
+        match queue::start_manual(host, definition_id, kind, key.as_deref())? {
+            Started::Queued { job_id, run_id } => {
+                Response::new(202, json!({"jobId":job_id,"runId":run_id}))
+            }
+            Started::InFlight => Response::new(
+                409,
+                json!({
+                    "error": "A briefing run with this idempotency key is already queued or running",
+                    "code": IN_FLIGHT_CODE,
+                }),
+            ),
+            Started::Failed => {
+                Response::new(500, json!({"error":"Briefing run could not be queued"}))
+            }
+        },
+    )
 }
