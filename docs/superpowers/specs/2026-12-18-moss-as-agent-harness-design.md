@@ -419,6 +419,16 @@ The index lists what the mockups decided and what stays open for Ben.
 - Server tools is a new admin settings page; agent accounts are a section of People.
 - The phone screens follow Material 3 in Moss colours.
 
+Ben's review of the mockups (2026-12-18) set the conversation list:
+
+- Moss keeps one long-running main chat; side chats cover single topics.
+- Below Moss, the list shows one coordinator per space. Ben talks to coordinators, not task agents.
+- Under each coordinator, its tasks show read-only at a glance, as the herdr task panel shows them
+  (key, title, state, status line).
+- Expanding a space reaches each task agent's chat and the task board. Task agent chats are not
+  top-level rows.
+- The drawer stays docked on desktop. On the phone, opening it fills the screen.
+
 ## 8. Questions for Ben
 
 Each has options; the recommendation is first.

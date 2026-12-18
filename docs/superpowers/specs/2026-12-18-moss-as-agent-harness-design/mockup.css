@@ -915,7 +915,7 @@
   padding: 0 var(--space-5);
   border: 0;
   border-radius: var(--radius-pill);
-  background: var(--accent);
+  background: var(--btn-primary-bg);
   color: var(--text-on-accent);
   font: inherit;
   font-size: var(--text-sm);
@@ -1306,4 +1306,210 @@
 
 .jds-check.jds-checkbox:has(input:disabled) {
   opacity: 0.55;
+}
+
+/* Conversation list: coordinators with their tasks at a glance */
+
+.mk-cspace .jds-navindex__list + .mk-glance,
+.mk-cspace .jds-navindex__list + .mk-convo-tasks {
+  margin-top: var(--space-2);
+}
+
+.mk-convo__icon {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.mk-convo-tasks {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--border);
+  margin-left: var(--space-3);
+}
+
+.mk-convo__state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.mk-convo__state .jds-indicator {
+  flex: none;
+}
+
+.mk-convo-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding-left: calc(var(--space-3) + var(--space-4));
+}
+
+.mk-glance {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-3) 0 calc(var(--space-3) + var(--space-4));
+  list-style: none;
+}
+
+.mk-glance__row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  align-items: baseline;
+}
+
+.mk-glance__key {
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  color: var(--text-muted);
+}
+
+.mk-glance__title {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mk-glance__status {
+  grid-column: 2 / 4;
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+}
+
+.mk-glance__more {
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+}
+
+/* Phone: full-screen conversation list (Material 3 list) */
+
+.mk-m3__scroll {
+  flex: 1;
+  overflow: hidden;
+  padding-bottom: var(--space-5);
+}
+
+.mk-m3__subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-2) 0 var(--space-4);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--accent-fg);
+}
+
+.mk-m3__tbtn--ic {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mk-m3__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mk-m3__li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 72px;
+  padding: var(--space-2) var(--space-4);
+}
+
+.mk-m3__li--on {
+  background: var(--surface-accent-soft);
+}
+
+.mk-m3__liav {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent-fg);
+}
+
+.mk-m3__litext {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.mk-m3__lihead {
+  overflow: hidden;
+  font-size: var(--text-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mk-m3__lisub {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mk-m3__litrail {
+  flex: none;
+}
+
+.mk-m3__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--btn-primary-bg);
+  color: var(--text-on-accent);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+}
+
+.mk-m3__glance .mk-glance {
+  padding: 0 var(--space-4) var(--space-2) calc(var(--space-4) + 40px + var(--space-4));
+}
+
+.mk-m3__listfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 0 var(--space-2) 0 calc(var(--space-4) + 40px + var(--space-4));
+}
+
+.mk-convo__state > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mk-convo-tasks .mk-convo__sub {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mk-convo-tasks .mk-convo__main {
+  flex: 1;
+}
+
+.mk-m3__lisub .mk-convo__state {
+  max-width: 100%;
 }
