@@ -565,11 +565,17 @@ pub fn open(path: &Path, database: Database) -> Result<ServerModules> {
                     "upserted": 0,
                     "failures": 0,
                 });
-                if installer
-                    .enqueue_module_job(&producer, "connectors", "imap-sync", owner_user_id, params)
-                    .await
-                    .is_err()
-                {
+                let res = tokio::task::spawn_blocking(move || {
+                    installer.enqueue_module_job(
+                        &producer,
+                        "connectors",
+                        "imap-sync",
+                        owner_user_id,
+                        params,
+                    )
+                })
+                .await;
+                if !matches!(res, Ok(Ok(_))) {
                     safety_core::http::log(serde_json::json!({
                         "event": "imap_idle_enqueue_failed",
                         "accountId": account_id.to_string(),

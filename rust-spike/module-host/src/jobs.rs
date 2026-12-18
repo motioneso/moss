@@ -236,7 +236,9 @@ impl Installer {
     /// Enqueues a single module job from host-side background services (such as the IMAP IDLE
     /// watcher). Uses the active installed manifest so parameters are validated against the
     /// module's declared schema (metadata-only, never secrets or private content).
-    pub async fn enqueue_module_job(
+    /// Must be called from a blocking thread (not directly on an async worker thread), matching
+    /// `run_job`.
+    pub fn enqueue_module_job(
         &self,
         producer: &Secret,
         module_id: &str,
@@ -259,24 +261,28 @@ impl Installer {
             .into_iter()
             .find(|s| s.name == full_name)
             .context("Unknown module queue")?;
-        let queue =
-            Queue::connect(producer.expose_secret(), Role::Producer, vec![spec.clone()]).await?;
-        let payload = json!({
-            "actorUserId": actor_user_id,
-            "moduleId": module_key(&manifest.id),
-            "manifestHash": manifest_hash(&manifest),
-            "jobKind": spec.name,
-            "params": params,
-        });
-        let id = queue
-            .enqueue(
-                Actor::from_authenticated_session(actor_user_id, uuid::Uuid::new_v4()),
-                &spec.name,
-                payload,
-                uuid::Uuid::new_v4(),
-                chrono::Utc::now(),
-            )
-            .await?;
+        let runtime = Runtime::new()?;
+        let id = runtime.block_on(async {
+            let queue =
+                Queue::connect(producer.expose_secret(), Role::Producer, vec![spec.clone()])
+                    .await?;
+            let payload = json!({
+                "actorUserId": actor_user_id,
+                "moduleId": module_key(&manifest.id),
+                "manifestHash": manifest_hash(&manifest),
+                "jobKind": spec.name,
+                "params": params,
+            });
+            queue
+                .enqueue(
+                    Actor::from_authenticated_session(actor_user_id, uuid::Uuid::new_v4()),
+                    &spec.name,
+                    payload,
+                    uuid::Uuid::new_v4(),
+                    chrono::Utc::now(),
+                )
+                .await
+        })?;
         Ok(id)
     }
 
