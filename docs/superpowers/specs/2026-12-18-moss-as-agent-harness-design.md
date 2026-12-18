@@ -241,8 +241,9 @@ a remote shell. The guards below cover sending as well as terminals.
 - **The harness keeps its own device list.** The first device is enrolled into the harness on the
   machine itself, when the harness account is created (2.2). After that, the harness accepts a new
   device key only when an already-enrolled device has signed it. The Moss server passes these
-  approvals along but cannot add a device. So a compromised Moss server cannot open a terminal on
-  its own.
+  approvals along but cannot add a device. So a compromised Moss server cannot open a terminal on its own. A person whose first device is
+  not at the server enrols it by comparing a short key code with the admin who creates their
+  harness account; the stage 5 spec settles the exact steps.
 - **What a compromised server can still do.** It can still send messages at the Talk level, and an
   agent in auto mode will act on them (3.1). The device check protects terminals, not chat. Question
   1 in section 8 decides how far to extend it.
@@ -307,8 +308,8 @@ protection from the server's owner should run their harness on their own compute
   a per-space switch, because coding chatter makes poor personal facts.
 - **Export and delete** include agent chats.
 - **Old chats**: a one-time import at migration (stage 1) reads the person's existing agent session
-  logs as that person and writes turns through the same cleaner. This is the only file reading, and
-  it runs once.
+  logs as that person and writes turns through the same cleaner. It runs once. The stage 1 to 3 bridge (section 6) and the no-hook fallback (2.6) are the
+  other places that read files, and neither is in Moss itself.
 
 ## 5. Phone
 
