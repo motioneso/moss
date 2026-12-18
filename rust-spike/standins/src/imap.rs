@@ -212,7 +212,7 @@ pub(crate) async fn serve(io: Box<dyn Io>, state: Shared) {
                 };
                 let (supported, mut rx) = {
                     let mut s = state.lock().unwrap();
-                    if !s.idle_supported {
+                    if !s.idle_supported || s.refuse_idle_command {
                         (false, s.mailbox_notify.subscribe())
                     } else {
                         s.idle_connections += 1;

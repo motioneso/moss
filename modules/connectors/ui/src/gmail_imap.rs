@@ -57,7 +57,6 @@ pub fn GmailImapConnect(
                     on_click=Callback::new(move |_| on_connect.run(()))>"Connect Gmail"</Button>
             </div>
             {move || error.get().map(|text| view! { <p class="conn-google__error" role="alert">{text}</p> })}
-            <p class="conn-google__hint">"Moss checks your sign-in before saving and stores the app password encrypted on this server. Use Connect Google if you also need Google Calendar."</p>
         </section>
     }
 }

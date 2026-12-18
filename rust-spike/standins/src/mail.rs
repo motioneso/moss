@@ -67,6 +67,8 @@ pub struct State {
     pub imap_disabled: bool,
     /// Whether CAPABILITY advertises IDLE and the IDLE command is accepted.
     pub idle_supported: bool,
+    /// Advertises IDLE in CAPABILITY, but refuses the IDLE command with BAD.
+    pub refuse_idle_command: bool,
     /// Makes SMTP MAIL FROM answer with the daily-limit refusal.
     pub smtp_quota_exceeded: bool,
     pub imap_logins_seen: u32,
@@ -122,6 +124,7 @@ impl MailStandIn {
             throttle_imap_login: false,
             imap_disabled: false,
             idle_supported: true,
+            refuse_idle_command: false,
             smtp_quota_exceeded: false,
             imap_logins_seen: 0,
             smtp_auth_seen: 0,
@@ -291,6 +294,10 @@ impl MailStandIn {
 
     pub fn set_idle_supported(&self, on: bool) {
         self.with(|s| s.idle_supported = on)
+    }
+
+    pub fn set_refuse_idle_command(&self, on: bool) {
+        self.with(|s| s.refuse_idle_command = on)
     }
 
     pub fn idle_connections(&self) -> u32 {

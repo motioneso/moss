@@ -149,17 +149,21 @@ impl Drop for ImapIdleManager {
 }
 
 async fn list_active_imap_accounts(db: &Database) -> Result<Vec<AccountRecord>> {
-    let client = db
-        .auth_client()
+    // Runs on RuntimeRole::Worker via DataContext; app.list_connected_imap_accounts() is a
+    // narrow SECURITY DEFINER function granted only to jarvis_worker_runtime returning
+    // account/owner/provider ids and updatedAt (never scopes or secrets).
+    let access = AccessContext::new(Uuid::nil(), "imap-idle-reconcile".into());
+    let cx = DataContext::open(db, &access)
         .await
         .map_err(|_| anyhow::anyhow!("Worker database unavailable"))?;
-    let rows = client
+    let rows = cx
+        .db()
         .query(
             r#"SELECT id, "ownerUserId", "providerId", "updatedAt" FROM app.list_connected_imap_accounts()"#,
             &[],
         )
         .await?;
-    Ok(rows
+    let accounts = rows
         .into_iter()
         .map(|row| AccountRecord {
             id: row.get(0),
@@ -167,7 +171,9 @@ async fn list_active_imap_accounts(db: &Database) -> Result<Vec<AccountRecord>> 
             provider_id: row.get(2),
             updated_at: row.get(3),
         })
-        .collect())
+        .collect();
+    let _ = cx.commit().await;
+    Ok(accounts)
 }
 
 async fn load_login(
@@ -222,71 +228,78 @@ async fn supervise(
         if *stop_rx.borrow() {
             break;
         }
-        if let Ok(active) = list_active_imap_accounts(&db).await {
-            let active_ids: HashSet<Uuid> = active.iter().map(|a| a.id).collect();
-
-            // Stop watchers for removed or revoked accounts.
-            let removed: Vec<Uuid> = watchers
-                .keys()
-                .copied()
-                .filter(|id| !active_ids.contains(id))
-                .collect();
-            for id in removed {
-                if let Some(running) = watchers.remove(&id) {
-                    stop_watcher(running).await;
-                    safety_core::http::log(serde_json::json!({
-                        "event": "imap_idle_watcher_stopped",
-                        "accountId": id.to_string(),
-                        "reason": "account_removed",
-                    }));
-                }
+        match list_active_imap_accounts(&db).await {
+            Err(_) => {
+                safety_core::http::log(serde_json::json!({
+                    "event": "imap_idle_list_failed"
+                }));
             }
+            Ok(active) => {
+                let active_ids: HashSet<Uuid> = active.iter().map(|a| a.id).collect();
 
-            // Start or restart watchers for new or updated accounts (strictly 1 per account).
-            for account in active {
-                if *stop_rx.borrow() {
-                    break;
+                // Stop watchers for removed or revoked accounts.
+                let removed: Vec<Uuid> = watchers
+                    .keys()
+                    .copied()
+                    .filter(|id| !active_ids.contains(id))
+                    .collect();
+                for id in removed {
+                    if let Some(running) = watchers.remove(&id) {
+                        stop_watcher(running).await;
+                        safety_core::http::log(serde_json::json!({
+                            "event": "imap_idle_watcher_stopped",
+                            "accountId": id.to_string(),
+                            "reason": "account_removed",
+                        }));
+                    }
                 }
-                let needs_start = match watchers.get(&account.id) {
-                    None => true,
-                    Some(existing) if existing.updated_at != account.updated_at => {
-                        if let Some(old) = watchers.remove(&account.id) {
-                            stop_watcher(old).await;
+
+                // Start or restart watchers for new or updated accounts (strictly 1 per account).
+                for account in active {
+                    if *stop_rx.borrow() {
+                        break;
+                    }
+                    let needs_start = match watchers.get(&account.id) {
+                        None => true,
+                        Some(existing) if existing.updated_at != account.updated_at => {
+                            if let Some(old) = watchers.remove(&account.id) {
+                                stop_watcher(old).await;
+                            }
+                            true
                         }
-                        true
+                        Some(existing) if existing.task.is_finished() => {
+                            watchers.remove(&account.id);
+                            true
+                        }
+                        Some(_) => false,
+                    };
+                    if !needs_start {
+                        continue;
                     }
-                    Some(existing) if existing.task.is_finished() => {
-                        watchers.remove(&account.id);
-                        true
-                    }
-                    Some(_) => false,
-                };
-                if !needs_start {
-                    continue;
+                    let Ok(Some(login)) =
+                        load_login(&db, &cipher, &mail, account.owner_user_id, account.id).await
+                    else {
+                        continue;
+                    };
+                    let (acct_stop_tx, acct_stop_rx) = watch::channel(false);
+                    let task = tokio::spawn(watch_account(
+                        account.id,
+                        account.owner_user_id,
+                        account.provider_id,
+                        login,
+                        policy.clone(),
+                        trigger_sync.clone(),
+                        acct_stop_rx,
+                    ));
+                    watchers.insert(
+                        account.id,
+                        RunningWatcher {
+                            updated_at: account.updated_at,
+                            stop: acct_stop_tx,
+                            task,
+                        },
+                    );
                 }
-                let Ok(Some(login)) =
-                    load_login(&db, &cipher, &mail, account.owner_user_id, account.id).await
-                else {
-                    continue;
-                };
-                let (acct_stop_tx, acct_stop_rx) = watch::channel(false);
-                let task = tokio::spawn(watch_account(
-                    account.id,
-                    account.owner_user_id,
-                    account.provider_id,
-                    login,
-                    policy.clone(),
-                    trigger_sync.clone(),
-                    acct_stop_rx,
-                ));
-                watchers.insert(
-                    account.id,
-                    RunningWatcher {
-                        updated_at: account.updated_at,
-                        stop: acct_stop_tx,
-                        task,
-                    },
-                );
             }
         }
 
@@ -368,6 +381,7 @@ pub(crate) async fn watch_account(
 ) {
     let mut backoff = policy.initial_backoff;
     let mut had_disconnect = false;
+    let mut idle_init_failures: u32 = 0;
 
     loop {
         if *shutdown.borrow() {
@@ -482,11 +496,27 @@ pub(crate) async fn watch_account(
             }
             let mut idle = session.idle();
             match tokio::time::timeout(imap_sync::OPEN_LIMIT, idle.init()).await {
-                Ok(Ok(())) => {}
+                Ok(Ok(())) => {
+                    idle_init_failures = 0;
+                }
+                Ok(Err(
+                    async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_),
+                )) => {
+                    poll_loop(
+                        account_id,
+                        owner_user_id,
+                        &provider_id,
+                        policy.no_idle_poll_interval,
+                        &trigger_sync,
+                        &mut shutdown,
+                    )
+                    .await;
+                    return;
+                }
                 Ok(Err(async_imap::error::Error::Io(ref e)))
                     if e.kind() == std::io::ErrorKind::ConnectionRefused =>
                 {
-                    // Server refused IDLE despite capabilities -> fall back to 5-minute poll.
+                    // async-imap maps a BAD reply to IDLE into ConnectionRefused.
                     poll_loop(
                         account_id,
                         owner_user_id,
@@ -499,6 +529,19 @@ pub(crate) async fn watch_account(
                     return;
                 }
                 _ => {
+                    idle_init_failures += 1;
+                    if idle_init_failures >= 3 {
+                        poll_loop(
+                            account_id,
+                            owner_user_id,
+                            &provider_id,
+                            policy.no_idle_poll_interval,
+                            &trigger_sync,
+                            &mut shutdown,
+                        )
+                        .await;
+                        return;
+                    }
                     had_disconnect = true;
                     break;
                 }
@@ -771,6 +814,47 @@ mod tests {
         })
         .await
         .expect("fallback poll ran at least twice");
+        assert_eq!(mail.idle_entries_seen(), 0);
+        assert_eq!(mail.idle_connections(), 0);
+
+        let _ = stop_tx.send(true);
+        tokio::time::timeout(Duration::from_secs(3), handle)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn provider_advertising_then_refusing_idle_falls_back_to_polling() {
+        let mail = MailStandIn::start(StandInConfig::default()).await;
+        mail.set_refuse_idle_command(true);
+        let (trigger, count, _rx) = counting_trigger();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let policy = IdlePolicy {
+            reidle_interval: Duration::from_secs(30),
+            fallback_poll_interval: Duration::from_secs(60),
+            no_idle_poll_interval: Duration::from_millis(80),
+            initial_backoff: Duration::from_millis(50),
+            max_backoff: Duration::from_millis(500),
+            reconcile_interval: Duration::from_secs(1),
+        };
+        let handle = tokio::spawn(watch_account(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            "imap-yahoo".into(),
+            test_login(&mail),
+            policy,
+            trigger,
+            stop_rx,
+        ));
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while count.load(Ordering::SeqCst) < 2 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("fallback poll ran after IDLE command refusal");
         assert_eq!(mail.idle_entries_seen(), 0);
         assert_eq!(mail.idle_connections(), 0);
 
