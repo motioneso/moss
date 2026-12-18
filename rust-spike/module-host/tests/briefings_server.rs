@@ -231,6 +231,7 @@ fn installed_briefings_package_serves_routes_from_the_real_server() {
             ("JS378_TASKS_PACKAGE", "tasks"),
             ("JS378_CALENDAR_PACKAGE", "calendar"),
             ("JS378_EMAIL_PACKAGE", "email"),
+            ("JS378_CONNECTORS_PACKAGE", "connectors"),
             ("JS235_BRIEFINGS_PACKAGE", "briefings"),
         ];
     }
@@ -826,6 +827,148 @@ fn installed_briefings_package_serves_routes_from_the_real_server() {
         }
         assert_eq!(call(Method::GET, "/source-signals", None, None).0, 401);
         println!("source switches live: Briefings, Email and Calendar agree, and the other person is unchanged");
+        {
+            assert_eq!(
+                call(
+                    Method::PATCH,
+                    "/source-signals",
+                    Some(&cookie),
+                    Some(json!({"email": true, "calendar": true})),
+                )
+                .0,
+                200
+            );
+            runtime.block_on(async {
+                let (db, connection) =
+                    tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls)
+                        .await
+                        .unwrap();
+                tokio::spawn(async move {
+                    let _ = connection.await;
+                });
+                let account = uuid::Uuid::new_v4();
+                db.execute(
+                    "INSERT INTO app.connector_accounts(id,provider_id,owner_user_id,scopes,status,encrypted_secret,created_at,updated_at) \
+                     VALUES($1,'imap-proton',$2,ARRAY['email.read'],'active','{}'::jsonb,now(),now())",
+                    &[&account, &owner],
+                )
+                .await
+                .unwrap();
+                for n in 1..=30_i32 {
+                    let (category, subject, snippet, summary) = match n % 4 {
+                        0 => (
+                            "receipt_or_notice",
+                            format!("Order confirmation #{n}"),
+                            "Your order has been shipped. No further action is required.".to_owned(),
+                            "Shipping confirmation with no action needed.".to_owned(),
+                        ),
+                        1 => (
+                            "needs_reply",
+                            format!("Quarterly review question #{n}"),
+                            "Can you reply by Friday with the updated schedule?".to_owned(),
+                            "Colleague asks for a reply with the updated schedule.".to_owned(),
+                        ),
+                        2 => (
+                            "needs_action",
+                            format!("Invoice number INV-{n:04} payment due"),
+                            "Statement balance $42.00 is due tomorrow; please review your bill."
+                                .to_owned(),
+                            "Monthly invoice due tomorrow.".to_owned(),
+                        ),
+                        _ => (
+                            "waiting_on_someone",
+                            format!("Contract draft follow-up #{n}"),
+                            "Waiting on legal review before the meeting.".to_owned(),
+                            "Awaiting legal review on contract draft.".to_owned(),
+                        ),
+                    };
+                    let signals = json!({
+                        "actionability": {
+                            "category": category,
+                            "reason": "fixture triage",
+                            "inferredSubject": subject,
+                            "suggestedTasks": [{"text": format!("Follow up on item {n}"), "dueDate": null}]
+                        },
+                        "importance": "high",
+                        "confidence": 0.9
+                    });
+                    let sender = format!("sender-{n}@example.test");
+                    let ext = format!("seeded-mail-{n}");
+                    let meta = json!({"threadId": format!("thread-{n}")});
+                    db.execute(
+                        "INSERT INTO app.email_messages(id,connector_account_id,owner_user_id,sender,recipients,subject,snippet,body_excerpt,summary,signals,received_at,external_id,external_metadata) \
+                         VALUES(gen_random_uuid(),$1,$2,$3,ARRAY['briefings-owner@example.test'],$4,$5,$5,$6,$7,now() - ($8::int * interval '1 minute'),$9,$10)",
+                        &[&account, &owner, &sender, &subject, &snippet, &summary, &signals, &n, &ext, &meta],
+                    )
+                    .await
+                    .unwrap();
+                }
+            });
+            for (label, def_id) in [("evening", evening.as_str()), ("morning", id.as_str())] {
+                let (status, text) = call(
+                    Method::POST,
+                    &format!("/definitions/{def_id}/run"),
+                    Some(&cookie),
+                    Some(json!({})),
+                );
+                assert_eq!(status, 202, "{label} queue failed: {text}\n{}", log());
+                let queued = json_of(&text);
+                let (job, run) = (
+                    queued["jobId"].as_str().unwrap().to_owned(),
+                    queued["runId"].as_str().unwrap().to_owned(),
+                );
+                let status_path = format!("/definitions/{def_id}/runs/{run}?jobId={job}");
+                let waited = std::time::Instant::now();
+                let final_state = loop {
+                    let (poll_status, poll_text) =
+                        call(Method::GET, &status_path, Some(&cookie), None);
+                    assert_eq!(poll_status, 200, "{poll_text}\n{}", log());
+                    let s = json_of(&poll_text)["state"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    if s != "pending" || waited.elapsed() > std::time::Duration::from_secs(180) {
+                        break s;
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                };
+                let server_log = log();
+                assert!(!server_log.contains("sender-1@example.test"));
+                assert!(!server_log.contains("INV-0002"));
+                let pass_failures: Vec<&str> = server_log
+                    .lines()
+                    .filter(|line| line.contains("module_worker_pass_failed"))
+                    .collect();
+                println!(
+                    "live 30-email {label} run finished as {final_state} after {:?} (worker_pass_failed={})",
+                    waited.elapsed(),
+                    pass_failures.len()
+                );
+                assert_eq!(
+                    final_state, "ready",
+                    "30-email {label} run ended as {final_state}; worker_pass_failed lines: {pass_failures:?}\nfull server.log:\n{server_log}"
+                );
+                assert!(
+                    pass_failures.is_empty(),
+                    "unexpected worker pass failures: {pass_failures:?}"
+                );
+                let (detail_status, detail_text) = call(
+                    Method::GET,
+                    &format!("/definitions/{def_id}/runs/{run}"),
+                    Some(&cookie),
+                    None,
+                );
+                assert_eq!(detail_status, 200, "{detail_text}");
+                let detail = json_of(&detail_text);
+                assert_eq!(
+                    detail["run"]["sourceMetadata"]["sourceContext"]["email"]["accounts"]
+                        .as_array()
+                        .map(Vec::len),
+                    Some(1),
+                    "{detail_text}"
+                );
+            }
+        }
     }
     println!("briefings live: definitions, runs and privacy for two people worked over HTTPS");
     if let Ok(hold) = std::env::var("BRIEFINGS_HOLD_OPEN") {
