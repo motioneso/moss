@@ -1196,6 +1196,81 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
             account["lastSyncCounts"]["emailUpserted"].as_u64().unwrap() <= 1,
             "unchanged messages are not fetched again: {account}"
         );
+        // Gmail app password connect (wrong password, IMAP turned off, then real connect) + IDLE push.
+        {
+            let username = mail_lines["username"].clone();
+            let password = mail_lines["password"].clone();
+            let wrong_gmail = json!({"providerId":"imap-gmail","username":username,"password":"wrong-app-password"});
+            let bad = call(Method::POST, "/imap/connect", Some(&cookie), Some(wrong_gmail));
+            assert_eq!(bad.0, 400, "{}", bad.1);
+            assert_eq!(
+                json_of(&bad.1)["error"],
+                "The mail server rejected the supplied username/password"
+            );
+            writeln!(mail_commands, "imap-disabled on").unwrap();
+            mail_commands.flush().unwrap();
+            let disabled = call(
+                Method::POST,
+                "/imap/connect",
+                Some(&cookie),
+                Some(json!({"providerId":"imap-gmail","username":username,"password":password})),
+            );
+            writeln!(mail_commands, "imap-disabled off").unwrap();
+            mail_commands.flush().unwrap();
+            assert_eq!(disabled.0, 400, "{}", disabled.1);
+            assert!(
+                json_of(&disabled.1)["error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("IMAP is turned off"),
+                "expected plain IMAP-off error: {}",
+                disabled.1
+            );
+            let good_gmail = json!({"providerId":"imap-gmail","username":username,"password":password});
+            let connected = call(Method::POST, "/imap/connect", Some(&cookie), Some(good_gmail));
+            assert_eq!(connected.0, 201, "{}", connected.1);
+            let gmail_acct = json_of(&connected.1)["account"].clone();
+            assert_eq!(gmail_acct["providerId"], "imap-gmail");
+            let gmail_id = gmail_acct["id"].as_str().unwrap().to_owned();
+            // Wait for initial sync of imap-gmail to finish before measuring IDLE delivery.
+            for _ in 0..40 {
+                let all = json_of(&call(Method::GET, "/accounts", Some(&cookie), None).1);
+                let row = all["accounts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|a| a["id"] == gmail_id.as_str())
+                    .cloned()
+                    .unwrap();
+                if row["lastSyncStatus"] == "success" {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            // Give the IDLE watcher a moment to enter IDLE on INBOX.
+            std::thread::sleep(Duration::from_millis(600));
+            let delivered_at = Instant::now();
+            writeln!(mail_commands, "deliver Live IDLE arrival").unwrap();
+            mail_commands.flush().unwrap();
+            let arrived = listed(&|rows| {
+                rows.iter().any(|m| m["subject"] == "Live IDLE arrival")
+            });
+            let idle_ms = delivered_at.elapsed().as_millis();
+            assert!(
+                arrived.iter().any(|m| m["subject"] == "Live IDLE arrival"),
+                "IDLE arrival did not sync"
+            );
+            assert!(
+                idle_ms < 15_000,
+                "IDLE sync took too long: {idle_ms}ms\n{}",
+                log()
+            );
+            assert!(
+                !log().contains(&password) && !log().contains("ARRIVAL-BODY-SENTINEL"),
+                "password or mail body leaked to server log"
+            );
+            println!("PASS Gmail app-password + IMAP IDLE push on real server: wrong password and IMAP-off errors verified; live message synced via IDLE in {idle_ms}ms");
+        }
         // Today's refresh asks every connected account to sync now and reports each one.
         let key = "5b1f6a7e-3c2d-4e8f-9a0b-1c2d3e4f5a6b";
         let (status, text) = call(
@@ -1410,6 +1485,91 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
     drop(fake_outlook);
     drop(fake_mail);
     drop(fake_google);
+    drop(_server);
+    // Fallback poll proof with IDLE turned off on the fake mail server.
+    {
+        let mail_certificate2 = root.join("fake-mail-no-idle.pem");
+        let mut fake_mail_no_idle_child = Command::new(std::env::var("JS237_FAKE_MAIL").unwrap())
+            .args(["--no-idle"])
+            .arg(&mail_certificate2)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut no_idle_cmds = fake_mail_no_idle_child.stdin.take().unwrap();
+        let mut no_idle_lines = BTreeMap::new();
+        {
+            use std::io::{BufRead, BufReader};
+            let mut reader = BufReader::new(fake_mail_no_idle_child.stdout.take().unwrap());
+            for _ in 0..4 {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let (k, v) = line.trim().split_once(' ').unwrap();
+                no_idle_lines.insert(k.to_owned(), v.to_owned());
+            }
+        }
+        let _fake_mail_no_idle = Server(fake_mail_no_idle_child);
+        fs::remove_file(root.join("modules.json")).unwrap();
+        private(
+            &root.join("modules.json"),
+            &json!({
+                "data": root.join("data"),
+                "admin_user_id": owner,
+                "migrations_url": bootstrap_url,
+                "producer_url": app_url,
+                "worker_url": worker_url,
+                "connector_key": connector_key,
+                "test_only_mail": {
+                    "imap_port": no_idle_lines["imap-port"].parse::<u16>().unwrap(),
+                    "imap_tls": true,
+                    "smtp_port": no_idle_lines["smtp-port"].parse::<u16>().unwrap(),
+                    "smtp_security": "implicit_tls",
+                    "trusted_certificate": mail_certificate2,
+                    "no_idle_poll_ms": 1500,
+                    "reconcile_ms": 500
+                }
+            }),
+        );
+        let _server_no_idle = start(true);
+        use std::io::Write;
+        let poll_started = Instant::now();
+        writeln!(no_idle_cmds, "deliver Fallback poll arrival").unwrap();
+        no_idle_cmds.flush().unwrap();
+        let mut found = false;
+        while poll_started.elapsed() < Duration::from_secs(30) {
+            let r = client
+                .get(format!("{origin}/api/m/email/messages"))
+                .header("origin", &origin)
+                .header("cookie", &cookie)
+                .send()
+                .unwrap();
+            if r.status().as_u16() == 200 {
+                let body = json_of(&r.text().unwrap_or_default());
+                if body["messages"]
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().any(|m| m["subject"] == "Fallback poll arrival"))
+                {
+                    found = true;
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        let poll_ms = poll_started.elapsed().as_millis();
+        assert!(
+            found,
+            "fallback poll with IDLE off did not sync within 30s\n{}",
+            log()
+        );
+        assert!(
+            !log().contains(&no_idle_lines["password"]) && !log().contains("ARRIVAL-BODY-SENTINEL"),
+            "password or mail body leaked to server log"
+        );
+        println!(
+            "PASS IMAP fallback poll (IDLE off) on real server: message synced in {poll_ms}ms"
+        );
+    }
     if let Ok(seconds) = std::env::var("MOSS_CONNECTORS_HOLD_SECONDS") {
         println!("HOLD {origin} for {seconds}s");
         std::thread::sleep(Duration::from_secs(seconds.parse().unwrap_or(0)));

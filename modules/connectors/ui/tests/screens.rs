@@ -147,3 +147,55 @@ mod google_flow {
         assert!(model::google_error_text(429, "x").contains("Too many"));
     }
 }
+
+mod gmail_imap_flow {
+    use super::*;
+    use moss_connectors_ui::gmail_imap::{
+        GmailImapConnect, GOOGLE_APP_PASSWORDS_URL, GOOGLE_SECURITY_URL,
+    };
+
+    fn render(error: Option<&str>) -> String {
+        let error = error.map(String::from);
+        view! {<GmailImapConnect email=RwSignal::new(String::new())
+            password=RwSignal::new(String::new())
+            error=Signal::derive(move || error.clone())
+            busy=Signal::derive(|| false)
+            on_connect=Callback::new(|_| {})
+            on_cancel=Callback::new(|_| {})/>}
+        .to_html()
+    }
+
+    #[test]
+    fn renders_steps_links_fields_and_errors() {
+        let html = render(None);
+        assert!(html.contains("2-Step Verification"));
+        assert!(html.contains(GOOGLE_SECURITY_URL));
+        assert!(html.contains(GOOGLE_APP_PASSWORDS_URL));
+        assert!(html.contains("Gmail address"));
+        assert!(html.contains("App password"));
+        assert!(html.contains("Connect Gmail"));
+        let err = render(Some("Wrong email address or app password."));
+        assert!(err.contains("role=\"alert\"") && err.contains("Wrong email address"));
+    }
+
+    #[test]
+    fn validates_credentials_and_maps_plain_errors() {
+        assert!(!model::gmail_imap_credentials_ok("", "abcd efgh ijkl mnop"));
+        assert!(!model::gmail_imap_credentials_ok("not-an-email", "abcd efgh"));
+        assert!(!model::gmail_imap_credentials_ok("a@gmail.com", "  "));
+        assert!(model::gmail_imap_credentials_ok(
+            "a@gmail.com",
+            "abcd efgh ijkl mnop"
+        ));
+        assert!(model::gmail_imap_error_text(
+            400,
+            "The mail server rejected the supplied username/password"
+        )
+        .contains("Wrong email address or app password"));
+        assert!(model::gmail_imap_error_text(
+            400,
+            "IMAP is turned off for this account. Turn on IMAP in your mail settings and try again."
+        )
+        .contains("IMAP is turned off"));
+    }
+}

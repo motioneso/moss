@@ -233,6 +233,53 @@ impl Ports for JobPorts {
     }
 }
 impl Installer {
+    /// Enqueues a single module job from host-side background services (such as the IMAP IDLE
+    /// watcher). Uses the active installed manifest so parameters are validated against the
+    /// module's declared schema (metadata-only, never secrets or private content).
+    pub async fn enqueue_module_job(
+        &self,
+        producer: &Secret,
+        module_id: &str,
+        queue_name: &str,
+        actor_user_id: uuid::Uuid,
+        params: Value,
+    ) -> Result<Option<uuid::Uuid>> {
+        let manifest = {
+            let state = self.catalog.load()?;
+            let installed = state
+                .installed
+                .get(module_id)
+                .context("Module is not installed")?;
+            ensure!(!installed.is_blocked(), "Module is blocked");
+            installed.manifest.clone()
+        };
+        crate::runtime::authorize_job(&manifest, queue_name, &params)?;
+        let full_name = format!("{}.{queue_name}", module_key(&manifest.id));
+        let spec = specs(&manifest)
+            .into_iter()
+            .find(|s| s.name == full_name)
+            .context("Unknown module queue")?;
+        let queue =
+            Queue::connect(producer.expose_secret(), Role::Producer, vec![spec.clone()]).await?;
+        let payload = json!({
+            "actorUserId": actor_user_id,
+            "moduleId": module_key(&manifest.id),
+            "manifestHash": manifest_hash(&manifest),
+            "jobKind": spec.name,
+            "params": params,
+        });
+        let id = queue
+            .enqueue(
+                Actor::from_authenticated_session(actor_user_id, uuid::Uuid::new_v4()),
+                &spec.name,
+                payload,
+                uuid::Uuid::new_v4(),
+                chrono::Utc::now(),
+            )
+            .await?;
+        Ok(id)
+    }
+
     /// Run on a bounded blocking executor. The read fence covers claim through completion,
     /// so an upgrade waits for this invocation, including its Phase 2b lease update.
     pub fn run_job(&self, worker: &Secret) -> Result<bool> {

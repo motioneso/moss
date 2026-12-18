@@ -7,14 +7,36 @@
 use crate::mail::{Folder, Io, Message, Shared};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+struct IdleGuard(Shared);
+
+impl Drop for IdleGuard {
+    fn drop(&mut self) {
+        if let Ok(mut s) = self.0.lock() {
+            s.idle_connections = s.idle_connections.saturating_sub(1);
+        }
+    }
+}
+
+fn capabilities(idle: bool, pre_login: bool) -> &'static str {
+    match (idle, pre_login) {
+        (true, true) => "IMAP4rev1 AUTH=PLAIN CONDSTORE UIDPLUS IDLE",
+        (false, true) => "IMAP4rev1 AUTH=PLAIN CONDSTORE UIDPLUS",
+        (true, false) => "IMAP4rev1 CONDSTORE UIDPLUS IDLE",
+        (false, false) => "IMAP4rev1 CONDSTORE UIDPLUS",
+    }
+}
+
 pub(crate) async fn serve(io: Box<dyn Io>, state: Shared) {
     let (r, mut w) = tokio::io::split(io);
     let mut r = BufReader::new(r);
-    let _ = w
-        .write_all(
-            b"* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN CONDSTORE UIDPLUS] Moss stand-in ready.\r\n",
+    let greeting = {
+        let s = state.lock().unwrap();
+        format!(
+            "* OK [CAPABILITY {}] Moss stand-in ready.\r\n",
+            capabilities(s.idle_supported, true)
         )
-        .await;
+    };
+    let _ = w.write_all(greeting.as_bytes()).await;
     let mut authed = false;
     let mut selected: Option<String> = None;
     let mut line = String::new();
@@ -36,7 +58,11 @@ pub(crate) async fn serve(io: Box<dyn Io>, state: Shared) {
         let mut done = false;
         match cmd.as_str() {
             "CAPABILITY" => {
-                out += "* CAPABILITY IMAP4rev1 AUTH=PLAIN CONDSTORE UIDPLUS\r\n";
+                let caps = {
+                    let s = state.lock().unwrap();
+                    capabilities(s.idle_supported, !authed)
+                };
+                out += &format!("* CAPABILITY {caps}\r\n");
                 out += &format!("{tag} OK Pre-login capabilities listed, post-login capabilities have more.\r\n");
             }
             "NOOP" => out += &format!("{tag} OK NOOP completed.\r\n"),
@@ -57,10 +83,14 @@ pub(crate) async fn serve(io: Box<dyn Io>, state: Shared) {
                     out += &format!(
                         "{tag} NO [ALERT] Too many simultaneous connections. (Failure)\r\n"
                     );
+                } else if s.imap_disabled {
+                    out += &format!(
+                        "{tag} NO [ALERT] Your account is not enabled for IMAP use. IMAP access is disabled.\r\n"
+                    );
                 } else if user == s.username && pass == s.password {
                     authed = true;
-                    out +=
-                        &format!("{tag} OK [CAPABILITY IMAP4rev1 CONDSTORE UIDPLUS] Logged in\r\n");
+                    let caps = capabilities(s.idle_supported, false);
+                    out += &format!("{tag} OK [CAPABILITY {caps}] Logged in\r\n");
                 } else {
                     out += &format!("{tag} NO [AUTHENTICATIONFAILED] Authentication failed.\r\n");
                 }
@@ -167,10 +197,81 @@ pub(crate) async fn serve(io: Box<dyn Io>, state: Shared) {
                     internal_date: "02-Mar-2026 09:15:00 +0000".into(),
                     modseq,
                 });
-                out += &format!(
-                    "{tag} OK [APPENDUID {} {uid}] Append completed.\r\n",
-                    f.uid_validity
-                );
+                let count = f.messages.len();
+                let validity = f.uid_validity;
+                let _ = s.mailbox_notify.send((name.clone(), count));
+                out += &format!("{tag} OK [APPENDUID {validity} {uid}] Append completed.\r\n");
+            }
+            "IDLE" => {
+                let Some(folder) = selected.clone() else {
+                    out += &format!("{tag} BAD Command received in Invalid state.\r\n");
+                    if w.write_all(out.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    continue;
+                };
+                let (supported, mut rx) = {
+                    let mut s = state.lock().unwrap();
+                    if !s.idle_supported {
+                        (false, s.mailbox_notify.subscribe())
+                    } else {
+                        s.idle_connections += 1;
+                        s.idle_entries_seen += 1;
+                        if s.idle_connections > s.max_idle_connections_seen {
+                            s.max_idle_connections_seen = s.idle_connections;
+                        }
+                        (true, s.mailbox_notify.subscribe())
+                    }
+                };
+                if !supported {
+                    out += &format!("{tag} BAD IDLE is not supported.\r\n");
+                    if w.write_all(out.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    continue;
+                }
+                let _guard = IdleGuard(state.clone());
+                if w.write_all(b"+ idling\r\n").await.is_err() {
+                    return;
+                }
+                let mut done_line = String::new();
+                loop {
+                    done_line.clear();
+                    tokio::select! {
+                        read = r.read_line(&mut done_line) => {
+                            if !matches!(read, Ok(n) if n > 0) {
+                                return;
+                            }
+                            if done_line.trim().eq_ignore_ascii_case("DONE") {
+                                if w.write_all(format!("{tag} OK Idle completed.\r\n").as_bytes()).await.is_err() {
+                                    return;
+                                }
+                                break;
+                            }
+                        }
+                        notice = rx.recv() => {
+                            match notice {
+                                Ok((changed_folder, count)) if changed_folder == folder => {
+                                    if w.write_all(format!("* {count} EXISTS\r\n").as_bytes()).await.is_err() {
+                                        return;
+                                    }
+                                }
+                                Ok(_) => {}
+                                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                    let count = {
+                                        let s = state.lock().unwrap();
+                                        s.folders.iter().find(|f| f.name == folder).map_or(0, |f| f.messages.len())
+                                    };
+                                    if w.write_all(format!("* {count} EXISTS\r\n").as_bytes()).await.is_err() {
+                                        return;
+                                    }
+                                }
+                                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                            }
+                        }
+                    }
+                }
+                continue;
             }
             "CLOSE" => {
                 selected = None;

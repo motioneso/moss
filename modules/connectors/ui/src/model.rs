@@ -140,3 +140,36 @@ pub fn google_error_text(status: u16, message: &str) -> String {
         _ => message.to_string(),
     }
 }
+
+/// True when both the Gmail address and app password have non-empty values.
+pub fn gmail_imap_credentials_ok(email: &str, password: &str) -> bool {
+    let email = email.trim();
+    let pass_len = password.chars().filter(|c| !c.is_ascii_whitespace()).count();
+    email.contains('@') && email.len() >= 3 && pass_len >= 4
+}
+
+/// Plain words for a failed Gmail app-password connect attempt.
+pub fn gmail_imap_error_text(status: u16, message: &str) -> String {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("imap is turned off") || lower.contains("imap_disabled") {
+        return "IMAP is turned off for this account. Turn on IMAP in your Gmail settings and try again."
+            .to_string();
+    }
+    if lower.contains("rejected the supplied username/password") || lower.contains("auth_failed") {
+        return "Wrong email address or app password. Check both and try again.".to_string();
+    }
+    if lower.contains("secure connection") || lower.contains("tls_failed") {
+        return "Could not establish a secure connection to Gmail. Try again later.".to_string();
+    }
+    if lower.contains("reach") || lower.contains("unreachable") {
+        return "Could not reach Gmail right now. Check your connection and try again.".to_string();
+    }
+    if status == 429 {
+        return "Too many tries. Wait a minute and try again.".to_string();
+    }
+    if message.is_empty() {
+        return "Could not connect Gmail. Check your email address and app password, then try again."
+            .to_string();
+    }
+    message.to_string()
+}

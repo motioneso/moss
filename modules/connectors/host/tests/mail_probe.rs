@@ -138,3 +138,18 @@ async fn certificate_problems_are_told_apart_from_an_unreachable_server() {
         Outcome::Unreachable
     );
 }
+
+#[tokio::test]
+async fn imap_turned_off_is_told_apart_from_a_wrong_password() {
+    let s = stand_in(Some(&tls::SELF_SIGNED), PASSWORD).await;
+    s.set_imap_disabled(true);
+    let out = probe(
+        &servers(&s, &s, true),
+        &trusting(&[&tls::SELF_SIGNED]),
+        USER,
+        PASSWORD,
+    )
+    .await;
+    assert_eq!(out, Outcome::ImapDisabled);
+    assert_eq!(s.smtp_auth_seen(), 0);
+}

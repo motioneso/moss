@@ -82,5 +82,21 @@ for (const secret of [GOOGLE_CLIENT_SECRET!, "ya29.fake-access-", "1//fake-refre
 console.log(
   "PASS Google connect through the screen: fields, consent address, paste, finish, success"
 );
+
+// Guided Gmail app-password walkthrough and plain wrong-password error on the real screen.
+await frame.getByRole("button", { name: "Connect Gmail" }).click();
+await frame.getByText("2-Step Verification", { exact: false }).waitFor({ timeout: 15_000 });
+await frame.getByText("App passwords page", { exact: false }).waitFor({ timeout: 15_000 });
+await page.screenshot({ path: join(OUT!, "gmail-connect-steps.png") });
+await frame.getByLabel("Gmail address").fill("bob@example.com");
+await frame.getByLabel("App password").fill("wrong-app-password");
+await frame.getByRole("button", { name: "Connect Gmail" }).click();
+await frame
+  .getByText("Wrong email address or app password", { exact: false })
+  .waitFor({ timeout: 30_000 });
+await page.screenshot({ path: join(OUT!, "gmail-wrong-password.png") });
+await frame.getByRole("button", { name: "Cancel" }).click();
+console.log("PASS Gmail app-password screen: guided steps, links, and plain wrong-password error");
+
 assert.deepEqual(failed, [], `server errors: ${failed.join(", ")}`);
 await browser.close();
