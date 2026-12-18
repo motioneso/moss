@@ -161,7 +161,7 @@ fn scheduled_evening_and_morning_runs_with_thirty_emails_fit_within_fuel_budget(
                 },
                 ("api", "call", _) => Ok(json!({"items": []})),
                 ("ai", "generate", "summarization") => Ok(json!({
-                    "text": "Steady day.\n\n## 2:00\u{2013}3:00 PM\nPrepare notes.\n\n## 9:00 AM\nMorning stand-up."
+                    "text": "Steady day.\n\n## 2:00\u{2013}3:00\u{202F}PM\nPrepare notes.\n\n## 9:00\u{00A0}AM\nMorning stand-up."
                 })),
                 ("notify", "post", "briefings") => Ok(json!({"posted": true})),
                 _ => anyhow::bail!("unexpected port {port} {} {}", r.operation, r.resource),

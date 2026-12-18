@@ -2,7 +2,7 @@
 
 ## 0.1.5
 
-- Cache compiled regular expressions in ASCII mode across mail evidence, signal derivation and morning section ordering so runs with gathered email finish well within the WebAssembly fuel budget.
+- Cache compiled regular expressions across mail evidence, signal derivation and morning section ordering, keeping Unicode whitespace matching while avoiding per-message Unicode word-table compilation so runs with gathered email finish well within the WebAssembly fuel budget.
 
 ## 0.1.4
 

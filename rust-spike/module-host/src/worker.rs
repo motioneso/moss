@@ -423,4 +423,74 @@ mod tests {
         assert!(!logged.contains("private user text"));
         assert!(!logged.contains("custom_code"));
     }
+
+    #[test]
+    fn classify_call_error_tracks_live_host_boundary_messages() {
+        use crate::manifest::Manifest;
+        use crate::runtime::{DenyPorts, Host, Limits};
+        use access_context::AccessContext;
+
+        let manifest = Arc::new(
+            serde_json::from_value::<Manifest>(json!({
+                "schemaVersion": 2,
+                "id": "sample.counter",
+                "name": "Sample counter",
+                "description": "Exercises the real module host",
+                "publisher": "Sample publisher",
+                "version": "1.0.0",
+                "requiresMoss": ">=0.1.0, <1.0.0",
+                "abi": "moss:module@1",
+                "capabilities": [{"port": "kv", "operations": ["get", "set"], "resources": ["counter"]}],
+                "icons": ["icons/counter.svg"],
+                "accounts": {"supportsUserDisable": true, "defaultEnabled": true},
+                "features": [{
+                    "remediations": [{"id": "check-permissions", "description": "Check the module permissions and registry trust", "path": "/settings/modules"}],
+                    "id": "sample.counter",
+                    "description": "Saves a value for the signed-in account through the host's key-value port",
+                    "errors": [{"code": "module-refused", "class": "permission", "description": "The host refused this module request", "remediationRef": "check-permissions"}]
+                }]
+            }))
+            .unwrap(),
+        );
+        let size_host = Host::new(Limits {
+            message_bytes: 2,
+            ..Limits::default()
+        })
+        .unwrap();
+        let too_large = size_host
+            .call(
+                b"",
+                manifest.clone(),
+                AccessContext::new(uuid::Uuid::new_v4(), "size-check"),
+                Arc::new(DenyPorts),
+                "job",
+                "{\"queue\":\"q\"}",
+            )
+            .unwrap_err();
+        assert_eq!(
+            classify_call_error(&too_large),
+            PassErrorKind::MessageTooLarge
+        );
+
+        let fuel_host = Host::new(Limits {
+            fuel: 1,
+            ..Limits::default()
+        })
+        .unwrap();
+        let wasm = wat::parse_str(include_str!("../sample/module.wat")).unwrap();
+        let out_of_fuel = fuel_host
+            .call(
+                &wasm,
+                manifest,
+                AccessContext::new(uuid::Uuid::new_v4(), "fuel-check"),
+                Arc::new(DenyPorts),
+                "health",
+                "{}",
+            )
+            .unwrap_err();
+        assert_eq!(
+            classify_call_error(&out_of_fuel),
+            PassErrorKind::FuelExhausted
+        );
+    }
 }

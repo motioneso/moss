@@ -45,7 +45,7 @@ fn rules() -> &'static Rules {
                 r"\b(?:order (?:is |has been )?(?:confirmed|confirmation|received)|(?:package|parcel|order|shipment) (?:has |was |is )?(?:been )?(?:shipped|delivered|sent|dispatched)|(?:shipping|delivery) confirmation|(?:booking|reservation) (?:is |has been )?(?:confirmed|confirmation)|payment (?:was |is |has been )?(?:received|confirmed|successful)|^receipt (?:for|of)|(?:purchase|payment|order) receipt|subscription (?:has been |was |is )?renewed)\b",
             ),
             invoice: re(
-                r"(?i)\b(?:invoice|bill|statement)\s*(?:number|no\.?|#)\s*:?\s*([a-z0-9-]+)",
+                r"(?i)\b(?:invoice|bill|statement)(?u:\s)*(?:number|no\.?|#)(?u:\s)*:?(?u:\s)*([a-z0-9-]+)",
             ),
             no_action: re(r"\bno (?:further )?action (?:is )?(?:needed|required)\b"),
             no_reply: re(r"\b(?:do not|don't) reply\b"),
@@ -219,4 +219,38 @@ pub fn assess(items: &[Value], now: DateTime<Utc>, zone: Tz) -> Assessment {
         "truncated": items.len() > EVIDENCE_CAP, "items": rows,
     });
     Assessment { evidence, eligible }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invoice_matching_accepts_unicode_no_break_spaces() {
+        let now = DateTime::parse_from_rfc3339("2026-12-17T20:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let items = vec![
+            json!({
+                "id": "bill-1",
+                "connectorAccountId": "acc-1",
+                "sender": "billing@example.test",
+                "subject": "Invoice\u{00A0}#\u{202F}INV-7788",
+                "snippet": "Balance due.",
+                "receivedAt": "2026-12-16T10:00:00Z",
+                "actionability": "needs_action"
+            }),
+            json!({
+                "id": "rcpt-1",
+                "connectorAccountId": "acc-1",
+                "sender": "billing@example.test",
+                "subject": "Payment received for Invoice\u{202F}no.\u{00A0}INV-7788",
+                "snippet": "Paid in full.",
+                "receivedAt": "2026-12-17T10:00:00Z",
+                "actionability": "receipt_or_notice"
+            }),
+        ];
+        let assessed = assess(&items, now, chrono_tz::America::Los_Angeles);
+        assert_eq!(assessed.evidence["items"][0]["status"], "settled");
+    }
 }

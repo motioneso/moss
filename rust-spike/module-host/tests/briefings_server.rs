@@ -226,17 +226,14 @@ fn installed_briefings_package_serves_routes_from_the_real_server() {
         wanted.push(("JS220_TASKS_PACKAGE", "tasks"));
     }
     let with_owners = std::env::var("JS378_TASKS_PACKAGE").is_ok();
-    let with_connectors = std::env::var("JS378_CONNECTORS_PACKAGE").is_ok();
     if with_owners {
         wanted = vec![
             ("JS378_TASKS_PACKAGE", "tasks"),
             ("JS378_CALENDAR_PACKAGE", "calendar"),
             ("JS378_EMAIL_PACKAGE", "email"),
+            ("JS378_CONNECTORS_PACKAGE", "connectors"),
+            ("JS235_BRIEFINGS_PACKAGE", "briefings"),
         ];
-        if with_connectors {
-            wanted.push(("JS378_CONNECTORS_PACKAGE", "connectors"));
-        }
-        wanted.push(("JS235_BRIEFINGS_PACKAGE", "briefings"));
     }
     let artifacts: Vec<Artifact> = wanted
         .iter()
@@ -830,7 +827,7 @@ fn installed_briefings_package_serves_routes_from_the_real_server() {
         }
         assert_eq!(call(Method::GET, "/source-signals", None, None).0, 401);
         println!("source switches live: Briefings, Email and Calendar agree, and the other person is unchanged");
-        if with_connectors {
+        {
             assert_eq!(
                 call(
                     Method::PATCH,

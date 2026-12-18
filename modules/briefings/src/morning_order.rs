@@ -57,15 +57,15 @@ fn patterns() -> &'static Patterns {
                 .expect("fixed pattern")
         };
         Patterns {
-            time: re(r"(?i)\b(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b"),
+            time: re(r"(?i)\b(\d{1,2})(?::(\d{2}))?(?u:\s)*(AM|PM)\b"),
             range: re(
-                r"(?i)\b(\d{1,2})(?::(\d{2}))?\s*(?:-|\u{2013}|\u{2014})\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\b",
+                r"(?i)\b(\d{1,2})(?::(\d{2}))?(?u:\s)*(?u:[-\u{2013}\u{2014}])(?u:\s)*(\d{1,2})(?::(\d{2}))?(?u:\s)*(AM|PM)\b",
             ),
             time24: re(r"\b([01]?\d|2[0-3]):([0-5]\d)\b"),
             tail: re(r"(?i)\b(news|sports?)\b"),
             digits: re(r"\d{1,2}(:\d{2})?"),
-            sentence_end: re(r"[.!?](\s|$)"),
-            list_start: re(r"^[-*]\s"),
+            sentence_end: re(r"[.!?]((?u:\s)|$)"),
+            list_start: re(r"^[-*](?u:\s)"),
         }
     })
 }
@@ -204,5 +204,20 @@ pub fn tidy_morning_sections(text: &str, event_titles: &[String], clock24: bool)
         ordered
     } else {
         format!("{}\n\n{ordered}", preamble.trim_end())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orders_sections_when_models_emit_unicode_no_break_spaces_before_am_pm() {
+        let input = "Good morning.\n\n## Afternoon\n2:00\u{2013}3:00\u{202F}PM review.\n\n## News\nTop story.\n\n## Morning\n9:15\u{00A0}AM stand-up.";
+        let tidied = tidy_morning_sections(input, &[], false);
+        assert_eq!(
+            tidied,
+            "Good morning.\n\n## Morning\n9:15\u{00A0}AM stand-up.\n\n## Afternoon\n2:00\u{2013}3:00\u{202F}PM review.\n\n## News\nTop story."
+        );
     }
 }
