@@ -235,8 +235,12 @@ a remote shell. The guards below cover sending as well as terminals.
 | **Drive** | Live terminal (type, attach), run a program, write a file, change a space's approval mode | Approved device **and** a fresh sign-in in the last 15 minutes, signed by that device's key or passkey; unlocks for 30 minutes idle, 4 hours at most |
 
 - **Approved devices.** The first device is approved at account setup. A new browser or phone
-  stays at Look until an already-approved device approves it, much as ring pairing already requires a signed-in browser session to approve an Android or
-  recording pairing code (read in code, `shell/app/src/companion.rs`, `safety-core/src/auth.rs`).
+  stays at Look until it signs in again and is then confirmed from the owner's email or an
+  already-approved device (Ben, 2026-12-18). Ring pairing already requires a signed-in browser
+  session to approve an Android or recording pairing code (read in code,
+  `shell/app/src/companion.rs`, `safety-core/src/auth.rs`). The harness enrols only keys an
+  enrolled device signed (below), so how an email-confirmed device reaches Drive is left to the
+  stage 5 spec.
 - **Drive is checked twice.** The server checks the session; the harness checks a signature from
   the device's own key. The phone and desktop apps keep that key in the operating system's key
   store. A browser uses a passkey. So a stolen cookie alone cannot open a terminal. Proposed;
@@ -437,6 +441,15 @@ Ben's review of the mockups (2026-12-18) set the conversation list:
 - An agent that goes idle or stops, or a merge that fails, keeps the task yellow and goes to the
   coordinator. None of these turn a task red.
 - The drawer stays docked on desktop. On the phone, opening it fills the screen.
+- Status dot colours are theme tokens (working, needs you, ready, waiting). Theme settings let each
+  person change them. Ready defaults to a brighter, readable green.
+
+Ben's answers to the mockups' open questions (2026-12-18):
+
+- A new space keeps its facts to itself until its sharing switch is on. Main Moss sees every space,
+  as chief of staff.
+- Devices move under You, and each person sees their own. An admin also sees everyone's.
+- A new device needs a fresh sign-in, then a confirmation from email or an already-approved device.
 
 ## 8. Questions for Ben
 

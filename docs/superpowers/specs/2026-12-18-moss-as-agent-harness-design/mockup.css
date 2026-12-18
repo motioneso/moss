@@ -1520,3 +1520,27 @@
 .mk-convo-tasks .jds-navindex__item {
   align-items: center;
 }
+
+/* Status dot colours. Theme settings let a person change each one. */
+
+:root {
+  --status-working: var(--amber);
+  --status-needs: var(--danger);
+  --status-ready: #279150;
+  --status-waiting: var(--ink-4);
+}
+[data-theme="dark"] {
+  --status-ready: #5cc283;
+}
+.jds-indicator--drift .jds-indicator__dot {
+  background: var(--status-working);
+}
+.jds-indicator--error .jds-indicator__dot {
+  background: var(--status-needs);
+}
+.jds-indicator--ready .jds-indicator__dot {
+  background: var(--status-ready);
+}
+.jds-indicator--idle .jds-indicator__dot {
+  background: var(--status-waiting);
+}
