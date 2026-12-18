@@ -60,7 +60,6 @@ pub fn SettingsForm(
             <h2>"Alerts"</h2>
             <Switch label="Raise important email in chat" checked=alerts_enabled busy
                 on_toggle=toggle("alertsEnabled")/>
-            <p class="jds-hint">"Important new emails appear as a short message from Moss in your main chat."</p>
             <Switch label="Quiet hours" checked=qh_enabled busy
                 on_toggle=toggle("quietHoursEnabled")/>
             <div class="email-quiet-hours">

@@ -46,8 +46,8 @@ fn stable_uuid(seed: &str) -> String {
 
 /// Enqueues an on-arrival understanding pass whenever a mail sync saves new messages.
 /// Uses a fresh idempotency key so a second arrival in the same minute (e.g. via IMAP IDLE)
-/// is never dropped against an already-completed pass; concurrent passes are serialized on
-/// the host by the per-owner alert lock and `pending()` skips already-analysed mail.
+/// is never dropped against an already-completed pass; concurrent alert posting is serialized
+/// on the host by the per-owner advisory lock and `alertedAt` watermark.
 pub fn enqueue_sync(host: &impl Host) -> Result<Value> {
     let context = host.call("context", "read", "call", json!({}))?;
     let now = context["now"]

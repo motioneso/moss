@@ -325,9 +325,31 @@ pub async fn process_alerts(cx: &DataContext, actor: Uuid) -> Result<AlertResult
         .query(&sql, &[&ALERT_WINDOW_HOURS, &MIN_CONFIDENCE])
         .await?;
     if rows.is_empty() {
+        // Recover any recent Main-chat email alert whose post-commit notify enqueue failed.
+        let unnotified: Option<Uuid> = cx
+            .db()
+            .query_opt(
+                "SELECT m.id FROM app.chat_messages m
+                  WHERE m.owner_user_id = app.current_actor_user_id()
+                    AND m.role = 'assistant'
+                    AND m.status = 'stored'
+                    AND m.model_metadata->'origin'->>'kind' = 'email_alert'
+                    AND m.created_at >= now() - make_interval(hours => $1)
+                    AND NOT EXISTS (
+                      SELECT 1 FROM app.notifications n
+                       WHERE n.recipient_user_id = app.current_actor_user_id()
+                         AND n.module_id = 'chat'
+                         AND n.event_key = 'email-alert:' || m.id::text
+                    )
+                  ORDER BY m.created_at DESC
+                  LIMIT 1",
+                &[&ALERT_WINDOW_HOURS],
+            )
+            .await?
+            .map(|r| r.get(0));
         return Ok(AlertResult {
             response: json!({"outcome": "none"}),
-            posted_message: None,
+            posted_message: unnotified,
         });
     }
 
@@ -378,6 +400,20 @@ pub async fn process_alerts(cx: &DataContext, actor: Uuid) -> Result<AlertResult
         }
     });
     chat_store::insert_assistant_message(cx.db(), thread, message_id, &body, Some(&origin), None)
+        .await?;
+    // Mark the conversation as holding outside mail content so YOLO policy and memory recall
+    // treat the thread as tainted (matching chat_provenance::OutsideSource::Mail).
+    cx.db()
+        .execute(
+            "INSERT INTO app.chat_conversation_provenance
+               (thread_id, owner_user_id, tainted_at, first_admission_path)
+             VALUES ($1, app.current_actor_user_id(), now(), 'module.email')
+             ON CONFLICT (thread_id) DO UPDATE
+               SET tainted_at = EXCLUDED.tainted_at,
+                   first_admission_path = EXCLUDED.first_admission_path
+             WHERE app.chat_conversation_provenance.tainted_at IS NULL",
+            &[&thread],
+        )
         .await?;
     chat_store::notify_arrival(cx.db(), ARRIVAL_CHANNEL, actor, thread, message_id).await?;
 

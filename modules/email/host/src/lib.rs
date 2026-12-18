@@ -83,7 +83,9 @@ impl Ports for EmailPorts {
             .map_err(|_| anyhow::anyhow!("Email deadline expired"))?
         })?;
         if let (Some(message_id), Some(queue)) = (posted_message, &self.alert_notify) {
-            let _ = queue.notify(scope.access().actor_user_id(), message_id);
+            if let Err(err) = queue.notify(scope.access().actor_user_id(), message_id) {
+                eprintln!("moss-email: failed to enqueue chat.email-notify: {err}");
+            }
         }
         Ok(result)
     }

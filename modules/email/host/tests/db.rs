@@ -1137,6 +1137,19 @@ fn chat_alerts_post_once_group_bursts_and_respect_quiet_hours_and_toggle() {
     assert!(!chat_rows[0].0.contains("Weekly digest"));
     assert_eq!(chat_rows[0].1["origin"]["kind"], "email_alert");
 
+    // Conversation provenance is marked as holding outside mail content.
+    let tainted: i64 = f.rt.block_on(async {
+        f.root
+            .query_one(
+                "SELECT count(*) FROM app.chat_conversation_provenance WHERE owner_user_id = $1 AND tainted_at IS NOT NULL AND first_admission_path = 'module.email'",
+                &[&f.a],
+            )
+            .await
+            .unwrap()
+            .get(0)
+    });
+    assert_eq!(tainted, 1);
+
     // Second alert run does NOT raise them again (alertedAt watermark is set).
     let second = f.call(f.a, "set", "email.chat-alert", json!({}));
     assert_eq!(second["outcome"], "none");

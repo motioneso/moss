@@ -1,5 +1,11 @@
 # Email package
 
+## 0.5.4
+
+- Add `email-understand` on-arrival job and `enqueueUnderstand` public API (24-hour window, daily cap, `alertedAt` watermark).
+- Raise newly understood important mail in the owner's Main chat with phone/desktop chat notifications and no bell items, marking Main chat provenance as holding outside mail content.
+- Add `GET`/`PUT /alert-settings` and Email settings controls for chat alerts and quiet hours.
+
 ## 0.5.3
 
 - Give the Email guest a bounded fuel allowance for collecting proactive signals. Initializing its text scrubbers exhausted the default allowance and left the email scan in `EmailCallFailed`.
