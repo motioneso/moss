@@ -27,8 +27,11 @@ async fn attempt(method: &str, path: &str, body: Value) -> Result<Value, (u16, S
                 .unwrap_or_default();
             let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             let status = parsed["status"].as_u64().unwrap_or(0) as u16;
-            let message = parsed["error"]
+            let message = parsed["body"]["error"]
                 .as_str()
+                .or(parsed["body"]["message"].as_str())
+                .or(parsed["body"].as_str())
+                .or(parsed["error"].as_str())
                 .or(parsed["message"].as_str())
                 .unwrap_or("")
                 .to_string();
