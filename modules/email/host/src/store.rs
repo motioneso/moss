@@ -63,7 +63,12 @@ pub async fn run(cx: &DataContext, request: &Request) -> Result<Value> {
     let p = &request.parameters;
     match (request.operation.as_str(), request.resource.as_str()) {
         ("get", "email.messages") => {
-            let page = p["limit"].as_i64().map(|limit| (limit.clamp(1, 500), p["offset"].as_i64().unwrap_or(0).max(0)));
+            let page = p["limit"].as_i64().map(|limit| {
+                (
+                    limit.clamp(1, 500),
+                    p["offset"].as_i64().unwrap_or(0).max(0),
+                )
+            });
             messages(cx, p["id"].as_str(), page).await
         }
         ("get", "email.preferences") => {
@@ -152,7 +157,10 @@ async fn set_preferences(cx: &DataContext, p: &Value) -> Result<Value> {
             bail!("Unknown email preference");
         }
         if key == TASK_MODE {
-            if !matches!(value.as_str(), Some("off" | "suggest" | "auto_safe" | "auto")) {
+            if !matches!(
+                value.as_str(),
+                Some("off" | "suggest" | "auto_safe" | "auto")
+            ) {
                 bail!("Invalid task creation mode");
             }
         } else if !value.is_boolean() {
@@ -168,17 +176,22 @@ async fn set_preferences(cx: &DataContext, p: &Value) -> Result<Value> {
 async fn stored(cx: &DataContext, key: &str) -> Result<Value> {
     let row = cx
         .db()
-        .query_opt("SELECT value_json FROM app.preferences WHERE key = $1", &[&key])
+        .query_opt(
+            "SELECT value_json FROM app.preferences WHERE key = $1",
+            &[&key],
+        )
         .await?;
     Ok(row.map(|row| row.get(0)).unwrap_or(Value::Null))
 }
 
 async fn source(cx: &DataContext) -> Result<Value> {
     let behaviors = stored(cx, "sourceBehaviors").await?;
-    Ok(match behaviors.get(BRIEFINGS_ENTRY).and_then(Value::as_bool) {
-        Some(enabled) => json!({"enabled":enabled}),
-        None => json!({}),
-    })
+    Ok(
+        match behaviors.get(BRIEFINGS_ENTRY).and_then(Value::as_bool) {
+            Some(enabled) => json!({"enabled":enabled}),
+            None => json!({}),
+        },
+    )
 }
 
 /// Merges only the briefings entry so sibling modules' entries survive.
@@ -293,8 +306,18 @@ async fn insert(cx: &DataContext, p: &Value) -> Result<Value> {
         .query_one(
             &sql,
             &[
-                &account, &sender, &recipients, &subject, &snippet, &excerpt, &received,
-                &external, &metadata, &summary, &signals, &f.get("signals").is_some_and(Value::is_object),
+                &account,
+                &sender,
+                &recipients,
+                &subject,
+                &snippet,
+                &excerpt,
+                &received,
+                &external,
+                &metadata,
+                &summary,
+                &signals,
+                &f.get("signals").is_some_and(Value::is_object),
             ],
         )
         .await;
@@ -354,7 +377,12 @@ async fn cache_keys(cx: &DataContext, p: &Value) -> Result<Value> {
 }
 
 fn strings(value: &Value) -> Vec<String> {
-    value.as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect()
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect()
 }
 
 /// Deletes the account's cached messages with the given key prefix and a received time
@@ -368,7 +396,13 @@ async fn prune(cx: &DataContext, p: &Value) -> Result<Value> {
         return Ok(json!({"deleted":0}));
     };
     let keep = strings(&p["keep"]);
-    let like = format!("{}%", prefix.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    let like = format!(
+        "{}%",
+        prefix
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    );
     let deleted = cx
         .db()
         .execute(
@@ -388,7 +422,10 @@ async fn update(cx: &DataContext, p: &Value) -> Result<Value> {
     };
     let touched = cx
         .db()
-        .execute("UPDATE app.email_messages SET updated_at = now() WHERE id = $1", &[&id])
+        .execute(
+            "UPDATE app.email_messages SET updated_at = now() WHERE id = $1",
+            &[&id],
+        )
         .await?;
     if touched == 0 {
         return Ok(Value::Null);
@@ -424,10 +461,15 @@ async fn update(cx: &DataContext, p: &Value) -> Result<Value> {
             )
             .await?;
     }
-    for (name, column) in [("externalMetadata", "external_metadata"), ("signals", "signals")] {
+    for (name, column) in [
+        ("externalMetadata", "external_metadata"),
+        ("signals", "signals"),
+    ] {
         if f.get(name).is_some() {
             let sql = format!("UPDATE app.email_messages SET {column} = $2 WHERE id = $1");
-            cx.db().execute(&sql, &[&id, &object_or_empty(f, name)]).await?;
+            cx.db()
+                .execute(&sql, &[&id, &object_or_empty(f, name)])
+                .await?;
         }
     }
     let sql = format!("{} WHERE m.id = $1", message_select(TABLE));

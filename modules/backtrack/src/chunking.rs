@@ -31,7 +31,13 @@ fn char_weight(c: char) -> usize {
     }
     // Both orders, since a lowercase can add code points and so can a decomposition.
     let lower_first = c.to_lowercase().nfd().count();
-    let decompose_first = c.to_string().nfd().collect::<String>().to_lowercase().chars().count();
+    let decompose_first = c
+        .to_string()
+        .nfd()
+        .collect::<String>()
+        .to_lowercase()
+        .chars()
+        .count();
     lower_first.max(decompose_first)
 }
 
@@ -58,7 +64,11 @@ fn cut_to_budget(run: &str) -> Vec<String> {
             self.weight += text_weight;
         }
     }
-    let mut cut = Cut { pieces: Vec::new(), current: String::new(), weight: 0 };
+    let mut cut = Cut {
+        pieces: Vec::new(),
+        current: String::new(),
+        weight: 0,
+    };
     for word in run.split_inclusive(is_space) {
         let word_weight = estimate_tokens(word);
         if word_weight <= CHUNK_TOKEN_BUDGET {
@@ -102,17 +112,30 @@ pub fn split_segment_text(window_title: &str, address: Option<&str>, body: &str)
     let mut line = 0;
 
     // `end_line` is the line the next text starts on, one past this chunk when it ends in a newline.
-    let flush = |current: &mut String, start_line: usize, end_line: usize, chunks: &mut Vec<TextChunk>| {
-        let text = trimmed(current).to_owned();
-        let line_end = start_line.max(if current.ends_with('\n') { end_line.saturating_sub(1) } else { end_line });
-        if !text.is_empty() {
-            chunks.push(TextChunk { text, line_start: start_line, line_end });
-        }
-        current.clear();
-    };
+    let flush =
+        |current: &mut String, start_line: usize, end_line: usize, chunks: &mut Vec<TextChunk>| {
+            let text = trimmed(current).to_owned();
+            let line_end = start_line.max(if current.ends_with('\n') {
+                end_line.saturating_sub(1)
+            } else {
+                end_line
+            });
+            if !text.is_empty() {
+                chunks.push(TextChunk {
+                    text,
+                    line_start: start_line,
+                    line_end,
+                });
+            }
+            current.clear();
+        };
 
     for unit in joined.split_inclusive('\n') {
-        let pieces = if estimate_tokens(unit) > CHUNK_TOKEN_BUDGET { cut_to_budget(unit) } else { vec![unit.to_owned()] };
+        let pieces = if estimate_tokens(unit) > CHUNK_TOKEN_BUDGET {
+            cut_to_budget(unit)
+        } else {
+            vec![unit.to_owned()]
+        };
         for piece in pieces {
             let weight = estimate_tokens(&piece);
             if !current.is_empty() && current_weight + weight > CHUNK_TOKEN_BUDGET {
