@@ -16,7 +16,7 @@ Two phases with a kill gate between them.
 | Phase | Parts | What it proves                                                                                      |
 | ----- | ----- | --------------------------------------------------------------------------------------------------- |
 | 1     | P1–P2 | Moss can drive herdr through herdr's own service: same statuses, stable chats, send and accept work |
-| 2     | P3–P8 | Moss links, keeps chats, shows them, takes orders from approved devices, and remembers              |
+| 2     | P3–P7 | Moss links, keeps chats, shows them, takes orders from the linked account, and remembers            |
 
 Phase 1 touches no Moss server code, database or screen. It is cheap to throw away. Phase 2 is planned
 to contract level; each builder re-checks the seams it touches before starting.
@@ -28,13 +28,11 @@ to contract level; each builder re-checks the seams it touches before starting.
 | —    | **Kill gate**                                                       | P2         | Coordinator reports; Ben decides                                             |
 | P3   | Storage, linking, the server-held adapter, overview routes          | gate       | Start links on a dev instance; overview route matches the probe              |
 | P4   | Chat keeping and history import, with their routes                  | P3         | A new coordinator message lands in storage; import counts                    |
-| P5   | Approved devices: device cookie, approval list, the request check   | P3         | A second browser is refused until approved from the first                    |
-| P6   | Drawer, agent chat with composer, device check, dot colours         | P4, P5     | Browser test on a dev instance; a sent message reaches a scratch coordinator |
-| P7   | Agents pages, task board with Accept, Move from herdr               | P4, P5     | Browser test; Accept on a scratch task; import card counts                   |
-| P8   | Search, recall tool, notes section, the learn-facts switch, export  | P4         | A recall answer quoting an agent chat; the day's notes section               |
+| P5   | Drawer, agent chat with composer, owner check, dot colours          | P4         | Browser test on a dev instance; a sent message reaches a scratch coordinator |
+| P6   | Agents pages, task board with Accept, Move from herdr               | P4         | Browser test; Accept on a scratch task; import card counts                   |
+| P7   | Search, recall tool, notes section, the learn-facts switch, export  | P4         | A recall answer quoting an agent chat; the day's notes section               |
 
-P5 can run in parallel with P4. P6 and P7 can run in parallel after P4 and P5. P8 can run in parallel
-with P5, P6 and P7.
+P5, P6 and P7 can run in parallel after P4.
 
 ## Verified seams
 
@@ -65,9 +63,7 @@ Read on 2026-12-18 in this worktree unless marked otherwise.
 | Job worker runs in the server process with injected services                     | `rust-spike/shell/app/src/main.rs:813`                                                                 |
 | The server already holds a long-lived connection manager                         | `rust-spike/shell/app/src/modules.rs:359-363` (`ServerModules`, IMAP idle)                             |
 | Admin check                                                                      | `rust-spike/shell/app/src/yolo_routes.rs:210-216` (`app.current_actor_is_admin()`)                     |
-| Only companion apps carry a device; a browser sign-in carries none               | `rust-spike/network/src/web.rs:440-480`; `companion.rs:476` (`device_of`) reads that map only          |
-| Device credentials live behind the auth boundary, hashed, auth role only         | `infra/postgres/migrations/0238_companion_devices.sql:1-11`                                            |
-| A sign-in session records when it started                                        | `infra/postgres/migrations/0004_auth_workspaces_settings.sql:27-36` (`created_at`)                     |
+| A companion device credential opens only its own short list of paths             | `rust-spike/network/src/web.rs:440-447`                                                                |
 | Mail goes out only through a person's own mail connector                         | SMTP code lives in the mail connector and test stand-ins (`rust-spike/standins/src/smtp.rs`)           |
 | Vault writes through an access-checked context                                   | `rust-spike/vault/src/lib.rs:341-354` (`VaultContext`)                                                 |
 | Secret redaction                                                                 | `rust-spike/safety-core/src/redact.rs:95`                                                              |
@@ -102,14 +98,12 @@ herdr's service, read in Ben's herdr service fork on the server (not in this rep
 
 ### Open questions (each with an owner)
 
-| Id  | Question                                                                                                                                                                                  | Owner       | Blocks |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------ |
-| O1  | Is a herdr message id stable across reconnects and service restarts?                                                                                                                      | P2 builder  | gate   |
-| O2  | Do the window and Moss both watching the same chats change what herdr does (read marks, unread)?                                                                                          | P2 builder  | gate   |
-| O3  | Which clients sign in with a bearer token, which `resolve_access` checks first? They get no device cookie and stay look-only; if the phone or desktop app is one, P5 adds a device for it | P5 builder  | P5     |
-| O4  | Which scratch space and throwaway task the live proofs for send and Accept use                                                                                                            | Coordinator | P6, P7 |
-| O5  | Which task field carries the agent's ready summary? If none, the notes section shows the facts line                                                                                       | P2 builder  | P8     |
-| O6  | Ben's answer on approved devices in stage 1 (asked 2026-12-18; P5 is written on the recommended option)                                                                                   | Coordinator | P5     |
+| Id  | Question                                                                                            | Owner       | Blocks |
+| --- | --------------------------------------------------------------------------------------------------- | ----------- | ------ |
+| O1  | Is a herdr message id stable across reconnects and service restarts?                                | P2 builder  | gate   |
+| O2  | Do the window and Moss both watching the same chats change what herdr does (read marks, unread)?    | P2 builder  | gate   |
+| O4  | Which scratch space and throwaway task the live proofs for send and Accept use                      | Coordinator | P5, P6 |
+| O5  | Which task field carries the agent's ready summary? If none, the notes section shows the facts line | P2 builder  | P7     |
 
 ## Determinism boundary
 
@@ -417,92 +411,7 @@ Live proof on a dev instance linked to the server's herdr: a line written to the
 from herdr's own window appears in `GET /api/agents/threads/{id}/messages` within ten seconds; an
 import run on a scratch space with a small export file reports the expected counts.
 
-## P5. Approved devices
-
-Written on the recommended answer to O6. If Ben picks another option, P5 shrinks or goes and P6 and P7
-change their device check to match.
-
-Migration `infra/postgres/migrations/0376_approved_devices.sql` (core auth, beside 0238):
-
-```sql
-CREATE TABLE app.approved_devices (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
-  cookie_hash text NOT NULL UNIQUE,
-  label text NOT NULL CHECK (char_length(label) BETWEEN 1 AND 64),
-  signed_in_at timestamptz NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  approved_at timestamptz,
-  approved_by uuid REFERENCES app.approved_devices(id) ON DELETE SET NULL,
-  removed_at timestamptz,
-  last_seen_at timestamptz
-);
-```
-
-- Row-level security forced; grants to the auth runtime role only, as 0238. The app and worker roles
-  get none, so no module or job reads a cookie hash.
-- The server reaches the table only through `SECURITY DEFINER` functions called on the
-  `platform.app.client()` connection, as `app.resolve_companion_device` is
-  (`rust-spike/safety-core/src/companion_gate.rs:143-147`): `app.device_state(cookie_hash, user_id)`,
-  `app.register_device(...)`, `app.approve_device(...)`, `app.remove_device(...)`. Each is
-  `REVOKE ALL … FROM PUBLIC` and granted to the app role only.
-- The cookie value is 32 random bytes; only its sha256 is stored. Cookie flags: `HttpOnly`,
-  `SameSite=Strict`, `Secure` when the request is https, `Path=/`.
-
-Files:
-
-- `rust-spike/safety-core/src/approved_devices.rs`:
-
-```rust
-pub struct DeviceId(pub Uuid);
-pub enum DeviceState { Approved(DeviceId), Pending(DeviceId), Unknown }
-pub async fn device_state(platform: &Platform, headers: &HeaderMap, actor: Uuid) -> Result<DeviceState, ApiError>;
-pub async fn approved_device(platform: &Platform, headers: &HeaderMap, actor: Uuid) -> Result<DeviceId, ApiError>;
-pub async fn ensure_device_cookie(platform: &Platform, headers: &HeaderMap, actor: Uuid, session_started: SystemTime)
-    -> Result<Option<SetCookie>, ApiError>;
-```
-
-- `rust-spike/shell/app/src/devices_routes.rs`, registered in `shell_routes.rs`:
-
-| Route                            | Who                                  | Does                                                  |
-| -------------------------------- | ------------------------------------ | ----------------------------------------------------- |
-| `GET /api/devices`               | any signed-in account                | own devices: label, state, signed-in time, last seen  |
-| `POST /api/devices/{id}/approve` | own account, from an approved device | approves a pending device signed in within 15 minutes |
-| `POST /api/devices/{id}/remove`  | own account, from an approved device | marks it removed; its next order is refused           |
-
-- `ensure_device_cookie` runs in `rust-spike/network/src/web.rs` right after `auth::resolve_access`
-  for a session-cookie request. `session_started` is the session row's `created_at`. A bearer-token
-  client gets no device in stage 1 and stays read-only (O3).
-- P5 changes the link route (P3) to call `app.approve_device` inside the link's transaction, on the same
-  app connection. If either fails, neither is stored. On an install linked before P5 lands, the first device is approved with the server command.
-- Approving posts one chat message to the owner, rendered from the device row (design note: alerts).
-- Recovery on the server: `moss-server devices approve <device id>`.
-- A Devices list in Settings; app-map entries for it in `packages/shared/src/app-map-core.ts`.
-
-Tests:
-
-- A device signed in 16 minutes ago cannot be approved. Fails if the freshness check is skipped.
-- Approve and remove from an unapproved device get 403.
-- Account B cannot see, approve or remove account A's devices. Observed failing with the policy dropped.
-- A removed device's next `approved_device` call fails.
-- The raw cookie value appears in no log line and no response body except its own `Set-Cookie`.
-  Observed failing with the logging guard removed.
-
-Checks, each expected `EXIT=0`:
-
-```bash
-pnpm check:migration-numbers > /tmp/p5-migrations.log 2>&1; echo "EXIT=$?"
-cargo test --manifest-path rust-spike/safety-core/Cargo.toml > /tmp/p5-safety.log 2>&1; echo "EXIT=$?"
-cargo test --manifest-path rust-spike/shell/Cargo.toml > /tmp/p5-shell.log 2>&1; echo "EXIT=$?"
-```
-
-Then the full gate.
-
-Live proof on a dev instance: the admin's browser presses Start and is approved; a second browser
-signs in as the same account and is pending; approve it from the first; remove it again. Evidence is
-`GET /api/devices` output after each step and the chat message's stored row.
-
-## P6. Drawer, agent chat, device check, dot colours
+## P5. Drawer, agent chat, owner check, dot colours
 
 Files: `rust-spike/shell/ui/src/agents_drawer.rs`, `rust-spike/shell/ui/src/agent_chat.rs`, edits in
 `rust-spike/shell/ui/src/chat.rs`; CSS tokens beside the indicator styles in `packages/ui/src/styles/`;
@@ -510,7 +419,7 @@ the Task colours row in `rust-spike/shell/app/src/profile_settings.rs`.
 
 Route: `POST /api/agents/chats/{key}/send`.
 
-- `send` requires an approved device (P5's `approved_device`) and a key that is some space's
+- `send` requires that the actor is the linked account (`link_owner`) and a key that is some space's
   `coordinator` in the backend's overview. It never parses the key's text. Otherwise 403 and the screen
   shows **Look only**.
 - Tokens `--jds-task-working`, `--jds-task-needs-you`, `--jds-task-ready`, `--jds-task-waiting`.
@@ -524,26 +433,26 @@ live proof):
 
 - Drawer order: Moss, side chats, then spaces with coordinator and task rows. Desktop and phone
   widths by layout assertions.
-- A browser session on an unapproved device sees **Look only** and no composer; `send` returns 403.
-- An approved device sees the composer on a coordinator chat and none on a task chat; `send` to a task
+- Another signed-in account gets 403 from `send`. Fails if the owner check is skipped.
+- The linked account sees the composer on a coordinator chat and none on a task chat; `send` to a task
   chat's key returns 403.
 - Each status shows its dot token. Fails if a status is coloured by a fallback.
 
 Checks: `pnpm check:design-tokens` and `pnpm check:ui-classes`, each `> /tmp/p5-<name>.log 2>&1; echo
 "EXIT=$?"`, expect `EXIT=0`.
 
-Checks also: `cargo test --manifest-path rust-spike/shell/Cargo.toml > /tmp/p6-shell.log 2>&1; echo
+Checks also: `cargo test --manifest-path rust-spike/shell/Cargo.toml > /tmp/p5-shell.log 2>&1; echo
 "EXIT=$?"`, expect `EXIT=0`; then the full gate.
 
-Live proof: from an approved device on a dev instance, send one line to the scratch coordinator; herdr's
+Live proof: signed in as the linked account on a dev instance, send one line to the scratch coordinator; herdr's
 window shows it as the person's message. Evidence is the herdr chat record and the route's reply.
 
-## P7. Agents pages, task board with Accept, Move from herdr
+## P6. Agents pages, task board with Accept, Move from herdr
 
 Files: `rust-spike/shell/ui/src/agents_pages.rs`, `rust-spike/shell/ui/src/move_from_herdr.rs`; the
 sidebar item in `rust-spike/shell/contract/src/stub.rs`.
 
-Route: `POST /api/agents/tasks/{ref}/accept` (`{ comment? }`), approved device required.
+Route: `POST /api/agents/tasks/{ref}/accept` (`{ comment? }`), the linked account only.
 
 - Spaces list (name, folder, whether the coordinator runs, open tasks, the learn-facts switch), space
   page (Tasks, Chats, Artifacts as a list from `Overview.artifacts`), Move from herdr card for admins only,
@@ -552,21 +461,21 @@ Route: `POST /api/agents/tasks/{ref}/accept` (`{ comment? }`), approved device r
 
 Tests:
 
-- Accept shows only on Ready tasks on an approved device; the route refuses otherwise.
+- Accept shows only on Ready tasks, to the linked account; the route refuses otherwise.
 - A non-admin never sees the Move from herdr card.
 - The card shows the linked account name from the link record.
 
-Checks: `cargo test --manifest-path rust-spike/shell/Cargo.toml > /tmp/p7-shell.log 2>&1; echo
-"EXIT=$?"`, `pnpm check:design-tokens > /tmp/p7-tokens.log 2>&1; echo "EXIT=$?"` and
-`pnpm check:ui-classes > /tmp/p7-classes.log 2>&1; echo "EXIT=$?"`, each expected `EXIT=0`; then the full
+Checks: `cargo test --manifest-path rust-spike/shell/Cargo.toml > /tmp/p6-shell.log 2>&1; echo
+"EXIT=$?"`, `pnpm check:design-tokens > /tmp/p6-tokens.log 2>&1; echo "EXIT=$?"` and
+`pnpm check:ui-classes > /tmp/p6-classes.log 2>&1; echo "EXIT=$?"`, each expected `EXIT=0`; then the full
 gate.
 
-Live proof: Accept the throwaway scratch task from an approved device; herdr's own task list shows it
+Live proof: Accept the throwaway scratch task as the linked account; herdr's own task list shows it
 accepted. Run an import with Import notes on; the note files appear under `Agents/<space>/`.
 
-## P8. Memory
+## P7. Memory
 
-Migration `packages/memory/sql/0377_agent_chat_memory.sql`:
+Migration `packages/memory/sql/0376_agent_chat_memory.sql`:
 
 - Drop and re-add `memory_chunks_source_kind_check` (and the file-index one from 0040) with
   `'agent_chat'` added.
@@ -587,7 +496,7 @@ Files:
   when the space's learn switch is on and it stored at least one new message.
 - Fact readers in stage 1 are main Moss and its side chats, acting as the owner, plus the export. Main
   Moss sees every space (ruling), so there is nothing for a sharing switch to gate yet. The sharing
-  switch and its filter arrive with the first reader scoped to one space. P8 adds no share column.
+  switch and its filter arrive with the first reader scoped to one space. P7 adds no share column.
 - `rust-spike/host-jobs/src/archive_job.rs` — leave `surface = 'agent'` out of the existing sections;
   add one section per space from the backend's overview.
 - `rust-spike/host-jobs/tools/gen_export_sql.py` — add the agent side tables to the account export, then
@@ -606,10 +515,10 @@ Tests:
 Checks, each expected `EXIT=0`:
 
 ```bash
-cargo test --manifest-path rust-spike/host-jobs/Cargo.toml > /tmp/p8-host-jobs.log 2>&1; echo "EXIT=$?"
-cargo test --manifest-path rust-spike/shell/Cargo.toml > /tmp/p8-shell.log 2>&1; echo "EXIT=$?"
-python3 -I rust-spike/host-jobs/tools/gen_export_sql.py > /tmp/p8-gen.log 2>&1; echo "EXIT=$?"
-git diff --exit-code rust-spike/host-jobs/src/export_sql.rs > /tmp/p8-gen-diff.log 2>&1; echo "EXIT=$?"
+cargo test --manifest-path rust-spike/host-jobs/Cargo.toml > /tmp/p7-host-jobs.log 2>&1; echo "EXIT=$?"
+cargo test --manifest-path rust-spike/shell/Cargo.toml > /tmp/p7-shell.log 2>&1; echo "EXIT=$?"
+python3 -I rust-spike/host-jobs/tools/gen_export_sql.py > /tmp/p7-gen.log 2>&1; echo "EXIT=$?"
+git diff --exit-code rust-spike/host-jobs/src/export_sql.rs > /tmp/p7-gen-diff.log 2>&1; echo "EXIT=$?"
 ```
 
 The last line runs after the commit, so it proves the committed file matches the generator.
@@ -637,30 +546,37 @@ scripts/run-gate.sh wait --follow --log <the log path start printed> > /tmp/gate
 | -------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------- |
 | Link-code lookup and startup owner lookup cannot pass owner-only RLS | Fixed        | Codes are gone (Start only); `app.agent_link_owner()` added in P3 |
 | Worker role cannot insert agent threads or messages                  | Fixed        | 0345:11-32 read; P3 adds two worker insert policies               |
-| Copying chat's embed job keeps one chunk per thread                  | Fixed        | model_jobs.rs:592 read; P8 keys chunks per message                |
-| Facts have no space column; episode source kinds are a CHECK         | Fixed        | 0118 read; P8 adds `agent_space_id`                               |
-| UI planned before the data it shows; no import routes; P6 too large  | Fixed        | P4 holds keeping and import routes; UI split into P6 and P7       |
+| Copying chat's embed job keeps one chunk per thread                  | Fixed        | model_jobs.rs:592 read; P7 keys chunks per message                |
+| Facts have no space column; episode source kinds are a CHECK         | Fixed        | 0118 read; P7 adds `agent_space_id`                               |
+| UI planned before the data it shows; no import routes; P5 too large  | Fixed        | P4 holds keeping and import routes; UI split into P5 and P6       |
 | Screenshots named as live evidence                                   | Fixed        | DEVELOPMENT_STANDARDS.md:112; evidence is output and diffs        |
-| Gate command lacked its subcommands; design checks missing           | Fixed        | run-gate.sh:987-993; P6 names both checks                         |
+| Gate command lacked its subcommands; design checks missing           | Fixed        | run-gate.sh:987-993; P5 names both checks                         |
 | A new policy cannot block shares (policies are permissive)           | Fixed        | A trigger on `app.shares` refuses agent threads                   |
-| Forged senders could yield volunteered facts                         | Fixed        | extract_facts.rs:375, :620; P8 forces inferred                    |
+| Forged senders could yield volunteered facts                         | Fixed        | extract_facts.rs:375, :620; P7 forces inferred                    |
 | "Ben" is a personal name in a public repo                            | Not a defect | Repo docs and CLAUDE.md cite Ben's rulings by name throughout     |
 | App-map integrity test not named                                     | Fixed        | P3 names `tests/unit/app-map-integrity.test.ts`                   |
 
 The round 1 review read the earlier bridge-based draft. Findings about the bridge, its log reader and
 link codes no longer apply because those parts are gone.
 
-| Finding (review round 2, Gemini)                                                 | Verdict | Evidence or action                                                                            |
-| -------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------- |
-| A browser sign-in carries no device, so the paired-device check refuses everyone | Fixed   | web.rs:440-480 read; new P5 adds approved devices; question O6 to Ben                         |
-| The seam types miss folder, coordinator state, artifacts, program, times         | Fixed   | types.ts:79-135, :302-337, :460-475, :850 read; P1 types extended; O5                         |
-| Nothing enforces the share switch                                                | Fixed   | Only extraction and export read facts; share switch deferred to the first space-scoped reader |
-| Note ids and space names could escape the notes folder                           | Fixed   | P4 id pattern, caps, parent-folder check and a traversal test                                 |
-| Worker cannot update thread activity; export keys could collide                  | Fixed   | 0036:16, 0320:11 read; the worker never updates threads; kind joins the unique key            |
-| The plan edits a generated file                                                  | Fixed   | export_sql.rs:1 read; P8 edits the generator and checks the output                            |
-| Parts lack exact check commands                                                  | Fixed   | Each part lists unpiped commands with expected exit codes                                     |
-| Queued shown yellow; a status that does not exist                                | Fixed   | Design note line 441; Queued is grey; Waiting removed                                         |
-| Done tasks are in herdr's snapshot for seven days only                           | Fixed   | compat.ts:376; P4 and spec 5.3 say so                                                         |
-| The send check could parse herdr's key text                                      | Fixed   | P6 checks the key against the overview's coordinators                                         |
-| Wildcard file names and a drifted line in the seams table                        | Fixed   | Globs dropped; extraction line now :621-628                                                   |
-| Episodes' source kind decision unstated                                          | Fixed   | P8 states episodes keep `'chat'`                                                              |
+| Finding (review round 2, Gemini)                                                 | Verdict | Evidence or action                                                                                                 |
+| -------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
+| A browser sign-in carries no device, so the paired-device check refuses everyone | Ruled   | web.rs:440-480 read; Ben chose any signed-in session of the linked account for stage 1; device approval is stage 2 |
+| The seam types miss folder, coordinator state, artifacts, program, times         | Fixed   | types.ts:79-135, :302-337, :460-475, :850 read; P1 types extended; O5                                              |
+| Nothing enforces the share switch                                                | Fixed   | Only extraction and export read facts; share switch deferred to the first space-scoped reader                      |
+| Note ids and space names could escape the notes folder                           | Fixed   | P4 id pattern, caps, parent-folder check and a traversal test                                                      |
+| Worker cannot update thread activity; export keys could collide                  | Fixed   | 0036:16, 0320:11 read; the worker never updates threads; kind joins the unique key                                 |
+| The plan edits a generated file                                                  | Fixed   | export_sql.rs:1 read; P7 edits the generator and checks the output                                                 |
+| Parts lack exact check commands                                                  | Fixed   | Each part lists unpiped commands with expected exit codes                                                          |
+| Queued shown yellow; a status that does not exist                                | Fixed   | Design note line 441; Queued is grey; Waiting removed                                                              |
+| Done tasks are in herdr's snapshot for seven days only                           | Fixed   | compat.ts:376; P4 and spec 5.3 say so                                                                              |
+| The send check could parse herdr's key text                                      | Fixed   | P5 checks the key against the overview's coordinators                                                              |
+| Wildcard file names and a drifted line in the seams table                        | Fixed   | Globs dropped; extraction line now :621-628                                                                        |
+| Episodes' source kind decision unstated                                          | Fixed   | P7 states episodes keep `'chat'`                                                                                   |
+
+Rulings after review (coordinator, relaying Ben, 2026-12-18):
+
+| Ruling                                                                                                       | Effect on the plan                                                                                   |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| Any signed-in session of the linked account may send and accept in stage 1; device approval comes in stage 2 | The approved-devices part is removed; parts after it are renumbered (drawer P5, pages P6, memory P7) |
+| The per-space sharing switch waits, on condition every agent-chat fact is tagged with its space now          | P7 tests the tag; no backfill later                                                                  |

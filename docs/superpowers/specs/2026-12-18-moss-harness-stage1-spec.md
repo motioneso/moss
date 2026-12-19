@@ -23,7 +23,7 @@ After stage 1 the person can:
 - open the drawer and see Moss, its side chats, then one coordinator per space with its tasks
   underneath, each with the status herdr's task panel shows;
 - open any coordinator or task chat and read it;
-- write to a coordinator and accept a ready task, from an approved device;
+- write to a coordinator and accept a ready task, while signed in as the linked account;
 - ask main Moss about anything said in an agent chat;
 - do the same on the phone, where the drawer fills the screen.
 
@@ -45,7 +45,7 @@ Rulings that also bind this spec (Ben, 2026-12-18):
 | Drawer    | Moss main chat, side chats, then one coordinator per space with its tasks; Expand opens task chats and the board           |
 | Layout    | Docked on desktop, full screen on phone                                                                                    |
 | Dots      | Steady. Yellow working, red needs you, green ready (Merging is green with a label), grey waiting. Colours are theme tokens |
-| Orders    | Only from approved devices. A new device needs a fresh sign-in plus confirmation                                           |
+| Orders    | Only from approved devices. A new device needs a fresh sign-in plus confirmation. Stage 1 exception in 7.6                 |
 | Tags      | A level tag shows only when access is limited                                                                              |
 | Spaces    | A space is a folder                                                                                                        |
 | Facts     | A space's facts stay in that space until its sharing switch is on; main Moss sees every space                              |
@@ -66,7 +66,6 @@ Every security statement carries a mark, as in the design note: **read in code**
 | History import   | Chats herdr still serves, plus each coordinator's export file for older chats and notes                                          |
 | Drawer and chats | The conversation list and agent chats from mockups 01 and 02, with a composer on coordinator chats                               |
 | Agents pages     | Spaces list, a space page with its task board and Accept, and Move from herdr (mockups 06, 07, 13), cut to what stage 1 can do   |
-| Approved devices | The browser that pressed Start is approved; another browser or phone reads until approved from an approved one                   |
 | Memory           | Agent turns become searchable; one "search agent chats" tool; the daily notes gain a section per space; a facts switch per space |
 | Dot colours      | Four theme tokens and an Appearance setting to change them                                                                       |
 
@@ -234,7 +233,7 @@ is absent, not disabled.
 
 - Order: Moss main chat, side chats, then each space with its coordinator row and task rows.
 - Task rows: key, title, a steady status dot, the status word and the status line. Done tasks drop
-  off. A ready task shows Accept on an approved device.
+  off. A ready task shows Accept to the linked account.
 - Expand shows each task's chat and a link to the space's task board.
 - herdr not reachable: spaces stay from storage; task rows give way to one line saying so.
 - Not linked: one row under Moss that opens Move from herdr (admins only, 7.3).
@@ -243,8 +242,8 @@ is absent, not disabled.
 
 - A bar under the header: the agent program and, where it applies, the **Look only** tag and the
   **Unmarked senders** chip.
-- Coordinator chats on an approved device get the composer. Task chats are read-only in stage 1 and
-  carry **Look only**, as does every agent chat on a device that is not approved.
+- Coordinator chats get the composer for the linked account. Task chats are read-only in stage 1 and
+  carry **Look only**.
 - Sending goes to herdr as the person's message, word for word.
 - The messages come from the backend while the chat is open, and from storage when herdr is down.
 
@@ -267,8 +266,8 @@ is absent, not disabled.
 
 - An **Agents** sidebar item opens the spaces list: name, folder, whether the coordinator runs, open
   tasks, and the learn-facts switch.
-- A space page: Tasks tab with the board (columns by status; Accept on ready tasks on an approved
-  device), Chats tab, Artifacts tab (a list only).
+- A space page: Tasks tab with the board (columns by status; Accept on ready tasks for the linked
+  account), Chats tab, Artifacts tab (a list only).
 
 ### 7.5 Dot colours (Appearance)
 
@@ -279,24 +278,18 @@ is absent, not disabled.
 - Appearance gains a Task colours row with four colour choices and a reset, stored with the person's
   other appearance settings.
 
-### 7.6 Approved devices (mockup 05, cut to list, approve and remove)
+### 7.6 Orders in stage 1: no device approval
 
-Moss has no device check for an ordinary sign-in today (read in code: only the Mac and phone helper
-apps carry a device). Stage 1 adds the smallest one that meets the ruling. Ben's answer is pending;
-this is the recommended option.
+The design note says orders come only from approved devices. Stage 1 does not build that. Ben's ruling
+(2026-12-18): any signed-in session of the linked account may write to a coordinator and accept a
+task. Stage 2 adds device approval and closes this exception.
 
-- Each browser that signs in gets a device cookie and a pending device row. Only the cookie's hash is
-  stored, behind the auth boundary.
-- The browser that pressed Start is the first approved device.
-- A new device is approved from an approved one, in a Devices list in Settings, within 15 minutes of
-  the new device's sign-in. That is the fresh sign-in plus confirmation the ruling asks for.
-- Email confirmation waits. Moss sends mail only through a person's own mail connector, which may not be
-  set up (read in code: SMTP code lives in the mail connector and test stand-ins).
-- A client that signs in with a bearer token stays look-only, unless plan O3 finds the phone or desktop
-  app is one.
-- Approving posts one chat message to the owner. Remove takes effect on the device's next order.
-- A server command approves a device, for recovery.
-- Only send and Accept check the device. Reading needs only a sign-in to the linked account.
+- Send and Accept check one thing: the request is signed in as the linked account.
+- Any browser or phone signed in as that account can give orders. A stolen sign-in can too, until the
+  session ends.
+- Other accounts see no agent rows and get no composer or Accept.
+- The Mac and phone helper apps' device credentials open only their own short list of paths, so they
+  reach no agent route (read in code).
 
 ## 8. Security
 
@@ -305,8 +298,7 @@ this is the recommended option.
 | Private by default      | New tables owner-only under row-level security; agent threads can never be shared                                                                                               | Proposed                           |
 | No admin bypass         | Admin status only shows Start. No route reads another account's agent rows                                                                                                      | Proposed                           |
 | Who may link            | Only an admin sees Start; the first press binds herdr for good. Another admin who pressed first would get the agent chats; Ben accepted this to keep linking one click          | Proposed; admin check read in code |
-| Orders                  | Send and Accept are refused unless the request comes from an approved device (7.6). No device check exists for browser sign-ins today                                           | Proposed; gap read in code         |
-| Device cookie           | A bearer value. Someone who copies a browser's session and device cookies is that device until it is removed. Device keys come with the design note's Drive level               | Stated                             |
+| Orders                  | **Stage 1 exception.** Send and Accept need only a sign-in as the linked account; no device approval (7.6, Ben's ruling). Stage 2 closes it                                     | Stated                             |
 | herdr's token           | Read from its file at connect time, held in memory, never logged, stored, shown or sent to a page                                                                               | Proposed                           |
 | Server compromise       | **Not protected in stage 1.** Moss's server runs as the account that owns herdr, so a compromised server can read herdr's token and files. Stage 4 fixes this (design note 2.2) | Stated                             |
 | Secrets in chat text    | Moss's redaction runs before storage. It catches known secret shapes, not arbitrary values                                                                                      | Redaction read in code             |
@@ -335,8 +327,8 @@ this is the recommended option.
 4. **Which old chats come in?** No guessing from folders. Each current coordinator writes an export
    file that Moss imports, with an option to import its notes.
 
-5. **Approved devices in stage 1?** Asked 2026-12-18 after review; pending. Section 7.6 follows the
-   recommended option.
+5. **Approved devices in stage 1?** No. Any signed-in session of the linked account may send and
+   accept; device approval comes in stage 2 (7.6).
 
 ## Assumed, not proven
 
