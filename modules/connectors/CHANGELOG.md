@@ -1,5 +1,10 @@
 # Connectors package
 
+## 0.7.6
+
+- Live mail tools (`gmail.searchLive`, `gmail.getLiveMessage`) use whichever mail connection works, the app-password connection first, and skip a revoked or errored one. With no working connection they answer with a plain reason instead of a generic failure. The calendar live tool gives plain reasons too.
+- New `DELETE /accounts/:id` removes a connection, its sealed secret, its saved emails and calendar events and its saved settings. `GET /accounts/:id/removal-preview` counts what a delete would remove, for the confirmation on the Connections screen. New migration 0375 lets the signed-in person delete only their own accounts.
+
 ## 0.7.5
 
 - Trigger `email.enqueueUnderstand` after Google and IMAP syncs whenever new mail is saved, requiring Email `>=0.5.4`.
