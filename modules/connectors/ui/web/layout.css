@@ -57,11 +57,18 @@ body {
   max-width: 40rem;
   margin-block: var(--space-4, 16px);
 }
+.conn-google a {
+  color: var(--accent-fg, currentColor);
+}
 .conn-google__steps {
   margin: 0;
   padding-left: 1.25rem;
   display: grid;
-  gap: var(--space-1, 4px);
+  gap: var(--space-2, 8px);
+}
+.conn-google__note {
+  margin: 0;
+  color: var(--accent-fg, currentColor);
 }
 .conn-google__actions {
   display: flex;
@@ -70,9 +77,9 @@ body {
 }
 .conn-google__error {
   margin: 0;
-  color: var(--danger, #b3261e);
+  color: var(--danger-fg, var(--danger, #b3261e));
 }
 .conn-google__hint {
   margin: 0;
-  opacity: 0.7;
+  color: var(--text-muted, var(--ink-2, currentColor));
 }

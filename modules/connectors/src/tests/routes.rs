@@ -177,3 +177,104 @@ fn deleting_a_missing_connection_is_a_404() {
         404
     );
 }
+
+#[test]
+fn listing_calendar_only_google_account_never_schedules_email_monitor() {
+    use moss_module_sdk::{Host, Result};
+    use std::cell::RefCell;
+
+    struct Recorder {
+        jobs: RefCell<Vec<(String, String)>>,
+    }
+    impl Host for Recorder {
+        fn call(&self, port: &str, op: &str, resource: &str, _p: Value) -> Result<Value> {
+            if port == "jobs" {
+                self.jobs
+                    .borrow_mut()
+                    .push((op.to_string(), resource.to_string()));
+                return Ok(json!({"id":"row-1"}));
+            }
+            Ok(match (op, resource) {
+                ("get", "connectors.accounts") => json!([{
+                    "id": "g-cal",
+                    "providerId": "google",
+                    "status": "active",
+                    "scopes": ["https://www.googleapis.com/auth/calendar"],
+                }]),
+                ("get", "connectors.feature-grants") => Value::Null,
+                _ => Value::Null,
+            })
+        }
+    }
+    let host = Recorder {
+        jobs: RefCell::default(),
+    };
+    let request = json!({"method":"GET","path":"/accounts","params":{},"body":Value::Null});
+    let reply: Value =
+        serde_json::from_str(&handle(&host, "route", &request.to_string()).unwrap()).unwrap();
+    assert_eq!(reply["status"], 200);
+    let jobs = host.jobs.borrow();
+    assert!(
+        jobs.iter()
+            .any(|(op, q)| op == "schedule" && q == "calendar-monitor"),
+        "expected calendar-monitor to be scheduled: {jobs:?}"
+    );
+    assert!(
+        jobs.iter().all(|(_, q)| q != "email-monitor"),
+        "GET /accounts must not schedule email-monitor for calendar-only Google: {jobs:?}"
+    );
+}
+
+#[test]
+fn connecting_imap_gmail_unschedules_google_email_monitor_for_disabled_ids() {
+    use moss_module_sdk::{Host, Result};
+    use std::cell::RefCell;
+
+    struct Recorder {
+        jobs: RefCell<Vec<(String, String, Value)>>,
+    }
+    impl Host for Recorder {
+        fn call(&self, port: &str, op: &str, resource: &str, p: Value) -> Result<Value> {
+            if port == "jobs" {
+                self.jobs
+                    .borrow_mut()
+                    .push((op.to_string(), resource.to_string(), p));
+                return Ok(json!({"id":"row-1"}));
+            }
+            if port == "context" {
+                return Ok(json!({"now":"2026-01-01T00:00:00.000Z","id":"uuid-1"}));
+            }
+            Ok(match (op, resource) {
+                ("set", "connectors.imap-connect") => json!({
+                    "account": {"id":"imap-1","providerId":"imap-gmail","status":"active"},
+                    "disabledGoogleEmailIds": ["google-1"],
+                }),
+                _ => Value::Null,
+            })
+        }
+    }
+    let host = Recorder {
+        jobs: RefCell::default(),
+    };
+    let request = json!({
+        "method": "POST",
+        "path": "/imap/connect",
+        "params": {},
+        "body": {"providerId":"imap-gmail","username":"u@gmail.com","password":"abcd efgh ijkl mnop"},
+    });
+    let reply: Value =
+        serde_json::from_str(&handle(&host, "route", &request.to_string()).unwrap()).unwrap();
+    assert_eq!(reply["status"], 201);
+    let jobs = host.jobs.borrow();
+    assert!(
+        jobs.iter()
+            .any(|(op, q, _)| op == "unschedule" && q == "email-monitor"),
+        "connecting imap-gmail must unschedule Google email-monitor: {jobs:?}"
+    );
+    assert!(
+        jobs.iter().any(|(op, q, p)| op == "schedule"
+            && q == "calendar-monitor"
+            && p["key"] == "google-1"),
+        "connecting imap-gmail must keep Google calendar-monitor: {jobs:?}"
+    );
+}

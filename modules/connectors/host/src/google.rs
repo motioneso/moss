@@ -24,6 +24,7 @@ pub const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 pub const GMAIL_BASE: &str = "https://gmail.googleapis.com/gmail/v1";
 pub const CALENDAR_BASE: &str = "https://www.googleapis.com/calendar/v3";
 pub const LOOPBACK_REDIRECT: &str = "http://localhost:1";
+pub const CALENDAR_SCOPES: [&str; 1] = ["https://www.googleapis.com/auth/calendar"];
 pub const SCOPES: [&str; 2] = [
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/calendar",
@@ -238,17 +239,134 @@ pub async fn run(
 
 /// The consent address, with the same parameters in the same order as the old server.
 pub fn build_auth_url(client_id: &str, state: &str) -> Url {
+    build_auth_url_for_scopes(client_id, state, &SCOPES, true)
+}
+
+/// Builds a Google consent address for an explicit scope list. Personal-mode calendar-only
+/// connections pass `CALENDAR_SCOPES` with `include_granted_scopes = false` so Google does not
+/// silently attach earlier mail scopes when Gmail is already connected by app password.
+pub fn build_auth_url_for_scopes(
+    client_id: &str,
+    state: &str,
+    scopes: &[&str],
+    include_granted_scopes: bool,
+) -> Url {
     let mut url = Url::parse(AUTH_ENDPOINT).expect("fixed address");
-    url.query_pairs_mut()
-        .append_pair("client_id", client_id)
-        .append_pair("redirect_uri", LOOPBACK_REDIRECT)
-        .append_pair("response_type", "code")
-        .append_pair("access_type", "offline")
-        .append_pair("prompt", "consent")
-        .append_pair("include_granted_scopes", "true")
-        .append_pair("state", state)
-        .append_pair("scope", &SCOPES.join(" "));
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs
+            .append_pair("client_id", client_id)
+            .append_pair("redirect_uri", LOOPBACK_REDIRECT)
+            .append_pair("response_type", "code")
+            .append_pair("access_type", "offline")
+            .append_pair("prompt", "consent");
+        if include_granted_scopes {
+            pairs.append_pair("include_granted_scopes", "true");
+        }
+        pairs
+            .append_pair("state", state)
+            .append_pair("scope", &scopes.join(" "));
+    }
     url
+}
+
+fn is_email_scope(scope: &str) -> bool {
+    scope.contains("/auth/gmail.")
+        || scope == "https://mail.google.com/"
+        || scope == "gmail"
+        || scope == "gmail.readonly"
+        || scope.starts_with("email.")
+}
+
+fn is_sync_calendar_scope(scope: &str) -> bool {
+    matches!(
+        scope,
+        "https://www.googleapis.com/auth/calendar"
+            | "https://www.googleapis.com/auth/calendar.readonly"
+            | "calendar"
+            | "calendar.readonly"
+    )
+}
+
+fn is_calendar_scope(scope: &str) -> bool {
+    is_sync_calendar_scope(scope) || scope == "https://www.googleapis.com/auth/calendar.events"
+}
+
+async fn has_active_gmail_imap(cx: &DataContext) -> Result<bool> {
+    let row = cx
+        .db()
+        .query_opt(
+            "SELECT 1 FROM app.connector_accounts
+              WHERE provider_id = 'imap-gmail' AND status = 'active'
+              LIMIT 1",
+            &[],
+        )
+        .await?;
+    Ok(row.is_some())
+}
+
+fn extract_redirect_error(pasted: &str) -> Option<String> {
+    let url = Url::parse(pasted.trim()).ok()?;
+    url.query_pairs()
+        .find(|(k, _)| k == "error")
+        .map(|(_, v)| v.into_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// Plain-English explanation when Google redirects back with `?error=...`.
+/// Never echoes untrusted query values back into the response.
+pub fn authorize_refusal_message(code: &str) -> &'static str {
+    match code.trim().to_ascii_lowercase().as_str() {
+        "client_user_mismatch" => {
+            "This Personal Google app belongs to a different Google account. Sign in with the Google account that created the app, or create a new Personal app while signed in as this account."
+        }
+        "access_denied" => {
+            "Google refused access. Make sure you approve the requested permissions and try again."
+        }
+        "org_internal" | "admin_policy_enforced" | "access_not_configured" => {
+            "Your Google account or organization blocked this app. Check that the Google Calendar API is turned on for your project and that your account allows Personal apps."
+        }
+        "invalid_scope" => {
+            "Google refused the requested permissions. Make sure the Google Calendar API is turned on in your Google project, then try again."
+        }
+        "unauthorized_client" | "invalid_client" => {
+            "Google did not recognize this client. Check that you chose Desktop app and pasted the matching Client ID and Client secret."
+        }
+        _ => {
+            "Google refused the sign-in. Check your Personal app settings in Google Cloud and try again."
+        }
+    }
+}
+
+/// Plain-English explanation when Google's token endpoint rejects the exchange.
+/// Uses only allowlisted standard OAuth error codes, never raw response text.
+pub fn token_refusal_message(code: Option<&str>) -> &'static str {
+    match code {
+        Some("invalid_client") => {
+            "Google rejected the Client ID or Client secret. Check that both came from the same Desktop app client and try again."
+        }
+        Some("invalid_grant") => {
+            "Google rejected the sign-in code because it expired or was already used. Open the consent screen again for a fresh code."
+        }
+        Some("unauthorized_client") => {
+            "This Google client is not allowed to finish sign-in. Check that you chose Desktop app when creating your Personal app."
+        }
+        Some("access_denied") => {
+            "Google refused access to this account. Try again from the consent screen."
+        }
+        Some("client_user_mismatch") => {
+            "This Personal Google app belongs to a different Google account. Sign in with the Google account that created the app, or create a new Personal app while signed in as this account."
+        }
+        Some("invalid_scope") => {
+            "Google refused the requested permissions. Make sure the Google Calendar API is turned on in your Google project, then try again."
+        }
+        Some("disabled_client") => {
+            "This Google OAuth client is disabled. Create a new Personal app client and try again."
+        }
+        _ => {
+            "Google refused the sign-in. Check the Client ID, Client secret, and that the Google Calendar API is turned on, then try again."
+        }
+    }
 }
 
 /// Pulls the code and state out of the pasted address. A failure here was a plain error in
@@ -274,10 +392,15 @@ pub fn parse_redirect(pasted: &str) -> Result<(String, String)> {
 async fn authorize(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Result<Value> {
     let client_id = store::text(p, "clientId")?;
     let client_secret = store::text(p, "clientSecret")?;
+    let calendar_only = has_active_gmail_imap(cx).await?;
     let state = Uuid::new_v4().to_string();
     let sealed = store::seal(
         cipher,
-        &json!({"clientId":client_id,"clientSecret":client_secret}),
+        &json!({
+            "clientId": client_id,
+            "clientSecret": client_secret,
+            "calendarOnly": calendar_only,
+        }),
     )?;
     cx.db()
         .execute(
@@ -293,7 +416,12 @@ async fn authorize(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Re
             &[&Uuid::new_v4(), &PROVIDER, &state, &sealed],
         )
         .await?;
-    Ok(json!({"authUrl":build_auth_url(client_id, &state).to_string()}))
+    let auth_url = if calendar_only {
+        build_auth_url_for_scopes(client_id, &state, &CALENDAR_SCOPES, false)
+    } else {
+        build_auth_url(client_id, &state)
+    };
+    Ok(json!({"authUrl": auth_url.to_string()}))
 }
 
 fn failure(message: &str) -> Value {
@@ -311,7 +439,16 @@ async fn complete(
             "statusCode":429,"error":"Too Many Requests",
             "message":"Rate limit exceeded, retry in 1 minute"}}}));
     }
-    let (code, state) = parse_redirect(store::text(p, "redirectUrl")?).inspect_err(|_| {
+    let redirect_url = store::text(p, "redirectUrl")?;
+    if let Some(error_code) = extract_redirect_error(redirect_url) {
+        diag::fail(
+            "connector-signin",
+            "google-complete",
+            "Google refused the authorization",
+        );
+        return Ok(failure(authorize_refusal_message(&error_code)));
+    }
+    let (code, state) = parse_redirect(redirect_url).inspect_err(|_| {
         diag::fail(
             "connector-signin",
             "google-complete",
@@ -348,7 +485,12 @@ async fn complete(
     let credentials = open(cipher, &pending.get::<_, Value>(1))?;
     let client_id = string(&credentials, "clientId")?;
     let client_secret = string(&credentials, "clientSecret")?;
-    let tokens = post_token(
+    let calendar_only = credentials
+        .get("calendarOnly")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || has_active_gmail_imap(cx).await?;
+    let tokens = match post_token(
         config,
         &[
             ("code", code.as_str()),
@@ -359,16 +501,28 @@ async fn complete(
         ],
     )
     .await?
-    .map_err(|status| {
-        diag::fail_with(
-            "connector-signin",
-            "google-complete",
-            "Google's token endpoint refused the code",
-            &[("status", &status.to_string())],
-        );
-        anyhow!("Google token endpoint returned {status}")
-    })?;
-    let Some(refresh) = tokens.refresh_token else {
+    {
+        Ok(tokens) => tokens,
+        Err(err) if matches!(err.status, 400 | 401 | 403) => {
+            diag::fail_with(
+                "connector-signin",
+                "google-complete",
+                "Google's token endpoint refused the code",
+                &[("status", &err.status.to_string())],
+            );
+            return Ok(failure(token_refusal_message(err.code.as_deref())));
+        }
+        Err(err) => {
+            diag::fail_with(
+                "connector-signin",
+                "google-complete",
+                "Google's token endpoint refused the code",
+                &[("status", &err.status.to_string())],
+            );
+            bail!("Google token endpoint returned {}", err.status);
+        }
+    };
+    let Some(refresh) = tokens.refresh_token.filter(|s| !s.is_empty()) else {
         diag::fail(
             "connector-signin",
             "google-complete",
@@ -378,10 +532,42 @@ async fn complete(
             "Google did not return a refresh token \u{2014} re-consent with prompt=consent",
         ));
     };
-    let granted: Vec<String> = match &tokens.scope {
-        Some(scope) if !scope.is_empty() => scope.split(' ').map(String::from).collect(),
+    let mut granted: Vec<String> = match &tokens.scope {
+        Some(scope) if !scope.trim().is_empty() => {
+            scope.split_whitespace().map(String::from).collect()
+        }
+        _ if calendar_only => CALENDAR_SCOPES.iter().map(|s| s.to_string()).collect(),
         _ => SCOPES.iter().map(|s| s.to_string()).collect(),
     };
+    if calendar_only {
+        granted.retain(|s| !is_email_scope(s));
+        if !granted.iter().any(|s| is_sync_calendar_scope(s)) {
+            diag::fail(
+                "connector-signin",
+                "google-complete",
+                "Google did not grant calendar access",
+            );
+            return Ok(failure(
+                "Google did not grant Google Calendar access. Open the consent screen again and approve Calendar access.",
+            ));
+        }
+    } else if tokens
+        .scope
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+        && !granted
+            .iter()
+            .any(|s| is_calendar_scope(s) || is_email_scope(s))
+    {
+        diag::fail(
+            "connector-signin",
+            "google-complete",
+            "Google did not grant calendar or email access",
+        );
+        return Ok(failure(
+            "Google did not grant Calendar or Gmail access. Open the consent screen again and approve access.",
+        ));
+    }
     let bundle = json!({
         "kind":"google-oauth","clientId":client_id,"clientSecret":client_secret,
         "accessToken":tokens.access_token,"refreshToken":refresh,
@@ -413,6 +599,27 @@ async fn complete(
             .await?
         }
     };
+    if let Some(account_id) = account["id"].as_str() {
+        let key = moss_connectors::grants::key(account_id);
+        let value = if calendar_only {
+            json!({"email": false, "calendar": true})
+        } else {
+            let has_email = granted.iter().any(|s| is_email_scope(s));
+            let has_calendar = granted.iter().any(|s| is_calendar_scope(s));
+            json!({"email": has_email, "calendar": has_calendar})
+        };
+        cx.db()
+            .execute(
+                "INSERT INTO app.preferences(owner_user_id, key, value_json, updated_at)
+                 VALUES (app.current_actor_user_id(), $1, $2, now())
+                 ON CONFLICT (owner_user_id, key) DO UPDATE
+                   SET value_json = EXCLUDED.value_json,
+                       revision = app.preferences.revision + 1,
+                       updated_at = EXCLUDED.updated_at",
+                &[&key, &value],
+            )
+            .await?;
+    }
     cx.db()
         .execute(
             "DELETE FROM app.connector_oauth_pending WHERE provider_id = $1",
@@ -494,12 +701,12 @@ pub async fn fresh_access_token_traced(
     }
     let tokens = match refreshed {
         Ok(Ok(tokens)) => tokens,
-        Ok(Err(status @ (400 | 401 | 403))) => {
+        Ok(Err(err)) if matches!(err.status, 400 | 401 | 403) => {
             diag::fail_with(
                 "connector-signin",
                 "google-token-refresh",
                 "Google refused the saved sign-in",
-                &[("status", &status.to_string())],
+                &[("status", &err.status.to_string())],
             );
             mark_needs_sign_in(cx, id).await?;
             return Ok((Err(RefreshFailure::NeedsSignIn), true));
@@ -518,7 +725,7 @@ pub async fn fresh_access_token_traced(
         "tokenExpiry".into(),
         json!(expiry(config, tokens.expires_in)),
     );
-    if let Some(next) = tokens.refresh_token {
+    if let Some(next) = tokens.refresh_token.filter(|s| !s.is_empty()) {
         bundle.insert("refreshToken".into(), json!(next));
     }
     let token = tokens.access_token;
@@ -576,12 +783,33 @@ struct Tokens {
     scope: Option<String>,
 }
 
+struct TokenError {
+    status: u16,
+    code: Option<String>,
+}
+
+fn allowlisted_token_error(body: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let code = value["error"].as_str()?.trim().to_ascii_lowercase();
+    match code.as_str() {
+        "invalid_client"
+        | "invalid_grant"
+        | "unauthorized_client"
+        | "access_denied"
+        | "client_user_mismatch"
+        | "invalid_scope"
+        | "disabled_client" => Some(code),
+        _ => None,
+    }
+}
+
 /// Posts a token request off the async thread. The outer error is a transport failure,
-/// the inner error is the status Google answered. No body or secret goes into an error.
+/// the inner error is the status Google answered plus an allowlisted OAuth error code.
+/// No raw body or secret goes into an error.
 async fn post_token(
     config: &GoogleConfig,
     form: &[(&str, &str)],
-) -> Result<std::result::Result<Tokens, u16>> {
+) -> Result<std::result::Result<Tokens, TokenError>> {
     let body: Map<String, Value> = form
         .iter()
         .map(|(k, v)| (k.to_string(), json!(v)))
@@ -611,7 +839,10 @@ async fn post_token(
     .await
     .map_err(|_| anyhow!("The Google request did not finish"))??;
     if !(200..300).contains(&response.status) {
-        return Ok(Err(response.status));
+        return Ok(Err(TokenError {
+            status: response.status,
+            code: allowlisted_token_error(&response.body),
+        }));
     }
     let value: Value = serde_json::from_slice(&response.body)
         .map_err(|_| anyhow!("Google sent an unreadable token answer"))?;

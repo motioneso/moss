@@ -130,11 +130,15 @@ fn audit_lines_map_to_connections() {
 
 mod google_flow {
     use super::*;
-    use moss_connectors_ui::google::{GoogleConnect, Phase};
+    use moss_connectors_ui::google::{
+        GoogleConnect, Phase, GOOGLE_CALENDAR_API_URL, GOOGLE_GMAIL_API_URL,
+        GOOGLE_PERSONAL_APP_URL,
+    };
 
-    fn render(phase: Phase, error: Option<&str>) -> String {
+    fn render_with(phase: Phase, has_gmail_imap: bool, error: Option<&str>) -> String {
         let error = error.map(String::from);
         view! {<GoogleConnect phase=Signal::derive(move || phase)
+        has_gmail_imap=Signal::derive(move || has_gmail_imap)
         client_id=RwSignal::new(String::new()) client_secret=RwSignal::new(String::new())
         redirect=RwSignal::new(String::new()) error=Signal::derive(move || error.clone())
         consent_url=Signal::derive(|| Some("https://accounts.example/consent?state=s1".to_string()))
@@ -143,14 +147,40 @@ mod google_flow {
         .to_html()
     }
 
+    fn render(phase: Phase, error: Option<&str>) -> String {
+        render_with(phase, false, error)
+    }
+
     #[test]
-    fn first_step_shows_guide_fields_and_hint_but_not_the_finish_field() {
+    fn first_step_shows_personal_mode_guide_links_fields_and_hint_without_testing_mode() {
         let html = render(Phase::Credentials, None);
-        assert!(html.contains("Create a project in the Google Cloud Console"));
+        assert!(html.contains(GOOGLE_PERSONAL_APP_URL));
+        assert!(html.contains(GOOGLE_CALENDAR_API_URL));
+        assert!(html.contains(GOOGLE_GMAIL_API_URL));
+        assert!(html.contains("Personal app page"));
         assert!(html.contains("Desktop app"));
+        assert!(html.contains("Use client JSON file"));
         assert!(html.contains("Open consent screen"));
+        assert!(html.contains("do not expire every 7 days"));
         assert!(html.contains("Stored encrypted on this server."));
+        assert!(
+            !html.contains("test user"),
+            "Personal-mode guide must not instruct External Testing mode: {html}"
+        );
         assert!(!html.contains("Finish connection"));
+    }
+
+    #[test]
+    fn when_gmail_imap_is_connected_guide_focuses_on_calendar_without_duplicating_mail() {
+        let html = render_with(Phase::Credentials, true, None);
+        assert!(html.contains(GOOGLE_PERSONAL_APP_URL));
+        assert!(html.contains(GOOGLE_CALENDAR_API_URL));
+        assert!(
+            !html.contains(GOOGLE_GMAIL_API_URL),
+            "Calendar-only guide should not ask user to enable Gmail API: {html}"
+        );
+        assert!(html.contains("will connect Google Calendar only"));
+        assert!(html.contains("will not duplicate your mail"));
     }
 
     #[test]
@@ -165,13 +195,20 @@ mod google_flow {
     }
 
     #[test]
-    fn local_checks_match_the_old_screen() {
+    fn local_checks_match_the_old_screen_and_accept_google_refusal_redirects() {
         assert!(!model::google_credentials_ok("short", "secret-long"));
         assert!(model::google_credentials_ok("abcdefghi", "1234567"));
         assert!(model::google_redirect_ok(
             "http://localhost:1/?state=x&code=4%2Fabc"
         ));
+        assert!(
+            model::google_redirect_ok("http://localhost:1/?error=client_user_mismatch&state=x"),
+            "localhost refusal URLs must be submittable so Moss can explain why Google refused"
+        );
         assert!(!model::google_redirect_ok("http://example.com/?code=abc"));
+        assert!(!model::google_redirect_ok(
+            "http://example.com/?error=access_denied"
+        ));
         assert!(!model::google_redirect_ok("http://localhost:1/?state=x"));
         assert!(!model::google_redirect_ok(
             "http://localhost.evil.com/?code=a"
@@ -183,6 +220,13 @@ mod google_flow {
         );
         assert_eq!(model::google_client_from_json("{}"), None);
         assert!(model::google_error_text(429, "x").contains("Too many"));
+        let gmail_active = json!({"id":"g1","providerId":"imap-gmail","status":"active","revokedAt":null,"lastSyncStatus":"success","scopes":["email.read"]});
+        let gmail_revoked = json!({"id":"g2","providerId":"imap-gmail","status":"revoked","revokedAt":"2026-01-01T00:00:00Z","lastSyncStatus":null,"scopes":["email.read"]});
+        assert!(model::has_active_gmail_imap(&[(gmail_active, json!(null))]));
+        assert!(!model::has_active_gmail_imap(&[(
+            gmail_revoked,
+            json!(null)
+        )]));
     }
 }
 

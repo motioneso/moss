@@ -81,6 +81,14 @@ pub fn connect(host: &impl Host, body: &Value) -> Result<(u16, Value)> {
             crate::mail_sync::reconcile_schedule(host, id);
             crate::mail_sync::sync_soon(host, id);
         }
+        for google_id in answer["disabledGoogleEmailIds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            crate::monitors::reconcile_features(host, google_id, false, true);
+        }
         return Ok((201, json!({"account":account})));
     }
     let message = match result(&answer)? {

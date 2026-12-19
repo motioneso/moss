@@ -1196,82 +1196,8 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
             account["lastSyncCounts"]["emailUpserted"].as_u64().unwrap() <= 1,
             "unchanged messages are not fetched again: {account}"
         );
-        // Gmail app password connect (wrong password, IMAP turned off, then real connect) + IDLE push.
-        {
-            let username = mail_lines["username"].clone();
-            let password = mail_lines["password"].clone();
-            let wrong_gmail = json!({"providerId":"imap-gmail","username":username,"password":"wrong-app-password"});
-            let bad = call(Method::POST, "/imap/connect", Some(&cookie), Some(wrong_gmail));
-            assert_eq!(bad.0, 400, "{}", bad.1);
-            assert_eq!(
-                json_of(&bad.1)["error"],
-                "The mail server rejected the supplied username/password"
-            );
-            writeln!(mail_commands, "imap-disabled on").unwrap();
-            mail_commands.flush().unwrap();
-            let disabled = call(
-                Method::POST,
-                "/imap/connect",
-                Some(&cookie),
-                Some(json!({"providerId":"imap-gmail","username":username,"password":password})),
-            );
-            writeln!(mail_commands, "imap-disabled off").unwrap();
-            mail_commands.flush().unwrap();
-            assert_eq!(disabled.0, 400, "{}", disabled.1);
-            assert!(
-                json_of(&disabled.1)["error"]
-                    .as_str()
-                    .unwrap_or("")
-                    .contains("IMAP is turned off"),
-                "expected plain IMAP-off error: {}",
-                disabled.1
-            );
-            let good_gmail = json!({"providerId":"imap-gmail","username":username,"password":password});
-            let connected = call(Method::POST, "/imap/connect", Some(&cookie), Some(good_gmail));
-            assert_eq!(connected.0, 201, "{}", connected.1);
-            let gmail_acct = json_of(&connected.1)["account"].clone();
-            assert_eq!(gmail_acct["providerId"], "imap-gmail");
-            let gmail_id = gmail_acct["id"].as_str().unwrap().to_owned();
-            // Wait for initial sync of imap-gmail to finish before measuring IDLE delivery.
-            for _ in 0..40 {
-                let all = json_of(&call(Method::GET, "/accounts", Some(&cookie), None).1);
-                let row = all["accounts"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|a| a["id"] == gmail_id.as_str())
-                    .cloned()
-                    .unwrap();
-                if row["lastSyncStatus"] == "success" {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(250));
-            }
-            // Give the IDLE watcher a moment to enter IDLE on INBOX.
-            std::thread::sleep(Duration::from_millis(600));
-            let delivered_at = Instant::now();
-            writeln!(mail_commands, "deliver Live IDLE arrival").unwrap();
-            mail_commands.flush().unwrap();
-            let arrived = listed(&|rows| {
-                rows.iter().any(|m| m["subject"] == "Live IDLE arrival")
-            });
-            let idle_ms = delivered_at.elapsed().as_millis();
-            assert!(
-                arrived.iter().any(|m| m["subject"] == "Live IDLE arrival"),
-                "IDLE arrival did not sync"
-            );
-            assert!(
-                idle_ms < 15_000,
-                "IDLE sync took too long: {idle_ms}ms\n{}",
-                log()
-            );
-            assert!(
-                !log().contains(&password) && !log().contains("ARRIVAL-BODY-SENTINEL"),
-                "password or mail body leaked to server log"
-            );
-            println!("PASS Gmail app-password + IMAP IDLE push on real server: wrong password and IMAP-off errors verified; live message synced via IDLE in {idle_ms}ms");
-        }
-        // Today's refresh asks every connected account to sync now and reports each one.
+        // Today's refresh asks every connected mail account to sync now and reports each one.
+        // Run this before connecting imap-gmail so Google (full OAuth) and imap-yahoo both refresh.
         let key = "5b1f6a7e-3c2d-4e8f-9a0b-1c2d3e4f5a6b";
         let (status, text) = call(
             Method::POST,
@@ -1330,8 +1256,181 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
             "{done}"
         );
         println!("PASS email refresh on the real server: {done}");
-        // Each connected Google account has an email check (15 minutes) and a calendar check
-        // (30 minutes). Revoking the account removes both. The schedule rows hold ids only.
+        // Gmail app password connect (wrong password, IMAP turned off, then real connect) + IDLE push.
+        {
+            let username = mail_lines["username"].clone();
+            let password = mail_lines["password"].clone();
+            let wrong_gmail = json!({"providerId":"imap-gmail","username":username,"password":"wrong-app-password"});
+            let bad = call(
+                Method::POST,
+                "/imap/connect",
+                Some(&cookie),
+                Some(wrong_gmail),
+            );
+            assert_eq!(bad.0, 400, "{}", bad.1);
+            assert_eq!(
+                json_of(&bad.1)["error"],
+                "The mail server rejected the supplied username/password"
+            );
+            writeln!(mail_commands, "imap-disabled on").unwrap();
+            mail_commands.flush().unwrap();
+            let disabled = call(
+                Method::POST,
+                "/imap/connect",
+                Some(&cookie),
+                Some(json!({"providerId":"imap-gmail","username":username,"password":password})),
+            );
+            writeln!(mail_commands, "imap-disabled off").unwrap();
+            mail_commands.flush().unwrap();
+            assert_eq!(disabled.0, 400, "{}", disabled.1);
+            assert!(
+                json_of(&disabled.1)["error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("IMAP is turned off"),
+                "expected plain IMAP-off error: {}",
+                disabled.1
+            );
+            // The stand-in's default token answer rewrote the scopes on refresh, so restore them.
+            let (status, text) = call(
+                Method::PATCH,
+                &format!("/accounts/{google_account}"),
+                Some(&cookie),
+                Some(
+                    json!({"scopes":["https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/calendar"]}),
+                ),
+            );
+            assert_eq!(status, 200, "{text}");
+            let good_gmail =
+                json!({"providerId":"imap-gmail","username":username,"password":password});
+            let connected = call(
+                Method::POST,
+                "/imap/connect",
+                Some(&cookie),
+                Some(good_gmail),
+            );
+            assert_eq!(connected.0, 201, "{}", connected.1);
+            let gmail_acct = json_of(&connected.1)["account"].clone();
+            assert_eq!(gmail_acct["providerId"], "imap-gmail");
+            let gmail_id = gmail_acct["id"].as_str().unwrap().to_owned();
+            // Connecting Gmail app password turns off Google's email grant to avoid duplicate mail.
+            let (gs, gtext) = call(
+                Method::GET,
+                &format!("/accounts/{google_account}/feature-grants"),
+                Some(&cookie),
+                None,
+            );
+            assert_eq!(gs, 200, "{gtext}");
+            assert_eq!(json_of(&gtext)["email"], false, "{gtext}");
+            assert_eq!(
+                json_of(&gtext)["calendar"],
+                true,
+                "{gtext} accounts={}",
+                call(Method::GET, "/accounts", Some(&cookie), None).1
+            );
+            // Wait for initial sync of imap-gmail to finish before measuring IDLE delivery.
+            for _ in 0..40 {
+                let all = json_of(&call(Method::GET, "/accounts", Some(&cookie), None).1);
+                let row = all["accounts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|a| a["id"] == gmail_id.as_str())
+                    .cloned()
+                    .unwrap();
+                if row["lastSyncStatus"] == "success" {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            // Give the IDLE watcher a moment to enter IDLE on INBOX.
+            std::thread::sleep(Duration::from_millis(600));
+            let delivered_at = Instant::now();
+            writeln!(mail_commands, "deliver Live IDLE arrival").unwrap();
+            mail_commands.flush().unwrap();
+            let arrived = listed(&|rows| rows.iter().any(|m| m["subject"] == "Live IDLE arrival"));
+            let idle_ms = delivered_at.elapsed().as_millis();
+            assert!(
+                arrived.iter().any(|m| m["subject"] == "Live IDLE arrival"),
+                "IDLE arrival did not sync"
+            );
+            assert!(
+                idle_ms < 15_000,
+                "IDLE sync took too long: {idle_ms}ms\n{}",
+                log()
+            );
+            assert!(
+                !log().contains(&password) && !log().contains("ARRIVAL-BODY-SENTINEL"),
+                "password or mail body leaked to server log"
+            );
+            println!("PASS Gmail app-password + IMAP IDLE push on real server: wrong password and IMAP-off errors verified; live message synced via IDLE in {idle_ms}ms");
+            // Path B Personal-mode Google Calendar connect while Gmail app password is active:
+            // requests Calendar only, syncs Calendar events, and creates no duplicate mail source.
+            writeln!(
+                google_commands,
+                "set-scope https://www.googleapis.com/auth/calendar"
+            )
+            .unwrap();
+            writeln!(google_commands, "issue-code personal-cal-code").unwrap();
+            writeln!(google_commands, "event Personal Calendar Sync 1").unwrap();
+            writeln!(google_commands, "message Should Not Sync Via Google").unwrap();
+            google_commands.flush().unwrap();
+            let (as_, atext) = call(
+                Method::POST,
+                "/google/authorize",
+                Some(&cookie),
+                Some(json!({"clientId":google_id,"clientSecret":google_secret})),
+            );
+            assert_eq!(as_, 200, "{atext}");
+            let cal_auth = url::Url::parse(json_of(&atext)["authUrl"].as_str().unwrap()).unwrap();
+            let cal_scope = cal_auth
+                .query_pairs()
+                .find(|(k, _)| k == "scope")
+                .map(|(_, v)| v.into_owned());
+            assert_eq!(
+                cal_scope.as_deref(),
+                Some("https://www.googleapis.com/auth/calendar"),
+                "with imap-gmail active, Personal-mode authorize must request Calendar only: {cal_auth}"
+            );
+            let cal_state = cal_auth
+                .query_pairs()
+                .find(|(k, _)| k == "state")
+                .unwrap()
+                .1
+                .to_string();
+            let (cs, ctext) = call(
+                Method::POST,
+                "/google/complete",
+                Some(&cookie),
+                Some(
+                    json!({"redirectUrl": format!("http://localhost:1/?code=personal-cal-code&state={cal_state}")}),
+                ),
+            );
+            assert_eq!(cs, 201, "{ctext}");
+            assert_eq!(
+                json_of(&ctext)["account"]["scopes"],
+                json!(["https://www.googleapis.com/auth/calendar"]),
+                "{ctext}"
+            );
+            wait_until("personal calendar-only sync", &|| {
+                saved_events()
+                    .iter()
+                    .any(|e| e["title"] == "Personal Calendar Sync")
+                    && account_row()["lastSyncStatus"] == "success"
+            });
+            assert!(
+                saved_mail()
+                    .iter()
+                    .all(|m| m["subject"] != "Should Not Sync Via Google"),
+                "calendar-only Google must not duplicate mail while Gmail app password is active"
+            );
+            println!("PASS Personal-mode Google Calendar connect alongside Gmail app password: Calendar-only scope requested, event synced to Calendar, zero duplicate mail");
+            // Reset scope override and re-verify monitor schedules (calendar-only has calendar-monitor only).
+            writeln!(google_commands, "set-scope").unwrap();
+            google_commands.flush().unwrap();
+        }
+        // Calendar-only Google account has a calendar check (30 minutes) and no duplicate email check;
+        // revoking the account removes all monitor schedules.
         let schedules = |expect: i64, label: &str| {
             runtime.block_on(async {
                 let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls).await.unwrap();
@@ -1349,13 +1448,9 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
                 rows.iter().map(|r| (r.get::<_, String>(0), r.get::<_, String>(1), r.get::<_, String>(2))).collect::<Vec<_>>()
             })
         };
-        let found = schedules(2, "after connect");
+        let found = schedules(1, "after calendar-only connect");
         assert!(
             found[0].0.ends_with(".calendar-monitor") && found[0].1 == "*/30 * * * *",
-            "{found:?}"
-        );
-        assert!(
-            found[1].0.ends_with(".email-monitor") && found[1].1 == "*/15 * * * *",
             "{found:?}"
         );
         for (_, _, payload) in &found {
@@ -1546,10 +1641,9 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
                 .unwrap();
             if r.status().as_u16() == 200 {
                 let body = json_of(&r.text().unwrap_or_default());
-                if body["messages"]
-                    .as_array()
-                    .is_some_and(|rows| rows.iter().any(|m| m["subject"] == "Fallback poll arrival"))
-                {
+                if body["messages"].as_array().is_some_and(|rows| {
+                    rows.iter().any(|m| m["subject"] == "Fallback poll arrival")
+                }) {
                     found = true;
                     break;
                 }

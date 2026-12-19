@@ -245,17 +245,26 @@ pub fn Connections() -> impl IntoView {
             busy.set(false);
         });
     });
+    let has_gmail_imap = Signal::derive(move || {
+        rows.get()
+            .as_ref()
+            .is_some_and(|accounts| model::has_active_gmail_imap(accounts))
+    });
     let on_finish = Callback::new(move |_| {
         busy.set(true);
         google_error.set(None);
         spawn_local(async move {
             let body = json!({"redirectUrl": redirect.get_untracked().trim()});
             match attempt("POST", "/google/complete", body).await {
-                Ok(_) => {
+                Ok(answer) => {
+                    let has_email = model::offers(&answer["account"], "email");
                     reset();
-                    done.set(Some(
-                        "Connected Google. Calendar and email are ready.".into(),
-                    ));
+                    let notice = if has_email {
+                        "Connected Google. Calendar and email are ready."
+                    } else {
+                        "Connected Google Calendar. Your calendar is syncing."
+                    };
+                    done.set(Some(notice.into()));
                     refresh();
                 }
                 Err((status, message)) => {
@@ -331,7 +340,7 @@ pub fn Connections() -> impl IntoView {
                     on_connect=on_gmail_connect on_cancel=on_gmail_cancel/>
             })}
             {move || show_google.get().then(|| view! {
-                <GoogleConnect phase=phase.into() client_id client_secret redirect error=google_error.into() consent_url=consent_url.into()
+                <GoogleConnect phase=phase.into() has_gmail_imap client_id client_secret redirect error=google_error.into() consent_url=consent_url.into()
                     busy=busy.into() on_open on_finish on_cancel on_file/>
             })}
             {move || pending.get().map(|(_, name, emails, events)| view! {

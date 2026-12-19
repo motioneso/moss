@@ -38,6 +38,30 @@ pub fn reconcile(host: &impl Host, account: &str, calendar: bool) {
     }
 }
 
+/// Schedules only the monitors that are enabled for this account (without churning unschedule
+/// on every sync tick).
+pub fn reconcile_enabled(host: &impl Host, account: &str, email: bool, calendar: bool) {
+    if email {
+        let _ = schedule(host, EMAIL_QUEUE, EMAIL_CRON, account);
+    }
+    if calendar {
+        let _ = schedule(host, CALENDAR_QUEUE, CALENDAR_CRON, account);
+    }
+}
+
+/// Schedules enabled monitors for a Google account at connect time and removes any stale email
+/// monitor when Google is connected for Calendar only (such as alongside a Gmail app password).
+pub fn reconcile_features(host: &impl Host, account: &str, email: bool, calendar: bool) {
+    reconcile_enabled(host, account, email, calendar);
+    if !email {
+        if let Ok(saved) = schedule(host, EMAIL_QUEUE, EMAIL_CRON, account) {
+            if let Some(id) = saved["id"].as_str() {
+                let _ = host.call("jobs", "unschedule", EMAIL_QUEUE, json!({"id":id}));
+            }
+        }
+    }
+}
+
 /// Stops the account's monitor schedules. The keyed schedule call is idempotent and returns
 /// the stable row id to cancel.
 pub fn cancel(host: &impl Host, account: &str, calendar: bool) {

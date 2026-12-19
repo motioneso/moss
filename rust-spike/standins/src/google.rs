@@ -75,6 +75,8 @@ struct State_ {
     events: Vec<Value>,
     deleted_events: HashSet<String>,
     rate_limit_left: u32,
+    token_scope: Option<String>,
+    next_token_error: Option<(u16, String)>,
     requests: Vec<String>,
 }
 
@@ -112,6 +114,8 @@ impl GoogleStandIn {
             events: vec![],
             deleted_events: HashSet::new(),
             rate_limit_left: 0,
+            token_scope: None,
+            next_token_error: None,
             requests: vec![],
         }));
         let app = Router::new()
@@ -199,6 +203,16 @@ impl GoogleStandIn {
     /// Makes the next `n` API calls answer 429 with a Retry-After header.
     pub fn rate_limit_next(&self, n: u32) {
         self.with(|s| s.rate_limit_left = n)
+    }
+
+    /// Overrides the `scope` string returned by `/token` (or resets to the default fixture when `None`).
+    pub fn set_token_scope(&self, scope: Option<&str>) {
+        self.with(|s| s.token_scope = scope.map(String::from))
+    }
+
+    /// Makes the next `/token` request fail with the given HTTP status and OAuth error code.
+    pub fn fail_next_token(&self, status: u16, error: &str) {
+        self.with(|s| s.next_token_error = Some((status, error.into())))
     }
 
     /// Adds a message (raw RFC 822 text) to the mailbox and returns its Gmail id.
@@ -363,6 +377,12 @@ async fn token(State(st): State<Shared>, body: Bytes) -> Response {
         .map(|(k, v)| (url_decode(k), url_decode(v)))
         .collect();
     let mut s = st.lock().unwrap();
+    if let Some((status, error)) = s.next_token_error.take() {
+        return json_response(
+            status,
+            json!({"error": error, "error_description": "Simulated refusal"}).to_string(),
+        );
+    }
     let get = |k: &str| form.get(k).cloned().unwrap_or_default();
     if get("client_id") != s.cfg.client_id || get("client_secret") != s.cfg.client_secret {
         return api_error(
@@ -389,13 +409,15 @@ async fn token(State(st): State<Shared>, body: Bytes) -> Response {
             s.refresh_tokens.insert(refresh.clone(), false);
             s.token_families.insert(access.clone(), refresh.clone());
             s.code_refresh.insert(code, refresh.clone());
-            json_response(
-                200,
-                fill(
-                    fx::TOKEN_AUTHORIZATION_CODE,
-                    &[("ACCESS_TOKEN", &access), ("REFRESH_TOKEN", &refresh)],
-                ),
-            )
+            let mut body: Value = serde_json::from_str(&fill(
+                fx::TOKEN_AUTHORIZATION_CODE,
+                &[("ACCESS_TOKEN", &access), ("REFRESH_TOKEN", &refresh)],
+            ))
+            .unwrap();
+            if let Some(scope) = &s.token_scope {
+                body["scope"] = json!(scope);
+            }
+            json_response(200, body.to_string())
         }
         "refresh_token" => match s.refresh_tokens.get(&get("refresh_token")) {
             Some(false) => {
@@ -404,7 +426,13 @@ async fn token(State(st): State<Shared>, body: Bytes) -> Response {
                 s.access_tokens.insert(access.clone(), true);
                 s.token_families
                     .insert(access.clone(), get("refresh_token"));
-                json_response(200, fill(fx::TOKEN_REFRESH, &[("ACCESS_TOKEN", &access)]))
+                let mut body: Value =
+                    serde_json::from_str(&fill(fx::TOKEN_REFRESH, &[("ACCESS_TOKEN", &access)]))
+                        .unwrap();
+                if let Some(scope) = &s.token_scope {
+                    body["scope"] = json!(scope);
+                }
+                json_response(200, body.to_string())
             }
             Some(true) => json_response(400, fx::ERROR_TOKEN_REVOKED.into()),
             None => json_response(400, fx::ERROR_TOKEN_BAD_CODE.into()),

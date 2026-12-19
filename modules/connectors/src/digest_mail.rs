@@ -16,15 +16,31 @@ pub const SENDER_QUEUE: &str = "connectors.digest-sender";
 
 const BODY_MAX: usize = 200_000;
 
-/// The first active Google account, else the first active IMAP account. Returns the account
-/// id and whether it is Google.
-fn sender(accounts: &Value) -> Option<(String, bool)> {
+fn google_can_send(account: &Value, grants: &Value) -> bool {
+    let id = account["id"].as_str().unwrap_or("");
+    if grants[id]["email"] == false {
+        return false;
+    }
+    let scopes: Vec<String> = account["scopes"]
+        .as_array()
+        .map(|s| {
+            s.iter()
+                .filter_map(|s| s.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    scopes.is_empty() || crate::grants::effective(&scopes, &Value::Null)["email"] == true
+}
+
+/// The first active mail-capable Google account, else the first active IMAP account. Returns the
+/// account id and whether it is Google. Calendar-only Google accounts fall through to IMAP.
+fn sender(accounts: &Value, grants: &Value) -> Option<(String, bool)> {
     let active = |kind: &str| {
-        accounts
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|a| a["status"] == "active" && a["providerType"] == kind)
+        accounts.as_array().into_iter().flatten().find(|a| {
+            a["status"] == "active"
+                && a["providerType"] == kind
+                && (kind != "google" || google_can_send(a, grants))
+        })
     };
     let google = active("google").map(|a| (a["id"].as_str().unwrap_or("").to_string(), true));
     google.or_else(|| active("imap").map(|a| (a["id"].as_str().unwrap_or("").to_string(), false)))
@@ -32,7 +48,7 @@ fn sender(accounts: &Value) -> Option<(String, bool)> {
 
 pub fn has_sender(host: &impl Host) -> Result<Value> {
     let setup = kv(host, "get", "connectors.context-setup", json!({}))?;
-    Ok(json!({"available": sender(&setup["accounts"]).is_some()}))
+    Ok(json!({"available": sender(&setup["accounts"], &setup["grants"]).is_some()}))
 }
 
 fn clean(value: &str) -> String {
@@ -62,7 +78,7 @@ pub fn send(host: &impl Host, input: &Value) -> Result<Value> {
         return Err(Error::new(400, "to, subject and body are required"));
     }
     let setup = kv(host, "get", "connectors.context-setup", json!({}))?;
-    let Some((account, google)) = sender(&setup["accounts"]) else {
+    let Some((account, google)) = sender(&setup["accounts"], &setup["grants"]) else {
         return Ok(json!({"sent":false,"reason":"no-sender"}));
     };
     let text = mime(&to, &subject, body);
