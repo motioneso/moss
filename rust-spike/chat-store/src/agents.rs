@@ -33,6 +33,15 @@ impl ThreadKind {
             ThreadKind::Export => "export",
         }
     }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "coordinator" => Some(ThreadKind::Coordinator),
+            "task" => Some(ThreadKind::Task),
+            "export" => Some(ThreadKind::Export),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +90,18 @@ impl AgentSender {
             | AgentSender::Moss
             | AgentSender::Schedule
             | AgentSender::Unmarked => Role::Assistant,
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "person" => Some(AgentSender::Person),
+            "agent" => Some(AgentSender::Agent),
+            "coordinator" => Some(AgentSender::Coordinator),
+            "moss" => Some(AgentSender::Moss),
+            "schedule" => Some(AgentSender::Schedule),
+            "unmarked" => Some(AgentSender::Unmarked),
+            _ => None,
         }
     }
 }
@@ -341,7 +362,7 @@ pub async fn store_message(
     let source = message.source.as_str();
     db.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended(\
-            'chat:agent-msg:' || $1::text || ':' || $2 || ':' || $3, 0))",
+            'chat:agent-msg:' || $1::uuid::text || ':' || $2 || ':' || $3, 0))",
         &[&message.thread_id, &source, &message.source_id],
     )
     .await?;
@@ -394,6 +415,366 @@ pub async fn store_message(
     })
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentThread {
+    pub thread_id: Uuid,
+    pub chat_key: String,
+    pub space_id: String,
+    pub task_ref: Option<String>,
+    pub kind: ThreadKind,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentStoredMessage {
+    pub id: Uuid,
+    pub role: Role,
+    pub sender: AgentSender,
+    pub body: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportState {
+    Running,
+    Paused,
+    Done,
+    Failed,
+}
+
+impl ImportState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ImportState::Running => "running",
+            ImportState::Paused => "paused",
+            ImportState::Done => "done",
+            ImportState::Failed => "failed",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "running" => Some(ImportState::Running),
+            "paused" => Some(ImportState::Paused),
+            "done" => Some(ImportState::Done),
+            "failed" => Some(ImportState::Failed),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgentImportRun {
+    pub id: Uuid,
+    pub state: ImportState,
+    pub import_notes: bool,
+    pub counts: Value,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+fn row_to_agent_thread(r: &tokio_postgres::Row) -> Option<AgentThread> {
+    let kind_str: String = r.get(4);
+    let kind = ThreadKind::parse(&kind_str)?;
+    Some(AgentThread {
+        thread_id: r.get(0),
+        chat_key: r.get(1),
+        space_id: r.get(2),
+        task_ref: r.get(3),
+        kind,
+        title: r.get(5),
+    })
+}
+
+fn row_to_import_run(r: &tokio_postgres::Row) -> Option<AgentImportRun> {
+    let state_str: String = r.get(1);
+    let state = ImportState::parse(&state_str)?;
+    Some(AgentImportRun {
+        id: r.get(0),
+        state,
+        import_notes: r.get(2),
+        counts: r.get(3),
+        started_at: r.get(4),
+        finished_at: r.get(5),
+    })
+}
+
+/// Loads one agent thread owned by the signed-in actor by its `thread_id`.
+pub async fn find_thread_by_id(db: &Client, thread_id: Uuid) -> Result<Option<AgentThread>, Error> {
+    let row = db
+        .query_opt(
+            "SELECT t.thread_id, t.chat_key, t.space_id, t.task_ref, t.kind, ct.title \
+             FROM app.agent_threads t \
+             JOIN app.chat_threads ct ON ct.id = t.thread_id \
+             WHERE t.owner_user_id = app.current_actor_user_id() \
+               AND t.thread_id = $1 \
+               AND ct.surface = $2",
+            &[&thread_id, &AGENT_SURFACE],
+        )
+        .await?;
+    Ok(row.as_ref().and_then(row_to_agent_thread))
+}
+
+/// Finds an existing `task` thread for `(actor, space_id, task_ref)` so export chats carrying a
+/// task ref can join that task's thread.
+pub async fn find_task_thread(
+    db: &Client,
+    space_id: &str,
+    task_ref: &str,
+) -> Result<Option<AgentThread>, Error> {
+    let row = db
+        .query_opt(
+            "SELECT t.thread_id, t.chat_key, t.space_id, t.task_ref, t.kind, ct.title \
+             FROM app.agent_threads t \
+             JOIN app.chat_threads ct ON ct.id = t.thread_id \
+             WHERE t.owner_user_id = app.current_actor_user_id() \
+               AND t.space_id = $1 \
+               AND t.task_ref = $2 \
+               AND t.kind = 'task' \
+               AND ct.surface = $3 \
+             LIMIT 1",
+            &[&space_id, &task_ref, &AGENT_SURFACE],
+        )
+        .await?;
+    Ok(row.as_ref().and_then(row_to_agent_thread))
+}
+
+/// Lists all stored messages in one agent thread owned by the signed-in actor, ordered
+/// chronologically. Returns `Ok(None)` if `thread_id` is not an agent thread owned by the actor.
+pub async fn list_thread_messages(
+    db: &Client,
+    thread_id: Uuid,
+) -> Result<Option<Vec<AgentStoredMessage>>, Error> {
+    let exists = db
+        .query_opt(
+            "SELECT 1 \
+             FROM app.agent_threads t \
+             JOIN app.chat_threads ct ON ct.id = t.thread_id \
+             WHERE t.owner_user_id = app.current_actor_user_id() \
+               AND t.thread_id = $1 \
+               AND ct.surface = $2",
+            &[&thread_id, &AGENT_SURFACE],
+        )
+        .await?;
+    if exists.is_none() {
+        return Ok(None);
+    }
+    let rows = db
+        .query(
+            "SELECT id, role::text, body, model_metadata, created_at \
+             FROM app.chat_messages \
+             WHERE owner_user_id = app.current_actor_user_id() \
+               AND thread_id = $1 \
+               AND status = 'stored' \
+             ORDER BY created_at ASC, id ASC",
+            &[&thread_id],
+        )
+        .await?;
+    let messages = rows
+        .iter()
+        .map(|r| {
+            let role_str: String = r.get(1);
+            let role = if role_str == "user" {
+                Role::User
+            } else {
+                Role::Assistant
+            };
+            let meta: Value = r.get(3);
+            let sender = meta
+                .pointer("/origin/kind")
+                .and_then(Value::as_str)
+                .and_then(AgentSender::parse)
+                .unwrap_or(AgentSender::Unmarked);
+            AgentStoredMessage {
+                id: r.get(0),
+                role,
+                sender,
+                body: r.get(2),
+                created_at: r.get(4),
+            }
+        })
+        .collect();
+    Ok(Some(messages))
+}
+
+/// Starts a new `running` import run for the signed-in actor.
+pub async fn create_import_run(db: &Client, import_notes: bool) -> Result<AgentImportRun, Error> {
+    let row = db
+        .query_one(
+            "INSERT INTO app.agent_import_runs (owner_user_id, state, import_notes, counts) \
+             VALUES (app.current_actor_user_id(), 'running', $1, '{}'::jsonb) \
+             RETURNING id, state, import_notes, counts, started_at, finished_at",
+            &[&import_notes],
+        )
+        .await?;
+    Ok(row_to_import_run(&row).expect("valid import state"))
+}
+
+/// Loads one import run owned by the signed-in actor.
+pub async fn get_import_run(db: &Client, run_id: Uuid) -> Result<Option<AgentImportRun>, Error> {
+    let row = db
+        .query_opt(
+            "SELECT id, state, import_notes, counts, started_at, finished_at \
+             FROM app.agent_import_runs \
+             WHERE owner_user_id = app.current_actor_user_id() \
+               AND id = $1",
+            &[&run_id],
+        )
+        .await?;
+    Ok(row.as_ref().and_then(row_to_import_run))
+}
+
+/// Returns the signed-in actor's most recent import run, if any.
+pub async fn latest_import_run(db: &Client) -> Result<Option<AgentImportRun>, Error> {
+    let row = db
+        .query_opt(
+            "SELECT id, state, import_notes, counts, started_at, finished_at \
+             FROM app.agent_import_runs \
+             WHERE owner_user_id = app.current_actor_user_id() \
+             ORDER BY started_at DESC, id DESC \
+             LIMIT 1",
+            &[],
+        )
+        .await?;
+    Ok(row.as_ref().and_then(row_to_import_run))
+}
+
+/// Updates progress counts on an import run without changing its state.
+pub async fn update_import_run_counts(
+    db: &Client,
+    run_id: Uuid,
+    counts: &Value,
+) -> Result<(), Error> {
+    db.execute(
+        "UPDATE app.agent_import_runs \
+         SET counts = $2 \
+         WHERE owner_user_id = app.current_actor_user_id() \
+           AND id = $1",
+        &[&run_id, counts],
+    )
+    .await?;
+    Ok(())
+}
+
+/// Transitions a `running` import run to a terminal state (`done` or `failed`) with final counts.
+/// Leaves a concurrently `paused` run untouched.
+pub async fn finish_import_run(
+    db: &Client,
+    run_id: Uuid,
+    state: ImportState,
+    counts: &Value,
+) -> Result<Option<AgentImportRun>, Error> {
+    let state_str = state.as_str();
+    let row = db
+        .query_opt(
+            "UPDATE app.agent_import_runs \
+             SET state = $2, counts = $3, finished_at = now() \
+             WHERE owner_user_id = app.current_actor_user_id() \
+               AND id = $1 \
+               AND state = 'running' \
+             RETURNING id, state, import_notes, counts, started_at, finished_at",
+            &[&run_id, &state_str, counts],
+        )
+        .await?;
+    Ok(row.as_ref().and_then(row_to_import_run))
+}
+
+/// Pauses one specific running import run (used to roll back a failed resume enqueue).
+pub async fn pause_import_run_by_id(
+    db: &Client,
+    run_id: Uuid,
+) -> Result<Option<AgentImportRun>, Error> {
+    let row = db
+        .query_opt(
+            "UPDATE app.agent_import_runs \
+             SET state = 'paused' \
+             WHERE owner_user_id = app.current_actor_user_id() \
+               AND id = $1 \
+               AND state = 'running' \
+             RETURNING id, state, import_notes, counts, started_at, finished_at",
+            &[&run_id],
+        )
+        .await?;
+    Ok(row.as_ref().and_then(row_to_import_run))
+}
+
+/// Pauses the signed-in actor's latest running import run, if any.
+pub async fn pause_latest_import_run(db: &Client) -> Result<Option<AgentImportRun>, Error> {
+    let row = db
+        .query_opt(
+            "UPDATE app.agent_import_runs \
+             SET state = 'paused' \
+             WHERE id = ( \
+               SELECT id FROM app.agent_import_runs \
+               WHERE owner_user_id = app.current_actor_user_id() \
+                 AND state = 'running' \
+               ORDER BY started_at DESC, id DESC \
+               LIMIT 1 \
+             ) \
+             RETURNING id, state, import_notes, counts, started_at, finished_at",
+            &[],
+        )
+        .await?;
+    Ok(row.as_ref().and_then(row_to_import_run))
+}
+
+/// Resumes the signed-in actor's latest paused import run, if any.
+pub async fn resume_latest_import_run(db: &Client) -> Result<Option<AgentImportRun>, Error> {
+    let row = db
+        .query_opt(
+            "UPDATE app.agent_import_runs \
+             SET state = 'running', finished_at = NULL \
+             WHERE id = ( \
+               SELECT id FROM app.agent_import_runs \
+               WHERE owner_user_id = app.current_actor_user_id() \
+                 AND state = 'paused' \
+               ORDER BY started_at DESC, id DESC \
+               LIMIT 1 \
+             ) \
+             RETURNING id, state, import_notes, counts, started_at, finished_at",
+            &[],
+        )
+        .await?;
+    Ok(row.as_ref().and_then(row_to_import_run))
+}
+
+/// Returns whether `(actor, space_id, note_id)` is already recorded in `app.agent_imported_notes`.
+pub async fn has_imported_note(
+    db: &Client,
+    space_id: &str,
+    note_id: &str,
+) -> Result<bool, Error> {
+    let row = db
+        .query_opt(
+            "SELECT 1 \
+             FROM app.agent_imported_notes \
+             WHERE owner_user_id = app.current_actor_user_id() \
+               AND space_id = $1 \
+               AND note_id = $2",
+            &[&space_id, &note_id],
+        )
+        .await?;
+    Ok(row.is_some())
+}
+
+/// Records one imported note. Returns `true` if inserted, `false` if already present.
+pub async fn record_imported_note(
+    db: &Client,
+    space_id: &str,
+    note_id: &str,
+    vault_path: &str,
+) -> Result<bool, Error> {
+    let n = db
+        .execute(
+            "INSERT INTO app.agent_imported_notes (owner_user_id, space_id, note_id, vault_path) \
+             VALUES (app.current_actor_user_id(), $1, $2, $3) \
+             ON CONFLICT (owner_user_id, space_id, note_id) DO NOTHING",
+            &[&space_id, &note_id, &vault_path],
+        )
+        .await?;
+    Ok(n > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,8 +804,21 @@ mod tests {
         assert_eq!(ThreadKind::Coordinator.as_str(), "coordinator");
         assert_eq!(ThreadKind::Task.as_str(), "task");
         assert_eq!(ThreadKind::Export.as_str(), "export");
+        assert_eq!(ThreadKind::parse("coordinator"), Some(ThreadKind::Coordinator));
+        assert_eq!(ThreadKind::parse("task"), Some(ThreadKind::Task));
+        assert_eq!(ThreadKind::parse("export"), Some(ThreadKind::Export));
+        assert_eq!(ThreadKind::parse("other"), None);
         assert_eq!(MessageSource::Service.as_str(), "service");
         assert_eq!(MessageSource::Export.as_str(), "export");
+        assert_eq!(ImportState::Running.as_str(), "running");
+        assert_eq!(ImportState::Paused.as_str(), "paused");
+        assert_eq!(ImportState::Done.as_str(), "done");
+        assert_eq!(ImportState::Failed.as_str(), "failed");
+        assert_eq!(ImportState::parse("running"), Some(ImportState::Running));
+        assert_eq!(ImportState::parse("paused"), Some(ImportState::Paused));
+        assert_eq!(ImportState::parse("done"), Some(ImportState::Done));
+        assert_eq!(ImportState::parse("failed"), Some(ImportState::Failed));
+        assert_eq!(ImportState::parse("unknown"), None);
     }
 
     #[test]

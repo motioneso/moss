@@ -29,6 +29,7 @@ pub const AUTO_APPROVE_ALL: &str = "settings.auto_approve_all";
 pub const SERVER_UPDATED: &str = "server.updated";
 pub const AGENTS_LINK: &str = "agents.link";
 pub const AGENTS_UNLINK: &str = "agents.unlink";
+pub const AGENTS_IMPORT: &str = "agents.import";
 
 /// What an event is about.
 pub enum Target<'a> {

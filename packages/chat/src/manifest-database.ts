@@ -46,7 +46,8 @@ export const CHAT_DATABASE_MIGRATIONS = [
   "sql/0343_chat_heartbeat.sql",
   "sql/0344_chat_heartbeat_unavailable_sources.sql",
   "sql/0345_chat_heartbeat_worker_publish.sql",
-  "sql/0374_agent_chats.sql"
+  "sql/0374_agent_chats.sql",
+  "sql/0375_agent_import.sql"
 ] as const;
 
 export const CHAT_OWNED_TABLES = [
@@ -77,5 +78,7 @@ export const CHAT_OWNED_TABLES = [
   "app.agent_links",
   "app.agent_spaces",
   "app.agent_threads",
-  "app.agent_message_sources"
+  "app.agent_message_sources",
+  "app.agent_import_runs",
+  "app.agent_imported_notes"
 ] as const;
