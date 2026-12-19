@@ -1,7 +1,7 @@
 //! A small hand-written IMAP4rev1 line protocol (with the CONDSTORE and UIDPLUS bits sync needs).
 //!
 //! Supported: CAPABILITY, NOOP, LOGIN, LIST, SELECT, EXAMINE, UID SEARCH, UID FETCH (with
-//! CHANGEDSINCE), UID STORE, UID EXPUNGE, EXPUNGE, CLOSE, CREATE, APPEND, LOGOUT. Everything else answers BAD.
+//! CHANGEDSINCE), UID STORE, UID COPY, UID MOVE, UID EXPUNGE, EXPUNGE, CLOSE, CREATE, APPEND, LOGOUT. Everything else answers BAD.
 //! Wording follows Dovecot, whose replies most self-hosted servers copy.
 
 use crate::mail::{Folder, Io, Message, Shared};
@@ -19,10 +19,10 @@ impl Drop for IdleGuard {
 
 fn capabilities(idle: bool, pre_login: bool) -> &'static str {
     match (idle, pre_login) {
-        (true, true) => "IMAP4rev1 AUTH=PLAIN CONDSTORE UIDPLUS IDLE",
-        (false, true) => "IMAP4rev1 AUTH=PLAIN CONDSTORE UIDPLUS",
-        (true, false) => "IMAP4rev1 CONDSTORE UIDPLUS IDLE",
-        (false, false) => "IMAP4rev1 CONDSTORE UIDPLUS",
+        (true, true) => "IMAP4rev1 AUTH=PLAIN CONDSTORE UIDPLUS MOVE SPECIAL-USE IDLE",
+        (false, true) => "IMAP4rev1 AUTH=PLAIN CONDSTORE UIDPLUS MOVE SPECIAL-USE",
+        (true, false) => "IMAP4rev1 CONDSTORE UIDPLUS MOVE SPECIAL-USE IDLE",
+        (false, false) => "IMAP4rev1 CONDSTORE UIDPLUS MOVE SPECIAL-USE",
     }
 }
 
@@ -318,6 +318,12 @@ pub(crate) async fn serve(io: Box<dyn Io>, state: Shared) {
                         store(f, sub_args, modseq, &mut out);
                         out += &format!("{tag} OK Store completed.\r\n");
                     }
+                    "COPY" | "MOVE" => {
+                        let moving = sub.eq_ignore_ascii_case("MOVE");
+                        let mut s = state.lock().unwrap();
+                        let source = selected.clone().unwrap();
+                        transfer(&mut s, &source, sub_args, moving, &tag, &mut out);
+                    }
                     "EXPUNGE" => {
                         let mut s = state.lock().unwrap();
                         let f = folder_mut(&mut s.folders, selected.as_deref().unwrap());
@@ -532,6 +538,76 @@ fn store(f: &mut Folder, args: &str, modseq: u64, out: &mut String) {
             flag_list(m),
             modseq
         );
+    }
+}
+
+/// `UID COPY` and `UID MOVE` (RFC 6851). Copies keep flags and get new UIDs in the target. A move
+/// also removes the originals and reports them as EXPUNGE lines, then the tagged OK.
+fn transfer(
+    s: &mut crate::mail::State,
+    source: &str,
+    args: &str,
+    moving: bool,
+    tag: &str,
+    out: &mut String,
+) {
+    let (set, target) = match args.split_once(' ') {
+        Some((set, rest)) => (set.to_string(), words(rest).first().cloned().unwrap_or_default()),
+        None => (args.to_string(), String::new()),
+    };
+    if !s.folders.iter().any(|f| f.name == target) {
+        *out += &format!("{tag} NO [TRYCREATE] Mailbox doesn't exist: {target}\r\n");
+        return;
+    }
+    let src = s.folders.iter().find(|f| f.name == source).unwrap();
+    let max = max_uid(src);
+    let picked: Vec<Message> = src
+        .messages
+        .iter()
+        .filter(|m| uid_in_set(&set, m.uid, max))
+        .cloned()
+        .collect();
+    if picked.is_empty() {
+        *out += &format!("{tag} NO [NONEXISTENT] No matching messages\r\n");
+        return;
+    }
+    let (mut from_uids, mut to_uids) = (vec![], vec![]);
+    s.modseq += 1;
+    let modseq = s.modseq;
+    let dest = folder_mut(&mut s.folders, &target);
+    for m in &picked {
+        let uid = dest.next_uid;
+        dest.next_uid += 1;
+        from_uids.push(m.uid.to_string());
+        to_uids.push(uid.to_string());
+        let mut copy = m.clone();
+        copy.uid = uid;
+        copy.modseq = modseq;
+        dest.messages.push(copy);
+    }
+    let (validity, count) = (dest.uid_validity, dest.messages.len());
+    let _ = s.mailbox_notify.send((target.clone(), count));
+    let copyuid = format!(
+        "[COPYUID {validity} {} {}]",
+        from_uids.join(","),
+        to_uids.join(",")
+    );
+    if moving {
+        *out += &format!("* OK {copyuid} Moved UIDs.\r\n");
+        let src = folder_mut(&mut s.folders, source);
+        let mut seq = 1;
+        src.messages.retain(|m| {
+            let gone = picked.iter().any(|p| p.uid == m.uid);
+            if gone {
+                *out += &format!("* {seq} EXPUNGE\r\n");
+            } else {
+                seq += 1;
+            }
+            !gone
+        });
+        *out += &format!("{tag} OK Move completed.\r\n");
+    } else {
+        *out += &format!("{tag} OK {copyuid} Copy completed.\r\n");
     }
 }
 

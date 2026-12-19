@@ -139,3 +139,25 @@ async fn tls_certificate_cases_match_imap() {
         .expect("must fail");
     assert!(format!("{err:?}").contains("UnknownIssuer"));
 }
+
+#[tokio::test]
+async fn envelope_recipients_are_recorded_even_when_absent_from_the_headers() {
+    let s = MailStandIn::start(MailConfig::default()).await;
+    let mut c = ready(&s).await;
+    c.smtp(&plain_auth("bob@example.com", "correct-horse-battery"))
+        .await;
+    c.smtp("MAIL FROM:<bob@example.com>").await;
+    c.smtp("RCPT TO:<alice@example.com>").await;
+    c.smtp("RCPT TO:<hidden@example.com>").await;
+    c.smtp("DATA").await;
+    c.send("To: alice@example.com\r\nSubject: Quiet copy\r\n\r\nBody")
+        .await;
+    c.smtp(".").await;
+    let sent = s.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].recipients,
+        vec!["alice@example.com", "hidden@example.com"]
+    );
+    assert!(!sent[0].data.contains("hidden@example.com"));
+}

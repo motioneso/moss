@@ -242,3 +242,76 @@ async fn certificate_for_another_host_is_refused() {
         "{text}"
     );
 }
+
+#[tokio::test]
+async fn special_use_marks_cover_all_trash_sent_and_drafts() {
+    let s = plain().await;
+    let mut c = logged_in(&s).await;
+    let r = c.imap("a2", "LIST \"\" \"*\"").await;
+    for (mark, name) in [
+        ("\\All", "All Mail"),
+        ("\\Trash", "Trash"),
+        ("\\Sent", "Sent"),
+        ("\\Drafts", "Drafts"),
+    ] {
+        let want = format!("* LIST (\\HasNoChildren {mark}) \"/\" \"{name}\"");
+        assert!(r.contains(&want), "{want} missing from {r:?}");
+    }
+    let caps = c.imap("a3", "CAPABILITY").await;
+    assert!(caps[0].contains("MOVE") && caps[0].contains("SPECIAL-USE"), "{caps:?}");
+}
+
+#[tokio::test]
+async fn uid_move_relocates_the_message_and_reports_copyuid() {
+    let s = plain().await;
+    let uid = s.add_message("INBOX", fixtures::MAIL_AGENDA);
+    s.add_message("INBOX", fixtures::MAIL_LUNCH);
+    let mut c = logged_in(&s).await;
+    c.imap("a2", "SELECT INBOX").await;
+    let r = c.imap("a3", &format!("UID MOVE {uid} Trash")).await;
+    assert!(r.iter().any(|l| l.contains("[COPYUID 1700000001 1 1]")), "{r:?}");
+    assert!(r.contains(&"* 1 EXPUNGE".to_string()), "{r:?}");
+    assert_eq!(r.last().unwrap(), "a3 OK Move completed.");
+    assert_eq!(s.folder_messages("INBOX").len(), 1);
+    let trash = s.folder_messages("Trash");
+    assert_eq!(trash.len(), 1);
+    assert!(trash[0].0.contains("Subject: Thursday agenda"));
+    // The next fetch of the source no longer sees it.
+    let r = c.imap("a4", &format!("UID FETCH {uid} (FLAGS)")).await;
+    assert_eq!(r, vec!["a4 OK Fetch completed."]);
+    let r = c.imap("a5", "UID MOVE 2 Nowhere").await;
+    assert!(r.last().unwrap().starts_with("a5 NO [TRYCREATE]"), "{r:?}");
+}
+
+#[tokio::test]
+async fn uid_copy_keeps_the_original_and_its_flags() {
+    let s = plain().await;
+    let uid = s.add_message("INBOX", fixtures::MAIL_AGENDA);
+    s.set_flags("INBOX", uid, &["\\Seen"]);
+    let mut c = logged_in(&s).await;
+    c.imap("a2", "SELECT INBOX").await;
+    let r = c.imap("a3", &format!("UID COPY {uid} \"All Mail\"")).await;
+    assert!(r.last().unwrap().starts_with("a3 OK [COPYUID 1700000001 1 1]"), "{r:?}");
+    assert_eq!(s.folder_messages("INBOX").len(), 1);
+    let all = s.folder_messages("All Mail");
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].1, vec!["\\Seen".to_string()]);
+}
+
+#[tokio::test]
+async fn seen_flag_change_shows_in_the_next_fetch_and_sync() {
+    let s = plain().await;
+    let uid = s.add_message("INBOX", fixtures::MAIL_AGENDA);
+    let mut c = logged_in(&s).await;
+    c.imap("a2", "SELECT INBOX").await;
+    let r = c.imap("a3", &format!("UID STORE {uid} +FLAGS (\\Seen)")).await;
+    assert!(r[0].contains("FLAGS (\\Seen)"), "{r:?}");
+    let r = c.imap("a4", &format!("UID FETCH {uid} (FLAGS)")).await;
+    assert!(r[0].contains("FLAGS (\\Seen)"), "{r:?}");
+    let r = c.imap("a5", "UID SEARCH UNSEEN").await;
+    assert_eq!(r[0], "* SEARCH");
+    let r = c.imap("a6", &format!("UID STORE {uid} -FLAGS (\\Seen)")).await;
+    assert!(r[0].contains("FLAGS ()"), "{r:?}");
+    let r = c.imap("a7", "UID SEARCH UNSEEN").await;
+    assert_eq!(r[0], format!("* SEARCH {uid}"));
+}
