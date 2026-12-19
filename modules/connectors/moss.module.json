@@ -588,7 +588,11 @@
     },
     {
       "id": "connectors.email-writes",
-      "description": "The assistant can save a reply as a draft, and send one only after the person approves the exact text. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
+      "description": "The assistant can save a reply as a draft and send one. Each of these actions asks the person first by default, with the exact text on a card, and runs without a card only after the person turns that action's switch off. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
+    },
+    {
+      "id": "connectors.ask-first",
+      "description": "Gmail and Calendar actions have one ask-first switch each, named Save a draft, Send a reply, Add an event, Change an event and Cancel an event. Every switch starts on, so Moss shows a card and waits for a yes before acting, even when YOLO is on. With a switch off, Moss does that action without a card and shows a done receipt in chat. An action whose recipients Moss chose itself, such as an event with guests, still asks while the chat holds outside content like a read email. Moss can read the switches but cannot change them, and it refuses with a plain reason when no working connection exists. Every action, asked or not, is written to the action log. A settings screen for the switches comes later."
     },
     {
       "id": "connectors.outlook-calendar",
