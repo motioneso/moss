@@ -229,10 +229,17 @@ try {
     await page.getByLabel("Email", { exact: true }).fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"), {
-      waitUntil: "commit",
-      timeout: 60_000
-    });
+    try {
+      await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"), {
+        waitUntil: "commit",
+        timeout: 60_000
+      });
+    } catch (error) {
+      console.log(
+        `sign-in stuck for ${email}: ${(await page.locator("body").innerText()).slice(0, 300)}`
+      );
+      throw error;
+    }
     // Let the app finish loading before the next navigation, or the browser aborts it mid-download.
     await page
       .locator("button[aria-haspopup=menu]")
@@ -394,11 +401,16 @@ try {
   await shot(memberPage, "member-account-menu", "[role=menu]");
   await memberPage.keyboard.press("Escape");
 
+  // The sign-in limiter refuses a fourth sign-in for one person, so the phone reuses the
+  // member's browser session instead of signing in again.
   const phone = await (
-    await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } })
+    await browser.newContext({
+      ignoreHTTPSErrors: true,
+      viewport: { width: 390, height: 844 },
+      storageState: await memberContext.storageState()
+    })
   ).newPage();
   watch(phone, "phone");
-  await signIn(phone, "settings-member@example.test");
   await phone.goto(origin + "/settings");
   await phone.locator(".settings-nav .lbl").first().waitFor();
   check(
