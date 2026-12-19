@@ -345,6 +345,21 @@ fn a_google_connection_without_mail_scope_is_not_asked_for_mail() {
 }
 
 #[test]
+fn a_calendar_only_google_connection_does_not_hide_a_working_app_password_one() {
+    let mut h = imap_host();
+    h.accounts = json!([
+        {"id":"cal","providerId":"google","providerType":"google","status":"active",
+         "scopes":["https://www.googleapis.com/auth/calendar"]},
+        {"id":"mail","providerId":"imap-gmail","providerType":"imap","status":"active"}]);
+    let out = search(&h, &json!({})).unwrap();
+    assert_eq!(
+        out["data"]["messages"].as_array().unwrap().len(),
+        3,
+        "{out}"
+    );
+}
+
+#[test]
 fn a_calendar_failure_does_not_talk_about_mail() {
     let h = host(json!({"result":"failed"}));
     let out = events(&h, &json!({})).unwrap();

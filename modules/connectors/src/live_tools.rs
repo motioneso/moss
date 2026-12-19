@@ -84,8 +84,8 @@ fn mail_accounts(host: &impl Host) -> Result<std::result::Result<Vec<Pick>, Valu
         .flatten()
         .filter(|a| a["providerId"] == "google" || a["providerType"] == "imap")
         .collect();
-    // A Google connection whose saved scopes do not include mail cannot answer a mail search.
-    let reads_mail = |a: &Value| {
+    // An account answers mail only when its saved grants, limited by its sign-in scopes, allow it.
+    let allowed = |a: &Value| {
         let scopes: Vec<String> = a["scopes"]
             .as_array()
             .map(|s| {
@@ -94,30 +94,31 @@ fn mail_accounts(host: &impl Host) -> Result<std::result::Result<Vec<Pick>, Valu
                     .collect()
             })
             .unwrap_or_default();
-        a["providerType"] == "imap"
-            || scopes.is_empty()
-            || grants::effective(&scopes, &json!({}))["email"] == true
+        let stored = &setup["grants"][a["id"].as_str().unwrap_or("")];
+        if scopes.is_empty() {
+            grants::is_granted(stored, "email")
+        } else {
+            grants::effective(&scopes, stored)["email"] == true
+        }
     };
-    let mut active: Vec<Pick> = all
-        .iter()
-        .filter(|a| a["status"] == "active" && reads_mail(a))
-        .map(|a| Pick {
-            id: a["id"].as_str().unwrap_or("").to_string(),
-            kind: if a["providerType"] == "imap" {
-                Kind::Imap
-            } else {
-                Kind::Google
-            },
-        })
-        .collect();
+    let pick = |a: &&Value| Pick {
+        id: a["id"].as_str().unwrap_or("").to_string(),
+        kind: if a["providerType"] == "imap" {
+            Kind::Imap
+        } else {
+            Kind::Google
+        },
+    };
+    let active: Vec<&&Value> = all.iter().filter(|a| a["status"] == "active").collect();
     if active.is_empty() {
         return Ok(Err(plain(nothing_usable(&all), MAIL_NOT_CONNECTED)));
     }
-    active.sort_by_key(|p| p.kind == Kind::Google);
-    let granted: Vec<Pick> = active
+    let mut granted: Vec<Pick> = active
         .into_iter()
-        .filter(|p| grants::is_granted(&setup["grants"][p.id.as_str()], "email"))
+        .filter(|a| allowed(a))
+        .map(pick)
         .collect();
+    granted.sort_by_key(|p| p.kind == Kind::Google);
     if granted.is_empty() {
         return Ok(Err(json!({"data":{
             "error": "Email access disabled for this account",
