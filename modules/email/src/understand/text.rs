@@ -41,7 +41,9 @@ pub fn slice(chars: &[char], word: Word) -> String {
 /// True when any whole word of the text is in the list.
 pub fn has_any_word(text: &str, list: &[&str]) -> bool {
     let chars: Vec<char> = text.chars().collect();
-    words(&chars).into_iter().any(|w| list.contains(&slice(&chars, w).as_str()))
+    words(&chars)
+        .into_iter()
+        .any(|w| list.contains(&slice(&chars, w).as_str()))
 }
 
 /// True when the phrase occurs with a word boundary on both ends.
@@ -73,7 +75,9 @@ pub fn sender_address(from: &str) -> String {
         .match_indices('<')
         .find_map(|(open, _)| {
             let rest = &from[open + 1..];
-            rest.find('>').filter(|close| *close > 0).map(|close| &rest[..close])
+            rest.find('>')
+                .filter(|close| *close > 0)
+                .map(|close| &rest[..close])
         })
         .unwrap_or(from);
     inner.trim().to_lowercase()

@@ -34,52 +34,92 @@
     {
       "method": "GET",
       "path": "/note",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read scratchpad note"
+      }
     },
     {
       "method": "PUT",
       "path": "/note",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Replace scratchpad note"
+      }
     },
     {
       "method": "POST",
       "path": "/append",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Append text to scratchpad"
+      }
     },
     {
       "method": "PATCH",
       "path": "/settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update scratchpad settings"
+      }
     },
     {
       "method": "GET",
       "path": "/chat/read",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "internal_transport"
+      }
     },
     {
       "method": "POST",
       "path": "/chat/approval",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "internal_transport"
+      }
     },
     {
       "method": "POST",
       "path": "/chat/append",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "internal_transport"
+      }
     },
     {
       "method": "GET",
       "path": "/account/export",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Export scratchpad data"
+      }
     },
     {
       "method": "DELETE",
       "path": "/account/data",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete all scratchpad data"
+      }
     },
     {
       "method": "POST",
       "path": "/chat/settings-approval",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "internal_transport"
+      }
     }
   ],
   "icons": ["icons/scratchpad.svg"],
@@ -171,7 +211,7 @@
     },
     {
       "id": "scratchpad.account-data",
-      "description": "Account export includes only your stored Scratchpad text, version, shortcut, notes-copying setting and save time. Account deletion removes only your note, is safe to repeat, and preserves every other person\u2019s note. Public account APIs and authenticated account data routes are available; account-wide export and deletion screens are not joined here."
+      "description": "The screen and chat tools share one note that only your signed-in account can read or change. Account export includes only your stored Scratchpad text, version, shortcut, notes-copying setting and save time. Account deletion removes only your note, is safe to repeat, and preserves every other person’s note. Public account APIs and authenticated account data routes are available; account-wide export and deletion screens are not joined here."
     }
   ],
   "tools": {
@@ -211,5 +251,8 @@
     "deleteScratchpadAccountData": "1.0.0",
     "prepareScratchpadSettings": "1.0.0",
     "prepareChatAction": "1.0.0"
+  },
+  "chatDefaults": {
+    "content": "own"
   }
 }

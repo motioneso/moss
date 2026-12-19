@@ -8,6 +8,7 @@ on the build host. These supply an explicit test desktop, not Moss dependencies.
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import tarfile
@@ -17,9 +18,40 @@ import uuid
 from proof_linux_runtime import copy_baseline, run
 
 
+def keyring_tools():
+    """Proof-only desktop prerequisites; never borrow the login session's keyring."""
+    tools = ("gnome-keyring-daemon", "gdbus")
+    missing = [name for name in tools if shutil.which(name) is None]
+    if missing:
+        raise RuntimeError(
+            "Linux creation proof needs an isolated Secret Service; missing proof tools: "
+            + ", ".join(missing) + ". No host keyring will be used.")
+    return [(shutil.which(name), "/usr/bin/" + name) for name in tools]
+
+
+def start_keyring(execute):
+    # The container owns the bus, HOME, daemon and collection. An ephemeral unlock
+    # password goes only over stdin; removing the container destroys the collection.
+    try:
+        execute("/usr/bin/gnome-keyring-daemon", "--unlock", "--components=secrets",
+                input=secrets.token_urlsafe(32) + "\n")
+        locked = execute(
+            "/usr/bin/gdbus", "call", "--session", "--dest", "org.freedesktop.secrets",
+            "--object-path", "/org/freedesktop/secrets/collection/login", "--method",
+            "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Collection", "Locked")
+        if "<false>" not in locked:
+            raise RuntimeError("Collection is locked")
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(
+            "Linux creation proof could not start its isolated, unlocked Secret Service. "
+            "Check the proof's D-Bus and keyring prerequisites; no host keyring was used.") from error
+    print("PASS: disposable Secret Service has an unlocked login collection", flush=True)
+
+
 def prove(exercise=None):
     if exercise is not None and os.environ.get("JARVIS_GATE_RUN") != "1":
         raise RuntimeError("Run database desktop proofs through scripts/run-gate.sh")
+    extra_tools = keyring_tools() if exercise is not None else []
     install = Path(os.environ["MOSS_CLEAN_INSTALL"]).resolve()
     proof = Path(os.environ["MOSS_DESKTOP_PROOF"]).resolve()
     closure = json.loads((install / "runtime/closure.json").read_text())
@@ -34,14 +66,14 @@ def prove(exercise=None):
     try:
         shutil.copytree(install, root / "moss")
         shutil.copytree(install / "runtime/rootfs", root, dirs_exist_ok=True)
-        for source, target in (
+        for source, target in [
             ("/bin/dash", "/bin/sh"), ("/bin/cat", "/bin/cat"),
             ("/bin/mv", "/bin/mv"), ("/bin/chmod", "/bin/chmod"),
             ("/usr/bin/Xvfb", "/usr/bin/Xvfb"),
             ("/usr/bin/xdotool", "/usr/bin/xdotool"), ("/usr/bin/xwd", "/usr/bin/xwd"),
             ("/usr/bin/xkbcomp", "/usr/bin/xkbcomp"),
             ("/usr/bin/dbus-daemon", "/usr/bin/dbus-daemon"),
-        ):
+        ] + extra_tools:
             copy_baseline(root, Path(source), target, install / "runtime/lib")
         shutil.copytree("/usr/share/X11/xkb", root / "usr/share/X11/xkb")
         (root / "etc").mkdir(exist_ok=True)
@@ -89,6 +121,8 @@ def prove(exercise=None):
             time.sleep(0.2)
         else:
             raise RuntimeError("Test desktop did not start")
+        if exercise is not None:
+            start_keyring(execute)
         # A negative control uses the same real native startup command, not a stand-in.
         helper = next(path for path in closure["target_root_files"] if path.endswith("/WebKitWebProcess"))
         execute("/bin/mv", helper, helper + ".hidden")
