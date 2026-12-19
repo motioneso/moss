@@ -135,7 +135,11 @@ export const chatModuleManifest = {
           "app.heartbeat_occurrences",
           "app.heartbeat_findings",
           "app.heartbeat_mutes",
-          "app.heartbeat_allowance_charges"
+          "app.heartbeat_allowance_charges",
+          "app.agent_message_sources",
+          "app.agent_threads",
+          "app.agent_spaces",
+          "app.agent_links"
         ].map((table) => ({ table, countPredicate: "owner_user_id = $1::uuid" })),
         { table: "app.chat_user_memory_settings", countPredicate: "user_id = $1::uuid" },
         {
