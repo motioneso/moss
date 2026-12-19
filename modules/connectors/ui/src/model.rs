@@ -144,7 +144,10 @@ pub fn google_error_text(status: u16, message: &str) -> String {
 /// True when both the Gmail address and app password have non-empty values.
 pub fn gmail_imap_credentials_ok(email: &str, password: &str) -> bool {
     let email = email.trim();
-    let pass_len = password.chars().filter(|c| !c.is_ascii_whitespace()).count();
+    let pass_len = password
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .count();
     email.contains('@') && email.len() >= 3 && pass_len >= 4
 }
 
@@ -172,4 +175,12 @@ pub fn gmail_imap_error_text(status: u16, message: &str) -> String {
             .to_string();
     }
     message.to_string()
+}
+
+/// What a revoked row tells the person to do next, by provider.
+pub fn revoked_note(account: &Value) -> &'static str {
+    match account["providerId"].as_str() {
+        Some("google") | Some("imap-gmail") => "Moss no longer uses this connection and it cannot be turned back on. Delete it, then connect Gmail with an app password to read mail again.",
+        _ => "Moss no longer uses this connection and it cannot be turned back on. Delete it, then connect it again if you want it back.",
+    }
 }

@@ -187,7 +187,7 @@ fn schedule(host: &impl Host, id: &str) {
     );
 }
 
-fn unschedule(host: &impl Host, id: &str) {
+pub(crate) fn unschedule(host: &impl Host, id: &str) {
     let saved = host.call(
         "jobs",
         "schedule",

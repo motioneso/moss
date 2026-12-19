@@ -185,7 +185,7 @@ fn an_app_password_message_is_read_by_its_search_id() {
         .unwrap();
     assert_eq!(
         call.1,
-        json!({"accountId":"mail","uids":[2],"uidValidity":7})
+        json!({"accountId":"mail","uids":[2],"uidValidity":7,"includeBody":true})
     );
     assert!(out["data"]["message"]["subject"].is_string(), "{out}");
     let other = message(&h, &json!({"id":"imap:stranger:7:2"})).unwrap();
@@ -238,4 +238,38 @@ fn events_default_to_a_fourteen_day_window_and_keep_the_old_fields() {
         .unwrap();
     assert_eq!(read.1["timeMin"], "2026-03-02T08:00:00.000Z");
     assert_eq!(read.1["timeMax"], "2026-03-16T08:00:00.000Z");
+}
+
+#[test]
+fn an_unreadable_app_password_message_reads_as_nothing() {
+    let mut h = imap_host();
+    h.routes["connectors.imap-fetch"] =
+        json!({"failed":[],"messages":[{"uid":2,"unreadable":true}]});
+    let out = message(&h, &json!({"id":"imap:mail:7:2"})).unwrap();
+    assert_eq!(out["data"]["message"], Value::Null);
+}
+
+#[test]
+fn a_google_connection_without_mail_scope_is_not_asked_for_mail() {
+    let mut h = imap_host();
+    h.accounts = json!([{"id":"cal","providerId":"google","providerType":"google","status":"active",
+        "scopes":["https://www.googleapis.com/auth/calendar"]}]);
+    let out = search(&h, &json!({})).unwrap();
+    assert!(out["data"]["error"].is_string(), "{out}");
+    assert!(h
+        .calls
+        .borrow()
+        .iter()
+        .all(|c| c.0 != "connectors.live-gmail-list"));
+}
+
+#[test]
+fn a_calendar_failure_does_not_talk_about_mail() {
+    let h = host(json!({"result":"failed"}));
+    let out = events(&h, &json!({})).unwrap();
+    let said = out["data"]["error"].as_str().unwrap();
+    assert!(
+        said.contains("Calendar") && !said.contains("mail"),
+        "{said}"
+    );
 }

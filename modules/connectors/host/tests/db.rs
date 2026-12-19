@@ -587,6 +587,23 @@ fn deleting_a_connection_removes_its_secret_saved_copies_and_settings() {
         .as_array()
         .unwrap()
         .is_empty());
+    // An id that is not an id is no account, not a server error.
+    assert!(f
+        .call(
+            f.a,
+            "get",
+            "connectors.account-removal-preview",
+            json!({"id":"nope"})
+        )
+        .is_null());
+    assert!(f
+        .call(
+            f.a,
+            "set",
+            "connectors.account-write",
+            json!({"action":"delete","id":"nope"})
+        )
+        .is_null());
     // A second delete finds nothing.
     assert!(f
         .call(

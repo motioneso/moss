@@ -3,7 +3,7 @@ use moss_connectors_ui::{model, views::AccountList};
 use serde_json::{json, Value};
 
 fn account(id: &str, status: &str, sync: Value, scopes: Value) -> Value {
-    json!({"id":id,"providerDisplayName":"Google","status":status,"revokedAt":null,
+    json!({"id":id,"providerId":"google","providerDisplayName":"Google","status":status,"revokedAt":null,
            "lastSyncStatus":sync,"scopes":scopes})
 }
 fn render(accounts: Vec<(Value, Value)>) -> String {
@@ -90,6 +90,15 @@ fn the_delete_confirmation_names_what_goes_with_counts() {
     );
     assert!(removal_sentence(1, 1).starts_with("1 saved email and 1 calendar event from"));
     assert!(removal_sentence(0, 0).starts_with("0 saved emails and 0 calendar events"));
+}
+
+#[test]
+fn a_revoked_non_gmail_row_does_not_talk_about_gmail() {
+    let mut a = account("r", "revoked", json!(null), json!(["email.read"]));
+    a["providerId"] = json!("imap-fastmail");
+    let html = render(vec![(a, json!(null))]);
+    assert!(!html.contains("Gmail"), "{html}");
+    assert!(html.contains("connect it again"));
 }
 
 #[test]

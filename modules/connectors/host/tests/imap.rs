@@ -474,6 +474,12 @@ fn live_mail_search_uses_the_app_password_connection_while_google_is_revoked() {
     let id = all["data"]["messages"][0]["id"].as_str().unwrap();
     let one = f.tool(f.a, "gmail.getLiveMessage", json!({"id":id}));
     assert!(one["data"]["message"]["subject"].is_string(), "{one}");
+    assert!(
+        one["data"]["message"]["bodyText"]
+            .as_str()
+            .is_some_and(|b| b.starts_with("Body of")),
+        "{one}"
+    );
     // Another person sees none of it.
     let other = f.tool(f.b, "gmail.searchLive", json!({}));
     assert!(other["data"]["error"].is_string(), "{other}");

@@ -46,9 +46,7 @@ pub fn AccountRow(
                 <span class=format!("jds-badge jds-badge--{tone}")>{label}</span>
             </div>
             {revoked.then(|| view! {
-                <p class="conn-row__note">
-                    "Moss no longer uses this connection and it cannot be turned back on. Delete it, then connect Gmail with an app password to read mail again."
-                </p>
+                <p class="conn-row__note">{model::revoked_note(&account)}</p>
             })}
             <div class="conn-row__switches">{switches}</div>
             <div class="conn-row__actions">

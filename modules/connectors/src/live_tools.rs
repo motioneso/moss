@@ -78,9 +78,23 @@ fn mail_accounts(host: &impl Host) -> Result<std::result::Result<Vec<Pick>, Valu
         .flatten()
         .filter(|a| a["providerId"] == "google" || a["providerType"] == "imap")
         .collect();
+    // A Google connection whose saved scopes do not include mail cannot answer a mail search.
+    let reads_mail = |a: &Value| {
+        let scopes: Vec<String> = a["scopes"]
+            .as_array()
+            .map(|s| {
+                s.iter()
+                    .filter_map(|s| s.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        a["providerType"] == "imap"
+            || scopes.is_empty()
+            || grants::effective(&scopes, &json!({}))["email"] == true
+    };
     let mut active: Vec<Pick> = all
         .iter()
-        .filter(|a| a["status"] == "active")
+        .filter(|a| a["status"] == "active" && reads_mail(a))
         .map(|a| Pick {
             id: a["id"].as_str().unwrap_or("").to_string(),
             kind: if a["providerType"] == "imap" {
@@ -268,26 +282,28 @@ pub fn message(host: &impl Host, input: &Value) -> Result<Value> {
         Ok(picks) => picks,
         Err(refusal) => return Ok(refusal),
     };
-    let Some(pick) = setup.iter().find(|p| p.kind == Kind::Google) else {
-        return Ok(plain(
-            "That message id is not from a connected Gmail account. Search again.",
-            MAIL_NOT_CONNECTED,
-        ));
-    };
-    let read = kv(
-        host,
-        "get",
-        "connectors.live-gmail-get",
-        json!({"accountId":pick.id,"id":message_id}),
-    )?;
-    if let Some(text) = reason(Kind::Google, &read) {
-        return Ok(plain(text, MAIL_NOT_CONNECTED));
+    let mut why = None;
+    for pick in setup.iter().filter(|p| p.kind == Kind::Google) {
+        let read = kv(
+            host,
+            "get",
+            "connectors.live-gmail-get",
+            json!({"accountId":pick.id,"id":message_id}),
+        )?;
+        if let Some(text) = reason(Kind::Google, &read) {
+            why = Some(text);
+            continue;
+        }
+        let mut found = read["message"].clone();
+        if let Some(body) = found["bodyText"].as_str() {
+            found["bodyText"] = json!(body.chars().take(BODY_CHARS).collect::<String>());
+        }
+        return Ok(json!({"data":{"message":found}}));
     }
-    let mut found = read["message"].clone();
-    if let Some(body) = found["bodyText"].as_str() {
-        found["bodyText"] = json!(body.chars().take(BODY_CHARS).collect::<String>());
-    }
-    Ok(json!({"data":{"message":found}}))
+    Ok(plain(
+        why.unwrap_or("That message id is not from a connected Gmail account. Search again."),
+        MAIL_NOT_CONNECTED,
+    ))
 }
 
 /// An app-password message id reads `account:validity:uid`. Only that person's own active,
@@ -315,7 +331,7 @@ fn imap_message(host: &impl Host, rest: &str) -> Result<Value> {
         host,
         "get",
         "connectors.imap-fetch",
-        json!({"accountId":account,"uids":[uid],"uidValidity":validity}),
+        json!({"accountId":account,"uids":[uid],"uidValidity":validity,"includeBody":true}),
     )?;
     if read["result"] == "changed" {
         return Ok(plain(
@@ -326,11 +342,15 @@ fn imap_message(host: &impl Host, rest: &str) -> Result<Value> {
     if let Some(text) = reason(Kind::Imap, &read) {
         return Ok(plain(text, MAIL_NOT_CONNECTED));
     }
-    let Some(m) = read["messages"].as_array().and_then(|m| m.first()) else {
+    let Some(m) = read["messages"]
+        .as_array()
+        .and_then(|m| m.first())
+        .filter(|m| m["unreadable"] != true)
+    else {
         return Ok(json!({"data":{"message":null}}));
     };
     let mut found = imap_summary(account, validity, m);
-    found["bodyText"] = m["snippet"].clone();
+    found["bodyText"] = m["bodyText"].clone();
     Ok(json!({"data":{"message":found}}))
 }
 
@@ -354,8 +374,14 @@ pub fn events(host: &impl Host, input: &Value) -> Result<Value> {
         "timeMax": text(&input["timeMax"]).map_or_else(|| iso(start + Duration::days(WINDOW_DAYS)), String::from),
     });
     let read = kv(host, "get", "connectors.live-calendar", params)?;
-    if let Some(text) = reason(Kind::Google, &read) {
-        return Ok(plain(text, "CALENDAR_NOT_CONNECTED"));
+    if let Some(result) = read["result"].as_str() {
+        let said = match result {
+            "inactive" | "auth_failed" => {
+                "The Google connection is revoked. Reconnect it or remove it in Connections."
+            }
+            _ => "Google Calendar could not be reached. Try again shortly.",
+        };
+        return Ok(plain(said, "CALENDAR_NOT_CONNECTED"));
     }
     let limit = clamp(&input["limit"], EVENTS_DEFAULT, EVENTS_MAX) as usize;
     let rows: Vec<Value> = read["events"]

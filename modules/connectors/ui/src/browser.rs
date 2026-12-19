@@ -135,15 +135,17 @@ pub fn Connections() -> impl IntoView {
         };
         busy.set(true);
         spawn_local(async move {
-            if request("DELETE", &format!("/accounts/{id}"), Value::Null)
+            let deleted = request("DELETE", &format!("/accounts/{id}"), Value::Null)
                 .await
-                .is_err()
-            {
-                failed.set(true);
-            }
+                .is_ok();
             pending.set(None);
             busy.set(false);
-            refresh();
+            if deleted {
+                refresh();
+            } else {
+                // Keep the failure on screen: a refresh would clear it.
+                failed.set(true);
+            }
         });
     });
     let on_cancel_delete = Callback::new(move |_: ()| pending.set(None));

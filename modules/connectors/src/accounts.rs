@@ -1,5 +1,5 @@
 //! Account routes. Every read and write goes through the host's `connectors.*` resources.
-use crate::{fastify, google_sync, grants, health, kv, mail_sync, Error, Result};
+use crate::{fastify, google_sync, grants, health, kv, mail_sync, outlook, Error, Result};
 use moss_module_sdk::Host;
 use serde_json::{json, Map, Value};
 
@@ -174,6 +174,8 @@ pub fn delete(host: &impl Host, id: &str) -> Result<Value> {
             google_sync::cancel_schedule(host, id);
         } else if mail_sync::is_mail_provider(provider) {
             mail_sync::cancel_schedule(host, id);
+        } else if provider == health::OUTLOOK_PROVIDER {
+            outlook::unschedule(host, id);
         }
     }
     let gone = kv(
@@ -184,6 +186,9 @@ pub fn delete(host: &impl Host, id: &str) -> Result<Value> {
     )?;
     if gone.is_null() {
         return Err(Error::new(404, NOT_FOUND));
+    }
+    if gone["deleted"] != true {
+        return Err(Error::new(400, "Connector account request is invalid"));
     }
     Ok(json!({"deleted":true,"id":id}))
 }
