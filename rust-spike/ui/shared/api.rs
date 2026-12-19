@@ -16,7 +16,11 @@ async fn check(response: gloo_net::http::Response) -> Result<gloo_net::http::Res
     if response.ok() {
         return Ok(response);
     }
-    Err(format!("{} {}", response.status(), response.text().await.unwrap_or_default()))
+    Err(format!(
+        "{} {}",
+        response.status(),
+        response.text().await.unwrap_or_default()
+    ))
 }
 
 pub async fn list_tasks() -> Result<Vec<Task>, String> {
@@ -24,8 +28,17 @@ pub async fn list_tasks() -> Result<Vec<Task>, String> {
     struct Reply {
         tasks: Vec<Task>,
     }
-    let response = Request::get("/api/tasks").header("authorization", AUTH).send().await.map_err(failed)?;
-    Ok(check(response).await?.json::<Reply>().await.map_err(failed)?.tasks)
+    let response = Request::get("/api/tasks")
+        .header("authorization", AUTH)
+        .send()
+        .await
+        .map_err(failed)?;
+    Ok(check(response)
+        .await?
+        .json::<Reply>()
+        .await
+        .map_err(failed)?
+        .tasks)
 }
 
 pub async fn list_lists() -> Result<Vec<List>, String> {
@@ -33,9 +46,17 @@ pub async fn list_lists() -> Result<Vec<List>, String> {
     struct Reply {
         lists: Vec<List>,
     }
-    let response =
-        Request::get("/api/tasks/lists").header("authorization", AUTH).send().await.map_err(failed)?;
-    Ok(check(response).await?.json::<Reply>().await.map_err(failed)?.lists)
+    let response = Request::get("/api/tasks/lists")
+        .header("authorization", AUTH)
+        .send()
+        .await
+        .map_err(failed)?;
+    Ok(check(response)
+        .await?
+        .json::<Reply>()
+        .await
+        .map_err(failed)?
+        .lists)
 }
 
 pub async fn create_task(title: &str) -> Result<(), String> {
@@ -43,7 +64,9 @@ pub async fn create_task(title: &str) -> Result<(), String> {
         .header("authorization", AUTH)
         .json(&json!({ "title": title }))
         .map_err(failed)?;
-    check(request.send().await.map_err(failed)?).await.map(|_| ())
+    check(request.send().await.map_err(failed)?)
+        .await
+        .map(|_| ())
 }
 
 pub async fn set_done(id: &str, done: bool) -> Result<(), String> {
@@ -52,5 +75,7 @@ pub async fn set_done(id: &str, done: bool) -> Result<(), String> {
         .header("authorization", AUTH)
         .json(&json!({ "status": status }))
         .map_err(failed)?;
-    check(request.send().await.map_err(failed)?).await.map(|_| ())
+    check(request.send().await.map_err(failed)?)
+        .await
+        .map(|_| ())
 }

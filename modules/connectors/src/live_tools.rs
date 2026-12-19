@@ -14,7 +14,9 @@ const WINDOW_DAYS: i64 = 14;
 const CONNECT_FIRST: &str = "Connect Google in Settings first.";
 
 fn clamp(value: &Value, fallback: i64, max: i64) -> i64 {
-    value.as_f64().map_or(fallback, |n| (n.floor() as i64).clamp(1, max))
+    value
+        .as_f64()
+        .map_or(fallback, |n| (n.floor() as i64).clamp(1, max))
 }
 
 fn text(value: &Value) -> Option<&str> {
@@ -37,7 +39,11 @@ fn account(host: &impl Host, feature: &str) -> Result<std::result::Result<String
     if grants::is_granted(&setup["grants"][id.as_str()], feature) {
         return Ok(Ok(id));
     }
-    let what = if feature == "email" { "Email" } else { "Calendar" };
+    let what = if feature == "email" {
+        "Email"
+    } else {
+        "Calendar"
+    };
     Ok(Err(json!({"data":{
         "error": format!("{what} access disabled for this account"),
         "code": "CONNECTOR_FEATURE_GRANT_DISABLED",
@@ -48,7 +54,10 @@ fn account(host: &impl Host, feature: &str) -> Result<std::result::Result<String
 fn answer(read: Value) -> Result<Value> {
     match read["result"].as_str() {
         Some("inactive") | Some("auth_failed") => Err(Error::new(409, CONNECT_FIRST)),
-        Some("failed") => Err(Error::new(502, "Google could not be reached. Try again shortly.")),
+        Some("failed") => Err(Error::new(
+            502,
+            "Google could not be reached. Try again shortly.",
+        )),
         _ => Ok(read),
     }
 }
@@ -58,7 +67,8 @@ pub fn search(host: &impl Host, input: &Value) -> Result<Value> {
         Ok(id) => id,
         Err(refusal) => return Ok(refusal),
     };
-    let mut params = json!({"accountId":id,"limit":clamp(&input["limit"], MESSAGES_DEFAULT, MESSAGES_MAX)});
+    let mut params =
+        json!({"accountId":id,"limit":clamp(&input["limit"], MESSAGES_DEFAULT, MESSAGES_MAX)});
     if let Some(query) = text(&input["query"]) {
         params["query"] = json!(query);
     }
@@ -74,7 +84,12 @@ pub fn message(host: &impl Host, input: &Value) -> Result<Value> {
         Ok(id) => id,
         Err(refusal) => return Ok(refusal),
     };
-    let read = answer(kv(host, "get", "connectors.live-gmail-get", json!({"accountId":id,"id":message_id}))?)?;
+    let read = answer(kv(
+        host,
+        "get",
+        "connectors.live-gmail-get",
+        json!({"accountId":id,"id":message_id}),
+    )?)?;
     let mut found = read["message"].clone();
     if let Some(body) = found["bodyText"].as_str() {
         found["bodyText"] = json!(body.chars().take(BODY_CHARS).collect::<String>());

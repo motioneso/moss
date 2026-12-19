@@ -70,6 +70,7 @@ fn main() -> Result<()> {
         method: "POST".into(),
         path: "/save".into(),
         sign_in: true,
+        chat: None,
     });
     let mut files = common::files(&manifest);
     let request = r#"{"operation":"set","resource":"counter","parameters":{"count":9}}"#;
