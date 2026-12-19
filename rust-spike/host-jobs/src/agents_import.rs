@@ -371,6 +371,9 @@ pub async fn run_import_with(
                                 };
                                 let source_id = format!("{}/{}", turn.chat, turn.id);
                                 let redacted = redact_text(&turn.text);
+                                if redacted.trim().is_empty() {
+                                    continue;
+                                }
                                 let stored = agents::store_message(
                                     cx.db(),
                                     &NewAgentMessage {

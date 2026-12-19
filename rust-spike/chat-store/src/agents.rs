@@ -503,11 +503,11 @@ fn row_to_import_run(r: &tokio_postgres::Row) -> Option<AgentImportRun> {
 pub async fn find_thread_by_id(db: &Client, thread_id: Uuid) -> Result<Option<AgentThread>, Error> {
     let row = db
         .query_opt(
-            "SELECT at.thread_id, at.chat_key, at.space_id, at.task_ref, at.kind, ct.title \
-             FROM app.agent_threads at \
-             JOIN app.chat_threads ct ON ct.id = at.thread_id \
-             WHERE at.owner_user_id = app.current_actor_user_id() \
-               AND at.thread_id = $1 \
+            "SELECT t.thread_id, t.chat_key, t.space_id, t.task_ref, t.kind, ct.title \
+             FROM app.agent_threads t \
+             JOIN app.chat_threads ct ON ct.id = t.thread_id \
+             WHERE t.owner_user_id = app.current_actor_user_id() \
+               AND t.thread_id = $1 \
                AND ct.surface = $2",
             &[&thread_id, &AGENT_SURFACE],
         )
@@ -524,13 +524,13 @@ pub async fn find_task_thread(
 ) -> Result<Option<AgentThread>, Error> {
     let row = db
         .query_opt(
-            "SELECT at.thread_id, at.chat_key, at.space_id, at.task_ref, at.kind, ct.title \
-             FROM app.agent_threads at \
-             JOIN app.chat_threads ct ON ct.id = at.thread_id \
-             WHERE at.owner_user_id = app.current_actor_user_id() \
-               AND at.space_id = $1 \
-               AND at.task_ref = $2 \
-               AND at.kind = 'task' \
+            "SELECT t.thread_id, t.chat_key, t.space_id, t.task_ref, t.kind, ct.title \
+             FROM app.agent_threads t \
+             JOIN app.chat_threads ct ON ct.id = t.thread_id \
+             WHERE t.owner_user_id = app.current_actor_user_id() \
+               AND t.space_id = $1 \
+               AND t.task_ref = $2 \
+               AND t.kind = 'task' \
                AND ct.surface = $3 \
              LIMIT 1",
             &[&space_id, &task_ref, &AGENT_SURFACE],
@@ -548,10 +548,10 @@ pub async fn list_thread_messages(
     let exists = db
         .query_opt(
             "SELECT 1 \
-             FROM app.agent_threads at \
-             JOIN app.chat_threads ct ON ct.id = at.thread_id \
-             WHERE at.owner_user_id = app.current_actor_user_id() \
-               AND at.thread_id = $1 \
+             FROM app.agent_threads t \
+             JOIN app.chat_threads ct ON ct.id = t.thread_id \
+             WHERE t.owner_user_id = app.current_actor_user_id() \
+               AND t.thread_id = $1 \
                AND ct.surface = $2",
             &[&thread_id, &AGENT_SURFACE],
         )

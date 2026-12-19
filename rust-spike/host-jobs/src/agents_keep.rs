@@ -163,6 +163,9 @@ pub async fn keep_chat_for_thread(
             continue;
         }
         let redacted = redact_text(&msg.text);
+        if redacted.trim().is_empty() {
+            continue;
+        }
         let stored = agents::store_message(
             cx.db(),
             &NewAgentMessage {
