@@ -216,9 +216,10 @@ space. It answers with short quotes and links to the conversation. Main Moss see
 
 - Each space has one switch, **Learn facts from this space**, off until switched on (Ben's ruling,
   section 10).
-- Stage 1 has no sharing switch. Every reader of facts in stage 1 is main Moss or its side chats, and
-  main Moss sees every space (ruling), so a sharing switch would gate nothing (read in code: only fact
-  extraction and the account export read stored facts). Each fact records its space, so the switch and
+- Stage 1 has no sharing switch. Main Moss is the only consumer of facts in stage 1, and
+  main Moss sees every space (ruling). A search of the Rust server and `packages/memory/sql` found no
+  other reader of stored facts: only fact extraction and the account export read them, and chat recall
+  reads a different table (searched, not found). A sharing switch would gate nothing today. Each fact records its space, so the switch and
   its filter can arrive with the first reader scoped to one space.
 - A fact from an agent chat records its space and is always marked inferred, never volunteered,
   whatever the sender label says. Sender labels in an agent chat are a guide only.
@@ -277,7 +278,7 @@ is absent, not disabled.
 - Appearance gains a Task colours row with four colour choices and a reset, stored with the person's
   other appearance settings.
 
-### 7.6 Approved devices (Settings)
+### 7.6 Approved devices (mockup 05, cut to list, approve and remove)
 
 Moss has no device check for an ordinary sign-in today (read in code: only the Mac and phone helper
 apps carry a device). Stage 1 adds the smallest one that meets the ruling. Ben's answer is pending;
@@ -288,7 +289,10 @@ this is the recommended option.
 - The browser that pressed Start is the first approved device.
 - A new device is approved from an approved one, in a Devices list in Settings, within 15 minutes of
   the new device's sign-in. That is the fresh sign-in plus confirmation the ruling asks for.
-- Email confirmation waits until Moss can send account email (searched, not found).
+- Email confirmation waits. Moss sends mail only through a person's own mail connector, which may not be
+  set up (read in code: SMTP code lives in the mail connector and test stand-ins).
+- A client that signs in with a bearer token stays look-only, unless plan O3 finds the phone or desktop
+  app is one.
 - Approving posts one chat message to the owner. Remove takes effect on the device's next order.
 - A server command approves a device, for recovery.
 - Only send and Accept check the device. Reading needs only a sign-in to the linked account.

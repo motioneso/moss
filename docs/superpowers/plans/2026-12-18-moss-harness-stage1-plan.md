@@ -68,7 +68,7 @@ Read on 2026-12-18 in this worktree unless marked otherwise.
 | Only companion apps carry a device; a browser sign-in carries none               | `rust-spike/network/src/web.rs:440-480`; `companion.rs:476` (`device_of`) reads that map only          |
 | Device credentials live behind the auth boundary, hashed, auth role only         | `infra/postgres/migrations/0238_companion_devices.sql:1-11`                                            |
 | A sign-in session records when it started                                        | `infra/postgres/migrations/0004_auth_workspaces_settings.sql:27-36` (`created_at`)                     |
-| No account email sender exists                                                   | Searched, not found: no SMTP or mail crate in `rust-spike/**/Cargo.toml`                               |
+| Mail goes out only through a person's own mail connector                         | SMTP code lives in the mail connector and test stand-ins (`rust-spike/standins/src/smtp.rs`)           |
 | Vault writes through an access-checked context                                   | `rust-spike/vault/src/lib.rs:341-354` (`VaultContext`)                                                 |
 | Secret redaction                                                                 | `rust-spike/safety-core/src/redact.rs:95`                                                              |
 | Export includes every chat thread; the query file is generated                   | `rust-spike/host-jobs/src/export_sql.rs:1`, `:256-290`; `rust-spike/host-jobs/tools/gen_export_sql.py` |
@@ -102,14 +102,14 @@ herdr's service, read in Ben's herdr service fork on the server (not in this rep
 
 ### Open questions (each with an owner)
 
-| Id  | Question                                                                                                | Owner       | Blocks |
-| --- | ------------------------------------------------------------------------------------------------------- | ----------- | ------ |
-| O1  | Is a herdr message id stable across reconnects and service restarts?                                    | P2 builder  | gate   |
-| O2  | Do the window and Moss both watching the same chats change what herdr does (read marks, unread)?        | P2 builder  | gate   |
-| O3  | Does the desktop app's web view keep cookies across restarts? If not, it re-approves each start         | P5 builder  | P5     |
-| O4  | Which scratch space and throwaway task the live proofs for send and Accept use                          | Coordinator | P6, P7 |
-| O5  | Which task field carries the agent's ready summary? If none, the notes section shows the facts line     | P2 builder  | P8     |
-| O6  | Ben's answer on approved devices in stage 1 (asked 2026-12-18; P5 is written on the recommended option) | Coordinator | P5     |
+| Id  | Question                                                                                                                                                                                  | Owner       | Blocks |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------ |
+| O1  | Is a herdr message id stable across reconnects and service restarts?                                                                                                                      | P2 builder  | gate   |
+| O2  | Do the window and Moss both watching the same chats change what herdr does (read marks, unread)?                                                                                          | P2 builder  | gate   |
+| O3  | Which clients sign in with a bearer token, which `resolve_access` checks first? They get no device cookie and stay look-only; if the phone or desktop app is one, P5 adds a device for it | P5 builder  | P5     |
+| O4  | Which scratch space and throwaway task the live proofs for send and Accept use                                                                                                            | Coordinator | P6, P7 |
+| O5  | Which task field carries the agent's ready summary? If none, the notes section shows the facts line                                                                                       | P2 builder  | P8     |
+| O6  | Ben's answer on approved devices in stage 1 (asked 2026-12-18; P5 is written on the recommended option)                                                                                   | Coordinator | P5     |
 
 ## Determinism boundary
 
@@ -370,7 +370,8 @@ CREATE TABLE app.agent_imported_notes (
 );
 ```
 
-Same RLS, grants and owner policies as P3.
+Both tables go in migration `packages/chat/sql/0375_agent_import.sql`, with the same RLS, grants and owner
+policies as P3.
 
 ```rust
 pub struct ExportFile { pub header: ExportHeader, pub chats: Vec<ExportChat>, pub turns: Vec<ExportTurn>,
@@ -421,7 +422,7 @@ import run on a scratch space with a small export file reports the expected coun
 Written on the recommended answer to O6. If Ben picks another option, P5 shrinks or goes and P6 and P7
 change their device check to match.
 
-Migration `infra/postgres/migrations/0375_approved_devices.sql` (core auth, beside 0238):
+Migration `infra/postgres/migrations/0376_approved_devices.sql` (core auth, beside 0238):
 
 ```sql
 CREATE TABLE app.approved_devices (
@@ -440,6 +441,11 @@ CREATE TABLE app.approved_devices (
 
 - Row-level security forced; grants to the auth runtime role only, as 0238. The app and worker roles
   get none, so no module or job reads a cookie hash.
+- The server reaches the table only through `SECURITY DEFINER` functions called on the
+  `platform.app.client()` connection, as `app.resolve_companion_device` is
+  (`rust-spike/safety-core/src/companion_gate.rs:143-147`): `app.device_state(cookie_hash, user_id)`,
+  `app.register_device(...)`, `app.approve_device(...)`, `app.remove_device(...)`. Each is
+  `REVOKE ALL … FROM PUBLIC` and granted to the app role only.
 - The cookie value is 32 random bytes; only its sha256 is stored. Cookie flags: `HttpOnly`,
   `SameSite=Strict`, `Secure` when the request is https, `Path=/`.
 
@@ -467,8 +473,8 @@ pub async fn ensure_device_cookie(platform: &Platform, headers: &HeaderMap, acto
 - `ensure_device_cookie` runs in `rust-spike/network/src/web.rs` right after `auth::resolve_access`
   for a session-cookie request. `session_started` is the session row's `created_at`. A bearer-token
   client gets no device in stage 1 and stays read-only (O3).
-- P5 changes the link route (P3) to approve the device that pressed Start, in the same transaction as
-  the link. On an install linked before P5 lands, the first device is approved with the server command.
+- P5 changes the link route (P3) to call `app.approve_device` inside the link's transaction, on the same
+  app connection. If either fails, neither is stored. On an install linked before P5 lands, the first device is approved with the server command.
 - Approving posts one chat message to the owner, rendered from the device row (design note: alerts).
 - Recovery on the server: `moss-server devices approve <device id>`.
 - A Devices list in Settings; app-map entries for it in `packages/shared/src/app-map-core.ts`.
@@ -560,7 +566,7 @@ accepted. Run an import with Import notes on; the note files appear under `Agent
 
 ## P8. Memory
 
-Migration `packages/memory/sql/0376_agent_chat_memory.sql`:
+Migration `packages/memory/sql/0377_agent_chat_memory.sql`:
 
 - Drop and re-add `memory_chunks_source_kind_check` (and the file-index one from 0040) with
   `'agent_chat'` added.
