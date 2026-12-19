@@ -148,3 +148,5 @@ docs/superpowers/specs/mockups/moss-chat-like-claude-code/
 docs/superpowers/specs/mockups/rust-settings/
 # Moss as the agent harness mockups (JS-720): generated self-contained pages, frozen for review.
 docs/superpowers/specs/2026-12-18-moss-as-agent-harness-design/
+# Gmail and Calendar ask-first mockups: static pages generated once, frozen for review.
+docs/superpowers/specs/gmail-calendar-ask-first-mockup/
