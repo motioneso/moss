@@ -1,358 +1,311 @@
-# Moss harness stage 1: see and remember
+# Moss harness stage 1: a new front end for herdr
 
-- Status: **Draft for Ben's approval.** Nothing here is built. Ben answered all four questions on
-  2026-12-18; section 9 records his answers.
+- Status: **Draft for Ben's approval.** Nothing here is built. Ben answered the four planning questions
+  on 2026-12-18 (section 10) and set the framing in section 1.
 - Task: JS-722 (F154). No GitHub task issue yet; the coordinator opens one or confirms the herdr task
   key stands in for it (plan-build gate 0).
 - Date: 2026-12-18
-- Builds on: `2026-12-18-moss-as-agent-harness-design.md` (the design note), section 6, stage 1, and its
-  approved mockups in `2026-12-18-moss-as-agent-harness-design/`.
+- Builds on: `2026-12-18-moss-as-agent-harness-design.md` (the design note), section 6, and its approved
+  mockups in `2026-12-18-moss-as-agent-harness-design/`. Where this spec and the design note's stage
+  list differ, this spec wins for stage 1.
 - Plan: `docs/superpowers/plans/2026-12-18-moss-harness-stage1-plan.md`
-- Scope: Rust Moss (`rust-spike/`), one new bridge program, the chat and memory SQL packages
+- Scope: Rust Moss (`rust-spike/`), the chat and memory SQL packages
 
 ## Ask
 
-Stage 1 lets Moss see the person's herdr spaces, coordinators and tasks in the chat drawer, and keep
-every agent chat as a Moss conversation. Herdr still runs every agent. Nothing in stage 1 can change
-anything in herdr.
+Stage 1 makes Moss a new front end for herdr core. Moss connects to herdr the way herdr's own window
+and phone app do, so it can do what they do: show spaces, coordinators and tasks, chat with
+coordinators, and accept tasks. Herdr core stays the backend. Moss also keeps every agent chat as
+its own memory.
 
 After stage 1 the person can:
 
 - open the drawer and see Moss, its side chats, then one coordinator per space with its tasks
-  underneath, each with the same status the herdr task panel shows;
-- open any coordinator or task chat and read it, old chats included;
-- ask main Moss about anything said in an agent chat ("what did the Rust coordinator decide about the
-  database?");
-- see the same on the phone, where the drawer fills the screen.
+  underneath, each with the status herdr's task panel shows;
+- open any coordinator or task chat and read it;
+- write to a coordinator and accept a ready task, from an approved device;
+- ask main Moss about anything said in an agent chat;
+- do the same on the phone, where the drawer fills the screen.
 
-Rulings that bind this spec (Ben, 2026-12-18):
+## 1. Framing (Ben, 2026-12-18)
+
+- Moss is a front end; herdr core is the backend until Moss's fork of it exists.
+- Moss uses the interface herdr's own window and phone app use. No new bridge program, no reading
+  herdr's files.
+- Moss keeps one clean backend seam. When the fork exists, Moss moves onto it behind the same seam
+  (lift and shift) and nothing above the seam changes.
+- Moss copies no record herdr already serves. The only copy is chat history, which Moss needs for
+  memory.
+
+Rulings that also bind this spec (Ben, 2026-12-18):
 
 | Topic     | Ruling                                                                                                                     |
 | --------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Direction | Moss replaces herdr. One engine: the forked harness, from stage 4. Stage 1 only reads herdr through a bridge.              |
+| Direction | Moss replaces herdr. One engine: the forked core, later. Stage 1 runs on herdr core.                                       |
 | Drawer    | Moss main chat, side chats, then one coordinator per space with its tasks; Expand opens task chats and the board           |
 | Layout    | Docked on desktop, full screen on phone                                                                                    |
 | Dots      | Steady. Yellow working, red needs you, green ready (Merging is green with a label), grey waiting. Colours are theme tokens |
+| Orders    | Only from approved devices. A new device needs a fresh sign-in plus confirmation                                           |
 | Tags      | A level tag shows only when access is limited                                                                              |
-| Spaces    | A space is a folder, usually on the server, possibly on another machine                                                    |
+| Spaces    | A space is a folder                                                                                                        |
 | Facts     | A space's facts stay in that space until its sharing switch is on; main Moss sees every space                              |
-| Memory    | Moss keeps agent chats and history and uses them, for example to update notes                                              |
+| Memory    | Moss keeps agent chats and uses them, for example to update notes                                                          |
 | Repo      | App map stays truthful; no new required settings-file value; the repo is public                                            |
-| Linking   | Start alone links herdr, one click. Safeguards may add no steps (question 3)                                               |
-| Old chats | No guessing from folders. Coordinators write an export file; Moss imports it, notes optional (question 4)                  |
-| Learning  | Learning facts from agent chats is a switch per space, off until switched on (question 1)                                  |
-| Commands  | The four stand-in commands are built in stage 3, not stage 1 (question 2)                                                  |
 
 Every security statement carries a mark, as in the design note: **read in code**, **stated**,
 **searched, not found**, **assumed**, or **proposed**.
 
-## 1. What stage 1 builds
+## 2. What stage 1 builds
 
-| Part          | What it is                                                                                                                                                 |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Link contract | Generation 1 of the versioned link between Moss and a harness. Read-only methods only.                                                                     |
-| Bridge        | `moss-bridge`, a small Rust program running as the person's own account beside herdr. It serves the link and is the only part that reads herdr's files.    |
-| Storage       | Agent conversations as Moss chat threads on their own surface, plus small owner-only side tables for spaces, log segments and turn sources                 |
-| Linking       | One Start press binds the bridge to the Moss account that pressed it                                                                                       |
-| Live follow   | New agent turns land in Moss within seconds                                                                                                                |
-| Import        | Old agent chats herdr recorded, plus each coordinator's export file (its chats and, optionally, its notes), read once through the live-follow path          |
-| Drawer        | The conversation list and read-only agent chats from mockups 01 and 02                                                                                     |
-| Agents pages  | The Agents sidebar item: Spaces list, a space page with its read-only task board, and Move from herdr (mockups 06, 07, 13), all cut to what stage 1 can do |
-| Memory        | Agent turns become searchable; main Moss gets one owner-scoped tool to search them; the daily notes gain one section per space                             |
-| Dot colours   | Four theme tokens and an Appearance setting to change them                                                                                                 |
+| Part             | What it is                                                                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Backend seam     | One Rust trait in Moss that every agent feature calls. Stage 1 has one implementation, for herdr's service.                       |
+| herdr adapter    | Talks to herdr's local service: its overview, its live socket, its chat feed and its actions                                      |
+| Linking          | One Start press connects herdr to the Moss account that pressed it                                                                |
+| Chat keeping     | Every agent chat message Moss sees is stored once as a Moss chat message, for memory                                              |
+| History import   | Chats herdr still serves, plus each coordinator's export file for older chats and notes                                           |
+| Drawer and chats | The conversation list and agent chats from mockups 01 and 02, with a composer on coordinator chats                                |
+| Agents pages     | Spaces list, a space page with its task board and Accept, and Move from herdr (mockups 06, 07, 13), cut to what stage 1 can do  |
+| Memory           | Agent turns become searchable; one "search agent chats" tool; the daily notes gain a section per space; a facts switch per space |
+| Dot colours      | Four theme tokens and an Appearance setting to change them                                                                        |
 
 Not in stage 1:
 
-- Sending, reacting, answering asks, accepting, starting or holding tasks (stage 2).
-- Approved devices and the Talk level (stage 2).
-- Moving tasks, artifacts, spaces or secrets into Moss; switching on stand-in commands (stage 3).
-- Live terminals, the Drive level, Moss's own harness (stage 4).
-- Other people (stage 5). The schema is per-person from the start, but only one person can link in
-  stage 1 (section 6.3).
-- Creating spaces or linking machines from Moss.
-- Opening an artifact inside Moss. Stage 1 lists them only.
+- Starting, holding, moving or editing tasks; answering question cards; artifacts beyond a list;
+  terminals; autopilot; voice. The seam leaves room for them; the screens do not show them.
+- Moving tasks, artifacts, spaces or secrets into Moss (stage 3).
+- The four stand-in commands (stage 3, section 10).
+- Moss's own backend (the fork).
+- Other people (stage 5). Only one Moss account can link in stage 1.
 
-## 2. The link contract, generation 1
+## 3. The backend seam
 
-- **Transport.** JSON-RPC 2.0, one message per line, over a Unix socket the bridge owns. Same shape as
-  herdr core's own socket (read in code: `hc schema` describes "JSON-RPC 2.0, one message per line on
-  the hc socket … Protocol generation 1. Errors carry a stable `data.kind`").
-- **Schema.** An OpenRPC document committed in the repo, with a `generation` number. Moss calls `hello`
-  first and refuses a different generation with a clear state on the Move from herdr page.
-- **Read-only by construction.** Generation 1 has no method that changes anything in herdr. A test
-  reads the schema and fails if any method name falls outside the read-only list (proposed).
-- **Methods.**
+- **One trait, `AgentBackend`,** in a new crate. Everything above it (routes, jobs, screens, memory)
+  sees only the trait's own types, never herdr's shapes. Stage 1's implementation is `HerdrService`.
+  The fork later adds a second implementation and Moss switches to it.
+- **Operations.** Overview (spaces, machines, tasks, needs), watch chats, read a chat, send to a
+  chat, accept a task, health, and change notices. Each takes the Moss account id and refuses any
+  account but the linked one.
+- **Types.** Space, Machine, Task (ref, title, space, status, status line, progress, needs), Chat,
+  Message (stable id, sender, text, time), Health. Status uses herdr's eight shown statuses; Moss
+  never works a status out itself.
+- **Seam test.** A contract test suite runs against a fake backend and against `HerdrService` on
+  recorded herdr replies. The fork's implementation must pass the same suite.
 
-| Method               | Returns                                                                                                             |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `hello`              | generation, bridge id, link state (unlinked or linked), the bound Moss account id, herdr reachable or not           |
-| `link.claim`         | binds an unlinked bridge to the calling Moss account id; `wrong_owner` if it is bound to another (section 6.3)      |
-| `spaces.list`        | each space: stable id, name, where (this server or a machine label), coordinator conversation id and state          |
-| `tasks.list`         | each open task: ref, title, space id, status, needs kind, aside, status line, progress; done tasks only when asked  |
-| `conversations.list` | each coordinator and task conversation: id, kind, space, task ref, agent program, readable or not, its log segments |
-| `turns.read`         | turns of one log segment after a byte offset, at most N, each with its offset, origin, text and cleaned step labels |
-| `artifacts.list`     | each artifact: id, title, task ref, space, version, date                                                            |
-| `exports.list`       | each coordinator export file found (3.6): space, coordinator, written date, counts, or why it was refused           |
-| `notes.read`         | one note from an export file, by export and note id, cleaned like a turn                                            |
-| `events.subscribe`   | change notices (spaces, tasks, conversation grew, herdr up or down) and a `gap` notice after a lost stretch         |
+## 4. The herdr adapter
 
-- **Errors.** Stable kinds: `generation`, `not_linked`, `wrong_owner`, `herdr_down`, `not_found`,
-  `unreadable`, `too_large`.
-- **Owner check.** Every call after `hello` names the Moss account id. The bridge refuses any id but
-  the one it is bound to (`wrong_owner`). Section 7 says what this does and does not protect.
+### 4.1 What it connects to
 
-## 3. The bridge
+herdr's window and phone app both read herdr through herdr's always-on service. The window and the
+command line reach it on this machine; the phone reaches it over the tailnet. Moss uses the
+on-this-machine way in.
 
-### 3.1 Where its facts come from
+| Need                | herdr's interface                                                                                                                        | Mark         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| Where and who       | The service listens on 127.0.0.1 only. A local client sends the bearer token from herdr's token file and no browser origin               | Read in code |
+| Overview            | The live socket sends one snapshot of spaces, machines, tasks, artifacts and needs, and a new one on every change                        | Read in code |
+| Chats               | The client sends the chat keys it has open (at most 40); the service sends each chat whole on every change                               | Read in code |
+| Chat keys           | A coordinator chat is keyed by its space, a task chat by its ref; the service maps keys to agents itself, so a client cannot name a file | Read in code |
+| Write to a chat     | The action "send", sent as the person                                                                                                    | Read in code |
+| Accept              | The action "accept" (herdr's own accept, optional comment)                                                                               | Read in code |
+| Health and identity | The service's health and "me" reads                                                                                                      | Read in code |
 
-| Fact                      | Source                                                                                                                                    | Why this source                                                                                                                                                                                   |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tasks and their status    | `herdr-task list --json --all`                                                                                                            | It already returns the shown status, the needs kind, the aside and the reason, worked out fresh by herdr's own rules. Stage 1 copies none of those rules, so it cannot drift from the task panel. |
-| Coordinators              | `herdr-task assistants --json`                                                                                                            | Lists each space's coordinator with its terminal address, space and machine                                                                                                                       |
-| Spaces                    | The coordinator list plus the task stores' space field; herdr's shared spaces document if needed                                          | Part 1 confirms which source is complete (plan, open question O1)                                                                                                                                 |
-| Live terminal state       | herdr core over its socket: `terminal.list` and `events.subscribe`                                                                        | Events replace polling (herdr core sends a fresh snapshot after a gap)                                                                                                                            |
-| Which logs make up a chat | Each task's recorded agents (session id and log path), every new session the bridge sees a live agent open, and the sessions a coordinator export file names (3.6). Never a folder scan | herdr overwrites a task agent's session link when the agent clears its context, so one chat is many logs (read in code: the task tool's session refresh). Ben ruled out guessing from folders |
-| Chat turns                | The agent program's own session log                                                                                                       | No other record exists before stage 4                                                                                                                                                             |
-| Artifacts                 | herdr's per-folder artifact registry                                                                                                      | Read only for the list                                                                                                                                                                            |
+- The adapter holds one live socket for the whole server, not one per page. It keeps the latest
+  snapshot in memory and tells Moss's pages through Moss's own routes.
+- Moss reads the token file by its path when it connects, keeps it in memory only, and never logs,
+  stores or shows it.
+- When the service is down, Moss shows herdr as not reachable and retries with backoff.
 
-The bridge refreshes the task list when herdr core reports a change, at most once every two seconds
-and at least once a minute. One run of the task list takes about two seconds on the server today, so
-the bridge never runs it per request.
+### 4.2 Interface stability
 
-### 3.2 Reading chat logs
+- herdr's service shapes belong to herdr's web app, not to a published contract. The adapter pins the
+  service version it was built against (from the service's hello) and shows a clear state on a
+  different major version.
+- The recorded replies in the seam test come from the real service and are refreshed by a script.
 
-- The bridge ports herdr's log reading to Rust for **Claude Code and Codex**, the two programs that ran
-  most tasks. Moss needs a Rust reader again in stage 4, where the harness reads logs for programs
-  without hooks (design note 2.6), so this work is not thrown away.
-- A turn's identity is its log segment and its byte offset in that log. herdr's own reader keys records
-  the same way (read in code: herdr's chat log reader returns an offset per record). Re-reading a log
-  never makes a second copy of a turn.
-- Other programs (Antigravity, OpenCode and anything newer) get a conversation row marked unreadable.
-  Their chat shows one state line instead of messages.
-- Step labels pass through the same cleaning as Moss chat steps before they leave the bridge.
+## 5. Chat keeping and history
 
-### 3.3 Origin marks
+### 5.1 What Moss stores
 
-- Stage 1 reads logs, not hooks, so it cannot know for certain who sent a message. It reads herdr's
-  plain-text markers (`<hc from=…>` lines, news lines, the person's notes) to label senders.
-- Those markers are text that an email or web page could copy (design note 2.6). So every stage 1
-  agent chat carries the **Unmarked senders** chip from mockup 02 (unmarked variant), and its labels are
-  shown as a guide only.
-- Fact extraction never treats a marker as proof that the person said something (section 5.4).
+- **Agent chats are Moss chat threads** on a new surface, `agent`, in the same store as Moss chat
+  (design note section 4). The chat code reads only the drawer surface today, so Moss chat cannot
+  pick up an agent thread by accident (read in code: chat-store filters thread queries on
+  `surface = 'drawer'`).
+- **One side table maps a chat key to its thread**, and one maps a herdr message id to the stored
+  message, unique per thread. Every write is idempotent, so live keeping and import share one path.
+- **A message is stored when it stops changing**: when the chat stops working, or a newer message
+  follows it. Its sender goes in the message's origin record (read in code: chat-store writes an
+  origin with a version and a kind).
+- **Nothing else is stored.** Spaces, tasks, statuses and artifacts come live from the backend.
+  Moss stores a space id only to group threads and hold the space's two memory switches.
+- **Secrets.** Every message passes Moss's secret redaction before it is written (read in code: the
+  safety crate's redaction).
 
-### 3.4 Spaces on another machine
+### 5.2 Which chats Moss keeps
 
-The bridge lists remote spaces and their tasks, because the task stores live on this server. It does
-not read remote chat logs in stage 1. A remote space's chats show as not readable yet, with the
-machine's name. Reading them through herdr core's remote file reads is a stage 2 candidate.
+- Every chat Moss opens for a page, and, in the background, every coordinator chat and every task
+  chat whose task is not done. The background set rotates within the service's 40-key limit.
+- herdr keeps a chat feed only for what it still tracks: a running agent, or a finished task's last
+  log. Anything older is not reachable through the service.
 
-### 3.5 Running it
+### 5.3 History import
 
-- One bridge per person. It runs on the machine that runs the Moss server, as the same account as the
-  server in stage 1; stage 4 moves the server to its own account (design note 2.2).
-- The Moss server starts the bridge as a child process when the person presses Start, and again on
-  every server start once a link exists. It restarts the bridge if it exits, the way the server already
-  supervises mail-watch tasks (read in code: the server's module manager keeps a mail idle manager).
-  So Start needs no command, no install step and no settings-file value.
-- It writes nothing into herdr's files. Its own state (its id, its owner binding) lives in its own
-  folder.
+- **Through the service.** On link, Moss walks every space and task herdr lists, done tasks
+  included, opens each chat key and keeps what comes back.
+- **Coordinator export file** (Ben's ruling, section 10). Each current coordinator writes one file
+  with its older chats and, if it wants, its notes. Moss imports it once. The Moss coordinator asks
+  the coordinators to write it; that is an operations step, not a build part.
+- **No guessing from folders.** Moss never scans a folder for logs.
 
-### 3.6 The coordinator export file
+### 5.4 The coordinator export file
 
-herdr does not record which older sessions in a space folder were the coordinator's. Ben ruled that
-Moss must not guess. Each current coordinator writes one export file instead, once, before import.
-The Moss coordinator asks them to; it is an operations step, not a build part.
+- **Where.** `.moss/coordinator-export.jsonl` in the space's folder. One per space.
+- **Read how.** The importer reads it once, as the server's own account, on this machine (stage 1's
+  server runs as the same account as herdr). A space on another machine shows "export not readable
+  from here".
+- **Shape.** JSON Lines, UTF-8, at most 16 MiB. Line 1 is the header.
 
-- **Where.** `.moss/coordinator-export.jsonl` inside the space's folder. One file per space. The
-  bridge looks only there.
-- **Shape.** JSON Lines, UTF-8, one record per line, at most 16 MiB. Line 1 is the header.
-- **Records.**
+| `type`   | Fields                                                                                                         | Rules                                                                                 |
+| -------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `header` | `format` = `"moss-coordinator-export"`, `version` = 1, `space` (herdr's space id), `coordinator`, `written_at` | First line only. Another format, version or space refuses the whole file              |
+| `chat`   | `id` (stable within the file), `title`, `started_at`, optional `task` (a ref)                                  | One older coordinator session. With `task`, its turns join that task's thread instead |
+| `turn`   | `chat` (a chat id above), `id` (stable within the chat), `at`, `who` (`"you"` or `"agent"`), `text`            | The coordinator writes the turns itself, for example with herdr's own chat reader     |
+| `note`   | `id`, `title`, `written_at`, `body` (Markdown, at most 256 KiB), optional `task`                               | Decisions, handoffs, state notes. Imported only when Import notes is ticked           |
 
-| `type`    | Fields                                                                                                                           | Rules                                                                                     |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `header`  | `format` = `"moss-coordinator-export"`, `version` = 1, `space` (herdr's space name), `coordinator` (its name), `written_at`      | First line only. Another `format` or `version` refuses the whole file                     |
-| `session` | `program` (`"claude"` or `"codex"`, other names allowed), `session_id`, `started_at`, optional `title`, optional `task` (a ref) | Sessions of this coordinator only. With `task`, the session joins that task's chat        |
-| `note`    | `id` (stable within the file), `title`, `written_at`, `body` (Markdown, at most 256 KiB), optional `task`                        | Decisions, handoffs, state notes the coordinator wants kept. Imported only if ticked      |
+- The file never carries a path, and the importer opens nothing it names.
+- Unknown types are skipped and counted. A repeated id keeps its first record. Times are RFC 3339.
+- Turns and notes pass the same redaction as live messages. Turns get the **Unmarked senders** chip,
+  because a file's `who` is the coordinator's word, not a herdr record.
+- Imported notes become Markdown files in the person's notes folder under `Agents/<space>/`, written
+  through the vault's access-checked context (read in code: the vault crate's `VaultContext`). An
+  existing file is left alone, so a re-import never overwrites the person's edits.
+- A space with no file imports only what the service serves. The import card says so per space.
 
-- **The bridge never takes a path from the file.** It finds each session's log by its id in that
-  program's own log store, the same lookup herdr's tools use. A session it cannot find, or whose
-  working folder is outside the space folder, is counted as skipped with its reason.
-- Unknown record types are skipped and counted. A repeated id keeps its first record. Times are RFC
-  3339.
-- Notes pass through the same secret masking and redaction as turns (section 7).
-- A space with no file imports only what herdr recorded. The import card says so per space.
-- The file is the coordinator's own work. Moss shows its counts and never edits it.
+## 6. Memory
 
-## 4. Storage
+### 6.1 Search
 
-- **Agent chats are Moss chat threads** on a new surface, `agent`, beside Moss chat in the same store
-  (design note section 4). The existing chat code reads only the drawer surface, so Moss chat and its
-  main-chat rules cannot pick up an agent thread by accident (read in code: chat-store filters every
-  thread query on `surface = 'drawer'`).
-- **Side tables**, owner-only:
-  - agent links (one bridge per person, its generation, last seen);
-  - agent spaces (herdr's space id, name, where, the two memory switches from 5.4);
-  - agent conversations (thread, space, coordinator or task, task ref, program, readable);
-  - log segments (one per agent log, with how far Moss has read);
-  - turn sources (segment and byte offset to the stored message, unique, so live follow and import share
-    one idempotent write).
-- **Messages** use the existing chat message table. The sender goes in the message's origin record,
-  shaped like Moss's module-notice origin (read in code: chat-store writes `origin` with a version and a
-  kind). Kinds: person, coordinator, agent, moss, schedule, unmarked.
-- **Spaces, tasks and artifacts are not copied into Moss.** They stay herdr's records until stage 3.
-  Moss stores a space only to group its conversations and keep its switches. Task rows in the drawer
-  come live from the bridge. When the bridge is down, the drawer still lists spaces and coordinators
-  from storage and says herdr is not reachable.
-- **Secret cleaning before storage.** Every turn and imported note passes Moss's secret redaction
-  before it is written, in addition to the bridge's own masking (section 7).
-- **Imported notes are note files.** When the person ticks Import notes, each export note becomes one
-  Markdown file in the person's notes folder under `Agents/<space>/`, written through the vault's
-  access-checked context like every other note (read in code: the vault crate's `VaultContext`). A
-  file that already exists is left alone, so a re-import never overwrites a note the person edited. An
-  import-runs record keeps which note ids were written.
+Agent messages are embedded with the same on-device model as chat, as their own source kind, one
+chunk per message, so a main chat's automatic recall never fills up with coding chatter (read in
+code: today's recall searches only the chat source kind; chat embedding keeps one chunk per thread,
+which agent chats must not copy).
 
-## 5. Memory
-
-### 5.1 Search
-
-Agent turns are embedded with the same on-device model as chat, as their own source kind, so a main
-chat's automatic recall never fills up with coding chatter (read in code: today's recall searches only
-the chat source kind).
-
-### 5.2 Recall
+### 6.2 Recall
 
 Main Moss gets one owner-scoped tool, "search agent chats", which takes a question and an optional
-space. It answers with short quotes and links to the conversation. Main Moss sees every space (Ben's
-ruling). No other model job is added.
+space. It answers with short quotes and links to the conversation. Main Moss sees every space.
 
-### 5.3 Notes
+### 6.3 Notes
 
 - The daily chat archive leaves agent threads out of its existing sections. Today it would include
   them, because it filters only private chats and meeting chats (read in code).
-- It gains one section per space: the tasks that moved that day, each with its key, title, status and
-  the agent's ready summary. The section is built from records, not by a model.
+- It gains one section per space: the tasks that moved that day, with key, title, status and the
+  agent's ready summary, built from the backend's overview, not by a model.
 
-### 5.4 Facts
+### 6.4 Facts
 
-- Each space has two switches: **Learn facts from this space** and **Share this space's facts**. Both
-  start off. Main Moss sees a space's facts either way; other spaces see them only when sharing is on.
-- Ben ruled learning is a switch per space, off until switched on (question 1).
-- A fact learned from an agent chat records its space, so the sharing rule needs no backfill when
-  spaces start reading facts in stage 3 or 4.
+- Each space has two switches: **Learn facts from this space** and **Share this space's facts**.
+  Both start off (Ben's ruling, section 10).
+- A fact from an agent chat records its space and is always marked inferred, never volunteered,
+  whatever the sender label says. Sender labels in an agent chat are a guide only.
 
-## 6. Screens
+## 7. Screens
 
-All screens come from the approved mockups, cut to what stage 1 can do. Every action that would change
-herdr is absent, not disabled.
+All screens come from the approved mockups, cut to what stage 1 can do. An action stage 1 cannot do
+is absent, not disabled.
 
-### 6.1 The drawer (mockup 01, list and expanded; phone variants)
+### 7.1 The drawer (mockup 01, list and expanded; phone variants)
 
 - Order: Moss main chat, side chats, then each space with its coordinator row and task rows.
-- Task rows: key, title, a steady status dot, the status word and the status line. Done tasks drop off.
-  No Accept button in stage 1; the green dot and the word Ready carry it.
-- A space with no running coordinator shows its tasks under the space name. herdr already turns the
-  coordinator's asides into Needs you there, and the drawer shows whatever status herdr reports.
+- Task rows: key, title, a steady status dot, the status word and the status line. Done tasks drop
+  off. A ready task shows Accept on an approved device.
 - Expand shows each task's chat and a link to the space's task board.
-- Herdr not reachable: the spaces and coordinators stay; the task rows give way to one line saying so.
-- Not linked: one row under Moss that opens Move from herdr.
+- herdr not reachable: spaces stay from storage; task rows give way to one line saying so.
+- Not linked: one row under Moss that opens Move from herdr (admins only, 7.3).
 
-### 6.2 Agent chat (mockup 02, look-only and unmarked variants)
+### 7.2 Agent chat (mockup 02)
 
-- A bar under the drawer header: the agent program, the **Look only** tag and the **Unmarked senders**
-  chip.
-- **Look only shows on every agent chat in stage 1.** Access is limited (nobody can talk back yet), so
-  the "tag only when limited" ruling applies. Stage 2 drops it on approved devices.
-- No composer, no ask cards, no Open terminal. A needs-you ask shows as the task's red dot and its
-  reason line.
-- Messages from agents, schedules and Moss sit on the left with a sender line; the person's sit on the
-  right.
-- An unreadable conversation shows one line naming the program.
+- A bar under the header: the agent program and, where it applies, the **Look only** tag and the
+  **Unmarked senders** chip.
+- Coordinator chats on an approved device get the composer. Task chats are read-only in stage 1 and
+  carry **Look only**, as does every agent chat on a device that is not approved.
+- Sending goes to herdr as the person's message, word for word.
+- The messages come from the backend while the chat is open, and from storage when herdr is down.
 
-### 6.3 Move from herdr (mockup 13, start and import)
+### 7.3 Move from herdr (mockup 13, start and import)
 
-- Stage 1's card only. Later stages' cards show as plain text.
-- Start alone links, as the approved mockup shows (Ben's ruling, question 3). Pressing it starts the
-  bridge (3.5) and binds it to the account that pressed it.
+- Start alone links, one click (Ben's ruling, section 10).
 - Safeguards that add no step:
   - Only a Moss admin sees the card and Start (read in code: the server's admin check,
-    `app.current_actor_is_admin()`). Other accounts see Agents without it.
-  - The first Start wins. The bridge refuses every other account (`wrong_owner`), and nothing in Moss
-    can rebind it. Unlinking is a bridge command on the server, kept for recovery only.
-  - The card, the Agents page and the bridge's status command all show which account it is linked to.
+    `app.current_actor_is_admin()`).
+  - The first Start wins. Moss refuses a second account, and nothing in Moss can relink it. Unlinking
+    is a server command, kept for recovery.
+  - The card and the Agents page always show which account herdr is linked to.
   - Moss posts one chat message to the linked account saying herdr is now linked to it, rendered from
     the link record.
-- Then the card shows what it found (spaces, tasks, artifacts, chats, and per space whether a
-  coordinator export file was found and how many chats and notes it lists), an **Import notes** tick
-  box (on), and Start import, then progress per kind with Pause, as mockup 13 shows.
+- Then the card shows what it found (spaces, tasks, chats, and per space whether an export file was
+  found with its counts), an **Import notes** tick box (on), and Start import, then progress per kind
+  with Pause.
 
-### 6.4 Agents pages (mockups 06 and 07)
+### 7.4 Agents pages (mockups 06 and 07)
 
-- A new **Agents** sidebar item opens the spaces list: name, where, coordinator state, open tasks, and
-  the facts switches. No New space, no Link a machine.
-- A space page: Tasks tab with the read-only board (columns by status, no Answer, Accept or Proof
-  buttons), Chats tab, Artifacts tab (a list only). No Schedules tab and no New task.
+- An **Agents** sidebar item opens the spaces list: name, where, coordinator state, open tasks, and the
+  two memory switches.
+- A space page: Tasks tab with the board (columns by status; Accept on ready tasks on an approved
+  device), Chats tab, Artifacts tab (a list only).
 
-### 6.5 Dot colours (Appearance)
+### 7.5 Dot colours (Appearance)
 
 - Four tokens: working, needs you, ready, waiting. Each theme sets them; ready defaults to a brighter,
   readable green.
-- Appearance gains a Task colours row with four colour choices and a reset. Stored with the person's
-  other appearance settings; no settings file.
+- Appearance gains a Task colours row with four colour choices and a reset, stored with the person's
+  other appearance settings.
 
-## 7. Security
+## 8. Security
 
-| Rule                    | How stage 1 keeps it                                                                                                                                                                                                                                             | Mark                             |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| Private by default      | New tables owner-only under row-level security for every statement; agent threads are never shareable                                                                                                                                                            | Proposed                         |
-| No admin bypass         | No admin route reads another person's agent rows or calls another person's bridge                                                                                                                                                                                | Proposed                         |
-| Who may link            | Only a Moss admin sees Start, and the first Start binds the bridge for good. A non-admin cannot link. Another admin who presses Start first would get the agent chats; Ben accepted this to keep linking one click, and the linked account shows on every linking surface. | Proposed; admin check read in code |
-| Owner check on the link | The bridge refuses calls naming any other Moss account                                                                                                                                                                                                           | Proposed                         |
-| Server compromise       | **Not protected in stage 1.** The server and the bridge run as the same account, so a compromised server can read the bridge's files and the herdr files directly. The owner check stops other Moss users, not the server. Stage 4 fixes this (design note 2.2). | Stated                           |
-| Read-only               | Generation 1 has no write method; a schema test enforces it                                                                                                                                                                                                      | Proposed                         |
-| Secrets in chat text    | The bridge replaces any exact copy of a value in herdr's secret vault with a mask before a turn leaves it; the values never leave the bridge. Moss's secret redaction then runs before storage.                                                                  | Proposed; redaction read in code |
-| Secrets in job payloads | Jobs carry ids only                                                                                                                                                                                                                                              | Proposed; pattern read in code   |
-| Export files            | The bridge reads only the fixed file name in a known space folder, takes no path from it, and checks each session's working folder against the space folder                                                                                                        | Proposed                         |
-| Task briefs             | A task's brief is private content: stored owner-only, never in a job payload or log line                                                                                                                                                                         | Proposed                         |
-| Forged senders          | Labels are shown as a guide only; fact extraction ignores them                                                                                                                                                                                                   | Proposed                         |
-| Logs                    | The server log keeps fixed sentences only for link and import events                                                                                                                                                                                             | Proposed; pattern read in code   |
+| Rule                    | How stage 1 keeps it                                                                                                                                                           | Mark                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| Private by default      | New tables owner-only under row-level security; agent threads can never be shared                                                                                              | Proposed                           |
+| No admin bypass         | Admin status only shows Start. No route reads another account's agent rows                                                                                                     | Proposed                           |
+| Who may link            | Only an admin sees Start; the first press binds herdr for good. Another admin who pressed first would get the agent chats; Ben accepted this to keep linking one click         | Proposed; admin check read in code |
+| Orders                  | Send and Accept are refused unless the request comes from a paired device (read in code: companion pairing ties a request to a device id after a signed-in approval)           | Proposed                           |
+| herdr's token           | Read from its file at connect time, held in memory, never logged, stored, shown or sent to a page                                                                              | Proposed                           |
+| Server compromise       | **Not protected in stage 1.** Moss's server runs as the account that owns herdr, so a compromised server can read herdr's token and files. Stage 4 fixes this (design note 2.2) | Stated                             |
+| Secrets in chat text    | Moss's redaction runs before storage. It catches known secret shapes, not arbitrary values                                                                                     | Redaction read in code             |
+| Secrets in job payloads | Jobs carry ids only                                                                                                                                                            | Proposed; pattern read in code     |
+| Export file             | Fixed name in a known space folder; carries no paths; the importer opens nothing it names                                                                                      | Proposed                           |
+| Forged senders          | Labels are a guide only; facts from agent chats are always inferred                                                                                                            | Proposed                           |
+| Logs                    | The server log keeps fixed sentences only for link, send, accept and import events                                                                                             | Proposed; pattern read in code     |
 
-The vault masking catches exact copies only. An encoded or split copy gets through to Moss's redaction,
-which catches known secret shapes and not arbitrary values.
+## 9. Determinism boundary
 
-## 8. Determinism boundary
+- Every status, dot, count, progress figure and "not reachable" line renders from the backend's data
+  or stored rows. No model output reaches them.
+- What the person writes to a coordinator goes to herdr word for word. No model sits in between.
+- Nothing is injected into Moss's main chat except the one link message, which renders from the link
+  record.
+- Models get exactly two jobs, both existing: answering through the new tool, and fact extraction
+  where a space allows it. The tool's description stays under 150 words.
 
-- Every status, dot, count, progress figure and "not reachable" line renders from bridge data or
-  stored rows. No model output reaches them.
-- Nothing is injected into Moss's main chat. The bridge never writes into Moss chat threads.
-- Models get exactly two jobs, both existing: answering through the new "search agent chats" tool, and
-  fact extraction where a space allows it. The tool's description stays under 150 words.
+## 10. Ben's answers (2026-12-18)
 
-## 9. Ben's answers (2026-12-18)
-
-The task agent sent four questions through the coordinator. Ben answered all four.
-
-1. **Learn facts from agent chats?** Yes, a switch per space, off until switched on (section 5.4).
-2. **When to build the four stand-in commands?** In stage 3, when Moss owns the records they talk to.
-   Stage 1 builds none of them; the design note's "built in stage 1, switched off" is superseded.
-3. **How to link herdr?** Start alone, one click. Safeguards may add no steps (section 6.3). The
-   recommended code-and-command pairing was declined.
+1. **Learn facts from agent chats?** Yes, a switch per space, off until switched on.
+2. **When to build the four stand-in commands?** Stage 3, when Moss owns the records they talk to.
+   The design note's "built in stage 1, switched off" is superseded.
+3. **How to link herdr?** Start alone, one click. Safeguards may add no steps. The recommended
+   code-and-command pairing was declined.
 4. **Which old chats come in?** No guessing from folders. Each current coordinator writes an export
-   file that Moss imports (section 3.6), with an option to import its notes (sections 4 and 6.3).
+   file that Moss imports, with an option to import its notes.
 
 ## Assumed, not proven
 
-- herdr's task list output stays stable enough to be a contract for stages 1 to 3. It belongs to the
-  herdr service layer, not to Moss.
-- The Claude Code and Codex log formats on the server today can be read faithfully by a Rust port.
-- herdr core's change events are enough to know when a chat has grown, without polling logs.
-- The bridge's socket is reachable from the job worker. The worker runs inside the server process and
-  takes its services as arguments (read in code), so this holds while server and bridge share an
-  account; it is not tested.
-- Reading the herdr secret vault inside the bridge, to mask values, adds no new exposure, because the
-  bridge runs as the vault's owner.
+- herdr's service keeps its local way in and its socket shapes stable enough for stage 1. They belong
+  to herdr's web app.
+- A herdr message id is stable across reads of the same chat. The plan's first part tests it.
+- The service's 40-chat limit per connection is enough to keep every open chat in the background
+  with rotation.
 
 ## Not in scope
 
-- Anything that sends to, starts, stops or changes an agent or a task.
-- Changing herdr, Shepherdr or any running server.
-- Building the forked harness.
+- Changing herdr or its service.
+- Building the forked core.
