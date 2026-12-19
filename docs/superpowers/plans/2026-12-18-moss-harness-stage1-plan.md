@@ -1,6 +1,6 @@
-# Moss harness stage 1, see and remember: build plan
+# Moss harness stage 1, a front end for herdr: build plan
 
-- Status: **Draft.** Builds only after Ben approves the spec and answers its section 9.
+- Status: **Draft.** Builds only after Ben approves the spec.
 - Task: JS-722 (F154)
 - Spec: `docs/superpowers/specs/2026-12-18-moss-harness-stage1-spec.md`
 - Design: `docs/superpowers/specs/2026-12-18-moss-as-agent-harness-design.md`, section 6
@@ -13,539 +13,462 @@ carries no function bodies (plan-build section 2).
 
 Two phases with a kill gate between them.
 
-| Phase | Parts | What it proves                                                                                  |
-| ----- | ----- | ----------------------------------------------------------------------------------------------- |
-| 1     | P1–P3 | A bridge can read herdr faithfully: the same statuses as the task panel and the same chat turns |
-| 2     | P4–P7 | Moss stores, shows, searches and remembers what the bridge reads                                |
+| Phase | Parts | What it proves                                                                                      |
+| ----- | ----- | --------------------------------------------------------------------------------------------------- |
+| 1     | P1–P2 | Moss can drive herdr through herdr's own service: same statuses, stable chats, send and accept work |
+| 2     | P3–P7 | Moss links, keeps chats, shows them, takes orders from approved devices, and remembers              |
 
-Phase 1 changes nothing in the Moss server, the database or the screens. It is cheap to throw away.
-Phase 2 is planned to contract level here; its builder re-checks the seams it touches before starting.
+Phase 1 touches no Moss server code, database or screen. It is cheap to throw away. Phase 2 is planned
+to contract level; each builder re-checks the seams it touches before starting.
 
-| Part | Builder-sized unit                                       | Depends on | Live proof                                                     |
-| ---- | -------------------------------------------------------- | ---------- | -------------------------------------------------------------- |
-| P1   | Link contract crate and schema                           | —          | Schema test output                                             |
-| P2   | Bridge: spaces, coordinators, tasks, events              | P1         | Parity report against herdr's own task list on the real server |
-| P3   | Bridge: chat log reader, segments, secret masking        | P1, P2     | Turn parity report against herdr's chat view                   |
-| —    | **Kill gate**                                            | P2, P3     | Coordinator reports; Ben decides                               |
-| P4   | Storage, linking, overview API                           | gate       | Linking on a dev instance through the real page                |
-| P5   | Drawer, agent chat, Agents pages, dot colours            | P4         | Browser test and screenshots, desktop and phone width          |
-| P6   | Live follow and import                                   | P4, P5     | A new herdr turn appears in Moss; import counts                |
-| P7   | Search, recall tool, notes section, facts switch, export | P6         | A recall answer quoting an agent chat; the day's notes section |
+| Part | Builder-sized unit                                                  | Depends on | Live proof                                                                   |
+| ---- | ------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------- |
+| P1   | Backend seam crate, its types, the fake backend, the contract suite | —          | Contract suite output                                                        |
+| P2   | herdr adapter and a probe command                                   | P1         | Parity report against herdr's own window on the real server                  |
+| —    | **Kill gate**                                                       | P2         | Coordinator reports; Ben decides                                             |
+| P3   | Storage, linking, the server-held adapter, overview routes          | gate       | Start links on a dev instance; overview route matches the probe              |
+| P4   | Chat keeping and history import, with their routes                  | P3         | A new coordinator message lands in storage; import counts                    |
+| P5   | Drawer, agent chat with composer, device check, dot colours         | P4         | Browser test on a dev instance; a sent message reaches a scratch coordinator |
+| P6   | Agents pages, task board with Accept, Move from herdr               | P4         | Browser test; Accept on a scratch task; import card counts                   |
+| P7   | Search, recall tool, notes section, facts switches, export          | P4         | A recall answer quoting an agent chat; the day's notes section               |
 
-Stand-in commands are not in this plan. If Ben answers spec question 2 with (b), they become P8 after
-P7, with their own short plan.
+P5 and P6 can run in parallel after P4. P7 can run in parallel with P5 and P6.
 
 ## Verified seams
 
 Read on 2026-12-18 in this worktree unless marked otherwise.
 
-| Seam                                                                                  | Evidence                                                                             |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Migrations: one runner, chat SQL lives in `packages/chat/sql`, checksums refuse edits | `rust-spike/bundled-db/src/migrate.rs:19` (folder list, chat at :29)                 |
-| Migration numbers are shared repo-wide; highest today is 0373                         | `modules/wellness/sql/0373_*`; `scripts/check-migration-collisions.ts`               |
-| Chat threads have a `surface` column with a format check                              | `packages/chat/sql/0174_*.sql:3-8`                                                   |
-| chat-store filters every thread query on the drawer surface                           | `rust-spike/chat-store/src/lib.rs:31-38`, `:277-284`, `:350-356`                     |
-| Main-thread rule only allows the drawer surface                                       | `packages/chat/sql/0299_*` (constraint `chat_threads_main_eligible`)                 |
-| Chat RLS: owner, or owner-or-share for thread reads                                   | `packages/chat/sql/0025_chat_owner_or_share.sql:11-40`                               |
-| Message origin record shape (version, kind)                                           | `rust-spike/chat-store/src/lib.rs:219-221`                                           |
-| Drawer conversation panel, client-side Leptos, polls while a turn runs                | `rust-spike/shell/ui/src/chat.rs:202-218`, `:507-516`, `:822`                        |
-| Chat routes registered in the shell                                                   | `rust-spike/shell/app/src/shell_routes.rs:147-175`                                   |
-| Turn embedding writes `memory_chunks` with source kind `chat`                         | `rust-spike/host-jobs/src/model_jobs.rs:568-600`                                     |
-| `memory_chunks.source_kind` is a CHECK list                                           | `packages/memory/sql/0040_memory_chat_source.sql:5-8`                                |
-| Recall reads only source kind `chat`                                                  | `rust-spike/chat-store/src/lib.rs:900-911`                                           |
-| Follow-up jobs per saved turn (embed, facts, archive)                                 | `rust-spike/shell/app/src/chat_saved.rs:350`                                         |
-| Fact extraction job, ids-only payload                                                 | `rust-spike/host-jobs/src/extract_facts.rs:19-50`                                    |
-| Daily archive query includes every surface except private and meeting chats           | `rust-spike/host-jobs/src/archive_job.rs:290-300`                                    |
-| Job kinds and cron declared in one table                                              | `rust-spike/host-jobs/src/lib.rs:76` (`struct Kind`)                                 |
-| Job worker runs in the server process with injected services                          | `rust-spike/shell/app/src/main.rs:813`                                               |
-| A long-lived server-held manager exists as precedent                                  | `rust-spike/shell/app/src/modules.rs:362` (IMAP IDLE manager)                        |
-| Pairing pattern: attempt, signed-in approval, redeem                                  | `rust-spike/shell/app/src/companion.rs:201`, `:303`, `:371`                          |
-| Secret redaction                                                                      | `rust-spike/safety-core/src/redact.rs:95`; `shell/app/src/chat_steps.rs:449`, `:468` |
-| Export includes every chat thread, no surface filter                                  | `rust-spike/host-jobs/src/export_sql.rs:256-290`                                     |
-| Theme list and appearance save                                                        | `rust-spike/shell/app/src/profile_settings.rs:36`, `:348`                            |
-| Status dot primitive                                                                  | `packages/ui/src/styles/components-core.css:716-726`                                 |
-| Sidebar links                                                                         | `rust-spike/shell/contract/src/stub.rs:36`, `:66`                                    |
-| App map declarations                                                                  | `packages/shared/src/app-map-core.ts`, `packages/shared/src/app-map-rust-chat.ts`    |
-| herdr task list gives shown status, needs, aside and reason                           | `herdr-task list --json --all` output, read on the server                            |
-| herdr's status rules and the full status set                                          | herdr task tool `agents.py:53` (eight statuses), `:105` (rules)                      |
-| herdr coordinators by space                                                           | `herdr-task assistants --json` output                                                |
-| herdr overwrites a task agent's session link on a context clear                       | herdr task tool `sessions.py:96-106`                                                 |
-| herdr keys chat records by byte offset                                                | herdr service `core/chat-log.js:1152`                                                |
-| herdr core protocol: JSON-RPC 2.0 lines, generation 1, stable error kinds             | `hc schema`                                                                          |
+| Seam                                                                             | Evidence                                                                                        |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Migrations: one runner, chat SQL in `packages/chat/sql`, checksums refuse edits  | `rust-spike/bundled-db/src/migrate.rs:19` (folder list, chat at :29)                            |
+| Migration numbers are shared repo-wide; highest today is 0373                    | `scripts/check-migration-collisions.ts`; a folder scan on 2026-12-18                            |
+| Chat threads have a `surface` column with a format check                         | `packages/chat/sql/0174_chat_surface.sql:3-8`                                                   |
+| chat-store filters every thread query on the drawer surface                      | `rust-spike/chat-store/src/lib.rs:31-38`, `:277-284`, `:350-356`                                |
+| Only the drawer surface may hold a main thread                                   | `packages/chat/sql/0299_*` (constraint `chat_threads_main_eligible`)                            |
+| Chat RLS for the app role, with shares in four policies                          | `packages/chat/sql/0025_chat_owner_or_share.sql:11-80`                                          |
+| Worker role may insert only main drawer threads and heartbeat or notice messages | `packages/chat/sql/0345_chat_heartbeat_worker_publish.sql:11-32`; `0342_*:33`; `0306_*:152-171` |
+| Shares are rows keyed by resource type and id                                    | `infra/postgres/migrations/0017_shares.sql:3-11`                                                |
+| Owner-listing helper pattern for work with no actor yet                          | `packages/chat/sql/0343_chat_heartbeat.sql:162-179` (`app.list_heartbeat_due_owners`)           |
+| Message origin record (version, kind)                                            | `rust-spike/chat-store/src/lib.rs:219-221`                                                      |
+| Drawer panel, client-side Leptos, polls while a turn runs                        | `rust-spike/shell/ui/src/chat.rs:202-218`, `:507-516`, `:822`                                   |
+| Chat routes registered in the shell                                              | `rust-spike/shell/app/src/shell_routes.rs:147-175`                                              |
+| Chat embedding keeps one chunk per thread (deletes by thread, then inserts)      | `rust-spike/host-jobs/src/model_jobs.rs:568-600`                                                |
+| `memory_chunks.source_kind` is a named CHECK list                                | `packages/memory/sql/0040_memory_chat_source.sql:5-8`                                           |
+| `memory_facts` has no space column; episodes have their own source-kind CHECK    | `packages/memory/sql/0118_memory_graph_substrate.sql:36-100`                                    |
+| Recall reads only source kind `chat`                                             | `rust-spike/chat-store/src/lib.rs:900-911`                                                      |
+| Follow-up jobs per saved turn (embed, facts, archive)                            | `rust-spike/shell/app/src/chat_saved.rs:350`                                                    |
+| Fact extraction marks a fact volunteered from the model's word                   | `rust-spike/host-jobs/src/extract_facts.rs:375`, `:620`                                         |
+| Daily archive includes every surface except private and meeting chats            | `rust-spike/host-jobs/src/archive_job.rs:290-300`                                               |
+| Job kinds declared in one table                                                  | `rust-spike/host-jobs/src/lib.rs:76` (`struct Kind`)                                            |
+| Job worker runs in the server process with injected services                     | `rust-spike/shell/app/src/main.rs:813`                                                          |
+| The server already holds a long-lived connection manager                         | `rust-spike/shell/app/src/modules.rs:359-363` (`ServerModules`, IMAP idle)                      |
+| Admin check                                                                      | `rust-spike/shell/app/src/yolo_routes.rs:210-216` (`app.current_actor_is_admin()`)              |
+| A request's paired device                                                        | `rust-spike/shell/app/src/companion.rs:476` (`device_of`), pairing at `:201`, `:303`, `:371`    |
+| Vault writes through an access-checked context                                   | `rust-spike/vault/src/lib.rs:341-354` (`VaultContext`)                                          |
+| Secret redaction                                                                 | `rust-spike/safety-core/src/redact.rs:95`                                                       |
+| Export includes every chat thread                                                | `rust-spike/host-jobs/src/export_sql.rs:256-290`                                                |
+| Theme list and appearance save                                                   | `rust-spike/shell/app/src/profile_settings.rs:36`, `:348`                                       |
+| Status dot primitive                                                             | `packages/ui/src/styles/components-core.css:716-726`                                            |
+| Sidebar links                                                                    | `rust-spike/shell/contract/src/stub.rs:36`, `:66`                                               |
+| App map declarations and their integrity test                                    | `packages/shared/src/app-map-core.ts`; `tests/unit/app-map-integrity.test.ts:119-149`           |
+| Gate runner takes `start` and `wait --follow`                                    | `scripts/run-gate.sh:53-77`, `:987-993`                                                         |
+| No screenshots as live-path evidence                                             | `docs/DEVELOPMENT_STANDARDS.md:112`                                                             |
 
-herdr rows cite Ben's herdr service fork, read on the server; they are not in this repo.
+herdr's service, read in Ben's herdr service fork on the server (not in this repo):
+
+| Seam                                                                                      | Evidence                                             |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Listens on 127.0.0.1, port from its settings, default 7788                                | `service/paths.ts:12`                                |
+| Local callers (the window, the CLI) send the token from herdr's token file, no origin     | `service/paths.ts:10`; `service/auth.ts:51` (`gate`) |
+| Live socket: hello, named views, whole snapshot on change                                 | `service/live.ts:38-46`, `:62`                       |
+| Watch up to 40 chat keys; each chat sent whole on change                                  | `service/live.ts:70-86`                              |
+| Snapshot, Chat and Message shapes                                                         | `web/shared/types.ts:1175`, `:819`, `:539`           |
+| Chat keys map to agents inside the service; a finished task keeps only its last log       | `service/compat.ts:288`, `:379`                      |
+| Send as the person; accept through herdr's own accept                                     | `service/actions.ts:529`, `:577`                     |
+| Health                                                                                    | `service/main.ts:351`                                |
+| The file route serves only files a chat names (so the export file cannot come through it) | `service/main.ts:398-412`                            |
 
 ### Open questions (each with an owner)
 
-| Id  | Question                                                                                                                             | Owner                    | Blocks |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ | ------ |
-| O1  | Is the coordinator list plus the task stores a complete list of spaces, or must the bridge also read herdr's shared spaces document? | P2 builder               | P2     |
-| O2  | Does `events.subscribe` on herdr core fire when an agent finishes a turn, or must the bridge watch log sizes?                        | P2 builder               | P3, P6 |
-| O3  | Which agent programs' logs exist on the server and in what share (sets the kill gate's sample)                                       | P3 builder               | Gate   |
-| O4  | Spec section 9, questions 1 to 4                                                                                                     | Ben, via the coordinator | P4, P7 |
+| Id  | Question                                                                                         | Owner       | Blocks |
+| --- | ------------------------------------------------------------------------------------------------ | ----------- | ------ |
+| O1  | Is a herdr message id stable across reconnects and service restarts?                             | P2 builder  | gate   |
+| O2  | Do the window and Moss both watching the same chats change what herdr does (read marks, unread)? | P2 builder  | gate   |
+| O3  | Does the Rust desktop app's session carry a paired device id, or only the phone's?               | P5 builder  | P5     |
+| O4  | Which scratch space and throwaway task the live proofs for send and Accept use                   | Coordinator | P5, P6 |
 
 ## Determinism boundary
 
-- Every status, dot, count, progress line and state line renders from bridge data or stored rows.
-- The bridge never writes into a Moss chat thread; only the sync job writes agent turns, and only into
-  agent threads.
-- Nothing is injected into Moss's main chat.
-- Models get two jobs, both existing paths: answering with the new "search agent chats" tool, and fact
-  extraction where a space allows it. The tool description stays under 150 words.
+- Every status, dot, count and "not reachable" line renders from the backend's data or stored rows.
+- The person's message goes to herdr word for word; no model sits in between.
+- The only message Moss writes into a chat is the link notice, rendered from the link record.
+- Models get exactly two jobs, both existing: the "search agent chats" tool and fact extraction where a
+  space allows it. The tool description stays under 150 words.
 
-## Phase 1: the bridge
+## P1. Backend seam
 
-### P1. Link contract
+Files: `rust-spike/agent-backend/` (new crate, own workspace like `rust-spike/agents/`).
 
-Files:
-
-- `rust-spike/harness-link/` — new standalone crate (own lock file, like `chat-store`), `publish = false`.
-  - `src/lib.rs` — the types both sides share.
-  - `schema/link.openrpc.json` — the published schema.
-  - `tests/schema.rs`.
-
-Contract:
+- `src/lib.rs` — the trait and types:
 
 ```rust
-pub const GENERATION: u32 = 1;
+pub const SEAM_VERSION: u32 = 1;
 
-pub enum LinkState { Unlinked, Pending, Linked }
-pub enum ErrorKind { Generation, NotLinked, WrongOwner, HerdrDown, NotFound, Unreadable, TooLarge }
+pub enum Status { ToDo, Queued, OnHold, Working, NeedsYou, Ready, Merging, Done }
+pub enum Sender { Person, Agent, Coordinator, Moss, Schedule, Unmarked }
+pub enum Health { Up { version: String }, Down { since: SystemTime }, WrongVersion { found: String } }
 
-pub struct Hello { pub generation: u32, pub bridge_id: Uuid, pub link: LinkState, pub herdr_up: bool }
-pub struct Space { pub id: String, pub name: String, pub machine: Option<String>, pub coordinator: Option<ConversationId> , pub coordinator_state: AgentState }
-pub enum AgentState { Working, Idle, Stopped, Offline, None }
-pub enum Status { Todo, Queued, Hold, Working, Needs, Ready, Merging, Done }
-pub struct Task { pub reference: String, pub title: String, pub space: String, pub status: Status, pub needs: Option<String>, pub aside: Option<String>, pub line: Option<String>, pub progress: Option<Progress> }
-pub struct Progress { pub done: u8, pub left_ms: Option<u64> }
-pub enum ConversationKind { Coordinator, Task }
-pub struct Conversation { pub id: ConversationId, pub kind: ConversationKind, pub space: String, pub task: Option<String>, pub program: Option<String>, pub readable: Readable, pub segments: Vec<Segment> }
-pub enum Readable { Yes, Program, Remote }
-pub struct Segment { pub key: String, pub position: u32, pub size: u64 }
-pub enum Origin { Person, Coordinator, Agent, Moss, Schedule, Unmarked }
-pub struct Turn { pub offset: u64, pub at: DateTime<Utc>, pub role: Role, pub origin: Origin, pub sender: Option<String>, pub text: String, pub steps: Vec<String> }
-pub struct Artifact { pub id: String, pub title: String, pub task: Option<String>, pub space: String, pub version: u32, pub at: DateTime<Utc> }
-pub enum Event { Spaces, Tasks, Grew { conversation: ConversationId }, Herdr { up: bool }, Gap }
+pub struct SpaceId(pub String);
+pub struct ChatKey(pub String);
+pub struct Machine { pub id: String, pub label: String, pub online: bool }
+pub struct Space { pub id: SpaceId, pub name: String, pub machine: String, pub coordinator: Option<ChatKey> }
+pub struct Task { pub reference: String, pub title: String, pub space: SpaceId, pub status: Status,
+                  pub status_line: Option<String>, pub progress: Option<u8>, pub needs: Option<String>,
+                  pub chat: Option<ChatKey> }
+pub struct Overview { pub machines: Vec<Machine>, pub spaces: Vec<Space>, pub tasks: Vec<Task> }
+pub struct Message { pub id: String, pub sender: Sender, pub text: String, pub at: SystemTime, pub settled: bool }
+pub struct Chat { pub key: ChatKey, pub messages: Vec<Message>, pub working: bool, pub finished: bool }
+pub enum Change { Overview, Chat(ChatKey), Health }
+pub struct OwnerId(pub uuid::Uuid);
 
-pub const READ_ONLY_METHODS: &[&str] = &["hello", "link.pending", "link.confirm", "spaces.list", "tasks.list",
-    "conversations.list", "turns.read", "artifacts.list", "events.subscribe"];
+pub enum BackendError { NotLinked, WrongOwner, Down, NotFound, Refused(String), WrongVersion(String) }
+
+#[async_trait::async_trait]
+pub trait AgentBackend: Send + Sync {
+    async fn health(&self) -> Health;
+    async fn overview(&self, owner: &OwnerId) -> Result<Overview, BackendError>;
+    async fn chat(&self, owner: &OwnerId, key: &ChatKey) -> Result<Chat, BackendError>;
+    async fn watch(&self, owner: &OwnerId, keys: &[ChatKey]) -> Result<(), BackendError>;
+    fn changes(&self) -> tokio::sync::broadcast::Receiver<Change>;
+    async fn send(&self, owner: &OwnerId, key: &ChatKey, text: &str) -> Result<(), BackendError>;
+    async fn accept(&self, owner: &OwnerId, task: &str, comment: Option<&str>) -> Result<(), BackendError>;
+}
 ```
 
-`link.confirm` is the one method that changes state, and it changes only the bridge's own binding.
+- `src/fake.rs` — `FakeBackend`, scripted in tests.
+- `src/contract.rs` — `pub async fn run_contract(b: &dyn AgentBackend, script: &ContractScript)`, the
+  suite every implementation must pass.
+
+Tests (`cargo test --manifest-path rust-spike/agent-backend/Cargo.toml`):
+
+- A call naming another owner returns `WrongOwner`. Fails if any method skips the owner check.
+- `Message.settled` is false while the chat is working and its message is last. Fails if a streaming
+  message would be stored half-written.
+- The type list has no herdr-only field (a compile-time check that `agent-backend` depends on no herdr
+  crate). Fails if herdr shapes leak above the seam.
+
+Check: `cargo test --manifest-path rust-spike/agent-backend/Cargo.toml > /tmp/p1.log 2>&1; echo "EXIT=$?"`,
+expect `EXIT=0`.
+
+## P2. herdr adapter and probe
+
+Files: `rust-spike/agent-backend/src/herdr/{mod.rs,socket.rs,snapshot.rs,chat.rs,actions.rs}`,
+`rust-spike/agent-backend/src/bin/moss-herdr-probe.rs`, `rust-spike/agent-backend/fixtures/herdr/`.
+
+```rust
+pub struct HerdrConfig { pub port: u16, pub token_file: PathBuf }
+impl HerdrConfig { pub fn from_herdr_defaults() -> Result<Self, BackendError>; }
+pub struct HerdrService { /* one socket, latest snapshot, watched keys */ }
+impl HerdrService { pub async fn connect(cfg: HerdrConfig, owner: OwnerId) -> Result<Self, BackendError>; }
+impl AgentBackend for HerdrService { /* … */ }
+```
+
+- `from_herdr_defaults` finds the port and token file where herdr's service keeps them. No new
+  settings-file value. The token is read at connect time and held in memory only; `Debug` prints a
+  fixed placeholder.
+- One socket. Overview comes from the latest snapshot. `watch` keeps at most 40 keys, the service's
+  limit, and rotates background keys (spec 5.2).
+- Status maps herdr's shown status word to `Status` one to one; an unknown word is an error, never a
+  guess.
+- Probe commands, read-only unless named: `moss-herdr-probe overview --json`,
+  `moss-herdr-probe chat <key> --json`, `moss-herdr-probe parity`, and, for the live proof only,
+  `moss-herdr-probe send <key> <text>` and `moss-herdr-probe accept <ref>`.
 
 Tests:
 
-- The schema lists exactly `READ_ONLY_METHODS`. Fails if anyone adds a method that could change herdr
-  without updating the list and this plan.
-- Every type round-trips through the schema's JSON shapes. Fails if a Rust field and the published
-  schema drift apart.
-- `Status` deserialises every one of herdr's eight status words and refuses an unknown one with
-  `ErrorKind::Generation`. Fails if herdr adds a status silently.
+- Snapshot fixtures recorded from the real service parse to `Overview` with every task's status. Fails
+  if a status word is dropped or mapped by guess.
+- A chat fixture read twice gives the same message ids. Fails if ids come from position.
+- Watching 41 keys keeps 40 and reports the one dropped. Fails if the adapter silently exceeds the
+  service limit.
+- `HerdrService` passes `run_contract` on the fixtures.
+- The token never appears in `Debug`, errors or logs. Observed failing with the placeholder removed.
 
-Check:
+Live proof (on the server, as the herdr account; never port 1533):
 
-```bash
-cargo test --manifest-path rust-spike/harness-link/Cargo.toml > /tmp/js722-p1.log 2>&1; echo "EXIT=$?"
-```
+- `moss-herdr-probe parity > <scratch>/parity.json 2>&1; echo "EXIT=$?"`, expect `EXIT=0`. It compares
+  every open task's status with herdr's own `herdr-task list --json --all` and prints mismatches.
+- Read 20 chats twice, a minute apart; report how many keep identical message ids.
+- In the scratch space from O4: `send` one line to its coordinator and `accept` one throwaway task;
+  record herdr's own record of both.
 
-Expected `EXIT=0`.
+## Kill gate
 
-### P2. Bridge: spaces, coordinators, tasks, events
+The P2 builder reports to the coordinator; Ben decides. Go needs all of:
 
-Files:
+- every open task's status matches herdr's own list;
+- at least 19 of 20 chats keep identical message ids across two reads (O1);
+- send and accept land in herdr as if made from herdr's window;
+- O2 answered: Moss watching a chat does not change what the person sees in herdr.
 
-- `rust-spike/harness-bridge/` — new standalone crate, binary `moss-bridge`.
-  - `src/main.rs` — the `serve`, `link <code>`, `status` and `probe` commands.
-  - `src/server.rs` — the socket and JSON-RPC dispatch.
-  - `src/herdr_tasks.rs` — runs the herdr task list and coordinator list, parses them into link types.
-  - `src/herdr_core.rs` — herdr core socket client: `hello`, `terminal.list`, `events.subscribe`.
-  - `src/owner.rs` — the bridge's own state file and owner binding.
-  - `tests/fixtures/` — recorded, scrubbed task-list and coordinator-list outputs.
+Stop or rethink if statuses disagree, ids are unstable (Moss could not keep chats without duplicates),
+or the service refuses a second client.
 
-Decisions:
+## P3. Storage, linking, server-held adapter, overview routes
 
-- Socket: `$XDG_RUNTIME_DIR/moss-bridge/link.sock`, folder mode 0700, socket 0600.
-- The bridge's state lives in its own folder under the account's data directory, never in herdr's.
-- Task list refresh: on herdr core change events, debounced to two seconds, and at least every 60
-  seconds. One cached snapshot serves every call.
-- The bridge never computes a status. It maps herdr's word to `Status` and passes the needs kind,
-  aside and reason through.
-- `probe` prints counts and a status table to the terminal for the live proof. It never prints task
-  briefs.
-
-Signatures:
-
-```rust
-pub async fn serve(state: BridgeState, socket: &Path) -> anyhow::Result<()>;
-pub async fn task_snapshot(cmd: &HerdrCommands) -> Result<TaskSnapshot, BridgeError>;
-pub fn parse_task_list(json: &[u8]) -> Result<Vec<Task>, BridgeError>;
-pub fn parse_coordinators(json: &[u8]) -> Result<Vec<Space>, BridgeError>;
-pub struct HerdrCommands { pub task_tool: PathBuf, pub core_socket: PathBuf }
-```
-
-Tests (fixtures, no live herdr):
-
-- Every status in the fixture maps to the same word herdr printed. Fails if the bridge recomputes or
-  drops a status.
-- A task whose herdr status is Working with an aside keeps Working and carries the aside. Fails if the
-  bridge turns asides red, which Ben ruled against.
-- Done tasks are left out of `tasks.list` unless asked. Fails if the drawer would show done tasks.
-- A call naming another owner gets `WrongOwner`. Remove the check in `owner.rs` and this test must
-  fail (security claim rule).
-- With the task tool missing, `hello` reports `herdr_up: false` and list calls return `HerdrDown`
-  instead of crashing.
-
-Checks:
-
-```bash
-cargo test --manifest-path rust-spike/harness-bridge/Cargo.toml > /tmp/js722-p2.log 2>&1; echo "EXIT=$?"
-cargo clippy --manifest-path rust-spike/harness-bridge/Cargo.toml -- -D warnings > /tmp/js722-p2c.log 2>&1; echo "EXIT=$?"
-```
-
-Expected `EXIT=0` for both.
-
-Live proof: run `moss-bridge probe` on the server as the person's account, beside a fresh run of
-herdr's task list. A small script compares the two by task ref. The report shows matched and
-mismatched counts per status. Target: every open task matches.
-
-### P3. Bridge: chat log reader, segments, masking
-
-Files:
-
-- `rust-spike/harness-bridge/src/logs/mod.rs` — segment discovery and `turns.read`.
-- `rust-spike/harness-bridge/src/logs/claude.rs`, `src/logs/codex.rs` — one reader per program.
-- `rust-spike/harness-bridge/src/logs/markers.rs` — herdr's sender markers to `Origin`.
-- `rust-spike/harness-bridge/src/mask.rs` — exact-value masking from herdr's secret vault.
-- `rust-spike/harness-bridge/tests/logs.rs` plus scrubbed log fixtures.
-
-Decisions:
-
-- A conversation's segments: the logs herdr recorded for its agents, every log in a task's worktree
-  log folder, and each new session the bridge sees a live agent open. Ordered by first record time.
-- Old coordinator sessions follow spec question 4. The default build takes option (a).
-- A turn's id is `(segment key, byte offset)`. The segment key is the program plus its session id,
-  never a file path.
-- `turns.read` returns at most 200 turns or 1 MiB, whichever comes first, and the next offset.
-- Programs other than Claude Code and Codex give `Readable::Program`; remote spaces give
-  `Readable::Remote`.
-- Masking loads the vault values into memory at start and on change, replaces exact copies with a
-  fixed mask, and never logs or returns a value. Step labels then pass through Moss's step cleaning
-  rules, copied into the bridge as a small function with the same test cases.
-
-Signatures:
-
-```rust
-pub fn segments_for(task: &TaskRecord, seen: &SeenSessions) -> Vec<Segment>;
-pub fn read_turns(segment: &SegmentSource, after: u64, limit: ReadLimit) -> Result<TurnPage, BridgeError>;
-pub struct TurnPage { pub turns: Vec<Turn>, pub next: u64, pub at_end: bool }
-pub fn origin_of(text: &str) -> (Origin, Option<String>);
-pub struct Masker { /* private */ }
-impl Masker { pub fn load(vault: &Path) -> Result<Self, BridgeError>; pub fn mask(&self, text: &str) -> Cow<'_, str>; }
-```
-
-Tests:
-
-- Reading a fixture twice from offset 0 gives identical turns and offsets. Fails if ids are not stable,
-  which would duplicate turns in Moss.
-- Reading from a mid offset returns only later turns. Fails if live follow would re-send old turns.
-- A log cut off mid-line returns the turns before it and an offset at the cut. Fails if a log being
-  written breaks the reader.
-- A fixture with a vault value in a reply and a step label comes back masked in both. Remove the
-  masking call and the test must fail.
-- A reaction line and a news line map to the person and to herdr's news sender. A copied marker inside
-  an agent reply stays part of the reply text. Fails if quoted text can change a sender.
-- An unknown program's segment reports `Unreadable` instead of guessing.
-
-Checks: as P2, expected `EXIT=0`.
-
-Live proof (the turn parity report):
-
-- Sample at least 20 conversations across both programs, coordinators and tasks, recent and old (O3
-  sets the mix).
-- For each, compare the bridge's turns with herdr's own chat view: message count, each message's first
-  80 characters, and sender labels.
-- The report lists matches and every mismatch with its cause. It shows no message text, only counts and
-  hashes.
-
-### Kill gate
-
-The coordinator reports, Ben decides. Phase 2 does not start until he does.
-
-| Observation                                                                                       | Means                                                       |
-| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Every open task's status matches herdr's, and at least 19 of 20 sampled chats match turn for turn | Go                                                          |
-| Statuses match but chats miss turns or misplace senders in more than 1 of 20                      | Stop the log approach. Re-plan around hooks before Moss UI. |
-| Statuses do not match herdr's task list                                                           | Stop. The task list is not a usable contract.               |
-| The bridge's idle CPU or memory is noticeable on the server                                       | Fix before phase 2                                          |
-
-## Phase 2: Moss
-
-Each phase 2 part runs the full gate through the `verify-gate` skill before it calls itself done.
-DB-touching tests run only through that skill.
-
-```bash
-scripts/run-gate.sh > /tmp/js722-gate.log 2>&1; echo "EXIT=$?"
-```
-
-Expected `EXIT=0`. The skill gives the exact invocation and the wait.
-
-### P4. Storage, linking, overview API
-
-SQL (`packages/chat/sql/`, next free numbers at build time, checked by
-`scripts/check-migration-collisions.ts`):
+Migration `packages/chat/sql/0374_agent_chats.sql` (number re-checked against
+`scripts/check-migration-collisions.ts` at build):
 
 ```sql
 CREATE TABLE app.agent_links (
   owner_user_id uuid PRIMARY KEY REFERENCES app.users(id) ON DELETE CASCADE,
-  bridge_id uuid NOT NULL UNIQUE,
-  generation integer NOT NULL,
-  linked_at timestamptz NOT NULL DEFAULT now(),
-  last_seen_at timestamptz
+  backend text NOT NULL CHECK (backend IN ('herdr-service')),
+  backend_version text NOT NULL,
+  linked_at timestamptz NOT NULL DEFAULT now()
 );
-
-CREATE TABLE app.agent_link_codes (
-  owner_user_id uuid PRIMARY KEY REFERENCES app.users(id) ON DELETE CASCADE,
-  code_hash text NOT NULL,
-  expires_at timestamptz NOT NULL
-);
+CREATE UNIQUE INDEX agent_links_single ON app.agent_links ((true));
 
 CREATE TABLE app.agent_spaces (
-  id uuid PRIMARY KEY,
   owner_user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
-  herdr_space_id text NOT NULL,
+  space_id text NOT NULL,
   name text NOT NULL,
-  machine text,
   learn_facts boolean NOT NULL DEFAULT false,
   share_facts boolean NOT NULL DEFAULT false,
-  UNIQUE (owner_user_id, herdr_space_id)
+  PRIMARY KEY (owner_user_id, space_id)
 );
 
-CREATE TABLE app.agent_conversations (
+CREATE TABLE app.agent_threads (
   thread_id uuid PRIMARY KEY REFERENCES app.chat_threads(id) ON DELETE CASCADE,
   owner_user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
-  space_id uuid NOT NULL REFERENCES app.agent_spaces(id) ON DELETE CASCADE,
-  herdr_conversation_id text NOT NULL,
-  kind text NOT NULL CHECK (kind IN ('coordinator', 'task')),
+  chat_key text NOT NULL,
+  space_id text NOT NULL,
   task_ref text,
-  program text,
-  readable text NOT NULL CHECK (readable IN ('yes', 'program', 'remote')),
-  UNIQUE (owner_user_id, herdr_conversation_id)
+  kind text NOT NULL CHECK (kind IN ('coordinator', 'task', 'export')),
+  UNIQUE (owner_user_id, chat_key)
 );
 
-CREATE TABLE app.agent_log_segments (
-  id uuid PRIMARY KEY,
+CREATE TABLE app.agent_message_sources (
   owner_user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
-  thread_id uuid NOT NULL REFERENCES app.agent_conversations(thread_id) ON DELETE CASCADE,
-  segment_key text NOT NULL,
-  position integer NOT NULL,
-  read_offset bigint NOT NULL DEFAULT 0,
-  UNIQUE (thread_id, segment_key)
-);
-
-CREATE TABLE app.agent_turn_sources (
-  segment_id uuid NOT NULL REFERENCES app.agent_log_segments(id) ON DELETE CASCADE,
-  source_offset bigint NOT NULL,
-  owner_user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
-  message_id uuid NOT NULL UNIQUE REFERENCES app.chat_messages(id) ON DELETE CASCADE,
-  PRIMARY KEY (segment_id, source_offset)
+  thread_id uuid NOT NULL REFERENCES app.agent_threads(thread_id) ON DELETE CASCADE,
+  source text NOT NULL CHECK (source IN ('service', 'export')),
+  source_id text NOT NULL,
+  message_id uuid NOT NULL REFERENCES app.chat_messages(id) ON DELETE CASCADE,
+  PRIMARY KEY (thread_id, source, source_id)
 );
 ```
 
-Each table: `ENABLE` and `FORCE ROW LEVEL SECURITY`, one policy per statement with
-`owner_user_id = app.current_actor_user_id()`, grants to the runtime and worker roles only, no
-`BYPASSRLS`. Agent threads use `surface = 'agent'`, `is_main = false`, `incognito = false`. No share
-policy covers agent threads: the existing thread read policy allows shares, so a new policy or trigger
-refuses a share on a thread whose surface is `agent`.
-
-Rust:
-
-- `rust-spike/chat-store/src/agents.rs` — every query on the tables above, taking an open data context
-  client like the rest of chat-store.
-- `rust-spike/shell/app/src/agents_link.rs` — the server-held link manager (one connection per linked
-  owner, reconnects, generation check, events fan-out), modelled on the IMAP IDLE manager.
-- `rust-spike/shell/app/src/agents_routes.rs` — routes below.
-
-```rust
-pub async fn ensure_space(db: &Client, s: &harness_link::Space) -> Result<Uuid, Error>;
-pub async fn ensure_conversation(db: &Client, space: Uuid, c: &harness_link::Conversation) -> Result<Uuid, Error>;
-pub async fn list_agent_threads(db: &Client) -> Result<Vec<AgentThreadRow>, Error>;
-pub async fn agent_messages(db: &Client, thread: Uuid) -> Result<Vec<StoredMessage>, Error>;
-pub async fn set_space_switches(db: &Client, space: Uuid, learn: bool, share: bool) -> Result<bool, Error>;
-```
-
-Routes (signed-in browser session, owner-scoped, declared in the route catalog):
-
-| Route                                   | Does                                                                                                     |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `POST /api/agents/link/code`            | Issues a code for the caller, stores its hash with a ten-minute expiry, returns the code and the command |
-| `GET /api/agents/link`                  | Link state for the caller: unlinked, waiting for the code, linked, bridge down, wrong generation         |
-| `DELETE /api/agents/link`               | Unlinks; keeps stored chats                                                                              |
-| `GET /api/agents/overview`              | Spaces, coordinators and open tasks for the drawer                                                       |
-| `GET /api/agents/spaces/{id}`           | One space: board columns, chats, artifacts                                                               |
-| `PUT /api/agents/spaces/{id}/switches`  | The two facts switches                                                                                   |
-| `GET /api/agents/threads/{id}/messages` | One agent conversation's messages                                                                        |
-
-Linking: the manager sees a pending code through `link.pending`, hashes it, finds the one unexpired
-code row with that hash, and calls `link.confirm` with that row's owner. The code row is deleted in the
-same transaction that writes the link row. Codes are single use, rate-limited like phone pairing.
-
-Tests:
-
-- Owner A cannot read, list or change owner B's agent rows through any route, and an admin cannot
-  either. Fails if a policy is missing on any table.
-- Sharing an agent thread is refused. Fails if the existing share policy leaks agent threads.
-- `find_main`, `find_current` and `list_threads` never return an agent thread. Fails if the drawer's
-  Moss chat could jump into an agent chat.
-- A code issued to A and typed into the bridge links A, never B, even when B has a newer code. Remove
-  the hash match and the test must fail.
-- An expired or reused code is refused.
-
-Live proof: on a dev instance (never port 1533), issue a code from the Move from herdr page, run the
-command, and record the page moving to linked with the found counts. Screenshot plus the server log's
-fixed sentence.
-
-App map: `packages/shared/src/app-map-core.ts` gains the Agents screen and the Move from herdr screen
-with their errors (not linked, bridge down, wrong generation, code expired) and remediations.
-
-### P5. Drawer, agent chat, Agents pages, dot colours
+- Each table: `ENABLE` and `FORCE ROW LEVEL SECURITY`; one policy per role (`jarvis_app_runtime`,
+  `jarvis_worker_runtime`) with `owner_user_id = app.current_actor_user_id()`; grants as the 0036
+  pattern.
+- Worker inserts for agent chats: a policy `FOR INSERT TO jarvis_worker_runtime` on `app.chat_threads`
+  with `owner_user_id = app.current_actor_user_id() AND surface = 'agent' AND NOT is_main AND NOT
+incognito`, and one on `app.chat_messages` limited to the owner's `agent` threads with an origin
+  kind from the spec's sender list.
+- No sharing: a `BEFORE INSERT` trigger on `app.shares` raises when `resource_type` names a chat
+  thread whose surface is `agent`. No share row can exist, so the four share-aware policies in 0025
+  never match an agent thread.
+- `app.agent_link_owner() RETURNS uuid`, `SECURITY DEFINER`, `REVOKE ALL … FROM PUBLIC`, granted to
+  the app role only, as the 0343 helper. The server calls it at start to know whom to connect for.
 
 Files:
 
-- `rust-spike/shell/ui/src/chat.rs` — the conversations panel gains the spaces section.
-- `rust-spike/shell/ui/src/agent_chat.rs` — the read-only agent chat view.
-- `rust-spike/shell/ui/src/agents_pages.rs` — spaces list, space page, Move from herdr.
-- `rust-spike/shell/ui/src/you_settings.rs` — Task colours row.
-- `rust-spike/shell/contract/src/stub.rs` — the Agents sidebar link.
-- `rust-spike/shell/app/src/profile_settings.rs` — four colour values in appearance.
-- Token CSS beside the existing indicator styles (`packages/ui/src/styles/`), names
-  `--jds-task-working`, `--jds-task-needs`, `--jds-task-ready`, `--jds-task-waiting`, set per theme.
+- `rust-spike/chat-store/src/agents.rs` — `ensure_thread`, `store_message` (idempotent on the source
+  key), `spaces`, `set_switches`, `link`, `link_owner`.
+- `rust-spike/shell/app/src/agents_backend.rs` — holds `Option<Arc<dyn AgentBackend>>` in
+  `ServerModules`, beside the IMAP idle manager; connects at start when a link exists.
+- `rust-spike/shell/app/src/agents_routes.rs` — routes, registered in `shell_routes.rs`:
 
-Decisions:
+| Route                         | Who                        | Does                                                                    |
+| ----------------------------- | -------------------------- | ----------------------------------------------------------------------- |
+| `GET /api/agents/link`        | any signed-in account      | link state, linked account name, herdr health                           |
+| `POST /api/agents/link`       | admin, only while unlinked | Start: connect, store the link, post the link notice                    |
+| `GET /api/agents/overview`    | the linked account         | spaces, machines, tasks from the backend; spaces from storage when down |
+| `PUT /api/agents/spaces/{id}` | the linked account         | the two memory switches                                                 |
 
-- Use the design-system skill and `docs/design-system.md` before writing any markup. Mockup-only
-  classes (`mk-*`) are not shipped; each becomes an existing `jds-*` primitive or a reviewed addition.
-- Status to dot: Working yellow; Needs you red; Ready and Merging green (Merging adds its word); To do,
-  Queued and On hold grey; Done hidden. Nothing animates.
-- The overview reloads every five seconds while the drawer is open and stops when it closes. The
-  drawer has no push channel today, and this matches how it already reloads.
-- Look only and Unmarked senders show on every agent chat (spec 6.2).
-- Absent, not disabled: composer, Accept, Answer, Proof, New task, Open terminal, Schedules, New space,
-  Link a machine.
-- Phone width: the conversation list and the chat fill the screen, as the drawer does today.
-- Stored colour values are checked as `#rrggbb` on save; anything else is refused.
+- Unlinking: `moss-server agents unlink` on the server, recovery only.
+- App map: the Agents item and its routes in `packages/shared/src/app-map-core.ts`, the Rust screen
+  ids in `tests/unit/app-map-integrity.test.ts`.
 
-Browser test (`rust-spike/shell/tools/` or the repo's Playwright live config, whichever the drawer's
-existing live tests use):
+Tests:
 
-- With a bridge serving fixture data, the drawer shows the spaces in order, each task's dot class and
-  word matching its status, and no done task. Fails if the mapping or ordering breaks.
-- Opening a task chat shows its messages, the two tags, and no composer.
-- Bridge stopped: spaces stay, task rows give way to the not reachable line.
-- A changed ready colour in Appearance shows on a ready dot after reload.
-- At phone width the list fills the screen.
+- A non-admin `POST /api/agents/link` gets 403. Fails if the admin check is skipped.
+- A second account's `POST` after a link gets 409, and the stored link is unchanged.
+- Account B reads none of account A's agent rows under RLS. Observed failing with the policy dropped.
+- A share insert on an agent thread raises. Observed failing with the trigger dropped.
+- The worker role can insert an agent thread and message for its actor, and cannot for another owner.
 
-The fixture bridge is the real `moss-bridge` reading fixture herdr files, not a faked response, so the
-test runs the real data path (no network interception).
+Live proof on a dev instance (never 1533): Start as an admin; `GET /api/agents/overview` matches
+`moss-herdr-probe overview` task for task; the link notice is in the admin's main chat. Evidence is
+the two JSON outputs diffed and the server log's fixed sentence.
 
-Live proof: the same views on the dev instance linked to the person's real herdr. Desktop and phone
-screenshots, task rows compared by eye with the herdr task panel at the same minute.
+## P4. Chat keeping and history import
 
-App map: the drawer section and agent chat in `packages/shared/src/app-map-rust-chat.ts`; the Task
-colours setting in the settings map.
+Job kinds in `rust-spike/host-jobs/src/lib.rs` (ids-only payloads):
 
-### P6. Live follow and import
+- `agents.keep-chat` — `{ owner, chat_key }`: reads the chat through the backend, stores settled
+  messages through `store_message`, enqueues embedding per new message.
+- `agents.import` — `{ owner, run_id }`: walks every space and task the overview lists, done tasks
+  included, enqueuing `agents.keep-chat` for each, then reads each space's export file.
 
-Jobs (`rust-spike/host-jobs/src/agent_sync.rs`, declared in the `Kind` table):
-
-| Kind                       | Payload                 | Key                                              |
-| -------------------------- | ----------------------- | ------------------------------------------------ |
-| `agents.sync-conversation` | owner id, thread id     | thread id and the segment offsets it starts from |
-| `agents.import`            | owner id, import run id | run id and step                                  |
-
-- The link manager enqueues `agents.sync-conversation` on each `Grew` event and once per conversation
-  after a `Gap`.
-- The job reads turns from each segment's stored offset, cleans each with Moss's redaction, writes the
-  message and its turn source in one transaction, then moves the offset. A repeat run writes nothing
-  new.
-- Import walks every conversation the bridge lists, oldest first, by enqueuing sync jobs in small
-  batches, and records progress in an import run row (owner-only, same RLS pattern). Pause stops new
-  batches.
-- Bridge down: jobs retry with backoff, then stop; the Move from herdr page shows the state. No chat
-  message is posted in stage 1.
-
-SQL:
+Files: `rust-spike/host-jobs/src/agents_keep.rs`, `rust-spike/host-jobs/src/agents_import.rs`,
+`rust-spike/host-jobs/src/agents_export_file.rs`.
 
 ```sql
 CREATE TABLE app.agent_import_runs (
-  id uuid PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
   state text NOT NULL CHECK (state IN ('running', 'paused', 'done', 'failed')),
-  conversations_total integer NOT NULL DEFAULT 0,
-  conversations_done integer NOT NULL DEFAULT 0,
+  import_notes boolean NOT NULL,
+  counts jsonb NOT NULL DEFAULT '{}',
   started_at timestamptz NOT NULL DEFAULT now(),
   finished_at timestamptz
 );
+CREATE TABLE app.agent_imported_notes (
+  owner_user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
+  space_id text NOT NULL,
+  note_id text NOT NULL,
+  vault_path text NOT NULL,
+  PRIMARY KEY (owner_user_id, space_id, note_id)
+);
 ```
 
-Tests:
+Same RLS, grants and owner policies as P3.
 
-- Two sync jobs for the same conversation at once write each turn once. Fails without the unique turn
-  source key.
-- A job payload contains only ids. Fails if text, a path or a brief reaches the queue.
-- A turn containing a known secret shape is stored redacted. Remove the redaction call and the test
-  must fail.
-- Pause, then resume, finishes with the same counts as an unpaused import.
+```rust
+pub struct ExportFile { pub header: ExportHeader, pub chats: Vec<ExportChat>, pub turns: Vec<ExportTurn>,
+                        pub notes: Vec<ExportNote>, pub skipped: SkipCounts }
+pub fn parse_export(bytes: &[u8], expected_space: &str) -> Result<ExportFile, ExportError>;
+```
 
-Live proof: on the dev instance, send a message to a real herdr coordinator from herdr's own window and
-record the time until it shows in Moss. Then run the full import and record its counts against the
-bridge's `probe`.
+- `parse_export` follows spec 5.4: header first, version 1, matching space, 16 MiB cap, 256 KiB per
+  note, unknown types counted, first of a repeated id kept.
+- Export turns store with source `export` and the **Unmarked senders** origin. Notes write through
+  `VaultContext` to `Agents/<space>/<note id>.md` only when the run's `import_notes` is set and the
+  file does not exist.
+- The adapter's change notices enqueue `agents.keep-chat` for a changed chat at most once every two
+  seconds per chat.
 
-App map: import states and errors on the Move from herdr screen.
-
-### P7. Search, recall, notes, facts, export
-
-- `packages/memory/sql/` — widen the source kind CHECK on `memory_chunks` and `memory_file_index` to
-  add `agent_chat`.
-- `agents.embed-turn` job, as chat's embed job, writing source kind `agent_chat`. Main-chat automatic
-  recall stays on `chat` only.
-- `rust-spike/shell/app/src/chat_tools.rs` — one tool, "search agent chats": question, optional space.
-  Owner-scoped, read-only, no approval. Its answer is quotes with conversation links.
-- `rust-spike/host-jobs/src/archive_job.rs` — exclude `surface = 'agent'` from the existing sections;
-  add one section per space from task records and ready summaries.
-- Fact extraction: enqueue for an agent turn only when its space's learn switch is on; a fact from an
-  agent chat records its space. Every switch starts off (ruled 2026-12-18).
-- `rust-spike/host-jobs/src/export_sql.rs` — add the agent side tables to the export. Account deletion
-  already cascades.
+Routes: `GET /api/agents/threads/{id}/messages` (stored messages of one agent thread),
+`POST /api/agents/import` (`{ import_notes }`), `POST /api/agents/import/pause`,
+`POST /api/agents/import/resume`, `GET /api/agents/import` (state and counts).
 
 Tests:
 
-- Main-chat automatic recall never returns an agent chunk. Fails if the source kind filter slips.
-- The tool returns only the caller's chunks. Fails without the owner filter.
-- The day's notes for a fixture day contain one section per space and no agent transcript in the
-  ordinary sections.
-- With the learn switch off, no extraction job is queued for that space's turns.
-- The export contains the agent tables and no other owner's rows.
+- The same chat kept twice stores each message once. Fails without the source key.
+- A message still being written is not stored until settled.
+- `parse_export` refuses a wrong version, a wrong space and an oversize file; counts unknown types.
+- A note whose file exists is left alone. Fails if import overwrites.
+- Payloads carry ids only (a test serialises every new payload and checks its keys).
 
-Live proof: on the dev instance, ask main Moss a question whose answer is only in an imported agent
-chat; record the reply and the conversation link it gives. Show the day's notes file section.
+Live proof on a dev instance linked to the server's herdr: a line written to the scratch coordinator
+from herdr's own window appears in `GET /api/agents/threads/{id}/messages` within ten seconds; an
+import run on a scratch space with a small export file reports the expected counts.
 
-App map: the recall tool as a chat feature; the two space switches as settings.
+## P5. Drawer, agent chat, device check, dot colours
 
-## Review and proof per part
+Files: `rust-spike/shell/ui/src/agents_drawer.rs`, `rust-spike/shell/ui/src/agent_chat.rs`, edits in
+`rust-spike/shell/ui/src/chat.rs`; CSS tokens beside the indicator styles in `packages/ui/src/styles/`;
+the Task colours row in `rust-spike/shell/app/src/profile_settings.rs`.
 
-- Each part: commit as you go, one review round by a reviewer from a different provider, fixes, then
-  the live proof recorded on the pull request.
-- Phase 2 parts follow the live-path gate: code-complete without the live proof is not done.
-- Every verification command above is unpiped and states its exit code.
+Route: `POST /api/agents/chats/{key}/send`.
+
+- `send` requires a paired device on the request (`device_of`) and a coordinator chat key. Otherwise
+  403 and the screen shows **Look only**.
+- Tokens `--jds-task-working`, `--jds-task-needs-you`, `--jds-task-ready`, `--jds-task-waiting`.
+  Status to dot: Working and Queued yellow; Needs you red; Ready and Merging green; To do, On hold and
+  Waiting grey.
+- The drawer refreshes the overview every five seconds while open; an open chat refreshes on the
+  route's change notice.
+
+Tests (Playwright on a dev instance with the fake backend for layout, and the real adapter for the
+live proof):
+
+- Drawer order: Moss, side chats, then spaces with coordinator and task rows. Desktop and phone
+  widths by layout assertions.
+- A browser session with no paired device sees **Look only** and no composer; `send` returns 403.
+- A paired device sees the composer on a coordinator chat and none on a task chat.
+- Each status shows its dot token. Fails if a status is coloured by a fallback.
+
+Checks: `pnpm check:design-tokens` and `pnpm check:ui-classes`, each `> /tmp/p5-<name>.log 2>&1; echo
+"EXIT=$?"`, expect `EXIT=0`.
+
+Live proof: from a paired device on a dev instance, send one line to the scratch coordinator; herdr's
+window shows it as the person's message. Evidence is the herdr chat record and the route's reply.
+
+## P6. Agents pages, task board with Accept, Move from herdr
+
+Files: `rust-spike/shell/ui/src/agents_pages.rs`, `rust-spike/shell/ui/src/move_from_herdr.rs`; the
+sidebar item in `rust-spike/shell/contract/src/stub.rs`.
+
+Route: `POST /api/agents/tasks/{ref}/accept` (`{ comment? }`), paired device required.
+
+- Spaces list, space page (Tasks, Chats, Artifacts as a list), Move from herdr card for admins only,
+  showing the linked account, export-file counts per space, the Import notes tick box and progress
+  with Pause.
+
+Tests:
+
+- Accept shows only on Ready tasks on a paired device; the route refuses otherwise.
+- A non-admin never sees the Move from herdr card.
+- The card shows the linked account name from the link record.
+
+Live proof: Accept the throwaway scratch task from a paired device; herdr's own task list shows it
+accepted. Run an import with Import notes on; the note files appear under `Agents/<space>/`.
+
+## P7. Memory
+
+Migration `packages/memory/sql/0375_agent_chat_memory.sql`:
+
+- Drop and re-add `memory_chunks_source_kind_check` (and the file-index one from 0040) with
+  `'agent_chat'` added.
+- `ALTER TABLE app.memory_facts ADD COLUMN agent_space_id text;`
+
+Files:
+
+- `rust-spike/host-jobs/src/agents_embed.rs` — `agents.embed-message`, one chunk per message:
+  `source_path = '<thread id>/<message id>'`. It never deletes another message's chunk.
+- `rust-spike/shell/app/src/chat_tools.rs` — the "search agent chats" tool: owner-scoped, optional
+  space, returns quotes with thread links.
+- `rust-spike/host-jobs/src/extract_facts.rs` — for an `agent` thread: run only when the space's
+  learn switch is on, force provenance inferred, record `agent_space_id`.
+- `rust-spike/host-jobs/src/archive_job.rs` — leave `surface = 'agent'` out of the existing sections;
+  add one section per space from the backend's overview.
+- `rust-spike/host-jobs/src/export_sql.rs` — add the agent side tables to the account export.
+
+Tests:
+
+- Ten messages in one agent thread leave ten chunks. Fails with the chat embed job's delete copied.
+- A forged "person said" marker in an agent chat yields only inferred facts. Observed failing with the
+  provenance guard removed.
+- Learn switch off: no fact job runs for that space.
+- Main-chat recall returns no agent chunk; the tool returns them.
+
+Live proof: on a dev instance, ask main Moss about a line from the scratch coordinator chat; the
+answer quotes it with a link. The next daily notes file has the scratch space's section.
+
+## Gate and review for every part
+
+- Rust parts: `cargo test` for each touched workspace, unpiped with `echo "EXIT=$?"`, expect `EXIT=0`.
+- Parts with SQL or TypeScript: the full gate through the `verify-gate` skill:
+  `scripts/run-gate.sh start` then `scripts/run-gate.sh wait --follow --log <path>`, expect `EXIT=0`.
+- Live-path evidence is executable output and record diffs, never screenshots.
+- Each part gets a cross-model read-only review before merge.
 
 ## Rulings ledger
 
-| Finding                                                                                             | Kind     | Evidence                             |
-| --------------------------------------------------------------------------------------------------- | -------- | ------------------------------------ |
-| Stage 1 must not copy herdr's status rules; it reads the computed status                            | Decision | spec 3.1                             |
-| One agent chat is several logs, because herdr replaces the session link on a clear                  | Fact     | herdr `sessions.py:96-106`           |
-| The daily archive would include agent threads unless filtered                                       | Fact     | `archive_job.rs:290-300`             |
-| Main-chat recall would fill with coding chatter if agent turns used the chat source kind            | Fact     | `chat-store/src/lib.rs:911`          |
-| The thread read policy allows shares, so agent threads need an explicit refusal                     | Fact     | `0025_chat_owner_or_share.sql:11-20` |
-| `standins` is already a crate name (test servers); the stand-in commands need another name          | Fact     | `rust-spike/standins/Cargo.toml`     |
-| Server and bridge share an account in stage 1, so the owner check protects against other users only | Decision | spec 7                               |
+| Finding (review round 1, Gemini)                                     | Verdict      | Evidence or action                                                |
+| -------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------- |
+| Link-code lookup and startup owner lookup cannot pass owner-only RLS | Fixed        | Codes are gone (Start only); `app.agent_link_owner()` added in P3 |
+| Worker role cannot insert agent threads or messages                  | Fixed        | 0345:11-32 read; P3 adds two worker insert policies               |
+| Copying chat's embed job keeps one chunk per thread                  | Fixed        | model_jobs.rs:592 read; P7 keys chunks per message                |
+| Facts have no space column; episode source kinds are a CHECK         | Fixed        | 0118 read; P7 adds `agent_space_id`                               |
+| UI planned before the data it shows; no import routes; P5 too large  | Fixed        | P4 holds keeping and import routes; UI split into P5 and P6       |
+| Screenshots named as live evidence                                   | Fixed        | DEVELOPMENT_STANDARDS.md:112; evidence is output and diffs        |
+| Gate command lacked its subcommands; design checks missing           | Fixed        | run-gate.sh:987-993; P5 names both checks                         |
+| A new policy cannot block shares (policies are permissive)           | Fixed        | A trigger on `app.shares` refuses agent threads                   |
+| Forged senders could yield volunteered facts                         | Fixed        | extract_facts.rs:375, :620; P7 forces inferred                    |
+| "Ben" is a personal name in a public repo                            | Not a defect | Repo docs and CLAUDE.md cite Ben's rulings by name throughout     |
+| App-map integrity test not named                                     | Fixed        | P3 names `tests/unit/app-map-integrity.test.ts`                   |
+
+The round 1 review read the earlier bridge-based draft. Findings about the bridge, its log reader and
+link codes no longer apply because those parts are gone.

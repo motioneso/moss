@@ -57,17 +57,17 @@ Every security statement carries a mark, as in the design note: **read in code**
 
 ## 2. What stage 1 builds
 
-| Part             | What it is                                                                                                                        |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Backend seam     | One Rust trait in Moss that every agent feature calls. Stage 1 has one implementation, for herdr's service.                       |
-| herdr adapter    | Talks to herdr's local service: its overview, its live socket, its chat feed and its actions                                      |
-| Linking          | One Start press connects herdr to the Moss account that pressed it                                                                |
-| Chat keeping     | Every agent chat message Moss sees is stored once as a Moss chat message, for memory                                              |
-| History import   | Chats herdr still serves, plus each coordinator's export file for older chats and notes                                           |
-| Drawer and chats | The conversation list and agent chats from mockups 01 and 02, with a composer on coordinator chats                                |
-| Agents pages     | Spaces list, a space page with its task board and Accept, and Move from herdr (mockups 06, 07, 13), cut to what stage 1 can do  |
+| Part             | What it is                                                                                                                       |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Backend seam     | One Rust trait in Moss that every agent feature calls. Stage 1 has one implementation, for herdr's service.                      |
+| herdr adapter    | Talks to herdr's local service: its overview, its live socket, its chat feed and its actions                                     |
+| Linking          | One Start press connects herdr to the Moss account that pressed it                                                               |
+| Chat keeping     | Every agent chat message Moss sees is stored once as a Moss chat message, for memory                                             |
+| History import   | Chats herdr still serves, plus each coordinator's export file for older chats and notes                                          |
+| Drawer and chats | The conversation list and agent chats from mockups 01 and 02, with a composer on coordinator chats                               |
+| Agents pages     | Spaces list, a space page with its task board and Accept, and Move from herdr (mockups 06, 07, 13), cut to what stage 1 can do   |
 | Memory           | Agent turns become searchable; one "search agent chats" tool; the daily notes gain a section per space; a facts switch per space |
-| Dot colours      | Four theme tokens and an Appearance setting to change them                                                                        |
+| Dot colours      | Four theme tokens and an Appearance setting to change them                                                                       |
 
 Not in stage 1:
 
@@ -263,19 +263,19 @@ is absent, not disabled.
 
 ## 8. Security
 
-| Rule                    | How stage 1 keeps it                                                                                                                                                           | Mark                               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
-| Private by default      | New tables owner-only under row-level security; agent threads can never be shared                                                                                              | Proposed                           |
-| No admin bypass         | Admin status only shows Start. No route reads another account's agent rows                                                                                                     | Proposed                           |
-| Who may link            | Only an admin sees Start; the first press binds herdr for good. Another admin who pressed first would get the agent chats; Ben accepted this to keep linking one click         | Proposed; admin check read in code |
-| Orders                  | Send and Accept are refused unless the request comes from a paired device (read in code: companion pairing ties a request to a device id after a signed-in approval)           | Proposed                           |
-| herdr's token           | Read from its file at connect time, held in memory, never logged, stored, shown or sent to a page                                                                              | Proposed                           |
+| Rule                    | How stage 1 keeps it                                                                                                                                                            | Mark                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Private by default      | New tables owner-only under row-level security; agent threads can never be shared                                                                                               | Proposed                           |
+| No admin bypass         | Admin status only shows Start. No route reads another account's agent rows                                                                                                      | Proposed                           |
+| Who may link            | Only an admin sees Start; the first press binds herdr for good. Another admin who pressed first would get the agent chats; Ben accepted this to keep linking one click          | Proposed; admin check read in code |
+| Orders                  | Send and Accept are refused unless the request comes from a paired device (read in code: companion pairing ties a request to a device id after a signed-in approval)            | Proposed                           |
+| herdr's token           | Read from its file at connect time, held in memory, never logged, stored, shown or sent to a page                                                                               | Proposed                           |
 | Server compromise       | **Not protected in stage 1.** Moss's server runs as the account that owns herdr, so a compromised server can read herdr's token and files. Stage 4 fixes this (design note 2.2) | Stated                             |
-| Secrets in chat text    | Moss's redaction runs before storage. It catches known secret shapes, not arbitrary values                                                                                     | Redaction read in code             |
-| Secrets in job payloads | Jobs carry ids only                                                                                                                                                            | Proposed; pattern read in code     |
-| Export file             | Fixed name in a known space folder; carries no paths; the importer opens nothing it names                                                                                      | Proposed                           |
-| Forged senders          | Labels are a guide only; facts from agent chats are always inferred                                                                                                            | Proposed                           |
-| Logs                    | The server log keeps fixed sentences only for link, send, accept and import events                                                                                             | Proposed; pattern read in code     |
+| Secrets in chat text    | Moss's redaction runs before storage. It catches known secret shapes, not arbitrary values                                                                                      | Redaction read in code             |
+| Secrets in job payloads | Jobs carry ids only                                                                                                                                                             | Proposed; pattern read in code     |
+| Export file             | Fixed name in a known space folder; carries no paths; the importer opens nothing it names                                                                                       | Proposed                           |
+| Forged senders          | Labels are a guide only; facts from agent chats are always inferred                                                                                                             | Proposed                           |
+| Logs                    | The server log keeps fixed sentences only for link, send, accept and import events                                                                                              | Proposed; pattern read in code     |
 
 ## 9. Determinism boundary
 
