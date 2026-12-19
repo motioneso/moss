@@ -69,20 +69,20 @@ The existing Gmail API reply and draft code stays for accounts on the older Goog
 
 ### 2.3 How chat asks today
 
-| Piece                      | Today                                                                                                                                      | Cite                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| Risk per tool              | `read`, `write`, `outbound`, `destructive`, declared in the module manifest                                                                | `rust-spike/agents/src/approvals.rs:12`                             |
-| Reads                      | Run at once                                                                                                                                | `rust-spike/module-host/src/chat_tools.rs:24`                       |
-| Writes                     | Run at once unless the per-tool policy says ask                                                                                            | `chat_tools.rs:26`                                                  |
-| Per-tool policy            | A per-account, per-module map of tool to "ask", stored by the host. Only tests ever write it                                               | `rust-spike/module-host/src/chat_services.rs:10`, `services.rs:306` |
-| Destructive and outbound   | Always ask. YOLO cannot run them                                                                                                           | `approvals.rs:97`, `approvals.rs:132`                               |
-| Exact-text approval        | `approvalVersion` tools run only with the version the person saw. `email.sendReply` uses it                                                | `chat_services.rs:18`, `modules/connectors/src/email_writes.rs:252` |
-| Outside content            | Reading mail marks the chat as holding outside content. With YOLO off, every non-read action then asks                                     | `approvals.rs:176`, `rust-spike/shell/app/src/runner_data.rs:1091`  |
-| YOLO                       | Per person, allowed by an admin. Writes run; deleting and sending still ask                                                                | `approvals.rs:156`, `rust-spike/shell/ui/src/you_assistant.rs:304`  |
-| The card                   | Title, target, label and value rows, optional content preview, Approve and Reject. Red Approve when dangerous. A batch card for many items | `rust-spike/shell/ui/src/chat_cards.rs:73`                          |
-| Card values                | Built by the module from saved data. The model supplies ids and the body only                                                              | `modules/connectors/src/email_writes.rs:1`                          |
-| Route calls from chat      | Moss can call module routes as app actions. Write routes run without a card when the chat holds no outside content                         | `rust-spike/shell/app/src/app_actions.rs:166`                       |
-| Settings Moss cannot touch | Routes marked `blocked` with `self_authority`                                                                                              | `modules/connectors/moss.module.json:197`                           |
+| Piece                      | Today                                                                                                                                      | Cite                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Risk per tool              | `read`, `write`, `outbound`, `destructive`, declared in the module manifest                                                                | `rust-spike/agents/src/approvals.rs:12`                               |
+| Reads                      | Run at once                                                                                                                                | `rust-spike/module-host/src/chat_tools.rs:24`                         |
+| Writes                     | Run at once unless the per-tool policy says ask                                                                                            | `chat_tools.rs:26`                                                    |
+| Per-tool policy            | A per-account, per-module map of tool to "ask", stored by the host. Only tests ever write it                                               | `rust-spike/module-host/src/chat_services.rs:10`, `services.rs:306`   |
+| Destructive and outbound   | Always ask. YOLO cannot run them                                                                                                           | `approvals.rs:97`, `approvals.rs:132`                                 |
+| Exact-text approval        | `approvalVersion` tools run only with the version the person saw. `email.sendReply` uses it                                                | `chat_services.rs:18`, `modules/connectors/src/email_writes.rs:252`   |
+| Outside content            | Reading mail marks the chat as holding outside content. With YOLO off, every non-read action then asks                                     | `approvals.rs:176`, `rust-spike/shell/app/src/runner_data.rs:971-978` |
+| YOLO                       | Per person, allowed by an admin. Writes run; deleting and sending still ask                                                                | `approvals.rs:156`, `rust-spike/shell/ui/src/you_assistant.rs:304`    |
+| The card                   | Title, target, label and value rows, optional content preview, Approve and Reject. Red Approve when dangerous. A batch card for many items | `rust-spike/shell/ui/src/chat_cards.rs:73`                            |
+| Card values                | Built by the module from saved data. The model supplies ids and the body only                                                              | `modules/connectors/src/email_writes.rs:1`                            |
+| Route calls from chat      | Moss can call module routes as app actions. Write routes run without a card when the chat holds no outside content                         | `rust-spike/shell/app/src/app_actions.rs:166`                         |
+| Settings Moss cannot touch | Routes marked `blocked` with `self_authority`                                                                                              | `modules/connectors/moss.module.json:197`                             |
 
 Three gaps matter here.
 
@@ -112,6 +112,9 @@ The host decides, top to bottom. The first row that matches wins.
 | 2   | The switch is on (the default)                                                                   | Card, even under YOLO (Q3)        |
 | 3   | The switch is off, the action sends to an address Moss chose, and the chat holds outside content | Card (Q2)                         |
 | 4   | The switch is off                                                                                | Runs; a done line appears in chat |
+
+Row 1 is checked inside the module's own prepare and run steps, before any card or send, as it
+is today. Rows 2-4 are the shell's.
 
 "An address Moss chose" means a recipient that the original message or event did not fix.
 
