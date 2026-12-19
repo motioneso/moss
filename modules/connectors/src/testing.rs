@@ -123,6 +123,18 @@ impl Host for Fake {
                 let Some(row) = state.accounts.iter_mut().find(|a| a["id"] == p["id"]) else {
                     return Ok(Value::Null);
                 };
+                if action == "delete" {
+                    let before = state.accounts.len();
+                    state.accounts.retain(|a| a["id"] != p["id"]);
+                    return Ok(if state.accounts.len() < before {
+                        json!({"deleted":true})
+                    } else {
+                        Value::Null
+                    });
+                }
+                let Some(row) = state.accounts.iter_mut().find(|a| a["id"] == p["id"]) else {
+                    return Ok(Value::Null);
+                };
                 if action == "revoke" {
                     row["status"] = json!("revoked");
                     row["revokedAt"] = json!(TIME);
@@ -136,6 +148,13 @@ impl Host for Fake {
                     }
                 }
                 row.clone()
+            }
+            ("get", "connectors.account-removal-preview") => {
+                if state.accounts.iter().any(|a| a["id"] == p["id"]) {
+                    json!({"emails":1240,"events":85})
+                } else {
+                    Value::Null
+                }
             }
             ("get", "connectors.feature-grants") => state
                 .grants

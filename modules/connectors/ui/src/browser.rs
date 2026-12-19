@@ -2,7 +2,7 @@ use crate::{
     gmail_imap::GmailImapConnect,
     google::{GoogleConnect, Phase},
     model,
-    views::AccountList,
+    views::{AccountList, DeleteConfirm},
 };
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{Button, ButtonVariant, EmptyState, Masthead};
@@ -93,19 +93,44 @@ pub fn Connections() -> impl IntoView {
             refresh();
         });
     });
-    let on_revoke = Callback::new(move |id: String| {
+    // The account whose deletion is awaiting confirmation: id, name, saved emails, saved events.
+    let pending = RwSignal::new(None::<(String, String, u64, u64)>);
+    let on_delete = Callback::new(move |id: String| {
         busy.set(true);
         spawn_local(async move {
-            if request("POST", &format!("/accounts/{id}/revoke"), json!({}))
-                .await
-                .is_err()
-            {
+            let name = rows
+                .get_untracked()
+                .and_then(|r| {
+                    r.iter()
+                        .find(|(a, _)| a["id"] == id.as_str())
+                        .map(|(a, _)| a["providerDisplayName"].as_str().unwrap_or("this connection").to_string())
+                })
+                .unwrap_or_else(|| "this connection".into());
+            match request("GET", &format!("/accounts/{id}/removal-preview"), Value::Null).await {
+                Ok(c) => pending.set(Some((
+                    id,
+                    name,
+                    c["emails"].as_u64().unwrap_or(0),
+                    c["events"].as_u64().unwrap_or(0),
+                ))),
+                Err(()) => failed.set(true),
+            }
+            busy.set(false);
+        });
+    });
+    let on_confirm_delete = Callback::new(move |_: ()| {
+        let Some((id, ..)) = pending.get_untracked() else { return };
+        busy.set(true);
+        spawn_local(async move {
+            if request("DELETE", &format!("/accounts/{id}"), Value::Null).await.is_err() {
                 failed.set(true);
             }
+            pending.set(None);
             busy.set(false);
             refresh();
         });
     });
+    let on_cancel_delete = Callback::new(move |_: ()| pending.set(None));
     let phase = RwSignal::new(Phase::Credentials);
     let show_google = RwSignal::new(false);
     let show_gmail_imap = RwSignal::new(false);
@@ -276,8 +301,12 @@ pub fn Connections() -> impl IntoView {
                 <GoogleConnect phase=phase.into() client_id client_secret redirect error=google_error.into() consent_url=consent_url.into()
                     busy=busy.into() on_open on_finish on_cancel on_file/>
             })}
+            {move || pending.get().map(|(_, name, emails, events)| view! {
+                <DeleteConfirm name emails events busy=busy.into()
+                    on_confirm=on_confirm_delete on_cancel=on_cancel_delete/>
+            })}
             {move || rows.get().map(|accounts| view! {
-                <AccountList accounts busy=busy.into() on_switch on_revoke/>
+                <AccountList accounts busy=busy.into() on_switch on_delete/>
             })}
         </main>
     }

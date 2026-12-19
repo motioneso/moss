@@ -16,7 +16,7 @@ fn main() {
                     .map(|a| (a.clone(), v["grants"][a["id"].as_str().unwrap()].clone()))
                     .collect();
                 json!(view! {<AccountList accounts busy=Signal::derive(|| false)
-                on_switch=Callback::new(|_| {}) on_revoke=Callback::new(|_| {})/>}
+                on_switch=Callback::new(|_| {}) on_delete=Callback::new(|_| {})/>}
                 .to_html())
             }
             _ => json!(null),

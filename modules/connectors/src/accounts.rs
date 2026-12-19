@@ -148,6 +148,46 @@ pub fn revoke(host: &impl Host, id: &str) -> Result<Value> {
     Ok(saved)
 }
 
+/// What deleting this account would remove, for the confirmation: its saved email and calendar
+/// event counts.
+pub fn removal_preview(host: &impl Host, id: &str) -> Result<Value> {
+    let counts = kv(
+        host,
+        "get",
+        "connectors.account-removal-preview",
+        json!({"id":id}),
+    )?;
+    if counts.is_null() {
+        return Err(Error::new(404, NOT_FOUND));
+    }
+    Ok(json!({"emails":counts["emails"],"events":counts["events"]}))
+}
+
+/// Deletes the connection, its secret and its saved copies. Its sync schedule goes first so a
+/// queued run cannot start against a missing account.
+pub fn delete(host: &impl Host, id: &str) -> Result<Value> {
+    let Some(account) = find(host, id)? else {
+        return Err(Error::new(404, NOT_FOUND));
+    };
+    if let Some(provider) = account["providerId"].as_str() {
+        if provider == "google" {
+            google_sync::cancel_schedule(host, id);
+        } else if mail_sync::is_mail_provider(provider) {
+            mail_sync::cancel_schedule(host, id);
+        }
+    }
+    let gone = kv(
+        host,
+        "set",
+        "connectors.account-write",
+        json!({"action":"delete","id":id}),
+    )?;
+    if gone.is_null() {
+        return Err(Error::new(404, NOT_FOUND));
+    }
+    Ok(json!({"deleted":true,"id":id}))
+}
+
 fn stored_grants(host: &impl Host, id: &str) -> Result<Option<(Vec<String>, Value)>> {
     let Some(account) = find(host, id)? else {
         return Ok(None);
