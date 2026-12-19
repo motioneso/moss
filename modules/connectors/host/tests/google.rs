@@ -286,14 +286,10 @@ fn refused_attempts_answer_like_the_old_server() {
             "Authorization state did not match \u{2014} please retry the connect flow"
         )
     );
-    // Pastes the old server treated as plain failures.
+    // Pastes with malformed URLs stay 500; Google OAuth refusal redirects return clear 400 messages.
     // These use the second person so the first stays under the five-a-minute limit.
     f.authorize(f.b, "code-bad");
-    for bad in [
-        "not a url",
-        "http://localhost:1/?error=access_denied",
-        "http://localhost:1/?code=only",
-    ] {
+    for bad in ["not a url", "http://localhost:1/?code=only"] {
         let (s, b) = complete(f.b, bad);
         assert_eq!(
             (s, b["error"].as_str().unwrap()),
@@ -301,12 +297,25 @@ fn refused_attempts_answer_like_the_old_server() {
             "{bad}"
         );
     }
-    // A wrong code reaches Google and fails there. The pending sign-in survives for a retry.
+    let (s, b) = complete(f.b, "http://localhost:1/?error=access_denied");
+    assert_eq!(s, 400, "{b}");
+    assert!(
+        b["error"]
+            .as_str()
+            .unwrap()
+            .contains("Google refused access"),
+        "{b}"
+    );
+    // A wrong code reaches Google and fails there with a clear 400 message. The pending sign-in survives for a retry.
     let wrong = pasted.replace("code=code-refused", "code=never-issued");
     let (s, b) = complete(f.a, &wrong);
-    assert_eq!(
-        (s, b["error"].as_str().unwrap()),
-        (500, "Internal server error")
+    assert_eq!(s, 400, "{b}");
+    assert!(
+        b["error"]
+            .as_str()
+            .unwrap()
+            .contains("expired or was already used"),
+        "{b}"
     );
     assert_eq!(f.pending_count(f.a), 1);
     let (s, _) = complete(f.a, &pasted);
@@ -321,6 +330,186 @@ fn refused_attempts_answer_like_the_old_server() {
         last.1,
         json!({"statusCode":429,"error":"Too Many Requests","message":"Rate limit exceeded, retry in 1 minute"})
     );
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn google_refusals_return_clear_plain_messages_and_never_leak_secrets() {
+    let f = Fixture::new();
+    // Redirect-level refusals (including Personal-mode client_user_mismatch and invalid_scope).
+    let (s, b) = f.route(
+        f.a,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl":"http://localhost:1/?error=client_user_mismatch&state=s1"}),
+    );
+    assert_eq!(s, 400, "{b}");
+    assert!(
+        b["error"]
+            .as_str()
+            .unwrap()
+            .contains("different Google account"),
+        "{b}"
+    );
+    let (s, b) = f.route(
+        f.a,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl":"http://localhost:1/?error=invalid_scope&state=s1"}),
+    );
+    assert_eq!(s, 400, "{b}");
+    assert!(
+        b["error"].as_str().unwrap().contains("Google Calendar API"),
+        "{b}"
+    );
+    // Token-endpoint refusals: invalid_client and unauthorized_client keep pending row and leak no secret.
+    let (pasted, _) = f.authorize(f.b, "code-refuse-token");
+    f.fake.fail_next_token(401, "invalid_client");
+    let (s, b) = f.route(
+        f.b,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl":pasted}),
+    );
+    assert_eq!(s, 400, "{b}");
+    let msg = b["error"].as_str().unwrap();
+    assert!(msg.contains("Client ID or Client secret"), "{msg}");
+    assert!(!msg.contains(CLIENT_SECRET), "secret leaked: {msg}");
+    assert_eq!(f.pending_count(f.b), 1, "pending row kept for retry");
+    f.fake.fail_next_token(400, "unauthorized_client");
+    let (s, b) = f.route(
+        f.b,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl":pasted}),
+    );
+    assert_eq!(s, 400, "{b}");
+    assert!(b["error"].as_str().unwrap().contains("Desktop app"), "{b}");
+    // Retry with valid token succeeds once the refusal clears.
+    let (s, _) = f.route(
+        f.b,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl":pasted}),
+    );
+    assert_eq!(s, 201);
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn personal_mode_with_gmail_imap_connects_calendar_only_and_avoids_duplicate_mail() {
+    let f = Fixture::new();
+    // Seed an active Gmail app-password IMAP connection for user A.
+    let gmail_imap_id = Uuid::new_v4();
+    let sealed = connector_cipher(KEY).unwrap().encrypt_json(
+        json!({"kind":"imap-password","providerId":"imap-gmail"})
+            .as_object()
+            .unwrap(),
+    );
+    f.rt.block_on(f.root.execute(
+        "INSERT INTO app.connector_accounts(id,provider_id,owner_user_id,scopes,status,encrypted_secret)
+         VALUES($1,'imap-gmail',$2,ARRAY['email.read'],'active',$3)",
+        &[&gmail_imap_id, &f.a, &sealed],
+    ))
+    .unwrap();
+    // Authorize asks Google for Calendar only and omits include_granted_scopes.
+    f.fake.issue_code("code-cal-only");
+    let (status, auth_body) = f.route(
+        f.a,
+        "POST",
+        "/google/authorize",
+        None,
+        json!({"clientId":CLIENT_ID,"clientSecret":CLIENT_SECRET}),
+    );
+    assert_eq!(status, 200, "{auth_body}");
+    let url = url::Url::parse(auth_body["authUrl"].as_str().unwrap()).unwrap();
+    let params: std::collections::HashMap<String, String> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    assert_eq!(
+        params.get("scope").map(String::as_str),
+        Some("https://www.googleapis.com/auth/calendar"),
+        "with imap-gmail active, authorize must request Calendar only: {url}"
+    );
+    assert!(
+        !params.contains_key("include_granted_scopes"),
+        "calendar-only authorize must not merge earlier mail scopes: {url}"
+    );
+    let state = params.get("state").unwrap().clone();
+    // If Google refuses to grant Calendar scope at all (e.g. user unchecked it), complete fails clearly.
+    f.fake
+        .set_token_scope(Some("https://www.googleapis.com/auth/gmail.readonly"));
+    let (s, b) = f.route(
+        f.a,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl": format!("http://localhost:1/?code=code-cal-only&state={state}")}),
+    );
+    assert_eq!(s, 400, "{b}");
+    assert!(
+        b["error"]
+            .as_str()
+            .unwrap()
+            .contains("did not grant Google Calendar access"),
+        "{b}"
+    );
+    // Even if Google returns Gmail + Calendar scopes, Moss strips mail scopes and disables Google email grant.
+    f.fake.issue_code("code-cal-only-2");
+    f.fake.set_token_scope(Some(
+        "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar",
+    ));
+    let (s, body) = f.route(
+        f.a,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl": format!("http://localhost:1/?code=code-cal-only-2&state={state}")}),
+    );
+    assert_eq!(s, 201, "{body}");
+    let account = &body["account"];
+    assert_eq!(
+        account["scopes"],
+        json!(["https://www.googleapis.com/auth/calendar"]),
+        "mail scopes must be stripped when Gmail app password is active: {account}"
+    );
+    let google_id = account["id"].as_str().unwrap();
+    let (gs, grants) = f.route(
+        f.a,
+        "GET",
+        "/accounts/:id/feature-grants",
+        Some(google_id),
+        Value::Null,
+    );
+    assert_eq!(gs, 200, "{grants}");
+    assert_eq!(grants["email"], false, "{grants}");
+    assert_eq!(grants["calendar"], true, "{grants}");
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn tokens_refresh_well_past_seven_days_without_weekly_expiry() {
+    let f = Fixture::new();
+    let id = f.connect(f.a, "code-long-lived")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Simulate day 8 and day 30: Personal-mode refresh token keeps minting fresh access tokens.
+    let day_8 = config(&f.fake.token_url()).with_clock(Arc::new(|| Utc::now() + Span::days(8)));
+    assert_eq!(f.token(f.a, &day_8, false), Ok("ya29.fake-access-2".into()));
+    assert_eq!(f.stored_secret(&id)["refreshToken"], FIRST_REFRESH);
+    let day_30 = config(&f.fake.token_url()).with_clock(Arc::new(|| Utc::now() + Span::days(30)));
+    assert_eq!(
+        f.token(f.a, &day_30, false),
+        Ok("ya29.fake-access-3".into())
+    );
+    assert_eq!(f.stored_secret(&id)["refreshToken"], FIRST_REFRESH);
 }
 
 #[test]

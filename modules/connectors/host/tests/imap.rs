@@ -383,6 +383,59 @@ fn the_mail_password_never_appears_in_an_answer_or_a_plain_row() {
 }
 
 #[test]
+#[ignore = "Only through verify-gate"]
+fn connecting_gmail_imap_disables_duplicate_email_grant_on_active_google_account() {
+    let f = Fixture::trusting();
+    let google_id = Uuid::new_v4();
+    let sealed = connector_cipher(KEY).unwrap().encrypt_json(
+        json!({"kind":"google-oauth","refreshToken":"1//r"})
+            .as_object()
+            .unwrap(),
+    );
+    f.rt.block_on(f.root.execute(
+        "INSERT INTO app.connector_accounts(id,provider_id,owner_user_id,scopes,status,encrypted_secret)
+         VALUES($1,'google',$2,ARRAY['https://www.googleapis.com/auth/gmail.modify','https://www.googleapis.com/auth/calendar'],'active',$3)",
+        &[&google_id, &f.a, &sealed],
+    ))
+    .unwrap();
+    let (s, _) = f.connect(f.a, "imap-gmail", PASSWORD);
+    assert_eq!(s, 201);
+    let request = json!({
+        "method": "GET",
+        "path": "/accounts/:id/feature-grants",
+        "params": {"id": google_id.to_string()},
+        "query": {},
+        "body": Value::Null,
+    });
+    let wasm = package::component(
+        &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
+            .unwrap(),
+    )
+    .unwrap();
+    let out = Host::new(Limits::default())
+        .unwrap()
+        .call(
+            &wasm,
+            Arc::new(package::manifest().unwrap()),
+            AccessContext::new(f.a, "imap-proof"),
+            f.ports.clone(),
+            "route",
+            &request.to_string(),
+        )
+        .unwrap();
+    let reply: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(reply["status"], 200, "{reply}");
+    assert_eq!(
+        reply["body"]["email"], false,
+        "connecting imap-gmail must turn off email on the active Google account: {reply}"
+    );
+    assert_eq!(
+        reply["body"]["calendar"], true,
+        "connecting imap-gmail must keep Google Calendar enabled: {reply}"
+    );
+}
+
+#[test]
 fn the_test_only_mail_servers_must_be_on_this_machine() {
     let remote = Servers {
         imap_host: "imap.mail.yahoo.com".into(),

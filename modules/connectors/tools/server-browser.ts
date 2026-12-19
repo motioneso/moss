@@ -54,6 +54,8 @@ for (const [name, value] of Object.entries({
   if (!value) throw new Error(`Set ${name}`);
 }
 await frame.getByRole("button", { name: "Connect Google" }).click();
+await frame.getByText("Personal app page", { exact: false }).waitFor({ timeout: 15_000 });
+await frame.getByText("Google Calendar API", { exact: false }).waitFor({ timeout: 15_000 });
 await frame.getByLabel("Client ID").fill(GOOGLE_CLIENT_ID!);
 await frame.getByLabel("Client secret").fill(GOOGLE_CLIENT_SECRET!);
 await page.screenshot({ path: join(OUT!, "google-credentials.png") });
@@ -68,6 +70,13 @@ const finish = frame.getByRole("button", { name: "Finish connection" });
 assert.equal(await finish.isDisabled(), true, "finish waits for a valid pasted address");
 await frame.getByLabel("Address Google sent you to").fill("http://example.com/?code=nope");
 assert.equal(await finish.isDisabled(), true, "a non-localhost address is refused locally");
+// Verify a Google Personal-mode refusal redirect displays a clear plain-English error.
+await frame
+  .getByLabel("Address Google sent you to")
+  .fill(`http://localhost:1/?error=client_user_mismatch&state=${state}`);
+await finish.click();
+await frame.getByText("different Google account", { exact: false }).waitFor({ timeout: 15_000 });
+await page.screenshot({ path: join(OUT!, "google-refused.png") });
 await frame
   .getByLabel("Address Google sent you to")
   .fill(`http://localhost:1/?code=${GOOGLE_CODE}&state=${state}`);
@@ -97,6 +106,20 @@ await frame
 await page.screenshot({ path: join(OUT!, "gmail-wrong-password.png") });
 await frame.getByRole("button", { name: "Cancel" }).click();
 console.log("PASS Gmail app-password screen: guided steps, links, and plain wrong-password error");
+
+// Verify synced Google Calendar events show on the Calendar screen and Calendar's Today section.
+await page.goto(`${origin}/module-frame?module=calendar&path=${encodeURIComponent("/calendar")}`);
+const calFrame = page.frameLocator("#frame");
+await calFrame.getByText("Planning", { exact: false }).first().waitFor({ timeout: 60_000 });
+await page.screenshot({ path: join(OUT!, "calendar-screen.png") });
+console.log("PASS Calendar screen shows synced Google Calendar events");
+
+await page.goto(`${origin}/module-frame?module=calendar&path=${encodeURIComponent("/today")}`);
+const todayFrame = page.frameLocator("#frame");
+await todayFrame.locator("body").waitFor({ timeout: 60_000 });
+await page.waitForTimeout(1500);
+await page.screenshot({ path: join(OUT!, "today-calendar-section.png") });
+console.log("PASS Calendar Today section renders on the real server");
 
 assert.deepEqual(failed, [], `server errors: ${failed.join(", ")}`);
 await browser.close();

@@ -53,6 +53,18 @@ fn google_is_chosen_before_imap_even_when_listed_later() {
 }
 
 #[test]
+fn calendar_only_google_falls_back_to_active_imap_sender() {
+    let h = script(json!([
+        {"id":"g1","providerType":"google","status":"active","scopes":["https://www.googleapis.com/auth/calendar"]},
+        {"id":"i1","providerType":"imap","status":"active","scopes":["email.read"]},
+    ]));
+    assert_eq!(send(&h, &input()).unwrap(), json!({"sent":true}));
+    let (resource, p) = write(&h).unwrap();
+    assert_eq!(resource, "connectors.write-imap-send");
+    assert_eq!(p["accountId"], "i1");
+}
+
+#[test]
 fn first_active_imap_sends_when_no_google_is_active() {
     let h = script(json!([
         {"id":"g0","providerType":"google","status":"disconnected"},

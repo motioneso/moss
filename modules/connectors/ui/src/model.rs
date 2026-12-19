@@ -91,20 +91,31 @@ pub fn audit_category(action: &str) -> &'static str {
     }
 }
 
-/// The Google Cloud steps shown above the credential fields.
-pub const GOOGLE_STEPS: [&str; 4] = [
-    "Create a project in the Google Cloud Console.",
-    "Enable the Gmail and Google Calendar APIs for it.",
-    "Set up the consent screen as External and add yourself as a test user.",
-    "Create an OAuth client of type Desktop app, then copy its client ID and secret here.",
+/// Plain summary of the Personal-mode Google setup steps.
+pub const GOOGLE_STEPS: [&str; 5] = [
+    "Open Google's Personal app page while signed in as the Google account you are connecting.",
+    "Pick Desktop app, accept the terms, and press Continue.",
+    "Paste the Client ID and Client secret below (or load the client JSON file). Google shows the secret once.",
+    "Turn on the Google Calendar API (and Gmail API if not using a Gmail app password) for this project.",
+    "Press Open consent screen and approve. Copy the localhost address Google sends you to and paste it below.",
 ];
+
+/// True when the loaded account list already has an active Gmail app-password IMAP connection.
+pub fn has_active_gmail_imap(accounts: &[(Value, Value)]) -> bool {
+    accounts.iter().any(|(account, _)| {
+        account["providerId"] == "imap-gmail"
+            && health(account) != "revoked"
+            && account["status"] == "active"
+    })
+}
 
 /// True when both pasted credentials are long enough to be real.
 pub fn google_credentials_ok(client_id: &str, client_secret: &str) -> bool {
     client_id.trim().len() > 8 && client_secret.trim().len() > 6
 }
 
-/// True when the pasted address is the localhost page Google sent the browser to, with a code.
+/// True when the pasted address is the localhost page Google sent the browser to, with a code
+/// or a refusal error so Moss can explain why Google refused.
 pub fn google_redirect_ok(pasted: &str) -> bool {
     let pasted = pasted.trim();
     let rest = match pasted
@@ -115,7 +126,7 @@ pub fn google_redirect_ok(pasted: &str) -> bool {
         None => return false,
     };
     let host = rest.split(['/', '?', '#', ':']).next().unwrap_or("");
-    host == "localhost" && pasted.contains("code=")
+    host == "localhost" && (pasted.contains("code=") || pasted.contains("error="))
 }
 
 /// Client ID and secret from a downloaded client JSON file, when it has both.
@@ -135,7 +146,7 @@ pub fn google_client_from_json(text: &str) -> Option<(String, String)> {
 pub fn google_error_text(status: u16, message: &str) -> String {
     match status {
         429 => "Too many tries. Wait a minute and try again.".to_string(),
-        500 => "Google did not accept that. Check the client ID, the secret and the pasted address, then try again.".to_string(),
+        500 => "Could not finish with Google. Check the Client ID, Client secret, and pasted address, then try again.".to_string(),
         _ if message.is_empty() => "That did not work. Start again from the consent screen.".to_string(),
         _ => message.to_string(),
     }
@@ -144,7 +155,10 @@ pub fn google_error_text(status: u16, message: &str) -> String {
 /// True when both the Gmail address and app password have non-empty values.
 pub fn gmail_imap_credentials_ok(email: &str, password: &str) -> bool {
     let email = email.trim();
-    let pass_len = password.chars().filter(|c| !c.is_ascii_whitespace()).count();
+    let pass_len = password
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .count();
     email.contains('@') && email.len() >= 3 && pass_len >= 4
 }
 

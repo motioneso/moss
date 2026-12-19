@@ -182,6 +182,17 @@ impl Job {
 /// Keeps one fifteen-minute sync schedule and one half-hour sweep per Google account. The
 /// account id is the key, so a repeat call replaces the row. Scheduling never fails the caller.
 pub fn reconcile_schedule(host: &impl Host, account: &str) {
+    reconcile_schedule_for_account(host, account, true);
+}
+
+/// Same as `reconcile_schedule`, but skips (and unschedules) the email monitor when the Google
+/// account is Calendar-only (for example when Gmail is already connected by app password).
+pub fn reconcile_schedule_for_account(host: &impl Host, account: &str, email_on: bool) {
+    reconcile_sync_jobs(host, account);
+    crate::monitors::reconcile_features(host, account, email_on, true);
+}
+
+fn reconcile_sync_jobs(host: &impl Host, account: &str) {
     let _ = schedule(
         host,
         QUEUE,
@@ -196,7 +207,6 @@ pub fn reconcile_schedule(host: &impl Host, account: &str) {
         &json!({"account-id":account}),
         account,
     );
-    crate::monitors::reconcile(host, account, true);
 }
 
 fn schedule(host: &impl Host, queue: &str, cron: &str, params: &Value, key: &str) -> Result<Value> {
@@ -413,7 +423,12 @@ fn run_job(host: &impl Host, run: &mut Job) -> &'static str {
                     // A refresh reads mail only.
                     run.calendar_on =
                         run.refresh.is_none() && started["calendar"].as_bool().unwrap_or(false);
-                    reconcile_schedule(host, &run.account);
+                    if run.refresh.is_none() {
+                        reconcile_sync_jobs(host, &run.account);
+                        crate::monitors::reconcile_enabled(host, &run.account, run.email_on, true);
+                    } else {
+                        reconcile_schedule(host, &run.account);
+                    }
                     run.begun = true;
                     // The first chunk runs in its own job, so a retry of it finds the run already started.
                     return match enqueue(host, run.queue(), run.params()) {
