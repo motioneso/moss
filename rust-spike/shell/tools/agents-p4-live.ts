@@ -112,12 +112,29 @@ with open(os.path.join(sessions_dir, f"{pid}.json"), "w", encoding="utf-8") as f
 
 def append_turn(kind, content):
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    uid = str(uuid.uuid4())
     if kind == "user":
-        rec = {"type": "user", "timestamp": now, "message": {"role": "user", "content": content}}
+        rec = {
+            "isSidechain": False,
+            "type": "user",
+            "message": {"role": "user", "content": content},
+            "uuid": uid,
+            "timestamp": now,
+        }
     else:
-        rec = {"type": "assistant", "timestamp": now, "message": {"role": "assistant", "content": [{"type": "text", "text": content}]}}
+        rec = {
+            "isSidechain": False,
+            "type": "assistant",
+            "uuid": uid,
+            "message": {
+                "id": f"msg_{uid}",
+                "role": "assistant",
+                "content": [{"type": "text", "text": content}],
+            },
+            "timestamp": now,
+        }
     with open(log_path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(rec) + "\\n")
+        f.write(json.dumps(rec, separators=(",", ":")) + "\\n")
         f.flush()
 
 append_turn("assistant", "Scratch coordinator ready.")
