@@ -66,8 +66,6 @@ fn nothing_usable(accounts: &[&Value]) -> &'static str {
         GOOGLE_REVOKED
     } else if broken(&google, "error") {
         GOOGLE_ERRORED
-    } else if broken(&imap, "revoked") {
-        APP_PASSWORD_REJECTED
     } else if broken(&imap, "error") {
         APP_PASSWORD_ERRORED
     } else {
@@ -139,10 +137,15 @@ fn account(host: &impl Host, feature: &str) -> Result<std::result::Result<String
         .find(|a| a["providerId"] == "google" && a["status"] == "active");
     let Some(found) = found else {
         let all: Vec<&Value> = setup["accounts"].as_array().into_iter().flatten().collect();
-        let revoked = all.iter().any(|a| a["providerId"] == "google");
+        let google_with = |status: &str| {
+            all.iter()
+                .any(|a| a["providerId"] == "google" && a["status"] == status)
+        };
         return Ok(Err(plain(
-            if revoked {
+            if google_with("revoked") {
                 "The Google connection is revoked. Reconnect it or remove it in Connections."
+            } else if google_with("error") {
+                "The Google connection has a problem. Remove it in Connections and connect Google again."
             } else {
                 "Google Calendar isn't connected. Connect Google in Connections."
             },
@@ -226,7 +229,6 @@ fn imap_search(host: &impl Host, id: &str, query: &str, limit: usize) -> Result<
         .filter_map(|k| k["uid"].as_u64())
         .collect();
     uids.sort_unstable_by(|a, b| b.cmp(a));
-    let searched_all = uids.len() <= IMAP_SCAN;
     uids.truncate(IMAP_SCAN);
     let read = kv(
         host,
@@ -248,9 +250,7 @@ fn imap_search(host: &impl Host, id: &str, query: &str, limit: usize) -> Result<
     found.sort_by(|a, b| b["receivedAt"].as_str().cmp(&a["receivedAt"].as_str()));
     found.truncate(limit);
     let skipped = read["failed"].as_array().map_or(0, Vec::len);
-    Ok(
-        json!({"messages":found,"skipped":skipped,"searchedNewest":uids.len(),"searchedAll":searched_all}),
-    )
+    Ok(json!({"messages":found,"skipped":skipped,"searchedNewest":uids.len()}))
 }
 
 pub fn search(host: &impl Host, input: &Value) -> Result<Value> {
@@ -275,9 +275,9 @@ pub fn search(host: &impl Host, input: &Value) -> Result<Value> {
         match reason(pick.kind, &read) {
             None => {
                 let mut data = json!({"messages":read["messages"],"skipped":read["skipped"]});
-                if read["searchedAll"] == false {
+                if !read["searchedNewest"].is_null() {
                     data["note"] = json!(format!(
-                        "Only the newest {} messages were searched; older mail was not checked.",
+                        "Searched only the newest {} messages from the last 30 days; older mail was not checked.",
                         read["searchedNewest"]
                     ));
                 }

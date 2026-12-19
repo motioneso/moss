@@ -198,15 +198,37 @@ fn an_errored_connection_is_not_called_revoked_or_rejected() {
 }
 
 #[test]
-fn a_long_mailbox_says_only_the_newest_messages_were_searched() {
+fn an_app_password_search_says_how_far_back_it_looked() {
     let mut h = imap_host();
     let keys: Vec<Value> = (1..=60).map(|u| json!({"uid":u,"size":9})).collect();
     h.routes["connectors.imap-list"] = json!({"uidValidity":7,"truncated":false,"keys":keys});
     let out = search(&h, &json!({})).unwrap();
     let note = out["data"]["note"].as_str().unwrap_or("");
-    assert!(note.contains("newest 40"), "{out}");
+    assert!(
+        note.contains("newest 40") && note.contains("30 days"),
+        "{out}"
+    );
     let short = search(&imap_host(), &json!({})).unwrap();
-    assert!(short["data"]["note"].is_null(), "{short}");
+    assert!(
+        short["data"]["note"]
+            .as_str()
+            .unwrap_or("")
+            .contains("30 days"),
+        "{short}"
+    );
+}
+
+#[test]
+fn an_errored_google_connection_is_not_called_revoked_for_the_calendar() {
+    let mut h = host(json!({}));
+    h.accounts =
+        json!([{"id":"old","providerId":"google","providerType":"google","status":"error"}]);
+    let out = events(&h, &json!({})).unwrap();
+    let said = out["data"]["error"].as_str().unwrap();
+    assert!(
+        said.contains("problem") && !said.contains("revoked"),
+        "{said}"
+    );
 }
 
 #[test]

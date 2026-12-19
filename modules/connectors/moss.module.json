@@ -748,7 +748,7 @@
       }
     },
     "gmail.searchLive": {
-      "description": "Search the user's live mail (Gmail by app password, or Google sign-in). Returns bounded message metadata and snippets, not full bodies. An app-password search covers only the newest 40 messages and says so in a note when older mail was not checked. When no working mail connection exists it answers with a plain reason; repeat it and point the person to Connections, Connect Gmail (app password).",
+      "description": "Search the user's live mail (Gmail by app password, or Google sign-in). Returns bounded message metadata and snippets, not full bodies. An app-password search covers only the newest 40 messages from the last 30 days and says so in a note. When no working mail connection exists it answers with a plain reason; repeat it and point the person to Connections, Connect Gmail (app password).",
       "risk": "read",
       "inputSchema": {
         "type": "object",
