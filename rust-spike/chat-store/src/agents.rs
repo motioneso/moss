@@ -679,6 +679,25 @@ pub async fn finish_import_run(
     Ok(row.as_ref().and_then(row_to_import_run))
 }
 
+/// Pauses one specific running import run (used to roll back a failed resume enqueue).
+pub async fn pause_import_run_by_id(
+    db: &Client,
+    run_id: Uuid,
+) -> Result<Option<AgentImportRun>, Error> {
+    let row = db
+        .query_opt(
+            "UPDATE app.agent_import_runs \
+             SET state = 'paused' \
+             WHERE owner_user_id = app.current_actor_user_id() \
+               AND id = $1 \
+               AND state = 'running' \
+             RETURNING id, state, import_notes, counts, started_at, finished_at",
+            &[&run_id],
+        )
+        .await?;
+    Ok(row.as_ref().and_then(row_to_import_run))
+}
+
 /// Pauses the signed-in actor's latest running import run, if any.
 pub async fn pause_latest_import_run(db: &Client) -> Result<Option<AgentImportRun>, Error> {
     let row = db

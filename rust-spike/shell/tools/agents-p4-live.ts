@@ -43,9 +43,8 @@ assert(existsSync(shepherdrEntry), `shepherdr service entry not found at ${sheph
 mkdirSync(base, { recursive: true });
 const out = mkdtempSync(join(base, "p4-live-"));
 
-const mossPort = execFileSync("devports", ["claim", "js-f158-moss"], { encoding: "utf8" }).trim();
-const herdrPort = execFileSync("devports", ["claim", "js-f158-herdr"], { encoding: "utf8" }).trim();
-
+let mossPort = "";
+let herdrPort = "";
 const scratchHome = join(out, "home");
 const scratchRuntime = join(out, "runtime");
 const scratchState = join(out, "state");
@@ -185,11 +184,16 @@ const urls = getMossDatabaseUrls();
 const root = new pg.Client({ connectionString: urls.bootstrap });
 let rootConnected = false;
 
-const origin = `https://localhost:${mossPort}`;
-const admin = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
-const anonymous = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+let admin: Awaited<ReturnType<typeof request.newContext>> | undefined;
+let anonymous: Awaited<ReturnType<typeof request.newContext>> | undefined;
 
 try {
+  mossPort = execFileSync("devports", ["claim", "js-f158-moss"], { encoding: "utf8" }).trim();
+  herdrPort = execFileSync("devports", ["claim", "js-f158-herdr"], { encoding: "utf8" }).trim();
+  isolatedHerdrEnv.SHEPHERDR_PORT = herdrPort;
+  const origin = `https://localhost:${mossPort}`;
+  admin = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
+  anonymous = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true });
   // 1. Start isolated scratch herdr-core daemon.
   execFileSync("hc", ["server", "start"], { env: isolatedHerdrEnv, stdio: "ignore" });
 
@@ -625,9 +629,9 @@ try {
   if (rootConnected) {
     await root.end().catch(() => {});
   }
-  await admin.dispose().catch(() => {});
-  await anonymous.dispose().catch(() => {});
-  for (const p of [mossPort, herdrPort]) {
+  await admin?.dispose().catch(() => {});
+  await anonymous?.dispose().catch(() => {});
+  for (const p of [mossPort, herdrPort].filter(Boolean)) {
     try {
       execFileSync("devports", ["release", p], { stdio: "ignore" });
     } catch {

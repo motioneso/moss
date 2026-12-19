@@ -263,6 +263,10 @@ impl ChatThrottle {
             self.pending.remove(key);
             self.last_enqueued.insert(key.clone(), now);
         }
+        // Prune expired idle entries so `last_enqueued` stays bounded.
+        self.last_enqueued.retain(|k, last| {
+            self.pending.contains(k) || now.saturating_duration_since(*last) < self.window
+        });
         ready
     }
 
@@ -380,6 +384,7 @@ async fn run_keeper_session(
     let (mut watch_keys, mut meta_map) =
         sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
     let mut throttle = ChatThrottle::new(CHAT_KEEP_THROTTLE);
+    let mut last_unknown_sync: Option<Instant> = None;
     let mut rotate_tick = tokio::time::interval(ROTATE_INTERVAL);
     rotate_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     rotate_tick.tick().await;
@@ -393,12 +398,17 @@ async fn run_keeper_session(
             recv = changes.recv() => {
                 match recv {
                     Ok(Change::Chat(key)) => {
-                        if !meta_map.contains_key(&key.0) {
+                        let now = Instant::now();
+                        if !meta_map.contains_key(&key.0)
+                            && last_unknown_sync
+                                .map_or(true, |t| now.saturating_duration_since(t) >= CHAT_KEEP_THROTTLE)
+                        {
+                            last_unknown_sync = Some(now);
                             let (wk, mm) = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
                             watch_keys = wk;
                             meta_map = mm;
                         }
-                        if throttle.record_notice(&key.0, Instant::now()) {
+                        if throttle.record_notice(&key.0, now) {
                             if let Some(meta) = meta_map.get(&key.0) {
                                 ensure_and_enqueue_keep(database, queue, owner, meta).await;
                             }
@@ -440,6 +450,9 @@ async fn run_keeper_session(
                 }
             }
             _ = rotate_tick.tick() => {
+                if lookup_link_owner(database).await != Ok(Some(owner)) {
+                    return;
+                }
                 if watch_keys.len() > WATCH_LIMIT {
                     rotation_offset = (rotation_offset + WATCH_LIMIT) % watch_keys.len();
                     let rotated = rotated_slice(&watch_keys, rotation_offset);
@@ -447,9 +460,8 @@ async fn run_keeper_session(
                 }
             }
             changed = gen_rx.changed() => {
-                if changed.is_err() || changed.is_ok() {
-                    return;
-                }
+                let _ = changed;
+                return;
             }
             _ = stop_tick.tick() => {}
         }

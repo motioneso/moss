@@ -11,6 +11,9 @@ CREATE TABLE app.agent_import_runs (
 );
 CREATE INDEX agent_import_runs_owner_started_idx
   ON app.agent_import_runs (owner_user_id, started_at DESC, id DESC);
+CREATE UNIQUE INDEX agent_import_runs_one_active
+  ON app.agent_import_runs (owner_user_id)
+  WHERE state IN ('running', 'paused');
 
 CREATE TABLE app.agent_imported_notes (
   owner_user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,

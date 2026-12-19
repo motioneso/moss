@@ -2021,6 +2021,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "icu",
+ "libc",
  "moss-agent-backend",
  "moss-chat-store",
  "moss-module-host",

@@ -362,19 +362,26 @@ pub async fn handle_post_import(
         Err(reply) => return reply,
     }
     if let Ok(Some(existing)) = agents::latest_import_run(cx.db()).await {
-        if existing.state == ImportState::Running {
+        if matches!(existing.state, ImportState::Running | ImportState::Paused) {
             let _ = cx.commit().await;
             return json_reply(
                 StatusCode::CONFLICT,
                 json!({
-                    "error": "An import run is already in progress",
+                    "error": "An import run is already active",
                     "run": import_run_json(&existing),
                 }),
             );
         }
     }
-    let Ok(run) = agents::create_import_run(cx.db(), body.import_notes).await else {
-        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    let run = match agents::create_import_run(cx.db(), body.import_notes).await {
+        Ok(row) => row,
+        Err(err) if err.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
+            return err_reply(
+                StatusCode::CONFLICT,
+                "An import run is already active",
+            );
+        }
+        Err(_) => return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable"),
     };
     if server_log::record(
         &cx,
@@ -397,6 +404,16 @@ pub async fn handle_post_import(
         .await
         .is_err()
     {
+        if let Ok(fail_cx) = DataContext::open(&api.database, access).await {
+            let _ = agents::finish_import_run(
+                fail_cx.db(),
+                run.id,
+                ImportState::Failed,
+                &json!({ "error": "enqueue_failed" }),
+            )
+            .await;
+            let _ = fail_cx.commit().await;
+        }
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Could not schedule import");
     }
     json_reply(StatusCode::ACCEPTED, json!({ "run": import_run_json(&run) }))
@@ -489,6 +506,10 @@ pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) 
         .await
         .is_err()
     {
+        if let Ok(rollback_cx) = DataContext::open(&api.database, access).await {
+            let _ = agents::pause_import_run_by_id(rollback_cx.db(), run.id).await;
+            let _ = rollback_cx.commit().await;
+        }
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Could not schedule import");
     }
     json_reply(StatusCode::OK, json!({ "run": import_run_json(&run) }))
@@ -1367,6 +1388,14 @@ mod tests {
         let (st, body) = read_json(handle_post_import_pause(&api, &acc_admin).await).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(body["run"]["state"], "paused");
+
+        // Starting a fresh import while one is paused is also refused with 409.
+        let (st, _) = read_json(
+            handle_post_import(&api, &acc_admin, Ok(Json(StartImportBody { import_notes: false })))
+                .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
 
         let (st, body) = read_json(handle_post_import_resume(&api, &acc_admin).await).await;
         assert_eq!(st, StatusCode::OK);

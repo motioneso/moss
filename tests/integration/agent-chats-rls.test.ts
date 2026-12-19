@@ -387,5 +387,53 @@ describe("0375_agent_import RLS and owner isolation", () => {
       return { runs: runs.rows.length, notes: notes.rows.length };
     });
     expect(countsA).toEqual({ runs: 1, notes: 1 });
+
+    // Only one active (running or paused) import run per owner is allowed at the DB level.
+    const activeRunId = await asActor(appClient, ownerA, async (c) => {
+      const r = await c.query<{ id: string }>(
+        `INSERT INTO app.agent_import_runs (owner_user_id, state, import_notes)
+         VALUES ($1, 'running', false)
+         RETURNING id`,
+        [ownerA]
+      );
+      return r.rows[0]!.id;
+    });
+    await expect(
+      asActor(appClient, ownerA, async (c) => {
+        await c.query(
+          `INSERT INTO app.agent_import_runs (owner_user_id, state, import_notes)
+           VALUES ($1, 'running', false)`,
+          [ownerA]
+        );
+      })
+    ).rejects.toMatchObject({ code: "23505" });
+    await asActor(appClient, ownerA, async (c) => {
+      await c.query(`UPDATE app.agent_import_runs SET state = 'paused' WHERE id = $1`, [
+        activeRunId
+      ]);
+    });
+    await expect(
+      asActor(appClient, ownerA, async (c) => {
+        await c.query(
+          `INSERT INTO app.agent_import_runs (owner_user_id, state, import_notes)
+           VALUES ($1, 'running', false)`,
+          [ownerA]
+        );
+      })
+    ).rejects.toMatchObject({ code: "23505" });
+    await asActor(appClient, ownerA, async (c) => {
+      await c.query(
+        `UPDATE app.agent_import_runs SET state = 'failed', finished_at = now() WHERE id = $1`,
+        [activeRunId]
+      );
+    });
+    // Once failed, a fresh running import succeeds.
+    await asActor(appClient, ownerA, async (c) => {
+      await c.query(
+        `INSERT INTO app.agent_import_runs (owner_user_id, state, import_notes)
+         VALUES ($1, 'running', false)`,
+        [ownerA]
+      );
+    });
   });
 });

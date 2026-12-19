@@ -349,6 +349,7 @@ pub async fn run_import_with(
                                     found.thread_id
                                 } else {
                                     let export_key = format!("export/{}/{}", space.id.0, chat.id);
+                                    let safe_title = redact_text(&chat.title);
                                     agents::ensure_thread(
                                         cx.db(),
                                         &NewAgentThread {
@@ -356,7 +357,7 @@ pub async fn run_import_with(
                                             space_id: &space.id.0,
                                             task_ref: chat.task.as_deref(),
                                             kind: ThreadKind::Export,
-                                            title: &chat.title,
+                                            title: &safe_title,
                                         },
                                     )
                                     .await
@@ -505,7 +506,7 @@ impl HostJobs {
             .vaults_dir
             .as_deref()
             .or_else(|| self.export.as_ref().map(|e| e.vaults_dir.as_path()));
-        run_import_with(
+        match run_import_with(
             &self.db,
             self.queue.as_deref(),
             backend.as_ref(),
@@ -515,7 +516,22 @@ impl HostJobs {
             run_id,
         )
         .await
-        .map(|_| ())
+        {
+            Ok(_) => Ok(()),
+            Err(err) => {
+                // With retry_limit=0, mark the run failed so a mid-run error never strands it
+                // in `running` and blocks future imports.
+                let _ = finish_run(
+                    &self.db,
+                    actor,
+                    run_id,
+                    ImportState::Failed,
+                    &ImportCounts::default(),
+                )
+                .await;
+                Err(err)
+            }
+        }
     }
 }
 

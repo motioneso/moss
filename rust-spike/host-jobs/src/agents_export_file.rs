@@ -6,7 +6,7 @@
 //! note writes through `VaultContext`.
 
 use std::collections::HashSet;
-use std::fs::File;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Component, Path};
 
@@ -25,6 +25,8 @@ pub const MAX_LINES: usize = 100_000;
 pub const MAX_TEXT_BYTES: usize = 256 * 1024;
 /// Maximum identifier length.
 pub const MAX_ID_LEN: usize = 80;
+/// Maximum title length (bytes) for an exported chat or note.
+pub const MAX_TITLE_BYTES: usize = 200;
 
 pub const EXPECTED_FORMAT: &str = "moss-coordinator-export";
 pub const EXPECTED_VERSION: u64 = 1;
@@ -252,9 +254,15 @@ pub fn parse_export(bytes: &[u8], expected_space: &str) -> Result<ExportFile, Ex
                     skipped.invalid_record += 1;
                     continue;
                 };
-                if !is_valid_id(id) {
+                if !is_valid_id(id) || title.len() > MAX_TITLE_BYTES {
                     skipped.invalid_record += 1;
                     continue;
+                }
+                if let Some(task_ref) = task {
+                    if !is_valid_id(task_ref) {
+                        skipped.invalid_record += 1;
+                        continue;
+                    }
                 }
                 if !seen_chats.insert(id.to_owned()) {
                     skipped.duplicate_id += 1;
@@ -317,9 +325,15 @@ pub fn parse_export(bytes: &[u8], expected_space: &str) -> Result<ExportFile, Ex
                     skipped.invalid_record += 1;
                     continue;
                 };
-                if !is_valid_id(id) {
+                if !is_valid_id(id) || title.len() > MAX_TITLE_BYTES {
                     skipped.invalid_record += 1;
                     continue;
+                }
+                if let Some(task_ref) = task {
+                    if !is_valid_id(task_ref) {
+                        skipped.invalid_record += 1;
+                        continue;
+                    }
                 }
                 if body.len() > MAX_TEXT_BYTES {
                     skipped.oversize_record += 1;
@@ -352,11 +366,55 @@ pub fn parse_export(bytes: &[u8], expected_space: &str) -> Result<ExportFile, Ex
     })
 }
 
+#[cfg(unix)]
+fn open_export_no_follow_nonblock(path: &Path) -> io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_export_no_follow_nonblock(path: &Path) -> io::Result<fs::File> {
+    OpenOptions::new().read(true).open(path)
+}
+
 /// Reads `<space_folder>/.moss/coordinator-export.jsonl` with a hard 16 MiB cap.
-/// Returns `Ok(None)` when the file does not exist.
+/// Refuses symlinks and non-regular files (such as named pipes) before opening, and opens with
+/// `O_NOFOLLOW | O_NONBLOCK` on Unix so a planted FIFO or symlink cannot block or escape.
+/// Returns `Ok(None)` when the file or `.moss` directory does not exist.
 pub fn read_export_file_capped(space_folder: &Path) -> Result<Option<Vec<u8>>, ExportError> {
+    let moss_dir = space_folder.join(".moss");
+    match fs::symlink_metadata(&moss_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(ExportError::PathEscape(
+                    ".moss must be a plain directory".into(),
+                ));
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(ExportError::Io(e.kind().to_string())),
+    }
+
     let path = space_folder.join(EXPORT_RELATIVE_PATH);
-    let file = match File::open(&path) {
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            if !meta.file_type().is_file() {
+                return Err(ExportError::PathEscape(
+                    "export path must be a plain regular file".into(),
+                ));
+            }
+            if meta.len() > MAX_FILE_BYTES as u64 {
+                return Err(ExportError::TooLarge);
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(ExportError::Io(e.kind().to_string())),
+    }
+
+    let file = match open_export_no_follow_nonblock(&path) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(ExportError::Io(e.kind().to_string())),
@@ -364,8 +422,10 @@ pub fn read_export_file_capped(space_folder: &Path) -> Result<Option<Vec<u8>>, E
     let meta = file
         .metadata()
         .map_err(|e| ExportError::Io(e.kind().to_string()))?;
-    if !meta.is_file() {
-        return Err(ExportError::Io("not a regular file".into()));
+    if !meta.file_type().is_file() {
+        return Err(ExportError::PathEscape(
+            "export path must be a plain regular file".into(),
+        ));
     }
     if meta.len() > MAX_FILE_BYTES as u64 {
         return Err(ExportError::TooLarge);
@@ -714,5 +774,50 @@ mod tests {
         let written = vault.read_to_string("Agents/alpha/fresh-note.md").unwrap();
         assert!(written.contains("# Fresh"));
         assert!(!written.contains("super-secret-tok-123"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_export_refuses_symlinks_and_named_pipes_without_blocking() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::symlink;
+
+        // 1. Symlinked export file is refused.
+        let space_sym = TempDir::new().unwrap();
+        let target_file = space_sym.path().join("outside.txt");
+        fs::write(&target_file, b"secret").unwrap();
+        fs::create_dir_all(space_sym.path().join(".moss")).unwrap();
+        symlink(
+            &target_file,
+            space_sym.path().join(EXPORT_RELATIVE_PATH),
+        )
+        .unwrap();
+        assert!(matches!(
+            read_export_file_capped(space_sym.path()),
+            Err(ExportError::PathEscape(_))
+        ));
+
+        // 2. Symlinked .moss directory is refused.
+        let space_dir_sym = TempDir::new().unwrap();
+        let real_dir = space_dir_sym.path().join("other");
+        fs::create_dir_all(&real_dir).unwrap();
+        symlink(&real_dir, space_dir_sym.path().join(".moss")).unwrap();
+        assert!(matches!(
+            read_export_file_capped(space_dir_sym.path()),
+            Err(ExportError::PathEscape(_))
+        ));
+
+        // 3. Named pipe (FIFO) is refused immediately without blocking.
+        let space_fifo = TempDir::new().unwrap();
+        fs::create_dir_all(space_fifo.path().join(".moss")).unwrap();
+        let fifo_path = space_fifo.path().join(EXPORT_RELATIVE_PATH);
+        let c_path = CString::new(fifo_path.as_os_str().as_bytes()).unwrap();
+        let rc = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(rc, 0, "mkfifo failed");
+        assert!(matches!(
+            read_export_file_capped(space_fifo.path()),
+            Err(ExportError::PathEscape(_))
+        ));
     }
 }
