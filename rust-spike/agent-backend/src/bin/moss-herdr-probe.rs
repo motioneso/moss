@@ -206,11 +206,27 @@ async fn main() {
             }
             "send" | "accept" => {
                 let space = flag(&args, "--space").ok_or("--space <id> is required")?;
-                let target = args.get(1).ok_or("missing target")?.clone();
+                let pos: Vec<&String> = {
+                    let mut v = Vec::new();
+                    let mut it = args.iter().skip(1);
+                    while let Some(a) = it.next() {
+                        if a == "--space" {
+                            it.next();
+                        } else {
+                            v.push(a);
+                        }
+                    }
+                    v
+                };
+                let want = if cmd == "send" { 2 } else { 1 };
+                if pos.len() != want {
+                    return Err("send <key> <text> --space <id> | accept <ref> --space <id>".into());
+                }
+                let target = pos[0].clone();
                 let svc = connect().await.map_err(|e| e.to_string())?;
                 let ov = svc.overview(&owner()).await.map_err(|e| e.to_string())?;
                 if cmd == "send" {
-                    let text = args.get(2).ok_or("send <key> <text> --space <id>")?;
+                    let text = pos[1];
                     let in_space = ov.spaces.iter().any(|s| s.id.0 == space && s.coordinator.as_ref().map(|c| c.0.as_str()) == Some(target.as_str()))
                         || ov.tasks.iter().any(|t| t.space.0 == space && t.chat.as_ref().map(|c| c.0.as_str()) == Some(target.as_str()));
                     if !in_space {

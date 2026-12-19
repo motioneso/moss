@@ -24,6 +24,9 @@ fn watch_frame(keys: &[String]) -> String {
 pub(crate) async fn run(mut l: Link) {
     let mut wait = Duration::from_secs(1);
     loop {
+        if l.want.has_changed().is_err() {
+            return;
+        }
         let url = format!("ws://127.0.0.1:{}/api/ws", l.port);
         let attempt = async {
             let mut req = url.as_str().into_client_request().ok()?;
@@ -64,7 +67,10 @@ pub(crate) async fn run(mut l: Link) {
                 let _ = l.tx.send(Change::Health);
             }
         }
-        tokio::time::sleep(wait).await;
+        tokio::select! {
+            _ = tokio::time::sleep(wait) => {}
+            r = l.want.changed() => if r.is_err() { return; },
+        }
         wait = (wait * 2).min(Duration::from_secs(30));
     }
 }

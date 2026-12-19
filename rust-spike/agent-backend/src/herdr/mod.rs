@@ -335,8 +335,7 @@ impl AgentBackend for HerdrService {
                     w.priority.remove(0);
                 }
             }
-            let keys = w.keys();
-            self.want_tx.send_replace(keys);
+            self.push_want(&mut w);
         }
         let k = key.0.clone();
         self.wait_for(move |s| s.chats.contains_key(&k), Duration::from_secs(10)).await?;
