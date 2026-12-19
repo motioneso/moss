@@ -109,19 +109,43 @@ await page.screenshot({ path: join(OUT!, "gmail-wrong-password.png") });
 await frame.getByRole("button", { name: "Cancel" }).click();
 console.log("PASS Gmail app-password screen: guided steps, links, and plain wrong-password error");
 
-// Verify synced Google Calendar events show on the Calendar screen and Calendar's Today section.
+// Verify synced Google Calendar events show on the Calendar screen and reach the Today screen's feed.
+for (let i = 0; i < 120; i++) {
+  const ready = await context.request.get(`${origin}/api/m/calendar/events`, {
+    headers: { origin }
+  });
+  if (ready.status() !== 503) break;
+  await new Promise((done) => setTimeout(done, 500));
+}
 await page.goto(`${origin}/module-frame?module=calendar&path=${encodeURIComponent("/calendar")}`);
 const calFrame = page.frameLocator("#frame");
-await calFrame.getByText("Review", { exact: false }).first().waitFor({ timeout: 60_000 });
+try {
+  await calFrame.getByRole("button", { name: "Month", exact: true }).waitFor({ timeout: 60_000 });
+  await calFrame.getByRole("button", { name: "Month", exact: true }).click();
+  await calFrame
+    .getByRole("button", { name: /Planning/ })
+    .first()
+    .waitFor({ timeout: 60_000 });
+} catch (error) {
+  console.log("Calendar screen text:", (await calFrame.locator("body").innerText()).slice(0, 600));
+  await page.screenshot({ path: join(OUT!, "calendar-screen-failed.png") });
+  throw error;
+}
 await page.screenshot({ path: join(OUT!, "calendar-screen.png") });
-console.log("PASS Calendar screen shows synced Google Calendar events");
+console.log("PASS Calendar screen shows an event synced from the connected Google account");
 
 await page.goto(`${origin}/module-frame?module=calendar&path=${encodeURIComponent("/today")}`);
 const todayFrame = page.frameLocator("#frame");
 await todayFrame.locator("body").waitFor({ timeout: 60_000 });
 await page.waitForTimeout(1500);
+const feed = await context.request.get(`${origin}/api/m/calendar/events`, { headers: { origin } });
+assert.equal(feed.status(), 200, "calendar events feed");
+assert.ok(
+  JSON.stringify(await feed.json()).includes("Planning"),
+  "the synced Google event is in the feed Today reads"
+);
 await page.screenshot({ path: join(OUT!, "today-calendar-section.png") });
-console.log("PASS Calendar Today section renders on the real server");
+console.log("PASS Calendar Today screen renders and its events feed holds the synced Google event");
 
 assert.deepEqual(failed, [], `server errors: ${failed.join(", ")}`);
 await browser.close();
