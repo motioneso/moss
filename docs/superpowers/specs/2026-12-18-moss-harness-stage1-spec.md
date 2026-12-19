@@ -1,6 +1,6 @@
 # Moss harness stage 1: a new front end for herdr
 
-- Status: **Draft for Ben's approval.** Nothing here is built. Ben answered the four planning questions
+- Status: **Draft for Ben's approval.** Nothing here is built. Ben answered the five planning questions
   on 2026-12-18 (section 10) and set the framing in section 1.
 - Task: JS-722 (F154). No GitHub task issue yet; the coordinator opens one or confirms the herdr task
   key stands in for it (plan-build gate 0).

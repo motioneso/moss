@@ -38,45 +38,45 @@ P5, P6 and P7 can run in parallel after P4.
 
 Read on 2026-12-18 in this worktree unless marked otherwise.
 
-| Seam                                                                             | Evidence                                                                                               |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Migrations: one runner, chat SQL in `packages/chat/sql`, checksums refuse edits  | `rust-spike/bundled-db/src/migrate.rs:19` (folder list, chat at :29)                                   |
-| Migration numbers are shared repo-wide; highest today is 0373                    | `scripts/check-migration-collisions.ts`; a folder scan on 2026-12-18                                   |
-| Chat threads have a `surface` column with a format check                         | `packages/chat/sql/0174_chat_surface.sql:3-8`                                                          |
-| chat-store filters every thread query on the drawer surface                      | `rust-spike/chat-store/src/lib.rs:31-38`, `:277-284`, `:350-356`                                       |
-| Only the drawer surface may hold a main thread                                   | constraint `chat_threads_main_eligible` in `packages/chat/sql/` (builder cites the file)               |
-| Chat RLS for the app role, with shares in four policies                          | `packages/chat/sql/0025_chat_owner_or_share.sql:11-80`                                                 |
-| Worker role may insert only main drawer threads and heartbeat or notice messages | `packages/chat/sql/0345_chat_heartbeat_worker_publish.sql:11-32`                                       |
-| Shares are rows keyed by resource type and id                                    | `infra/postgres/migrations/0017_shares.sql:3-11`                                                       |
-| Owner-listing helper pattern for work with no actor yet                          | `packages/chat/sql/0343_chat_heartbeat.sql:162-179` (`app.list_heartbeat_due_owners`)                  |
-| Message origin record (version, kind)                                            | `rust-spike/chat-store/src/lib.rs:219-221`                                                             |
-| Drawer panel, client-side Leptos, polls while a turn runs                        | `rust-spike/shell/ui/src/chat.rs:202-218`, `:507-516`, `:822`                                          |
-| Chat routes registered in the shell                                              | `rust-spike/shell/app/src/shell_routes.rs:147-175`                                                     |
-| Chat embedding keeps one chunk per thread (deletes by thread, then inserts)      | `rust-spike/host-jobs/src/model_jobs.rs:568-600`                                                       |
-| `memory_chunks.source_kind` is a named CHECK list                                | `packages/memory/sql/0040_memory_chat_source.sql:5-8`                                                  |
-| `memory_facts` has no space column; episodes have their own source-kind CHECK    | `packages/memory/sql/0118_memory_graph_substrate.sql:36-100`                                           |
-| Recall reads only source kind `chat`                                             | `rust-spike/chat-store/src/lib.rs:900-911`                                                             |
-| Follow-up jobs per saved turn (embed, facts, archive)                            | `rust-spike/shell/app/src/chat_saved.rs:350`                                                           |
-| Fact extraction marks a fact volunteered from the model's word                   | `rust-spike/host-jobs/src/extract_facts.rs:375`, `:621-628`                                            |
-| Daily archive includes every surface except private and meeting chats            | `rust-spike/host-jobs/src/archive_job.rs:290-300`                                                      |
-| Job kinds declared in one table                                                  | `rust-spike/host-jobs/src/lib.rs:76` (`struct Kind`)                                                   |
-| Job worker runs in the server process with injected services                     | `rust-spike/shell/app/src/main.rs:813`                                                                 |
-| The server already holds a long-lived connection manager                         | `rust-spike/shell/app/src/modules.rs:359-363` (`ServerModules`, IMAP idle)                             |
-| Admin check                                                                      | `rust-spike/shell/app/src/yolo_routes.rs:210-216` (`app.current_actor_is_admin()`)                     |
-| A companion device credential opens only its own short list of paths             | `rust-spike/network/src/web.rs:440-447`                                                                |
-| Mail goes out only through a person's own mail connector                         | SMTP code lives in the mail connector and test stand-ins (`rust-spike/standins/src/smtp.rs`)           |
-| Vault writes through an access-checked context                                   | `rust-spike/vault/src/lib.rs:341-354` (`VaultContext`)                                                 |
-| Secret redaction                                                                 | `rust-spike/safety-core/src/redact.rs:95`                                                              |
-| Export includes every chat thread; the query file is generated                   | `rust-spike/host-jobs/src/export_sql.rs:1`, `:256-290`; `rust-spike/host-jobs/tools/gen_export_sql.py` |
-| Worker role may update only `id` on chat threads (for row locks)                 | `packages/chat/sql/0036_chat_worker_runtime_grants.sql:16`; `0320_chat_reminder_destinations.sql:11`   |
-| Unread tracking fires only for drawer threads                                    | `packages/chat/sql/0323_chat_unread_messages.sql:30-48`                                                |
-| Only extraction itself and the export read `app.memory_facts`                    | `extract_facts.rs:583`, `:826`; `export_sql.rs:396` (grep on 2026-12-18)                               |
-| Theme list and appearance save                                                   | `rust-spike/shell/app/src/profile_settings.rs:36`, `:348`                                              |
-| Status dot primitive                                                             | `packages/ui/src/styles/components-core.css:716-726`                                                   |
-| Sidebar links                                                                    | `rust-spike/shell/contract/src/stub.rs:36`, `:66`                                                      |
-| App map declarations and their integrity test                                    | `packages/shared/src/app-map-core.ts`; `tests/unit/app-map-integrity.test.ts:119-149`                  |
-| Gate runner takes `start` and `wait --follow`                                    | `scripts/run-gate.sh:53-77`, `:987-993`                                                                |
-| No screenshots as live-path evidence                                             | `docs/DEVELOPMENT_STANDARDS.md:112`                                                                    |
+| Seam                                                                             | Evidence                                                                                                                                    |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Migrations: one runner, chat SQL in `packages/chat/sql`, checksums refuse edits  | `rust-spike/bundled-db/src/migrate.rs:19` (folder list, chat at :29)                                                                        |
+| Migration numbers are shared repo-wide; highest today is 0373                    | `scripts/check-migration-collisions.ts`; a folder scan on 2026-12-18                                                                        |
+| Chat threads have a `surface` column with a format check                         | `packages/chat/sql/0174_chat_surface.sql:3-8`                                                                                               |
+| chat-store filters every thread query on the drawer surface                      | `rust-spike/chat-store/src/lib.rs:31-38`, `:277-284`, `:350-356`                                                                            |
+| Only the drawer surface may hold a main thread                                   | constraint `chat_threads_main_eligible` in `packages/chat/sql/` (builder cites the file)                                                    |
+| Chat RLS for the app role, with shares in four policies                          | `packages/chat/sql/0025_chat_owner_or_share.sql:11-80`                                                                                      |
+| Worker role may insert only main drawer threads and heartbeat or notice messages | `packages/chat/sql/0345_chat_heartbeat_worker_publish.sql:11-32`                                                                            |
+| Shares are rows keyed by resource type and id                                    | `infra/postgres/migrations/0017_shares.sql:3-11`                                                                                            |
+| Owner-listing helper pattern for work with no actor yet                          | `packages/chat/sql/0343_chat_heartbeat.sql:162-179` (`app.list_heartbeat_due_owners`); its read policy for the migration owner at `:99-102` |
+| Message origin record (version, kind)                                            | `rust-spike/chat-store/src/lib.rs:219-221`                                                                                                  |
+| Drawer panel, client-side Leptos, polls while a turn runs                        | `rust-spike/shell/ui/src/chat.rs:202-218`, `:507-516`, `:822`                                                                               |
+| Chat routes registered in the shell                                              | `rust-spike/shell/app/src/shell_routes.rs:147-175`                                                                                          |
+| Chat embedding keeps one chunk per thread (deletes by thread, then inserts)      | `rust-spike/host-jobs/src/model_jobs.rs:568-600`                                                                                            |
+| `memory_chunks.source_kind` is a named CHECK list                                | `packages/memory/sql/0040_memory_chat_source.sql:5-8`                                                                                       |
+| `memory_facts` has no space column; episodes have their own source-kind CHECK    | `packages/memory/sql/0118_memory_graph_substrate.sql:36-100`                                                                                |
+| Recall reads only source kind `chat`                                             | `rust-spike/chat-store/src/lib.rs:900-911`                                                                                                  |
+| Follow-up jobs per saved turn (embed, facts, archive)                            | `rust-spike/shell/app/src/chat_saved.rs:350`                                                                                                |
+| Fact extraction marks a fact volunteered from the model's word                   | `rust-spike/host-jobs/src/extract_facts.rs:375`, `:621-628`                                                                                 |
+| Daily archive includes every surface except private and meeting chats            | `rust-spike/host-jobs/src/archive_job.rs:290-300`                                                                                           |
+| Job kinds declared in one table                                                  | `rust-spike/host-jobs/src/lib.rs:76` (`struct Kind`)                                                                                        |
+| Job worker runs in the server process with injected services                     | `rust-spike/shell/app/src/main.rs:813`                                                                                                      |
+| The server already holds a long-lived connection manager                         | `rust-spike/shell/app/src/modules.rs:359-363` (`ServerModules`, IMAP idle)                                                                  |
+| Admin check                                                                      | `rust-spike/shell/app/src/yolo_routes.rs:210-216` (`app.current_actor_is_admin()`)                                                          |
+| A companion device credential opens only its own short list of paths             | `rust-spike/network/src/web.rs:440-447`                                                                                                     |
+| Mail goes out only through a person's own mail connector                         | SMTP code lives in the mail connector and test stand-ins (`rust-spike/standins/src/smtp.rs`)                                                |
+| Vault writes through an access-checked context                                   | `rust-spike/vault/src/lib.rs:341-354` (`VaultContext`)                                                                                      |
+| Secret redaction                                                                 | `rust-spike/safety-core/src/redact.rs:95`                                                                                                   |
+| Export includes every chat thread; the query file is generated                   | `rust-spike/host-jobs/src/export_sql.rs:1`, `:256-290`; `rust-spike/host-jobs/tools/gen_export_sql.py`                                      |
+| Worker role may update only `id` on chat threads (for row locks)                 | `packages/chat/sql/0036_chat_worker_runtime_grants.sql:16`; `0320_chat_reminder_destinations.sql:11`                                        |
+| Unread tracking fires only for drawer threads                                    | `packages/chat/sql/0323_chat_unread_messages.sql:30-48`                                                                                     |
+| Only extraction itself and the export read `app.memory_facts`                    | `extract_facts.rs:583`, `:826`; `export_sql.rs:396` (grep on 2026-12-18)                                                                    |
+| Theme list and appearance save                                                   | `rust-spike/shell/app/src/profile_settings.rs:36`, `:348`                                                                                   |
+| Status dot primitive                                                             | `packages/ui/src/styles/components-core.css:716-726`                                                                                        |
+| Sidebar links                                                                    | `rust-spike/shell/contract/src/stub.rs:36`, `:66`                                                                                           |
+| App map declarations and their integrity test                                    | `packages/shared/src/app-map-core.ts`; `tests/unit/app-map-integrity.test.ts:119-149`                                                       |
+| Gate runner takes `start` and `wait --follow`                                    | `scripts/run-gate.sh:53-77`, `:987-993`                                                                                                     |
+| No screenshots as live-path evidence                                             | `docs/DEVELOPMENT_STANDARDS.md:112`                                                                                                         |
 
 herdr's service, read in Ben's herdr service fork on the server (not in this repo):
 
@@ -290,6 +290,9 @@ incognito`, and one on `app.chat_messages` limited to the owner's `agent` thread
   never match an agent thread.
 - `app.agent_link_owner() RETURNS uuid`, `SECURITY DEFINER`, `REVOKE ALL … FROM PUBLIC`, granted to
   the app role only, as the 0343 helper. The server calls it at start to know whom to connect for.
+- `app.agent_links` also gets `CREATE POLICY agent_links_owner_lookup ON app.agent_links FOR SELECT TO
+jarvis_migration_owner USING (true)`, as `0343_chat_heartbeat.sql:99-102`. Forced RLS applies to the
+  function's owner too, so without it `agent_link_owner()` returns NULL for everyone.
 
 Files:
 
@@ -313,6 +316,8 @@ Files:
 Tests:
 
 - A non-admin `POST /api/agents/link` gets 403. Fails if the admin check is skipped.
+- With a link stored, `agent_link_owner()` called as the app role returns the linked account. Fails with
+  the migration-owner read policy dropped.
 - A second account's `POST` after a link gets 409, and the stored link is unchanged.
 - Account B reads none of account A's agent rows under RLS. Observed failing with the policy dropped.
 - A share insert on an agent thread raises. Observed failing with the trigger dropped.
@@ -420,8 +425,9 @@ the Task colours row in `rust-spike/shell/app/src/profile_settings.rs`.
 Route: `POST /api/agents/chats/{key}/send`.
 
 - `send` requires that the actor is the linked account (`link_owner`) and a key that is some space's
-  `coordinator` in the backend's overview. It never parses the key's text. Otherwise 403 and the screen
-  shows **Look only**.
+  `coordinator` in the backend's overview. It never parses the key's text. Either failure returns 403.
+  The linked account sees task chats with **Look only** and no composer; other accounts see no agent
+  rows.
 - Tokens `--jds-task-working`, `--jds-task-needs-you`, `--jds-task-ready`, `--jds-task-waiting`.
   Status to dot: Working yellow; Needs you red; Ready and Merging green; To do, Queued and On hold
   grey (design note, mockup rulings). Done tasks are not shown.
@@ -580,3 +586,9 @@ Rulings after review (coordinator, relaying Ben, 2026-12-18):
 | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
 | Any signed-in session of the linked account may send and accept in stage 1; device approval comes in stage 2 | The approved-devices part is removed; parts after it are renumbered (drawer P5, pages P6, memory P7) |
 | The per-space sharing switch waits, on condition every agent-chat fact is tagged with its space now          | P7 tests the tag; no backfill later                                                                  |
+
+| Finding (review round 3, Gemini)                                 | Verdict | Evidence or action                                                   |
+| ---------------------------------------------------------------- | ------- | -------------------------------------------------------------------- |
+| Forced RLS hides `app.agent_links` from its own definer function | Fixed   | 0343:99-102 read; P3 adds the migration-owner read policy and a test |
+| P5 send said other accounts see **Look only**                    | Fixed   | 403 either way; other accounts see no agent rows                     |
+| Spec header said four answers, section 10 has five               | Fixed   | Header says five                                                     |
