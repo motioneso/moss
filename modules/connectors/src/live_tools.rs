@@ -36,7 +36,21 @@ fn account(host: &impl Host, feature: &str) -> Result<std::result::Result<String
         return Err(Error::new(409, CONNECT_FIRST));
     };
     let id = found["id"].as_str().unwrap_or("").to_string();
-    if grants::is_granted(&setup["grants"][id.as_str()], feature) {
+    let scopes: Vec<String> = found["scopes"]
+        .as_array()
+        .map(|s| {
+            s.iter()
+                .filter_map(|s| s.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    let stored = &setup["grants"][id.as_str()];
+    let allowed = if scopes.is_empty() {
+        grants::is_granted(stored, feature)
+    } else {
+        grants::effective(&scopes, stored)[feature] == true
+    };
+    if allowed {
         return Ok(Ok(id));
     }
     let what = if feature == "email" {

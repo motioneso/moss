@@ -170,10 +170,15 @@ pub async fn run(
                 "smtpSecurity":security_name(real.smtp_security),
             });
             let account = upsert(cx, cipher, provider, bundle).await?;
-            if provider == "imap-gmail" {
-                disable_google_duplicate_email_grant(cx).await?;
-            }
-            Ok(json!({"account":account}))
+            let disabled_google_email_ids = if provider == "imap-gmail" {
+                disable_google_duplicate_email_grant(cx).await?
+            } else {
+                Vec::new()
+            };
+            Ok(json!({
+                "account": account,
+                "disabledGoogleEmailIds": disabled_google_email_ids,
+            }))
         }
         ("connectors.imap-connect", result) => Ok(json!({"result":result})),
         _ => bail!("Unknown connectors resource"),
@@ -182,8 +187,9 @@ pub async fn run(
 
 /// When Gmail is connected by app password alongside an active Google OAuth account,
 /// switch off the Google account's email grant so Moss does not sync or list duplicate mail
-/// while keeping Google Calendar enabled.
-async fn disable_google_duplicate_email_grant(cx: &DataContext) -> Result<()> {
+/// while keeping Google Calendar enabled. Returns the affected Google account IDs so the guest
+/// can also unschedule their `email-monitor`.
+async fn disable_google_duplicate_email_grant(cx: &DataContext) -> Result<Vec<String>> {
     let rows = cx
         .db()
         .query(
@@ -192,6 +198,7 @@ async fn disable_google_duplicate_email_grant(cx: &DataContext) -> Result<()> {
             &[],
         )
         .await?;
+    let mut disabled = Vec::new();
     for row in rows {
         let google_id: String = row.get(0);
         let key = moss_connectors::grants::key(&google_id);
@@ -209,8 +216,9 @@ async fn disable_google_duplicate_email_grant(cx: &DataContext) -> Result<()> {
                 &[&key, &value],
             )
             .await?;
+        disabled.push(google_id);
     }
-    Ok(())
+    Ok(disabled)
 }
 
 /// Updates the person's account for this provider or creates it, with the provider's default scopes.

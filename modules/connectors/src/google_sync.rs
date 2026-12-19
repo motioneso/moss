@@ -192,6 +192,13 @@ pub fn reconcile_schedule_for_account(host: &impl Host, account: &str, email_on:
     crate::monitors::reconcile_features(host, account, email_on, true);
 }
 
+/// Schedules sync jobs and only the currently enabled monitors without churning unschedule calls
+/// on reads such as `GET /accounts`.
+pub fn reconcile_enabled_schedule(host: &impl Host, account: &str, email_on: bool) {
+    reconcile_sync_jobs(host, account);
+    crate::monitors::reconcile_enabled(host, account, email_on, true);
+}
+
 fn reconcile_sync_jobs(host: &impl Host, account: &str) {
     let _ = schedule(
         host,

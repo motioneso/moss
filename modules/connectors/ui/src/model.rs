@@ -91,15 +91,6 @@ pub fn audit_category(action: &str) -> &'static str {
     }
 }
 
-/// Plain summary of the Personal-mode Google setup steps.
-pub const GOOGLE_STEPS: [&str; 5] = [
-    "Open Google's Personal app page while signed in as the Google account you are connecting.",
-    "Pick Desktop app, accept the terms, and press Continue.",
-    "Paste the Client ID and Client secret below (or load the client JSON file). Google shows the secret once.",
-    "Turn on the Google Calendar API (and Gmail API if not using a Gmail app password) for this project.",
-    "Press Open consent screen and approve. Copy the localhost address Google sends you to and paste it below.",
-];
-
 /// True when the loaded account list already has an active Gmail app-password IMAP connection.
 pub fn has_active_gmail_imap(accounts: &[(Value, Value)]) -> bool {
     accounts.iter().any(|(account, _)| {

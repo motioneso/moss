@@ -278,15 +278,18 @@ fn is_email_scope(scope: &str) -> bool {
         || scope.starts_with("email.")
 }
 
-fn is_calendar_scope(scope: &str) -> bool {
+fn is_sync_calendar_scope(scope: &str) -> bool {
     matches!(
         scope,
         "https://www.googleapis.com/auth/calendar"
             | "https://www.googleapis.com/auth/calendar.readonly"
-            | "https://www.googleapis.com/auth/calendar.events"
             | "calendar"
             | "calendar.readonly"
     )
+}
+
+fn is_calendar_scope(scope: &str) -> bool {
+    is_sync_calendar_scope(scope) || scope == "https://www.googleapis.com/auth/calendar.events"
 }
 
 async fn has_active_gmail_imap(cx: &DataContext) -> Result<bool> {
@@ -538,7 +541,7 @@ async fn complete(
     };
     if calendar_only {
         granted.retain(|s| !is_email_scope(s));
-        if !granted.iter().any(|s| is_calendar_scope(s)) {
+        if !granted.iter().any(|s| is_sync_calendar_scope(s)) {
             diag::fail(
                 "connector-signin",
                 "google-complete",
@@ -596,22 +599,26 @@ async fn complete(
             .await?
         }
     };
-    if calendar_only {
-        if let Some(account_id) = account["id"].as_str() {
-            let key = moss_connectors::grants::key(account_id);
-            let value = json!({"email": false, "calendar": true});
-            cx.db()
-                .execute(
-                    "INSERT INTO app.preferences(owner_user_id, key, value_json, updated_at)
-                     VALUES (app.current_actor_user_id(), $1, $2, now())
-                     ON CONFLICT (owner_user_id, key) DO UPDATE
-                       SET value_json = EXCLUDED.value_json,
-                           revision = app.preferences.revision + 1,
-                           updated_at = EXCLUDED.updated_at",
-                    &[&key, &value],
-                )
-                .await?;
-        }
+    if let Some(account_id) = account["id"].as_str() {
+        let key = moss_connectors::grants::key(account_id);
+        let value = if calendar_only {
+            json!({"email": false, "calendar": true})
+        } else {
+            let has_email = granted.iter().any(|s| is_email_scope(s));
+            let has_calendar = granted.iter().any(|s| is_calendar_scope(s));
+            json!({"email": has_email, "calendar": has_calendar})
+        };
+        cx.db()
+            .execute(
+                "INSERT INTO app.preferences(owner_user_id, key, value_json, updated_at)
+                 VALUES (app.current_actor_user_id(), $1, $2, now())
+                 ON CONFLICT (owner_user_id, key) DO UPDATE
+                   SET value_json = EXCLUDED.value_json,
+                       revision = app.preferences.revision + 1,
+                       updated_at = EXCLUDED.updated_at",
+                &[&key, &value],
+            )
+            .await?;
     }
     cx.db()
         .execute(

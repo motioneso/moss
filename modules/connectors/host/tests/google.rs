@@ -490,6 +490,33 @@ fn personal_mode_with_gmail_imap_connects_calendar_only_and_avoids_duplicate_mai
     assert_eq!(gs, 200, "{grants}");
     assert_eq!(grants["email"], false, "{grants}");
     assert_eq!(grants["calendar"], true, "{grants}");
+    // Revoking imap-gmail and reconnecting Google with Mail + Calendar re-enables email grant.
+    let (rs, _) = f.route(
+        f.a,
+        "POST",
+        "/accounts/:id/revoke",
+        Some(&gmail_imap_id.to_string()),
+        Value::Null,
+    );
+    assert_eq!(rs, 200);
+    f.fake.set_token_scope(Some(
+        "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar",
+    ));
+    let reconnected = f.connect(f.a, "code-full-after-revoke");
+    assert_eq!(reconnected["id"], google_id);
+    let (gs2, grants2) = f.route(
+        f.a,
+        "GET",
+        "/accounts/:id/feature-grants",
+        Some(google_id),
+        Value::Null,
+    );
+    assert_eq!(gs2, 200, "{grants2}");
+    assert_eq!(
+        grants2["email"], true,
+        "reconnecting Google after revoking imap-gmail must clear stale email:false grant: {grants2}"
+    );
+    assert_eq!(grants2["calendar"], true, "{grants2}");
 }
 
 #[test]
