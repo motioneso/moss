@@ -362,7 +362,7 @@ pub async fn store_message(
     let source = message.source.as_str();
     db.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended(\
-            'chat:agent-msg:' || $1::text || ':' || $2 || ':' || $3, 0))",
+            'chat:agent-msg:' || $1::uuid::text || ':' || $2 || ':' || $3, 0))",
         &[&message.thread_id, &source, &message.source_id],
     )
     .await?;
