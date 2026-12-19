@@ -95,11 +95,7 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                     }],
                 });
                 let running = moss_shell_contract::settings::Running { modules: d.can_install_modules, jobs: HOST_JOBS.get().is_some() };
-                shell.settings = moss_shell_contract::settings::settings_groups_with(
-                    shell.account.is_admin,
-                    running,
-                    module_settings_panes(d.modules.clone(), access.clone(), shell.account.is_admin).await,
-                );
+                shell.settings = moss_shell_contract::settings::settings_groups(shell.account.is_admin, running);
                 let is_owner = cx
                     .db()
                     .query_opt("SELECT is_bootstrap_owner FROM app.users WHERE id=$1::uuid", &[&access.actor_user_id()])
@@ -108,6 +104,14 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                     .flatten()
                     .is_some_and(|r| r.get::<_, bool>(0));
                 cx.commit().await?;
+                // After the commit: the module reads open their own database connections.
+                if running.modules {
+                    shell.settings = moss_shell_contract::settings::settings_groups_with(
+                        shell.account.is_admin,
+                        running,
+                        module_settings_panes(d.modules.clone(), access.clone(), shell.account.is_admin).await,
+                    );
+                }
                 if let Some(queue) = HOST_JOBS.get() {
                     let _ = moss_host_jobs::ensure_schedules(queue, access.actor_user_id()).await;
                     proactive_scan::reconcile(&d.platform.app, queue, access.actor_user_id()).await;
@@ -368,11 +372,15 @@ fn module_settings_panes_now(
                 .settings
                 .iter()
                 .filter_map(|s| {
+                    let path = s["path"].as_str()?;
+                    // A page the module has no screen for would answer 404 when opened.
+                    m.manifest.screens.contains_key(path).then_some(())?;
                     Some(ModuleSetting {
                         module: m.manifest.id.clone(),
                         label: s["label"].as_str()?.to_owned(),
-                        path: s["path"].as_str()?.to_owned(),
-                        scope: s["scope"].as_str().unwrap_or("user").to_owned(),
+                        path: path.to_owned(),
+                        // Like the module catalog: no scope is not a page for everyone.
+                        scope: s["scope"].as_str().unwrap_or_default().to_owned(),
                     })
                 })
                 .collect::<Vec<_>>()

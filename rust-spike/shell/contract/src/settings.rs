@@ -73,7 +73,6 @@ pub fn module_panes(
         };
         if name.is_empty()
             || page.path.contains(['?', '#'])
-            || page.path.starts_with("//")
             || pane_for_path(&page.path).is_some()
             || panes.iter().any(|p| p.href == page.path)
         {
