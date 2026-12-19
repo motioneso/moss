@@ -251,8 +251,7 @@ pub fn resolve_turn_call(
     wire_name: &str,
     arguments: &Value,
     ask_first: &dyn Fn(&str, &str) -> bool,
-            &|_, _| true,
-        ) -> Option<ResolvedToolCall> {
+) -> Option<ResolvedToolCall> {
     let def = defs.iter().find(|d| d.name == wire_name)?;
     let yolo = provenance.yolo_active();
     let tainted = provenance.is_tainted(thread);
