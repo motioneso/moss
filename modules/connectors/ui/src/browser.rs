@@ -93,6 +93,19 @@ pub fn Connections() -> impl IntoView {
             refresh();
         });
     });
+    let on_revoke = Callback::new(move |id: String| {
+        busy.set(true);
+        spawn_local(async move {
+            if request("POST", &format!("/accounts/{id}/revoke"), json!({}))
+                .await
+                .is_err()
+            {
+                failed.set(true);
+            }
+            busy.set(false);
+            refresh();
+        });
+    });
     // The account whose deletion is awaiting confirmation: id, name, saved emails, saved events.
     let pending = RwSignal::new(None::<(String, String, u64, u64)>);
     let on_delete = Callback::new(move |id: String| {
@@ -326,7 +339,7 @@ pub fn Connections() -> impl IntoView {
                     on_confirm=on_confirm_delete on_cancel=on_cancel_delete/>
             })}
             {move || rows.get().map(|accounts| view! {
-                <AccountList accounts busy=busy.into() on_switch on_delete/>
+                <AccountList accounts busy=busy.into() on_switch on_revoke on_delete/>
             })}
         </main>
     }

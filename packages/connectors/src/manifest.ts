@@ -68,7 +68,7 @@ export const connectorsModuleManifest = {
       "sql/0248_connector_email_history_id.sql",
       "sql/0331_outlook_browser_calendar.sql",
       "sql/0332_connector_imap_gmail.sql",
-      "sql/0375_connector_account_delete.sql"
+      "sql/0376_connector_account_delete.sql"
     ],
     migrationDirectories: ["packages/connectors/sql"],
     ownedTables: [

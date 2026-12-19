@@ -111,8 +111,6 @@ async fn prune(cx: &DataContext, p: &Value) -> Result<Value> {
     Ok(json!({"deleted":deleted}))
 }
 
-/// The account's Outlook mirror rows whose external id starts with `prefix`, with only the
-/// metadata keys the import reads. Rows belong to the caller by row-level security.
 /// How many events the account has cached for the caller. Row-level security keeps another
 /// person's rows out of the count.
 async fn count(cx: &DataContext, p: &Value) -> Result<Value> {
@@ -129,6 +127,8 @@ async fn count(cx: &DataContext, p: &Value) -> Result<Value> {
     Ok(json!({"count":row.get::<_, i64>(0)}))
 }
 
+/// The account's Outlook mirror rows whose external id starts with `prefix`, with only the
+/// metadata keys the import reads. Rows belong to the caller by row-level security.
 async fn mirror_rows(cx: &DataContext, p: &Value) -> Result<Value> {
     let (Ok(account), Some(prefix)) = (
         Uuid::parse_str(text(p, "connectorAccountId")?),

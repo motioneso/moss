@@ -10,6 +10,7 @@ pub fn AccountRow(
     grants: Value,
     busy: Signal<bool>,
     on_switch: Callback<(String, String, bool)>,
+    on_revoke: Callback<String>,
     on_delete: Callback<String>,
 ) -> impl IntoView {
     let id = account["id"].as_str().unwrap_or("").to_string();
@@ -38,6 +39,7 @@ pub fn AccountRow(
             }
         })
         .collect_view();
+    let revoke_id = id.clone();
     let delete_id = id.clone();
     view! {
         <li class="conn-row" data-account=id>
@@ -50,6 +52,10 @@ pub fn AccountRow(
             })}
             <div class="conn-row__switches">{switches}</div>
             <div class="conn-row__actions">
+                {(!revoked).then(|| view! {
+                    <Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=busy
+                        on_click=Callback::new(move |_| on_revoke.run(revoke_id.clone()))>"Revoke"</Button>
+                })}
                 <Button variant=ButtonVariant::Danger size=ButtonSize::Small disabled=busy
                     on_click=Callback::new(move |_| on_delete.run(delete_id.clone()))>"Delete"</Button>
             </div>
@@ -62,6 +68,7 @@ pub fn AccountList(
     accounts: Vec<(Value, Value)>,
     busy: Signal<bool>,
     on_switch: Callback<(String, String, bool)>,
+    on_revoke: Callback<String>,
     on_delete: Callback<String>,
 ) -> impl IntoView {
     if accounts.is_empty() {
@@ -74,7 +81,7 @@ pub fn AccountList(
     view! {
         <ul class="conn-list">
             {accounts.into_iter().map(|(account, grants)| view! {
-                <AccountRow account grants busy on_switch on_delete/>
+                <AccountRow account grants busy on_switch on_revoke on_delete/>
             }).collect_view()}
         </ul>
     }

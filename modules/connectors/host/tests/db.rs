@@ -531,6 +531,18 @@ fn deleting_a_connection_removes_its_secret_saved_copies_and_settings() {
             )
             .await
             .unwrap();
+        // A finished refresh that touched this account must not block the delete.
+        f.root
+            .execute(
+                "WITH r AS (
+                   INSERT INTO app.connector_email_refreshes(id,owner_user_id,status,completed_at)
+                   VALUES (gen_random_uuid(),$2,'succeeded',now()) RETURNING id)
+                 INSERT INTO app.connector_email_refresh_accounts(refresh_id,owner_user_id,account_id,provider_type,status,completed_at)
+                 SELECT id,$2,$1,'imap','succeeded',now() FROM r",
+                &[&id, &f.a],
+            )
+            .await
+            .unwrap();
     });
     // Another person cannot delete it.
     let refused = f.call(
@@ -559,6 +571,10 @@ fn deleting_a_connection_removes_its_secret_saved_copies_and_settings() {
     assert_eq!(left("app.connector_accounts", "id"), 0);
     assert_eq!(left("app.email_messages", "connector_account_id"), 0);
     assert_eq!(left("app.calendar_events", "connector_account_id"), 0);
+    assert_eq!(
+        left("app.connector_email_refresh_accounts", "account_id"),
+        0
+    );
     assert!(f
         .call(
             f.a,

@@ -8,7 +8,7 @@ fn account(id: &str, status: &str, sync: Value, scopes: Value) -> Value {
 }
 fn render(accounts: Vec<(Value, Value)>) -> String {
     view! {<AccountList accounts busy=Signal::derive(|| false)
-    on_switch=Callback::new(|_| {}) on_delete=Callback::new(|_| {})/>}
+    on_switch=Callback::new(|_| {}) on_revoke=Callback::new(|_| {}) on_delete=Callback::new(|_| {})/>}
     .to_html()
 }
 
@@ -54,6 +54,10 @@ fn rows_show_switches_only_for_offered_features_and_default_on() {
     assert!(html.contains("Calendar for Google"));
     assert!(!html.contains("Email for Google"));
     assert!(html.contains("Delete<"));
+    assert!(
+        html.contains("Revoke<"),
+        "an active row keeps Revoke: {html}"
+    );
     let off = render(vec![(
         account("c", "active", json!(null), json!(["calendar.read"])),
         json!({"calendar":false}),

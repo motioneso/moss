@@ -120,7 +120,7 @@
       "sql/0248_connector_email_history_id.sql",
       "sql/0331_outlook_browser_calendar.sql",
       "sql/0332_connector_imap_gmail.sql",
-      "sql/0375_connector_account_delete.sql"
+      "sql/0376_connector_account_delete.sql"
     ],
     "ledger": "core-legacy",
     "access": {
@@ -748,7 +748,7 @@
       }
     },
     "gmail.searchLive": {
-      "description": "Search the user's live mail (Gmail by app password, or Google sign-in). Returns bounded message metadata and snippets, not full bodies. When no working mail connection exists it answers with a plain reason; repeat it and point the person to Connections, Connect Gmail (app password).",
+      "description": "Search the user's live mail (Gmail by app password, or Google sign-in). Returns bounded message metadata and snippets, not full bodies. An app-password search covers only the newest 40 messages and says so in a note when older mail was not checked. When no working mail connection exists it answers with a plain reason; repeat it and point the person to Connections, Connect Gmail (app password).",
       "risk": "read",
       "inputSchema": {
         "type": "object",
@@ -981,7 +981,7 @@
       "label": "Connections",
       "path": "/settings/connections",
       "scope": "user",
-      "description": "Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Gmail (app password over IMAP with IDLE push) and Connect Google (OAuth for Calendar and full Google access) are offered here. Other IMAP providers connect through the connection service; Outlook calendar is not offered on this screen yet."
+      "description": "Opens at /settings/connections in the Rust app (the old TypeScript app used a section= address); it is listed in Settings under Modules. Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Gmail (app password over IMAP with IDLE push) and Connect Google (OAuth for Calendar and full Google access) are offered here. Other IMAP providers connect through the connection service; Outlook calendar is not offered on this screen yet."
     }
   ],
   "lifecycle": {

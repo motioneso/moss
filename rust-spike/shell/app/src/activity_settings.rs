@@ -263,6 +263,12 @@ impl Event<'_> {
             },
             server_log::AGENTS_LINK => format!("{who} linked herdr"),
             server_log::AGENTS_UNLINK => "Moss unlinked herdr".to_owned(),
+            server_log::AGENTS_IMPORT => match short(self.metadata, "action").as_deref() {
+                Some("start") => format!("{who} started importing agent history"),
+                Some("pause") => format!("{who} paused importing agent history"),
+                Some("resume") => format!("{who} resumed importing agent history"),
+                _ => format!("{who} updated agent history import"),
+            },
             _ => format!("{who} changed a server setting"),
         }
     }

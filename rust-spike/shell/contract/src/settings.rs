@@ -42,6 +42,53 @@ pub struct Running {
     pub jobs: bool,
 }
 
+/// The group that holds the settings pages installed modules declare.
+pub const MODULE_GROUP: &str = "module-settings";
+
+/// One settings page an installed module declares in its manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleSetting {
+    pub module: String,
+    pub label: String,
+    pub path: String,
+    /// `"user"` for a page everyone sees, `"admin"` for one only administrators see.
+    pub scope: String,
+}
+
+/// The Settings panes for the pages the actor's installed, enabled modules declare. A module
+/// is listed by its first page this actor may open, the one its cog opens. A path is listed
+/// only when it is a settings address the shell can open (`/settings/<name>`) and no built-in
+/// pane owns it; the first module to declare an address keeps it.
+pub fn module_panes(
+    is_admin: bool,
+    modules: impl IntoIterator<Item = Vec<ModuleSetting>>,
+) -> Vec<SettingsPane> {
+    let mut panes: Vec<SettingsPane> = Vec::new();
+    for pages in modules {
+        let Some(page) = pages.iter().find(|s| is_admin || s.scope == "user") else {
+            continue;
+        };
+        let Some(name) = page.path.strip_prefix("/settings/") else {
+            continue;
+        };
+        if name.is_empty()
+            || page.path.contains(['?', '#'])
+            || pane_for_path(&page.path).is_some()
+            || panes.iter().any(|p| p.href == page.path)
+        {
+            continue;
+        }
+        panes.push(SettingsPane {
+            slug: format!("module-{}", page.module),
+            label: page.label.clone(),
+            icon: "package".into(),
+            href: page.path.clone(),
+        });
+    }
+    panes.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
+    panes
+}
+
 struct PaneDef {
     group: &'static str,
     slug: &'static str,
@@ -51,9 +98,10 @@ struct PaneDef {
     access: PaneAccess,
 }
 
-const GROUPS: [(&str, &str, bool); 3] = [
+const GROUPS: [(&str, &str, bool); 4] = [
     ("you", "You", false),
     ("server", "This server", false),
+    (MODULE_GROUP, "Modules", false),
     ("computer", "This computer", true),
 ];
 
@@ -204,6 +252,15 @@ pub fn pane_access(slug: &str) -> Option<PaneAccess> {
 
 /// The index for one actor. Groups left empty are dropped.
 pub fn settings_groups(is_admin: bool, running: Running) -> Vec<SettingsGroup> {
+    settings_groups_with(is_admin, running, Vec::new())
+}
+
+/// The index for one actor, with the panes their installed modules add.
+pub fn settings_groups_with(
+    is_admin: bool,
+    running: Running,
+    module_panes: Vec<SettingsPane>,
+) -> Vec<SettingsGroup> {
     let visible = |access: PaneAccess| match access {
         PaneAccess::Everyone => true,
         PaneAccess::WithModules => running.modules,
@@ -216,16 +273,20 @@ pub fn settings_groups(is_admin: bool, running: Running) -> Vec<SettingsGroup> {
             key: key.into(),
             label: label.into(),
             desktop_only,
-            panes: PANES
-                .iter()
-                .filter(|p| p.group == key && visible(p.access))
-                .map(|p| SettingsPane {
-                    slug: p.slug.into(),
-                    label: p.label.into(),
-                    icon: p.icon.into(),
-                    href: p.href.into(),
-                })
-                .collect(),
+            panes: if key == MODULE_GROUP {
+                module_panes.clone()
+            } else {
+                PANES
+                    .iter()
+                    .filter(|p| p.group == key && visible(p.access))
+                    .map(|p| SettingsPane {
+                        slug: p.slug.into(),
+                        label: p.label.into(),
+                        icon: p.icon.into(),
+                        href: p.href.into(),
+                    })
+                    .collect()
+            },
         })
         .filter(|g| !g.panes.is_empty())
         .collect()
@@ -282,7 +343,20 @@ mod tests {
         }
         assert_eq!(
             slugs(&settings_groups(false, ALL)),
-            ["profile", "appearance", "assistant", "alerts", "data", "activity", "whatsnew", "ai", "modules", "devices", "desktop", "servers"]
+            [
+                "profile",
+                "appearance",
+                "assistant",
+                "alerts",
+                "data",
+                "activity",
+                "whatsnew",
+                "ai",
+                "modules",
+                "devices",
+                "desktop",
+                "servers"
+            ]
         );
     }
 
@@ -290,8 +364,104 @@ mod tests {
     fn an_admin_gets_every_pane_in_spec_order() {
         assert_eq!(
             slugs(&settings_groups(true, ALL)),
-            ["profile", "appearance", "assistant", "alerts", "data", "activity", "whatsnew", "ai", "people", "modules", "sharing", "backups", "updates", "devices", "log", "desktop", "servers"]
+            [
+                "profile",
+                "appearance",
+                "assistant",
+                "alerts",
+                "data",
+                "activity",
+                "whatsnew",
+                "ai",
+                "people",
+                "modules",
+                "sharing",
+                "backups",
+                "updates",
+                "devices",
+                "log",
+                "desktop",
+                "servers"
+            ]
         );
+    }
+
+    fn setting(module: &str, label: &str, path: &str, scope: &str) -> ModuleSetting {
+        ModuleSetting {
+            module: module.into(),
+            label: label.into(),
+            path: path.into(),
+            scope: scope.into(),
+        }
+    }
+
+    #[test]
+    fn the_menu_lists_connections_from_the_connectors_module() {
+        let panes = module_panes(
+            false,
+            [vec![setting(
+                "connectors",
+                "Connections",
+                "/settings/connections",
+                "user",
+            )]],
+        );
+        let groups = settings_groups_with(false, ALL, panes);
+        let links: Vec<_> = groups
+            .iter()
+            .flat_map(|g| g.panes.iter())
+            .map(|p| (p.label.as_str(), p.href.as_str()))
+            .collect();
+        assert!(
+            links.contains(&("Connections", "/settings/connections")),
+            "{links:?}"
+        );
+        // Without the module the pane is not offered.
+        assert!(!slugs(&settings_groups(false, ALL)).contains(&"module-connectors"));
+    }
+
+    #[test]
+    fn module_panes_skip_pages_the_shell_cannot_open_or_the_actor_may_not_see() {
+        let modules = || {
+            vec![
+                vec![setting("notes", "Notes folder", "/settings/notes", "user")],
+                vec![setting("tasks", "Task settings", "/tasks", "user")],
+                vec![setting(
+                    "goals",
+                    "Goals",
+                    "/settings?section=modules&module=goals",
+                    "user",
+                )],
+                vec![setting(
+                    "scratchpad",
+                    "Scratchpad",
+                    "/scratchpad-settings",
+                    "user",
+                )],
+                vec![setting("fake", "Profile", "/settings/profile", "user")],
+                vec![setting("dup", "Notes again", "/settings/notes", "user")],
+                vec![
+                    setting(
+                        "memory",
+                        "Memory search model",
+                        "/settings/memory/search-model",
+                        "admin",
+                    ),
+                    setting("memory", "Memory", "/settings/memory", "user"),
+                ],
+            ]
+        };
+        let member: Vec<_> = module_panes(false, modules())
+            .into_iter()
+            .map(|p| p.href)
+            .collect();
+        assert_eq!(member, ["/settings/memory", "/settings/notes"]);
+        // An admin gets a module's first page, which is the admin one for Memory.
+        let admin: Vec<_> = module_panes(true, modules())
+            .into_iter()
+            .map(|p| p.href)
+            .collect();
+        assert_eq!(admin, ["/settings/memory/search-model", "/settings/notes"]);
     }
 
     #[test]
@@ -320,8 +490,14 @@ mod tests {
         assert_eq!(pane_for_path("/settings/export"), Some(Some("data")));
         assert_eq!(pane_for_path("/settings/data"), Some(Some("data")));
         assert_eq!(pane_for_path("/settings/profile"), Some(Some("profile")));
-        assert_eq!(pane_for_path("/settings/appearance"), Some(Some("appearance")));
-        assert_eq!(pane_for_path("/settings/assistant"), Some(Some("assistant")));
+        assert_eq!(
+            pane_for_path("/settings/appearance"),
+            Some(Some("appearance"))
+        );
+        assert_eq!(
+            pane_for_path("/settings/assistant"),
+            Some(Some("assistant"))
+        );
         assert_eq!(pane_for_path("/settings/alerts"), Some(Some("alerts")));
         assert_eq!(pane_for_path("/settings/sharing"), Some(Some("sharing")));
         assert_eq!(pane_for_path("/settings/backups"), Some(Some("backups")));

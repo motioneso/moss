@@ -17,6 +17,10 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/api/agents/link", get(agents_routes::get_link).post(agents_routes::post_link))
         .route("/api/agents/overview", get(agents_routes::get_overview))
         .route("/api/agents/spaces/{id}", axum::routing::put(agents_routes::put_space))
+        .route("/api/agents/threads/{id}/messages", get(agents_routes::get_thread_messages))
+        .route("/api/agents/import", get(agents_routes::get_import).post(agents_routes::post_import))
+        .route("/api/agents/import/pause", post(agents_routes::post_import_pause))
+        .route("/api/agents/import/resume", post(agents_routes::post_import_resume))
         .route("/api/notifications", get(notifications::list))
         .route("/api/notifications/{id}/read", axum::routing::patch(notifications::mark_read))
         .route("/api/notifications/read-all", axum::routing::patch(notifications::mark_all))
@@ -104,6 +108,14 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                     .flatten()
                     .is_some_and(|r| r.get::<_, bool>(0));
                 cx.commit().await?;
+                // After the commit: the module reads open their own database connections.
+                if running.modules {
+                    shell.settings = moss_shell_contract::settings::settings_groups_with(
+                        shell.account.is_admin,
+                        running,
+                        module_settings_panes(d.modules.clone(), access.clone(), shell.account.is_admin).await,
+                    );
+                }
                 if let Some(queue) = HOST_JOBS.get() {
                     let _ = moss_host_jobs::ensure_schedules(queue, access.actor_user_id()).await;
                     proactive_scan::reconcile(&d.platform.app, queue, access.actor_user_id()).await;
@@ -320,4 +332,62 @@ async fn service_worker() -> Response {
         include_str!("../assets/service-worker.js"),
     )
         .into_response()
+}
+
+/// The Settings panes for the pages this person's installed, enabled modules declare.
+async fn module_settings_panes(
+    slot: crate::modules::Slot,
+    access: AccessContext,
+    is_admin: bool,
+) -> Vec<moss_shell_contract::settings::SettingsPane> {
+    tokio::task::spawn_blocking(move || module_settings_panes_now(&slot, &access, is_admin))
+        .await
+        .unwrap_or_default()
+}
+
+fn module_settings_panes_now(
+    slot: &crate::modules::Slot,
+    access: &AccessContext,
+    is_admin: bool,
+) -> Vec<moss_shell_contract::settings::SettingsPane> {
+    use moss_shell_contract::settings::{module_panes, ModuleSetting};
+    let application = slot
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|m| m.application.clone()));
+    let Some(application) = application else {
+        return Vec::new();
+    };
+    let Ok(installed) = application.installer.installed_for(access) else {
+        return Vec::new();
+    };
+    let pages = installed
+        .into_iter()
+        .filter(|m| !m.is_blocked())
+        .filter(|m| {
+            application
+                .installer
+                .switch_state(access, &m.manifest.id)
+                .map(|s| s.enabled && !s.blocked)
+                .unwrap_or(false)
+        })
+        .map(|m| {
+            m.manifest
+                .settings
+                .iter()
+                .filter_map(|s| {
+                    let path = s["path"].as_str()?;
+                    // A page the module has no screen for would answer 404 when opened.
+                    m.manifest.screens.contains_key(path).then_some(())?;
+                    Some(ModuleSetting {
+                        module: m.manifest.id.clone(),
+                        label: s["label"].as_str()?.to_owned(),
+                        path: path.to_owned(),
+                        // Like the module catalog: no scope is not a page for everyone.
+                        scope: s["scope"].as_str().unwrap_or_default().to_owned(),
+                    })
+                })
+                .collect::<Vec<_>>()
+        });
+    module_panes(is_admin, pages)
 }

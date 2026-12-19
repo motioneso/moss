@@ -27,6 +27,9 @@ const NOT_CONNECTED: &str =
 const GOOGLE_REVOKED: &str = "The Google connection is revoked. Reconnect it or remove it in Connections, or connect Gmail with an app password.";
 const APP_PASSWORD_REJECTED: &str =
     "Gmail rejected the app password. Connect Gmail again with a new app password in Connections.";
+const GOOGLE_ERRORED: &str = "The Google connection has a problem. Remove it in Connections and connect Gmail with an app password.";
+const APP_PASSWORD_ERRORED: &str =
+    "The Gmail app-password connection has a problem. Try again shortly, or connect Gmail again in Connections.";
 const UNREACHABLE: &str = "Your mail could not be reached. Try again shortly.";
 const MAIL_NOT_CONNECTED: &str = "MAIL_NOT_CONNECTED";
 /// A live mail search reads this many of the newest messages from an app-password connection.
@@ -52,16 +55,21 @@ struct Pick {
 
 /// Why no mail account can answer, from the accounts the person has.
 fn nothing_usable(accounts: &[&Value]) -> &'static str {
-    let google_gone = accounts
-        .iter()
-        .any(|a| a["providerId"] == "google" && a["status"] != "active");
-    let app_password_gone = accounts
-        .iter()
-        .any(|a| a["providerType"] == "imap" && a["status"] != "active");
-    if app_password_gone && !google_gone {
+    let broken = |is: &dyn Fn(&Value) -> bool, status: &str| {
+        accounts.iter().any(|a| is(a) && a["status"] == status)
+    };
+    let google = |a: &Value| a["providerId"] == "google";
+    let imap = |a: &Value| a["providerType"] == "imap";
+    if broken(&imap, "revoked") && !broken(&google, "revoked") && !broken(&google, "error") {
         APP_PASSWORD_REJECTED
-    } else if google_gone {
+    } else if broken(&google, "revoked") {
         GOOGLE_REVOKED
+    } else if broken(&google, "error") {
+        GOOGLE_ERRORED
+    } else if broken(&imap, "revoked") {
+        APP_PASSWORD_REJECTED
+    } else if broken(&imap, "error") {
+        APP_PASSWORD_ERRORED
     } else {
         NOT_CONNECTED
     }
@@ -218,6 +226,7 @@ fn imap_search(host: &impl Host, id: &str, query: &str, limit: usize) -> Result<
         .filter_map(|k| k["uid"].as_u64())
         .collect();
     uids.sort_unstable_by(|a, b| b.cmp(a));
+    let searched_all = uids.len() <= IMAP_SCAN;
     uids.truncate(IMAP_SCAN);
     let read = kv(
         host,
@@ -239,7 +248,9 @@ fn imap_search(host: &impl Host, id: &str, query: &str, limit: usize) -> Result<
     found.sort_by(|a, b| b["receivedAt"].as_str().cmp(&a["receivedAt"].as_str()));
     found.truncate(limit);
     let skipped = read["failed"].as_array().map_or(0, Vec::len);
-    Ok(json!({"messages":found,"skipped":skipped}))
+    Ok(
+        json!({"messages":found,"skipped":skipped,"searchedNewest":uids.len(),"searchedAll":searched_all}),
+    )
 }
 
 pub fn search(host: &impl Host, input: &Value) -> Result<Value> {
@@ -263,7 +274,14 @@ pub fn search(host: &impl Host, input: &Value) -> Result<Value> {
         };
         match reason(pick.kind, &read) {
             None => {
-                return Ok(json!({"data":{"messages":read["messages"],"skipped":read["skipped"]}}))
+                let mut data = json!({"messages":read["messages"],"skipped":read["skipped"]});
+                if read["searchedAll"] == false {
+                    data["note"] = json!(format!(
+                        "Only the newest {} messages were searched; older mail was not checked.",
+                        read["searchedNewest"]
+                    ));
+                }
+                return Ok(json!({ "data": data }));
             }
             Some(text) => why = text,
         }

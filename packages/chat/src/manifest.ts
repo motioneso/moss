@@ -136,6 +136,8 @@ export const chatModuleManifest = {
           "app.heartbeat_findings",
           "app.heartbeat_mutes",
           "app.heartbeat_allowance_charges",
+          "app.agent_imported_notes",
+          "app.agent_import_runs",
           "app.agent_message_sources",
           "app.agent_threads",
           "app.agent_spaces",

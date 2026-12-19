@@ -171,12 +171,12 @@
     },
     {
       "id": "scratchpad.settings",
-      "description": "The pad header cog opens Scratchpad settings. Record a modified keyboard shortcut or reset it. Copy to my notes folder is disabled until a notes folder is connected; Connect one opens Connections.",
+      "description": "The pad header cog opens Scratchpad settings. Record a modified keyboard shortcut or reset it. Copy to my notes folder is disabled until a notes folder is connected; Connect one opens the Notes folder settings.",
       "remediations": [
         {
           "id": "scratchpad.settings.connect_notes_folder",
-          "description": "Connect a notes folder under Connections in Settings, then turn on copying the note to notes again.",
-          "path": "/settings?section=connections"
+          "description": "Connect a notes folder under Notes in Settings, then turn on copying the note to notes again.",
+          "path": "/settings/notes"
         }
       ],
       "errors": [

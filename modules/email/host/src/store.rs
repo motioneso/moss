@@ -332,8 +332,6 @@ async fn insert(cx: &DataContext, p: &Value) -> Result<Value> {
     }
 }
 
-/// Sync markers of the named cached messages of one account. `finished` repeats the old
-/// rule for a saved first-pass verdict, so a sync leaves an unchanged finished message alone.
 /// How many messages the account has cached for the caller. Row-level security keeps another
 /// person's rows out of the count.
 async fn cache_count(cx: &DataContext, p: &Value) -> Result<Value> {
@@ -350,6 +348,8 @@ async fn cache_count(cx: &DataContext, p: &Value) -> Result<Value> {
     Ok(json!({"count":row.get::<_, i64>(0)}))
 }
 
+/// Sync markers of the named cached messages of one account. `finished` repeats the old
+/// rule for a saved first-pass verdict, so a sync leaves an unchanged finished message alone.
 async fn cache_keys(cx: &DataContext, p: &Value) -> Result<Value> {
     let Ok(account) = Uuid::parse_str(text(p, "connectorAccountId")?) else {
         return Ok(json!([]));

@@ -173,6 +173,43 @@ fn only_a_revoked_google_connection_says_to_reconnect_or_remove_it() {
 }
 
 #[test]
+fn an_errored_connection_is_not_called_revoked_or_rejected() {
+    let mut h = imap_host();
+    h.accounts =
+        json!([{"id":"old","providerId":"google","providerType":"google","status":"error"}]);
+    let said = search(&h, &json!({})).unwrap()["data"]["error"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        said.contains("problem") && !said.contains("revoked"),
+        "{said}"
+    );
+    h.accounts =
+        json!([{"id":"mail","providerId":"imap-gmail","providerType":"imap","status":"error"}]);
+    let said = search(&h, &json!({})).unwrap()["data"]["error"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        said.contains("problem") && !said.contains("rejected"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_long_mailbox_says_only_the_newest_messages_were_searched() {
+    let mut h = imap_host();
+    let keys: Vec<Value> = (1..=60).map(|u| json!({"uid":u,"size":9})).collect();
+    h.routes["connectors.imap-list"] = json!({"uidValidity":7,"truncated":false,"keys":keys});
+    let out = search(&h, &json!({})).unwrap();
+    let note = out["data"]["note"].as_str().unwrap_or("");
+    assert!(note.contains("newest 40"), "{out}");
+    let short = search(&imap_host(), &json!({})).unwrap();
+    assert!(short["data"]["note"].is_null(), "{short}");
+}
+
+#[test]
 fn an_app_password_message_is_read_by_its_search_id() {
     let h = imap_host();
     let out = message(&h, &json!({"id":"imap:mail:7:2"})).unwrap();

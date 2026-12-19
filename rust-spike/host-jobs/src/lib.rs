@@ -1,5 +1,8 @@
 //! Host job kinds that belong to no module: nightly purges and other upkeep the old server ran
 //! from its own worker. Payloads carry the owner id and the kind, never content.
+pub mod agents_export_file;
+pub mod agents_import;
+pub mod agents_keep;
 pub mod archive_job;
 pub mod chat_background_jobs;
 pub mod chat_jobs;
@@ -62,6 +65,8 @@ pub enum Job {
     DigestCompose,
     ChatJobNotify,
     ChatQueuedTurn,
+    AgentsKeepChat,
+    AgentsImport,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -433,6 +438,30 @@ pub const KINDS: &[Kind] = &[
         retention: 3600,
         ..PUSH
     },
+    Kind {
+        queue: agents_keep::AGENTS_KEEP_CHAT,
+        old_queue: "agents.keep-chat",
+        job: Job::AgentsKeepChat,
+        params: &[("threadId", Param::Uuid)],
+        retry_limit: 3,
+        retry_delay: 15,
+        backoff: true,
+        lease: 120,
+        retention: 600,
+        ..PUSH
+    },
+    Kind {
+        queue: agents_import::AGENTS_IMPORT,
+        old_queue: "agents.import",
+        job: Job::AgentsImport,
+        params: &[("runId", Param::Uuid)],
+        retry_limit: 0,
+        retry_delay: 30,
+        backoff: false,
+        lease: 900,
+        retention: 86400,
+        ..PUSH
+    },
 ];
 
 impl Kind {
@@ -643,6 +672,8 @@ impl JobHandler for HostJobs {
             Job::DigestCompose => self.digest_compose(actor.user_id()).await,
             Job::ChatJobNotify => self.chat_job_notify(actor.user_id(), params).await,
             Job::ChatQueuedTurn => self.chat_queued_turn(actor.user_id(), params).await,
+            Job::AgentsKeepChat => self.agents_keep_chat(actor.user_id(), params).await,
+            Job::AgentsImport => self.agents_import(actor.user_id(), params).await,
         }
     }
 }
