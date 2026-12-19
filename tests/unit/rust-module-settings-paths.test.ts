@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { CORE_APP_REMEDIATIONS, CORE_APP_SETTINGS, RUST_APP_SCREENS } from "@moss/shared";
 
 interface Manifest {
   id: string;
@@ -66,7 +67,7 @@ describe("Rust module settings ownership", () => {
         const path = join(folder, entry.name);
         if (entry.isDirectory()) {
           if (entry.name !== "node_modules" && entry.name !== "target") walk(path);
-        } else if (/\.(json|mjs|js|html)$/.test(entry.name)) {
+        } else if (/\.(json|mjs|js|html|rs)$/.test(entry.name)) {
           if (readFileSync(path, "utf8").includes("/settings?section=connections")) {
             stale.push(path);
           }
@@ -82,14 +83,14 @@ describe("Rust module settings ownership", () => {
     expect(connectors.settings?.map((setting) => setting.path)).toContain("/settings/connections");
   });
 
-  it("never points a module or the app map at the old /settings?section= addresses", () => {
+  it("never points a module or the Rust app map at the old /settings?section= addresses", () => {
     const stale: string[] = [];
     const walk = (folder: string) => {
       for (const entry of readdirSync(folder, { withFileTypes: true })) {
         const path = join(folder, entry.name);
         if (entry.isDirectory()) {
           if (entry.name !== "node_modules" && entry.name !== "target") walk(path);
-        } else if (/\.(json|mjs|js|html)$/.test(entry.name) && !entry.name.includes("test")) {
+        } else if (/\.(json|mjs|js|html|rs)$/.test(entry.name) && !entry.name.includes("test")) {
           const text = readFileSync(path, "utf8");
           // Commitments and Goals declare a cog with no page in the Rust app; left as they were.
           if (/\/settings\?section=(?!modules&module=(commitments|goals))/.test(text)) {
@@ -100,5 +101,28 @@ describe("Rust module settings ownership", () => {
     };
     walk("modules");
     expect(stale, "Rust Settings pages live at /settings/<name>").toEqual([]);
+
+    const staleRustScreens = RUST_APP_SCREENS.filter((s) =>
+      s.path.includes("/settings?section=")
+    ).map((s) => `${s.id}: ${s.path}`);
+    expect(staleRustScreens, "Rust app-map screens must use /settings/<name>").toEqual([]);
+
+    const staleRustRemedies = CORE_APP_REMEDIATIONS.filter(
+      (r) => r.runtime === "rust" && r.path?.includes("/settings?section=")
+    ).map((r) => `${r.id}: ${r.path}`);
+    expect(staleRustRemedies, "Rust app-map remediations must use /settings/<name>").toEqual([]);
+
+    const legacyConnections = CORE_APP_SETTINGS.filter(
+      (s) => s.path === "/settings?section=connections"
+    );
+    expect(legacyConnections.length).toBeGreaterThan(0);
+    for (const entry of legacyConnections) {
+      expect(
+        entry.description,
+        `Legacy TypeScript entry ${entry.id} must point Rust chat to /settings/connections`
+      ).toContain(
+        "Old TypeScript app only; in the Rust app Connections is at /settings/connections."
+      );
+    }
   });
 });
