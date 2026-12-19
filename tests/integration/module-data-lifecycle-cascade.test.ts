@@ -120,6 +120,8 @@ describe("dataLifecycle cascade-truth (#801 Phase A)", () => {
     const tableNames = cascadeTables.map((entry) => entry.table).sort();
     expect(tableNames).toEqual(
       [
+        "app.agent_import_runs",
+        "app.agent_imported_notes",
         "app.agent_links",
         "app.agent_message_sources",
         "app.agent_spaces",

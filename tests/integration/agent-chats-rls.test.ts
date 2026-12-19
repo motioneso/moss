@@ -293,3 +293,99 @@ describe("0374_agent_chats RLS, link lookup, share guard and worker inserts", ()
     ).rejects.toThrow(/agent chat threads cannot be shared/i);
   });
 });
+
+describe("0375_agent_import RLS and owner isolation", () => {
+  it("enables and forces RLS on agent_import_runs and agent_imported_notes", async () => {
+    const result = await bootstrapClient.query<{
+      relname: string;
+      relrowsecurity: boolean;
+      relforcerowsecurity: boolean;
+    }>(
+      `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'app'
+          AND c.relname IN ('agent_import_runs', 'agent_imported_notes')
+        ORDER BY c.relname`
+    );
+    expect(result.rows).toEqual([
+      { relname: "agent_import_runs", relrowsecurity: true, relforcerowsecurity: true },
+      { relname: "agent_imported_notes", relrowsecurity: true, relforcerowsecurity: true }
+    ]);
+  });
+
+  it("isolates import runs and imported notes per owner for both app and worker roles", async () => {
+    const runIdA = await asActor(appClient, ownerA, async (c) => {
+      const inserted = await c.query<{ id: string }>(
+        `INSERT INTO app.agent_import_runs (owner_user_id, state, import_notes, counts)
+         VALUES ($1, 'running', true, '{"chats":1}'::jsonb)
+         RETURNING id`,
+        [ownerA]
+      );
+      return inserted.rows[0]!.id;
+    });
+
+    await asActor(workerClient, ownerA, async (c) => {
+      await c.query(
+        `UPDATE app.agent_import_runs
+         SET state = 'done', counts = '{"chats":1,"notes":1}'::jsonb, finished_at = now()
+         WHERE id = $1`,
+        [runIdA]
+      );
+      await c.query(
+        `INSERT INTO app.agent_imported_notes (owner_user_id, space_id, note_id, vault_path)
+         VALUES ($1, 'space-a', 'note-1', 'Agents/space-a/note-1.md')`,
+        [ownerA]
+      );
+    });
+
+    // Account B sees zero rows for both roles.
+    for (const client of [appClient, workerClient]) {
+      const counts = await asActor(client, ownerB, async (c) => {
+        const runs = await c.query("SELECT * FROM app.agent_import_runs");
+        const notes = await c.query("SELECT * FROM app.agent_imported_notes");
+        return { runs: runs.rows.length, notes: notes.rows.length };
+      });
+      expect(counts).toEqual({ runs: 0, notes: 0 });
+    }
+
+    // Account B cannot insert or update rows owned by Account A under either role.
+    for (const client of [appClient, workerClient]) {
+      await expect(
+        asActor(client, ownerB, async (c) => {
+          await c.query(
+            `INSERT INTO app.agent_import_runs (owner_user_id, state, import_notes)
+             VALUES ($1, 'running', false)`,
+            [ownerA]
+          );
+        })
+      ).rejects.toMatchObject({ code: "42501" });
+
+      await expect(
+        asActor(client, ownerB, async (c) => {
+          await c.query(
+            `INSERT INTO app.agent_imported_notes (owner_user_id, space_id, note_id, vault_path)
+             VALUES ($1, 'space-a', 'forged', 'Agents/space-a/forged.md')`,
+            [ownerA]
+          );
+        })
+      ).rejects.toMatchObject({ code: "42501" });
+
+      const updated = await asActor(client, ownerB, async (c) => {
+        const r = await c.query(`UPDATE app.agent_import_runs SET state = 'paused' WHERE id = $1`, [
+          runIdA
+        ]);
+        return r.rowCount ?? 0;
+      });
+      expect(updated).toBe(0);
+    }
+
+    // Account A sees its own rows.
+    const countsA = await asActor(appClient, ownerA, async (c) => {
+      const runs = await c.query("SELECT * FROM app.agent_import_runs");
+      const notes = await c.query("SELECT * FROM app.agent_imported_notes");
+      return { runs: runs.rows.length, notes: notes.rows.length };
+    });
+    expect(countsA).toEqual({ runs: 1, notes: 1 });
+  });
+});
