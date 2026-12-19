@@ -91,7 +91,7 @@ const scratchClaudePath = join(scratchBin, "claude");
 writeFileSync(
   scratchClaudePath,
   `#!/usr/bin/env python3
-import ctypes, datetime, json, os, sys, uuid
+import ctypes, datetime, json, os, re, sys, uuid
 
 try:
     ctypes.CDLL("libc.so.6").prctl(15, b"claude\\x00", 0, 0, 0)
@@ -124,8 +124,12 @@ append_turn("assistant", "Scratch coordinator ready.")
 sys.stdout.write("Scratch coordinator ready.\\n")
 sys.stdout.flush()
 
-for line in sys.stdin:
-    text = line.strip()
+ansi = re.compile(r"\\x1b\\[[0-9;?]*[a-zA-Z~]")
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    text = ansi.sub("", line).strip()
     if not text:
         continue
     append_turn("user", text)
@@ -141,7 +145,6 @@ name: assistant
 description: Scratch coordinator for P4 live proof
 command: exec ${scratchClaudePath}
 ---
-Scratch coordinator.
 `;
 writeFileSync(join(scratchConfig, "herdr-core", "templates", "assistant.md"), templateBody);
 
@@ -454,14 +457,23 @@ try {
   // Give the background chat keeper a brief moment to register its initial watch.
   await delay(1000);
 
-  // 6. Proof A: write a line to the scratch coordinator through isolated herdr-core,
-  //    confirm it lands in GET /api/agents/threads/{id}/messages within 10 seconds.
+  // 6. Proof A: write a line to the scratch coordinator through isolated scratch shepherdr
+  //    (the same /api/action send path herdr's window uses), and confirm it lands in
+  //    GET /api/agents/threads/{id}/messages within 10 seconds.
   const marker = `scratch-p4-line-${randomUUID().slice(0, 8)}`;
-  const sentAt = Date.now();
-  execFileSync("hc", ["send", coordTermId, marker], {
-    env: isolatedHerdrEnv,
-    stdio: "ignore"
+  const coordChatKey = ovJson.spaces[0]!.coordinator!;
+  assert(coordChatKey, "expected coordinator chat key on scratch space");
+  const sendResp = await fetch(`http://127.0.0.1:${herdrPort}/api/action`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ type: "send", chat: coordChatKey, text: marker })
   });
+  const sendBody = await sendResp.text();
+  assert.equal(sendResp.status, 200, `scratch shepherdr send failed: ${sendBody}`);
+  const sentAt = Date.now();
 
   let keepElapsedMs = -1;
   let keptMessageCount = 0;
