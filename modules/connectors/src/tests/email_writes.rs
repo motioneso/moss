@@ -342,3 +342,33 @@ fn chat_adapter_keeps_saved_recipient_and_subject_in_fields() {
         .iter()
         .all(|(name, _)| !name.starts_with("connectors.write-")));
 }
+
+fn chat_card(h: &Script, tool: &str, body: &str) -> Value {
+    moss_connectors::chat::prepare(h, &json!({"tool":tool,"parameters":input(body)})).unwrap()
+}
+
+#[test]
+fn the_send_reply_chat_card_carries_its_title_and_the_whole_reply() {
+    let h = google(message());
+    let long = format!("Yes please. {}", "All the details. ".repeat(500));
+    let card = chat_card(&h, "email.sendReply", &long);
+    assert_eq!(card["title"], "Send this reply?");
+    // The whole text is shown, once, in the preview. Nothing is cut and no row repeats it.
+    assert_eq!(card["content"], long.as_str());
+    assert!(card["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|f| f["value"] != long.as_str()));
+    assert!(card["version"].as_str().is_some_and(|v| !v.is_empty()));
+}
+
+#[test]
+fn the_draft_chat_card_says_save_this_draft_not_send() {
+    let h = google(message());
+    let card = chat_card(&h, "email.draftReply", "Maybe later");
+    assert_eq!(card["title"], "Save this draft?");
+    assert_eq!(card["content"], "Maybe later");
+    let sent = chat_card(&h, "email.sendReply", "Maybe later");
+    assert_ne!(card["title"], sent["title"]);
+}

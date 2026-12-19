@@ -251,6 +251,7 @@ fn install_wide_storage_is_explicit_and_tools_cannot_lower_declared_risk() {
         "erase".into(),
         Tool {
             approval_version: false,
+            approval_switch: None,
             input_schema: None,
             card: None,
             description: "Erase data".into(),
@@ -462,6 +463,7 @@ fn installed_public_apis_events_tool_grants_and_account_routes_use_the_real_host
         "erase".into(),
         Tool {
             approval_version: false,
+            approval_switch: None,
             input_schema: None,
             card: None,
             description: "Erase".into(),

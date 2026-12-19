@@ -650,6 +650,10 @@
     "email.draftReply": {
       "description": "Save a reply to one cached email as a draft in the person's own mailbox. Input is the cached message id and the body only. The recipient, subject and thread come from the original message.",
       "risk": "write",
+      "approvalSwitch": {
+        "key": "save_draft",
+        "label": "Save a draft"
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -676,7 +680,11 @@
     },
     "email.sendReply": {
       "description": "Send a reply to one cached email from the person's own mailbox, to the original sender on the same thread. Sends only after the person approves the exact text shown.",
-      "risk": "destructive",
+      "risk": "outbound",
+      "approvalSwitch": {
+        "key": "send_reply",
+        "label": "Send a reply"
+      },
       "approvalVersion": true,
       "inputSchema": {
         "type": "object",

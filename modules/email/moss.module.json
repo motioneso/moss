@@ -161,9 +161,8 @@
       "path": "/draft-policy",
       "signIn": true,
       "chat": {
-        "class": "write",
-        "title": "Update email draft policy",
-        "content": "own"
+        "class": "blocked",
+        "blockedBecause": "self_authority"
       }
     },
     {

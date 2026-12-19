@@ -64,6 +64,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         is_external: false,
         execution_auto: true,
         confirm_under_yolo: false,
+        switch: None,
         family: Some(Some(FamilyFacts {
             default_tier: Tier::TrustedAuto,
             allowed_tiers: vec![Tier::TrustedAuto],
@@ -77,6 +78,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         is_external: false,
         execution_auto: false,
         confirm_under_yolo: true,
+        switch: None,
         family: Some(Some(FamilyFacts {
             default_tier: Tier::AlwaysConfirm,
             allowed_tiers: vec![Tier::TrustedAuto, Tier::AlwaysConfirm],
@@ -144,6 +146,7 @@ pub fn facts_for_entry(entry: &CatalogEntry) -> ToolFacts {
             is_external: true,
             execution_auto: false,
             confirm_under_yolo: true,
+            switch: None,
             family: Some(Some(FamilyFacts {
                 default_tier: Tier::AlwaysConfirm,
                 allowed_tiers: vec![Tier::AlwaysConfirm],
@@ -157,6 +160,7 @@ pub fn facts_for_entry(entry: &CatalogEntry) -> ToolFacts {
             is_external: false,
             execution_auto: true,
             confirm_under_yolo: false,
+            switch: None,
             family: Some(Some(FamilyFacts {
                 default_tier: Tier::TrustedAuto,
                 allowed_tiers: vec![Tier::TrustedAuto],
@@ -168,6 +172,7 @@ pub fn facts_for_entry(entry: &CatalogEntry) -> ToolFacts {
             is_external: false,
             execution_auto: true,
             confirm_under_yolo: false,
+            switch: None,
             family: Some(Some(FamilyFacts {
                 default_tier: Tier::TrustedAuto,
                 allowed_tiers: vec![Tier::TrustedAuto, Tier::AlwaysConfirm],
@@ -179,6 +184,7 @@ pub fn facts_for_entry(entry: &CatalogEntry) -> ToolFacts {
             is_external: false,
             execution_auto: false,
             confirm_under_yolo: true,
+            switch: None,
             family: Some(Some(FamilyFacts {
                 default_tier: Tier::AlwaysConfirm,
                 allowed_tiers: vec![Tier::AlwaysConfirm],

@@ -336,6 +336,19 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/m/briefings/heartbeat/mutes/{id}",
             "Unmute a briefing check-in topic",
         ),
+        // "Ask me first" switches (ask_first_routes.rs). Chat reads them and never changes them.
+        read(
+            "GET",
+            "/api/me/ask-first/{module}",
+            "Read which actions Moss asks you about first",
+        ),
+        blocked("PUT", "/api/me/ask-first/{module}/{key}", SelfAuthority),
+        read(
+            "GET",
+            "/api/m/{module}/ask-first",
+            "Read which of this module's actions Moss asks you about first",
+        ),
+        blocked("PUT", "/api/m/{module}/ask-first/{key}", SelfAuthority),
         // Module administration & catalog (module_*.rs)
         admin_read("GET", "/api/modules", "List installed modules"),
         admin_write(

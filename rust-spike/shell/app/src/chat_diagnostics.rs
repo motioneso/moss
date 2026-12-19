@@ -34,6 +34,7 @@ fn read_facts() -> ToolFacts {
         is_external: false,
         execution_auto: true,
         confirm_under_yolo: false,
+        switch: None,
         family: Some(Some(FamilyFacts {
             default_tier: Tier::TrustedAuto,
             allowed_tiers: vec![Tier::TrustedAuto],
