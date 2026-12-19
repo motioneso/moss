@@ -101,7 +101,20 @@ fn must_encode(set: Set, c: char) -> bool {
         Set::Path => matches!(c, '#' | '?' | '`' | '{' | '}'),
         Set::Userinfo => matches!(
             c,
-            '#' | '?' | '`' | '{' | '}' | '/' | ':' | ';' | '=' | '@' | '[' | '\\' | ']' | '^' | '|'
+            '#' | '?'
+                | '`'
+                | '{'
+                | '}'
+                | '/'
+                | ':'
+                | ';'
+                | '='
+                | '@'
+                | '['
+                | '\\'
+                | ']'
+                | '^'
+                | '|'
         ),
     }
 }
@@ -168,7 +181,11 @@ fn parse(input: &str) -> Option<Url> {
                 return None;
             }
             let trimmed = digits.trim_start_matches('0');
-            let value: u32 = if trimmed.is_empty() { 0 } else { trimmed.parse().ok()? };
+            let value: u32 = if trimmed.is_empty() {
+                0
+            } else {
+                trimmed.parse().ok()?
+            };
             if value > 65535 {
                 return None;
             }
@@ -249,7 +266,11 @@ fn normalise_path(raw: &str) -> String {
     let mut segments: Vec<String> = Vec::new();
     let parts: Vec<&str> = unified.split('/').collect();
     // A leading slash produces an empty first part. Absent path means "/".
-    let body = if parts.first() == Some(&"") { &parts[1..] } else { &parts[..] };
+    let body = if parts.first() == Some(&"") {
+        &parts[1..]
+    } else {
+        &parts[..]
+    };
     let last_index = body.len().saturating_sub(1);
     for (index, part) in body.iter().enumerate() {
         let lower = part.to_ascii_lowercase();
@@ -291,7 +312,11 @@ fn parse_host(text: &str) -> Option<String> {
     let decoded = String::from_utf8(percent_decode(text)).ok()?;
     let lowered = map_host_characters(&decoded).to_lowercase();
     let ascii = to_ascii_host(&lowered)?;
-    if ascii.is_empty() || ascii.chars().any(|c| FORBIDDEN_HOST.contains(&c) || c.is_ascii_control() || c == '\u{7f}') {
+    if ascii.is_empty()
+        || ascii
+            .chars()
+            .any(|c| FORBIDDEN_HOST.contains(&c) || c.is_ascii_control() || c == '\u{7f}')
+    {
         return None;
     }
     if ends_in_number(&ascii) {
@@ -334,7 +359,10 @@ fn parse_ipv6(text: &str) -> Option<[u16; 8]> {
                 }
                 let mut bytes = [0u16; 4];
                 for (k, part) in parts.iter().enumerate() {
-                    if part.is_empty() || part.len() > 3 || !part.chars().all(|c| c.is_ascii_digit()) {
+                    if part.is_empty()
+                        || part.len() > 3
+                        || !part.chars().all(|c| c.is_ascii_digit())
+                    {
                         return None;
                     }
                     let v: u16 = part.parse().ok()?;
@@ -346,7 +374,10 @@ fn parse_ipv6(text: &str) -> Option<[u16; 8]> {
                 out.push(bytes[0] << 8 | bytes[1]);
                 out.push(bytes[2] << 8 | bytes[3]);
             } else {
-                if piece.is_empty() || piece.len() > 4 || !piece.chars().all(|c| c.is_ascii_hexdigit()) {
+                if piece.is_empty()
+                    || piece.len() > 4
+                    || !piece.chars().all(|c| c.is_ascii_hexdigit())
+                {
                     return None;
                 }
                 out.push(u16::from_str_radix(piece, 16).ok()?);
@@ -394,11 +425,20 @@ fn format_ipv6(groups: &[u16; 8]) -> String {
             len = 0;
         }
     }
-    let hex = |g: &[u16]| g.iter().map(|v| format!("{v:x}")).collect::<Vec<_>>().join(":");
+    let hex = |g: &[u16]| {
+        g.iter()
+            .map(|v| format!("{v:x}"))
+            .collect::<Vec<_>>()
+            .join(":")
+    };
     if best_len < 2 {
         return hex(groups);
     }
-    format!("{}::{}", hex(&groups[..best_start]), hex(&groups[best_start + best_len..]))
+    format!(
+        "{}::{}",
+        hex(&groups[..best_start]),
+        hex(&groups[best_start + best_len..])
+    )
 }
 
 fn to_ascii_host(host: &str) -> Option<String> {
@@ -430,7 +470,13 @@ fn punycode(label: &str) -> Option<String> {
         output.push('-');
     }
     let (mut n, mut delta, mut bias) = (128u32, 0u32, 72u32);
-    let digit = |d: u32| (if d < 26 { b'a' + d as u8 } else { b'0' + (d - 26) as u8 }) as char;
+    let digit = |d: u32| {
+        (if d < 26 {
+            b'a' + d as u8
+        } else {
+            b'0' + (d - 26) as u8
+        }) as char
+    };
     let adapt = |mut delta: u32, count: u32, first: bool| {
         delta = if first { delta / DAMP } else { delta / 2 };
         delta += delta / count;
@@ -453,7 +499,13 @@ fn punycode(label: &str) -> Option<String> {
                 let mut q = delta;
                 let mut k = BASE;
                 loop {
-                    let t = if k <= bias { T_MIN } else if k >= bias + T_MAX { T_MAX } else { k - bias };
+                    let t = if k <= bias {
+                        T_MIN
+                    } else if k >= bias + T_MAX {
+                        T_MAX
+                    } else {
+                        k - bias
+                    };
                     if q < t {
                         break;
                     }
@@ -492,13 +544,14 @@ fn parse_ipv4_number(part: &str) -> Option<u64> {
     if part.is_empty() {
         return None;
     }
-    let (digits, radix) = if let Some(h) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
-        (h, 16)
-    } else if part.len() > 1 && part.starts_with('0') {
-        (&part[1..], 8)
-    } else {
-        (part, 10)
-    };
+    let (digits, radix) =
+        if let Some(h) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
+            (h, 16)
+        } else if part.len() > 1 && part.starts_with('0') {
+            (&part[1..], 8)
+        } else {
+            (part, 10)
+        };
     if digits.is_empty() {
         return Some(0);
     }

@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::gateway::{ToolDef, ToolFuture, ToolHost};
+use crate::gateway::{ResolveFuture, ToolDef, ToolFuture, ToolHost};
 
 pub(crate) struct TurnTools {
     account: String,
@@ -50,6 +50,16 @@ impl ToolHost for TurnTools {
             return vec![];
         }
         self.definitions.lock().unwrap().clone()
+    }
+
+    fn resolve(&self, account: &str, name: &str, args: &serde_json::Value) -> ResolveFuture {
+        if account != self.account {
+            return Box::pin(async { None });
+        }
+        if let Some(bridge) = self.bridge.lock().unwrap().clone() {
+            return bridge.resolve(account, name, args);
+        }
+        Box::pin(async { None })
     }
 
     fn call(&self, account: &str, name: &str, args: serde_json::Value) -> ToolFuture {

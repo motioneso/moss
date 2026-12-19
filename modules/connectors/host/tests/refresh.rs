@@ -56,7 +56,10 @@ struct Seen {
 
 impl Ports for Seen {
     fn invoke(&self, _: &CallScope, port: &str, request: &Request) -> anyhow::Result<Value> {
-        let name = request.parameters["name"].as_str().unwrap_or(&request.operation).to_string();
+        let name = request.parameters["name"]
+            .as_str()
+            .unwrap_or(&request.operation)
+            .to_string();
         self.calls.lock().unwrap().push(Call {
             port: port.into(),
             resource: request.resource.clone(),
@@ -72,9 +75,20 @@ impl Ports for Seen {
                     *left -= 1;
                     anyhow::bail!("queue refused");
                 }
-                let key = request.parameters["idempotencyKey"].as_str().unwrap_or("").to_string();
-                let fresh = self.keys.lock().unwrap().insert((request.resource.clone(), key));
-                if fresh { json!({"id":"job"}) } else { Value::Null }
+                let key = request.parameters["idempotencyKey"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                let fresh = self
+                    .keys
+                    .lock()
+                    .unwrap()
+                    .insert((request.resource.clone(), key));
+                if fresh {
+                    json!({"id":"job"})
+                } else {
+                    Value::Null
+                }
             }
             ("jobs", _) => json!({"id":Uuid::new_v4().to_string()}),
             ("api", "listCachedMessageKeys") => json!({"keys":[]}),
@@ -87,9 +101,6 @@ impl Ports for Seen {
 impl Seen {
     fn all(&self) -> Vec<Call> {
         self.calls.lock().unwrap().clone()
-    }
-    fn text(&self) -> String {
-        self.all().iter().map(|c| format!("{} {} {}", c.resource, c.operation, c.params)).collect()
     }
 }
 
@@ -107,7 +118,9 @@ struct Fixture {
 }
 
 fn der(id: &Identity) -> Vec<u8> {
-    CertificateDer::from_pem_slice(id.cert_pem.as_bytes()).unwrap().to_vec()
+    CertificateDer::from_pem_slice(id.cert_pem.as_bytes())
+        .unwrap()
+        .to_vec()
 }
 
 impl Fixture {
@@ -142,53 +155,140 @@ impl Fixture {
         };
         let seen = Arc::new(Seen::default());
         let build = |db: Database, worker: Database| {
-            let google = GoogleConfig::test_only_loopback(&fake.token_url()).unwrap().with_retry_delay(Duration::from_millis(5));
-            let imap = MailConfig::test_only_loopback(servers.clone(), vec![der(&tls::SELF_SIGNED)]).unwrap();
-            Arc::new(ConnectorsPorts::new(db, seen.clone(), KEY).unwrap().with_worker(worker).with_google(google).with_mail(imap))
+            let google = GoogleConfig::test_only_loopback(&fake.token_url())
+                .unwrap()
+                .with_retry_delay(Duration::from_millis(5));
+            let imap =
+                MailConfig::test_only_loopback(servers.clone(), vec![der(&tls::SELF_SIGNED)])
+                    .unwrap();
+            Arc::new(
+                ConnectorsPorts::new(db, seen.clone(), KEY)
+                    .unwrap()
+                    .with_worker(worker)
+                    .with_google(google)
+                    .with_mail(imap),
+            )
         };
         let ports = build(db, worker_db);
-        Self { rt, root, fake, mail, ports, seen, a, b, cursor: Mutex::new(0) }
+        Self {
+            rt,
+            root,
+            fake,
+            mail,
+            ports,
+            seen,
+            a,
+            b,
+            cursor: Mutex::new(0),
+        }
     }
 
     fn call(&self, actor: Uuid, entry: &str, payload: Value) -> Value {
-        let wasm = package::component(&std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM")).unwrap()).unwrap();
+        let wasm = package::component(
+            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
+                .unwrap(),
+        )
+        .unwrap();
         let out = Host::new(Limits::default())
             .unwrap()
-            .call(&wasm, Arc::new(package::manifest().unwrap()), AccessContext::new(actor, "refresh-proof"), self.ports.clone(), entry, &payload.to_string())
-            .unwrap_or_else(|e| panic!("{entry} {}: {e}", payload.to_string().chars().take(400).collect::<String>()));
+            .call(
+                &wasm,
+                Arc::new(package::manifest().unwrap()),
+                AccessContext::new(actor, "refresh-proof"),
+                self.ports.clone(),
+                entry,
+                &payload.to_string(),
+            )
+            .unwrap_or_else(|e| {
+                panic!(
+                    "{entry} {}: {e}",
+                    payload.to_string().chars().take(400).collect::<String>()
+                )
+            });
         serde_json::from_str(&out).unwrap()
     }
 
-    fn route(&self, actor: Uuid, method: &str, path: &str, params: Value, body: Value) -> (u64, Value) {
-        let reply = self.call(actor, "route", json!({"method":method,"path":path,"params":params,"query":{},"body":body}));
+    fn route(
+        &self,
+        actor: Uuid,
+        method: &str,
+        path: &str,
+        params: Value,
+        body: Value,
+    ) -> (u64, Value) {
+        let reply = self.call(
+            actor,
+            "route",
+            json!({"method":method,"path":path,"params":params,"query":{},"body":body}),
+        );
         (reply["status"].as_u64().unwrap(), reply["body"].clone())
     }
 
     fn start(&self, actor: Uuid, key: Uuid) -> (u64, Value) {
-        self.route(actor, "POST", "/email-refresh", json!({}), json!({"idempotencyKey":key.to_string()}))
+        self.route(
+            actor,
+            "POST",
+            "/email-refresh",
+            json!({}),
+            json!({"idempotencyKey":key.to_string()}),
+        )
     }
 
     fn status(&self, actor: Uuid, id: &str) -> (u64, Value) {
-        self.route(actor, "GET", "/email-refresh/:refresh_id", json!({"refresh_id":id}), Value::Null)
+        self.route(
+            actor,
+            "GET",
+            "/email-refresh/:refresh_id",
+            json!({"refresh_id":id}),
+            Value::Null,
+        )
     }
 
     /// Connects Google through the real route and gives the account the scopes a real grant has.
     fn google(&self, actor: Uuid, code: &str) -> Uuid {
         self.fake.issue_code(code);
-        let (status, body) = self.route(actor, "POST", "/google/authorize", json!({}), json!({"clientId":CLIENT_ID,"clientSecret":CLIENT_SECRET}));
+        let (status, body) = self.route(
+            actor,
+            "POST",
+            "/google/authorize",
+            json!({}),
+            json!({"clientId":CLIENT_ID,"clientSecret":CLIENT_SECRET}),
+        );
         assert_eq!(status, 200, "{body}");
         let url = url::Url::parse(body["authUrl"].as_str().unwrap()).unwrap();
-        let state = url.query_pairs().find(|(k, _)| k == "state").unwrap().1.to_string();
+        let state = url
+            .query_pairs()
+            .find(|(k, _)| k == "state")
+            .unwrap()
+            .1
+            .to_string();
         let pasted = format!("http://localhost:1/?code={code}&state={state}");
-        let (status, body) = self.route(actor, "POST", "/google/complete", json!({}), json!({"redirectUrl":pasted}));
+        let (status, body) = self.route(
+            actor,
+            "POST",
+            "/google/complete",
+            json!({}),
+            json!({"redirectUrl":pasted}),
+        );
         assert_eq!(status, 201, "{body}");
         let id: Uuid = body["account"]["id"].as_str().unwrap().parse().unwrap();
-        self.rt.block_on(self.root.execute("UPDATE app.connector_accounts SET scopes=$2 WHERE id=$1", &[&id, &vec![MODIFY.to_string()]])).unwrap();
+        self.rt
+            .block_on(self.root.execute(
+                "UPDATE app.connector_accounts SET scopes=$2 WHERE id=$1",
+                &[&id, &vec![MODIFY.to_string()]],
+            ))
+            .unwrap();
         id
     }
 
     fn imap(&self, actor: Uuid) -> Uuid {
-        let (status, body) = self.route(actor, "POST", "/imap/connect", json!({}), json!({"providerId":"imap-fastmail","username":USER,"password":PASSWORD}));
+        let (status, body) = self.route(
+            actor,
+            "POST",
+            "/imap/connect",
+            json!({}),
+            json!({"providerId":"imap-fastmail","username":USER,"password":PASSWORD}),
+        );
         assert_eq!(status, 201, "{body}");
         body["account"]["id"].as_str().unwrap().parse().unwrap()
     }
@@ -203,24 +303,41 @@ impl Fixture {
             *self.cursor.lock().unwrap() = all.len();
             let jobs: Vec<Call> = all[start..]
                 .iter()
-                .filter(|c| c.port == "jobs" && c.operation == "enqueue-options" && c.resource.starts_with("email-refresh-") && c.resource != "email-refresh-sweep")
+                .filter(|c| {
+                    c.port == "jobs"
+                        && c.operation == "enqueue-options"
+                        && c.resource.starts_with("email-refresh-")
+                        && c.resource != "email-refresh-sweep"
+                })
                 .cloned()
                 .collect();
             if jobs.is_empty() {
                 return;
             }
             for job in jobs {
-                let key = (job.resource.clone(), job.params["idempotencyKey"].to_string());
+                let key = (
+                    job.resource.clone(),
+                    job.params["idempotencyKey"].to_string(),
+                );
                 if !ran.insert(key) {
                     continue;
                 }
-                self.call(actor, "job", json!({"queue":job.resource,"parameters":job.params["params"]}));
+                self.call(
+                    actor,
+                    "job",
+                    json!({"queue":job.resource,"parameters":job.params["params"]}),
+                );
             }
         }
     }
 
     fn rows(&self, sql: &str) -> Vec<Value> {
-        self.rt.block_on(self.root.query(sql, &[])).unwrap().iter().map(|r| r.get(0)).collect()
+        self.rt
+            .block_on(self.root.query(sql, &[]))
+            .unwrap()
+            .iter()
+            .map(|r| r.get(0))
+            .collect()
     }
 
     /// Every row of the named refresh tables that belongs to this fixture's two people.
@@ -228,7 +345,12 @@ impl Fixture {
     fn mine(&self, tables: &[&str]) -> Vec<Value> {
         let sql = tables
             .iter()
-            .map(|t| format!("SELECT to_jsonb(t) FROM app.{t} t WHERE t.owner_user_id IN ('{}','{}')", self.a, self.b))
+            .map(|t| {
+                format!(
+                    "SELECT to_jsonb(t) FROM app.{t} t WHERE t.owner_user_id IN ('{}','{}')",
+                    self.a, self.b
+                )
+            })
             .collect::<Vec<_>>()
             .join(" UNION ALL ");
         self.rows(&sql)
@@ -236,7 +358,9 @@ impl Fixture {
 
     fn mail_body(&self) {
         let raw = format!("From: Alice <alice@example.com>\r\nTo: bob@example.com\r\nSubject: Hello\r\nMessage-ID: <h@example.com>\r\nContent-Type: text/plain\r\n\r\n{BODY_TEXT}");
-        let today = chrono::Utc::now().format("%d-%b-%Y 09:15:00 +0000").to_string();
+        let today = chrono::Utc::now()
+            .format("%d-%b-%Y 09:15:00 +0000")
+            .to_string();
         self.mail.add_message_dated("INBOX", &raw, &today);
     }
 }
@@ -249,25 +373,51 @@ fn a_refresh_syncs_every_account_and_succeeds() {
     f.imap(f.a);
     f.mail_body();
     let (status, body) = f.start(f.a, Uuid::new_v4());
-    assert_eq!((status, body["enqueued"].clone(), body["deduped"].clone()), (202, json!(true), json!(false)), "{body}");
+    assert_eq!(
+        (status, body["enqueued"].clone(), body["deduped"].clone()),
+        (202, json!(true), json!(false)),
+        "{body}"
+    );
     let id = body["refreshId"].as_str().unwrap().to_string();
     assert_eq!(f.status(f.a, &id).1["status"], "queued");
     f.drain(f.a);
     let (code, done) = f.status(f.a, &id);
     assert_eq!(code, 200);
     assert_eq!(done["status"], "succeeded", "{done}");
-    assert!(done["errorCode"].is_null() && done["completedAt"].is_string() && done["startedAt"].is_string(), "{done}");
+    assert!(
+        done["errorCode"].is_null()
+            && done["completedAt"].is_string()
+            && done["startedAt"].is_string(),
+        "{done}"
+    );
     let accounts = done["accounts"].as_array().unwrap();
     assert_eq!(accounts.len(), 2);
-    assert!(accounts.iter().all(|a| a["status"] == "succeeded" && a["errorCode"].is_null()), "{done}");
-    let kinds: HashSet<&str> = accounts.iter().map(|a| a["providerType"].as_str().unwrap()).collect();
+    assert!(
+        accounts
+            .iter()
+            .all(|a| a["status"] == "succeeded" && a["errorCode"].is_null()),
+        "{done}"
+    );
+    let kinds: HashSet<&str> = accounts
+        .iter()
+        .map(|a| a["providerType"].as_str().unwrap())
+        .collect();
     assert_eq!(kinds, HashSet::from(["google", "imap"]));
-    let imap = accounts.iter().find(|a| a["providerType"] == "imap").unwrap();
+    let imap = accounts
+        .iter()
+        .find(|a| a["providerType"] == "imap")
+        .unwrap();
     assert_eq!(imap["counts"]["emailUpserted"], 1, "{done}");
     // A refresh reads mail only, so Google Calendar is never asked, and the saved Gmail position is untouched.
-    assert!(!f.fake.requests().iter().any(|r| r.contains("/calendar/")), "no Calendar call");
+    assert!(
+        !f.fake.requests().iter().any(|r| r.contains("/calendar/")),
+        "no Calendar call"
+    );
     let google_row = f.rows(&format!("SELECT to_jsonb(a) FROM app.connector_accounts a WHERE owner_user_id='{}' AND provider_id='google'", f.a));
-    assert!(google_row[0]["email_history_id"].is_null(), "a recent-only refresh never saves the Gmail position");
+    assert!(
+        google_row[0]["email_history_id"].is_null(),
+        "a recent-only refresh never saves the Gmail position"
+    );
 }
 
 #[test]
@@ -281,21 +431,52 @@ fn no_mail_text_secret_or_address_reaches_a_job_payload_the_status_or_a_refresh_
     let id = body["refreshId"].as_str().unwrap().to_string();
     f.drain(f.a);
     let status = f.status(f.a, &id).1;
-    let queued: Vec<Call> = f.seen.all().into_iter().filter(|c| c.port == "jobs" && c.resource.starts_with("email-refresh-")).collect();
+    let queued: Vec<Call> = f
+        .seen
+        .all()
+        .into_iter()
+        .filter(|c| c.port == "jobs" && c.resource.starts_with("email-refresh-"))
+        .collect();
     assert!(queued.len() >= 2);
     for call in &queued {
         let params = call.params["params"].as_object().unwrap();
         for (name, value) in params {
-            assert!(value.is_string() || value.is_number() || value.is_boolean(), "{name} is metadata");
+            assert!(
+                value.is_string() || value.is_number() || value.is_boolean(),
+                "{name} is metadata"
+            );
         }
         assert!(call.params.to_string().len() < 1500);
     }
-    let rows = f.mine(&["connector_email_refreshes", "connector_email_refresh_keys", "connector_email_refresh_accounts"]);
+    let rows = f.mine(&[
+        "connector_email_refreshes",
+        "connector_email_refresh_keys",
+        "connector_email_refresh_accounts",
+    ]);
     // The email module's own cache write carries the message by design, so only the queue and
     // context ports are searched for it.
-    let sent: String = f.seen.all().iter().filter(|c| c.port != "api").map(|c| format!("{} {} {}", c.resource, c.operation, c.params)).collect();
-    let everything = format!("{} {} {}", sent, status, serde_json::to_string(&rows).unwrap());
-    for secret in [ACCESS, REFRESH, CLIENT_SECRET, PASSWORD, BODY_TEXT, "alice@example.com", "Hello"] {
+    let sent: String = f
+        .seen
+        .all()
+        .iter()
+        .filter(|c| c.port != "api")
+        .map(|c| format!("{} {} {}", c.resource, c.operation, c.params))
+        .collect();
+    let everything = format!(
+        "{} {} {}",
+        sent,
+        status,
+        serde_json::to_string(&rows).unwrap()
+    );
+    for secret in [
+        ACCESS,
+        REFRESH,
+        CLIENT_SECRET,
+        PASSWORD,
+        BODY_TEXT,
+        "alice@example.com",
+        "Hello",
+    ] {
         assert!(!everything.contains(secret), "{secret} leaked");
     }
 }
@@ -313,10 +494,26 @@ fn one_account_failing_makes_the_refresh_partial_with_its_reason() {
     f.drain(f.a);
     let done = f.status(f.a, &id).1;
     assert_eq!(done["status"], "partial", "{done}");
-    assert_eq!(done["errorCode"], "auth-error", "one shared reason is kept: {done}");
-    let failed = done["accounts"].as_array().unwrap().iter().find(|a| a["accountId"] == google.to_string()).unwrap();
-    assert_eq!((failed["status"].clone(), failed["errorCode"].clone()), (json!("failed"), json!("auth-error")));
-    let ok = done["accounts"].as_array().unwrap().iter().find(|a| a["providerType"] == "imap").unwrap();
+    assert_eq!(
+        done["errorCode"], "auth-error",
+        "one shared reason is kept: {done}"
+    );
+    let failed = done["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["accountId"] == google.to_string())
+        .unwrap();
+    assert_eq!(
+        (failed["status"].clone(), failed["errorCode"].clone()),
+        (json!("failed"), json!("auth-error"))
+    );
+    let ok = done["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["providerType"] == "imap")
+        .unwrap();
     assert_eq!(ok["status"], "succeeded");
 }
 
@@ -329,14 +526,28 @@ fn a_repeated_key_and_a_second_request_during_a_refresh_share_one_refresh() {
     let first = f.start(f.a, key).1;
     let again = f.start(f.a, key).1;
     assert_eq!(again["refreshId"], first["refreshId"]);
-    assert_eq!((again["deduped"].clone(), again["enqueued"].clone()), (json!(true), json!(false)));
+    assert_eq!(
+        (again["deduped"].clone(), again["enqueued"].clone()),
+        (json!(true), json!(false))
+    );
     let other = f.start(f.a, Uuid::new_v4()).1;
-    assert_eq!((other["refreshId"].clone(), other["deduped"].clone()), (first["refreshId"].clone(), json!(true)));
-    let jobs = f.seen.all().into_iter().filter(|c| c.operation == "enqueue-options" && c.resource == "email-refresh-google").count();
+    assert_eq!(
+        (other["refreshId"].clone(), other["deduped"].clone()),
+        (first["refreshId"].clone(), json!(true))
+    );
+    let jobs = f
+        .seen
+        .all()
+        .into_iter()
+        .filter(|c| c.operation == "enqueue-options" && c.resource == "email-refresh-google")
+        .count();
     assert_eq!(jobs, 1, "one account job for one refresh");
     f.drain(f.a);
     let after = f.start(f.a, Uuid::new_v4()).1;
-    assert_ne!(after["refreshId"], first["refreshId"], "a finished refresh is not joined");
+    assert_ne!(
+        after["refreshId"], first["refreshId"],
+        "a finished refresh is not joined"
+    );
 }
 
 #[test]
@@ -348,13 +559,26 @@ fn no_eligible_account_ends_failed_and_a_retry_returns_the_same_refresh() {
     assert_eq!((status, first["enqueued"].clone()), (202, json!(false)));
     let id = first["refreshId"].as_str().unwrap();
     let seen = f.status(f.a, id).1;
-    assert_eq!((seen["status"].clone(), seen["errorCode"].clone()), (json!("failed"), json!("no-eligible-accounts")), "{seen}");
+    assert_eq!(
+        (seen["status"].clone(), seen["errorCode"].clone()),
+        (json!("failed"), json!("no-eligible-accounts")),
+        "{seen}"
+    );
     assert_eq!(seen["accounts"], json!([]));
     let retry = f.start(f.a, key).1;
-    assert_eq!((retry["refreshId"].clone(), retry["deduped"].clone()), (first["refreshId"].clone(), json!(true)));
+    assert_eq!(
+        (retry["refreshId"].clone(), retry["deduped"].clone()),
+        (first["refreshId"].clone(), json!(true))
+    );
     // An account whose Email switch is off, and a disconnected one, are not eligible either.
     let google = f.google(f.a, "code-off");
-    f.route(f.a, "PUT", "/accounts/:id/feature-grants", json!({"id":google.to_string()}), json!({"email":false}));
+    f.route(
+        f.a,
+        "PUT",
+        "/accounts/:id/feature-grants",
+        json!({"id":google.to_string()}),
+        json!({"email":false}),
+    );
     assert_eq!(f.start(f.a, Uuid::new_v4()).1["enqueued"], false);
 }
 
@@ -368,9 +592,20 @@ fn a_failed_send_stays_pending_and_the_sweep_retries_it_then_gives_up_after_thre
     assert_eq!(body["enqueued"], false, "{body}");
     let id = body["refreshId"].as_str().unwrap().to_string();
     let row = f.mine(&["connector_email_refresh_accounts"]);
-    assert_eq!((row[0]["dispatch_status"].clone(), row[0]["dispatch_attempts"].clone(), row[0]["status"].clone()), (json!("pending"), json!(1), json!("queued")));
+    assert_eq!(
+        (
+            row[0]["dispatch_status"].clone(),
+            row[0]["dispatch_attempts"].clone(),
+            row[0]["status"].clone()
+        ),
+        (json!("pending"), json!(1), json!("queued"))
+    );
     // The sweep sends it, and the refresh then runs to its end.
-    f.call(f.a, "job", json!({"queue":"email-refresh-sweep","parameters":{"round":0}}));
+    f.call(
+        f.a,
+        "job",
+        json!({"queue":"email-refresh-sweep","parameters":{"round":0}}),
+    );
     f.drain(f.a);
     assert_eq!(f.status(f.a, &id).1["status"], "succeeded");
     // A queue that keeps refusing fails the account after three tries.
@@ -380,10 +615,18 @@ fn a_failed_send_stays_pending_and_the_sweep_retries_it_then_gives_up_after_thre
     let (_, body) = g.start(g.a, Uuid::new_v4());
     let id = body["refreshId"].as_str().unwrap().to_string();
     for _ in 0..3 {
-        g.call(g.a, "job", json!({"queue":"email-refresh-sweep","parameters":{"round":0}}));
+        g.call(
+            g.a,
+            "job",
+            json!({"queue":"email-refresh-sweep","parameters":{"round":0}}),
+        );
     }
     let done = g.status(g.a, &id).1;
-    assert_eq!((done["status"].clone(), done["errorCode"].clone()), (json!("failed"), json!("enqueue-failed")), "{done}");
+    assert_eq!(
+        (done["status"].clone(), done["errorCode"].clone()),
+        (json!("failed"), json!("enqueue-failed")),
+        "{done}"
+    );
     assert_eq!(done["accounts"][0]["errorCode"], "enqueue-failed");
 }
 
@@ -395,13 +638,36 @@ fn the_sweep_fails_an_account_that_never_finishes_and_stops_when_nothing_is_acti
     let (_, body) = f.start(f.a, Uuid::new_v4());
     let id = body["refreshId"].as_str().unwrap().to_string();
     // The account job was sent but never ran, and the refresh is old.
-    f.rt.block_on(f.root.execute("UPDATE app.connector_email_refreshes SET created_at = now() - interval '20 minutes'", &[])).unwrap();
-    f.call(f.a, "job", json!({"queue":"email-refresh-sweep","parameters":{"round":0}}));
+    f.rt.block_on(f.root.execute(
+        "UPDATE app.connector_email_refreshes SET created_at = now() - interval '20 minutes'",
+        &[],
+    ))
+    .unwrap();
+    f.call(
+        f.a,
+        "job",
+        json!({"queue":"email-refresh-sweep","parameters":{"round":0}}),
+    );
     let done = f.status(f.a, &id).1;
-    assert_eq!((done["status"].clone(), done["errorCode"].clone()), (json!("failed"), json!("email-error")), "{done}");
-    let unscheduled = f.seen.all().into_iter().any(|c| c.port == "jobs" && c.operation == "unschedule" && c.resource == "email-refresh-sweep");
-    let jobs: Vec<String> = f.seen.all().iter().filter(|c| c.port == "jobs").map(|c| format!("{} {}", c.operation, c.resource)).collect();
-    assert!(unscheduled, "the sweep stops itself when nothing is active: {jobs:?} {done}");
+    assert_eq!(
+        (done["status"].clone(), done["errorCode"].clone()),
+        (json!("failed"), json!("email-error")),
+        "{done}"
+    );
+    let unscheduled = f.seen.all().into_iter().any(|c| {
+        c.port == "jobs" && c.operation == "unschedule" && c.resource == "email-refresh-sweep"
+    });
+    let jobs: Vec<String> = f
+        .seen
+        .all()
+        .iter()
+        .filter(|c| c.port == "jobs")
+        .map(|c| format!("{} {}", c.operation, c.resource))
+        .collect();
+    assert!(
+        unscheduled,
+        "the sweep stops itself when nothing is active: {jobs:?} {done}"
+    );
 }
 
 #[test]
@@ -409,8 +675,22 @@ fn the_sweep_fails_an_account_that_never_finishes_and_stops_when_nothing_is_acti
 fn bad_requests_are_refused_before_anything_is_stored() {
     let f = Fixture::new();
     f.google(f.a, "code-bad");
-    assert_eq!(f.route(f.a, "POST", "/email-refresh", json!({}), json!({})).0, 400);
-    assert_eq!(f.route(f.a, "POST", "/email-refresh", json!({}), json!({"idempotencyKey":"not-a-uuid"})).0, 400);
+    assert_eq!(
+        f.route(f.a, "POST", "/email-refresh", json!({}), json!({}))
+            .0,
+        400
+    );
+    assert_eq!(
+        f.route(
+            f.a,
+            "POST",
+            "/email-refresh",
+            json!({}),
+            json!({"idempotencyKey":"not-a-uuid"})
+        )
+        .0,
+        400
+    );
     assert_eq!(f.status(f.a, "not-a-uuid").0, 400);
     assert_eq!(f.status(f.a, &Uuid::new_v4().to_string()).0, 404);
     assert!(f.mine(&["connector_email_refreshes"]).is_empty());
@@ -423,20 +703,40 @@ fn a_second_person_can_neither_read_nor_change_another_persons_refresh() {
     let google = f.google(f.a, "code-rls");
     let (_, body) = f.start(f.a, Uuid::new_v4());
     let id = body["refreshId"].as_str().unwrap().to_string();
-    assert_eq!(f.status(f.b, &id).0, 404, "another person's refresh looks missing");
+    assert_eq!(
+        f.status(f.b, &id).0,
+        404,
+        "another person's refresh looks missing"
+    );
     // B has no eligible account, so B's own refresh is separate and A's is not joined.
     let mine = f.start(f.b, Uuid::new_v4()).1;
     assert_ne!(mine["refreshId"], json!(id));
-    assert_eq!(f.status(f.b, mine["refreshId"].as_str().unwrap()).1["errorCode"], "no-eligible-accounts");
+    assert_eq!(
+        f.status(f.b, mine["refreshId"].as_str().unwrap()).1["errorCode"],
+        "no-eligible-accounts"
+    );
     // A job for A's refresh run as B does nothing.
     let params = json!({"account-id":google.to_string(),"refresh-id":id,"phase":"email-day","cursor":0,"calendar-upserted":0,"calendar-reconciled":0,"email-upserted":0,"email-failures":0,"trigger":"manual","recent-only":true,"error":"none","email-on":true,"calendar-on":false,"begun":false,"finishing":false});
     let job = json!({"queue":"email-refresh-google","parameters":params});
     let refused = f.call(f.b, "job", job.clone());
     assert_eq!(refused["outcome"], "skipped", "{refused}");
-    let state = |f: &Fixture| f.mine(&["connector_email_refresh_accounts"]).into_iter().map(|a| a["status"].clone()).collect::<Vec<_>>();
-    assert_eq!(state(&f), vec![json!("queued")], "A's account row is untouched");
+    let state = |f: &Fixture| {
+        f.mine(&["connector_email_refresh_accounts"])
+            .into_iter()
+            .map(|a| a["status"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        state(&f),
+        vec![json!("queued")],
+        "A's account row is untouched"
+    );
     // With row-level security off on the refresh tables the same job reaches A's row, so the refusal above is the protection.
-    let tables = ["connector_email_refreshes", "connector_email_refresh_keys", "connector_email_refresh_accounts"];
+    let tables = [
+        "connector_email_refreshes",
+        "connector_email_refresh_keys",
+        "connector_email_refresh_accounts",
+    ];
     for t in tables {
         f.rt.block_on(f.root.batch_execute(&format!("ALTER TABLE app.{t} NO FORCE ROW LEVEL SECURITY; ALTER TABLE app.{t} DISABLE ROW LEVEL SECURITY"))).unwrap();
     }
@@ -446,5 +746,9 @@ fn a_second_person_can_neither_read_nor_change_another_persons_refresh() {
         f.rt.block_on(f.root.batch_execute(&format!("ALTER TABLE app.{t} ENABLE ROW LEVEL SECURITY; ALTER TABLE app.{t} FORCE ROW LEVEL SECURITY"))).unwrap();
     }
     println!("RED without row security: {open} {after:?}");
-    assert_ne!(after, vec![json!("queued")], "without the protection B's job changes A's row: {open}");
+    assert_ne!(
+        after,
+        vec![json!("queued")],
+        "without the protection B's job changes A's row: {open}"
+    );
 }
