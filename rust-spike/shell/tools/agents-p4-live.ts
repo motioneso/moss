@@ -370,6 +370,28 @@ try {
     { mode: 0o600 }
   );
 
+  await root.connect();
+  rootConnected = true;
+
+  // Ensure moss_queue schema exists on the fresh throwaway DB (matching host-jobs tests).
+  const hasQueue = (
+    await root.query<{ ok: boolean }>("SELECT to_regclass('moss_queue.jobs') IS NOT NULL AS ok")
+  ).rows[0]?.ok;
+  if (!hasQueue) {
+    for (const file of [
+      "0001_queue.sql",
+      "0002_retention.sql",
+      "0003_cancelled.sql",
+      "0004_expiry.sql"
+    ]) {
+      const sql = readFileSync(
+        join(process.cwd(), "rust-spike", "platform", "jobs", "sql", file),
+        "utf8"
+      );
+      await root.query(sql);
+    }
+  }
+
   const mossLog = openSync(join(out, "moss-server.log"), "a", 0o600);
   mossProc = spawn(
     serverBinary,
@@ -385,9 +407,6 @@ try {
     }
   );
   closeSync(mossLog);
-
-  await root.connect();
-  rootConnected = true;
 
   for (let i = 0; i < 240; i++) {
     assert(mossProc.exitCode === null, "scratch moss-server exited early");
@@ -468,6 +487,19 @@ try {
       }
     }
     await delay(250);
+  }
+  if (!(keepElapsedMs >= 0 && keepElapsedMs < 10_000)) {
+    const jobs = await root.query("SELECT queue, state, failure_code FROM moss_queue.jobs");
+    const threads = await root.query("SELECT thread_id, chat_key, kind FROM app.agent_threads");
+    const msgs = await root.query("SELECT id, body FROM app.chat_messages");
+    const termDetail = execFileSync("hc", ["get", coordTermId, "--json"], {
+      env: isolatedHerdrEnv,
+      encoding: "utf8"
+    });
+    console.error("DIAG jobs:", JSON.stringify(jobs.rows));
+    console.error("DIAG threads:", JSON.stringify(threads.rows));
+    console.error("DIAG msgs:", msgs.rows.length);
+    console.error("DIAG term:", termDetail);
   }
   assert(
     keepElapsedMs >= 0 && keepElapsedMs < 10_000,
