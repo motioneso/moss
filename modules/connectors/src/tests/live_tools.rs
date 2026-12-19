@@ -59,7 +59,7 @@ fn search_uses_the_first_active_google_account_and_clamps_the_limit() {
 #[test]
 fn a_switched_off_feature_answers_with_the_refusal_and_reads_nothing() {
     let mut h = host(json!({}));
-    h.grants = json!({"g1":{"email":false}});
+    h.grants = json!({"g1":{"email":false},"g2":{"email":false}});
     let out = search(&h, &json!({})).unwrap();
     assert_eq!(out["data"]["code"], "CONNECTOR_FEATURE_GRANT_DISABLED");
     assert!(h
@@ -190,8 +190,9 @@ fn the_calendar_says_why_without_a_google_connection() {
 #[test]
 fn a_failed_read_gives_a_plain_message_without_the_reason() {
     let h = host(json!({"result":"failed","error":{"status":500,"reason":"SECRET-REASON"}}));
-    let error = search(&h, &json!({})).unwrap_err();
-    assert!(!error.message.contains("SECRET"));
+    let out = search(&h, &json!({})).unwrap();
+    assert!(out["data"]["error"].is_string(), "{out}");
+    assert!(!out.to_string().contains("SECRET"));
 }
 
 #[test]
