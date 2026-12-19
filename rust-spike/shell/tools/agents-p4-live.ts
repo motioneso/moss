@@ -207,8 +207,9 @@ try {
     },
     body: JSON.stringify({ path: scratchSpaceDir })
   });
-  assert.equal(spResp.status, 200, `scratch space creation failed: ${await spResp.text()}`);
-  const createdSpace = (await spResp.json()) as { place: string };
+  const spText = await spResp.text();
+  assert.equal(spResp.status, 200, `scratch space creation failed: ${spText}`);
+  const createdSpace = JSON.parse(spText) as { place: string };
   const spaceId = createdSpace.place;
   assert(spaceId, "expected scratch space id");
 
