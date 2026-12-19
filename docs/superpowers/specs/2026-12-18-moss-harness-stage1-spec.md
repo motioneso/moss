@@ -66,6 +66,7 @@ Every security statement carries a mark, as in the design note: **read in code**
 | History import   | Chats herdr still serves, plus each coordinator's export file for older chats and notes                                          |
 | Drawer and chats | The conversation list and agent chats from mockups 01 and 02, with a composer on coordinator chats                               |
 | Agents pages     | Spaces list, a space page with its task board and Accept, and Move from herdr (mockups 06, 07, 13), cut to what stage 1 can do   |
+| Approved devices | The browser that pressed Start is approved; another browser or phone reads until approved from an approved one                   |
 | Memory           | Agent turns become searchable; one "search agent chats" tool; the daily notes gain a section per space; a facts switch per space |
 | Dot colours      | Four theme tokens and an Appearance setting to change them                                                                       |
 
@@ -86,9 +87,13 @@ Not in stage 1:
 - **Operations.** Overview (spaces, machines, tasks, needs), watch chats, read a chat, send to a
   chat, accept a task, health, and change notices. Each takes the Moss account id and refuses any
   account but the linked one.
-- **Types.** Space, Machine, Task (ref, title, space, status, status line, progress, needs), Chat,
-  Message (stable id, sender, text, time), Health. Status uses herdr's eight shown statuses; Moss
-  never works a status out itself.
+- **Types.** Space (id, name, machine, coordinator chat, folder on this machine, whether the
+  coordinator runs), Machine, Task (ref, title, space, status, status line, progress, needs, times,
+  ready summary when the backend has one), Artifact (id, title, space, time, author), Chat (key, agent
+  program, messages), Message (stable id, sender, text, time), Health. Status uses herdr's eight shown
+  statuses; Moss never works a status out itself.
+- **Paths.** The adapter turns herdr's home-relative folder into an absolute one for spaces on this
+  machine. Nothing above the seam sees herdr's path form.
 - **Seam test.** A contract test suite runs against a fake backend and against `HerdrService` on
   recorded herdr replies. The fork's implementation must pass the same suite.
 
@@ -137,7 +142,7 @@ on-this-machine way in.
   follows it. Its sender goes in the message's origin record (read in code: chat-store writes an
   origin with a version and a kind).
 - **Nothing else is stored.** Spaces, tasks, statuses and artifacts come live from the backend.
-  Moss stores a space id only to group threads and hold the space's two memory switches.
+  Moss stores a space id only to group threads and hold the space's learn-facts switch.
 - **Secrets.** Every message passes Moss's secret redaction before it is written (read in code: the
   safety crate's redaction).
 
@@ -150,8 +155,9 @@ on-this-machine way in.
 
 ### 5.3 History import
 
-- **Through the service.** On link, Moss walks every space and task herdr lists, done tasks
-  included, opens each chat key and keeps what comes back.
+- **Through the service.** On link, Moss walks every space and task herdr lists, opens each chat key
+  and keeps what comes back. herdr lists done tasks for seven days (read in code), so older ones come
+  only through the export file.
 - **Coordinator export file** (Ben's ruling, section 10). Each current coordinator writes one file
   with its older chats and, if it wants, its notes. Moss imports it once. The Moss coordinator asks
   the coordinators to write it; that is an operations step, not a build part.
@@ -173,6 +179,10 @@ on-this-machine way in.
 | `note`   | `id`, `title`, `written_at`, `body` (Markdown, at most 256 KiB), optional `task`                               | Decisions, handoffs, state notes. Imported only when Import notes is ticked           |
 
 - The file never carries a path, and the importer opens nothing it names.
+- Every `id` and the space name match `^[A-Za-z0-9_-]{1,80}$`; a record that does not is skipped and
+  counted. At most 100,000 lines; a turn's text, like a note's body, at most 256 KiB.
+- A note's file is `Agents/<space name>/<note id>.md`, built only from those checked values. The writer
+  refuses any path whose parent is not exactly that folder.
 - Unknown types are skipped and counted. A repeated id keeps its first record. Times are RFC 3339.
 - Turns and notes pass the same redaction as live messages. Turns get the **Unmarked senders** chip,
   because a file's `who` is the coordinator's word, not a herdr record.
@@ -204,8 +214,12 @@ space. It answers with short quotes and links to the conversation. Main Moss see
 
 ### 6.4 Facts
 
-- Each space has two switches: **Learn facts from this space** and **Share this space's facts**.
-  Both start off (Ben's ruling, section 10).
+- Each space has one switch, **Learn facts from this space**, off until switched on (Ben's ruling,
+  section 10).
+- Stage 1 has no sharing switch. Every reader of facts in stage 1 is main Moss or its side chats, and
+  main Moss sees every space (ruling), so a sharing switch would gate nothing (read in code: only fact
+  extraction and the account export read stored facts). Each fact records its space, so the switch and
+  its filter can arrive with the first reader scoped to one space.
 - A fact from an agent chat records its space and is always marked inferred, never volunteered,
   whatever the sender label says. Sender labels in an agent chat are a guide only.
 
@@ -249,8 +263,8 @@ is absent, not disabled.
 
 ### 7.4 Agents pages (mockups 06 and 07)
 
-- An **Agents** sidebar item opens the spaces list: name, where, coordinator state, open tasks, and the
-  two memory switches.
+- An **Agents** sidebar item opens the spaces list: name, folder, whether the coordinator runs, open
+  tasks, and the learn-facts switch.
 - A space page: Tasks tab with the board (columns by status; Accept on ready tasks on an approved
   device), Chats tab, Artifacts tab (a list only).
 
@@ -258,8 +272,26 @@ is absent, not disabled.
 
 - Four tokens: working, needs you, ready, waiting. Each theme sets them; ready defaults to a brighter,
   readable green.
+- Working is yellow; Needs you red; Ready and Merging green; To do, Queued and On hold grey (design
+  note, mockup rulings).
 - Appearance gains a Task colours row with four colour choices and a reset, stored with the person's
   other appearance settings.
+
+### 7.6 Approved devices (Settings)
+
+Moss has no device check for an ordinary sign-in today (read in code: only the Mac and phone helper
+apps carry a device). Stage 1 adds the smallest one that meets the ruling. Ben's answer is pending;
+this is the recommended option.
+
+- Each browser that signs in gets a device cookie and a pending device row. Only the cookie's hash is
+  stored, behind the auth boundary.
+- The browser that pressed Start is the first approved device.
+- A new device is approved from an approved one, in a Devices list in Settings, within 15 minutes of
+  the new device's sign-in. That is the fresh sign-in plus confirmation the ruling asks for.
+- Email confirmation waits until Moss can send account email (searched, not found).
+- Approving posts one chat message to the owner. Remove takes effect on the device's next order.
+- A server command approves a device, for recovery.
+- Only send and Accept check the device. Reading needs only a sign-in to the linked account.
 
 ## 8. Security
 
@@ -268,12 +300,13 @@ is absent, not disabled.
 | Private by default      | New tables owner-only under row-level security; agent threads can never be shared                                                                                               | Proposed                           |
 | No admin bypass         | Admin status only shows Start. No route reads another account's agent rows                                                                                                      | Proposed                           |
 | Who may link            | Only an admin sees Start; the first press binds herdr for good. Another admin who pressed first would get the agent chats; Ben accepted this to keep linking one click          | Proposed; admin check read in code |
-| Orders                  | Send and Accept are refused unless the request comes from a paired device (read in code: companion pairing ties a request to a device id after a signed-in approval)            | Proposed                           |
+| Orders                  | Send and Accept are refused unless the request comes from an approved device (7.6). No device check exists for browser sign-ins today                                           | Proposed; gap read in code         |
+| Device cookie           | A bearer value. Someone who copies a browser's session and device cookies is that device until it is removed. Device keys come with the design note's Drive level               | Stated                             |
 | herdr's token           | Read from its file at connect time, held in memory, never logged, stored, shown or sent to a page                                                                               | Proposed                           |
 | Server compromise       | **Not protected in stage 1.** Moss's server runs as the account that owns herdr, so a compromised server can read herdr's token and files. Stage 4 fixes this (design note 2.2) | Stated                             |
 | Secrets in chat text    | Moss's redaction runs before storage. It catches known secret shapes, not arbitrary values                                                                                      | Redaction read in code             |
 | Secrets in job payloads | Jobs carry ids only                                                                                                                                                             | Proposed; pattern read in code     |
-| Export file             | Fixed name in a known space folder; carries no paths; the importer opens nothing it names                                                                                       | Proposed                           |
+| Export file             | Fixed name in a known space folder; carries no paths; ids checked against a fixed pattern; note files stay in their space's notes folder                                        | Proposed                           |
 | Forged senders          | Labels are a guide only; facts from agent chats are always inferred                                                                                                             | Proposed                           |
 | Logs                    | The server log keeps fixed sentences only for link, send, accept and import events                                                                                              | Proposed; pattern read in code     |
 
@@ -296,6 +329,9 @@ is absent, not disabled.
    code-and-command pairing was declined.
 4. **Which old chats come in?** No guessing from folders. Each current coordinator writes an export
    file that Moss imports, with an option to import its notes.
+
+5. **Approved devices in stage 1?** Asked 2026-12-18 after review; pending. Section 7.6 follows the
+   recommended option.
 
 ## Assumed, not proven
 
