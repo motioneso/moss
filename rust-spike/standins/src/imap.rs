@@ -318,7 +318,7 @@ pub(crate) async fn serve(io: Box<dyn Io>, state: Shared) {
                         store(f, sub_args, modseq, &mut out);
                         out += &format!("{tag} OK Store completed.\r\n");
                     }
-                    "COPY" | "MOVE" => {
+                    "COPYX" | "MOVEX" => {
                         let moving = sub.eq_ignore_ascii_case("MOVE");
                         let mut s = state.lock().unwrap();
                         let source = selected.clone().unwrap();
