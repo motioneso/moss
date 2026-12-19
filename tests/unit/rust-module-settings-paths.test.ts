@@ -58,4 +58,27 @@ describe("Rust module settings ownership", () => {
     expect(remedies.some((remedy) => remedy.path === "/settings/notes")).toBe(true);
     expect(remedies.some((remedy) => remedy.path === "/settings/connections")).toBe(false);
   });
+
+  it("never sends people to the old /settings?section=connections address", () => {
+    const stale: string[] = [];
+    const walk = (folder: string) => {
+      for (const entry of readdirSync(folder, { withFileTypes: true })) {
+        const path = join(folder, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== "node_modules" && entry.name !== "target") walk(path);
+        } else if (/\.(json|mjs|js|html)$/.test(entry.name)) {
+          if (readFileSync(path, "utf8").includes("/settings?section=connections")) {
+            stale.push(path);
+          }
+        }
+      }
+    };
+    walk("modules");
+    expect(stale, "Connections lives at /settings/connections").toEqual([]);
+  });
+
+  it("declares the Connections page where the connectors module owns it", () => {
+    const connectors = manifests.find((manifest) => manifest.id === "connectors")!;
+    expect(connectors.settings?.map((setting) => setting.path)).toContain("/settings/connections");
+  });
 });
