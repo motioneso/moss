@@ -43,18 +43,18 @@ Every security statement carries a mark, as in the design note: **read in code**
 
 ## 1. What stage 1 builds
 
-| Part            | What it is                                                                                                                                                    |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Link contract   | Generation 1 of the versioned link between Moss and a harness. Read-only methods only.                                                                       |
-| Bridge          | `moss-bridge`, a small Rust program running as the person's own account beside herdr. It serves the link and is the only part that reads herdr's files.     |
-| Storage         | Agent conversations as Moss chat threads on their own surface, plus small owner-only side tables for spaces, log segments and turn sources                   |
-| Linking         | A one-time pairing that binds one bridge to one Moss account                                                                                                  |
-| Live follow     | New agent turns land in Moss within seconds                                                                                                                   |
-| Import          | Old agent chats are read once, through the same path as live follow                                                                                           |
-| Drawer          | The conversation list and read-only agent chats from mockups 01 and 02                                                                                        |
-| Agents pages    | The Agents sidebar item: Spaces list, a space page with its read-only task board, and Move from herdr (mockups 06, 07, 13), all cut to what stage 1 can do |
-| Memory          | Agent turns become searchable; main Moss gets one owner-scoped tool to search them; the daily notes gain one section per space                               |
-| Dot colours     | Four theme tokens and an Appearance setting to change them                                                                                                    |
+| Part          | What it is                                                                                                                                                 |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Link contract | Generation 1 of the versioned link between Moss and a harness. Read-only methods only.                                                                     |
+| Bridge        | `moss-bridge`, a small Rust program running as the person's own account beside herdr. It serves the link and is the only part that reads herdr's files.    |
+| Storage       | Agent conversations as Moss chat threads on their own surface, plus small owner-only side tables for spaces, log segments and turn sources                 |
+| Linking       | A one-time pairing that binds one bridge to one Moss account                                                                                               |
+| Live follow   | New agent turns land in Moss within seconds                                                                                                                |
+| Import        | Old agent chats are read once, through the same path as live follow                                                                                        |
+| Drawer        | The conversation list and read-only agent chats from mockups 01 and 02                                                                                     |
+| Agents pages  | The Agents sidebar item: Spaces list, a space page with its read-only task board, and Move from herdr (mockups 06, 07, 13), all cut to what stage 1 can do |
+| Memory        | Agent turns become searchable; main Moss gets one owner-scoped tool to search them; the daily notes gain one section per space                             |
+| Dot colours   | Four theme tokens and an Appearance setting to change them                                                                                                 |
 
 Not in stage 1:
 
@@ -78,17 +78,17 @@ Not in stage 1:
   reads the schema and fails if any method name falls outside the read-only list (proposed).
 - **Methods.**
 
-| Method               | Returns                                                                                                                      |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `hello`              | generation, bridge id, link state (unlinked, pending, linked), herdr reachable or not                                       |
-| `link.pending`       | the pairing code the person typed into the bridge, if any (section 6.3)                                                     |
-| `link.confirm`       | binds the bridge to a Moss account id; refused unless a code is pending and matches                                         |
-| `spaces.list`        | each space: stable id, name, where (this server or a machine label), coordinator conversation id and state                 |
-| `tasks.list`         | each open task: ref, title, space id, status, needs kind, aside, status line, progress; done tasks only when asked          |
-| `conversations.list` | each coordinator and task conversation: id, kind, space, task ref, agent program, readable or not, its log segments       |
-| `turns.read`         | turns of one log segment after a byte offset, at most N, each with its offset, origin, text and cleaned step labels        |
-| `artifacts.list`     | each artifact: id, title, task ref, space, version, date                                                                   |
-| `events.subscribe`   | change notices (spaces, tasks, conversation grew, herdr up or down) and a `gap` notice after a lost stretch                |
+| Method               | Returns                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `hello`              | generation, bridge id, link state (unlinked, pending, linked), herdr reachable or not                               |
+| `link.pending`       | the pairing code the person typed into the bridge, if any (section 6.3)                                             |
+| `link.confirm`       | binds the bridge to a Moss account id; refused unless a code is pending and matches                                 |
+| `spaces.list`        | each space: stable id, name, where (this server or a machine label), coordinator conversation id and state          |
+| `tasks.list`         | each open task: ref, title, space id, status, needs kind, aside, status line, progress; done tasks only when asked  |
+| `conversations.list` | each coordinator and task conversation: id, kind, space, task ref, agent program, readable or not, its log segments |
+| `turns.read`         | turns of one log segment after a byte offset, at most N, each with its offset, origin, text and cleaned step labels |
+| `artifacts.list`     | each artifact: id, title, task ref, space, version, date                                                            |
+| `events.subscribe`   | change notices (spaces, tasks, conversation grew, herdr up or down) and a `gap` notice after a lost stretch         |
 
 - **Errors.** Stable kinds: `generation`, `not_linked`, `wrong_owner`, `herdr_down`, `not_found`,
   `unreadable`, `too_large`.
@@ -99,15 +99,15 @@ Not in stage 1:
 
 ### 3.1 Where its facts come from
 
-| Fact                        | Source                                                                                        | Why this source                                                                                                                                                                                                                         |
-| --------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Tasks and their status      | `herdr-task list --json --all`                                                                | It already returns the shown status, the needs kind, the aside and the reason, worked out fresh by herdr's own rules. Stage 1 copies none of those rules, so it cannot drift from the task panel.                                   |
-| Coordinators                | `herdr-task assistants --json`                                                                | Lists each space's coordinator with its terminal address, space and machine                                                                                                                                                         |
-| Spaces                      | The coordinator list plus the task stores' space field; herdr's shared spaces document if needed | Part 1 confirms which source is complete (plan, open question O1)                                                                                                                                                                  |
-| Live terminal state         | herdr core over its socket: `terminal.list` and `events.subscribe`                            | Events replace polling (herdr core sends a fresh snapshot after a gap)                                                                                                                                                                |
-| Which logs make up a chat   | Each task's recorded agents (session id and log path), its worktree's log folder, and every new session the bridge sees a live agent open | herdr overwrites a task agent's session link when the agent clears its context, so one chat is many logs (read in code: the task tool's session refresh)                                                                         |
-| Chat turns                  | The agent program's own session log                                                            | No other record exists before stage 4                                                                                                                                                                                                 |
-| Artifacts                   | herdr's per-folder artifact registry                                                           | Read only for the list                                                                                                                                                                                                                 |
+| Fact                      | Source                                                                                                                                    | Why this source                                                                                                                                                                                   |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tasks and their status    | `herdr-task list --json --all`                                                                                                            | It already returns the shown status, the needs kind, the aside and the reason, worked out fresh by herdr's own rules. Stage 1 copies none of those rules, so it cannot drift from the task panel. |
+| Coordinators              | `herdr-task assistants --json`                                                                                                            | Lists each space's coordinator with its terminal address, space and machine                                                                                                                       |
+| Spaces                    | The coordinator list plus the task stores' space field; herdr's shared spaces document if needed                                          | Part 1 confirms which source is complete (plan, open question O1)                                                                                                                                 |
+| Live terminal state       | herdr core over its socket: `terminal.list` and `events.subscribe`                                                                        | Events replace polling (herdr core sends a fresh snapshot after a gap)                                                                                                                            |
+| Which logs make up a chat | Each task's recorded agents (session id and log path), its worktree's log folder, and every new session the bridge sees a live agent open | herdr overwrites a task agent's session link when the agent clears its context, so one chat is many logs (read in code: the task tool's session refresh)                                          |
+| Chat turns                | The agent program's own session log                                                                                                       | No other record exists before stage 4                                                                                                                                                             |
+| Artifacts                 | herdr's per-folder artifact registry                                                                                                      | Read only for the list                                                                                                                                                                            |
 
 The bridge refreshes the task list when herdr core reports a change, at most once every two seconds
 and at least once a minute. One run of the task list takes about two seconds on the server today, so
@@ -258,19 +258,19 @@ herdr is absent, not disabled.
 
 ## 7. Security
 
-| Rule                                    | How stage 1 keeps it                                                                                                                                                                                                                                                 | Mark                                    |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Private by default                      | New tables owner-only under row-level security for every statement; agent threads are never shareable                                                                                                                                                                | Proposed                                |
-| No admin bypass                         | No admin route reads another person's agent rows or calls another person's bridge                                                                                                                                                                                     | Proposed                                |
-| Who may link                            | The bridge binds only after the person types a Moss-issued code into it as their own account. Another Moss user cannot run that command as the bridge's account.                                                                                                       | Proposed; precedent read in code        |
-| Owner check on the link                 | The bridge refuses calls naming any other Moss account                                                                                                                                                                                                                | Proposed                                |
-| Server compromise                       | **Not protected in stage 1.** The server and the bridge run as the same account, so a compromised server can read the bridge's files and the herdr files directly. The owner check stops other Moss users, not the server. Stage 4 fixes this (design note 2.2). | Stated                                  |
-| Read-only                               | Generation 1 has no write method; a schema test enforces it                                                                                                                                                                                                         | Proposed                                |
-| Secrets in chat text                    | The bridge replaces any exact copy of a value in herdr's secret vault with a mask before a turn leaves it; the values never leave the bridge. Moss's secret redaction then runs before storage.                                                                       | Proposed; redaction read in code        |
-| Secrets in job payloads                 | Jobs carry ids only                                                                                                                                                                                                                                                  | Proposed; pattern read in code          |
-| Task briefs                             | A task's brief is private content: stored owner-only, never in a job payload or log line                                                                                                                                                                            | Proposed                                |
-| Forged senders                          | Labels are shown as a guide only; fact extraction ignores them                                                                                                                                                                                                       | Proposed                                |
-| Logs                                    | The server log keeps fixed sentences only for link and import events                                                                                                                                                                                                 | Proposed; pattern read in code          |
+| Rule                    | How stage 1 keeps it                                                                                                                                                                                                                                             | Mark                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| Private by default      | New tables owner-only under row-level security for every statement; agent threads are never shareable                                                                                                                                                            | Proposed                         |
+| No admin bypass         | No admin route reads another person's agent rows or calls another person's bridge                                                                                                                                                                                | Proposed                         |
+| Who may link            | The bridge binds only after the person types a Moss-issued code into it as their own account. Another Moss user cannot run that command as the bridge's account.                                                                                                 | Proposed; precedent read in code |
+| Owner check on the link | The bridge refuses calls naming any other Moss account                                                                                                                                                                                                           | Proposed                         |
+| Server compromise       | **Not protected in stage 1.** The server and the bridge run as the same account, so a compromised server can read the bridge's files and the herdr files directly. The owner check stops other Moss users, not the server. Stage 4 fixes this (design note 2.2). | Stated                           |
+| Read-only               | Generation 1 has no write method; a schema test enforces it                                                                                                                                                                                                      | Proposed                         |
+| Secrets in chat text    | The bridge replaces any exact copy of a value in herdr's secret vault with a mask before a turn leaves it; the values never leave the bridge. Moss's secret redaction then runs before storage.                                                                  | Proposed; redaction read in code |
+| Secrets in job payloads | Jobs carry ids only                                                                                                                                                                                                                                              | Proposed; pattern read in code   |
+| Task briefs             | A task's brief is private content: stored owner-only, never in a job payload or log line                                                                                                                                                                         | Proposed                         |
+| Forged senders          | Labels are shown as a guide only; fact extraction ignores them                                                                                                                                                                                                   | Proposed                         |
+| Logs                    | The server log keeps fixed sentences only for link and import events                                                                                                                                                                                             | Proposed; pattern read in code   |
 
 The vault masking catches exact copies only. An encoded or split copy gets through to Moss's redaction,
 which catches known secret shapes and not arbitrary values.
@@ -314,7 +314,9 @@ The task agent sends these to the coordinator. Each has options; the recommendat
   herdr service layer, not to Moss.
 - The Claude Code and Codex log formats on the server today can be read faithfully by a Rust port.
 - herdr core's change events are enough to know when a chat has grown, without polling logs.
-- The Moss job worker can reach the bridge's socket from the server process.
+- The bridge's socket is reachable from the job worker. The worker runs inside the server process and
+  takes its services as arguments (read in code), so this holds while server and bridge share an
+  account; it is not tested.
 - Reading the herdr secret vault inside the bridge, to mask values, adds no new exposure, because the
   bridge runs as the vault's owner.
 
