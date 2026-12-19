@@ -156,16 +156,20 @@ async fn stability(n: usize, wait: u64) -> Result<bool, String> {
     let b = connect().await.map_err(|e| e.to_string())?;
     let second = read_ids(&b, &keys).await;
     let (mut identical, mut append_only, mut unstable, mut unread) = (0, 0, 0, 0);
-    for ((_, x), (_, y)) in first.iter().zip(second.iter()) {
+    let mut unread_kinds: Vec<&str> = vec![];
+    for ((k, x), (_, y)) in first.iter().zip(second.iter()) {
         match (x, y) {
             (Some(x), Some(y)) if x == y => identical += 1,
             (Some(x), Some(y)) if y.starts_with(x) => append_only += 1,
             (Some(_), Some(_)) => unstable += 1,
-            _ => unread += 1,
+            _ => {
+                unread += 1;
+                unread_kinds.push(if k.0.starts_with("p:") { "coordinator" } else { "task" });
+            }
         }
     }
     let res = json!({"chats": keys.len(), "identical": identical, "append_only_growth": append_only,
-        "unstable": unstable, "unread": unread, "wait_secs": wait,
+        "unstable": unstable, "unread": unread, "unread_kinds": unread_kinds, "wait_secs": wait,
         "pass": identical + append_only + 1 >= keys.len() && unstable == 0});
     println!("{}", serde_json::to_string_pretty(&res).unwrap());
     Ok(res["pass"].as_bool().unwrap())

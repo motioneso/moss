@@ -258,7 +258,7 @@ impl HerdrService {
         let mut sh = self.shared.lock().unwrap();
         sh.chats.retain(|k, _| keys.contains(k));
         drop(sh);
-        let _ = self.want_tx.send(keys);
+        self.want_tx.send_replace(keys);
     }
 
     async fn wait_for(&self, ok: impl Fn(&Shared) -> bool, limit: Duration) -> Result<(), BackendError> {
@@ -336,7 +336,7 @@ impl AgentBackend for HerdrService {
                 }
             }
             let keys = w.keys();
-            let _ = self.want_tx.send(keys);
+            self.want_tx.send_replace(keys);
         }
         let k = key.0.clone();
         self.wait_for(move |s| s.chats.contains_key(&k), Duration::from_secs(10)).await?;

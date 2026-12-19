@@ -11,6 +11,7 @@ pub trait Actions: Send + Sync {
     async fn health(&self) -> Result<Value, BackendError>;
 }
 
+#[derive(Debug)]
 pub struct HttpActions {
     pub port: u16,
     pub token: Token,
