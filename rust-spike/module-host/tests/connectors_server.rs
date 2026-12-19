@@ -1312,7 +1312,12 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
             );
             assert_eq!(gs, 200, "{gtext}");
             assert_eq!(json_of(&gtext)["email"], false, "{gtext}");
-            assert_eq!(json_of(&gtext)["calendar"], true, "{gtext}");
+            assert_eq!(
+                json_of(&gtext)["calendar"],
+                true,
+                "{gtext} accounts={}",
+                call(Method::GET, "/accounts", Some(&cookie), None).1
+            );
             // Wait for initial sync of imap-gmail to finish before measuring IDLE delivery.
             for _ in 0..40 {
                 let all = json_of(&call(Method::GET, "/accounts", Some(&cookie), None).1);
