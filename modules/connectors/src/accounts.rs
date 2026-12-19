@@ -1,6 +1,6 @@
 //! Account routes. Every read and write goes through the host's `connectors.*` resources.
 use crate::{fastify, google_sync, grants, health, kv, mail_sync, outlook, Error, Result};
-use moss_module_sdk::Host;
+use moss_module_sdk::{Client, Host};
 use serde_json::{json, Map, Value};
 
 const NOT_FOUND: &str = "Connector account not found";
@@ -149,18 +149,19 @@ pub fn revoke(host: &impl Host, id: &str) -> Result<Value> {
 }
 
 /// What deleting this account would remove, for the confirmation: its saved email and calendar
-/// event counts.
+/// event counts, asked of the Email and Calendar packages that own those copies.
 pub fn removal_preview(host: &impl Host, id: &str) -> Result<Value> {
-    let counts = kv(
-        host,
-        "get",
-        "connectors.account-removal-preview",
-        json!({"id":id}),
-    )?;
-    if counts.is_null() {
+    if find(host, id)?.is_none() {
         return Err(Error::new(404, NOT_FOUND));
     }
-    Ok(json!({"emails":counts["emails"],"events":counts["events"]}))
+    let ask = |module: &str, name: &str| -> Result<i64> {
+        let reply = Client(host).api(module, name, json!({"connectorAccountId":id}))?;
+        Ok(reply["count"].as_i64().unwrap_or(0))
+    };
+    Ok(json!({
+        "emails":ask("email", "countCachedMessages")?,
+        "events":ask("calendar", "countCachedEvents")?,
+    }))
 }
 
 /// Deletes the connection, its secret and its saved copies. Its sync schedule goes first so a

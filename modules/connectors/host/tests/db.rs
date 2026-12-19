@@ -532,22 +532,7 @@ fn deleting_a_connection_removes_its_secret_saved_copies_and_settings() {
             .await
             .unwrap();
     });
-    let counts = f.call(
-        f.a,
-        "get",
-        "connectors.account-removal-preview",
-        json!({"id":text}),
-    );
-    assert_eq!(counts, json!({"emails":2,"events":1}));
-    // Another person can neither count nor delete it.
-    assert!(f
-        .call(
-            f.b,
-            "get",
-            "connectors.account-removal-preview",
-            json!({"id":text})
-        )
-        .is_null());
+    // Another person cannot delete it.
     let refused = f.call(
         f.b,
         "set",
@@ -588,14 +573,6 @@ fn deleting_a_connection_removes_its_secret_saved_copies_and_settings() {
         .unwrap()
         .is_empty());
     // An id that is not an id is no account, not a server error.
-    assert!(f
-        .call(
-            f.a,
-            "get",
-            "connectors.account-removal-preview",
-            json!({"id":"nope"})
-        )
-        .is_null());
     assert!(f
         .call(
             f.a,

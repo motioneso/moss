@@ -130,7 +130,6 @@ pub async fn run(cx: &DataContext, cipher: &JsonSecretCipher, request: &Request)
             Ok(Value::Array(rows))
         }
         ("set", "connectors.account-write") => write(cx, cipher, p).await,
-        ("get", "connectors.account-removal-preview") => removal_preview(cx, p).await,
         ("get", "connectors.feature-grants") => {
             let key = moss_connectors::grants::key(text(p, "accountId")?);
             Ok(preference(cx, &key).await?)
@@ -290,28 +289,6 @@ async fn revoke(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Resul
         return Ok(Value::Null);
     }
     visible(cx, id).await
-}
-
-/// What deleting the account would remove besides the account itself: its saved emails and
-/// calendar events. Row-level security keeps every other person's rows out of the counts.
-async fn removal_preview(cx: &DataContext, p: &Value) -> Result<Value> {
-    let Some(id) = canonical_id(p)? else {
-        return Ok(Value::Null);
-    };
-    let Some(row) = cx
-        .db()
-        .query_opt(
-            "SELECT (SELECT count(*) FROM app.email_messages WHERE connector_account_id = $1),
-                    (SELECT count(*) FROM app.calendar_events WHERE connector_account_id = $1)
-             FROM app.connector_accounts WHERE id = $1",
-            &[&id],
-        )
-        .await?
-    else {
-        return Ok(Value::Null);
-    };
-    let (emails, events): (i64, i64) = (row.get(0), row.get(1));
-    Ok(json!({"emails":emails,"events":events}))
 }
 
 /// Deletes the account row and with it the sealed secret, the saved emails and calendar events

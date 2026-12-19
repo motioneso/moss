@@ -4,7 +4,7 @@
   "name": "Calendar",
   "description": "Calendar cached-event screens and draft tools; signed-in HTTPS Calendar pages; provider execution and full shell composition remain incomplete.",
   "publisher": "Moss",
-  "version": "0.35.2",
+  "version": "0.35.3",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "callLimitMs": 30000,
@@ -295,6 +295,7 @@
     "setSourceSwitches": "1.0.0",
     "upsertCachedEvent": "1.0.0",
     "pruneCachedEvents": "1.0.0",
+    "countCachedEvents": "1.0.0",
     "evictCachedEvent": "1.0.0",
     "importCalendarMirror": "1.0.0",
     "prepareChatAction": "1.0.0"

@@ -113,6 +113,15 @@ impl Host for Fake {
                 state.tier = p["tier"].as_str().map(String::from);
                 json!({"saved":true})
             }
+            ("get", "email.cache-write") if p["action"] == "count" => {
+                let account = p["connectorAccountId"].clone();
+                let n = state
+                    .messages
+                    .iter()
+                    .filter(|m| m["connectorAccountId"] == account)
+                    .count();
+                json!({"count":n})
+            }
             ("set", "email.cache-write") => {
                 let fields = p["fields"].clone();
                 if p["action"] == "insert" {
@@ -123,6 +132,7 @@ impl Host for Fake {
                     let id = format!("cached-{}", state.next);
                     let mut row = message(&id, "");
                     row["externalId"] = p["externalId"].clone();
+                    row["connectorAccountId"] = p["connectorAccountId"].clone();
                     for (key, value) in fields.as_object().into_iter().flatten() {
                         row[key] = value.clone();
                     }

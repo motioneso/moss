@@ -57,7 +57,6 @@
         "connectors.monitor-status",
         "connectors.outlook-binding",
         "connectors.outlook-scan",
-        "connectors.account-removal-preview",
         "connectors.outlook-health"
       ]
     },
@@ -328,8 +327,8 @@
     }
   ],
   "requires": {
-    "email": ">=0.5.4, <1.0.0",
-    "calendar": ">=0.30.0, <1.0.0"
+    "email": ">=0.5.5, <1.0.0",
+    "calendar": ">=0.35.3, <1.0.0"
   },
   "optionalRequires": {
     "notes": ">=0.1.23, <1.0.0"

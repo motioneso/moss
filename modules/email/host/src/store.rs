@@ -92,6 +92,10 @@ pub async fn run(cx: &DataContext, request: &Request) -> Result<Value> {
             _ => bail!("Unknown cache action"),
         },
         ("get", "email.cache-keys") => cache_keys(cx, p).await,
+        ("get", "email.cache-write") => match p["action"].as_str() {
+            Some("count") => cache_count(cx, p).await,
+            _ => bail!("Unknown cache action"),
+        },
         _ => bail!("Unknown email resource"),
     }
 }
@@ -330,6 +334,22 @@ async fn insert(cx: &DataContext, p: &Value) -> Result<Value> {
 
 /// Sync markers of the named cached messages of one account. `finished` repeats the old
 /// rule for a saved first-pass verdict, so a sync leaves an unchanged finished message alone.
+/// How many messages the account has cached for the caller. Row-level security keeps another
+/// person's rows out of the count.
+async fn cache_count(cx: &DataContext, p: &Value) -> Result<Value> {
+    let Ok(account) = Uuid::parse_str(text(p, "connectorAccountId")?) else {
+        return Ok(json!({"count":0}));
+    };
+    let row = cx
+        .db()
+        .query_one(
+            "SELECT count(*) FROM app.email_messages WHERE connector_account_id = $1",
+            &[&account],
+        )
+        .await?;
+    Ok(json!({"count":row.get::<_, i64>(0)}))
+}
+
 async fn cache_keys(cx: &DataContext, p: &Value) -> Result<Value> {
     let Ok(account) = Uuid::parse_str(text(p, "connectorAccountId")?) else {
         return Ok(json!([]));

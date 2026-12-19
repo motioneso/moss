@@ -627,6 +627,25 @@ fn keys_report_sizes_and_an_overwrite_keeps_what_was_understood() {
     assert_eq!(again["signals"], json!({"urgent":true}));
 }
 
+#[test]
+#[ignore = "Only through verify-gate"]
+fn count_counts_one_accounts_messages_and_hides_another_persons() {
+    let f = Fixture::new();
+    let account = f.account_a.to_string();
+    for external in ["imap:INBOX:1:1", "imap:INBOX:1:2"] {
+        f.call(f.a, "set", "email.cache-write",
+            json!({"action":"insert","connectorAccountId":account,"externalId":external,
+                   "fields":{"sender":"s@example.test","recipients":["me@example.test"],"subject":"S",
+                             "receivedAt":"2026-01-02T00:00:00.000Z","snippet":"s"}}));
+    }
+    let count = |actor, id: &str| {
+        f.call(actor, "get", "email.cache-write", json!({"action":"count","connectorAccountId":id}))
+    };
+    assert_eq!(count(f.a, &account), json!({"count":2}));
+    assert_eq!(count(f.b, &account), json!({"count":0}));
+    assert_eq!(count(f.a, "not-an-id"), json!({"count":0}));
+}
+
 fn sent_mail(f: &Fixture, external: &str, to: &str) {
     f.call(
         f.a,

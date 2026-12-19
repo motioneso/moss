@@ -80,6 +80,13 @@ impl Host for Fake {
         if self.failing {
             return Err(Error::new("host failure"));
         }
+        if port == "api" && operation == "call" {
+            return Ok(match p["name"].as_str() {
+                Some("countCachedMessages") => json!({"count":1240}),
+                Some("countCachedEvents") => json!({"count":85}),
+                _ => json!({"id":"row-1","now":TIME,"uuid":"id-1"}),
+            });
+        }
         if port != "kv" {
             return Ok(json!({"id":"row-1","now":TIME,"uuid":"id-1"}));
         }
@@ -148,13 +155,6 @@ impl Host for Fake {
                     }
                 }
                 row.clone()
-            }
-            ("get", "connectors.account-removal-preview") => {
-                if state.accounts.iter().any(|a| a["id"] == p["id"]) {
-                    json!({"emails":1240,"events":85})
-                } else {
-                    Value::Null
-                }
             }
             ("get", "connectors.feature-grants") => state
                 .grants
