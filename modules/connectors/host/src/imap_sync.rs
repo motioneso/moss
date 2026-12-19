@@ -12,7 +12,7 @@ use moss_module_host::runtime::Request;
 use portability::secrets::JsonSecretCipher;
 use safety_core::db::DataContext;
 use serde_json::{json, Value};
-use std::fmt::Debug;
+use std::{fmt::Debug, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
@@ -29,6 +29,36 @@ const LIST_CAP: usize = 5000;
 /// A message is read only up to this many bytes. The preview needs far less.
 const FETCH_BYTES: usize = 128 * 1024;
 const PREVIEW_CHARS: usize = 500;
+
+/// Signing in (connect, TLS and greeting) gives up after this long. The old server relied on
+/// imapflow's defaults (90 s to connect, 300 s idle), but a module call here ends at its 30 s
+/// call limit. A call signs in and then lists or fetches, so these two add up to under it.
+pub(crate) const OPEN_LIMIT: Duration = Duration::from_secs(10);
+/// One listing or fetch gives up after this long, retry included. Without a limit a silent
+/// server held a refresh until the operating system dropped the connection, about 15 minutes later.
+pub(crate) const OPERATION_LIMIT: Duration = Duration::from_secs(15);
+
+/// Runs a mail call and treats a call that outlasts `limit` as an unreachable server.
+async fn bounded<T>(
+    limit: Duration,
+    call: impl std::future::Future<Output = std::result::Result<T, Fail>>,
+) -> std::result::Result<T, Fail> {
+    tokio::time::timeout(limit, call)
+        .await
+        .unwrap_or(Err(Fail::Unreachable))
+}
+
+async fn list_bounded(login: &Login) -> std::result::Result<Value, Fail> {
+    bounded(OPERATION_LIMIT, list(login)).await
+}
+
+async fn fetch_bounded(
+    login: &Login,
+    uids: &[u32],
+    validity: u64,
+) -> std::result::Result<Value, Fail> {
+    bounded(OPERATION_LIMIT, fetch(login, uids, validity)).await
+}
 
 pub trait Io: AsyncRead + AsyncWrite + Unpin + Send + Debug {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send + Debug> Io for T {}
@@ -58,7 +88,8 @@ pub async fn run(
     request: &Request,
 ) -> Result<Value> {
     let p = &request.parameters;
-    let id = Uuid::parse_str(store::text(p, "accountId")?).map_err(|_| anyhow!("Invalid account"))?;
+    let id =
+        Uuid::parse_str(store::text(p, "accountId")?).map_err(|_| anyhow!("Invalid account"))?;
     match request.resource.as_str() {
         "connectors.imap-sync-start" => start(cx, id).await,
         "connectors.imap-sync-finish" => finish(cx, id, p).await,
@@ -66,7 +97,7 @@ pub async fn run(
             let Some(login) = login(cx, cipher, config, id).await? else {
                 return Ok(json!({"result":"inactive"}));
             };
-            Ok(list(&login).await.unwrap_or_else(|e| e.answer()))
+            Ok(list_bounded(&login).await.unwrap_or_else(|e| e.answer()))
         }
         "connectors.imap-fetch" => {
             let Some(login) = login(cx, cipher, config, id).await? else {
@@ -79,7 +110,9 @@ pub async fn run(
                 .filter_map(|u| u.as_u64().and_then(|u| u32::try_from(u).ok()))
                 .collect();
             let validity = p["uidValidity"].as_u64().unwrap_or(0);
-            Ok(fetch(&login, &uids, validity).await.unwrap_or_else(|e| e.answer()))
+            Ok(fetch_bounded(&login, &uids, validity)
+                .await
+                .unwrap_or_else(|e| e.answer()))
         }
         _ => bail!("Unknown connectors resource"),
     }
@@ -125,18 +158,24 @@ async fn finish(cx: &DataContext, id: Uuid, p: &Value) -> Result<Value> {
     if !["success", "partial", "failed"].contains(&status) {
         bail!("Invalid sync status");
     }
-    let error = p["error"].as_str().filter(|e| ["auth-error", "email-error", "email-message-error"].contains(e));
+    let error = p["error"]
+        .as_str()
+        .filter(|e| ["auth-error", "email-error", "email-message-error"].contains(e));
     let counts = json!({
         "emailUpserted":p["counts"]["emailUpserted"].as_i64().unwrap_or(0),
         "emailFailures":p["counts"]["emailFailures"].as_i64().unwrap_or(0),
         "truncated":p["counts"]["truncated"].as_bool().unwrap_or(false),
     });
+    // A turn that faulted passes the time it began, so it cannot free a claim another sync took earlier.
+    let since = p["claimedSince"].as_i64();
     cx.db()
         .execute(
             "UPDATE app.connector_accounts SET last_sync_finished_at = now(), last_sync_status = $2,
                last_sync_error = $3, last_sync_counts = $4
-             WHERE id = $1 AND status <> 'revoked'",
-            &[&id, &status, &error, &counts],
+             WHERE id = $1 AND status <> 'revoked'
+               AND ($5::bigint IS NULL
+                    OR (extract(epoch from last_sync_started_at) * 1000000)::bigint >= $5)",
+            &[&id, &status, &error, &counts, &since],
         )
         .await?;
     Ok(json!({"saved":true}))
@@ -179,28 +218,56 @@ pub(crate) async fn login(
     let (Some(username), Some(password)) = (text("username"), text("password")) else {
         return Ok(None);
     };
-    Ok(Some(Login { servers, trust, username, password }))
+    Ok(Some(Login {
+        servers,
+        trust,
+        username,
+        password,
+    }))
 }
 
 pub(crate) async fn open(login: &Login) -> std::result::Result<Session<Stream>, Fail> {
+    bounded(OPEN_LIMIT, open_unbounded(login)).await
+}
+
+async fn open_unbounded(login: &Login) -> std::result::Result<Session<Stream>, Fail> {
     let servers = &login.servers;
     let tcp = TcpStream::connect((servers.imap_host.as_str(), servers.imap_port))
         .await
         .map_err(|_| Fail::Unreachable)?;
     let connector = TlsConnector::from(client_config(&login.trust));
     let name = ServerName::try_from(servers.imap_host.clone()).map_err(|_| Fail::Unreachable)?;
-    let handshake = |e: std::io::Error| if is_tls_error(&e) { Fail::Tls } else { Fail::Unreachable };
+    let handshake = |e: std::io::Error| {
+        if is_tls_error(&e) {
+            Fail::Tls
+        } else {
+            Fail::Unreachable
+        }
+    };
     let client = if servers.imap_tls {
         let tls = connector.connect(name, tcp).await.map_err(handshake)?;
         let mut client = Client::new(Box::new(tls) as Stream);
-        client.read_response().await.ok().flatten().ok_or(Fail::Unreachable)?;
+        client
+            .read_response()
+            .await
+            .ok()
+            .flatten()
+            .ok_or(Fail::Unreachable)?;
         client
     } else {
         let mut client = Client::new(Box::new(tcp) as Stream);
-        client.read_response().await.ok().flatten().ok_or(Fail::Unreachable)?;
+        client
+            .read_response()
+            .await
+            .ok()
+            .flatten()
+            .ok_or(Fail::Unreachable)?;
         match client.run_command_and_check_ok("STARTTLS", None).await {
             Ok(()) => {
-                let tls = connector.connect(name, client.into_inner()).await.map_err(handshake)?;
+                let tls = connector
+                    .connect(name, client.into_inner())
+                    .await
+                    .map_err(handshake)?;
                 Client::new(Box::new(tls) as Stream)
             }
             // A server without STARTTLS keeps talking in plain text, as the old sync did.
@@ -208,12 +275,15 @@ pub(crate) async fn open(login: &Login) -> std::result::Result<Session<Stream>, 
             Err(_) => return Err(Fail::Unreachable),
         }
     };
-    client.login(&login.username, &login.password).await.map_err(|(e, _)| match e {
-        async_imap::error::Error::No(_)
-        | async_imap::error::Error::Bad(_)
-        | async_imap::error::Error::Validate(_) => Fail::Auth,
-        _ => Fail::Unreachable,
-    })
+    client
+        .login(&login.username, &login.password)
+        .await
+        .map_err(|(e, _)| match e {
+            async_imap::error::Error::No(_)
+            | async_imap::error::Error::Bad(_)
+            | async_imap::error::Error::Validate(_) => Fail::Auth,
+            _ => Fail::Unreachable,
+        })
 }
 
 fn unreachable(_: impl Debug) -> Fail {
@@ -231,14 +301,20 @@ fn uid_set(uids: &[u32]) -> String {
         while j + 1 < sorted.len() && sorted[j + 1] == sorted[j] + 1 {
             j += 1;
         }
-        parts.push(if j > i { format!("{}:{}", sorted[i], sorted[j]) } else { sorted[i].to_string() });
+        parts.push(if j > i {
+            format!("{}:{}", sorted[i], sorted[j])
+        } else {
+            sorted[i].to_string()
+        });
         i = j + 1;
     }
     parts.join(",")
 }
 
 fn since_day() -> String {
-    (chrono::Utc::now() - chrono::Duration::days(WINDOW_DAYS)).format("%d-%b-%Y").to_string()
+    (chrono::Utc::now() - chrono::Duration::days(WINDOW_DAYS))
+        .format("%d-%b-%Y")
+        .to_string()
 }
 
 async fn list(login: &Login) -> std::result::Result<Value, Fail> {
@@ -279,7 +355,9 @@ async fn list(login: &Login) -> std::result::Result<Value, Fail> {
 }
 
 fn since_iso() -> String {
-    (chrono::Utc::now() - chrono::Duration::days(WINDOW_DAYS)).format("%Y-%m-%dT%H:%M:%SZ").to_string()
+    (chrono::Utc::now() - chrono::Duration::days(WINDOW_DAYS))
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
 }
 
 async fn fetch(login: &Login, uids: &[u32], validity: u64) -> std::result::Result<Value, Fail> {
@@ -293,7 +371,10 @@ async fn fetch(login: &Login, uids: &[u32], validity: u64) -> std::result::Resul
             return Ok(json!({"result":"changed"}));
         }
         let query = format!("(UID RFC822.SIZE INTERNALDATE BODY.PEEK[]<0.{FETCH_BYTES}>)");
-        let stream = session.uid_fetch(uid_set(uids), query).await.map_err(unreachable)?;
+        let stream = session
+            .uid_fetch(uid_set(uids), query)
+            .await
+            .map_err(unreachable)?;
         let fetched: Vec<_> = match stream.try_collect().await {
             Ok(fetched) => fetched,
             // Some servers (GreenMail) answer a partial fetch without the space before the
@@ -324,8 +405,15 @@ async fn fetch(login: &Login, uids: &[u32], validity: u64) -> std::result::Resul
                 messages.push(parse(uid, f.size.unwrap_or(0), received.as_deref(), raw));
             }
         }
-        let parsed: Vec<u32> = messages.iter().filter_map(|m| m["uid"].as_u64().map(|u| u as u32)).collect();
-        let failed: Vec<u32> = uids.iter().copied().filter(|u| !parsed.contains(u)).collect();
+        let parsed: Vec<u32> = messages
+            .iter()
+            .filter_map(|m| m["uid"].as_u64().map(|u| u as u32))
+            .collect();
+        let failed: Vec<u32> = uids
+            .iter()
+            .copied()
+            .filter(|u| !parsed.contains(u))
+            .collect();
         Ok(json!({"messages":messages,"failed":failed}))
     }
     .await;
@@ -345,21 +433,39 @@ fn addr_text(addr: &Addr) -> Option<String> {
 }
 
 fn addresses(list: Option<&Address>) -> Vec<String> {
-    list.map(|a| a.iter().filter_map(|a| a.address().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect())
-        .unwrap_or_default()
+    list.map(|a| {
+        a.iter()
+            .filter_map(|a| a.address().map(|s| s.trim().to_string()))
+            .filter(|s| !s.is_empty())
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 /// Sign-in code wording in the subject plus a short code in the subject or the opening of
 /// the text. Subjects in other languages are not recognised.
 pub fn looks_like_one_time_code(subject: &str, text: &str) -> bool {
     const PHRASES: [&str; 14] = [
-        "verification code", "one-time code", "one time code", "one-time passcode", "one-time password",
-        "single-use code", "login code", "log-in code", "sign-in code", "sign in code", "authentication code",
-        "security code", "two-factor code", "2fa code",
+        "verification code",
+        "one-time code",
+        "one time code",
+        "one-time passcode",
+        "one-time password",
+        "single-use code",
+        "login code",
+        "log-in code",
+        "sign-in code",
+        "sign in code",
+        "authentication code",
+        "security code",
+        "two-factor code",
+        "2fa code",
     ];
     let subject = subject.to_lowercase();
     let wording = PHRASES.iter().any(|p| subject.contains(p))
-        || subject.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "code" | "passcode" | "otp" | "pin"));
+        || subject
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| matches!(w, "code" | "passcode" | "otp" | "pin"));
     if !wording {
         return false;
     }
@@ -377,18 +483,38 @@ pub fn parse(uid: u32, size: u32, internal_date: Option<&str>, raw: &[u8]) -> Va
     let Some(message) = MessageParser::default().parse(raw) else {
         return json!({"uid":uid,"unreadable":true});
     };
-    let subject = message.subject().map(str::to_string).filter(|s| !s.is_empty()).unwrap_or_else(|| "(no subject)".into());
-    let from = message.from().and_then(|a| a.first()).and_then(addr_text).unwrap_or_else(|| "(unknown)".into());
-    let recipients: Vec<String> = addresses(message.to()).into_iter().chain(addresses(message.cc())).collect();
+    let subject = message
+        .subject()
+        .map(str::to_string)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "(no subject)".into());
+    let from = message
+        .from()
+        .and_then(|a| a.first())
+        .and_then(addr_text)
+        .unwrap_or_else(|| "(unknown)".into());
+    let recipients: Vec<String> = addresses(message.to())
+        .into_iter()
+        .chain(addresses(message.cc()))
+        .collect();
     let received = message
         .date()
         .map(|d| d.to_rfc3339())
         .or_else(|| internal_date.map(String::from))
         .unwrap_or_else(|| chrono::Utc::now().to_rfc3339());
-    let text = message.body_text(0).map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    let text = message
+        .body_text(0)
+        .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default();
     let preview: String = text.chars().take(PREVIEW_CHARS).collect();
     let hidden = looks_like_one_time_code(&subject, &text);
-    let references: Vec<String> = message.references().as_text_list().unwrap_or_default().iter().map(|r| r.to_string()).collect();
+    let references: Vec<String> = message
+        .references()
+        .as_text_list()
+        .unwrap_or_default()
+        .iter()
+        .map(|r| r.to_string())
+        .collect();
     json!({
         "uid":uid,"sizeBytes":size,"sender":from,"recipients":recipients,"subject":subject,
         "receivedAt":received,"arrivedAt":internal_date,
@@ -401,6 +527,46 @@ pub fn parse(uid: u32, size: u32, internal_date: Option<&str>, raw: &[u8]) -> Va
 mod tests {
     use super::*;
 
+    /// A server that accepts the connection and never speaks.
+    async fn silent_login() -> (Login, tokio::net::TcpListener) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let login = Login {
+            servers: Servers {
+                imap_host: "127.0.0.1".into(),
+                imap_port: listener.local_addr().unwrap().port(),
+                imap_tls: false,
+                smtp_host: "127.0.0.1".into(),
+                smtp_port: 0,
+                smtp_security: crate::mail_probe::Smtp::None,
+            },
+            trust: Trust::default(),
+            username: "u".into(),
+            password: "p".into(),
+        };
+        (login, listener)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_server_ends_a_listing_as_unreachable() {
+        let (login, _listener) = silent_login().await;
+        let outer = tokio::time::timeout(Duration::from_secs(3600), list_bounded(&login)).await;
+        assert!(
+            matches!(outer, Ok(Err(Fail::Unreachable))),
+            "the listing never gave up"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_server_ends_a_fetch_as_unreachable() {
+        let (login, _listener) = silent_login().await;
+        let outer =
+            tokio::time::timeout(Duration::from_secs(3600), fetch_bounded(&login, &[1], 1)).await;
+        assert!(
+            matches!(outer, Ok(Err(Fail::Unreachable))),
+            "the fetch never gave up"
+        );
+    }
+
     #[test]
     fn set_is_compact() {
         assert_eq!(uid_set(&[9, 3, 4, 5, 12]), "3:5,9,12");
@@ -412,7 +578,10 @@ mod tests {
         let raw = b"From: Ann Lee <ann@example.test>\r\nTo: bob@example.test\r\nCc: cy@example.test\r\nSubject: Hello\r\nDate: Mon, 02 Mar 2026 09:15:00 +0000\r\nMessage-ID: <a@x>\r\nReferences: <r1@x> <r2@x>\r\n\r\nHi   there\r\n  friend.\r\n";
         let m = parse(7, 100, None, raw);
         assert_eq!(m["sender"], "Ann Lee <ann@example.test>");
-        assert_eq!(m["recipients"], json!(["bob@example.test", "cy@example.test"]));
+        assert_eq!(
+            m["recipients"],
+            json!(["bob@example.test", "cy@example.test"])
+        );
         assert_eq!(m["snippet"], "Hi there friend.");
         assert_eq!(m["references"], json!(["r1@x", "r2@x"]));
         assert_eq!(m["messageId"], "a@x");

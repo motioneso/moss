@@ -15,6 +15,7 @@ pub fn publish(keys: &common::Keys, folder: &Path, version: &str, serial: u64) -
         method: "GET".into(),
         path: "/health".into(),
         sign_in: true,
+        chat: None,
     });
     manifest.database.owned_tables = vec!["app.sample_counter_entries".into()];
     manifest.database.migrations = vec!["sql/0001_entries.sql".into()];

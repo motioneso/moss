@@ -7,9 +7,17 @@ pub const FILE: &str = "update-fenced";
 pub const ERROR: &str =
     "app_update_in_progress: Moss is updating. Changes are refused until the update finishes.";
 
+/// Written when an import is rolled back to the old app. A retired instance never starts again.
+pub const RETIRED: &str = "instance-retired";
+pub const RETIRED_ERROR: &str =
+    "app_import_rolled_back: This Moss copy was rolled back to the old app and cannot start again.";
+
 pub fn check(instance: &Path) -> io::Result<()> {
     if !fs::symlink_metadata(instance).is_ok_and(|m| m.is_dir()) {
         return Err(io::Error::other(ERROR));
+    }
+    if fs::symlink_metadata(instance.join(RETIRED)).is_ok() {
+        return Err(io::Error::other(RETIRED_ERROR));
     }
     match fs::symlink_metadata(instance.join(FILE)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
