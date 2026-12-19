@@ -169,12 +169,32 @@ describe("0374_agent_chats RLS, link lookup, share guard and worker inserts", ()
       })
     ).rejects.toMatchObject({ code: "42501" });
 
+    // Worker acting as ownerB cannot see ownerA's thread (RLS hides it in trigger check).
     await expect(
       asActor(workerClient, ownerB, async (c) => {
         await c.query(
           `INSERT INTO app.chat_messages (id, thread_id, owner_user_id, role, status, body, model_metadata)
            VALUES ($1, $2, $3, 'assistant', 'stored', 'Forged', '{"origin":{"version":1,"kind":"agent"}}'::jsonb)`,
           [randomUUID(), agentThreadA, ownerB]
+        );
+      })
+    ).rejects.toThrow(/chat message thread does not exist|row-level security/i);
+
+    // Worker acting as ownerB cannot insert a message stamped with ownerA even on its own agent thread.
+    const agentThreadB = randomUUID();
+    await asActor(workerClient, ownerB, async (c) => {
+      await c.query(
+        `INSERT INTO app.chat_threads (id, owner_user_id, title, incognito, surface, is_main, last_active_at)
+         VALUES ($1, $2, 'Own Agent Thread', false, 'agent', false, now())`,
+        [agentThreadB, ownerB]
+      );
+    });
+    await expect(
+      asActor(workerClient, ownerB, async (c) => {
+        await c.query(
+          `INSERT INTO app.chat_messages (id, thread_id, owner_user_id, role, status, body, model_metadata)
+           VALUES ($1, $2, $3, 'assistant', 'stored', 'Forged owner', '{"origin":{"version":1,"kind":"agent"}}'::jsonb)`,
+          [randomUUID(), agentThreadB, ownerA]
         );
       })
     ).rejects.toMatchObject({ code: "42501" });
