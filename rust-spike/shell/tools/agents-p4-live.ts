@@ -108,7 +108,7 @@ os.makedirs(proj_dir, exist_ok=True)
 log_path = os.path.join(proj_dir, f"{sid}.jsonl")
 
 with open(os.path.join(sessions_dir, f"{pid}.json"), "w", encoding="utf-8") as f:
-    json.dump({"sessionId": sid}, f)
+    json.dump({"sessionId": sid}, f, separators=(",", ":"))
 
 def append_turn(kind, content):
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
