@@ -161,6 +161,13 @@ Its prepare step (`modules/connectors/src/email_writes.rs:221-230`) moves the re
 `content` so the preview shows the whole text. The chat wrapper
 `modules/connectors/src/chat.rs:14-17` removes `title` and `content` from that card today, so it
 must stop removing both, or the card falls back to "Action request" and drops the body.
+`email_writes::prepare` hardcodes the title "Send this reply?" (`email_writes.rs:225`) for both
+tools, so `chat::prepare` (`chat.rs:7-12`) sets "Save this draft?" for `email.draftReply` and
+keeps "Send this reply?" for `email.sendReply` (spec §3.4).
+
+The sending-tool audit `rust-spike/module-host/tests/chat_part4d_manifests.rs:116` asserts
+`destructive` for every `send*` tool. Change it to accept `outbound` for sends and keep
+`destructive` for external deletes.
 
 **Draft tier fold.** `PUT /draft-policy` (`modules/email/moss.module.json:160-165`) becomes
 blocked, `self_authority`.
@@ -193,6 +200,7 @@ blocked, `self_authority`.
 | `PUT /draft-policy` from chat is refused                                 | the reclass is missing                     |
 | A card shows the module's title; an `outbound` card's Approve is not red | `normalize_card` is unchanged              |
 | The `email.sendReply` chat card carries its title and the reply body     | `connectors/src/chat.rs` still strips them |
+| The `email.draftReply` card says "Save this draft?"                      | the shared prepare step's title leaks      |
 
 **Verify:**
 
@@ -269,19 +277,19 @@ pub enum ChatApproval { Card(Option<String>), SwitchOff }
 
 **Tests** (each fails with its guard removed):
 
-| Test                                                                                                  | Fails when                                      |
-| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| A switched tool with the switch on gets a card under YOLO, in all three callers                       | one caller still uses `route()`                 |
-| `calendar.createEvent` with no saved choice gets a card in chat                                       | `chat_tool_rule` still runs switched writes     |
-| `email.sendReply` with the switch off runs without a card and shows a done receipt                    | the outbound floor still applies, or no receipt |
-| An open-recipient tool, switch off, tainted chat, gets a card                                         | row 3 is missing                                |
-| `calendar.createEvent` with guests, switch off, tainted chat, gets a card; without guests it runs     | `open_recipients_field` is ignored              |
-| Module-host refuses `SwitchOff` when the stored switch is on                                          | module-host trusts the shell blindly            |
-| A switch-off exact-text run ignores a version in the tool input                                       | the version comes from the model                |
-| A tool without `approvalSwitch` routes exactly as before (today's case table)                         | the lift leaks to unswitched tools              |
-| A switched run writes one action-log row with the right mode                                          | the writer is missing                           |
-| `email.sendReply`, `calendar.rescheduleEvent` and `calendar.deleteEvent` replies carry `changed` rows | no receipt can be built for them                |
-| A switched tool with no connection refuses before any card, switch on or off                          | Calendar prepare skips the connection check     |
+| Test                                                                                                                                                                                                 | Fails when                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| A switched tool with the switch on gets a card under YOLO, in all three callers                                                                                                                      | one caller still uses `route()`                 |
+| `calendar.createEvent` with no saved choice gets a card in chat                                                                                                                                      | `chat_tool_rule` still runs switched writes     |
+| `email.sendReply` with the switch off runs without a card and shows a done receipt                                                                                                                   | the outbound floor still applies, or no receipt |
+| An open-recipient tool, switch off, tainted chat, gets a card                                                                                                                                        | row 3 is missing                                |
+| A fixture tool with `open_recipients_field: "guests"`, switch off, tainted chat, gets a card when `guests` is non-empty and runs when it is empty (real `calendar.createEvent` gains `guests` in P6) | `open_recipients_field` is ignored              |
+| Module-host refuses `SwitchOff` when the stored switch is on                                                                                                                                         | module-host trusts the shell blindly            |
+| A switch-off exact-text run ignores a version in the tool input                                                                                                                                      | the version comes from the model                |
+| A tool without `approvalSwitch` routes exactly as before (today's case table)                                                                                                                        | the lift leaks to unswitched tools              |
+| A switched run writes one action-log row with the right mode                                                                                                                                         | the writer is missing                           |
+| `email.sendReply`, `calendar.rescheduleEvent` and `calendar.deleteEvent` replies carry `changed` rows                                                                                                | no receipt can be built for them                |
+| A switched tool with no connection refuses before any card, switch on or off                                                                                                                         | Calendar prepare skips the connection check     |
 
 **Verify:**
 
@@ -374,6 +382,7 @@ print nothing new.
 ```bash
 flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/email/src/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
 flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/email/ui/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/connectors/src/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
 flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/calendar/ui/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
 ```
 
@@ -551,3 +560,6 @@ Facts found while writing the spec and plan. Keep it when parts change.
 | `calendar.createEvent`, `calendar.rescheduleEvent` and `email.draftReply` are plain writes that run unasked                          | `module-host/src/chat_tools.rs:24-27`                                                         |
 | Round 2 review (Gemini 4 Neon): 0 blockers, 5 majors, 3 minors, all accepted and fixed                                               | this PR                                                                                       |
 | Round 2 fixes were checked by the advisor, not by a third review round; the reviewer's single-workspace path was wrong and corrected | this PR                                                                                       |
+| Round 3 review (Gemini 4 Neon) on 2092353 and b43144a: 0 blockers, 1 major, 3 minors, all accepted and fixed                         | this PR                                                                                       |
+| `email_writes::prepare` titles both reply tools "Send this reply?"                                                                   | `modules/connectors/src/email_writes.rs:225`                                                  |
+| The sending-tool audit requires `destructive` for every send                                                                         | `rust-spike/module-host/tests/chat_part4d_manifests.rs:116`                                   |
