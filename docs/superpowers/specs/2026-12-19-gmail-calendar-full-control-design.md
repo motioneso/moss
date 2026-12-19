@@ -61,7 +61,7 @@ the path or the case. Missing: no tool.
 | Find free time          | Partial | Used inside `calendar.createEvent` only                 | No chat tool                                                                                                  | Calendar `freeBusy` (`write.rs:53`)                                  |
 | Create an event         | Partial | `calendar.createEvent`                                  | Focus block in the first free slot only. No exact time choice beyond `start`, no place, notes or guests       | Calendar API `events.insert`                                         |
 | Change or move an event | Partial | `calendar.rescheduleEvent`                              | Refuses events with guests (`modules/connectors/src/calendar_writes.rs:618`); no title, place or notes change | Calendar API `events.patch` with `sendUpdates`                       |
-| Cancel an event         | Partial | `calendar.deleteEvent`                                  | Refuses events with guests (same guard)                                                                       | Calendar API `events.delete` with `sendUpdates`                      |
+| Cancel an event         | Partial | `calendar.deleteEvent`                                  | Deletes events with guests without telling them (no guard, no `sendUpdates`, `calendar_writes.rs:510-566`)    | Calendar API `events.delete` with `sendUpdates`                      |
 | Respond to an invite    | Missing |                                                         |                                                                                                               | Calendar API `events.patch` on the person's own attendee entry       |
 
 Mail actions use IMAP and SMTP only. That is Ben's default connection and needs no Google app.
@@ -127,8 +127,12 @@ Row 3 is the guard against a message that tells Moss to forward the inbox somewh
 
 ### 3.3 What the host changes
 
-- A manifest field `approvalSwitch` on a tool marks it as switched. It names the label shown in
-  settings.
+- A manifest field `approvalSwitch` on a tool marks it as switched. It names the switch's key and
+  its settings label. Tools that share a key share one switch, so "Send a reply" covers reply and
+  reply all, and "Save a draft" covers both kinds of draft.
+- The shell makes the decision, because only it knows whether the chat holds outside content. The
+  module host still refuses a send or delete without a card unless the shell says the switch is
+  off, and it checks the switch again itself.
 - For a switched tool the host ignores YOLO and the outside-content mark, and uses the table above.
 - A switched tool may be `destructive` or `outbound` and still run when its switch is off. This is
   the one narrow lift of today's floor. It applies only to tools that declare `approvalSwitch`.
@@ -162,7 +166,10 @@ Every value comes from saved data or the exact text Moss will send. None is a mo
 - When the switch is off, the action shows in chat as today's "Done" receipt
   (`rust-spike/shell/ui/src/chat_cards.rs:342`). It renders from the `changed` rows the tool
   returns (`rust-spike/shell/app/src/chat_completed.rs:5`), never from model text.
-- The cards reuse today's card. No new card design is needed. See mockup page 04.
+- The cards reuse today's card component. Two small host changes make it match this table. The
+  card takes the module's title (today it always says "Action request",
+  `rust-spike/module-host/src/chat_tools.rs:98`), and only `destructive` actions get the red
+  button (today `outbound` does too, `:102`). See mockup page 04.
 
 ### 3.5 Where the ask shows
 

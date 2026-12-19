@@ -12,35 +12,35 @@ bodies are written against the compiler.
 
 Every capability the parts assume, with where it lives today.
 
-| #   | Capability                                                     | Evidence                                                                                                        | Used by   |
-| --- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------- |
-| 1   | Tool manifest struct rejects unknown keys                      | `rust-spike/module-host/src/manifest.rs:219-231` (`deny_unknown_fields`)                                        | P1        |
-| 2   | Chat card rule per tool (`Run`, `RunUnlessPolicy`, `Card`)     | `rust-spike/module-host/src/chat_tools.rs:14-31`                                                                | P1        |
-| 3   | Per-person tool policy store, true means ask                   | `rust-spike/module-host/src/chat_services.rs:10-17`, file per person via `services.rs:165-200`                  | P1        |
-| 4   | Policy writer exists, no production caller                     | `rust-spike/module-host/src/services.rs:306`                                                                    | P1        |
-| 5   | Approval grant, 300 s, version pinned for exact-text tools     | `rust-spike/module-host/src/chat_services.rs:18-70`                                                             | P1        |
-| 6   | Cross-module tool run requires approval for non-read tools     | `rust-spike/module-host/src/services.rs:391-404`                                                                | P1, P3    |
-| 7   | Shell family facts hardcode the default tier                   | `rust-spike/shell/app/src/chat_tools.rs:145-150`                                                                | P1        |
-| 8   | Routing: Destructive always confirms; Outbound never auto-runs | `rust-spike/agents/src/approvals.rs:97`, `:132`, `:156`                                                         | P1        |
-| 9   | Outside-content mark turns writes into cards                   | `rust-spike/agents/src/approvals.rs:176`, `rust-spike/shell/app/src/runner_data.rs:1094`                        | P1        |
-| 10  | Shell can serve a route inside a module's namespace            | `rust-spike/shell/app/src/heartbeat_routes.rs:29`                                                               | P1        |
-| 11  | Shell route catalog marks routes blocked from chat             | `rust-spike/shell/app/src/route_catalog_shell.rs:98`, `:150-151`                                                | P1        |
-| 12  | Module UI may call only `/api/m/<its id>`                      | `rust-spike/module-ui/web/host-bridge.mjs:82-84`                                                                | P1, P3    |
-| 13  | Done receipt renders from the tool's `changed` rows            | `rust-spike/shell/app/src/chat_completed.rs:5`, `rust-spike/shell/ui/src/chat_cards.rs:342`                     | P1, P4-P6 |
-| 14  | Card renders title, target, rows, preview, red Approve         | `rust-spike/shell/ui/src/chat_cards.rs:73-125`                                                                  | P1        |
-| 15  | Owner-only action log with `approval_mode` and outcome         | `packages/ai/sql/0206_outbound_action_risk.sql:5-6`, read at `rust-spike/shell/app/src/chat_diagnostics.rs:378` | P1        |
-| 16  | Email's draft tier and its chat-writable PUT                   | `modules/email/src/settings.rs:104-119`, `modules/email/moss.module.json:161`                                   | P1, P3    |
-| 17  | Mail send and draft dispatch                                   | `modules/connectors/src/email_writes.rs:221-252`, `modules/connectors/host/src/write.rs:39-60`                  | P4, P5    |
-| 18  | SMTP send then Sent append                                     | `modules/connectors/host/src/write.rs:398`, `:431`, `:447`                                                      | P5        |
-| 19  | Calendar tools reach Connectors through its public API         | `modules/connectors/src/calendar_writes.rs:2`, guests refused at `:612-619`                                     | P6        |
-| 20  | IMAP stand-in commands                                         | `rust-spike/standins/src/imap.rs` (no `MOVE`, `COPY`, special-use)                                              | P2        |
-| 21  | Google stand-in routes                                         | `rust-spike/standins/src/google.rs` (no attendees, no `sendUpdates`)                                            | P2        |
+| #   | Capability                                                                         | Evidence                                                                                                                                               | Used by    |
+| --- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1   | Tool manifest struct rejects unknown keys                                          | `rust-spike/module-host/src/manifest.rs:219-231` (`deny_unknown_fields`)                                                                               | P1a, P1b   |
+| 2   | Chat card rule per tool (`Run`, `RunUnlessPolicy`, `Card`)                         | `rust-spike/module-host/src/chat_tools.rs:14-31`                                                                                                       | P1a, P1b   |
+| 3   | Per-person tool policy store, true means ask                                       | `rust-spike/module-host/src/chat_services.rs:10-17`, file per person via `services.rs:165-200`                                                         | P1a, P1b   |
+| 4   | Policy writer exists, no production caller                                         | `rust-spike/module-host/src/services.rs:306`                                                                                                           | P1a, P1b   |
+| 5   | Approval grant, 300 s, version pinned for exact-text tools                         | `rust-spike/module-host/src/chat_services.rs:18-70`                                                                                                    | P1a, P1b   |
+| 6   | Same-module tool run asks for non-read tools; the cross-module `api` port does not | `rust-spike/module-host/src/services.rs:377-413`, `:415-451`                                                                                           | P1b, P3    |
+| 7   | Shell family facts hardcode the default tier                                       | `rust-spike/shell/app/src/chat_tools.rs:145-150`                                                                                                       | P1a, P1b   |
+| 8   | Routing: Destructive always confirms; Outbound never auto-runs                     | `rust-spike/agents/src/approvals.rs:97`, `:132`, `:156`                                                                                                | P1a, P1b   |
+| 9   | Outside-content mark turns writes into cards                                       | `rust-spike/agents/src/approvals.rs:176`, marked at `shell/app/src/runner_data.rs:971-978`, routed at `shell/app/src/chat_provenance.rs:334-345`       | P1a, P1b   |
+| 10  | Shell can serve a route inside a module's namespace                                | `rust-spike/shell/app/src/heartbeat_routes.rs:29`                                                                                                      | P1a, P1b   |
+| 11  | Shell route catalog marks routes blocked from chat                                 | `rust-spike/shell/app/src/route_catalog_shell.rs:98`, `:150-151`                                                                                       | P1a, P1b   |
+| 12  | Module UI may call only `/api/m/<its id>`                                          | `rust-spike/module-ui/web/host-bridge.mjs:82-84`                                                                                                       | P1a, P3    |
+| 13  | Done receipt renders from the tool's `changed` rows                                | `rust-spike/shell/app/src/chat_completed.rs:5`, `rust-spike/shell/ui/src/chat_cards.rs:342`                                                            | P1b, P4-P6 |
+| 14  | Card renders title, target, rows, preview, red Approve                             | `rust-spike/shell/ui/src/chat_cards.rs:73-125`                                                                                                         | P1a, P1b   |
+| 15  | Owner-only action log with `approval_mode` and outcome                             | `packages/ai/sql/0127_jarvis_action_audit_log.sql:8-10`, `0129_yolo_action_audit_mode.sql`, read at `rust-spike/shell/app/src/chat_diagnostics.rs:378` | P1a, P1b   |
+| 16  | Email's draft tier and its chat-writable PUT                                       | `modules/email/src/settings.rs:104-119`, `modules/email/moss.module.json:161`                                                                          | P1a, P3    |
+| 17  | Mail send and draft dispatch                                                       | `modules/connectors/src/email_writes.rs:221-252`, `modules/connectors/host/src/write.rs:39-60`                                                         | P4, P5     |
+| 18  | SMTP send then Sent append                                                         | `modules/connectors/host/src/write.rs:398`, `:431`, `:447`                                                                                             | P5         |
+| 19  | Calendar tools reach Connectors through its public API                             | `modules/connectors/src/calendar_writes.rs:2`; move refuses guests at `:612-619`, delete does not (`:510-566`)                                         | P6         |
+| 20  | IMAP stand-in commands                                                             | `rust-spike/standins/src/imap.rs` (no `MOVE`, `COPY`, special-use)                                                                                     | P2         |
+| 21  | Google stand-in routes                                                             | `rust-spike/standins/src/google.rs` (no attendees, no `sendUpdates`)                                                                                   | P2         |
 
 ### Open seams, each with an owner
 
 | Seam                                                                                        | Owner        | Fallback                                                             |
 | ------------------------------------------------------------------------------------------- | ------------ | -------------------------------------------------------------------- |
-| No Rust code writes the action log in production (only a test at `chat_diagnostics.rs:793`) | P1 builder   | P1 adds the writer at the approve and auto-run points                |
+| No Rust code writes the action log in production (only a test at `chat_diagnostics.rs:793`) | P1b builder  | P1b adds the writer at the approve and auto-run points               |
 | Whether Gmail SMTP files its own Sent copy                                                  | P5 builder   | Keep the append; spec §10 lists it as not settled                    |
 | SMTP with an app password is undocumented (F144 Not settled 4)                              | P5 builder   | Proof runs on the stand-in only; real Gmail stays unproven           |
 | A manifest change can reset module queues (`manifest-hash-kills-module-queues` memory)      | Each builder | Reinstall and reconcile on the scratch instance after manifest edits |
@@ -76,105 +76,183 @@ flock "$MOSS_BUILD_LOCK" cargo test -j 8 <args> > "$LOG" 2>&1; echo "EXIT=$?"
 
 ## 4. Parts
 
-| Part | Name                               | Needs              | Runs alongside | Main files                                                                                                                                                                                             |
-| ---- | ---------------------------------- | ------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| P1   | Ask-first core                     | none               | P2             | `module-host/src/{manifest,chat_tools,chat_services,services}.rs`, `agents/src/approvals.rs`, `shell/app/src/{chat_tools,app_actions,route_catalog_shell}.rs`, new `shell/app/src/ask_first_routes.rs` |
-| P2   | Stand-ins learn the new actions    | none               | P1             | `rust-spike/standins/src/{imap,google,smtp}.rs`, `rust-spike/standins/tests/*`                                                                                                                         |
-| —    | **Kill gate**                      | P1                 |                |                                                                                                                                                                                                        |
-| P3   | Switches on the settings screens   | P1                 | P2             | `modules/email/{moss.module.json,src,ui}`, `modules/calendar/{moss.module.json,ui}`, `modules/connectors/moss.module.json`                                                                             |
-| P4   | Mail actions                       | P1, P2, P3, JS-727 | P6             | `modules/email/src/mail_actions.rs` (new), `modules/connectors/src/mail_actions.rs` (new), `modules/connectors/host/src/write.rs`                                                                      |
-| P5   | Mail compose                       | P4                 | P6             | `modules/email/src/compose.rs` (new), `modules/connectors/src/email_writes.rs`, `modules/connectors/host/src/write.rs`                                                                                 |
-| P6   | Calendar actions                   | P1, P2, P3, F161   | P4, P5         | `modules/calendar/src`, `modules/connectors/src/calendar_writes.rs`                                                                                                                                    |
-| P7   | End-to-end proof and app map sweep | P4, P5, P6         | none           | `tests/` for the browser run, manifests for the map                                                                                                                                                    |
+| Part | Name                               | Needs          | Runs alongside | Main files                                                                                                                                                                                                                                                                             |
+| ---- | ---------------------------------- | -------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1a  | Switch store, routes and cards     | none           | P2             | `module-host/src/{manifest,chat_tools,chat_services,services}.rs`, `shell/app/src/route_catalog_shell.rs`, new `shell/app/src/ask_first_routes.rs`, `modules/connectors/{moss.module.json,src/email_writes.rs}`, `modules/email/moss.module.json`, `modules/calendar/moss.module.json` |
+| P1b  | Switched routing, receipts and log | P1a            | P2             | `agents/src/{approvals,gateway}.rs`, `shell/app/src/{chat_tools,chat_provenance,runner_data,app_actions}.rs`, `module-host/src/{chat_tools,chat_services}.rs`                                                                                                                          |
+| P2   | Stand-ins learn the new actions    | none           | P1a, P1b       | `rust-spike/standins/src/{imap,google,smtp}.rs`, `rust-spike/standins/tests/*`                                                                                                                                                                                                         |
+| —    | **Kill gate**                      | P1b            |                |                                                                                                                                                                                                                                                                                        |
+| P3   | Switches on the settings screens   | P1b            | P2             | `modules/email/{moss.module.json,src,ui}`, `modules/calendar/{moss.module.json,ui}`, `modules/connectors/moss.module.json`                                                                                                                                                             |
+| P4   | Mail actions                       | P2, P3, JS-727 | P6             | `modules/email/src/mail_actions.rs` (new), `modules/connectors/src/mail_actions.rs` (new), `modules/connectors/host/src/write.rs`                                                                                                                                                      |
+| P5   | Mail compose                       | P4             | P6             | `modules/email/src/compose.rs` (new), `modules/connectors/src/email_writes.rs`, `modules/connectors/host/src/write.rs`                                                                                                                                                                 |
+| P6   | Calendar actions                   | P2, P3, F161   | P4, P5         | `modules/calendar/src`, `modules/connectors/src/calendar_writes.rs`                                                                                                                                                                                                                    |
+| P7   | End-to-end proof and app map sweep | P4, P5, P6     | none           | `tests/e2e/` for the browser run, manifests for the map                                                                                                                                                                                                                                |
+
+P1a and P1b run one after the other in one worktree and PR if the builder's session allows.
 
 P4, P5 and P6 all touch `modules/connectors/moss.module.json`. P4 and P5 also share
 `modules/connectors/host/src/write.rs`. The later PR rebases. P6 keeps to the calendar arms of
 `write.rs` (lines 53-60 today).
 
-### P1. Ask-first core
+### P1a. Switch store, routes and cards
 
-Makes "ask" the default for switched tools, lets a person turn a switch off, and honours that
-switch over YOLO and the outside-content mark (spec §3.2).
+Adds the switch to the manifest, stores each person's choices, serves the settings routes, and
+makes the card show the module's own title. Nothing routes differently yet.
 
 **Manifest field** on `Tool` (`manifest.rs:221`):
 
 ```rust
-/// Settings label for a per-person "ask me first" switch. Present means the tool is switched.
+/// A per-person "ask me first" switch. Present means the tool is switched.
 #[serde(default, skip_serializing_if = "Option::is_none")]
 pub approval_switch: Option<ApprovalSwitch>,
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApprovalSwitch {
+    /// Store and route key. Several tools may share one key, and so one switch.
+    pub key: String,
+    /// Settings label. Tools sharing a key must declare the same label.
     pub label: String,
-    /// Recipients are chosen by Moss, not fixed by the original message or event.
+    /// Recipients are always chosen by Moss (new email, forward).
     #[serde(default)]
     pub open_recipients: bool,
+    /// Input field whose non-empty list makes this call open-recipient (event guests).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_recipients_field: Option<String>,
 }
 ```
+
+Manifest validation refuses two tools that share a `key` with different labels.
 
 **Signatures:**
 
 ```rust
 // module-host/src/chat_services.rs
-pub(crate) fn ask_first(&self, module: &str, access: &AccessContext, tool: &str) -> Result<bool>; // missing means true
-pub(crate) fn mint_switch_off_version(&self, module: &str, access: &AccessContext, tool: &str, params: &Value) -> Result<Option<String>>;
+pub(crate) fn ask_first(&self, module: &str, access: &AccessContext, key: &str) -> Result<bool>; // missing means true
 
 // module-host/src/services.rs
-pub fn ask_first_switches(&self, access: &AccessContext, module: &str) -> Result<Vec<SwitchState>>;
-pub fn set_ask_first(&self, access: &AccessContext, module: &str, tool: &str, ask: bool) -> Result<()>; // refuses tools without approval_switch
-
-// agents/src/approvals.rs
-pub enum SwitchedDecision { Refuse(String), Card, Run }
-pub fn route_switched(ask_first: bool, open_recipients: bool, tainted: bool, connected: bool) -> SwitchedDecision;
+pub struct SwitchState { pub key: String, pub label: String, pub ask: bool }
+pub fn ask_first_switches(&self, access: &AccessContext, module: &str) -> Result<Vec<SwitchState>>; // one per key, manifest order
+pub fn set_ask_first(&self, access: &AccessContext, module: &str, key: &str, ask: bool) -> Result<()>; // refuses keys no tool declares
 ```
 
-`route_switched` is the spec §3.2 table and ignores YOLO. `route()` is unchanged for tools without
-`approval_switch`.
+The store is the existing per-person file (seam 3), keyed by switch key in a new `ask-first`
+entry so it cannot collide with the per-tool `action-policy` entry.
 
 **Routes**, served by the shell like heartbeat (seam 10):
 
-| Method | Path                                | Chat class               |
-| ------ | ----------------------------------- | ------------------------ |
-| GET    | `/api/me/ask-first/{module}`        | read                     |
-| PUT    | `/api/me/ask-first/{module}/{tool}` | blocked, `SelfAuthority` |
-| GET    | `/api/m/{module}/ask-first`         | read                     |
-| PUT    | `/api/m/{module}/ask-first/{tool}`  | blocked, `SelfAuthority` |
+| Method | Path                               | Chat class               |
+| ------ | ---------------------------------- | ------------------------ |
+| GET    | `/api/me/ask-first/{module}`       | read                     |
+| PUT    | `/api/me/ask-first/{module}/{key}` | blocked, `SelfAuthority` |
+| GET    | `/api/m/{module}/ask-first`        | read                     |
+| PUT    | `/api/m/{module}/ask-first/{key}`  | blocked, `SelfAuthority` |
 
-Body of the PUT is `{"ask": bool}`. Response of the GET is
-`[{"tool": "...", "label": "...", "ask": true}]`, in manifest order.
+Body of the PUT is `{"ask": bool}`. The GET returns `[{"key", "label", "ask"}]`.
 
-**Draft tier fold.** `PUT /draft-policy` (`modules/email/moss.module.json:161`) becomes blocked,
-`self_authority`. P3 removes the switch that uses it.
+**Cards.** `normalize_card` (`module-host/src/chat_tools.rs:90-103`) today hardcodes the title
+"Action request" and paints `outbound` red. Change it to:
 
-**Switches on the existing tools**, to prove the core before any new action:
+- take the module's `title`, at most 80 characters, falling back to "Action request";
+- paint red only for `destructive`.
 
-| Tool                       | Owner today | Label           | Open recipients |
-| -------------------------- | ----------- | --------------- | --------------- |
-| `email.draftReply`         | connectors  | Save a draft    | false           |
-| `email.sendReply`          | connectors  | Send a reply    | false           |
-| `calendar.createEvent`     | calendar    | Add an event    | false           |
-| `calendar.rescheduleEvent` | calendar    | Change an event | false           |
-| `calendar.deleteEvent`     | calendar    | Cancel an event | false           |
+`email.sendReply` becomes `risk: "outbound"` (today `destructive`, `modules/connectors/moss.module.json:679`).
+Its prepare step (`modules/connectors/src/email_writes.rs:221-230`) moves the reply body into
+`content` so the preview shows the whole text.
 
-**Action log.** Each switched run writes one row: `approval_mode` `auto` when the switch was off,
-`confirmed` or `rejected` after a card. No message text.
+**Draft tier fold.** `PUT /draft-policy` (`modules/email/moss.module.json:160-165`) becomes
+blocked, `self_authority`.
+
+**Switches on the existing tools:**
+
+| Tool                       | Owner today | Key            | Label           |
+| -------------------------- | ----------- | -------------- | --------------- |
+| `email.draftReply`         | connectors  | `save_draft`   | Save a draft    |
+| `email.sendReply`          | connectors  | `send_reply`   | Send a reply    |
+| `calendar.createEvent`     | calendar    | `add_event`    | Add an event    |
+| `calendar.rescheduleEvent` | calendar    | `change_event` | Change an event |
+| `calendar.deleteEvent`     | calendar    | `cancel_event` | Cancel an event |
 
 **Tests** (each fails with its guard removed):
 
-| Test                                                                                                 | Fails when                                            |
-| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| A switched tool with no saved choice gets a card                                                     | the default reads missing as "run"                    |
-| A switched tool with the switch on gets a card under YOLO                                            | YOLO is checked before the switch                     |
-| `email.sendReply` with the switch off runs without a card and returns a done receipt                 | the destructive floor still applies to switched tools |
-| An open-recipient tool, switch off, tainted chat, gets a card                                        | row 3 of the table is missing                         |
-| A tool without `approvalSwitch` routes exactly as before (table of today's cases)                    | the lift leaks to unswitched tools                    |
-| Switch-off run of an exact-text tool uses a host-minted version; a model-supplied version is ignored | the version comes from tool input                     |
-| `PUT /api/m/email/ask-first/...` from chat is refused                                                | the catalog entry is not blocked                      |
-| `PUT /draft-policy` from chat is refused                                                             | the reclass is missing                                |
-| Person A's switch does not change person B's routing                                                 | the store is not per person                           |
-| `set_ask_first` on a tool without `approvalSwitch` errors                                            | any tool can be switched off                          |
-| A switched run writes one action-log row with the right mode                                         | the writer is missing                                 |
+| Test                                                                     | Fails when                                 |
+| ------------------------------------------------------------------------ | ------------------------------------------ |
+| A key with no saved choice reads as ask                                  | missing reads as "run"                     |
+| Two tools sharing a key flip together                                    | the store is keyed by tool                 |
+| A manifest with one key and two labels is refused                        | the label check is missing                 |
+| `set_ask_first` on an undeclared key errors                              | any key can be switched off                |
+| Person A's choice does not change person B's                             | the store is not per person                |
+| `PUT /api/me/ask-first/...` from chat is refused                         | the `/api/me` catalog entry is not blocked |
+| `PUT /api/m/email/ask-first/...` from chat is refused                    | the `/api/m` catalog entry is not blocked  |
+| `PUT /draft-policy` from chat is refused                                 | the reclass is missing                     |
+| A card shows the module's title; an `outbound` card's Approve is not red | `normalize_card` is unchanged              |
+
+**Verify:**
+
+```bash
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 -p moss-module-host -p moss-server > "$LOG" 2>&1; echo "EXIT=$?"
+```
+
+Expected `EXIT=0`. `moss-server` is the crate in `rust-spike/shell/app`.
+
+**Live proof.** Scratch instance. `GET /api/me/ask-first/connectors` lists two switches, both on.
+A PUT turns one off and a reload shows it off. Ask Moss in chat to turn it back on and see it
+refuse.
+
+### P1b. Switched routing, receipts and log
+
+Routes switched tools by spec §3.2 in every place a chat tool call is decided.
+
+**Files:** `agents/src/{approvals,gateway}.rs`, `shell/app/src/{chat_tools,chat_provenance,runner_data,app_actions}.rs`,
+`module-host/src/{chat_tools,chat_services}.rs`.
+
+**Callers that decide a tool call today**, all of which must use the new routing:
+
+| Caller                     | Evidence                                              |
+| -------------------------- | ----------------------------------------------------- |
+| Agent gateway `call_tool`  | `rust-spike/agents/src/gateway.rs:267`                |
+| Turn resolution with taint | `rust-spike/shell/app/src/chat_provenance.rs:310-345` |
+| Runner dispatch            | `rust-spike/shell/app/src/runner_data.rs:936-952`     |
+
+**Signatures:**
+
+```rust
+// agents/src/approvals.rs
+pub enum SwitchedDecision { Refuse(String), Card, Run }
+pub fn route_switched(ask_first: bool, open_recipients: bool, tainted: bool, connected: bool) -> SwitchedDecision;
+
+// module-host/src/chat_tools.rs
+pub enum ChatApproval { Card(String), SwitchOff }
+```
+
+- `route_switched` is the spec §3.2 table and ignores YOLO. `route()` is unchanged for tools
+  without `approval_switch`.
+- The switched tool's key, `open_recipients` and `open_recipients_field` travel on the tool
+  definition and the resolved call (`ResolvedToolCall`, `chat_provenance.rs:334`).
+- `open_recipients` for a call is true when the flag is set, or when the named input field holds a
+  non-empty list.
+- Taint lives in the shell, so the shell decides. Module-host stays fail-closed for
+  `approval_version`, `destructive` and `outbound` tools (`chat_tools.rs:312-324`). It runs one
+  without a card only when handed `ChatApproval::SwitchOff`, and then it re-reads the switch
+  itself and mints the version from the same prepare step that builds the card. The model never
+  supplies the version.
+- A switched tool that runs without a card emits the done receipt. Today only plain writes do
+  (`runner_data.rs:992`, set built at `:1665-1669`).
+- Each switched run writes one row to the action log: `approval_mode` `auto` when the switch was
+  off, `confirmed` or `rejected` after a card. No message text.
+
+**Tests** (each fails with its guard removed):
+
+| Test                                                                                              | Fails when                                      |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| A switched tool with the switch on gets a card under YOLO, in all three callers                   | one caller still uses `route()`                 |
+| `email.sendReply` with the switch off runs without a card and shows a done receipt                | the outbound floor still applies, or no receipt |
+| An open-recipient tool, switch off, tainted chat, gets a card                                     | row 3 is missing                                |
+| `calendar.createEvent` with guests, switch off, tainted chat, gets a card; without guests it runs | `open_recipients_field` is ignored              |
+| Module-host refuses `SwitchOff` when the stored switch is on                                      | module-host trusts the shell blindly            |
+| A switch-off exact-text run ignores a version in the tool input                                   | the version comes from the model                |
+| A tool without `approvalSwitch` routes exactly as before (today's case table)                     | the lift leaks to unswitched tools              |
+| A switched run writes one action-log row with the right mode                                      | the writer is missing                           |
 
 **Verify:**
 
@@ -182,17 +260,18 @@ Body of the PUT is `{"ask": bool}`. Response of the GET is
 flock "$MOSS_BUILD_LOCK" cargo test -j 8 -p moss-agents -p moss-module-host -p moss-server > "$LOG" 2>&1; echo "EXIT=$?"
 ```
 
-Expected `EXIT=0`. `moss-server` is the crate in `rust-spike/shell/app`.
+Expected `EXIT=0`.
 
-**Live proof.** Scratch instance with the stand-ins. Switch "Send a reply" off through
-`/api/me/ask-first/connectors/email.sendReply`, ask Moss to reply, see the done receipt, and see
-the stand-in SMTP log hold one message. Switch it on and see a card.
+**Live proof.** Scratch instance with the stand-ins. Turn "Send a reply" off, ask Moss to reply,
+see the done receipt and one message in the stand-in SMTP record. Turn it on with YOLO on and see
+a card. Read a stand-in message (outside content), turn "Add an event" off, ask for an event with
+a guest, and see a card.
 
-### Kill gate after P1
+### Kill gate after P1b
 
 **Owner:** the Moss coordinator, reporting to Ben.
 
-The line stops, and the plan is redrawn, if either of these is seen on the P1 scratch run:
+The line stops, and the plan is redrawn, if either of these is seen on the P1b scratch run:
 
 - Turning a switch off makes any tool without `approvalSwitch` run without a card where it carded
   before.
@@ -221,25 +300,31 @@ flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path rust-spike/standins/Car
 
 Expected `EXIT=0`.
 
+**Live proof.** Start `fake-mail` and `fake-google`, then drive each new command once by hand
+(an IMAP client for `UID MOVE`, curl for an event with attendees) and record the replies.
+
 ### P3. Switches on the settings screens
 
 Builds spec §4 option A. If Ben picks option C before P3 starts, this part is redrawn.
 
 - Move `email.draftReply` and `email.sendReply` from Connectors to Email. Email's guest calls
-  Connectors' public API, as Calendar does (seam 19). Email gains `requires: ["connectors"]`.
+  Connectors' public API, as Calendar does (seam 19). Email mirrors Calendar's manifest
+  (`modules/calendar/moss.module.json:29-33`, `:845-848`): `"optionalRequires": { "connectors": ">=0.5.0, <1.0.0" }`
+  and an `api` capability for `connectors`. A hard `requires` would loop, because Connectors
+  already requires Email (`modules/connectors/moss.module.json:309-312`).
 - Saved switch choices for the two moved tools are copied once from Connectors' store to Email's.
-- Email settings: new "Ask me first" section after Replies, eight switches in spec §4 order.
+- Email settings: new "Ask me first" section after Replies, listing the switches its manifest
+  declares, in spec §4 order. At P3 that is two; P4 and P5 add the rest by declaring them.
   Remove "Let your assistant draft email replies without asking". A stored `trusted_auto` draft
   tier is migrated once to the "Save a draft" switch off.
-- Calendar settings: new "Ask me first" section, four switches.
-- Switches before their tools exist show and save. A tool added later reads the saved choice.
+- Calendar settings: new "Ask me first" section, listing its declared switches (three at P3).
 - Both screens read and write through `/api/m/{module}/ask-first`.
 
 **Tests:**
 
 | Test                                                                            | Fails when                                    |
 | ------------------------------------------------------------------------------- | --------------------------------------------- |
-| Settings section lists every switched tool in the module, all on by default     | the GET falls back to "off"                   |
+| Settings section lists every declared switch once, all on by default            | the GET falls back to "off" or lists per tool |
 | Toggling a switch saves and survives reload                                     | the PUT is not wired                          |
 | A failed save shows the error and the switch returns                            | the UI keeps the unsaved state                |
 | A stored `trusted_auto` tier becomes "Save a draft" off, once                   | the fold is missing or runs twice             |
@@ -250,17 +335,30 @@ Builds spec §4 option A. If Ben picks option C before P3 starts, this part is r
 Run the invented-class audit from the `design-system` skill on both modules' UI folders. It must
 print nothing new.
 
+**Verify:** each must print `EXIT=0`.
+
+```bash
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/email/src/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/email/ui/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/calendar/ui/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+```
+
+**Live proof.** Scratch instance. Open Email from its header cog, turn "Send a reply" off, reload, and see it
+stay off. Ask Moss to reply to a stand-in message and see a done receipt. Screenshot desktop and
+phone width.
+
 ### P4. Mail actions
 
 Tools, all in Email, each with `approvalSwitch`:
 
-| Tool             | Risk        | Label               | IMAP                                                                           |
+| Tool             | Risk        | Key (= label)       | IMAP                                                                           |
 | ---------------- | ----------- | ------------------- | ------------------------------------------------------------------------------ |
 | `email.markRead` | write       | Mark read or unread | `UID STORE +FLAGS (\Seen)` or `-FLAGS`                                         |
 | `email.archive`  | write       | Archive             | `UID MOVE` to the `\All` folder                                                |
 | `email.label`    | write       | Label or move       | `UID COPY` to the label folder; `CREATE` if new, and the card says "New label" |
 | `email.trash`    | destructive | Delete              | `UID MOVE` to the `\Trash` folder                                              |
 
+- Keys: `mark_read`, `archive`, `label`, `trash`.
 - Each takes message ids from the visible list. Several ids give one batch card.
 - Each returns `changed` rows for the done receipt.
 - If JS-727 did not ship read-one over IMAP, add `email.readMessage` (read) here.
@@ -275,14 +373,25 @@ Tools, all in Email, each with `approvalSwitch`:
 | A batch of three gives one card with three rows                     | the batch is split                  |
 | Label with a new name creates the folder and shows "New label"      | the card hides the creation         |
 
+**Verify:** each must print `EXIT=0`.
+
+```bash
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/email/src/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/connectors/src/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/connectors/host/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+```
+
+**Live proof.** Scratch instance with `fake-mail`. Ask Moss to archive one message and delete another. See an
+archive card and a red Move to Trash card, approve both, and read the stand-in's folders.
+
 ### P5. Mail compose
 
-| Tool             | Risk     | Label            | Open recipients |
-| ---------------- | -------- | ---------------- | --------------- |
-| `email.sendNew`  | outbound | Send a new email | true            |
-| `email.replyAll` | outbound | Send a reply     | false           |
-| `email.forward`  | outbound | Forward          | true            |
-| `email.draftNew` | write    | Save a draft     | true            |
+| Tool             | Risk     | Key          | Label            | Open recipients         |
+| ---------------- | -------- | ------------ | ---------------- | ----------------------- |
+| `email.sendNew`  | outbound | `send_new`   | Send a new email | true                    |
+| `email.replyAll` | outbound | `send_reply` | Send a reply     | false                   |
+| `email.forward`  | outbound | `forward`    | Forward          | true                    |
+| `email.draftNew` | write    | `save_draft` | Save a draft     | false (nothing is sent) |
 
 - All are exact-text tools (`approvalVersion: true`). The card shows the whole text.
 - Reply all reads To and Cc from the saved message, minus the person's own address.
@@ -299,22 +408,34 @@ Tools, all in Email, each with `approvalSwitch`:
 | Reply all never includes the person's own address                           | the self filter is missing               |
 | SMTP envelope recipients equal the card's To and Cc                         | Bcc or extra recipients slip in          |
 
+**Verify:** each must print `EXIT=0`.
+
+```bash
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/email/src/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/connectors/src/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/connectors/host/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+```
+
+**Live proof.** Scratch instance with `fake-mail`. Read a stand-in message, then ask Moss to forward it. See a
+card even with "Forward" off, approve it, and match the stand-in's SMTP record to the card.
+
 ### P6. Calendar actions
 
-| Tool                       | Risk        | Label              | Open recipients            |
-| -------------------------- | ----------- | ------------------ | -------------------------- |
-| `calendar.createEvent`     | write       | Add an event       | true when guests are given |
-| `calendar.rescheduleEvent` | write       | Change an event    | false                      |
-| `calendar.deleteEvent`     | destructive | Cancel an event    | false                      |
-| `calendar.respondInvite`   | write       | Reply to an invite | false                      |
-| `calendar.findFreeTime`    | read        | none               | none                       |
+| Tool                       | Risk        | Label              | Open recipients                   |
+| -------------------------- | ----------- | ------------------ | --------------------------------- |
+| `calendar.createEvent`     | write       | Add an event       | `open_recipients_field: "guests"` |
+| `calendar.rescheduleEvent` | write       | Change an event    | false                             |
+| `calendar.deleteEvent`     | destructive | Cancel an event    | false                             |
+| `calendar.respondInvite`   | write       | Reply to an invite | false                             |
+| `calendar.findFreeTime`    | read        | none               | none                              |
 
 - `createEvent` takes title, start, end, where, notes and guests. Today's focus-block behaviour
   stays as the default when only a length is given.
 - Lift the guest refusal (`calendar_writes.rs:612-619`) for switched tools only. Writes with guests
   send `sendUpdates=all`.
-- `open_recipients` for `createEvent` is computed per call, so the manifest flag is the upper bound
-  and the host checks the input for guests.
+- Cancel sends `sendUpdates=all` when the event has guests. Today delete has no guest guard and
+  sends no updates (`calendar_writes.rs:510-566`).
+- `respondInvite` uses key `reply_invite`.
 - Calendar's scheduled time blocks are not governed by these switches (spec Q5).
 
 **Tests:**
@@ -326,38 +447,64 @@ Tools, all in Email, each with `approvalSwitch`:
 | Respond to an invite changes only the person's own response    | the whole attendee list is rewritten    |
 | A scheduled time-block write ignores the switches              | switches leak into briefings automation |
 
+**Verify:** each must print `EXIT=0`.
+
+```bash
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/calendar/src/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/connectors/src/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 --manifest-path modules/connectors/host/Cargo.toml > "$LOG" 2>&1; echo "EXIT=$?"
+```
+
+**Live proof.** Scratch instance with `fake-google`. Ask Moss to add an event with a guest, move it, then cancel
+it. See three cards, the last one red, and read `sendUpdates=all` in the stand-in's record.
+
 ### P7. End-to-end proof and app map sweep
 
 - One browser test on a scratch instance with both stand-ins. It switches "Send a reply" off and
   "Delete" on, then asks Moss in chat to reply to one message and delete another. It expects a
   done receipt for the reply and a red card for the delete, then approves the card.
-- Run the sweep below and fix any gap in the same PR.
+- Run the app map sweep and fix any gap in the same PR:
+
+```bash
+flock "$MOSS_BUILD_LOCK" cargo test -j 8 -p moss-module-host --test boundaries > "$LOG" 2>&1; echo "EXIT=$?"
+```
+
+Expected `EXIT=0`. It checks manifest map fields (`rust-spike/module-host/tests/boundaries.rs:356`).
+
+- Then compare every tool, setting and feature in section 5 with the three manifests by hand.
 
 ## 5. App map
 
 Each part updates the map in its own PR. A stale entry is a blocker.
 
-| Part | Manifest change                                                                                                                                                                                                         |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1   | Connectors and Calendar `tools` gain `approvalSwitch`. Email `routes`: `/draft-policy` PUT becomes blocked                                                                                                              |
-| P3   | Email `settings` description names "Ask me first"; Calendar's too. Email `features` gains `email.ask-first` with errors `ask-first-save-failed`. Email `requires` gains connectors. Tools move from Connectors to Email |
-| P4   | Email `tools` and `features` (`email.mail-actions`) with errors `mail-folder-missing`, `mail-connection-missing` and a remediation pointing to Connections                                                              |
-| P5   | Email `tools` and `features` (`email.compose`) with error `mail-send-failed`                                                                                                                                            |
-| P6   | Calendar `tools` and `features` (`calendar.event-actions`) with error `calendar-guest-update-failed`                                                                                                                    |
+| Part | Manifest change                                                                                                                                                                                                                                         |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1a  | Connectors and Calendar `tools` gain `approvalSwitch`. Email `routes`: `/draft-policy` PUT becomes blocked                                                                                                                                              |
+| P3   | Email `settings` description names "Ask me first"; Calendar's too. Email `features` gains `email.ask-first` with errors `ask-first-save-failed`. Email gains `optionalRequires` connectors and an `api` capability. Tools move from Connectors to Email |
+| P4   | Email `tools` and `features` (`email.mail-actions`) with errors `mail-folder-missing`, `mail-connection-missing` and a remediation pointing to Connections                                                                                              |
+| P5   | Email `tools` and `features` (`email.compose`) with error `mail-send-failed`                                                                                                                                                                            |
+| P6   | Calendar `tools` and `features` (`calendar.event-actions`) with error `calendar-guest-update-failed`                                                                                                                                                    |
 
 ## 6. Rulings ledger
 
 Facts found while writing the spec and plan. Keep it when parts change.
 
-| Fact                                                                                      | Evidence                                        |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| "Ask" is not the default for write tools today. They run unless a policy says ask         | `module-host/src/chat_tools.rs:26`              |
-| Destructive and outbound tools can never run without a card today                         | `agents/src/approvals.rs:97`, `:132`            |
-| A write route Moss calls as an app action runs without a card in an untainted chat        | `shell/app/src/app_actions.rs:166-175`          |
-| Moss can change Email's draft tier from chat today                                        | `modules/email/moss.module.json:161`            |
-| Module settings can reach only their own module's routes                                  | `module-ui/web/host-bridge.mjs:82-84`           |
-| The per-person policy writer has no production caller                                     | `module-host/src/services.rs:306`               |
-| The tool manifest rejects unknown keys, so `approvalSwitch` needs the struct change first | `module-host/src/manifest.rs:219-231`           |
-| The action log exists with owner-only access but has no Rust production writer            | `shell/app/src/chat_diagnostics.rs:378`, `:793` |
-| The IMAP stand-in has no `MOVE` or `COPY`; the Google stand-in has no attendees           | `rust-spike/standins/src/{imap,google}.rs`      |
-| Gmail treats `\Deleted` plus expunge as archive, so delete must move to Trash             | Gmail IMAP behaviour, not verified live         |
+| Fact                                                                                         | Evidence                                                                                      |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| "Ask" is not the default for write tools today. They run unless a policy says ask            | `module-host/src/chat_tools.rs:26`                                                            |
+| Destructive and outbound tools can never run without a card today                            | `agents/src/approvals.rs:97`, `:132`                                                          |
+| A write route Moss calls as an app action runs without a card in an untainted chat           | `shell/app/src/app_actions.rs:166-175`                                                        |
+| Moss can change Email's draft tier from chat today                                           | `modules/email/moss.module.json:161`                                                          |
+| Module settings can reach only their own module's routes                                     | `module-ui/web/host-bridge.mjs:82-84`                                                         |
+| The per-person policy writer has no production caller                                        | `module-host/src/services.rs:306`                                                             |
+| The tool manifest rejects unknown keys, so `approvalSwitch` needs the struct change first    | `module-host/src/manifest.rs:219-231`                                                         |
+| The action log exists with owner-only access but has no Rust production writer               | `shell/app/src/chat_diagnostics.rs:378`, `:793`                                               |
+| The IMAP stand-in has no `MOVE` or `COPY`; the Google stand-in has no attendees              | `rust-spike/standins/src/{imap,google}.rs`                                                    |
+| Gmail treats `\Deleted` plus expunge as archive, so delete must move to Trash                | Gmail IMAP behaviour, not verified live                                                       |
+| Email cannot hard-require Connectors, because Connectors already requires Email              | `modules/connectors/moss.module.json:309-312`, `rust-spike/module-host/src/bundle.rs:299-318` |
+| Cards always say "Action request" and paint `outbound` red today                             | `module-host/src/chat_tools.rs:90-103`                                                        |
+| `email.sendReply` is declared `destructive`, not `outbound`                                  | `modules/connectors/moss.module.json:679`                                                     |
+| Deleting an event has no guest guard; only moving one refuses guests                         | `modules/connectors/src/calendar_writes.rs:510-566`, `:612-619`                               |
+| A cross-module `api` call runs with no approval check, so approval must sit on the chat tool | `module-host/src/services.rs:415-451`                                                         |
+| Done receipts appear only for plain writes today                                             | `shell/app/src/runner_data.rs:992`, `:1665-1669`                                              |
+| Round 1 review (Gemini 4 Neon): 4 blockers, 4 majors, 3 minors, all accepted and fixed       | this PR                                                                                       |
