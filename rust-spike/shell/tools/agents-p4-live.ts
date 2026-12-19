@@ -224,14 +224,24 @@ try {
       env: isolatedHerdrEnv,
       encoding: "utf8"
     });
-    type TermEntry = { id?: string; address?: string; labels?: Record<string, string> };
+    type TermEntry = { id?: string; address?: string; state?: string };
     const parsed = JSON.parse(lsRaw) as { terminals?: TermEntry[] } | TermEntry[];
     const list = Array.isArray(parsed) ? parsed : (parsed.terminals ?? []);
-    const found = list.find((t) => t.labels?.["herdr.coordinator.space"] === spaceId);
-    if (found) {
-      coordTermId = found.address ?? found.id ?? "";
-      if (coordTermId) break;
+    for (const term of list) {
+      const addr = term.address ?? term.id ?? "";
+      if (!addr || term.state !== "live") continue;
+      const detail = JSON.parse(
+        execFileSync("hc", ["get", addr, "--json"], {
+          env: isolatedHerdrEnv,
+          encoding: "utf8"
+        })
+      ) as { labels?: Record<string, string> };
+      if (detail.labels?.["herdr.coordinator.space"] === spaceId) {
+        coordTermId = addr;
+        break;
+      }
     }
+    if (coordTermId) break;
     await delay(250);
   }
   assert(coordTermId, "scratch coordinator terminal did not appear");
