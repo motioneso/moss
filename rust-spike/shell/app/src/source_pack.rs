@@ -604,4 +604,37 @@ mod tests {
         assert!(excerpt.content.contains("RouteOwner"));
         let _ = std::fs::remove_file(&out);
     }
+
+    /// What chat can read through `app_readSource` must give the Rust address of Connections.
+    #[test]
+    fn chat_reads_the_rust_address_of_connections() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let out = std::env::temp_dir().join(format!("moss-test-conn-{}.pack", std::process::id()));
+        let status = std::process::Command::new("python3")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .arg(root.join("rust-spike/shell/tools/build-source-pack.py"))
+            .arg("--repo")
+            .arg(&root)
+            .arg("--out")
+            .arg(&out)
+            .status()
+            .expect("invoke build-source-pack.py");
+        assert!(status.success());
+        let pack = SourcePack::open(&out).expect("open real source.pack");
+        let hits = pack
+            .list_or_search(Some("modules/connectors"), Some("Connections"), 10)
+            .expect("search");
+        assert!(hits.iter().any(|h| h.path == "modules/connectors/moss.module.json"));
+        let manifest = pack
+            .read_excerpt("modules/connectors/moss.module.json", 940, 40)
+            .expect("read connectors manifest")
+            .content;
+        assert!(manifest.contains("\"path\": \"/settings/connections\""), "{manifest}");
+        // No module manifest or source chat can read sends people to the old address.
+        let stale = pack
+            .list_or_search(Some("modules"), Some("settings?section=connections"), 40)
+            .expect("search stale");
+        assert!(stale.is_empty(), "old Connections address still readable: {stale:?}");
+        let _ = std::fs::remove_file(&out);
+    }
 }

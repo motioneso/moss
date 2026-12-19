@@ -961,7 +961,7 @@
       "label": "Connections",
       "path": "/settings/connections",
       "scope": "user",
-      "description": "Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Gmail (app password over IMAP with IDLE push) and Connect Google (OAuth for Calendar and full Google access) are offered here. Other IMAP providers connect through the connection service; Outlook calendar is not offered on this screen yet."
+      "description": "Opens at /settings/connections in the Rust app (the old TypeScript app used a section= address); it is listed in Settings under Modules. Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Gmail (app password over IMAP with IDLE push) and Connect Google (OAuth for Calendar and full Google access) are offered here. Other IMAP providers connect through the connection service; Outlook calendar is not offered on this screen yet."
     }
   ],
   "lifecycle": {

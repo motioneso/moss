@@ -81,4 +81,24 @@ describe("Rust module settings ownership", () => {
     const connectors = manifests.find((manifest) => manifest.id === "connectors")!;
     expect(connectors.settings?.map((setting) => setting.path)).toContain("/settings/connections");
   });
+
+  it("never points a module or the app map at the old /settings?section= addresses", () => {
+    const stale: string[] = [];
+    const walk = (folder: string) => {
+      for (const entry of readdirSync(folder, { withFileTypes: true })) {
+        const path = join(folder, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== "node_modules" && entry.name !== "target") walk(path);
+        } else if (/\.(json|mjs|js|html)$/.test(entry.name) && !entry.name.includes("test")) {
+          const text = readFileSync(path, "utf8");
+          // Commitments and Goals declare a cog with no page in the Rust app; left as they were.
+          if (/\/settings\?section=(?!modules&module=(commitments|goals))/.test(text)) {
+            stale.push(path);
+          }
+        }
+      }
+    };
+    walk("modules");
+    expect(stale, "Rust Settings pages live at /settings/<name>").toEqual([]);
+  });
 });
