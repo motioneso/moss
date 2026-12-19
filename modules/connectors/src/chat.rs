@@ -48,6 +48,24 @@ pub fn completed_draft(parameters: &Value, mut result: Value) -> Value {
     result
 }
 
+/// The done receipt for a sent reply: the whole text that went out.
+pub fn completed_send(parameters: &Value, mut result: Value) -> Value {
+    if result["data"]["ok"] == true {
+        let body = parameters["body"].as_str().unwrap_or("");
+        let after = if body.len() <= 8192 {
+            body.to_string()
+        } else {
+            let mut end = 8100;
+            while !body.is_char_boundary(end) {
+                end -= 1;
+            }
+            format!("{} … (open your mailbox for the full reply)", &body[..end])
+        };
+        result["data"]["changed"] = json!([{"label":"Reply sent","before":"Not sent","after":after}]);
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,5 +78,12 @@ mod tests {
         let after = data["data"]["changed"][0]["after"].as_str().unwrap();
         assert!(after.len() <= 8192);
         assert!(after.ends_with("(open your mailbox for the full draft)"));
+    }
+    #[test]
+    fn a_sent_reply_gets_a_done_receipt_and_a_failed_send_does_not() {
+        let failed = json!({"data":{"ok":false}});
+        assert_eq!(completed_send(&json!({"body":"hi"}), failed.clone()), failed);
+        let sent = completed_send(&json!({"body":"hi"}), json!({"data":{"ok":true}}));
+        assert_eq!(sent["data"]["changed"][0]["after"], "hi");
     }
 }

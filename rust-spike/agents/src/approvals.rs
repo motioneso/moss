@@ -333,4 +333,77 @@ mod tests {
         };
         assert_ne!(route(&tool, &call), Route::YoloRun);
     }
+
+    fn switched(risk: Risk, open_recipients: bool, field: Option<&str>) -> ToolFacts {
+        ToolFacts {
+            switch: Some(SwitchFacts {
+                key: "send_reply".into(),
+                open_recipients,
+                open_recipients_field: field.map(str::to_owned),
+            }),
+            ..tool(risk)
+        }
+    }
+
+    #[test]
+    fn a_switched_tool_with_the_switch_on_or_unset_gets_a_card_even_under_yolo() {
+        for risk in [Risk::Write, Risk::Outbound, Risk::Destructive] {
+            for ask_first in [Some(true), None] {
+                let call = CallFacts {
+                    yolo: true,
+                    per_call_resolved: true,
+                    ask_first,
+                    ..Default::default()
+                };
+                assert_eq!(route(&switched(risk, false, None), &call), Route::Confirm);
+            }
+        }
+    }
+
+    #[test]
+    fn a_switched_tool_with_the_switch_off_runs_even_when_outbound_or_destructive() {
+        for risk in [Risk::Write, Risk::Outbound, Risk::Destructive] {
+            let call = CallFacts {
+                ask_first: Some(false),
+                ..Default::default()
+            };
+            assert_eq!(route(&switched(risk, false, None), &call), Route::AutoRun);
+        }
+    }
+
+    #[test]
+    fn an_open_recipient_call_with_outside_content_gets_a_card_even_with_the_switch_off() {
+        let call = |open_recipients, tainted| CallFacts {
+            ask_first: Some(false),
+            open_recipients,
+            tainted,
+            ..Default::default()
+        };
+        let t = switched(Risk::Outbound, true, None);
+        assert_eq!(route(&t, &call(true, true)), Route::Confirm);
+        assert_eq!(route(&t, &call(true, false)), Route::AutoRun);
+        assert_eq!(route(&t, &call(false, true)), Route::AutoRun);
+    }
+
+    #[test]
+    fn the_recipient_field_decides_per_call() {
+        let facts = SwitchFacts {
+            key: "add_event".into(),
+            open_recipients: false,
+            open_recipients_field: Some("guests".into()),
+        };
+        assert!(facts.open_for(&serde_json::json!({"guests":["a@example.com"]})));
+        assert!(!facts.open_for(&serde_json::json!({"guests":[]})));
+        assert!(!facts.open_for(&serde_json::json!({})));
+    }
+
+    #[test]
+    fn a_tool_without_a_switch_ignores_the_switch_facts() {
+        let call = CallFacts {
+            ask_first: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(route(&tool(Risk::Destructive), &call), Route::Confirm);
+        assert_eq!(route(&tool(Risk::Outbound), &call), Route::Confirm);
+    }
 }

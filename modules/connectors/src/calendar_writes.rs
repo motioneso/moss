@@ -61,6 +61,15 @@ fn target(host: &impl Host) -> Result<std::result::Result<Target, &'static str>>
     Ok(Ok(Target { id, timezone }))
 }
 
+/// Whether the person has a working Google calendar connection. Calendar's card step asks this
+/// first, so a switched action refuses with a plain reason before any card or write.
+pub fn check(host: &impl Host) -> Result<Value> {
+    Ok(match target(host)? {
+        Ok(_) => json!({"ok":true}),
+        Err(message) => json!({"ok":false,"message":message}),
+    })
+}
+
 fn local_midnight(zone: chrono_tz::Tz, day: NaiveDate) -> DateTime<Utc> {
     let wall = day.and_hms_opt(0, 0, 0).expect("midnight");
     zone.from_local_datetime(&wall)

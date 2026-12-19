@@ -136,7 +136,7 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
                         if name == "email.draftReply" {
                             chat::completed_draft(&input["parameters"], result)
                         } else {
-                            result
+                            chat::completed_send(&input["parameters"], result)
                         }
                     }),
                 ),
@@ -168,6 +168,7 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "deleteCalendarEvent" => calendar_writes::delete(host, input),
         "rescheduleCalendarEvent" => calendar_writes::reschedule(host, input),
         "lookupCalendarEvent" => calendar_writes::lookup(host, input),
+        "checkCalendarWrite" => calendar_writes::check(host),
         "connectionDiagnostics" => {
             accounts::diagnostics(host, input["limit"].as_i64().unwrap_or(10))
         }

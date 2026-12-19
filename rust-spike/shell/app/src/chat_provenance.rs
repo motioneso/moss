@@ -250,7 +250,9 @@ pub fn resolve_turn_call(
     runtime: Option<&tokio::runtime::Handle>,
     wire_name: &str,
     arguments: &Value,
-) -> Option<ResolvedToolCall> {
+    ask_first: &dyn Fn(&str, &str) -> bool,
+            &|_, _| true,
+        ) -> Option<ResolvedToolCall> {
     let def = defs.iter().find(|d| d.name == wire_name)?;
     let yolo = provenance.yolo_active();
     let tainted = provenance.is_tainted(thread);
@@ -330,6 +332,16 @@ pub fn resolve_turn_call(
             &def.facts.family,
             Some(Some(f)) if f.stored_tier == Some(Tier::AlwaysConfirm) && f.default_tier == Tier::TrustedAuto
         );
+        // A switched tool reads the person's own switch fresh for every call. The recipient test
+        // is made on this call's inputs. Neither YOLO nor the outside-content mark is used for it
+        // beyond row 3 of the decision table (see `approvals::route`).
+        let (switch_on, open_recipients) = match &def.facts.switch {
+            Some(switch) => (
+                Some(ask_first(wire_name, &switch.key)),
+                switch.open_for(arguments),
+            ),
+            None => (None, false),
+        };
         Some(ResolvedToolCall {
             tool_facts: def.facts.clone(),
             call_facts: CallFacts {
@@ -337,6 +349,8 @@ pub fn resolve_turn_call(
                 yolo,
                 tainted,
                 marked: tainted,
+                ask_first: switch_on,
+                open_recipients,
                 ..Default::default()
             },
             refusal: None,
@@ -488,6 +502,7 @@ mod tests {
             None,
             CALL_ACTION_WIRE,
             &write_args,
+            &|_, _| true,
         )
         .unwrap();
         assert!(r_clean.refusal.is_none());
@@ -505,6 +520,7 @@ mod tests {
             None,
             CALL_ACTION_WIRE,
             &destructive_args,
+            &|_, _| true,
         )
         .unwrap();
         assert_eq!(
@@ -521,6 +537,7 @@ mod tests {
             None,
             CALL_ACTION_WIRE,
             &blocked_args,
+            &|_, _| true,
         )
         .unwrap();
         assert!(r_blocked.refusal.is_some());
@@ -536,6 +553,7 @@ mod tests {
             None,
             CALL_ACTION_WIRE,
             &write_args,
+            &|_, _| true,
         )
         .unwrap();
         assert_eq!(
@@ -554,6 +572,7 @@ mod tests {
             None,
             CALL_ACTION_WIRE,
             &write_args,
+            &|_, _| true,
         )
         .unwrap();
         assert_eq!(
@@ -569,6 +588,7 @@ mod tests {
             None,
             CALL_ACTION_WIRE,
             &destructive_args,
+            &|_, _| true,
         )
         .unwrap();
         assert_eq!(
