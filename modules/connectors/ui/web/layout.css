@@ -52,6 +52,9 @@ body {
   max-width: 40rem;
   margin-block: var(--space-4, 16px);
 }
+.conn-google a {
+  color: var(--accent-fg, currentColor);
+}
 .conn-google__steps {
   margin: 0;
   padding-left: 1.25rem;

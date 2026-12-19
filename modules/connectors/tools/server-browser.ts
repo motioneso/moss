@@ -14,7 +14,7 @@ const origin = ORIGIN!;
 const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined });
 const context = await browser.newContext({
   ignoreHTTPSErrors: true,
-  viewport: { width: 1280, height: 860 }
+  viewport: { width: 1280, height: 1020 }
 });
 const page = await context.newPage();
 const failed: string[] = [];
@@ -75,7 +75,9 @@ await frame
   .getByLabel("Address Google sent you to")
   .fill(`http://localhost:1/?error=client_user_mismatch&state=${state}`);
 await finish.click();
-await frame.getByText("different Google account", { exact: false }).waitFor({ timeout: 15_000 });
+const refusal = frame.getByText("different Google account", { exact: false });
+await refusal.waitFor({ timeout: 15_000 });
+await refusal.scrollIntoViewIfNeeded();
 await page.screenshot({ path: join(OUT!, "google-refused.png") });
 await frame
   .getByLabel("Address Google sent you to")
@@ -110,7 +112,7 @@ console.log("PASS Gmail app-password screen: guided steps, links, and plain wron
 // Verify synced Google Calendar events show on the Calendar screen and Calendar's Today section.
 await page.goto(`${origin}/module-frame?module=calendar&path=${encodeURIComponent("/calendar")}`);
 const calFrame = page.frameLocator("#frame");
-await calFrame.getByText("Planning", { exact: false }).first().waitFor({ timeout: 60_000 });
+await calFrame.getByText("Review", { exact: false }).first().waitFor({ timeout: 60_000 });
 await page.screenshot({ path: join(OUT!, "calendar-screen.png") });
 console.log("PASS Calendar screen shows synced Google Calendar events");
 
