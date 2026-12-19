@@ -604,4 +604,99 @@ mod tests {
         assert!(excerpt.content.contains("RouteOwner"));
         let _ = std::fs::remove_file(&out);
     }
+
+    /// What chat can read through `app_readSource` must give the Rust address of Connections.
+    #[test]
+    fn chat_reads_the_rust_address_of_connections() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let out = std::env::temp_dir().join(format!("moss-test-conn-{}.pack", std::process::id()));
+        let status = std::process::Command::new("python3")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .arg(root.join("rust-spike/shell/tools/build-source-pack.py"))
+            .arg("--repo")
+            .arg(&root)
+            .arg("--out")
+            .arg(&out)
+            .status()
+            .expect("invoke build-source-pack.py");
+        assert!(status.success());
+        let pack = SourcePack::open(&out).expect("open real source.pack");
+        let hits = pack
+            .list_or_search(
+                Some("modules/connectors"),
+                Some("\"label\": \"Connections\""),
+                10,
+            )
+            .expect("search connectors manifest for /settings/connections");
+        let setting_hit = hits
+            .iter()
+            .find(|h| h.path == "modules/connectors/moss.module.json")
+            .expect("connectors manifest declares /settings/connections");
+        let manifest = pack
+            .read_excerpt(
+                "modules/connectors/moss.module.json",
+                setting_hit.line.saturating_sub(2).max(1),
+                6,
+            )
+            .expect("read connectors manifest")
+            .content;
+        assert!(manifest.contains("\"label\": \"Connections\""), "{manifest}");
+        assert!(
+            manifest.contains("\"path\": \"/settings/connections\""),
+            "{manifest}"
+        );
+
+        // Across the entire source pack chat can read, the old TypeScript address may appear
+        // only in app-map-core.ts, and every occurrence there must point chat to /settings/connections.
+        let stale = pack
+            .list_or_search(None, Some("settings?section=connections"), 40)
+            .expect("search full pack for old Connections address");
+        assert!(
+            !stale.is_empty(),
+            "expected legacy TypeScript entries in packages/shared/src/app-map-core.ts"
+        );
+        for hit in &stale {
+            assert_eq!(
+                hit.path, "packages/shared/src/app-map-core.ts",
+                "old Connections address leaked into {}",
+                hit.path
+            );
+        }
+
+        // list_or_search stops at the first match per file, so scan every line of app-map-core.ts
+        // via read_excerpt to confirm every legacy Connections entry carries the Rust redirect note.
+        let mut all_lines = Vec::new();
+        let mut next_line = 1;
+        loop {
+            let excerpt = pack
+                .read_excerpt("packages/shared/src/app-map-core.ts", next_line, MAX_SOURCE_LINES)
+                .expect("read app-map-core.ts excerpt");
+            all_lines.extend(excerpt.content.lines().map(str::to_owned));
+            if excerpt.end_line >= excerpt.total_lines || excerpt.end_line < next_line {
+                break;
+            }
+            next_line = excerpt.end_line + 1;
+        }
+        let matching_indices: Vec<usize> = all_lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, line)| line.contains("settings?section=connections").then_some(i))
+            .collect();
+        assert!(
+            !matching_indices.is_empty(),
+            "expected legacy Connections entries in app-map-core.ts"
+        );
+        for idx in matching_indices {
+            let start = idx.saturating_sub(4);
+            let window = all_lines[start..=idx].join("\n");
+            assert!(
+                window.contains(
+                    "Old TypeScript app only; in the Rust app Connections is at /settings/connections."
+                ),
+                "legacy entry at app-map-core.ts:{} lacks Rust redirect note:\n{window}",
+                idx + 1
+            );
+        }
+        let _ = std::fs::remove_file(&out);
+    }
 }

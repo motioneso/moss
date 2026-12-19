@@ -138,7 +138,7 @@
     {
       "id": "web.search_engine",
       "label": "Web search",
-      "path": "/settings?section=ai",
+      "path": "/settings/ai",
       "scope": "admin",
       "description": "Which search engine is used follows the saved Brave Search key, then the built-in model search switch, then the person's chat model. The Rust server has no screen yet to save the key or turn the switch off, so both keep their defaults."
     }
@@ -183,7 +183,7 @@
         {
           "id": "web.configure",
           "description": "An administrator can pick a chat model that can search the web, or save a Brave Search key.",
-          "path": "/settings?section=ai"
+          "path": "/settings/ai"
         }
       ]
     },

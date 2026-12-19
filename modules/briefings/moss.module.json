@@ -450,7 +450,7 @@
         {
           "id": "briefings.morning-composition.set-up-model",
           "description": "Set up an AI model in Settings, then run the briefing again.",
-          "path": "/settings?section=aiproviders"
+          "path": "/settings/ai"
         }
       ]
     },

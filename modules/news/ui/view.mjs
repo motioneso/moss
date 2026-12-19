@@ -7,7 +7,7 @@ const STANDARDS_CAP = 6;
 const BRIEFS_CAP = 10;
 const RAIL_ITEMS_CAP = 12;
 export const WIDGET_CAP = 4;
-export const SETTINGS_PATH = "/settings?section=modules&module=news";
+export const SETTINGS_PATH = "/settings/news";
 
 export function esc(value) {
   return String(value ?? "")
