@@ -29,6 +29,8 @@ mod activity_settings;
 mod admin_devices;
 mod agent_catalog;
 mod agent_signin;
+mod agents_backend;
+mod agents_routes;
 mod ai_settings;
 mod app_actions;
 mod backup_restore;
@@ -118,6 +120,7 @@ type AccountData = (Data, Option<Arc<runner_data::RunnerShellData>>);
 
 struct Accounts {
     platform: Arc<safety_core::http::Platform>,
+    agents: agents_backend::AgentBackendHolder,
     attachments: Option<Arc<moss_chat_attachments::Store>>,
     runner: Option<PathBuf>,
     modules: modules::Slot,
@@ -574,6 +577,13 @@ fn main() {
         }
         return;
     }
+    if std::env::args().nth(1).as_deref() == Some("agents") {
+        if let Err(error) = agents_routes::run_cli(std::env::args().skip(2).collect()) {
+            eprintln!("moss-server agents: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
@@ -685,14 +695,23 @@ fn main() {
         }
         activity_settings::note_version(&platform.app, args.instance.as_deref(), instance::VERSION)
             .await;
+        let agents_backend = agents_backend::AgentBackendHolder::herdr();
+        agents_backend
+            .connect_on_startup(platform.app.clone(), stop.clone())
+            .await;
         // The host opens in the background, last: errors above must not drop its runtimes on
         // this executor, and a module installed later is picked up without a restart.
         let modules: modules::Slot = Arc::new(Mutex::new(None));
         let loader = modules_path.clone().map(|path| {
-            let (slot, database, stop) = (modules.clone(), platform.app.clone(), stop.clone());
+            let (slot, database, agents_backend, stop) = (
+                modules.clone(),
+                platform.app.clone(),
+                agents_backend.clone(),
+                stop.clone(),
+            );
             let instance = args.instance.clone();
             tokio::task::spawn_blocking(move || {
-                modules::load_when_ready(slot, path, database, stop, instance)
+                modules::load_when_ready(slot, path, database, agents_backend, stop, instance)
             })
         });
         let admin = args
@@ -718,6 +737,7 @@ fn main() {
         let data = Arc::new(Accounts {
             attachments,
             platform: platform.clone(),
+            agents: agents_backend,
             app_actions: app_action_caller,
             can_install_modules: args.instance.is_some(),
             module_admin: admin.clone(),

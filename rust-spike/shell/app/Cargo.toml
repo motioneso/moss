@@ -24,6 +24,7 @@ libc = "0.2"
 chrono = "0.4"
 regex = "1"
 vault = { path = "../../vault" }
+moss-agent-backend = { path = "../../agent-backend" }
 moss-agents = { path = "../../agents" }
 moss-shell-contract = { path = "../contract", features = ["stub"] }
 moss-network = { path = "../../network" }

@@ -1,4 +1,5 @@
 import * as RustNotifications from "./app-map-rust-notifications.js";
+import { RUST_AGENTS_SCREENS } from "./app-map-rust-agents.js";
 import { RUST_SETTINGS_SCREENS } from "./app-map-rust-settings.js";
 import { RUST_AI_SCREENS, RUST_AI_SETTINGS } from "./app-map-rust-ai.js";
 import { BACKUP_ERRORS, BACKUP_REMEDIATIONS, BACKUP_SETTINGS } from "./app-map-backups.js";
@@ -94,6 +95,7 @@ export const RUST_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     scope: "user"
   },
   ...RustNotifications.RUST_NOTIFICATION_SCREENS,
+  ...RUST_AGENTS_SCREENS,
   ...RUST_SETTINGS_SCREENS,
   {
     id: "rust-data-export",

@@ -13,6 +13,10 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
     let page = |index: PathBuf| get(move |uri: Uri| app_page(uri, index.clone()));
     let router = Router::new()
         .route("/notifications", get(move |uri: Uri| app_page(uri, notifications_page.clone())))
+        .route("/agents", page(index.clone()))
+        .route("/api/agents/link", get(agents_routes::get_link).post(agents_routes::post_link))
+        .route("/api/agents/overview", get(agents_routes::get_overview))
+        .route("/api/agents/spaces/{id}", axum::routing::put(agents_routes::put_space))
         .route("/api/notifications", get(notifications::list))
         .route("/api/notifications/{id}/read", axum::routing::patch(notifications::mark_read))
         .route("/api/notifications/read-all", axum::routing::patch(notifications::mark_all))

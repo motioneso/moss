@@ -261,6 +261,8 @@ impl Event<'_> {
                 Some(to) => format!("Moss updated to {to}"),
                 None => "Moss was updated".to_owned(),
             },
+            server_log::AGENTS_LINK => format!("{who} linked herdr"),
+            server_log::AGENTS_UNLINK => "Moss unlinked herdr".to_owned(),
             _ => format!("{who} changed a server setting"),
         }
     }

@@ -27,6 +27,8 @@ pub const AI_CHAT_MODEL: &str = "settings.ai_chat_model";
 pub const AUTO_APPROVE: &str = "settings.auto_approve";
 pub const AUTO_APPROVE_ALL: &str = "settings.auto_approve_all";
 pub const SERVER_UPDATED: &str = "server.updated";
+pub const AGENTS_LINK: &str = "agents.link";
+pub const AGENTS_UNLINK: &str = "agents.unlink";
 
 /// What an event is about.
 pub enum Target<'a> {

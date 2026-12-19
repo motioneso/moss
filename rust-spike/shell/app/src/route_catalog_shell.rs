@@ -645,6 +645,19 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         ),
         // Shell UI pages, notifications, companion & chat (shell_routes.rs)
         blocked("GET", "/notifications", InternalTransport),
+        blocked("GET", "/agents", InternalTransport),
+        read(
+            "GET",
+            "/api/agents/link",
+            "Check whether herdr is linked and reachable",
+        ),
+        blocked("POST", "/api/agents/link", SelfAuthority),
+        read(
+            "GET",
+            "/api/agents/overview",
+            "Read linked agent spaces, machines and tasks",
+        ),
+        blocked("PUT", "/api/agents/spaces/{id}", SelfAuthority),
         read_outside("GET", "/api/notifications", "List your notifications"),
         write(
             "PATCH",

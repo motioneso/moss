@@ -360,6 +360,9 @@ fn linked_notes(
 pub struct ServerModules {
     // Stop/join before dropping the worker, application and its blocking runtimes.
     _imap_idle: Option<moss_connectors_host::imap_idle::ImapIdleManager>,
+    /// Shared agent backend holder, held beside IMAP idle for P4/P7 host jobs.
+    #[allow(dead_code)]
+    pub agents_backend: crate::agents_backend::AgentBackendHolder,
     _worker: Worker,
     pub application: Arc<Application>,
 }
@@ -537,7 +540,11 @@ fn build_mail_config(
 }
 
 /// Opens the serving host and its worker. Fails until the installer has recorded an owner.
-pub fn open(path: &Path, database: Database) -> Result<ServerModules> {
+pub fn open(
+    path: &Path,
+    database: Database,
+    agents_backend: crate::agents_backend::AgentBackendHolder,
+) -> Result<ServerModules> {
     let settings = read_settings(path)?;
     let worker_url = settings.worker_url.clone();
     let producer_url = settings.producer_url.clone();
@@ -593,6 +600,7 @@ pub fn open(path: &Path, database: Database) -> Result<ServerModules> {
     )?;
     Ok(ServerModules {
         _imap_idle: Some(imap_idle),
+        agents_backend,
         _worker: worker,
         application,
     })
@@ -1117,6 +1125,7 @@ pub fn load_when_ready(
     slot: Slot,
     path: PathBuf,
     database: Database,
+    agents_backend: crate::agents_backend::AgentBackendHolder,
     stop: Arc<std::sync::atomic::AtomicBool>,
     instance: Option<PathBuf>,
 ) {
@@ -1129,7 +1138,7 @@ pub fn load_when_ready(
                 crate::module_bootstrap::prepare(&path, database.clone(), instance.as_deref())
                     .and_then(|()| {
                         crate::module_bootstrap::set_failure(None);
-                        open(&path, database.clone())
+                        open(&path, database.clone(), agents_backend.clone())
                     });
             match startup_outcome(&result) {
                 (step, None) => safety_core::diag::step("modules", step),
