@@ -596,6 +596,8 @@ Files:
 Tests:
 
 - Ten messages in one agent thread leave ten chunks. Fails with the chat embed job's delete copied.
+- Every fact extracted from an agent thread has `agent_space_id` set to that thread's space. Observed
+  failing with the column write removed. The deferred sharing switch depends on this, with no backfill.
 - A forged "person said" marker in an agent chat yields only inferred facts. Observed failing with the
   provenance guard removed.
 - Learn switch off: no fact job runs for that space.

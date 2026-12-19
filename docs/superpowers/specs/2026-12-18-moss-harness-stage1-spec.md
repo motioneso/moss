@@ -216,11 +216,12 @@ space. It answers with short quotes and links to the conversation. Main Moss see
 
 - Each space has one switch, **Learn facts from this space**, off until switched on (Ben's ruling,
   section 10).
-- Stage 1 has no sharing switch. Main Moss is the only consumer of facts in stage 1, and
-  main Moss sees every space (ruling). A search of the Rust server and `packages/memory/sql` found no
-  other reader of stored facts: only fact extraction and the account export read them, and chat recall
-  reads a different table (searched, not found). A sharing switch would gate nothing today. Each fact records its space, so the switch and
-  its filter can arrive with the first reader scoped to one space.
+- Stage 1 has no sharing switch (coordinator, 2026-12-18). In stage 1 only main Moss reads facts, and
+  main Moss may see every space (Ben's ruling), so nothing leaks. A search of the Rust server and
+  `packages/memory/sql` found no other reader: only fact extraction and the account export read stored
+  facts, and chat recall reads a different table (searched, not found).
+- Every fact learned from an agent chat is stored tagged with its space from stage 1 on, so the sharing
+  switch and its filter can arrive with the first reader scoped to one space, with no backfill.
 - A fact from an agent chat records its space and is always marked inferred, never volunteered,
   whatever the sender label says. Sender labels in an agent chat are a guide only.
 
