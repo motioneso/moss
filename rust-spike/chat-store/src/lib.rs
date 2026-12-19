@@ -4,6 +4,7 @@
 //! Every function takes the client of an open data context, so the signed-in owner's row-level
 //! security applies and each call joins the caller's transaction. Nothing here opens a
 //! connection, commits or switches roles.
+pub mod agents;
 pub mod voice;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -589,8 +590,8 @@ pub async fn insert_queued_message(db: &Client, thread: Uuid, body: &str) -> Res
     let id = Uuid::new_v4();
     let key = queued_msg_key(id);
     let payload = serde_json::json!({
-        "id": id,
-        "threadId": thread,
+        "id": id.to_string(),
+        "threadId": thread.to_string(),
         "body": body,
         "queuedAtMs": Utc::now().timestamp_millis(),
     });
