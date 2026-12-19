@@ -13,10 +13,35 @@ use uuid::Uuid;
 
 pub(crate) fn preset(provider: &str) -> Option<Servers> {
     let (imap, imap_tls, smtp, smtp_port, security) = match provider {
-        "imap-yahoo" => ("imap.mail.yahoo.com:993", true, "smtp.mail.yahoo.com", 465, Smtp::ImplicitTls),
+        "imap-gmail" => (
+            "imap.gmail.com:993",
+            true,
+            "smtp.gmail.com",
+            465,
+            Smtp::ImplicitTls,
+        ),
+        "imap-yahoo" => (
+            "imap.mail.yahoo.com:993",
+            true,
+            "smtp.mail.yahoo.com",
+            465,
+            Smtp::ImplicitTls,
+        ),
         "imap-proton" => ("127.0.0.1:1143", false, "127.0.0.1", 1025, Smtp::None),
-        "imap-icloud" => ("imap.mail.me.com:993", true, "smtp.mail.me.com", 587, Smtp::Starttls),
-        "imap-fastmail" => ("imap.fastmail.com:993", true, "smtp.fastmail.com", 465, Smtp::ImplicitTls),
+        "imap-icloud" => (
+            "imap.mail.me.com:993",
+            true,
+            "smtp.mail.me.com",
+            587,
+            Smtp::Starttls,
+        ),
+        "imap-fastmail" => (
+            "imap.fastmail.com:993",
+            true,
+            "smtp.fastmail.com",
+            465,
+            Smtp::ImplicitTls,
+        ),
         _ => return None,
     };
     let (host, port) = imap.split_once(':')?;
@@ -41,6 +66,7 @@ fn security_name(security: Smtp) -> &'static str {
 /// Where the login test goes. Production uses each provider's own servers and the bundled
 /// public certificates. A test-only setting points every provider at a stand-in on this
 /// machine and trusts only the certificates it lists.
+#[derive(Clone)]
 pub struct MailConfig {
     stand_in: Option<(Servers, Trust)>,
 }
@@ -55,10 +81,21 @@ impl MailConfig {
     /// the stand-in may present, and an empty list trusts nothing.
     pub fn test_only_loopback(servers: Servers, trusted: Vec<Vec<u8>>) -> Result<Self> {
         for host in [&servers.imap_host, &servers.smtp_host] {
-            let loopback = host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
-            ensure!(loopback, "The test-only mail servers must be on this machine");
+            let loopback =
+                host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+            ensure!(
+                loopback,
+                "The test-only mail servers must be on this machine"
+            );
         }
-        Ok(Self { stand_in: Some((servers, Trust { only: Some(trusted) })) })
+        Ok(Self {
+            stand_in: Some((
+                servers,
+                Trust {
+                    only: Some(trusted),
+                },
+            )),
+        })
     }
 
     /// The test-only setting: both servers on 127.0.0.1 at the given ports, and at most one
@@ -79,7 +116,10 @@ impl MailConfig {
         };
         let trusted = match trusted_pem {
             Some(pem) => CertificateDer::pem_slice_iter(pem.as_bytes())
-                .map(|c| c.map(|c| c.to_vec()).map_err(|_| anyhow!("The test-only certificate is not PEM")))
+                .map(|c| {
+                    c.map(|c| c.to_vec())
+                        .map_err(|_| anyhow!("The test-only certificate is not PEM"))
+                })
                 .collect::<Result<Vec<_>>>()?,
             None => vec![],
         };
@@ -137,16 +177,27 @@ pub async fn run(
 }
 
 /// Updates the person's account for this provider or creates it, with the provider's default scopes.
-async fn upsert(cx: &DataContext, cipher: &JsonSecretCipher, provider: &str, bundle: Value) -> Result<Value> {
+async fn upsert(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    provider: &str,
+    bundle: Value,
+) -> Result<Value> {
     let scopes: Vec<String> = cx
         .db()
-        .query_opt("SELECT default_scopes FROM app.connector_definitions WHERE provider_id = $1", &[&provider])
+        .query_opt(
+            "SELECT default_scopes FROM app.connector_definitions WHERE provider_id = $1",
+            &[&provider],
+        )
         .await?
         .map(|row| row.get(0))
         .unwrap_or_default();
     let existing = cx
         .db()
-        .query_opt("SELECT id FROM app.connector_accounts WHERE provider_id = $1", &[&provider])
+        .query_opt(
+            "SELECT id FROM app.connector_accounts WHERE provider_id = $1",
+            &[&provider],
+        )
         .await?;
     match existing {
         Some(row) => {
@@ -158,13 +209,11 @@ async fn upsert(cx: &DataContext, cipher: &JsonSecretCipher, provider: &str, bun
             )
             .await
         }
-        None => {
-            store::create(
-                cx,
-                cipher,
-                &json!({"providerId":provider,"scopes":scopes,"status":"active","tokenPayload":bundle}),
-            )
-            .await
-        }
+        None => store::create(
+            cx,
+            cipher,
+            &json!({"providerId":provider,"scopes":scopes,"status":"active","tokenPayload":bundle}),
+        )
+        .await,
     }
 }

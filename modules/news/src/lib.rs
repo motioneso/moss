@@ -6,12 +6,12 @@ pub mod catalog;
 pub mod compile;
 pub mod domain;
 pub mod evidence;
+pub mod feedback;
 pub mod input;
 pub mod lifecycle;
 pub mod media;
 pub mod personalization;
 pub mod policy;
-pub mod feedback;
 pub mod prefs;
 pub mod previews;
 pub mod refresh;
@@ -60,7 +60,11 @@ pub fn route<H: Host + ?Sized>(host: &H, request: RouteRequest) -> Response {
 }
 
 /// The same entry point runs natively in tests and inside the packaged component.
-pub fn handle<H: Host + ?Sized>(host: &H, kind: &str, payload: &str) -> moss_module_sdk::Result<String> {
+pub fn handle<H: Host + ?Sized>(
+    host: &H,
+    kind: &str,
+    payload: &str,
+) -> moss_module_sdk::Result<String> {
     match kind {
         "health" | "install" => Ok("{}".into()),
         "route" => {
@@ -69,7 +73,8 @@ pub fn handle<H: Host + ?Sized>(host: &H, kind: &str, payload: &str) -> moss_mod
         }
         "tool" => {
             let request = serde_json::from_str(payload)?;
-            let result = tools::handle(host, request).map_err(|_| moss_module_sdk::Error::new("News tool failed"))?;
+            let result = tools::handle(host, request)
+                .map_err(|_| moss_module_sdk::Error::new("News tool failed"))?;
             Ok(serde_json::to_string(&result)?)
         }
         "api" => api(host, payload),
@@ -113,7 +118,13 @@ fn api<H: Host + ?Sized>(host: &H, payload: &str) -> moss_module_sdk::Result<Str
         Api::TopHeadlines(_) => evidence::top_headlines(host)?,
         Api::PrepareChatAction(input) => approval::prepare_chat(host, &input),
         Api::PrepareAction(r) => approval::prepare(host, &r.tool, &r.input_json),
-        Api::PrepareRoute(r) => approval::prepare_route(host, &r.route, r.params_json.as_deref(), r.query_json.as_deref(), r.body_json.as_deref()),
+        Api::PrepareRoute(r) => approval::prepare_route(
+            host,
+            &r.route,
+            r.params_json.as_deref(),
+            r.query_json.as_deref(),
+            r.body_json.as_deref(),
+        ),
     }
     .to_string())
 }

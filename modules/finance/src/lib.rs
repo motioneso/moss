@@ -13,37 +13,37 @@ macro_rules! ask {
 }
 
 pub mod account;
-pub mod chat;
-mod chat_changes;
-pub mod setup;
 pub mod accounts;
 pub mod activity;
 pub mod archive;
-pub mod budget;
+pub mod bank;
 pub mod bill_adjust;
 pub mod bill_entry;
 pub mod bill_suggest;
 pub mod bills;
+pub mod budget;
 pub mod budget_write;
-pub mod bank;
 pub mod cards;
 pub mod categories;
+pub mod chat;
+mod chat_changes;
 pub mod connect;
 pub mod csv_import;
 pub mod draft;
 pub mod envelope;
 pub mod export;
 pub mod flex;
-pub mod recurrence;
 pub mod input;
 pub mod ledger;
+pub mod plaid;
+pub mod recurrence;
 pub mod reports;
 pub mod rules;
-pub mod plaid;
-pub mod sort_run;
-pub mod splits;
-pub mod sorting;
+pub mod setup;
 pub mod shared;
+pub mod sort_run;
+pub mod sorting;
+pub mod splits;
 pub mod sync;
 pub mod targets;
 pub mod text;
@@ -62,7 +62,9 @@ pub fn route<H: Host + ?Sized>(host: &H, request: RouteRequest) -> Response {
     let result = match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/finance/accounts") => accounts::list(host).map(|v| Response::new(200, v)),
         ("GET", "/finance/setup/status") => setup::status(host).map(|v| Response::new(200, v)),
-        ("GET", "/finance/manual/context") => accounts::context(host).map(|v| Response::new(200, v)),
+        ("GET", "/finance/manual/context") => {
+            accounts::context(host).map(|v| Response::new(200, v))
+        }
         ("POST", "/finance/manual/accounts") => {
             tools::route_write(ledger::create_account(host, &request.body))
         }
@@ -70,16 +72,25 @@ pub fn route<H: Host + ?Sized>(host: &H, request: RouteRequest) -> Response {
             tools::route_write(ledger::create_entry(host, &request.body))
         }
         ("POST", "/finance/connect/start") => tools::route_write(connect::start(host)),
-        ("POST", "/finance/connect/poll") => connect::poll(host, false).map(|v| Response::new(200, v)),
+        ("POST", "/finance/connect/poll") => {
+            connect::poll(host, false).map(|v| Response::new(200, v))
+        }
         ("POST", "/finance/sync/run-now") => sync::run(host).map(|v| Response::new(200, v)),
-        _ => match (request.method.as_str(), tool_for(request.method.as_str(), request.path.as_str())) {
+        _ => match (
+            request.method.as_str(),
+            tool_for(request.method.as_str(), request.path.as_str()),
+        ) {
             (_, Some((tool, true))) => chat(host, tool, &request),
             (_, Some((tool, false))) => direct(host, tool, &request),
             _ => return Response::new(404, json!({"message":"Route not found"})),
         },
     };
-    let response = result.unwrap_or_else(|_| Response::new(500, json!({"error":"Internal server error"})));
-    if request.method == "POST" && response.status < 300 && !request.path.starts_with("/finance/chat/") {
+    let response =
+        result.unwrap_or_else(|_| Response::new(500, json!({"error":"Internal server error"})));
+    if request.method == "POST"
+        && response.status < 300
+        && !request.path.starts_with("/finance/chat/")
+    {
         sync_household(host);
     }
     response
@@ -108,8 +119,12 @@ fn tool_for(method: &str, path: &str) -> Option<(&'static str, bool)> {
         ("POST", "/finance/chat/activity/undo") => ("finance.activity.undo", true),
         ("POST", "/finance/transactions/category") => ("finance.transactions.category-set", false),
         ("POST", "/finance/transactions/review") => ("finance.transactions.review-apply", false),
-        ("POST", "/finance/transactions/bulk-categorize") => ("finance.transactions.bulk-categorize", false),
-        ("POST", "/finance/transactions/bulk-confirm") => ("finance.transactions.bulk-confirm", false),
+        ("POST", "/finance/transactions/bulk-categorize") => {
+            ("finance.transactions.bulk-categorize", false)
+        }
+        ("POST", "/finance/transactions/bulk-confirm") => {
+            ("finance.transactions.bulk-confirm", false)
+        }
         ("GET", "/finance/transactions/notes") => ("finance.transactions.notes.read", false),
         ("POST", "/finance/transactions/notes") => ("finance.transactions.notes.save", false),
         ("POST", "/finance/transactions/splits") => ("finance.transactions.splits", false),
@@ -126,11 +141,21 @@ fn tool_for(method: &str, path: &str) -> Option<(&'static str, bool)> {
         ("POST", "/finance/chat/sync/run-now") => ("finance.sync.run-now", true),
         ("POST", "/finance/chat/manual/account-create") => ("finance.manual.account-create", true),
         ("POST", "/finance/chat/manual/entry-create") => ("finance.manual.entry-create", true),
-        ("POST", "/finance/chat/transactions/categorize") => ("finance.transactions.categorize", true),
-        ("POST", "/finance/chat/transactions/categorize-new") => ("finance.transactions.categorize-new", true),
-        ("POST", "/finance/chat/transactions/review") => ("finance.transactions.review-apply", true),
-        ("POST", "/finance/chat/transactions/bulk-categorize") => ("finance.transactions.bulk-categorize", true),
-        ("POST", "/finance/chat/transactions/bulk-confirm") => ("finance.transactions.bulk-confirm", true),
+        ("POST", "/finance/chat/transactions/categorize") => {
+            ("finance.transactions.categorize", true)
+        }
+        ("POST", "/finance/chat/transactions/categorize-new") => {
+            ("finance.transactions.categorize-new", true)
+        }
+        ("POST", "/finance/chat/transactions/review") => {
+            ("finance.transactions.review-apply", true)
+        }
+        ("POST", "/finance/chat/transactions/bulk-categorize") => {
+            ("finance.transactions.bulk-categorize", true)
+        }
+        ("POST", "/finance/chat/transactions/bulk-confirm") => {
+            ("finance.transactions.bulk-confirm", true)
+        }
         ("POST", "/finance/chat/transactions/notes") => ("finance.transactions.notes.save", true),
         ("POST", "/finance/chat/transactions/splits") => ("finance.transactions.splits", true),
         ("POST", "/finance/chat/rules/set") => ("finance.rule.set", true),
@@ -162,7 +187,9 @@ fn tool_for(method: &str, path: &str) -> Option<(&'static str, bool)> {
         ("POST", "/finance/bills/clear") => ("finance.bill.clear", false),
         ("POST", "/finance/bills/adjust") => ("finance.bill.adjust", false),
         ("POST", "/finance/bills/adjust-reset") => ("finance.bill.adjust-reset", false),
-        ("POST", "/finance/bills/suggestions/dismiss") => ("finance.bills.suggestions.dismiss", false),
+        ("POST", "/finance/bills/suggestions/dismiss") => {
+            ("finance.bills.suggestions.dismiss", false)
+        }
         ("POST", "/finance/bills/entry-record") => ("finance.bill.entry-record", false),
         ("POST", "/finance/targets") => ("finance.target.set", false),
         ("POST", "/finance/targets/remove") => ("finance.target.remove", false),
@@ -176,7 +203,9 @@ fn tool_for(method: &str, path: &str) -> Option<(&'static str, bool)> {
         ("POST", "/finance/chat/bills/clear") => ("finance.bill.clear", true),
         ("POST", "/finance/chat/bills/adjust") => ("finance.bill.adjust", true),
         ("POST", "/finance/chat/bills/adjust-reset") => ("finance.bill.adjust-reset", true),
-        ("POST", "/finance/chat/bills/suggestions/dismiss") => ("finance.bills.suggestions.dismiss", true),
+        ("POST", "/finance/chat/bills/suggestions/dismiss") => {
+            ("finance.bills.suggestions.dismiss", true)
+        }
         ("POST", "/finance/chat/bills/entry-record") => ("finance.bill.entry-record", true),
         ("POST", "/finance/chat/targets") => ("finance.target.set", true),
         ("POST", "/finance/chat/targets/remove") => ("finance.target.remove", true),
@@ -189,9 +218,23 @@ fn tool_for(method: &str, path: &str) -> Option<(&'static str, bool)> {
 }
 
 /// A screen route runs the tool's code directly and answers with its status.
-fn direct<H: Host + ?Sized>(host: &H, tool: &str, request: &RouteRequest) -> moss_module_sdk::Result<Response> {
-    let parameters = if request.method == "GET" { json!(request.query) } else { request.body.clone() };
-    let reply = tools::execute(host, tools::Request { tool: tool.into(), parameters })?;
+fn direct<H: Host + ?Sized>(
+    host: &H,
+    tool: &str,
+    request: &RouteRequest,
+) -> moss_module_sdk::Result<Response> {
+    let parameters = if request.method == "GET" {
+        json!(request.query)
+    } else {
+        request.body.clone()
+    };
+    let reply = tools::execute(
+        host,
+        tools::Request {
+            tool: tool.into(),
+            parameters,
+        },
+    )?;
     let status = match reply["status"] == "error" {
         true => tools::status_of(&reply),
         false => 200,
@@ -200,9 +243,17 @@ fn direct<H: Host + ?Sized>(host: &H, tool: &str, request: &RouteRequest) -> mos
 }
 
 /// The assistant's write path. The host checks the account's one-use approval before it runs.
-fn chat<H: Host + ?Sized>(host: &H, tool: &str, request: &RouteRequest) -> moss_module_sdk::Result<Response> {
+fn chat<H: Host + ?Sized>(
+    host: &H,
+    tool: &str,
+    request: &RouteRequest,
+) -> moss_module_sdk::Result<Response> {
     let reply = host.call("tools", "run", tool, json!({"parameters":request.body}))?;
-    let status = if reply["status"] == "error" { tools::status_of(&reply) } else { 200 };
+    let status = if reply["status"] == "error" {
+        tools::status_of(&reply)
+    } else {
+        200
+    };
     Ok(Response::new(status, reply))
 }
 
@@ -242,14 +293,22 @@ pub fn handle<H: Host + ?Sized>(
             request.parameters = chat::adapt_parameters(&request.tool, request.parameters)?;
             let writes = tools::changes_data(&request.tool);
             let changes = chat_changes::Changes::new(host);
-            let mut result = if writes { tools::execute(&changes, request) } else { tools::execute(host, request) }
-                .map_err(|_| moss_module_sdk::Error::new("Finance tool failed"))?;
-            if writes { changes.finish(&mut result); }
+            let mut result = if writes {
+                tools::execute(&changes, request)
+            } else {
+                tools::execute(host, request)
+            }
+            .map_err(|_| moss_module_sdk::Error::new("Finance tool failed"))?;
+            if writes {
+                changes.finish(&mut result);
+            }
             if writes && result["status"] != "error" {
                 sync_household(host);
             }
             Ok(serde_json::to_string(&result)?)
         }
-        _ => Err(moss_module_sdk::Error::new("Unsupported Finance invocation")),
+        _ => Err(moss_module_sdk::Error::new(
+            "Unsupported Finance invocation",
+        )),
     }
 }

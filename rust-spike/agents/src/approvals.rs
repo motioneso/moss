@@ -83,7 +83,12 @@ pub enum Policy {
     Confirm,
 }
 
-pub fn resolve_policy(tool: &ToolFacts, call: &CallFacts, sorted_safe: bool, tainted: bool) -> Policy {
+pub fn resolve_policy(
+    tool: &ToolFacts,
+    call: &CallFacts,
+    sorted_safe: bool,
+    tainted: bool,
+) -> Policy {
     if tainted && call.confirm_when_tainted {
         return Policy::Confirm;
     }
@@ -93,19 +98,30 @@ pub fn resolve_policy(tool: &ToolFacts, call: &CallFacts, sorted_safe: bool, tai
         _ => {}
     }
     if sorted_safe && tool.is_external && !tainted {
-        return if call.confirm_override { Policy::Confirm } else { Policy::Run };
+        return if call.confirm_override {
+            Policy::Confirm
+        } else {
+            Policy::Run
+        };
     }
     if tool.risk == Risk::Outbound || call.confirm_override {
         return Policy::Confirm;
     }
     if call.per_call_resolved {
-        return if tainted { Policy::Confirm } else { Policy::Run };
+        return if tainted {
+            Policy::Confirm
+        } else {
+            Policy::Run
+        };
     }
     let Some(Some(family)) = &tool.family else {
         return Policy::Confirm;
     };
     let tier = family.stored_tier.unwrap_or(family.default_tier);
-    if tier == Tier::TrustedAuto && tool.execution_auto && family.allowed_tiers.contains(&Tier::TrustedAuto) {
+    if tier == Tier::TrustedAuto
+        && tool.execution_auto
+        && family.allowed_tiers.contains(&Tier::TrustedAuto)
+    {
         Policy::Run
     } else {
         Policy::Confirm
@@ -145,16 +161,24 @@ pub fn route(tool: &ToolFacts, call: &CallFacts) -> Route {
         return Route::AutoRun;
     }
     let yolo = tool.risk != Risk::Read && call.yolo;
-    let yolo_runs = yolo && !call.confirm_override && family_allows_auto_run(tool, call.per_call_resolved);
-    let sorted_safe = if yolo { false } else { call.sorted_safe };
-    let marked = call.tainted && call.marked;
-    if call.tainted && !marked {
-        return if yolo { Route::YoloConfirm } else { Route::Confirm };
-    }
+    let yolo_runs =
+        yolo && !call.confirm_override && family_allows_auto_run(tool, call.per_call_resolved);
     if yolo {
-        return if yolo_runs { Route::YoloRun } else { Route::YoloConfirm };
+        // Ben's 2026-10-11 ruling (#3417) & F116 §3.4: YOLO beats the outside-content mark for
+        // writes, while destructive actions, outbound sends, and explicit confirmation overrides
+        // still ask (`YoloConfirm`).
+        return if yolo_runs {
+            Route::YoloRun
+        } else {
+            Route::YoloConfirm
+        };
     }
-    match resolve_policy(tool, call, sorted_safe, call.tainted && !call.yolo) {
+    // With YOLO off, once outside content enters the conversation (`call.tainted`), every
+    // non-read action (and any `confirm_when_tainted` read) asks first.
+    if call.tainted {
+        return Route::Confirm;
+    }
+    match resolve_policy(tool, call, call.sorted_safe, false) {
         Policy::Run => Route::AutoRun,
         Policy::Confirm => Route::Confirm,
     }
@@ -189,15 +213,34 @@ mod tests {
 
     #[test]
     fn trusted_family_writes_run_and_outside_content_asks() {
-        assert_eq!(route(&tool(Risk::Write), &CallFacts::default()), Route::AutoRun);
-        let tainted = CallFacts { tainted: true, ..Default::default() };
-        assert_eq!(route(&tool(Risk::Write), &tainted), Route::Confirm);
+        assert_eq!(
+            route(&tool(Risk::Write), &CallFacts::default()),
+            Route::AutoRun
+        );
+        for marked in [false, true] {
+            let tainted = CallFacts {
+                tainted: true,
+                marked,
+                ..Default::default()
+            };
+            assert_eq!(route(&tool(Risk::Write), &tainted), Route::Confirm);
+            assert_eq!(route(&tool(Risk::Read), &tainted), Route::AutoRun);
+        }
     }
 
     #[test]
-    fn yolo_runs_writes_even_past_a_marked_conversation() {
-        let c = CallFacts { yolo: true, tainted: true, marked: true, ..Default::default() };
-        assert_eq!(route(&tool(Risk::Write), &c), Route::YoloRun);
+    fn yolo_runs_writes_past_outside_content_while_destructive_and_outbound_always_ask() {
+        for marked in [false, true] {
+            let c = CallFacts {
+                yolo: true,
+                tainted: true,
+                marked,
+                ..Default::default()
+            };
+            assert_eq!(route(&tool(Risk::Write), &c), Route::YoloRun);
+            assert_eq!(route(&tool(Risk::Destructive), &c), Route::YoloConfirm);
+            assert_eq!(route(&tool(Risk::Outbound), &c), Route::YoloConfirm);
+        }
     }
 
     #[test]

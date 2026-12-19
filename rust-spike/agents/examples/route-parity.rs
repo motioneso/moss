@@ -1,5 +1,7 @@
 //! Runs the Rust approval policy over the shared cases. Usage: route-parity cases.json
-use moss_agents::approvals::{family_allows_auto_run, resolve_policy, CallFacts, FamilyFacts, Policy, ToolFacts};
+use moss_agents::approvals::{
+    family_allows_auto_run, resolve_policy, CallFacts, FamilyFacts, Policy, ToolFacts,
+};
 use serde_json::Value;
 
 fn main() {
