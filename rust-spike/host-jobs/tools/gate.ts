@@ -4,9 +4,11 @@ import { buildDigestImportFixture } from "./digest-fixture";
 if (process.env.JARVIS_GATE_RUN !== "1") throw new Error("Use verify-gate");
 const urls = getMossDatabaseUrls();
 const fixture = buildDigestImportFixture();
+const lock = process.env.MOSS_BUILD_LOCK;
 const run = spawnSync(
-  "nice",
+  lock ? "flock" : "nice",
   [
+    ...(lock ? [lock, "nice"] : []),
     "-n",
     "10",
     "cargo",
