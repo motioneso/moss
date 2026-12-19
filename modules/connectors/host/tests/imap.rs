@@ -394,3 +394,88 @@ fn the_test_only_mail_servers_must_be_on_this_machine() {
     };
     assert!(MailConfig::test_only_loopback(remote, vec![]).is_err());
 }
+
+impl Fixture {
+    /// One model tool call as `actor`, through the real Wasm package and host.
+    fn tool(&self, actor: Uuid, tool: &str, parameters: Value) -> Value {
+        let wasm = package::component(
+            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
+                .unwrap(),
+        )
+        .unwrap();
+        let out = Host::new(Limits::default())
+            .unwrap()
+            .call(
+                &wasm,
+                Arc::new(package::manifest().unwrap()),
+                AccessContext::new(actor, "mail-proof"),
+                self.ports.clone(),
+                "tool",
+                &json!({"tool":tool,"parameters":parameters}).to_string(),
+            )
+            .unwrap();
+        serde_json::from_str(&out).unwrap()
+    }
+
+    fn mail(&self, from: &str, subject: &str) {
+        let raw = format!(
+            "From: {from}\r\nTo: bob@example.com\r\nSubject: {subject}\r\nMessage-ID: <{subject}@example.com>\r\nContent-Type: text/plain\r\n\r\nBody of {subject}"
+        );
+        let today = chrono::Utc::now()
+            .format("%d-%b-%Y 09:15:00 +0000")
+            .to_string();
+        self.mail.add_message_dated("INBOX", &raw, &today);
+    }
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn live_mail_search_uses_the_app_password_connection_while_google_is_revoked() {
+    let f = Fixture::trusting();
+    // An old Google connection that has since been revoked.
+    let (status, google) = f.route(
+        f.a,
+        "POST",
+        "/accounts",
+        json!({"providerId":"google","tokenPayload":{"refresh":"old"}}),
+    );
+    assert_eq!(status, 201, "{google}");
+    let google_id: Uuid = google["account"]["id"].as_str().unwrap().parse().unwrap();
+    f.rt.block_on(f.root.execute(
+        "UPDATE app.connector_accounts SET status='revoked', revoked_at=now() WHERE id=$1",
+        &[&google_id],
+    ))
+    .unwrap();
+    // With only the revoked Google connection, the tool says why, in plain words.
+    let none = f.tool(f.a, "gmail.searchLive", json!({}));
+    let said = none["data"]["error"].as_str().unwrap_or_default();
+    println!("PROOF revoked-only answer: {said}");
+    assert!(
+        said.contains("revoked") && said.contains("app password"),
+        "{none}"
+    );
+    // A working app-password connection, with three messages.
+    let (status, mail) = f.connect(f.a, "imap-gmail", PASSWORD);
+    assert_eq!(status, 201, "{mail}");
+    f.mail("Ann <ann@example.com>", "Lunch");
+    f.mail("Bob <bob@example.com>", "Invoice");
+    f.mail("Ann <ann@example.com>", "Re-Lunch");
+    let all = f.tool(f.a, "gmail.searchLive", json!({}));
+    let count = all["data"]["messages"].as_array().map_or(0, Vec::len);
+    println!("PROOF live search results with revoked Google + app password: {count}");
+    assert_eq!(count, 3, "{all}");
+    let ann = f.tool(f.a, "gmail.searchLive", json!({"query":"from:ann"}));
+    assert_eq!(
+        ann["data"]["messages"].as_array().map_or(0, Vec::len),
+        2,
+        "{ann}"
+    );
+    // One message can be opened by the id the search returned.
+    let id = all["data"]["messages"][0]["id"].as_str().unwrap();
+    let one = f.tool(f.a, "gmail.getLiveMessage", json!({"id":id}));
+    assert!(one["data"]["message"]["subject"].is_string(), "{one}");
+    // Another person sees none of it.
+    let other = f.tool(f.b, "gmail.searchLive", json!({}));
+    assert!(other["data"]["error"].is_string(), "{other}");
+    assert!(!all.to_string().contains(PASSWORD));
+}

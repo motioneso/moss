@@ -222,11 +222,7 @@ fn imap_search(host: &impl Host, id: &str, query: &str, limit: usize) -> Result<
         .map(|m| imap_summary(id, validity, m))
         .filter(|m| matches(m, query))
         .collect();
-    found.sort_by(|a, b| {
-        b["receivedAt"]
-            .as_str()
-            .cmp(&a["receivedAt"].as_str())
-    });
+    found.sort_by(|a, b| b["receivedAt"].as_str().cmp(&a["receivedAt"].as_str()));
     found.truncate(limit);
     let skipped = read["failed"].as_array().map_or(0, Vec::len);
     Ok(json!({"messages":found,"skipped":skipped}))
@@ -309,7 +305,10 @@ fn imap_message(host: &impl Host, rest: &str) -> Result<Value> {
         Ok(picks) => picks,
         Err(refusal) => return Ok(refusal),
     };
-    if !picks.iter().any(|p| p.kind == Kind::Imap && p.id == *account) {
+    if !picks
+        .iter()
+        .any(|p| p.kind == Kind::Imap && p.id == *account)
+    {
         return Ok(plain(NOT_CONNECTED, MAIL_NOT_CONNECTED));
     }
     let read = kv(

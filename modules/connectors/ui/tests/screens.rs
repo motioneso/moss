@@ -70,7 +70,10 @@ fn revoked_rows_offer_delete_and_lock_their_switches() {
     a["revokedAt"] = json!("2026-01-01T00:00:00.000Z");
     let html = render(vec![(a, json!(null))]);
     assert!(!html.contains("Revoke<"));
-    assert!(html.contains("Delete<"), "a revoked row must offer Delete: {html}");
+    assert!(
+        html.contains("Delete<"),
+        "a revoked row must offer Delete: {html}"
+    );
     assert!(html.contains("disabled"));
     assert!(
         html.contains("connect Gmail with an app password"),
@@ -179,11 +182,11 @@ mod gmail_imap_flow {
     fn render(error: Option<&str>) -> String {
         let error = error.map(String::from);
         view! {<GmailImapConnect email=RwSignal::new(String::new())
-            password=RwSignal::new(String::new())
-            error=Signal::derive(move || error.clone())
-            busy=Signal::derive(|| false)
-            on_connect=Callback::new(|_| {})
-            on_cancel=Callback::new(|_| {})/>}
+        password=RwSignal::new(String::new())
+        error=Signal::derive(move || error.clone())
+        busy=Signal::derive(|| false)
+        on_connect=Callback::new(|_| {})
+        on_cancel=Callback::new(|_| {})/>}
         .to_html()
     }
 
@@ -203,7 +206,10 @@ mod gmail_imap_flow {
     #[test]
     fn validates_credentials_and_maps_plain_errors() {
         assert!(!model::gmail_imap_credentials_ok("", "abcd efgh ijkl mnop"));
-        assert!(!model::gmail_imap_credentials_ok("not-an-email", "abcd efgh"));
+        assert!(!model::gmail_imap_credentials_ok(
+            "not-an-email",
+            "abcd efgh"
+        ));
         assert!(!model::gmail_imap_credentials_ok("a@gmail.com", "  "));
         assert!(model::gmail_imap_credentials_ok(
             "a@gmail.com",

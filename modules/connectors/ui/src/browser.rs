@@ -103,10 +103,21 @@ pub fn Connections() -> impl IntoView {
                 .and_then(|r| {
                     r.iter()
                         .find(|(a, _)| a["id"] == id.as_str())
-                        .map(|(a, _)| a["providerDisplayName"].as_str().unwrap_or("this connection").to_string())
+                        .map(|(a, _)| {
+                            a["providerDisplayName"]
+                                .as_str()
+                                .unwrap_or("this connection")
+                                .to_string()
+                        })
                 })
                 .unwrap_or_else(|| "this connection".into());
-            match request("GET", &format!("/accounts/{id}/removal-preview"), Value::Null).await {
+            match request(
+                "GET",
+                &format!("/accounts/{id}/removal-preview"),
+                Value::Null,
+            )
+            .await
+            {
                 Ok(c) => pending.set(Some((
                     id,
                     name,
@@ -119,10 +130,15 @@ pub fn Connections() -> impl IntoView {
         });
     });
     let on_confirm_delete = Callback::new(move |_: ()| {
-        let Some((id, ..)) = pending.get_untracked() else { return };
+        let Some((id, ..)) = pending.get_untracked() else {
+            return;
+        };
         busy.set(true);
         spawn_local(async move {
-            if request("DELETE", &format!("/accounts/{id}"), Value::Null).await.is_err() {
+            if request("DELETE", &format!("/accounts/{id}"), Value::Null)
+                .await
+                .is_err()
+            {
                 failed.set(true);
             }
             pending.set(None);
@@ -222,7 +238,9 @@ pub fn Connections() -> impl IntoView {
             match attempt("POST", "/google/complete", body).await {
                 Ok(_) => {
                     reset();
-                    done.set(Some("Connected Google. Calendar and email are ready.".into()));
+                    done.set(Some(
+                        "Connected Google. Calendar and email are ready.".into(),
+                    ));
                     refresh();
                 }
                 Err((status, message)) => {

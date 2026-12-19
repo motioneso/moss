@@ -77,7 +77,10 @@ fn no_active_account_or_a_sign_in_failure_gives_a_plain_reason_not_an_error() {
     h.accounts = json!([]);
     let out = search(&h, &json!({})).unwrap();
     let said = out["data"]["error"].as_str().unwrap();
-    assert!(said.contains("isn't connected") && said.contains("app password"), "{said}");
+    assert!(
+        said.contains("isn't connected") && said.contains("app password"),
+        "{said}"
+    );
 }
 
 fn imap_host() -> Script {
@@ -149,16 +152,23 @@ fn only_a_rejected_app_password_says_to_connect_it_again() {
     let mut h = imap_host();
     h.routes["connectors.imap-list"] = json!({"result":"auth_failed"});
     let out = search(&h, &json!({})).unwrap();
-    assert!(out["data"]["error"].as_str().unwrap().contains("app password"));
+    assert!(out["data"]["error"]
+        .as_str()
+        .unwrap()
+        .contains("app password"));
 }
 
 #[test]
 fn only_a_revoked_google_connection_says_to_reconnect_or_remove_it() {
     let mut h = imap_host();
-    h.accounts = json!([{"id":"old","providerId":"google","providerType":"google","status":"revoked"}]);
+    h.accounts =
+        json!([{"id":"old","providerId":"google","providerType":"google","status":"revoked"}]);
     let out = search(&h, &json!({})).unwrap();
     let said = out["data"]["error"].as_str().unwrap();
-    assert!(said.contains("revoked") && said.contains("remove"), "{said}");
+    assert!(
+        said.contains("revoked") && said.contains("remove"),
+        "{said}"
+    );
     assert!(said.contains("app password"), "{said}");
 }
 
@@ -173,7 +183,10 @@ fn an_app_password_message_is_read_by_its_search_id() {
         .find(|c| c.0 == "connectors.imap-fetch")
         .cloned()
         .unwrap();
-    assert_eq!(call.1, json!({"accountId":"mail","uids":[2],"uidValidity":7}));
+    assert_eq!(
+        call.1,
+        json!({"accountId":"mail","uids":[2],"uidValidity":7})
+    );
     assert!(out["data"]["message"]["subject"].is_string(), "{out}");
     let other = message(&h, &json!({"id":"imap:stranger:7:2"})).unwrap();
     assert!(other["data"]["error"].is_string());
@@ -182,7 +195,8 @@ fn an_app_password_message_is_read_by_its_search_id() {
 #[test]
 fn the_calendar_says_why_without_a_google_connection() {
     let mut h = host(json!({}));
-    h.accounts = json!([{"id":"old","providerId":"google","providerType":"google","status":"revoked"}]);
+    h.accounts =
+        json!([{"id":"old","providerId":"google","providerType":"google","status":"revoked"}]);
     let out = events(&h, &json!({})).unwrap();
     assert!(out["data"]["error"].as_str().unwrap().contains("revoked"));
 }

@@ -532,13 +532,28 @@ fn deleting_a_connection_removes_its_secret_saved_copies_and_settings() {
             .await
             .unwrap();
     });
-    let counts = f.call(f.a, "get", "connectors.account-removal-preview", json!({"id":text}));
+    let counts = f.call(
+        f.a,
+        "get",
+        "connectors.account-removal-preview",
+        json!({"id":text}),
+    );
     assert_eq!(counts, json!({"emails":2,"events":1}));
     // Another person can neither count nor delete it.
     assert!(f
-        .call(f.b, "get", "connectors.account-removal-preview", json!({"id":text}))
+        .call(
+            f.b,
+            "get",
+            "connectors.account-removal-preview",
+            json!({"id":text})
+        )
         .is_null());
-    let refused = f.call(f.b, "set", "connectors.account-write", json!({"action":"delete","id":text}));
+    let refused = f.call(
+        f.b,
+        "set",
+        "connectors.account-write",
+        json!({"action":"delete","id":text}),
+    );
     assert!(refused.is_null());
     let left = |table: &str, column: &str| -> i64 {
         f.rt.block_on(f.root.query_one(
@@ -549,17 +564,36 @@ fn deleting_a_connection_removes_its_secret_saved_copies_and_settings() {
         .get(0)
     };
     assert_eq!(left("app.connector_accounts", "id"), 1);
-    let gone = f.call(f.a, "set", "connectors.account-write", json!({"action":"delete","id":text}));
+    let gone = f.call(
+        f.a,
+        "set",
+        "connectors.account-write",
+        json!({"action":"delete","id":text}),
+    );
     assert_eq!(gone["deleted"], true);
     assert_eq!(left("app.connector_accounts", "id"), 0);
     assert_eq!(left("app.email_messages", "connector_account_id"), 0);
     assert_eq!(left("app.calendar_events", "connector_account_id"), 0);
     assert!(f
-        .call(f.a, "get", "connectors.feature-grants", json!({"accountId":text}))
+        .call(
+            f.a,
+            "get",
+            "connectors.feature-grants",
+            json!({"accountId":text})
+        )
         .is_null());
-    assert!(f.call(f.a, "get", "connectors.accounts", json!({})).as_array().unwrap().is_empty());
+    assert!(f
+        .call(f.a, "get", "connectors.accounts", json!({}))
+        .as_array()
+        .unwrap()
+        .is_empty());
     // A second delete finds nothing.
     assert!(f
-        .call(f.a, "set", "connectors.account-write", json!({"action":"delete","id":text}))
+        .call(
+            f.a,
+            "set",
+            "connectors.account-write",
+            json!({"action":"delete","id":text})
+        )
         .is_null());
 }

@@ -98,7 +98,9 @@ fn grouped(n: u64) -> String {
 
 /// What the confirmation says will be removed, with counts.
 pub fn removal_sentence(emails: u64, events: u64) -> String {
-    let noun = |n: u64, one: &str, many: &str| format!("{} {}", grouped(n), if n == 1 { one } else { many });
+    let noun = |n: u64, one: &str, many: &str| {
+        format!("{} {}", grouped(n), if n == 1 { one } else { many })
+    };
     format!(
         "{} and {} from this account will be removed, along with its saved sign-in. This cannot be undone.",
         noun(emails, "saved email", "saved emails"),
