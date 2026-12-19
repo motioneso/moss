@@ -29,13 +29,10 @@ const dist = process.env.CHAT_RECALL_DIST!;
 const out = process.env.CHAT_RECALL_OUT!;
 const control = process.env.CHAT_RECALL_CONTROL ?? "";
 const server = process.env.CHAT_RECALL_SERVER ?? join(dist, "moss-server");
-const meetTarget = process.env.CHAT_RECALL_MEET_TARGET ?? target;
 mkdirSync(out, { recursive: true });
 const root = join(out, `run-${control || "real"}`);
 // Unix sockets need a short path, and the runner refuses system folders such as /tmp.
-const runnerDir = mkdtempSync(
-  join(process.env.CHAT_RECALL_RUNNER_BASE ?? tmpdir(), "jr-")
-);
+const runnerDir = mkdtempSync(join(process.env.CHAT_RECALL_RUNNER_BASE ?? tmpdir(), "jr-"));
 rmSync(root, { recursive: true, force: true });
 mkdirSync(root, { recursive: true, mode: 0o700 });
 mkdirSync(root, { recursive: true, mode: 0o700 });
