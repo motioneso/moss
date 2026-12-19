@@ -98,13 +98,19 @@ writeFileSync(
   }),
   { mode: 0o600 }
 );
+// Hands the first-start install its database address, as the supervisor does, so the bundled
+// modules install and their settings pages reach the menu.
+const dbProgram = join(out, "moss-db-stand-in.sh");
+writeFileSync(dbProgram, `#!/bin/sh\necho '${JSON.stringify({ install_url: urls.bootstrap })}'\n`, {
+  mode: 0o700
+});
 const log = openSync(join(out, "server.log"), "a", 0o600);
 const server = spawn(
   serverBinary,
   ["serve", "--instance", out, "--web", web, "--modules", modules],
   {
     stdio: ["ignore", log, log],
-    env: { PATH: process.env.PATH }
+    env: { PATH: process.env.PATH, MOSS_DB_PROGRAM: dbProgram }
   }
 );
 closeSync(log);
@@ -345,6 +351,29 @@ try {
   console.log(`member nav: ${memberNav.join(",")}`);
   for (const label of ["Sharing", "Backups", "Updates"])
     check(!memberNav.includes(label), `member nav hides ${label}`);
+  // Installed modules' settings pages (Connections from the connectors module) are in the menu.
+  // First-start installs can finish after the first load, so reload until the module shows.
+  for (
+    let attempt = 0;
+    attempt < 60 && !(await navLabels(memberPage)).includes("Connections");
+    attempt++
+  ) {
+    await delay(1000);
+    await open(memberPage, "/settings", "Profile");
+  }
+  const withModules = await navLabels(memberPage);
+  console.log(`member nav with modules: ${withModules.join(",")}`);
+  check(withModules.includes("Connections"), "member nav lists Connections");
+  await shot(memberPage, "member-settings-menu", ".settings-nav");
+  await navItem(memberPage, "Connections").click();
+  await memberPage.waitForURL((url) => url.pathname === "/settings/connections");
+  await memberPage.locator("iframe.module-screen").waitFor({ timeout: 30_000 });
+  check(
+    (await memberPage.locator("iframe.module-screen").getAttribute("title")) ===
+      "Connectors settings",
+    "clicking Connections opens the connectors settings screen"
+  );
+  await open(memberPage, "/settings", "Profile");
   await shot(memberPage, "member-settings-index");
   await memberPage.goto(origin + "/settings/sharing");
   await memberPage.waitForURL((url) => url.pathname === "/settings");
