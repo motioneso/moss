@@ -658,6 +658,19 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "Read linked agent spaces, machines and tasks",
         ),
         blocked("PUT", "/api/agents/spaces/{id}", SelfAuthority),
+        read(
+            "GET",
+            "/api/agents/threads/{id}/messages",
+            "Read stored messages of an agent chat thread",
+        ),
+        read(
+            "GET",
+            "/api/agents/import",
+            "Read agent history import state and counts",
+        ),
+        blocked("POST", "/api/agents/import", SelfAuthority),
+        blocked("POST", "/api/agents/import/pause", SelfAuthority),
+        blocked("POST", "/api/agents/import/resume", SelfAuthority),
         read_outside("GET", "/api/notifications", "List your notifications"),
         write(
             "PATCH",

@@ -4089,6 +4089,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "icu",
+ "moss-agent-backend",
  "moss-chat-store",
  "moss-module-host",
  "moss-platform-contracts",

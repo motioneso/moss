@@ -1,9 +1,14 @@
-//! Stage 1 P3 agent routes and the server-only recovery unlink command:
-//! - `GET /api/agents/link`        — any signed-in account
-//! - `POST /api/agents/link`       — admin, only while unlinked
-//! - `GET /api/agents/overview`    — linked account only
-//! - `PUT /api/agents/spaces/{id}` — linked account only
-//! - `moss-server agents unlink`   — recovery CLI only
+//! Stage 1 P3 & P4 agent routes and the server-only recovery unlink command:
+//! - `GET /api/agents/link`                 — any signed-in account
+//! - `POST /api/agents/link`                — admin, only while unlinked
+//! - `GET /api/agents/overview`             — linked account only
+//! - `PUT /api/agents/spaces/{id}`          — linked account only
+//! - `GET /api/agents/threads/{id}/messages` — linked account only
+//! - `POST /api/agents/import`              — linked admin only
+//! - `POST /api/agents/import/pause`        — linked admin only
+//! - `POST /api/agents/import/resume`       — linked admin only
+//! - `GET /api/agents/import`               — linked account only
+//! - `moss-server agents unlink`            — recovery CLI only
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -14,12 +19,15 @@ use axum::extract::{rejection::JsonRejection, Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
+use chrono::SecondsFormat;
 use moss_agent_backend::{BackendError, Health, Overview, OwnerId, Status};
 use moss_chat_store::agents::{
-    self, AgentSpace, BACKEND_HERDR_SERVICE,
+    self, AgentImportRun, AgentSpace, ImportState, BACKEND_HERDR_SERVICE,
 };
+use moss_host_jobs::agents_import;
 use moss_network::config::Config;
 use moss_network::instance;
+use moss_platform_jobs::Queue;
 use safety_core::access::AccessContext;
 use safety_core::db::{DataContext, Database};
 use safety_core::server_log::{self, Target};
@@ -29,12 +37,13 @@ use tokio_postgres::error::SqlState;
 use uuid::Uuid;
 
 use crate::agents_backend::AgentBackendHolder;
-use crate::Accounts;
+use crate::{Accounts, HOST_JOBS};
 
 #[derive(Clone)]
 pub struct AgentsApi {
     pub database: Database,
     pub backend: AgentBackendHolder,
+    pub queue: Option<Arc<Queue>>,
 }
 
 impl AgentsApi {
@@ -42,6 +51,7 @@ impl AgentsApi {
         Self {
             database: accounts.platform.app.clone(),
             backend: accounts.agents.clone(),
+            queue: HOST_JOBS.get().cloned(),
         }
     }
 }
@@ -228,6 +238,277 @@ pub async fn put_space(
     body: Result<Json<UpdateSpaceBody>, JsonRejection>,
 ) -> Response {
     handle_put_space(&AgentsApi::from_accounts(&accounts), &access, &id, body).await
+}
+
+pub async fn get_thread_messages(
+    State(accounts): State<Arc<Accounts>>,
+    Extension(access): Extension<AccessContext>,
+    Path(id): Path<String>,
+) -> Response {
+    handle_get_thread_messages(&AgentsApi::from_accounts(&accounts), &access, &id).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartImportBody {
+    pub import_notes: bool,
+}
+
+pub async fn post_import(
+    State(accounts): State<Arc<Accounts>>,
+    Extension(access): Extension<AccessContext>,
+    body: Result<Json<StartImportBody>, JsonRejection>,
+) -> Response {
+    handle_post_import(&AgentsApi::from_accounts(&accounts), &access, body).await
+}
+
+pub async fn post_import_pause(
+    State(accounts): State<Arc<Accounts>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
+    handle_post_import_pause(&AgentsApi::from_accounts(&accounts), &access).await
+}
+
+pub async fn post_import_resume(
+    State(accounts): State<Arc<Accounts>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
+    handle_post_import_resume(&AgentsApi::from_accounts(&accounts), &access).await
+}
+
+pub async fn get_import(
+    State(accounts): State<Arc<Accounts>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
+    handle_get_import(&AgentsApi::from_accounts(&accounts), &access).await
+}
+
+fn import_run_json(run: &AgentImportRun) -> Value {
+    json!({
+        "id": run.id.to_string(),
+        "state": run.state.as_str(),
+        "import_notes": run.import_notes,
+        "counts": run.counts,
+        "started_at": run.started_at.to_rfc3339_opts(SecondsFormat::Millis, true),
+        "finished_at": run.finished_at.map(|t| t.to_rfc3339_opts(SecondsFormat::Millis, true)),
+    })
+}
+
+pub async fn handle_get_thread_messages(
+    api: &AgentsApi,
+    access: &AccessContext,
+    thread_id_raw: &str,
+) -> Response {
+    if let Err(reply) = require_linked_owner(&api.database, access).await {
+        return reply;
+    }
+    let Ok(thread_id) = Uuid::parse_str(thread_id_raw) else {
+        return err_reply(StatusCode::BAD_REQUEST, "Invalid thread id");
+    };
+    let Ok(cx) = DataContext::open(&api.database, access).await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    let Ok(messages) = agents::list_thread_messages(cx.db(), thread_id).await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    let _ = cx.commit().await;
+    let Some(messages) = messages else {
+        return err_reply(StatusCode::NOT_FOUND, "Agent thread not found");
+    };
+    json_reply(
+        StatusCode::OK,
+        json!({
+            "thread_id": thread_id.to_string(),
+            "messages": messages.iter().map(|m| json!({
+                "id": m.id.to_string(),
+                "role": match m.role {
+                    moss_chat_store::Role::User => "user",
+                    moss_chat_store::Role::Assistant => "assistant",
+                },
+                "sender": m.sender.as_str(),
+                "body": m.body,
+                "created_at": m.created_at.to_rfc3339_opts(SecondsFormat::Millis, true),
+            })).collect::<Vec<_>>(),
+        }),
+    )
+}
+
+pub async fn handle_post_import(
+    api: &AgentsApi,
+    access: &AccessContext,
+    body: Result<Json<StartImportBody>, JsonRejection>,
+) -> Response {
+    let Ok(Json(body)) = body else {
+        return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
+    };
+    let owner = match require_linked_owner(&api.database, access).await {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+    let Some(queue) = api.queue.as_ref() else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Background jobs unavailable");
+    };
+    let Ok(cx) = DataContext::open(&api.database, access).await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    match actor_is_admin(&cx).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return err_reply(
+                StatusCode::FORBIDDEN,
+                "Instance admin permission is required",
+            );
+        }
+        Err(reply) => return reply,
+    }
+    if let Ok(Some(existing)) = agents::latest_import_run(cx.db()).await {
+        if existing.state == ImportState::Running {
+            let _ = cx.commit().await;
+            return json_reply(
+                StatusCode::CONFLICT,
+                json!({
+                    "error": "An import run is already in progress",
+                    "run": import_run_json(&existing),
+                }),
+            );
+        }
+    }
+    let Ok(run) = agents::create_import_run(cx.db(), body.import_notes).await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    if server_log::record(
+        &cx,
+        server_log::AGENTS_IMPORT,
+        Target::Server,
+        json!({
+            "action": "start",
+            "import_notes": body.import_notes,
+        }),
+    )
+    .await
+    .is_err()
+    {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    }
+    if cx.commit().await.is_err() {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    }
+    if agents_import::enqueue_import(queue, owner, run.id)
+        .await
+        .is_err()
+    {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Could not schedule import");
+    }
+    json_reply(StatusCode::ACCEPTED, json!({ "run": import_run_json(&run) }))
+}
+
+pub async fn handle_post_import_pause(api: &AgentsApi, access: &AccessContext) -> Response {
+    if let Err(reply) = require_linked_owner(&api.database, access).await {
+        return reply;
+    }
+    let Ok(cx) = DataContext::open(&api.database, access).await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    match actor_is_admin(&cx).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return err_reply(
+                StatusCode::FORBIDDEN,
+                "Instance admin permission is required",
+            );
+        }
+        Err(reply) => return reply,
+    }
+    let Ok(paused) = agents::pause_latest_import_run(cx.db()).await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    let Some(run) = paused else {
+        let _ = cx.commit().await;
+        return err_reply(StatusCode::CONFLICT, "No running import to pause");
+    };
+    if server_log::record(
+        &cx,
+        server_log::AGENTS_IMPORT,
+        Target::Server,
+        json!({ "action": "pause" }),
+    )
+    .await
+    .is_err()
+    {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    }
+    if cx.commit().await.is_err() {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    }
+    json_reply(StatusCode::OK, json!({ "run": import_run_json(&run) }))
+}
+
+pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) -> Response {
+    let owner = match require_linked_owner(&api.database, access).await {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+    let Some(queue) = api.queue.as_ref() else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Background jobs unavailable");
+    };
+    let Ok(cx) = DataContext::open(&api.database, access).await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    match actor_is_admin(&cx).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return err_reply(
+                StatusCode::FORBIDDEN,
+                "Instance admin permission is required",
+            );
+        }
+        Err(reply) => return reply,
+    }
+    let Ok(resumed) = agents::resume_latest_import_run(cx.db()).await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    let Some(run) = resumed else {
+        let _ = cx.commit().await;
+        return err_reply(StatusCode::CONFLICT, "No paused import to resume");
+    };
+    if server_log::record(
+        &cx,
+        server_log::AGENTS_IMPORT,
+        Target::Server,
+        json!({ "action": "resume" }),
+    )
+    .await
+    .is_err()
+    {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    }
+    if cx.commit().await.is_err() {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    }
+    if agents_import::enqueue_import(queue, owner, run.id)
+        .await
+        .is_err()
+    {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Could not schedule import");
+    }
+    json_reply(StatusCode::OK, json!({ "run": import_run_json(&run) }))
+}
+
+pub async fn handle_get_import(api: &AgentsApi, access: &AccessContext) -> Response {
+    if let Err(reply) = require_linked_owner(&api.database, access).await {
+        return reply;
+    }
+    let Ok(cx) = DataContext::open(&api.database, access).await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    let Ok(run) = agents::latest_import_run(cx.db()).await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    let _ = cx.commit().await;
+    json_reply(
+        StatusCode::OK,
+        json!({ "run": run.as_ref().map(import_run_json) }),
+    )
 }
 
 pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Response {
@@ -790,6 +1071,7 @@ mod tests {
                 overview: sample_overview(),
                 down: false,
             })),
+            queue: None,
         };
 
         let acc_admin1 = AccessContext::new(admin1, "p3-admin1");
@@ -902,6 +1184,7 @@ mod tests {
                 overview: sample_overview(),
                 down: true,
             })),
+            queue: None,
         };
         let (st, body) = read_json(handle_get_overview(&offline_api, &acc_admin1).await).await;
         assert_eq!(st, StatusCode::OK);
@@ -934,6 +1217,181 @@ mod tests {
         let cx = DataContext::open(&app_db, &acc_admin1).await.unwrap();
         assert!(agents::unlink(cx.db()).await.unwrap());
         assert_eq!(agents::link_owner(cx.db()).await.unwrap(), None);
+        cx.commit().await.unwrap();
+    }
+
+    /// Real PostgreSQL P4 routes gate test: stored thread messages + import start/pause/resume/status.
+    /// Run through `scripts/run-gate.sh` (`JARVIS_GATE_RUN=1`).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore]
+    async fn agents_p4_routes_messages_and_import_lifecycle() {
+        assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
+        let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} not set"));
+        let (root, conn) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+
+        let has_queue: bool = root
+            .query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[])
+            .await
+            .unwrap()
+            .get(0);
+        if !has_queue {
+            root.batch_execute(moss_platform_jobs::MIGRATION)
+                .await
+                .unwrap();
+        }
+        root.execute("DELETE FROM app.agent_links", &[])
+            .await
+            .unwrap();
+
+        let admin = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        for (id, name, is_admin) in [(admin, "P4 Admin", true), (other, "P4 Other", false)] {
+            root.execute(
+                "INSERT INTO app.users(id, email, name, is_instance_admin, status) \
+                 VALUES($1, $2, $3, $4, 'active')",
+                &[&id, &format!("p4-route-{id}@example.test"), &name, &is_admin],
+            )
+            .await
+            .unwrap();
+        }
+
+        let app_db = Database::connect(&env("JS48_APP_URL"), 4, RuntimeRole::App)
+            .await
+            .unwrap();
+        let producer = Arc::new(
+            Queue::connect(
+                &env("JS48_APP_URL"),
+                moss_platform_jobs::Role::Producer,
+                moss_host_jobs::queue_specs(),
+            )
+            .await
+            .unwrap(),
+        );
+        let api = AgentsApi {
+            database: app_db.clone(),
+            backend: AgentBackendHolder::with_connector(Arc::new(FakeConnector {
+                overview: sample_overview(),
+                down: false,
+            })),
+            queue: Some(producer),
+        };
+        let acc_admin = AccessContext::new(admin, "p4-admin");
+        let acc_other = AccessContext::new(other, "p4-other");
+
+        // Link as admin.
+        let (st, _) = read_json(handle_post_link(&api, &acc_admin).await).await;
+        assert_eq!(st, StatusCode::OK);
+
+        // Seed an agent thread and message.
+        let cx = DataContext::open(&app_db, &acc_admin).await.unwrap();
+        let tid = agents::ensure_thread(
+            cx.db(),
+            &agents::NewAgentThread {
+                chat_key: "p:alpha",
+                space_id: "alpha",
+                task_ref: None,
+                kind: agents::ThreadKind::Coordinator,
+                title: "Alpha coordinator",
+            },
+        )
+        .await
+        .unwrap();
+        agents::store_message(
+            cx.db(),
+            &agents::NewAgentMessage {
+                thread_id: tid,
+                source: agents::MessageSource::Service,
+                source_id: "m-1",
+                sender: agents::AgentSender::Coordinator,
+                body: "Hello from coordinator",
+                created_at: None,
+            },
+        )
+        .await
+        .unwrap();
+        cx.commit().await.unwrap();
+
+        // Linked owner reads messages; other account gets 403; unknown id gets 404.
+        let (st, body) =
+            read_json(handle_get_thread_messages(&api, &acc_admin, &tid.to_string()).await).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(body["messages"][0]["body"], "Hello from coordinator");
+        assert_eq!(body["messages"][0]["sender"], "coordinator");
+
+        let (st, _) =
+            read_json(handle_get_thread_messages(&api, &acc_other, &tid.to_string()).await).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+
+        let (st, _) = read_json(
+            handle_get_thread_messages(&api, &acc_admin, &Uuid::new_v4().to_string()).await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+
+        // Import status is null initially.
+        let (st, body) = read_json(handle_get_import(&api, &acc_admin).await).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(body["run"].is_null());
+
+        // Non-linked account gets 403 on import routes.
+        let (st, _) = read_json(
+            handle_post_import(&api, &acc_other, Ok(Json(StartImportBody { import_notes: true })))
+                .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+
+        // Linked admin starts import (202), duplicate start conflicts (409), pause (200), resume (200).
+        let (st, body) = read_json(
+            handle_post_import(&api, &acc_admin, Ok(Json(StartImportBody { import_notes: true })))
+                .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        assert_eq!(body["run"]["state"], "running");
+        assert_eq!(body["run"]["import_notes"], true);
+
+        let (st, _) = read_json(
+            handle_post_import(&api, &acc_admin, Ok(Json(StartImportBody { import_notes: false })))
+                .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+
+        let (st, body) = read_json(handle_post_import_pause(&api, &acc_admin).await).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["run"]["state"], "paused");
+
+        let (st, body) = read_json(handle_post_import_resume(&api, &acc_admin).await).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["run"]["state"], "running");
+
+        let (st, body) = read_json(handle_get_import(&api, &acc_admin).await).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["run"]["state"], "running");
+
+        // Server log recorded fixed sentences for import start/pause/resume.
+        let log = crate::activity_settings::read_server_log(&app_db, &acc_admin)
+            .await
+            .unwrap();
+        let texts: Vec<&str> = log["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v["text"].as_str())
+            .collect();
+        assert!(texts.contains(&"P4 Admin started importing agent history"));
+        assert!(texts.contains(&"P4 Admin paused importing agent history"));
+        assert!(texts.contains(&"P4 Admin resumed importing agent history"));
+
+        let cx = DataContext::open(&app_db, &acc_admin).await.unwrap();
+        let _ = agents::unlink(cx.db()).await;
         cx.commit().await.unwrap();
     }
 }
