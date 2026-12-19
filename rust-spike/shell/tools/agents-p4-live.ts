@@ -49,10 +49,11 @@ const herdrPort = execFileSync("devports", ["claim", "js-f158-herdr"], { encodin
 const scratchHome = join(out, "home");
 const scratchRuntime = join(out, "runtime");
 const scratchState = join(out, "state");
-const scratchConfig = join(out, "config");
+const scratchConfig = join(scratchHome, ".config");
 const scratchTmux = join(out, "tmux");
 const scratchShepherdrData = join(out, "shepherdr");
 const scratchBin = join(out, "bin");
+const scratchLocalBin = join(scratchHome, ".local", "bin");
 const scratchSpaceDir = join(scratchHome, "scratch-space");
 const scratchWeb = join(out, "web");
 const mossData = join(out, "moss-data");
@@ -65,10 +66,10 @@ for (const dir of [
   scratchTmux,
   scratchShepherdrData,
   scratchBin,
+  scratchLocalBin,
   scratchSpaceDir,
   scratchWeb,
   mossData,
-  join(scratchHome, ".config", "herdr-core", "templates"),
   join(scratchConfig, "herdr-core", "templates")
 ]) {
   mkdirSync(dir, { recursive: true });
@@ -76,6 +77,13 @@ for (const dir of [
 chmodSync(scratchRuntime, 0o700);
 chmodSync(scratchShepherdrData, 0o700);
 writeFileSync(join(scratchWeb, "index.html"), "<!doctype html><title>Moss P4</title>");
+
+// Pass-through herdr-deafen inside scratch HOME so coordinatorCommand execs our scratch agent.
+writeFileSync(
+  join(scratchLocalBin, "herdr-deafen"),
+  '#!/bin/sh\nif [ "$1" = "run" ] && [ "$2" = "--" ]; then shift 2; fi\nexec "$@"\n',
+  { mode: 0o755 }
+);
 
 // Scratch coordinator agent named "claude" so herdr's ChatReader locates its session log
 // under the scratch HOME without calling any external model API.
@@ -135,10 +143,6 @@ command: exec ${scratchClaudePath}
 ---
 Scratch coordinator.
 `;
-writeFileSync(
-  join(scratchHome, ".config", "herdr-core", "templates", "assistant.md"),
-  templateBody
-);
 writeFileSync(join(scratchConfig, "herdr-core", "templates", "assistant.md"), templateBody);
 
 // Fully isolated env for scratch herdr-core & scratch shepherdr: no shared sockets, tmux, or state.
@@ -220,14 +224,13 @@ try {
       env: isolatedHerdrEnv,
       encoding: "utf8"
     });
-    const parsed = JSON.parse(lsRaw) as
-      | { terminals?: Array<{ id: string; labels?: Record<string, string> }> }
-      | Array<{ id: string; labels?: Record<string, string> }>;
+    type TermEntry = { id?: string; address?: string; labels?: Record<string, string> };
+    const parsed = JSON.parse(lsRaw) as { terminals?: TermEntry[] } | TermEntry[];
     const list = Array.isArray(parsed) ? parsed : (parsed.terminals ?? []);
     const found = list.find((t) => t.labels?.["herdr.coordinator.space"] === spaceId);
     if (found) {
-      coordTermId = found.id;
-      break;
+      coordTermId = found.address ?? found.id ?? "";
+      if (coordTermId) break;
     }
     await delay(250);
   }
