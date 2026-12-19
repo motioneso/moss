@@ -290,6 +290,15 @@ pub enum ParameterKind {
     Choice(BTreeSet<String>),
 }
 
+/// A switch key or input field name: lowercase letters, digits and underscores, led by a letter.
+fn switch_word(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.as_bytes()[0].is_ascii_lowercase()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 pub fn identifier(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 100
@@ -353,7 +362,7 @@ impl Manifest {
                 continue;
             };
             ensure!(
-                identifier(&switch.key),
+                switch_word(&switch.key),
                 "An ask-first switch key is not a safe identifier"
             );
             ensure!(
@@ -362,7 +371,7 @@ impl Manifest {
             );
             if let Some(field) = &switch.open_recipients_field {
                 ensure!(
-                    identifier(field),
+                    switch_word(field),
                     "An ask-first switch names an unsafe recipient field"
                 );
             }

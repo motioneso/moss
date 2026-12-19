@@ -36,7 +36,7 @@ fn base() -> Fixture {
         with_switches(&[
             ("sample.draft", switched("write", false, "save_draft", "Save a draft")),
             ("sample.reply", switched("outbound", true, "send_reply", "Send a reply")),
-            ("sample.reply_all", switched("outbound", true, "send_reply", "Send a reply")),
+            ("sample.replyall", switched("outbound", true, "send_reply", "Send a reply")),
         ]),
         card(),
         None,
@@ -64,7 +64,7 @@ fn two_tools_sharing_a_key_flip_together() {
     // One row for two tools, and it is off.
     assert_eq!(rows.iter().filter(|r| r.key == "send_reply").count(), 1);
     assert!(!rows.iter().find(|r| r.key == "send_reply").unwrap().ask);
-    for tool in ["sample.reply", "sample.reply_all"] {
+    for tool in ["sample.reply", "sample.replyall"] {
         // Off lets the shell vouch for the call; the host accepts it only when the stored
         // switch is off, and that one switch covers both tools.
         assert!(
@@ -187,12 +187,21 @@ fn a_switch_off_exact_text_run_ignores_a_version_in_the_tool_input() {
             &f.a,
             MODULE,
             "sample.reply",
-            json!({"text":"hello","approvalVersion":"model-made-this-up"}),
+            params(),
         )
         .unwrap();
-    // The version is the one the host's own prepare step shows (the fixture card's), not the
-    // one the model put in the inputs.
+    // The inputs carry no version (the closed schema refuses one), so the run succeeds only
+    // because the host minted the version from its own prepare step (the fixture card's).
     assert_eq!(out["approvalVersion"], "row-v1");
+    assert!(f
+        .host
+        .run_switch_off_chat_tool(
+            &f.a,
+            MODULE,
+            "sample.reply",
+            json!({"text":"hello","approvalVersion":"model-made-this-up"}),
+        )
+        .is_err());
 }
 
 #[test]
