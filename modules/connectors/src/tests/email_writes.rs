@@ -313,12 +313,9 @@ fn chat_adapter_keeps_saved_recipient_and_subject_in_fields() {
         &json!({"tool":"email.sendReply","parameters":input(body)}),
     )
     .unwrap();
-    assert!(card.get("title").is_none());
+    assert_eq!(card["title"], "Send this reply?");
     assert!(card.get("target").is_none());
-    assert!(
-        card.get("content").is_none(),
-        "Internal content classification is not preview text"
-    );
+    assert_eq!(card["content"], body, "the card shows the whole reply once");
     assert_eq!(
         card["fields"][0],
         json!({"label":"Action","value":"Send reply"})
@@ -331,7 +328,7 @@ fn chat_adapter_keeps_saved_recipient_and_subject_in_fields() {
         card["fields"][2],
         json!({"label":"Subject","value":"Re: Lunch?"})
     );
-    assert_eq!(card["fields"][3], json!({"label":"Reply","value":body}));
+    assert_eq!(card["fields"].as_array().unwrap().len(), 3);
     assert_eq!(
         card["version"],
         prepare(&h, &input(body)).unwrap()["version"]
