@@ -1291,6 +1291,16 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
                 "expected plain IMAP-off error: {}",
                 disabled.1
             );
+            // The stand-in's default token answer rewrote the scopes on refresh, so restore them.
+            let (status, text) = call(
+                Method::PATCH,
+                &format!("/accounts/{google_account}"),
+                Some(&cookie),
+                Some(
+                    json!({"scopes":["https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/calendar"]}),
+                ),
+            );
+            assert_eq!(status, 200, "{text}");
             let good_gmail =
                 json!({"providerId":"imap-gmail","username":username,"password":password});
             let connected = call(
