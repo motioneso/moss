@@ -624,7 +624,7 @@ mod tests {
         let hits = pack
             .list_or_search(
                 Some("modules/connectors"),
-                Some("\"path\": \"/settings/connections\""),
+                Some("\"label\": \"Connections\""),
                 10,
             )
             .expect("search connectors manifest for /settings/connections");
@@ -635,8 +635,8 @@ mod tests {
         let manifest = pack
             .read_excerpt(
                 "modules/connectors/moss.module.json",
-                setting_hit.line.saturating_sub(5).max(1),
-                12,
+                setting_hit.line.saturating_sub(2).max(1),
+                6,
             )
             .expect("read connectors manifest")
             .content;
