@@ -159,3 +159,16 @@ fn an_unknown_queue_or_bad_payload_is_refused() {
     assert!(handle(&h, &job("other")).is_err());
     assert!(handle(&h, "{}").is_err());
 }
+
+#[test]
+fn calendar_only_google_schedules_calendar_monitor_and_unschedules_email_monitor() {
+    let h = script("active", vec![], json!({}));
+    moss_connectors::monitors::reconcile_features(&h, "a1", false, true);
+    let calls = h.calls.borrow();
+    assert!(calls
+        .iter()
+        .any(|c| c.0 == "jobs.unschedule" && c.1 == "email-monitor"));
+    assert!(calls
+        .iter()
+        .any(|c| c.0 == "jobs.schedule" && c.1 == "calendar-monitor"));
+}

@@ -67,6 +67,28 @@ fn a_switched_off_feature_answers_with_the_refusal_and_reads_nothing() {
 }
 
 #[test]
+fn calendar_only_google_scope_refuses_live_gmail_search_even_without_saved_grants() {
+    let mut h = host(
+        json!({"events":[{"externalId":"e1","event":{"title":"Standup","startsAt":"2026-03-02T10:00:00Z","endsAt":"2026-03-02T10:30:00Z","externalMetadata":{}}}]}),
+    );
+    h.accounts = json!([{
+        "id": "g1",
+        "providerId": "google",
+        "status": "active",
+        "scopes": ["https://www.googleapis.com/auth/calendar"],
+    }]);
+    let mail = search(&h, &json!({})).unwrap();
+    assert_eq!(mail["data"]["code"], "CONNECTOR_FEATURE_GRANT_DISABLED");
+    assert!(h
+        .calls
+        .borrow()
+        .iter()
+        .all(|c| c.0 != "connectors.live-gmail-list"));
+    let cal = events(&h, &json!({})).unwrap();
+    assert_eq!(cal["data"]["events"][0]["title"], "Standup");
+}
+
+#[test]
 fn no_active_account_or_a_sign_in_failure_asks_to_connect_google() {
     let mut h = host(json!({"result":"auth_failed"}));
     assert_eq!(

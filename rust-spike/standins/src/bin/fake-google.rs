@@ -73,6 +73,17 @@ async fn main() {
                 "issue-code" => shared.issue_code(rest),
                 "revoke-code" => shared.revoke_grant_of_code(rest),
                 "remove-event" => shared.remove_event_titled(rest),
+                "set-scope" => {
+                    let scope = rest.trim();
+                    shared.set_token_scope((!scope.is_empty()).then_some(scope));
+                }
+                "fail-next-token" => {
+                    if let Some((status, error)) = rest.split_once(' ') {
+                        if let Ok(code) = status.trim().parse::<u16>() {
+                            shared.fail_next_token(code, error.trim());
+                        }
+                    }
+                }
                 // Prints every stored event as one JSON line, so a host can read back what the server wrote.
                 "dump-events" => println!("events {}", serde_json::Value::Array(shared.events())),
                 _ => {}

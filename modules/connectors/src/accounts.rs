@@ -30,7 +30,25 @@ fn keep_schedule(host: &impl Host, account: &Value) {
     }
     match (google, account["status"] == "revoked") {
         (true, true) => google_sync::cancel_schedule(host, id),
-        (true, false) => google_sync::reconcile_schedule(host, id),
+        (true, false) => {
+            let scopes: Vec<String> = account["scopes"]
+                .as_array()
+                .map(|s| {
+                    s.iter()
+                        .filter_map(|s| s.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let stored = kv(
+                host,
+                "get",
+                "connectors.feature-grants",
+                json!({"accountId":id}),
+            )
+            .unwrap_or(Value::Null);
+            let email_on = grants::effective(&scopes, &stored)["email"] == true;
+            google_sync::reconcile_enabled_schedule(host, id, email_on);
+        }
         (false, true) => mail_sync::cancel_schedule(host, id),
         (false, false) => mail_sync::reconcile_schedule(host, id),
     }
@@ -148,7 +166,7 @@ pub fn revoke(host: &impl Host, id: &str) -> Result<Value> {
     Ok(saved)
 }
 
-fn stored_grants(host: &impl Host, id: &str) -> Result<Option<(Vec<String>, Value)>> {
+fn stored_grants(host: &impl Host, id: &str) -> Result<Option<(Value, Vec<String>, Value)>> {
     let Some(account) = find(host, id)? else {
         return Ok(None);
     };
@@ -167,11 +185,11 @@ fn stored_grants(host: &impl Host, id: &str) -> Result<Option<(Vec<String>, Valu
         "connectors.feature-grants",
         json!({"accountId":id}),
     )?;
-    Ok(Some((scopes, stored)))
+    Ok(Some((account, scopes, stored)))
 }
 
 pub fn grants(host: &impl Host, id: &str) -> Result<Value> {
-    let (scopes, stored) = stored_grants(host, id)?.ok_or_else(|| Error::new(404, NOT_FOUND))?;
+    let (_, scopes, stored) = stored_grants(host, id)?.ok_or_else(|| Error::new(404, NOT_FOUND))?;
     Ok(grants::effective(&scopes, &stored))
 }
 
@@ -185,7 +203,8 @@ pub fn put_grants(host: &impl Host, id: &str, body: &Value) -> Result<Value> {
         };
         changes.push(value);
     }
-    let (scopes, stored) = stored_grants(host, id)?.ok_or_else(|| Error::new(404, NOT_FOUND))?;
+    let (account, scopes, stored) =
+        stored_grants(host, id)?.ok_or_else(|| Error::new(404, NOT_FOUND))?;
     let next = grants::merged(&stored, changes[0], changes[1]);
     let audit: Vec<Value> = [("email", changes[0]), ("calendar", changes[1])]
         .into_iter()
@@ -200,7 +219,11 @@ pub fn put_grants(host: &impl Host, id: &str, body: &Value) -> Result<Value> {
     if saved.is_null() {
         return Err(Error::new(404, NOT_FOUND));
     }
-    Ok(grants::effective(&scopes, &next))
+    let effective = grants::effective(&scopes, &next);
+    if account["providerId"] == "google" && account["status"] != "revoked" && changes[0].is_some() {
+        crate::monitors::reconcile_features(host, id, effective["email"] == true, true);
+    }
+    Ok(effective)
 }
 
 pub fn admin_list(host: &impl Host) -> Result<Value> {

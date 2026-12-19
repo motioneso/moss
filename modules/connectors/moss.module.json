@@ -363,7 +363,7 @@
     },
     {
       "id": "connectors.google-connect",
-      "description": "Settings, Connections, Connect Google walks through making a Google client (a desktop-app type), then you paste its client ID and secret, open Google's consent page and paste the address you land on to finish. Moss swaps the code for tokens on the server and seals them. With no Google account connected, the Connections screen offers this flow first. Reconnecting replaces the old sign-in. The chat can explain the steps but never sees the secret.",
+      "description": "Settings, Connections, Connect Google walks through creating a Personal-mode Google Desktop app (one Google page, no weekly Testing token expiry, limited to the creating Google account), turning on the Google Calendar API (and Gmail API when Gmail is not already connected by app password), pasting the Client ID and Client secret or loading a client JSON file, opening Google's consent page and pasting the localhost address back to finish. Moss swaps the code for tokens on the server and seals them. When Gmail is already connected by app password (imap-gmail), Connect Google requests Calendar only and does not create a second mail source; connecting Gmail app password after Google disables duplicate email sync on the Google account while keeping Calendar on. Reconnecting replaces the old sign-in. The chat can explain the steps but never sees the secret.",
       "errors": [
         {
           "code": "google-connect-no-pending",
@@ -384,6 +384,12 @@
           "remediationRef": "connectors-restart-google"
         },
         {
+          "code": "google-connect-refused",
+          "class": "validation",
+          "description": "Google refused authorization or token exchange (such as client_user_mismatch, access_denied, invalid_client, invalid_grant, unauthorized_client, invalid_scope, or missing Calendar access) and Moss returned a plain-English reason",
+          "remediationRef": "connectors-restart-google"
+        },
+        {
           "code": "google-connect-rate-limited",
           "class": "transient",
           "description": "Finishing was tried more than five times in a minute",
@@ -392,7 +398,7 @@
         {
           "code": "google-connect-failed",
           "class": "transient",
-          "description": "Google refused the code or could not be reached",
+          "description": "Google could not be reached to finish sign-in",
           "remediationRef": "connectors-restart-google"
         },
         {
@@ -703,7 +709,7 @@
       "card": "prepareChatAction"
     },
     "connectors.startGoogleGuidance": {
-      "description": "Explain, step by step, how the user connects their Google account (Gmail + Calendar). Read-only guidance; the user completes the secret-entry steps in Settings.",
+      "description": "Explain, step by step, how the user connects Google (Calendar, plus Gmail when not using a Gmail app password) through a Personal-mode Google app. Read-only guidance; the user completes the secret-entry steps in Settings.",
       "risk": "read",
       "inputSchema": {
         "type": "object",
@@ -961,7 +967,7 @@
       "label": "Connections",
       "path": "/settings/connections",
       "scope": "user",
-      "description": "Opens at /settings/connections in the Rust app (the old TypeScript app used a section= address); it is listed in Settings under Modules. Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Gmail (app password over IMAP with IDLE push) and Connect Google (OAuth for Calendar and full Google access) are offered here. Other IMAP providers connect through the connection service; Outlook calendar is not offered on this screen yet."
+      "description": "Opens at /settings/connections in the Rust app (the old TypeScript app used a section= address); it is listed in Settings under Modules. Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Gmail (app password over IMAP with IDLE push) and Connect Google (Personal-mode Google app for Calendar, and mail when Gmail app password is not already connected) are offered here. Other IMAP providers connect through the connection service; Outlook calendar is not offered on this screen yet."
     }
   ],
   "lifecycle": {
