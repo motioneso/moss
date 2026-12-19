@@ -18,7 +18,12 @@ pub const MAX_OUTPUT_TOKENS: u32 = 2000;
 pub const MAX_PROMPT_BYTES: usize = 65_536;
 pub const SERVICE: &str = "module.integrations.tool-sort";
 const MAX_SCHEMA_DEPTH: usize = 8;
-pub const GROUPS: [&str; 4] = ["looks_things_up", "changes_things", "sends_things_out", "sensitive"];
+pub const GROUPS: [&str; 4] = [
+    "looks_things_up",
+    "changes_things",
+    "sends_things_out",
+    "sensitive",
+];
 
 pub fn group_risk(group: &str) -> Option<Risk> {
     match group {
@@ -43,7 +48,9 @@ fn reduced_type(value: Option<&Value>) -> Option<Value> {
 
 fn reduce_node(node: &Value, depth: usize, root: bool) -> Map<String, Value> {
     let mut out = Map::new();
-    let Some(node) = node.as_object() else { return out };
+    let Some(node) = node.as_object() else {
+        return out;
+    };
     if depth > MAX_SCHEMA_DEPTH {
         return out;
     }
@@ -56,7 +63,10 @@ fn reduce_node(node: &Value, depth: usize, root: bool) -> Map<String, Value> {
     if let Some(Value::Object(props)) = node.get("properties") {
         let mut reduced = Map::new();
         for (name, child) in props {
-            reduced.insert(name.clone(), Value::Object(reduce_node(child, depth + 1, false)));
+            reduced.insert(
+                name.clone(),
+                Value::Object(reduce_node(child, depth + 1, false)),
+            );
         }
         out.insert("properties".into(), Value::Object(reduced));
     }
@@ -68,17 +78,24 @@ fn reduce_node(node: &Value, depth: usize, root: bool) -> Map<String, Value> {
     }
     match node.get("items") {
         Some(Value::Array(list)) => {
-            let kids = list.iter().map(|c| Value::Object(reduce_node(c, depth + 1, false)));
+            let kids = list
+                .iter()
+                .map(|c| Value::Object(reduce_node(c, depth + 1, false)));
             out.insert("items".into(), Value::Array(kids.collect()));
         }
         Some(child @ Value::Object(_)) => {
-            out.insert("items".into(), Value::Object(reduce_node(child, depth + 1, false)));
+            out.insert(
+                "items".into(),
+                Value::Object(reduce_node(child, depth + 1, false)),
+            );
         }
         _ => {}
     }
     for key in ["anyOf", "oneOf", "allOf"] {
         if let Some(Value::Array(list)) = node.get(key) {
-            let kids = list.iter().map(|c| Value::Object(reduce_node(c, depth + 1, false)));
+            let kids = list
+                .iter()
+                .map(|c| Value::Object(reduce_node(c, depth + 1, false)));
             out.insert(key.into(), Value::Array(kids.collect()));
         }
     }
@@ -88,7 +105,9 @@ fn reduce_node(node: &Value, depth: usize, root: bool) -> Map<String, Value> {
 /// Property names, types, required lists, nesting and non-root descriptions only. Header
 /// parameters are removed by name.
 pub fn reduce_input_schema(schema: Option<&Value>, headers: &BTreeSet<String>) -> Value {
-    let Some(schema) = schema.filter(|s| !s.is_null()) else { return Value::Null };
+    let Some(schema) = schema.filter(|s| !s.is_null()) else {
+        return Value::Null;
+    };
     let mut reduced = reduce_node(schema, 0, true);
     if headers.is_empty() {
         return Value::Object(reduced);
@@ -97,8 +116,11 @@ pub fn reduce_input_schema(schema: Option<&Value>, headers: &BTreeSet<String>) -
         props.retain(|name, _| !headers.contains(name));
     }
     if let Some(Value::Array(list)) = reduced.get("required") {
-        let kept: Vec<Value> =
-            list.iter().filter(|v| !v.as_str().is_some_and(|n| headers.contains(n))).cloned().collect();
+        let kept: Vec<Value> = list
+            .iter()
+            .filter(|v| !v.as_str().is_some_and(|n| headers.contains(n)))
+            .cloned()
+            .collect();
         if kept.is_empty() {
             reduced.shift_remove("required");
         } else {
@@ -137,7 +159,10 @@ pub struct CredentialMatcher {
 impl CredentialMatcher {
     pub fn new(credential: Option<&str>) -> Self {
         let Some(c) = credential.filter(|c| !c.is_empty()) else {
-            return Self { exact: vec![], folded: vec![] };
+            return Self {
+                exact: vec![],
+                folded: vec![],
+            };
         };
         let padded = general_purpose::STANDARD.encode(c);
         let exact = vec![
@@ -147,10 +172,14 @@ impl CredentialMatcher {
             general_purpose::URL_SAFE_NO_PAD.encode(c),
         ];
         let component = js::encode_uri(c, true);
-        let folded = [component.replace("%20", "+"), js::encode_uri(c, false), component]
-            .iter()
-            .map(|f| f.to_lowercase())
-            .collect();
+        let folded = [
+            component.replace("%20", "+"),
+            js::encode_uri(c, false),
+            component,
+        ]
+        .iter()
+        .map(|f| f.to_lowercase())
+        .collect();
         Self { exact, folded }
     }
 
@@ -219,7 +248,12 @@ fn instructions() -> String {
 
 /// The prompt for one call. `serialized_tools` is the JSON array of tool payloads.
 pub fn build_prompt(serialized_tools: &str) -> String {
-    format!("{}\n\n{}\n\nUNTRUSTED DATA:\n{}", instructions(), EXAMPLE, serialized_tools)
+    format!(
+        "{}\n\n{}\n\nUNTRUSTED DATA:\n{}",
+        instructions(),
+        EXAMPLE,
+        serialized_tools
+    )
 }
 
 /// The answer shape sent to the provider. Strict, every property required.
@@ -253,10 +287,16 @@ pub struct Answer {
 pub fn parse_answer(raw: &Value, ids: &[String]) -> BTreeMap<String, Answer> {
     let mut answers = BTreeMap::new();
     let mut conflicted = BTreeSet::new();
-    let Some(list) = raw.get("tools").and_then(Value::as_array) else { return answers };
+    let Some(list) = raw.get("tools").and_then(Value::as_array) else {
+        return answers;
+    };
     for entry in list {
-        let Some(entry) = entry.as_object() else { continue };
-        let Some(id) = entry.get("id").and_then(Value::as_str) else { continue };
+        let Some(entry) = entry.as_object() else {
+            continue;
+        };
+        let Some(id) = entry.get("id").and_then(Value::as_str) else {
+            continue;
+        };
         if !ids.iter().any(|known| known == id) {
             continue;
         }
@@ -266,11 +306,26 @@ pub fn parse_answer(raw: &Value, ids: &[String]) -> BTreeMap<String, Answer> {
             continue;
         }
         let group = entry.get("group").and_then(Value::as_str);
-        let name = entry.get("name").and_then(Value::as_str).map(|n| js::trim(n).to_owned());
-        let extra = entry.keys().any(|k| !matches!(k.as_str(), "id" | "group" | "name"));
-        match (extra, group.filter(|g| GROUPS.contains(g)), name.filter(|n| sortmap::is_readable_name(n))) {
+        let name = entry
+            .get("name")
+            .and_then(Value::as_str)
+            .map(|n| js::trim(n).to_owned());
+        let extra = entry
+            .keys()
+            .any(|k| !matches!(k.as_str(), "id" | "group" | "name"));
+        match (
+            extra,
+            group.filter(|g| GROUPS.contains(g)),
+            name.filter(|n| sortmap::is_readable_name(n)),
+        ) {
             (false, Some(group), Some(name)) => {
-                answers.insert(id.to_owned(), Answer { group: group.to_owned(), name });
+                answers.insert(
+                    id.to_owned(),
+                    Answer {
+                        group: group.to_owned(),
+                        name,
+                    },
+                );
             }
             _ => {
                 conflicted.insert(id.to_owned());
@@ -297,7 +352,9 @@ pub fn sorting_targets(input: &TargetsInput) -> Vec<Tool> {
         .filter(|tool| match sortmap::tool_sort_state(input.sort, tool) {
             ToolSort::NeverTried | ToolSort::Stale => true,
             ToolSort::Failed { failure, failed_at } => {
-                if failure == SortFailure::Interrupted && crate::attempt_live(&failed_at, input.now_ms) {
+                if failure == SortFailure::Interrupted
+                    && crate::attempt_live(&failed_at, input.now_ms)
+                {
                     return false;
                 }
                 input.retry_failed || (input.retry_no_model && failure == SortFailure::NoModel)
@@ -350,17 +407,25 @@ pub fn plan_calls(targets: &[Tool], matcher: &CredentialMatcher) -> Plan {
         let serialized = tool_payload(tool, &id).to_string();
         let fits = current.len() < MAX_TOOLS_PER_CALL
             && chars + js::len(&serialized) <= MAX_CALL_CHARS
-            && bytes + serialized.len() + 1 <= MAX_PROMPT_BYTES;
+            && bytes + serialized.len() < MAX_PROMPT_BYTES;
         if fits {
             chars += js::len(&serialized);
             bytes += serialized.len() + 1;
-            current.push(CallTool { id, tool: tool.clone(), serialized });
+            current.push(CallTool {
+                id,
+                tool: tool.clone(),
+                serialized,
+            });
             continue;
         }
         plan.calls.push(std::mem::take(&mut current));
         chars = js::len(&alone);
         bytes = overhead + alone.len() + 1;
-        current.push(CallTool { id: "t1".into(), tool: tool.clone(), serialized: alone });
+        current.push(CallTool {
+            id: "t1".into(),
+            tool: tool.clone(),
+            serialized: alone,
+        });
     }
     if !current.is_empty() {
         plan.calls.push(current);
@@ -377,11 +442,21 @@ pub struct ToolResult {
 fn failed(tool: &Tool, failure: SortFailure, at: &str) -> ToolResult {
     ToolResult {
         tool_name: tool.name.clone(),
-        result: SortResult::Failed { failure, fingerprint: sort_fingerprint(tool), sorted_at: at.into() },
+        result: SortResult::Failed {
+            failure,
+            fingerprint: sort_fingerprint(tool),
+            sorted_at: at.into(),
+        },
     }
 }
 
-fn current(tool: &Tool, group: Option<&str>, name: &str, at: &str, method: SortMethod) -> ToolResult {
+fn current(
+    tool: &Tool,
+    group: Option<&str>,
+    name: &str,
+    at: &str,
+    method: SortMethod,
+) -> ToolResult {
     ToolResult {
         tool_name: tool.name.clone(),
         result: SortResult::Current {
@@ -396,8 +471,16 @@ fn current(tool: &Tool, group: Option<&str>, name: &str, at: &str, method: SortM
 }
 
 /// Results for tools settled without a call: unsafe ones fail, oversized ones are Sensitive.
-pub fn results_without_call(plan: &Plan, free: &BTreeMap<String, String>, at: &str) -> Vec<ToolResult> {
-    let mut out: Vec<ToolResult> = plan.unsafe_tools.iter().map(|t| failed(t, SortFailure::Unsafe, at)).collect();
+pub fn results_without_call(
+    plan: &Plan,
+    free: &BTreeMap<String, String>,
+    at: &str,
+) -> Vec<ToolResult> {
+    let mut out: Vec<ToolResult> = plan
+        .unsafe_tools
+        .iter()
+        .map(|t| failed(t, SortFailure::Unsafe, at))
+        .collect();
     for tool in &plan.oversized {
         let name = free.get(&tool.name).unwrap_or(&tool.name);
         out.push(current(tool, None, name, at, SortMethod::Local));
@@ -425,7 +508,12 @@ pub fn with_sorted_by(results: Vec<ToolResult>, by: Option<&SortedBy>) -> Vec<To
 
 /// The results of one model call. A tool the answer skips, or answers invalidly, is Sensitive
 /// under its free name.
-pub fn call_results(call: &[CallTool], raw: &Value, free: &BTreeMap<String, String>, at: &str) -> Vec<ToolResult> {
+pub fn call_results(
+    call: &[CallTool],
+    raw: &Value,
+    free: &BTreeMap<String, String>,
+    at: &str,
+) -> Vec<ToolResult> {
     let ids: Vec<String> = call.iter().map(|c| c.id.clone()).collect();
     let answers = parse_answer(raw, &ids);
     call.iter()

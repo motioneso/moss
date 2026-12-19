@@ -8,16 +8,16 @@ use serde_json::{Map, Value};
 use std::sync::Arc;
 
 pub mod authority;
-pub mod chat;
 pub mod capture;
+pub mod chat;
+mod device_purge;
 pub mod device_store;
 pub mod devices;
 pub mod exports;
 pub mod files;
 pub mod outputs;
-pub mod pairing;
-mod device_purge;
 pub mod package;
+pub mod pairing;
 pub mod recordings;
 pub mod section;
 pub mod store;
@@ -60,7 +60,9 @@ impl MeetingsPorts {
 
     /// Sets where stored recording audio lives, so the account export can include it.
     pub fn with_recordings(mut self, files: &std::path::Path) -> Result<Self> {
-        self.recordings = Some(Arc::new(recordings::Recordings::new(&vault::Root::create(files)?)?));
+        self.recordings = Some(Arc::new(recordings::Recordings::new(
+            &vault::Root::create(files)?,
+        )?));
         Ok(self)
     }
 
@@ -90,7 +92,11 @@ impl MeetingsPorts {
 
     /// Runs one store operation in the call's shared transaction, so it sees the
     /// module's own typed-query writes from the same call.
-    fn run(&self, scope: &CallScope, work: impl for<'a> FnOnce(&'a DataContext) -> Work<'a>) -> Result<Value> {
+    fn run(
+        &self,
+        scope: &CallScope,
+        work: impl for<'a> FnOnce(&'a DataContext) -> Work<'a>,
+    ) -> Result<Value> {
         let session = join_call_session(&self.database, &self.runtime, scope)?;
         let session = session
             .lock()
@@ -102,7 +108,10 @@ impl MeetingsPorts {
                 cx.db().batch_execute("RESET ROLE").await?;
                 let timeout = scope.remaining().as_millis().clamp(1, 30_000).to_string();
                 cx.db()
-                    .query_one("SELECT set_config('statement_timeout',$1,true)", &[&timeout])
+                    .query_one(
+                        "SELECT set_config('statement_timeout',$1,true)",
+                        &[&timeout],
+                    )
                     .await?;
                 work(cx).await
             })
@@ -130,38 +139,64 @@ impl MeetingsPorts {
             });
         }
         if request.operation == "device" {
-            let device = p.device_id.as_deref().ok_or_else(|| anyhow::anyhow!("Device id required"))?;
-            let allowed = self.devices.allowed(scope.access().actor_user_id(), device)?;
+            let device = p
+                .device_id
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("Device id required"))?;
+            let allowed = self
+                .devices
+                .allowed(scope.access().actor_user_id(), device)?;
             return Ok(serde_json::json!({"allowed": allowed}));
         }
-        let recordings = self.recordings.as_deref().ok_or_else(|| anyhow::anyhow!("Recording storage is not set up"))?;
+        let recordings = self
+            .recordings
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("Recording storage is not set up"))?;
         files::run(recordings, scope, &request.operation, &p)
     }
 
     fn store(&self, scope: &CallScope, request: &Request) -> Result<Value> {
         let parameters = request.parameters.clone();
         match (request.resource.as_str(), request.operation.as_str()) {
-            (store::TRANSCRIPTS, "get") => self.run(scope, move |cx| Box::pin(async move { store::read(cx, &parameters, false).await })),
-            (store::TRANSCRIPTS, "lock") => self.run(scope, move |cx| Box::pin(async move { store::read(cx, &parameters, true).await })),
-            (store::TRANSCRIPTS, "set") => self.run(scope, move |cx| Box::pin(async move { store::write(cx, &parameters).await })),
-            (store::RECORDING_TYPES, "get") => self.run(scope, move |cx| Box::pin(async move { store::recording_types_lock(cx, &parameters, false).await })),
-            (store::RECORDING_TYPES, "lock") => self.run(scope, move |cx| Box::pin(async move { store::recording_types_lock(cx, &parameters, true).await })),
+            (store::TRANSCRIPTS, "get") => self.run(scope, move |cx| {
+                Box::pin(async move { store::read(cx, &parameters, false).await })
+            }),
+            (store::TRANSCRIPTS, "lock") => self.run(scope, move |cx| {
+                Box::pin(async move { store::read(cx, &parameters, true).await })
+            }),
+            (store::TRANSCRIPTS, "set") => self.run(scope, move |cx| {
+                Box::pin(async move { store::write(cx, &parameters).await })
+            }),
+            (store::RECORDING_TYPES, "get") => self.run(scope, move |cx| {
+                Box::pin(async move { store::recording_types_lock(cx, &parameters, false).await })
+            }),
+            (store::RECORDING_TYPES, "lock") => self.run(scope, move |cx| {
+                Box::pin(async move { store::recording_types_lock(cx, &parameters, true).await })
+            }),
             (outputs::OUTPUTS, operation) => {
                 let operation = operation.to_owned();
-                self.run(scope, move |cx| Box::pin(async move { outputs::run(cx, &operation, &parameters).await }))
+                self.run(scope, move |cx| {
+                    Box::pin(async move { outputs::run(cx, &operation, &parameters).await })
+                })
             }
             (exports::EXPORTS, "section") => {
                 let recordings = self.recordings.clone();
                 let access = scope.access().clone();
                 self.run(scope, move |cx| {
-                    Box::pin(async move { section::collect(cx, recordings.as_deref(), &access).await })
+                    Box::pin(
+                        async move { section::collect(cx, recordings.as_deref(), &access).await },
+                    )
                 })
             }
             (exports::EXPORTS, operation) => {
                 let operation = operation.to_owned();
-                self.run(scope, move |cx| Box::pin(async move { exports::run(cx, &operation, &parameters).await }))
+                self.run(scope, move |cx| {
+                    Box::pin(async move { exports::run(cx, &operation, &parameters).await })
+                })
             }
-            (store::HISTORY, "get") => self.run(scope, move |cx| Box::pin(async move { store::history(cx, &parameters).await })),
+            (store::HISTORY, "get") => self.run(scope, move |cx| {
+                Box::pin(async move { store::history(cx, &parameters).await })
+            }),
             _ => anyhow::bail!("Unsupported Meetings store operation"),
         }
     }
@@ -252,21 +287,44 @@ impl Ports for MeetingsPorts {
 
 impl MeetingsPorts {
     fn invoke_inner(&self, scope: &CallScope, port: &str, request: &Request) -> Result<Value> {
-        let ours = [RESOURCE, store::TRANSCRIPTS, store::HISTORY, store::RECORDING_TYPES, outputs::OUTPUTS, exports::EXPORTS, chat::NOTICE, chat::VOICE, files::FILES, capture::CAPTURE];
-        if port != "kv" || !ours.contains(&request.resource.as_str()) || scope.module().id != "meetings" {
+        let ours = [
+            RESOURCE,
+            store::TRANSCRIPTS,
+            store::HISTORY,
+            store::RECORDING_TYPES,
+            outputs::OUTPUTS,
+            exports::EXPORTS,
+            chat::NOTICE,
+            chat::VOICE,
+            files::FILES,
+            capture::CAPTURE,
+        ];
+        if port != "kv"
+            || !ours.contains(&request.resource.as_str())
+            || scope.module().id != "meetings"
+        {
             return self.next.invoke(scope, port, request);
         }
         moss_module_host::runtime::authorize(scope.module(), port, request)?;
         if request.resource == chat::NOTICE {
-            ensure!(request.operation == "post", "Unsupported Meetings chat operation");
-            let (text, key) = chat::notice(&request.parameters)?;
-            self.chat.post(scope.access().actor_user_id(), text, key)?;
+            ensure!(
+                request.operation == "post",
+                "Unsupported Meetings chat operation"
+            );
+            let (text, key, meeting) = chat::notice(&request.parameters)?;
+            self.chat
+                .post(scope.access().actor_user_id(), meeting, text, key)?;
             return Ok(serde_json::json!({"posted": true}));
         }
         if request.resource == chat::VOICE {
-            ensure!(request.operation == "hand-off", "Unsupported Meetings voice operation");
+            ensure!(
+                request.operation == "hand-off",
+                "Unsupported Meetings voice operation"
+            );
             let voice = chat::voice(&request.parameters)?;
-            let id = self.voice.hand_off(scope.access().actor_user_id(), &voice)?;
+            let id = self
+                .voice
+                .hand_off(scope.access().actor_user_id(), &voice)?;
             return Ok(serde_json::json!({"requestId": id}));
         }
         if request.resource == capture::CAPTURE {
