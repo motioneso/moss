@@ -315,8 +315,12 @@ pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Respon
                 &format!("Unsupported herdr service version {found}"),
             );
         }
-        Err(BackendError::Refused(why)) => {
-            return err_reply(StatusCode::SERVICE_UNAVAILABLE, &why);
+        Err(BackendError::Refused(_)) => {
+            safety_core::diag::step("agents", "link_refused");
+            return err_reply(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "herdr service refused the connection",
+            );
         }
         Err(_) => {
             return err_reply(
@@ -634,7 +638,9 @@ pub fn run_cli(raw: Vec<String>) -> Result<(), String> {
             .map_err(|_| "Cannot commit unlink".to_owned())?;
         if removed {
             server_log::note_server(&platform.app, server_log::AGENTS_UNLINK, json!({})).await;
-            println!("herdr has been unlinked. Restart moss-server for the change to take effect.");
+            println!(
+                "herdr has been unlinked. Existing kept chats and spaces remain stored. Restart moss-server for the change to take effect."
+            );
         } else {
             println!("No herdr link is stored.");
         }
@@ -903,5 +909,31 @@ mod tests {
         assert_eq!(body["spaces"][0]["id"], "alpha");
         assert_eq!(body["spaces"][0]["learn_facts"], true);
         assert_eq!(body["tasks"].as_array().unwrap().len(), 0);
+
+        // 9. Direct agents::link unique-index conflict (23505), startup auto-connect, and unlink.
+        let cx = DataContext::open(&app_db, &acc_admin2).await.unwrap();
+        let dup_err = agents::link(cx.db(), BACKEND_HERDR_SERVICE, "3.1.0")
+            .await
+            .expect_err("second link insert must hit agent_links_single");
+        assert_eq!(dup_err.code(), Some(&SqlState::UNIQUE_VIOLATION));
+        drop(cx);
+
+        let startup_holder = AgentBackendHolder::with_connector(Arc::new(FakeConnector {
+            overview: sample_overview(),
+            down: false,
+        }));
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        startup_holder
+            .connect_on_startup(app_db.clone(), stop)
+            .await;
+        assert!(
+            startup_holder.get().await.is_some(),
+            "connect_on_startup must connect when a link exists"
+        );
+
+        let cx = DataContext::open(&app_db, &acc_admin1).await.unwrap();
+        assert!(agents::unlink(cx.db()).await.unwrap());
+        assert_eq!(agents::link_owner(cx.db()).await.unwrap(), None);
+        cx.commit().await.unwrap();
     }
 }

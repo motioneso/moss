@@ -360,6 +360,8 @@ fn linked_notes(
 pub struct ServerModules {
     // Stop/join before dropping the worker, application and its blocking runtimes.
     _imap_idle: Option<moss_connectors_host::imap_idle::ImapIdleManager>,
+    /// Shared agent backend holder, held beside IMAP idle for P4/P7 host jobs.
+    #[allow(dead_code)]
     pub agents_backend: crate::agents_backend::AgentBackendHolder,
     _worker: Worker,
     pub application: Arc<Application>,

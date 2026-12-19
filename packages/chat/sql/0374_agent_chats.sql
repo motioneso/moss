@@ -120,6 +120,15 @@ USING (
 WITH CHECK (
   app.current_actor_user_id() IS NOT NULL
   AND owner_user_id = app.current_actor_user_id()
+  AND EXISTS (
+    SELECT 1
+    FROM app.chat_threads t
+    WHERE t.id = agent_threads.thread_id
+      AND t.owner_user_id = app.current_actor_user_id()
+      AND t.surface = 'agent'
+      AND NOT t.is_main
+      AND NOT t.incognito
+  )
 );
 
 CREATE POLICY agent_threads_worker
@@ -133,6 +142,15 @@ USING (
 WITH CHECK (
   app.current_actor_user_id() IS NOT NULL
   AND owner_user_id = app.current_actor_user_id()
+  AND EXISTS (
+    SELECT 1
+    FROM app.chat_threads t
+    WHERE t.id = agent_threads.thread_id
+      AND t.owner_user_id = app.current_actor_user_id()
+      AND t.surface = 'agent'
+      AND NOT t.is_main
+      AND NOT t.incognito
+  )
 );
 
 GRANT SELECT, INSERT ON app.agent_threads
@@ -149,6 +167,19 @@ USING (
 WITH CHECK (
   app.current_actor_user_id() IS NOT NULL
   AND owner_user_id = app.current_actor_user_id()
+  AND EXISTS (
+    SELECT 1
+    FROM app.agent_threads t
+    WHERE t.thread_id = agent_message_sources.thread_id
+      AND t.owner_user_id = app.current_actor_user_id()
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM app.chat_messages m
+    WHERE m.id = agent_message_sources.message_id
+      AND m.thread_id = agent_message_sources.thread_id
+      AND m.owner_user_id = app.current_actor_user_id()
+  )
 );
 
 CREATE POLICY agent_message_sources_worker
@@ -162,6 +193,19 @@ USING (
 WITH CHECK (
   app.current_actor_user_id() IS NOT NULL
   AND owner_user_id = app.current_actor_user_id()
+  AND EXISTS (
+    SELECT 1
+    FROM app.agent_threads t
+    WHERE t.thread_id = agent_message_sources.thread_id
+      AND t.owner_user_id = app.current_actor_user_id()
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM app.chat_messages m
+    WHERE m.id = agent_message_sources.message_id
+      AND m.thread_id = agent_message_sources.thread_id
+      AND m.owner_user_id = app.current_actor_user_id()
+  )
 );
 
 GRANT SELECT, INSERT ON app.agent_message_sources
