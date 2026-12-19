@@ -513,7 +513,7 @@ App map: import states and errors on the Move from herdr screen.
 - `rust-spike/host-jobs/src/archive_job.rs` — exclude `surface = 'agent'` from the existing sections;
   add one section per space from task records and ready summaries.
 - Fact extraction: enqueue for an agent turn only when its space's learn switch is on; a fact from an
-  agent chat records its space. Defaults follow Ben's answer to spec question 1.
+  agent chat records its space. Every switch starts off (ruled 2026-12-18).
 - `rust-spike/host-jobs/src/export_sql.rs` — add the agent side tables to the export. Account deletion
   already cascades.
 

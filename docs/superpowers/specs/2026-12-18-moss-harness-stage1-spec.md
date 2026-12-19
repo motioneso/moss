@@ -287,11 +287,8 @@ which catches known secret shapes and not arbitrary values.
 
 The task agent sends these to the coordinator. Each has options; the recommendation is first.
 
-1. **Should Moss learn facts from agent chats?** (Design note question 4, still open.)
-   - (a) Yes, per space, off until you switch a space on. **Recommended.** Coding chatter makes poor
-     personal facts, and you choose the spaces where it helps.
-   - (b) Yes, everywhere, on by default.
-   - (c) No. Agent chats are searchable and recallable but never become facts.
+1. **Should Moss learn facts from agent chats?** (Design note question 4.) **Settled 2026-12-18:** a
+   switch per space, off until switched on. Section 5 already builds this.
 2. **When should the four stand-in commands be built?** The design note puts them in stage 1, ready but
    off. They only switch on in stage 3.
    - (a) Build them in stage 3, when Moss owns the records they talk to. **Recommended.** Built now,
