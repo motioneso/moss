@@ -62,6 +62,13 @@ pub struct Book {
     turn_grants: HashMap<GrantKey, Uuid>,
     /// Records approved by a turn grant, keyed to the record whose answer granted it.
     covered: HashMap<Uuid, Uuid>,
+    /// How many calls each granting record has covered. Kept after those calls age out.
+    covered_counts: HashMap<Uuid, usize>,
+}
+
+/// One wire tool fronts many unrelated app routes, so a grant on it would cover all of them.
+fn grantable(a: &Action) -> bool {
+    !(a.module == "_moss" || a.tool == "app.callAction")
 }
 
 impl Book {
@@ -71,7 +78,10 @@ impl Book {
             match self
                 .records
                 .iter()
-                .position(|r| !matches!(r.state, ApprovalState::Pending | ApprovalState::Approved))
+                .position(|r| {
+                    !matches!(r.state, ApprovalState::Pending | ApprovalState::Approved)
+                        && !self.covered_counts.contains_key(&r.id)
+                })
             {
                 Some(i) => {
                     let removed = self.records.remove(i);
@@ -88,6 +98,7 @@ impl Book {
         self.settled_batches.clear();
         self.turn_grants.clear();
         self.covered.clear();
+        self.covered_counts.clear();
     }
 
     /// Adds a new approval request. When the person already approved this tool for the rest of
@@ -96,7 +107,10 @@ impl Book {
     pub fn add_or_cover(&mut self, mut record: Record) -> bool {
         let covered_by = match (&record.action, record.kind) {
             (Some(a), ApprovalKind::Action)
-                if !record.danger && !record.batch && record.content.is_none() =>
+                if grantable(a)
+                    && !record.danger
+                    && !record.batch
+                    && record.content.is_none() =>
             {
                 self.turn_grants
                     .get(&(
@@ -112,6 +126,7 @@ impl Book {
         if let Some(grant) = covered_by {
             record.state = ApprovalState::Approved;
             self.covered.insert(record.id, grant);
+            *self.covered_counts.entry(grant).or_default() += 1;
         }
         self.add(record);
         covered_by.is_some()
@@ -130,7 +145,10 @@ impl Book {
         }
         let key = match (&record.action, record.kind) {
             (Some(a), ApprovalKind::Action)
-                if !record.danger && !record.batch && record.content.is_none() =>
+                if grantable(a)
+                    && !record.danger
+                    && !record.batch
+                    && record.content.is_none() =>
             {
                 (
                     record.actor.clone(),
@@ -294,6 +312,7 @@ impl Book {
         for id in dropped {
             self.settled_batches.remove(&id);
             self.covered.remove(&id);
+            self.covered_counts.remove(&id);
         }
         refused
     }
@@ -374,7 +393,7 @@ impl Book {
             }
 
             let mut view = single_view(r);
-            let extra = self.covered.values().filter(|g| **g == r.id).count();
+            let extra = self.covered_counts.get(&r.id).copied().unwrap_or(0);
             if extra > 0 {
                 view.title = format!("{} (+{extra} more this turn)", view.title);
             }

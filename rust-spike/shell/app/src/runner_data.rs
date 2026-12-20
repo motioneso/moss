@@ -586,6 +586,18 @@ impl Inner {
 
     fn decide_for_turn(&self, actor: &str, id: &str) -> Result<ChatThread, ChatError> {
         self.expire(Instant::now());
+        let thread = self
+            .state
+            .lock()
+            .expect("chat lock")
+            .turn
+            .as_ref()
+            .ok_or(ChatError::Closed)?
+            .thread;
+        // Once outside content is in the chat, the answer covers this one call only.
+        if self.provenance.is_tainted(thread) {
+            return self.decide(actor, id, Decision::Approve);
+        }
         {
             let mut st = self.state.lock().expect("chat lock");
             let writer = st.turn.as_ref().ok_or(ChatError::Closed)?.writer.clone();
@@ -1086,6 +1098,7 @@ impl Inner {
         };
         let tool = m["card"]["tool"].as_str().unwrap_or("unknown");
         let parameters = &m["card"]["input"];
+        let tainted = self.provenance.is_tainted(turn_thread);
         let (kind, title, target, fields, content, danger, batch, action) =
             match m["card"]["source"].as_str() {
                 Some("agent") => (
@@ -1103,7 +1116,6 @@ impl Inner {
                         return Err(failure("Approval request is not available for this turn"));
                     };
                     let name = tool.replace('_', ".");
-                    let tainted = self.provenance.is_tainted(turn_thread);
                     let card = self
                         .tools
                         .card_with_taint(module, &name, parameters, tainted)?;
@@ -1152,7 +1164,7 @@ impl Inner {
             };
             // After outside content has entered the chat, nothing is covered by an earlier
             // "approve for this turn" answer.
-            let covered = if self.provenance.is_tainted(turn_thread) {
+            let covered = if tainted {
                 st.book.add(record);
                 false
             } else {

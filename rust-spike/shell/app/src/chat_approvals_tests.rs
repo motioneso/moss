@@ -542,3 +542,33 @@ fn only_a_plain_action_card_can_grant_for_the_turn() {
     book.add(ok);
     assert_eq!(book.decide_for_turn("bob", &oid), Err(ChatError::NotFound));
 }
+
+#[test]
+fn the_general_app_action_tool_cannot_carry_a_turn_grant() {
+    let mut book = Book::default();
+    let mut first = commitment_reject("alice", "t1", 1, 1);
+    first.action = Some(Action {
+        module: "_moss".into(),
+        tool: "app.callAction".into(),
+        parameters: serde_json::json!({"path": "/api/a"}),
+        version: None,
+    });
+    let id = first.id.to_string();
+    book.add(first);
+    assert_eq!(book.decide_for_turn("alice", &id), Err(ChatError::Closed));
+}
+
+#[test]
+fn a_long_run_of_covered_calls_keeps_the_card_and_the_true_count() {
+    let mut book = granted_book();
+    for n in 2..=120 {
+        assert!(book.add_or_cover(commitment_reject("alice", "t1", n, n as u64)));
+        let p = serde_json::json!({"candidateId": format!("cand-{n}")});
+        assert!(book
+            .consume("alice", "t1", "commitments", "commitments.reject", &p)
+            .is_some());
+    }
+    let views = book.views("alice");
+    assert_eq!(views.len(), 1);
+    assert!(views[0].title.contains("+119 more"), "{}", views[0].title);
+}
