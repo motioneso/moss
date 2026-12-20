@@ -7,11 +7,26 @@ use moss_module_sdk::{Host, RouteRequest};
 use serde_json::{json, Map, Value};
 
 const RECORD_KINDS: &[&str] = &[
-    "fact", "preference", "goal", "constraint", "decision", "relationship", "alias", "inference",
+    "fact",
+    "preference",
+    "goal",
+    "constraint",
+    "decision",
+    "relationship",
+    "alias",
+    "inference",
 ];
 const SOURCE_KINDS: &[&str] = &["chat", "note", "task", "email", "calendar", "manual"];
-const FACT_STATUSES: &[&str] = &["active", "stale", "conflicting", "superseded", "expired", "rejected"];
-const OLD_ARGUMENTS: &str = "Accepting a suggestion adds a memory; it does not replace existing memories";
+const FACT_STATUSES: &[&str] = &[
+    "active",
+    "stale",
+    "conflicting",
+    "superseded",
+    "expired",
+    "rejected",
+];
+const OLD_ARGUMENTS: &str =
+    "Accepting a suggestion adds a memory; it does not replace existing memories";
 const NOT_FOUND_CANDIDATE: &str = "Candidate not found or not pending";
 const TITLE_UNITS: usize = 120;
 const SUMMARY_UNITS: usize = 200;
@@ -30,14 +45,22 @@ fn answer(value: Value) -> Result<Value> {
     if let Some(refused) = value.get("refused") {
         return Err(Error::new(
             refused["status"].as_u64().unwrap_or(503) as u16,
-            refused["message"].as_str().unwrap_or("Memory is unavailable"),
+            refused["message"]
+                .as_str()
+                .unwrap_or("Memory is unavailable"),
         ));
     }
     Ok(value)
 }
 
 fn query_of(request: &RouteRequest) -> Value {
-    Value::Object(request.query.clone().into_iter().collect::<Map<String, Value>>())
+    Value::Object(
+        request
+            .query
+            .clone()
+            .into_iter()
+            .collect::<Map<String, Value>>(),
+    )
 }
 
 fn is_uuid(id: &str) -> bool {
@@ -83,7 +106,12 @@ pub fn candidate_title(payload: &Value) -> String {
     let parts: Vec<&str> = [&fact["subject"], &fact["predicate"], &fact["objectText"]]
         .iter()
         .filter_map(|v| v.as_str())
-        .chain(fact["objectText"].is_null().then(|| fact["objectName"].as_str()).flatten())
+        .chain(
+            fact["objectText"]
+                .is_null()
+                .then(|| fact["objectName"].as_str())
+                .flatten(),
+        )
         .filter(|p| !p.is_empty())
         .collect();
     if !parts.is_empty() {
@@ -92,7 +120,10 @@ pub fn candidate_title(payload: &Value) -> String {
     if let Some(name) = payload["entity"]["name"].as_str() {
         return name.to_owned();
     }
-    payload["summary"].as_str().unwrap_or("Memory candidate").to_owned()
+    payload["summary"]
+        .as_str()
+        .unwrap_or("Memory candidate")
+        .to_owned()
 }
 
 pub fn candidate_summary(payload: &Value) -> String {
@@ -139,7 +170,10 @@ pub fn candidates_route(host: &impl Host, request: &RouteRequest) -> Result<Valu
     );
     let q = checked(&schema, &query_of(request), "querystring")?;
     if !q["offset"].is_null() {
-        return Err(Error::new(400, "Use cursor paging; omit cursor to start, then pass nextCursor"));
+        return Err(Error::new(
+            400,
+            "Use cursor paging; omit cursor to start, then pass nextCursor",
+        ));
     }
     let found = answer(kv(
         host,
@@ -147,7 +181,10 @@ pub fn candidates_route(host: &impl Host, request: &RouteRequest) -> Result<Valu
         "memory.candidates",
         json!({"view": q["view"], "cursor": q["cursor"], "limit": 5}),
     )?)?;
-    let items: Vec<Value> = found["items"].as_array().map(|a| a.iter().map(candidate_item).collect()).unwrap_or_default();
+    let items: Vec<Value> = found["items"]
+        .as_array()
+        .map(|a| a.iter().map(candidate_item).collect())
+        .unwrap_or_default();
     let total = found["total"].as_i64().unwrap_or(0);
     Ok(json!({
         "total": total, "hasMore": found["hasMore"],
@@ -183,7 +220,12 @@ pub fn decide_route(host: &impl Host, request: &RouteRequest, action: &str) -> R
     let schema = Schema::object(&[], vec![("reason", s())]);
     let body = checked(&schema, &request.body, "body")?;
     let id = id_param(request, NOT_FOUND_CANDIDATE)?;
-    answer(kv(host, "set", "memory.candidate", json!({"action": action, "id": id, "reason": body["reason"]}))?)?;
+    answer(kv(
+        host,
+        "set",
+        "memory.candidate",
+        json!({"action": action, "id": id, "reason": body["reason"]}),
+    )?)?;
     Ok(Value::Null)
 }
 
@@ -204,7 +246,10 @@ pub fn accept_route(host: &impl Host, request: &RouteRequest) -> Result<Value> {
         vec![
             ("edited", edited),
             ("resolveConflictWithFactId", Schema::nullable(s())),
-            ("supersedeFactIds", Schema::nullable(Schema::Array(Box::new(s())))),
+            (
+                "supersedeFactIds",
+                Schema::nullable(Schema::Array(Box::new(s()))),
+            ),
         ],
     );
     let body = checked(&schema, &request.body, "body")?;
@@ -212,10 +257,18 @@ pub fn accept_route(host: &impl Host, request: &RouteRequest) -> Result<Value> {
         return Err(Error::new(400, OLD_ARGUMENTS));
     }
     let id = id_param(request, NOT_FOUND_CANDIDATE)?;
-    let saved = answer(kv(host, "set", "memory.candidate", json!({"action": "accept", "id": id, "edited": body["edited"]}))?)?;
+    let saved = answer(kv(
+        host,
+        "set",
+        "memory.candidate",
+        json!({"action": "accept", "id": id, "edited": body["edited"]}),
+    )?)?;
     let fact_id = saved["fact"]["id"].clone();
     let dates = &body["edited"];
-    if ["validFrom", "validTo", "staleAt"].iter().any(|k| !dates[*k].is_null()) {
+    if ["validFrom", "validTo", "staleAt"]
+        .iter()
+        .any(|k| !dates[*k].is_null())
+    {
         answer(kv(
             host,
             "set",
@@ -224,7 +277,8 @@ pub fn accept_route(host: &impl Host, request: &RouteRequest) -> Result<Value> {
         )?)?;
     }
     let _ = (0..2).any(|_| {
-        kv(host, "set", "memory.index", json!({"factId": fact_id})).is_ok_and(|done| done["indexed"] == true)
+        kv(host, "set", "memory.index", json!({"factId": fact_id}))
+            .is_ok_and(|done| done["indexed"] == true)
     });
     Ok(json!({"accepted": true}))
 }
@@ -260,13 +314,23 @@ pub fn patch_entity_route(host: &impl Host, request: &RouteRequest) -> Result<Va
     let id = id_param(request, "Entity not found")?;
     let mut params = body.as_object().cloned().unwrap_or_default();
     params.insert("entityId".into(), json!(id));
-    answer(kv(host, "set", "memory.entity-patch", Value::Object(params))?)?;
+    answer(kv(
+        host,
+        "set",
+        "memory.entity-patch",
+        Value::Object(params),
+    )?)?;
     Ok(json!({"patched": true}))
 }
 
 pub fn delete_entity_route(host: &impl Host, request: &RouteRequest) -> Result<Value> {
     let id = id_param(request, "Entity not found")?;
-    answer(kv(host, "set", "memory.entity-delete", json!({"entityId": id}))?)?;
+    answer(kv(
+        host,
+        "set",
+        "memory.entity-delete",
+        json!({"entityId": id}),
+    )?)?;
     Ok(Value::Null)
 }
 
@@ -316,6 +380,8 @@ pub fn add_route(host: &impl Host, request: &RouteRequest) -> Result<Value> {
     let tier = score::confidence_tier(&saved["fact"]);
     saved["fact"]["confidenceTier"] = json!(tier);
     let id = saved["fact"]["id"].clone();
-    let _ = (0..2).any(|_| kv(host, "set", "memory.index", json!({"factId": id})).is_ok_and(|d| d["indexed"] == true));
+    let _ = (0..2).any(|_| {
+        kv(host, "set", "memory.index", json!({"factId": id})).is_ok_and(|d| d["indexed"] == true)
+    });
     Ok(saved)
 }

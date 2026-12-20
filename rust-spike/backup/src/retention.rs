@@ -80,8 +80,8 @@ mod tests {
         list[10].verified = true;
         let kept = keep(&list);
         // Newest of the last 7 days: days 54..=60, with day 60 kept once (its later backup).
-        for i in 54..60 {
-            assert!(kept.contains(&names[i]), "day {i}");
+        for (i, name) in names.iter().enumerate().take(60).skip(54) {
+            assert!(kept.contains(name), "day {i}");
         }
         assert!(kept.contains(&names[61]));
         assert!(

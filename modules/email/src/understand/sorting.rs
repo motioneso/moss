@@ -14,12 +14,27 @@ const ENVELOPE_RESERVE_BYTES: usize = 400;
 
 /// The six agreed questions. The wording is part of the approved design.
 pub const QUESTIONS: [(&str, &str); 6] = [
-    ("personal_sender", "Did a real person write this to you personally, rather than an automated or bulk sender?"),
-    ("asks_reply", "Does it ask you a question or expect a reply?"),
-    ("asks_action", "Does it ask you to do something (pay, sign, book, fill in a form)?"),
-    ("near_deadline", "Does it mention a date or deadline in the next week?"),
+    (
+        "personal_sender",
+        "Did a real person write this to you personally, rather than an automated or bulk sender?",
+    ),
+    (
+        "asks_reply",
+        "Does it ask you a question or expect a reply?",
+    ),
+    (
+        "asks_action",
+        "Does it ask you to do something (pay, sign, book, fill in a form)?",
+    ),
+    (
+        "near_deadline",
+        "Does it mention a date or deadline in the next week?",
+    ),
     ("marketing", "Is it marketing, a newsletter or a promotion?"),
-    ("receipt_or_notice", "Is this a receipt, order or booking confirmation, or an account or policy notice?"),
+    (
+        "receipt_or_notice",
+        "Is this a receipt, order or booking confirmation, or an account or policy notice?",
+    ),
 ];
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -44,7 +59,11 @@ pub enum UserSentLast {
 }
 
 fn answer(probabilities: &Map<String, Value>, id: &str) -> Answer {
-    match probabilities.get(id).and_then(Value::as_f64).filter(|v| v.is_finite()) {
+    match probabilities
+        .get(id)
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite())
+    {
         Some(p) if p > UNSURE_HIGH => Answer::Yes,
         Some(p) if p < UNSURE_LOW => Answer::No,
         _ => Answer::Unsure,
@@ -90,7 +109,12 @@ pub fn decide(sign_in: SignInCode, sent_last: UserSentLast, p: &Map<String, Valu
 }
 
 fn questions_json() -> Value {
-    Value::Object(QUESTIONS.iter().map(|(id, text)| ((*id).into(), json!({"instructions":text}))).collect())
+    Value::Object(
+        QUESTIONS
+            .iter()
+            .map(|(id, text)| ((*id).into(), json!({"instructions":text})))
+            .collect(),
+    )
 }
 
 /// The request the questions are asked in. The body is cut until the whole request
@@ -105,7 +129,11 @@ pub fn build_prompt(parsed: &Parsed) -> String {
     let budget = MAX_REQUEST_BYTES.saturating_sub(ENVELOPE_RESERVE_BYTES + used);
     let mut body = parsed.body.clone();
     while json!(body).to_string().len() > budget && !body.is_empty() {
-        let keep = body.chars().count().saturating_sub(1).min(body.chars().count() * budget / body.len().max(1));
+        let keep = body
+            .chars()
+            .count()
+            .saturating_sub(1)
+            .min(body.chars().count() * budget / body.len().max(1));
         body = body.chars().take(keep).collect();
     }
     let mut state = head;
@@ -125,7 +153,13 @@ pub fn parse_answers(reply: &str) -> Option<Map<String, Value>> {
     let object = value.as_object()?;
     let kept: Map<String, Value> = QUESTIONS
         .iter()
-        .filter_map(|(id, _)| object.get(*id).and_then(Value::as_f64).filter(|p| (0.0..=1.0).contains(p)).map(|p| ((*id).into(), json!(p))))
+        .filter_map(|(id, _)| {
+            object
+                .get(*id)
+                .and_then(Value::as_f64)
+                .filter(|p| (0.0..=1.0).contains(p))
+                .map(|p| ((*id).into(), json!(p)))
+        })
         .collect();
     (!kept.is_empty()).then_some(kept)
 }
@@ -135,20 +169,27 @@ pub fn certainty(p: &Map<String, Value>) -> f64 {
     p.values()
         .filter_map(Value::as_f64)
         .map(|v| v.max(1.0 - v))
-        .fold(None, |min: Option<f64>, v| Some(min.map_or(v, |m| m.min(v))))
+        .fold(None, |min: Option<f64>, v| {
+            Some(min.map_or(v, |m| m.min(v)))
+        })
         .unwrap_or(1.0)
 }
 
 /// The stored result for a category the sorting questions settled.
 pub fn result_for(parsed: &Parsed, category: &str, confidence: f64, known_sender: bool) -> Extract {
     let mark = |mut result: Extract| {
-        result.signals.insert("sortedBy".into(), json!("sorting_model"));
+        result
+            .signals
+            .insert("sortedBy".into(), json!("sorting_model"));
         result
     };
     match category {
         "sign_in_code" => otp_skipped(),
         "noise" => {
-            let mut r = Extract::new(None, json!({"actionability":{"category":"noise"},"confidence":confidence}));
+            let mut r = Extract::new(
+                None,
+                json!({"actionability":{"category":"noise"},"confidence":confidence}),
+            );
             r.gate = Some(Gate::Nothing);
             mark(r)
         }
@@ -162,7 +203,10 @@ pub fn result_for(parsed: &Parsed, category: &str, confidence: f64, known_sender
             mark(r)
         }
         _ => {
-            let mut r = Extract::new(None, json!({"actionability":{"category":category},"confidence":confidence}));
+            let mut r = Extract::new(
+                None,
+                json!({"actionability":{"category":category},"confidence":confidence}),
+            );
             if category == "fyi" {
                 r.gate = Some(Gate::WorthKnowing);
             }

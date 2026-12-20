@@ -14,6 +14,7 @@ fn child(root: &Path, mode: &str) -> Command {
             "--exact",
             "supervisor_lock::tests::subprocess",
             "--nocapture",
+            "--quiet",
         ])
         .env(ROOT, root)
         .env(MODE, mode)
