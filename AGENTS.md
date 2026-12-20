@@ -133,3 +133,4 @@ github.event_name == 'pull_request' && 'pr' || github.run_id }}`.
   rebuilds the child's profile so known-folder lookup and DPAPI use that account.
 - Linux restart-limit checks assert the unit reaches the failed state with a stable
   `NRestarts`. `Result` can stay `exit-code`.
+- Reading commitments marks a chat as holding outside content.
