@@ -300,7 +300,12 @@ impl ChatTools for InstalledTools {
         app.installer
             .run_switch_off_chat_tool(&self.access, module, tool, arguments)
             .map(|v| v.to_string())
-            .map_err(|_| "The action could not run. Ask Moss again.".into())
+            .map_err(|error| {
+                error
+                    .downcast_ref::<CardBuildError>()
+                    .map(|error| error.message.clone())
+                    .unwrap_or_else(|| "The action could not run. Ask Moss again.".into())
+            })
     }
     fn record_switched(&self, module: &str, tool: &str, mode: &str, outcome: &str) {
         let Some(app) = self

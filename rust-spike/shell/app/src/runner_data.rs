@@ -571,19 +571,23 @@ impl Inner {
 
     fn decide(&self, actor: &str, id: &str, decision: Decision) -> Result<ChatThread, ChatError> {
         self.expire(Instant::now());
+        let mut rejected = None;
         {
             let mut st = self.state.lock().expect("chat lock");
             let writer = st.turn.as_ref().ok_or(ChatError::Closed)?.writer.clone();
             let action = st.book.action_of(actor, id);
             let (runner_id, allow) = st.book.decide(actor, id, decision)?;
-            if let (false, Some((module, tool))) = (allow, action) {
-                self.tools.record_switched(&module, &tool, "rejected", "declined");
+            if let (false, Some(action)) = (allow, action) {
+                rejected = Some(action);
             }
             send_line(
                 &writer,
                 &json!({"op":"answer","id":runner_id,"allow":allow}),
             )
             .map_err(|_| ChatError::Closed)?;
+        }
+        if let Some((module, tool)) = rejected {
+            self.tools.record_switched(&module, &tool, "rejected", "denied");
         }
         Ok(self.thread())
     }
@@ -596,17 +600,15 @@ impl Inner {
     ) -> Result<ChatThread, ChatError> {
         let now = Instant::now();
         self.expire(now);
+        let declined: Vec<(String, String)>;
         {
             let mut st = self.state.lock().expect("chat lock");
             let writer = st.turn.as_ref().ok_or(ChatError::Closed)?.writer.clone();
-            let declined: Vec<_> = declined_ids
+            declined = declined_ids
                 .iter()
                 .filter_map(|id| st.book.action_of(actor, id))
                 .collect();
             let answers = st.book.decide_batch(actor, approved_ids, declined_ids)?;
-            for (module, tool) in declined {
-                self.tools.record_switched(&module, &tool, "rejected", "declined");
-            }
             for (runner_id, allow) in answers {
                 send_line(
                     &writer,
@@ -614,6 +616,9 @@ impl Inner {
                 )
                 .map_err(|_| ChatError::Closed)?;
             }
+        }
+        for (module, tool) in declined {
+            self.tools.record_switched(&module, &tool, "rejected", "denied");
         }
         Ok(self.thread())
     }
@@ -1756,7 +1761,7 @@ impl ToolTurn {
                 module,
                 &tool,
                 "confirmed",
-                if result.is_ok() { "ok" } else { "failed" },
+                if result.is_ok() { "success" } else { "failed" },
             );
             result
         } else if requires_approval {
@@ -1767,7 +1772,7 @@ impl ToolTurn {
                 module,
                 &tool,
                 "auto",
-                if result.is_ok() { "ok" } else { "failed" },
+                if result.is_ok() { "success" } else { "failed" },
             );
             result
         } else {
