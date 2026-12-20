@@ -72,13 +72,8 @@ pub fn ApprovalCard(
     };
     let resolve = move |decision| resolve_with(decision, false);
     let permission = card.kind == ApprovalKind::Permission;
-    // Only a plain action card can be approved for the rest of the turn. The server refuses
-    // the rest.
-    let offer_turn = complete
-        && !permission
-        && !card.danger
-        && !card.batch
-        && card.content.is_none();
+    // The server marks the cards that can be approved for the rest of the turn.
+    let offer_turn = complete && card.allow_for_turn;
     view! {
         <div class="action-request-card" role="region" aria-label="Action request"
             aria-busy=move || busy.get().to_string() data-action-request-id=card.id tabindex="-1" node_ref=root>

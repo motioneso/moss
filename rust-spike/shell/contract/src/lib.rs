@@ -287,6 +287,9 @@ pub struct ApprovalView {
     pub title: String,
     pub fields: Vec<CardField>,
     pub danger: bool,
+    /// The server will accept "approve for this turn" on this card.
+    #[serde(default)]
+    pub allow_for_turn: bool,
     #[serde(default)]
     pub target: String,
     #[serde(default)]

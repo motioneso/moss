@@ -80,13 +80,14 @@ impl Book {
                 .iter()
                 .position(|r| {
                     !matches!(r.state, ApprovalState::Pending | ApprovalState::Approved)
-                        && !self.covered_counts.contains_key(&r.id)
+                        && !self.turn_grants.values().any(|g| *g == r.id)
                 })
             {
                 Some(i) => {
                     let removed = self.records.remove(i);
                     self.settled_batches.remove(&removed.id);
                     self.covered.remove(&removed.id);
+                    self.covered_counts.remove(&removed.id);
                 }
                 None => break,
             };
@@ -413,6 +414,12 @@ fn single_view(r: &Record) -> ApprovalView {
         title: r.title.clone(),
         fields: r.fields.clone(),
         danger: r.danger,
+        allow_for_turn: r.state == ApprovalState::Pending
+            && r.kind == ApprovalKind::Action
+            && !r.danger
+            && !r.batch
+            && r.content.is_none()
+            && r.action.as_ref().is_some_and(grantable),
         target: r.target.clone(),
         content: r.content.clone(),
         items: Vec::new(),
@@ -465,6 +472,7 @@ fn grouped_pending_view(group: &[&Record]) -> ApprovalView {
         title: batch_title(first, group.len()),
         fields: Vec::new(),
         danger: group.iter().any(|r| r.danger),
+        allow_for_turn: false,
         target,
         content: None,
         items,
@@ -551,6 +559,7 @@ fn settled_batch_view(
         title,
         fields: Vec::new(),
         danger: false,
+        allow_for_turn: false,
         target: String::new(),
         content: None,
         items: Vec::new(),
