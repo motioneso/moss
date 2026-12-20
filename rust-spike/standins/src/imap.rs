@@ -568,7 +568,8 @@ fn transfer(
         .cloned()
         .collect();
     if picked.is_empty() {
-        *out += &format!("{tag} NO [NONEXISTENT] No matching messages\r\n");
+        let done = if moving { "Move" } else { "Copy" };
+        *out += &format!("{tag} OK {done} completed.\r\n");
         return;
     }
     let (mut from_uids, mut to_uids) = (vec![], vec![]);

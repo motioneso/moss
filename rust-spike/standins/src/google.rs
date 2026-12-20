@@ -326,8 +326,8 @@ impl GoogleStandIn {
         self.with(|s| {
             let me = s.cfg.email.clone();
             let ev = s.events.iter_mut().find(|e| e["id"] == id.as_str()).unwrap();
-            ev["creator"]["email"] = json!(organizer);
-            ev["organizer"]["email"] = json!(organizer);
+            ev["creator"] = json!({"email": organizer});
+            ev["organizer"] = json!({"email": organizer});
             let mut guests = vec![
                 json!({"email": organizer, "organizer": true, "responseStatus": "accepted"}),
                 json!({"email": me, "self": true, "responseStatus": my_status}),
@@ -890,8 +890,9 @@ async fn insert_event(
         let me = s.cfg.email.clone();
         ev["attendees"] = with_organizer(&input["attendees"], &me);
     }
+    let logged_id = ev["id"].as_str().unwrap_or(&id).to_string();
     s.send_updates.push(format!(
-        "POST {id} {}",
+        "POST {logged_id} {}",
         q.get("sendUpdates").map_or("", String::as_str)
     ));
     // The inserting sign-in owns the event, so events.get can tell accounts apart.
@@ -950,10 +951,10 @@ async fn patch_event(
         return json_response(410, fx::ERROR_410_DELETED.into());
     }
     let me = s.cfg.email.clone();
-    s.send_updates.push(format!(
+    let logged = format!(
         "PATCH {id} {}",
         q.get("sendUpdates").map_or("", String::as_str)
-    ));
+    );
     let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let Some(ev) = s.events.iter_mut().find(|e| e["id"] == id.as_str()) else {
         return json_response(404, fx::ERROR_404.into());
@@ -985,7 +986,9 @@ async fn patch_event(
     }
     let seq = ev["sequence"].as_i64().unwrap_or(0) + 1;
     ev["sequence"] = json!(seq);
-    json_response(200, ev.to_string())
+    let body = ev.to_string();
+    s.send_updates.push(logged);
+    json_response(200, body)
 }
 
 async fn delete_event(
@@ -996,10 +999,6 @@ async fn delete_event(
 ) -> Response {
     guarded!(st, "DELETE", "/calendar/v3/calendars/{cal}/events/{id}", h);
     let mut s = st.lock().unwrap();
-    s.send_updates.push(format!(
-        "DELETE {id} {}",
-        q.get("sendUpdates").map_or("", String::as_str)
-    ));
     if s.deleted_events.contains(&id) {
         return json_response(410, fx::ERROR_410_DELETED.into());
     }
@@ -1008,6 +1007,10 @@ async fn delete_event(
     if s.events.len() == before {
         return json_response(404, fx::ERROR_404.into());
     }
+    s.send_updates.push(format!(
+        "DELETE {id} {}",
+        q.get("sendUpdates").map_or("", String::as_str)
+    ));
     s.deleted_events.insert(id);
     StatusCode::NO_CONTENT.into_response()
 }
@@ -1021,8 +1024,13 @@ fn with_organizer(sent: &Value, organizer: &str) -> Value {
         .unwrap_or_default()
         .into_iter()
         .map(|mut g| {
+            if g["email"] == organizer {
+                g["organizer"] = json!(true);
+                g["self"] = json!(true);
+            }
             if g["responseStatus"].is_null() {
-                g["responseStatus"] = json!("needsAction");
+                let own = g["email"] == organizer;
+                g["responseStatus"] = json!(if own { "accepted" } else { "needsAction" });
             }
             g
         })

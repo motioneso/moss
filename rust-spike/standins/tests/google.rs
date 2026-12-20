@@ -678,3 +678,18 @@ async fn a_guest_patch_changes_only_their_own_response() {
     let r = c.patch(&url).bearer_auth(&access).json(&json!({"summary": "Mine now"})).send().await.unwrap();
     assert_eq!(r.status().as_u16(), 403);
 }
+
+#[tokio::test]
+async fn send_updates_logs_the_client_chosen_id_and_skips_refused_writes() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let base = format!("{}/calendar/v3/calendars/primary/events", g.base_url());
+    let new = json!({"id": "jfbchosen01", "summary": "Pick", "start": {"dateTime": "2026-03-06T12:00:00Z"}, "end": {"dateTime": "2026-03-06T13:00:00Z"}});
+    c.post(format!("{base}?sendUpdates=all")).bearer_auth(&access).json(&new).send().await.unwrap();
+    let gone = c.delete(format!("{base}/nosuchevent?sendUpdates=all")).bearer_auth(&access).send().await.unwrap();
+    assert_eq!(gone.status().as_u16(), 404);
+    let guest = g.add_guest_event("Theirs", "2026-03-06T12:00:00Z", "2026-03-06T13:00:00Z", "alice@example.com", "needsAction", &[]);
+    let refused = c.patch(format!("{base}/{guest}")).bearer_auth(&access).json(&json!({"summary": "x"})).send().await.unwrap();
+    assert_eq!(refused.status().as_u16(), 403);
+    assert_eq!(g.send_updates(), vec!["POST jfbchosen01 all".to_string()]);
+}

@@ -315,3 +315,15 @@ async fn seen_flag_change_shows_in_the_next_fetch_and_sync() {
     let r = c.imap("a7", "UID SEARCH UNSEEN").await;
     assert_eq!(r[0], format!("* SEARCH {uid}"));
 }
+
+#[tokio::test]
+async fn move_of_an_unmatched_uid_is_a_quiet_ok() {
+    let s = plain().await;
+    s.add_message("INBOX", fixtures::MAIL_AGENDA);
+    let mut c = logged_in(&s).await;
+    c.imap("a2", "SELECT INBOX").await;
+    let r = c.imap("a3", "UID MOVE 99 Trash").await;
+    assert_eq!(r, vec!["a3 OK Move completed."]);
+    assert_eq!(s.folder_messages("INBOX").len(), 1);
+    assert!(s.folder_messages("Trash").is_empty());
+}
