@@ -22,7 +22,8 @@ pub fn mask(value: &mut Value) {
             if let Some(Value::String(token)) = fields.get("nextCursor") {
                 // A cursor holds a time and an id, so only its shape is compared.
                 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-                let inner: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(token).unwrap()).unwrap();
+                let inner: Value =
+                    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(token).unwrap()).unwrap();
                 let keys: Vec<&String> = inner.as_object().unwrap().keys().collect();
                 let shape = format!("<cursor {keys:?}>");
                 fields.insert("nextCursor".into(), Value::String(shape));
@@ -88,9 +89,17 @@ pub fn old_tool(actor: uuid::Uuid, tool: &str, parameters: Value, consent: bool)
         .stdin
         .take()
         .unwrap()
-        .write_all(json!({"actor":actor,"tool":tool,"parameters":parameters,"consent":consent}).to_string().as_bytes())
+        .write_all(
+            json!({"actor":actor,"tool":tool,"parameters":parameters,"consent":consent})
+                .to_string()
+                .as_bytes(),
+        )
         .unwrap();
     let output = child.wait_with_output().unwrap();
-    assert!(output.status.success(), "Legacy tools failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "Legacy tools failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     serde_json::from_slice(&output.stdout).unwrap()
 }

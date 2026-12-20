@@ -7,6 +7,13 @@ autoexamples = false
 
 [workspace]
 
+[features]
+package-tests = []
+
+[[test]]
+name = "package"
+required-features = ["package-tests"]
+
 [dependencies]
 anyhow = "1"
 moss-module-host = { path = "../../../rust-spike/module-host" }

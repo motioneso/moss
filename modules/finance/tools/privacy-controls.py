@@ -66,8 +66,8 @@ control("budget activity amounts", "modules/finance/src/budget_write.rs",
 # The connect activity row must hold ids only. Put an account name into it and the bank scan must fail.
 BANK = "bank_tokens_and_private_text_never_reach_job_rows_activity_rows_or_finance_tables"
 control("connect activity", "modules/finance/src/connect.rs",
-        '"bank.connect" }, json!({"itemId":item_id}), None)',
-        '"bank.connect" }, json!({"itemId":item_id,"name":listing.accounts[0].name}), None)',
+        '            "bank.connect"\n        },\n        json!({"itemId":item_id}),\n        None,',
+        '            "bank.connect"\n        },\n        json!({"itemId":item_id,"name":listing.accounts[0].name}),\n        None,',
         "modules/finance/host/Cargo.toml", "installed", BANK, ["--ignored", "--test-threads=1"], target,
         rebuild=True)
 # A bill activity row holds the plan id only. Put the bill name into it and the part 24 scan must fail.
