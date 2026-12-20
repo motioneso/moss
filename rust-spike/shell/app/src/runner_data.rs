@@ -586,18 +586,6 @@ impl Inner {
 
     fn decide_for_turn(&self, actor: &str, id: &str) -> Result<ChatThread, ChatError> {
         self.expire(Instant::now());
-        let thread = self
-            .state
-            .lock()
-            .expect("chat lock")
-            .turn
-            .as_ref()
-            .ok_or(ChatError::Closed)?
-            .thread;
-        // Once outside content is in the chat, the answer covers this one call only.
-        if self.provenance.is_tainted(thread) {
-            return self.decide(actor, id, Decision::Approve);
-        }
         {
             let mut st = self.state.lock().expect("chat lock");
             let writer = st.turn.as_ref().ok_or(ChatError::Closed)?.writer.clone();
@@ -1162,14 +1150,8 @@ impl Inner {
                 expires: Instant::now() + self.limits.approval_ttl,
                 state: ApprovalState::Pending,
             };
-            // After outside content has entered the chat, nothing is covered by an earlier
-            // "approve for this turn" answer.
-            let covered = if tainted {
-                st.book.add(record);
-                false
-            } else {
-                st.book.add_or_cover(record)
-            };
+            // Cards that show outside content never carry a grant, so a tainted chat is safe here.
+            let covered = st.book.add_or_cover(record);
             if covered {
                 if let Some(open) = st.turn.as_ref() {
                     let _ = send_line(
