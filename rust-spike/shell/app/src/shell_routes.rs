@@ -303,7 +303,13 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
             post(
                 |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, axum::extract::Path(id): axum::extract::Path<String>, Json(body): Json<DecideApproval>| async move {
                     let actor = access.actor_user_id().to_string();
-                    match d.for_actor(&access).decide_approval(&actor, &id, body.decision) {
+                    let data = d.for_actor(&access);
+                    let result = if body.for_turn && body.decision == moss_shell_contract::Decision::Approve {
+                        data.decide_approval_for_turn(&actor, &id)
+                    } else {
+                        data.decide_approval(&actor, &id, body.decision)
+                    };
+                    match result {
                         Ok(thread) => Json::<ChatThread>(thread).into_response(),
                         Err(error) => chat_error(error),
                     }

@@ -467,3 +467,78 @@ fn cancelling_a_turn_clears_every_pending_card_for_that_turn_only() {
     assert_eq!(book.views("bob").len(), 1);
     assert_eq!(book.views("bob")[0].state, ApprovalState::Pending);
 }
+
+fn granted_book() -> Book {
+    let mut book = Book::default();
+    let first = commitment_reject("alice", "t1", 1, 1);
+    let id = first.id.to_string();
+    assert!(!book.add_or_cover(first));
+    assert_eq!(book.decide_for_turn("alice", &id), Ok(1));
+    book
+}
+
+#[test]
+fn turn_grant_covers_later_same_tool_calls_in_one_folded_card() {
+    let mut book = granted_book();
+    for n in 2..=5 {
+        assert!(book.add_or_cover(commitment_reject("alice", "t1", n, n as u64)));
+    }
+    let views = book.views("alice");
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].state, ApprovalState::Approved);
+    assert!(views[0].title.contains("+4 more"), "{}", views[0].title);
+    for n in 1..=5 {
+        let p = serde_json::json!({"candidateId": format!("cand-{n}")});
+        assert!(book
+            .consume("alice", "t1", "commitments", "commitments.reject", &p)
+            .is_some());
+    }
+}
+
+#[test]
+fn turn_grant_never_reaches_another_turn_actor_tool_or_unsafe_card() {
+    let mut book = granted_book();
+    assert!(!book.add_or_cover(commitment_reject("alice", "t2", 2, 2)));
+    assert!(!book.add_or_cover(commitment_reject("bob", "t1", 3, 3)));
+    let mut other_tool = commitment_reject("alice", "t1", 4, 4);
+    other_tool.action.as_mut().unwrap().tool = "commitments.accept".into();
+    assert!(!book.add_or_cover(other_tool));
+    let mut danger = commitment_reject("alice", "t1", 5, 5);
+    danger.danger = true;
+    assert!(!book.add_or_cover(danger));
+    let mut preview = commitment_reject("alice", "t1", 6, 6);
+    preview.content = Some("body".into());
+    assert!(!book.add_or_cover(preview));
+    let mut batch = commitment_reject("alice", "t1", 7, 7);
+    batch.batch = true;
+    assert!(!book.add_or_cover(batch));
+    assert!(book.add_or_cover(commitment_reject("alice", "t1", 8, 8)));
+}
+
+#[test]
+fn turn_grant_ends_with_the_turn_or_a_stop() {
+    let mut book = granted_book();
+    book.void_turn("t1");
+    assert!(!book.add_or_cover(commitment_reject("alice", "t1", 2, 2)));
+    let mut book = granted_book();
+    book.cancel_turn("alice", "t1");
+    assert!(!book.add_or_cover(commitment_reject("alice", "t1", 2, 2)));
+}
+
+#[test]
+fn only_a_plain_action_card_can_grant_for_the_turn() {
+    let mut book = Book::default();
+    let permission = record("alice", "t1", ApprovalKind::Permission, 1);
+    let pid = permission.id.to_string();
+    book.add(permission);
+    assert_eq!(book.decide_for_turn("alice", &pid), Err(ChatError::Closed));
+    let mut danger = commitment_reject("alice", "t1", 2, 2);
+    danger.danger = true;
+    let did = danger.id.to_string();
+    book.add(danger);
+    assert_eq!(book.decide_for_turn("alice", &did), Err(ChatError::Closed));
+    let ok = commitment_reject("alice", "t1", 3, 3);
+    let oid = ok.id.to_string();
+    book.add(ok);
+    assert_eq!(book.decide_for_turn("bob", &oid), Err(ChatError::NotFound));
+}

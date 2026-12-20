@@ -50,10 +50,18 @@ struct BatchSettlement {
 
 type GroupKey = (String, ApprovalKind, String, String);
 
+/// Actor, turn, module and tool a person approved "for the rest of this turn".
+type GrantKey = (String, String, String, String);
+
 #[derive(Default)]
 pub struct Book {
     records: Vec<Record>,
     settled_batches: HashMap<Uuid, BatchSettlement>,
+    /// Same-tool calls the person approved for the rest of one turn, with the record they
+    /// answered.
+    turn_grants: HashMap<GrantKey, Uuid>,
+    /// Records approved by a turn grant, keyed to the record whose answer granted it.
+    covered: HashMap<Uuid, Uuid>,
 }
 
 impl Book {
@@ -68,6 +76,7 @@ impl Book {
                 Some(i) => {
                     let removed = self.records.remove(i);
                     self.settled_batches.remove(&removed.id);
+                    self.covered.remove(&removed.id);
                 }
                 None => break,
             };
@@ -77,6 +86,65 @@ impl Book {
     pub fn clear(&mut self) {
         self.records.clear();
         self.settled_batches.clear();
+        self.turn_grants.clear();
+        self.covered.clear();
+    }
+
+    /// Adds a new approval request. When the person already approved this tool for the rest of
+    /// the turn, the record goes in approved and the call returns true so the caller answers the
+    /// runner. Danger, outbound-content and agent permission requests are never covered.
+    pub fn add_or_cover(&mut self, mut record: Record) -> bool {
+        let covered_by = match (&record.action, record.kind) {
+            (Some(a), ApprovalKind::Action)
+                if !record.danger && !record.batch && record.content.is_none() =>
+            {
+                self.turn_grants
+                    .get(&(
+                        record.actor.clone(),
+                        record.turn.clone(),
+                        a.module.clone(),
+                        a.tool.clone(),
+                    ))
+                    .copied()
+            }
+            _ => None,
+        };
+        if let Some(grant) = covered_by {
+            record.state = ApprovalState::Approved;
+            self.covered.insert(record.id, grant);
+        }
+        self.add(record);
+        covered_by.is_some()
+    }
+
+    /// Approves one pending action record and every later call of the same tool in this turn.
+    /// Only a plain action with no danger flag, preview content or batch can carry a grant.
+    pub fn decide_for_turn(&mut self, actor: &str, id: &str) -> Result<u64, ChatError> {
+        let record = self
+            .records
+            .iter_mut()
+            .find(|r| r.id.to_string() == id && r.actor == actor)
+            .ok_or(ChatError::NotFound)?;
+        if record.state != ApprovalState::Pending {
+            return Err(ChatError::Closed);
+        }
+        let key = match (&record.action, record.kind) {
+            (Some(a), ApprovalKind::Action)
+                if !record.danger && !record.batch && record.content.is_none() =>
+            {
+                (
+                    record.actor.clone(),
+                    record.turn.clone(),
+                    a.module.clone(),
+                    a.tool.clone(),
+                )
+            }
+            _ => return Err(ChatError::Closed),
+        };
+        record.state = ApprovalState::Approved;
+        let (granting, runner_id) = (record.id, record.runner_id);
+        self.turn_grants.insert(key, granting);
+        Ok(runner_id)
     }
 
     pub fn has_pending(&self) -> bool {
@@ -194,6 +262,7 @@ impl Book {
 
     /// Ends every record of a finished turn that was not used. No approval outlives its turn.
     pub fn void_turn(&mut self, turn: &str) {
+        self.turn_grants.retain(|k, _| k.1 != turn);
         for r in &mut self.records {
             if r.turn == turn && matches!(r.state, ApprovalState::Pending | ApprovalState::Approved)
             {
@@ -207,6 +276,7 @@ impl Book {
     pub fn cancel_turn(&mut self, actor: &str, turn: &str) -> Vec<u64> {
         let mut refused = Vec::new();
         let mut dropped = Vec::new();
+        self.turn_grants.retain(|k, _| !(k.0 == actor && k.1 == turn));
         self.records.retain(|r| {
             if r.turn.as_str() == turn
                 && r.actor == actor
@@ -223,6 +293,7 @@ impl Book {
         });
         for id in dropped {
             self.settled_batches.remove(&id);
+            self.covered.remove(&id);
         }
         refused
     }
@@ -265,6 +336,10 @@ impl Book {
         let mut out = Vec::new();
 
         for r in self.records.iter().filter(|r| r.actor == actor) {
+            // Calls covered by a turn grant fold into the card the person answered.
+            if self.covered.contains_key(&r.id) {
+                continue;
+            }
             if r.state == ApprovalState::Pending {
                 if let Some(key) = group_key(r) {
                     if let Some(group) = pending_groups.get(&key) {
@@ -298,7 +373,12 @@ impl Book {
                 continue;
             }
 
-            out.push(single_view(r));
+            let mut view = single_view(r);
+            let extra = self.covered.values().filter(|g| **g == r.id).count();
+            if extra > 0 {
+                view.title = format!("{} (+{extra} more this turn)", view.title);
+            }
+            out.push(view);
         }
 
         out

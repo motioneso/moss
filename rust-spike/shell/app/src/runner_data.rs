@@ -584,6 +584,21 @@ impl Inner {
         Ok(self.thread())
     }
 
+    fn decide_for_turn(&self, actor: &str, id: &str) -> Result<ChatThread, ChatError> {
+        self.expire(Instant::now());
+        {
+            let mut st = self.state.lock().expect("chat lock");
+            let writer = st.turn.as_ref().ok_or(ChatError::Closed)?.writer.clone();
+            let runner_id = st.book.decide_for_turn(actor, id)?;
+            send_line(
+                &writer,
+                &json!({"op":"answer","id":runner_id,"allow":true}),
+            )
+            .map_err(|_| ChatError::Closed)?;
+        }
+        Ok(self.thread())
+    }
+
     fn decide_batch(
         &self,
         actor: &str,
@@ -1119,7 +1134,7 @@ impl Inner {
             };
         let notify_approval = {
             let mut st = self.state.lock().expect("chat lock");
-            st.book.add(Record {
+            let record = Record {
                 id: uuid::Uuid::new_v4(),
                 actor: self.account.clone(),
                 turn: turn.id.clone(),
@@ -1134,7 +1149,24 @@ impl Inner {
                 action,
                 expires: Instant::now() + self.limits.approval_ttl,
                 state: ApprovalState::Pending,
-            });
+            };
+            // After outside content has entered the chat, nothing is covered by an earlier
+            // "approve for this turn" answer.
+            let covered = if self.provenance.is_tainted(turn_thread) {
+                st.book.add(record);
+                false
+            } else {
+                st.book.add_or_cover(record)
+            };
+            if covered {
+                if let Some(open) = st.turn.as_ref() {
+                    let _ = send_line(
+                        &open.writer,
+                        &json!({"op":"answer","id":runner_id,"allow":true}),
+                    );
+                }
+                return Ok(());
+            }
             match st.turn.as_mut() {
                 Some(open) if open.promoted && !open.approval_notified => {
                     open.approval_notified = true;
@@ -1487,6 +1519,10 @@ impl ShellData for RunnerShellData {
         decision: Decision,
     ) -> Result<ChatThread, ChatError> {
         self.inner.decide(actor, id, decision)
+    }
+
+    fn decide_approval_for_turn(&self, actor: &str, id: &str) -> Result<ChatThread, ChatError> {
+        self.inner.decide_for_turn(actor, id)
     }
 
     fn decide_approval_batch(

@@ -51,14 +51,14 @@ pub fn ApprovalCard(
     let complete =
         !card.target.trim().is_empty() && card.fields.iter().all(|f| !f.label.trim().is_empty());
     let id = StoredValue::new(card.id.clone());
-    let resolve = move |decision| {
+    let resolve_with = move |decision, for_turn: bool| {
         if busy.get_untracked() || (decision == Decision::Approve && !complete) {
             return;
         }
         busy.set(true);
         error.set(None);
         spawn_local(async move {
-            match crate::api::decide_approval(&id.get_value(), decision).await {
+            match crate::api::decide_approval(&id.get_value(), decision, for_turn).await {
                 Ok(t) => on_thread.run(t),
                 Err(e) => error.set(Some(e)),
             }
@@ -70,7 +70,15 @@ pub fn ApprovalCard(
             });
         });
     };
+    let resolve = move |decision| resolve_with(decision, false);
     let permission = card.kind == ApprovalKind::Permission;
+    // Only a plain action card can be approved for the rest of the turn. The server refuses
+    // the rest.
+    let offer_turn = complete
+        && !permission
+        && !card.danger
+        && !card.batch
+        && card.content.is_none();
     view! {
         <div class="action-request-card" role="region" aria-label="Action request"
             aria-busy=move || busy.get().to_string() data-action-request-id=card.id tabindex="-1" node_ref=root>
@@ -114,6 +122,11 @@ pub fn ApprovalCard(
                         {complete.then(|| view! {
                             <button type="button" class=if card.danger { "jds-btn jds-btn--danger" } else { "jds-btn jds-btn--primary" }
                                 disabled=move || busy.get() on:click=move |_| resolve(Decision::Approve)>{if card.batch { "Approve entire batch" } else { "Approve" }}</button>
+                        })}
+                        {offer_turn.then(|| view! {
+                            <button type="button" class="jds-btn jds-btn--secondary" disabled=move || busy.get()
+                                data-approve-for-turn="true"
+                                on:click=move |_| resolve_with(Decision::Approve, true)>"Approve all of these this turn"</button>
                         })}
                         <button type="button" class="jds-btn jds-btn--secondary" disabled=move || busy.get()
                             on:click=move |_| resolve(Decision::Reject)>{if card.batch { "Reject entire batch" } else { "Reject" }}</button>

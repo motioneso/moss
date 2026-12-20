@@ -319,6 +319,10 @@ pub enum Decision {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DecideApproval {
     pub decision: Decision,
+    /// With `Approve`, also approves every later call of the same tool in this turn. Ignored
+    /// for danger, preview-content and agent permission cards, which the server refuses.
+    #[serde(default)]
+    pub for_turn: bool,
 }
 
 /// Resolves a grouped approval card, naming every item the person approved or declined.
@@ -378,6 +382,10 @@ pub trait ShellData: Send + Sync + 'static {
         id: &str,
         decision: Decision,
     ) -> Result<ChatThread, ChatError>;
+    /// Approves one pending approval and every later call of the same tool in the same turn.
+    fn decide_approval_for_turn(&self, _actor: &str, _id: &str) -> Result<ChatThread, ChatError> {
+        Err(ChatError::NotFound)
+    }
     /// Resolves a grouped batch of pending approvals on behalf of `actor`, approving only
     /// `approved_ids` and declining only `declined_ids`. Any record not listed is untouched.
     fn decide_approval_batch(

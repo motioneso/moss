@@ -4,7 +4,7 @@
   "name": "Commitments",
   "description": "Moss reads your email and chats and suggests things you said you would do. You review each suggestion and mark it done or dismiss it.",
   "publisher": "Moss",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "callLimitMs": 30000,
@@ -240,7 +240,7 @@
     },
     {
       "id": "commitments.chat_app_actions",
-      "description": "Ask Moss in chat to list suggestions and their evidence, accept one, reject one or reject many at once, or snooze one. Every change shows the saved suggestion or full batch in an approval card first. Resolving a suggestion is still unavailable."
+      "description": "Ask Moss in chat to list suggestions and their evidence, accept one, reject one or reject many at once, or snooze one. Every change shows the saved suggestion or full batch in an approval card first, and an approval card for a plain change can be approved for the rest of that chat turn so repeated changes of the same kind do not ask again. Resolving a suggestion is still unavailable."
     },
     {
       "id": "structured.commitments.email-judgement",
@@ -384,7 +384,7 @@
       "card": "prepareChatAction"
     },
     "commitments.reject": {
-      "description": "Reject a commitment suggestion after the person approves.",
+      "description": "Reject one commitment suggestion after the person approves. To clear two or more, call commitments.rejectMany once instead.",
       "risk": "write",
       "approvalVersion": true,
       "inputSchema": {
@@ -406,7 +406,7 @@
       "card": "prepareChatAction"
     },
     "commitments.rejectMany": {
-      "description": "Reject multiple commitment suggestions at once after the person approves.",
+      "description": "Reject two or more commitment suggestions in one call, with one approval card for the whole list. Prefer this over repeated commitments.reject calls.",
       "risk": "write",
       "approvalVersion": true,
       "inputSchema": {
