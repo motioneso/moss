@@ -118,6 +118,7 @@ impl MailStandIn {
                 folder("Drafts", "\\HasNoChildren \\Drafts"),
                 folder("Sent", "\\HasNoChildren \\Sent"),
                 folder("Trash", "\\HasNoChildren \\Trash"),
+                folder("All Mail", "\\HasNoChildren \\All"),
             ],
             modseq: 1,
             sent: vec![],

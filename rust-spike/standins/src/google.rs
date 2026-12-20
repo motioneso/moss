@@ -951,14 +951,14 @@ async fn patch_event(
     }
     let me = s.cfg.email.clone();
     s.send_updates.push(format!(
-        "PATCHX {id} {}",
+        "PATCH {id} {}",
         q.get("sendUpdates").map_or("", String::as_str)
     ));
     let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let Some(ev) = s.events.iter_mut().find(|e| e["id"] == id.as_str()) else {
         return json_response(404, fx::ERROR_404.into());
     };
-    let guest = false;
+    let guest = ev["organizer"]["email"].as_str().is_some_and(|o| o != me);
     let fields = input.as_object().cloned().unwrap_or_default();
     if guest {
         // A guest may change only their own answer, as Google enforces.
@@ -1027,7 +1027,7 @@ fn with_organizer(sent: &Value, organizer: &str) -> Value {
             g
         })
         .collect();
-    if false && !out.iter().any(|g| g["email"] == organizer) {
+    if !out.is_empty() && !out.iter().any(|g| g["email"] == organizer) {
         out.insert(
             0,
             json!({"email": organizer, "organizer": true, "self": true, "responseStatus": "accepted"}),
