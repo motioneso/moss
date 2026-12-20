@@ -38,6 +38,8 @@ pub struct Record {
     pub action: Option<Action>,
     pub expires: Instant,
     pub state: ApprovalState,
+    /// Outside content was in the chat when this card was raised.
+    pub tainted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -111,7 +113,8 @@ impl Book {
                 if grantable(a)
                     && !record.danger
                     && !record.batch
-                    && record.content.is_none() =>
+                    && record.content.is_none()
+                    && !record.tainted =>
             {
                 self.turn_grants
                     .get(&(
@@ -149,7 +152,8 @@ impl Book {
                 if grantable(a)
                     && !record.danger
                     && !record.batch
-                    && record.content.is_none() =>
+                    && record.content.is_none()
+                    && !record.tainted =>
             {
                 (
                     record.actor.clone(),
@@ -419,6 +423,7 @@ fn single_view(r: &Record) -> ApprovalView {
             && !r.danger
             && !r.batch
             && r.content.is_none()
+            && !r.tainted
             && r.action.as_ref().is_some_and(grantable),
         target: r.target.clone(),
         content: r.content.clone(),

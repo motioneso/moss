@@ -1149,8 +1149,8 @@ impl Inner {
                 action,
                 expires: Instant::now() + self.limits.approval_ttl,
                 state: ApprovalState::Pending,
+                tainted,
             };
-            // Cards that show outside content never carry a grant, so a tainted chat is safe here.
             let covered = st.book.add_or_cover(record);
             if covered {
                 if let Some(open) = st.turn.as_ref() {

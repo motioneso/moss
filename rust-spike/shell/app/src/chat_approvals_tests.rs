@@ -17,6 +17,7 @@ fn record(actor: &str, turn: &str, kind: ApprovalKind, runner_id: u64) -> Record
         action: None,
         expires: Instant::now() + Duration::from_secs(600),
         state: ApprovalState::Pending,
+        tainted: false,
     }
 }
 
@@ -571,4 +572,24 @@ fn a_long_run_of_covered_calls_keeps_the_card_and_the_true_count() {
     let views = book.views("alice");
     assert_eq!(views.len(), 1);
     assert!(views[0].title.contains("+119 more"), "{}", views[0].title);
+}
+
+#[test]
+fn a_card_raised_in_a_tainted_chat_cannot_grant_or_be_covered() {
+    let mut book = Book::default();
+    let mut first = commitment_reject("u", "turn-1", 1, 1);
+    first.tainted = true;
+    let id = first.id.to_string();
+    book.add(first);
+    assert!(!book.views("u")[0].allow_for_turn);
+    assert!(book.decide_for_turn("u", &id).is_err());
+
+    let mut clean = Book::default();
+    let granting = commitment_reject("u", "turn-1", 1, 1);
+    let gid = granting.id.to_string();
+    clean.add(granting);
+    clean.decide_for_turn("u", &gid).unwrap();
+    let mut later = commitment_reject("u", "turn-1", 2, 2);
+    later.tainted = true;
+    assert!(!clean.add_or_cover(later));
 }
