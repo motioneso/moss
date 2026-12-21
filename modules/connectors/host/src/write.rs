@@ -32,7 +32,8 @@ pub async fn run(
     request: &Request,
 ) -> Result<Value> {
     let p = &request.parameters;
-    let id = Uuid::parse_str(store::text(p, "accountId")?).map_err(|_| anyhow!("Invalid account"))?;
+    let id =
+        Uuid::parse_str(store::text(p, "accountId")?).map_err(|_| anyhow!("Invalid account"))?;
     let deadline = Instant::now() + BUDGET;
     match request.resource.as_str() {
         "connectors.write-imap-send" | "connectors.write-imap-draft" => {
@@ -43,12 +44,22 @@ pub async fn run(
                 return Ok(json!({"result":"inactive"}));
             }
             let answer = match request.resource.as_str() {
-                "connectors.write-gmail-draft" => gmail(cx, cipher, google, p, true, deadline).await?,
-                "connectors.write-gmail-send" => gmail(cx, cipher, google, p, false, deadline).await?,
-                "connectors.write-calendar-freebusy" => freebusy(cx, cipher, google, p, deadline).await?,
-                "connectors.write-calendar-insert" => insert(cx, cipher, google, p, deadline).await?,
+                "connectors.write-gmail-draft" => {
+                    gmail(cx, cipher, google, p, true, deadline).await?
+                }
+                "connectors.write-gmail-send" => {
+                    gmail(cx, cipher, google, p, false, deadline).await?
+                }
+                "connectors.write-calendar-freebusy" => {
+                    freebusy(cx, cipher, google, p, deadline).await?
+                }
+                "connectors.write-calendar-insert" => {
+                    insert(cx, cipher, google, p, deadline).await?
+                }
                 "connectors.write-calendar-patch" => patch(cx, cipher, google, p, deadline).await?,
-                "connectors.write-calendar-delete" => delete(cx, cipher, google, p, deadline).await?,
+                "connectors.write-calendar-delete" => {
+                    delete(cx, cipher, google, p, deadline).await?
+                }
                 _ => bail!("Unknown connectors resource"),
             };
             Ok(answer.unwrap_or_else(|failure| failure.answer()))
@@ -76,19 +87,36 @@ struct Reply {
 type Sent = std::result::Result<Reply, Failure>;
 type Answer = std::result::Result<Value, Failure>;
 
+struct GoogleWrite {
+    method: Method,
+    url: url::Url,
+    body: Option<Value>,
+    operation: &'static str,
+}
+
 /// One Google write, refreshed once on a 401 and never retried otherwise. Any HTTP answer comes
 /// back as a reply, so the caller decides which statuses count.
 async fn write(
     cx: &DataContext,
     cipher: &JsonSecretCipher,
     config: &GoogleConfig,
-    method: Method,
-    url: url::Url,
-    body: Option<Value>,
-    operation: &'static str,
+    request: GoogleWrite,
     deadline: Instant,
 ) -> Result<Sent> {
-    let fail = |status, reason, sign_in| Err(Failure { status, reason, operation, sign_in });
+    let GoogleWrite {
+        method,
+        url,
+        body,
+        operation,
+    } = request;
+    let fail = |status, reason, sign_in| {
+        Err(Failure {
+            status,
+            reason,
+            operation,
+            sign_in,
+        })
+    };
     let mut token = match google::fresh_access_token(cx, cipher, config, false).await? {
         Ok(token) => token,
         Err(RefreshFailure::NeedsSignIn) => return Ok(fail(None, None, true)),
@@ -120,9 +148,15 @@ async fn write(
         }
         if !(200..300).contains(&status) {
             let reason = reason_of(&raw);
-            return Ok(Ok(Reply { status, body: json!({"reason":reason}) }));
+            return Ok(Ok(Reply {
+                status,
+                body: json!({"reason":reason}),
+            }));
         }
-        return Ok(Ok(Reply { status, body: serde_json::from_slice(&raw).unwrap_or(Value::Null) }));
+        return Ok(Ok(Reply {
+            status,
+            body: serde_json::from_slice(&raw).unwrap_or(Value::Null),
+        }));
     }
 }
 
@@ -136,15 +170,31 @@ fn refused(reply: &Reply, operation: &'static str) -> Failure {
     }
 }
 
-fn calendar_url(config: &GoogleConfig, calendar: &str, tail: &str) -> Result<url::Url> {
-    list_url(config.calendar_base(), &format!("calendars/{}{tail}", urlencode(calendar)), &[])
+fn calendar_url(
+    config: &GoogleConfig,
+    calendar: &str,
+    tail: &str,
+    send_updates: Option<&str>,
+) -> Result<url::Url> {
+    let mut query = Vec::new();
+    if let Some(updates) = send_updates.filter(|u| matches!(*u, "all" | "externalOnly" | "none")) {
+        query.push(("sendUpdates", updates));
+    }
+    list_url(
+        config.calendar_base(),
+        &format!("calendars/{}{tail}", urlencode(calendar)),
+        &query,
+    )
 }
 
 fn calendar_id(p: &Value) -> &str {
-    p["calendarId"].as_str().filter(|c| !c.is_empty()).unwrap_or("primary")
+    p["calendarId"]
+        .as_str()
+        .filter(|c| !c.is_empty())
+        .unwrap_or("primary")
 }
 
-fn mime<'a>(p: &'a Value) -> Result<&'a str> {
+fn mime(p: &Value) -> Result<&str> {
     let text = store::text(p, "mime")?;
     if text.len() > MIME_MAX {
         bail!("The message is too large");
@@ -173,7 +223,19 @@ async fn gmail(
         ("messages/send", message, "gmail-send")
     };
     let url = list_url(config.gmail_base(), &format!("users/me/{tail}"), &[])?;
-    let sent = write(cx, cipher, config, Method::POST, url, Some(body), operation, deadline).await?;
+    let sent = write(
+        cx,
+        cipher,
+        config,
+        GoogleWrite {
+            method: Method::POST,
+            url,
+            body: Some(body),
+            operation,
+        },
+        deadline,
+    )
+    .await?;
     Ok(sent.and_then(|r| {
         if !(200..300).contains(&r.status) {
             return Err(refused(&r, operation));
@@ -196,7 +258,19 @@ async fn freebusy(
         "items": [{"id": calendar}],
     });
     let url = list_url(config.calendar_base(), "freeBusy", &[])?;
-    let sent = write(cx, cipher, config, Method::POST, url, Some(body), "calendar-freebusy", deadline).await?;
+    let sent = write(
+        cx,
+        cipher,
+        config,
+        GoogleWrite {
+            method: Method::POST,
+            url,
+            body: Some(body),
+            operation: "calendar-freebusy",
+        },
+        deadline,
+    )
+    .await?;
     Ok(sent.and_then(|r| {
         if !(200..300).contains(&r.status) {
             return Err(refused(&r, "calendar-freebusy"));
@@ -216,8 +290,25 @@ async fn insert(
     if !p["event"].is_object() {
         bail!("Missing event");
     }
-    let url = calendar_url(config, calendar_id(p), "/events")?;
-    let sent = write(cx, cipher, config, Method::POST, url, Some(p["event"].clone()), "calendar-insert", deadline).await?;
+    let url = calendar_url(
+        config,
+        calendar_id(p),
+        "/events",
+        p["sendUpdates"].as_str(),
+    )?;
+    let sent = write(
+        cx,
+        cipher,
+        config,
+        GoogleWrite {
+            method: Method::POST,
+            url,
+            body: Some(p["event"].clone()),
+            operation: "calendar-insert",
+        },
+        deadline,
+    )
+    .await?;
     Ok(sent.and_then(|r| match r.status {
         200..=299 => Ok(json!({"result":"ok","created":true,"eventId":r.body["id"]})),
         // The same event id twice means the event is already there.
@@ -234,9 +325,41 @@ async fn patch(
     deadline: Instant,
 ) -> Result<Answer> {
     let event = store::text(p, "eventId")?;
-    let body = json!({"start":p["start"],"end":p["end"]});
-    let url = calendar_url(config, calendar_id(p), &format!("/events/{}", urlencode(event)))?;
-    let sent = write(cx, cipher, config, Method::PATCH, url, Some(body), "calendar-patch", deadline).await?;
+    let mut body = serde_json::Map::new();
+    for field in [
+        "start",
+        "end",
+        "summary",
+        "location",
+        "description",
+        "attendees",
+    ] {
+        if let Some(value) = p.get(field).filter(|v| !v.is_null()) {
+            body.insert(field.into(), value.clone());
+        }
+    }
+    if body.is_empty() {
+        bail!("Empty calendar patch");
+    }
+    let url = calendar_url(
+        config,
+        calendar_id(p),
+        &format!("/events/{}", urlencode(event)),
+        p["sendUpdates"].as_str(),
+    )?;
+    let sent = write(
+        cx,
+        cipher,
+        config,
+        GoogleWrite {
+            method: Method::PATCH,
+            url,
+            body: Some(Value::Object(body)),
+            operation: "calendar-patch",
+        },
+        deadline,
+    )
+    .await?;
     Ok(sent.and_then(|r| match r.status {
         200..=299 => Ok(json!({"result":"ok","eventId":r.body["id"]})),
         404 | 410 => Ok(json!({"result":"gone"})),
@@ -252,8 +375,25 @@ async fn delete(
     deadline: Instant,
 ) -> Result<Answer> {
     let event = store::text(p, "eventId")?;
-    let url = calendar_url(config, calendar_id(p), &format!("/events/{}", urlencode(event)))?;
-    let sent = write(cx, cipher, config, Method::DELETE, url, None, "calendar-delete", deadline).await?;
+    let url = calendar_url(
+        config,
+        calendar_id(p),
+        &format!("/events/{}", urlencode(event)),
+        p["sendUpdates"].as_str(),
+    )?;
+    let sent = write(
+        cx,
+        cipher,
+        config,
+        GoogleWrite {
+            method: Method::DELETE,
+            url,
+            body: None,
+            operation: "calendar-delete",
+        },
+        deadline,
+    )
+    .await?;
     Ok(sent.and_then(|r| match r.status {
         200..=299 => Ok(json!({"result":"ok","deleted":"deleted"})),
         404 | 410 => Ok(json!({"result":"ok","deleted":"already-gone"})),
@@ -277,24 +417,44 @@ async fn imap(
         return Ok(json!({"result":"inactive"}));
     };
     // The package never learns the login name, so the host adds the sender header.
-    let text = format!("From: {}\r\n{text}", login.username.replace(['\r', '\n'], ""));
+    let text = format!(
+        "From: {}\r\n{text}",
+        login.username.replace(['\r', '\n'], "")
+    );
     let text = text.as_str();
     let left = deadline.saturating_duration_since(Instant::now());
     // Set once the mail has gone, so a later stall cannot turn the send into a reported failure.
     let gone = std::cell::Cell::new(false);
     let work = async {
         if request.resource == "connectors.write-imap-send" {
-            let to: lettre::Address = store::text(p, "to")?.parse().map_err(|_| anyhow!("Invalid recipient"))?;
-            let from: lettre::Address = login.username.parse().map_err(|_| anyhow!("Invalid sender"))?;
+            let to: lettre::Address = store::text(p, "to")?
+                .parse()
+                .map_err(|_| anyhow!("Invalid recipient"))?;
+            let from: lettre::Address = login
+                .username
+                .parse()
+                .map_err(|_| anyhow!("Invalid sender"))?;
             let envelope = Envelope::new(Some(from), vec![to])?;
-            let Some(transport) = smtp_transport(&login.servers, &login.trust, &login.username, &login.password)
-            else {
+            let Some(transport) = smtp_transport(
+                &login.servers,
+                &login.trust,
+                &login.username,
+                &login.password,
+            ) else {
                 return Ok(json!({"result":"unreachable"}));
             };
             if let Err(e) = transport.send_raw(&envelope, text.as_bytes()).await {
                 let tls = is_tls_error(&e) || e.is_tls();
-                let auth = e.status().is_some_and(|c| matches!(u16::from(c), 530 | 534 | 535 | 538));
-                let result = if auth { "auth_failed" } else if tls { "tls_failed" } else { "failed" };
+                let auth = e
+                    .status()
+                    .is_some_and(|c| matches!(u16::from(c), 530 | 534 | 535 | 538));
+                let result = if auth {
+                    "auth_failed"
+                } else if tls {
+                    "tls_failed"
+                } else {
+                    "failed"
+                };
                 return Ok(json!({"result":result}));
             }
             gone.set(true);
@@ -315,11 +475,19 @@ async fn imap(
 }
 
 /// Saves a copy in the Sent folder, or a draft in the Drafts folder, creating it when missing.
-async fn file(login: &crate::imap_sync::Login, text: &str, sent: bool) -> std::result::Result<(), crate::imap_sync::Fail> {
-    use async_imap::types::NameAttribute;
+async fn file(
+    login: &crate::imap_sync::Login,
+    text: &str,
+    sent: bool,
+) -> std::result::Result<(), crate::imap_sync::Fail> {
     use crate::imap_sync::Fail;
+    use async_imap::types::NameAttribute;
     let mut session = open(login).await?;
-    let wanted = if sent { NameAttribute::Sent } else { NameAttribute::Drafts };
+    let wanted = if sent {
+        NameAttribute::Sent
+    } else {
+        NameAttribute::Drafts
+    };
     let fallback = if sent { "Sent" } else { "Drafts" };
     let names: Vec<_> = session
         .list(Some(""), Some("*"))
@@ -331,12 +499,19 @@ async fn file(login: &crate::imap_sync::Login, text: &str, sent: bool) -> std::r
     let found = names
         .iter()
         .find(|n| n.attributes().contains(&wanted))
-        .or_else(|| names.iter().find(|n| n.name().eq_ignore_ascii_case(fallback)))
+        .or_else(|| {
+            names
+                .iter()
+                .find(|n| n.name().eq_ignore_ascii_case(fallback))
+        })
         .map(|n| n.name().to_string());
     let folder = match found {
         Some(name) => name,
         None => {
-            session.create(fallback).await.map_err(|_| Fail::Unreachable)?;
+            session
+                .create(fallback)
+                .await
+                .map_err(|_| Fail::Unreachable)?;
             fallback.to_string()
         }
     };
@@ -347,4 +522,20 @@ async fn file(login: &crate::imap_sync::Login, text: &str, sent: bool) -> std::r
         .map_err(|_| Fail::Unreachable);
     let _ = session.logout().await;
     outcome
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+
+    #[test]
+    fn calendar_url_adds_send_updates_only_for_valid_values() {
+        let cfg = GoogleConfig::production();
+        let plain = calendar_url(&cfg, "primary", "/events", None).unwrap();
+        assert!(plain.query().unwrap_or("").is_empty(), "{plain}");
+        let all = calendar_url(&cfg, "primary", "/events", Some("all")).unwrap();
+        assert_eq!(all.query(), Some("sendUpdates=all"));
+        let invalid = calendar_url(&cfg, "primary", "/events", Some("bogus")).unwrap();
+        assert!(invalid.query().unwrap_or("").is_empty(), "{invalid}");
+    }
 }

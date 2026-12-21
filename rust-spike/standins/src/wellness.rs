@@ -43,7 +43,10 @@ impl Person {
 
 fn rows(file: &str, who: Person) -> Vec<Value> {
     let all: Value = serde_json::from_str(file).expect("wellness fixture is valid JSON");
-    all[who.key()].as_array().cloned().expect("wellness fixture has a list per person")
+    all[who.key()]
+        .as_array()
+        .cloned()
+        .expect("wellness fixture has a list per person")
 }
 
 pub fn checkins(who: Person) -> Vec<Value> {
@@ -64,21 +67,39 @@ pub fn therapy_notes(who: Person) -> Vec<Value> {
 
 /// Fields that hold ids or fixed vocabulary. They carry no marker and no personal text.
 const PLAIN_FIELDS: &[&str] = &[
-    "id", "ownerUserId", "medicationId", "linkedCheckinId", "linkedEmotion", "feelingCore",
-    "feelingSecondary", "feelingTertiary", "wheelVersion", "sensations", "identifiedVia",
-    "frequencyType", "status", "form", "timeZone", "intervalUnit", "monthKind",
-    "monthWeekdayPosition", "dosage",
+    "id",
+    "ownerUserId",
+    "medicationId",
+    "linkedCheckinId",
+    "linkedEmotion",
+    "feelingCore",
+    "feelingSecondary",
+    "feelingTertiary",
+    "wheelVersion",
+    "sensations",
+    "identifiedVia",
+    "frequencyType",
+    "status",
+    "form",
+    "timeZone",
+    "intervalUnit",
+    "monthKind",
+    "monthWeekdayPosition",
+    "dosage",
 ];
 
 /// String fields that must carry a marker, as `(field, row)` pairs for every row of one kind.
 pub fn private_text_fields(row: &Value) -> Vec<(&str, &str)> {
-    let Some(map) = row.as_object() else { return vec![] };
+    let Some(map) = row.as_object() else {
+        return vec![];
+    };
     map.iter()
         .filter_map(|(k, v)| {
             let s = v.as_str()?;
             let is_time = k.ends_with("At") || k.ends_with("For") || k.ends_with("Date");
             let is_clock = k == "scheduleTimes";
-            (!PLAIN_FIELDS.contains(&k.as_str()) && !is_time && !is_clock).then_some((k.as_str(), s))
+            (!PLAIN_FIELDS.contains(&k.as_str()) && !is_time && !is_clock)
+                .then_some((k.as_str(), s))
         })
         .collect()
 }
@@ -87,14 +108,21 @@ pub fn private_text_fields(row: &Value) -> Vec<(&str, &str)> {
 pub fn marker_in(text: &str) -> Option<&str> {
     let start = text.find("MKR-")?;
     let rest = &text[start..];
-    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).unwrap_or(rest.len());
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .unwrap_or(rest.len());
     Some(&rest[..end])
 }
 
 /// Every marker token planted for one person, in file order.
 pub fn markers(who: Person) -> Vec<String> {
     let mut out = Vec::new();
-    for row in checkins(who).iter().chain(&medications(who)).chain(&dose_logs(who)).chain(&therapy_notes(who)) {
+    for row in checkins(who)
+        .iter()
+        .chain(&medications(who))
+        .chain(&dose_logs(who))
+        .chain(&therapy_notes(who))
+    {
         for (_, text) in private_text_fields(row) {
             if let Some(m) = marker_in(text) {
                 out.push(m.to_string());
@@ -109,9 +137,14 @@ pub fn markers(who: Person) -> Vec<String> {
 /// (phone, card or ID numbers) in any text field that is not an id or timestamp.
 pub fn personal_data_problems(row: &Value) -> Vec<String> {
     let mut problems = Vec::new();
-    let Some(map) = row.as_object() else { return problems };
+    let Some(map) = row.as_object() else {
+        return problems;
+    };
     for (key, v) in map {
-        if matches!(key.as_str(), "id" | "ownerUserId" | "medicationId" | "linkedCheckinId") {
+        if matches!(
+            key.as_str(),
+            "id" | "ownerUserId" | "medicationId" | "linkedCheckinId"
+        ) {
             continue;
         }
         let mut texts = Vec::new();
@@ -122,7 +155,10 @@ pub fn personal_data_problems(row: &Value) -> Vec<String> {
         }
         for t in texts {
             if let Some(at) = t.find('@') {
-                let domain = t[at + 1..].split(|c: char| c.is_whitespace()).next().unwrap_or("");
+                let domain = t[at + 1..]
+                    .split(|c: char| c.is_whitespace())
+                    .next()
+                    .unwrap_or("");
                 if !(domain.ends_with("example.com") || domain.ends_with("example.invalid")) {
                     problems.push(format!("{key}: address outside example.com"));
                 }

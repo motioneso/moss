@@ -12,7 +12,13 @@ fn saves_lists_and_removes_choices() {
     // Saving again returns the row already there.
     let (_, again) = f.route("POST", "/prefs", &[], json!({"kind":"source","key":"bbc"}));
     assert_eq!(again["pref"]["id"], id);
-    assert_eq!(f.route("GET", "/prefs", &[], json!(null)).1["prefs"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        f.route("GET", "/prefs", &[], json!(null)).1["prefs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     let (_, gone) = f.route("DELETE", "/prefs/:id", &[("id", &id)], json!(null));
     assert_eq!(gone, json!({"ok":true}));
     let (_, gone) = f.route("DELETE", "/prefs/:id", &[("id", &id)], json!(null));
@@ -23,11 +29,17 @@ fn saves_lists_and_removes_choices() {
 fn refuses_unknown_keys_and_bad_bodies() {
     let f = Fake::new();
     let (s, b) = f.route("POST", "/prefs", &[], json!({"kind":"topic","key":"nope"}));
-    assert_eq!((s, b["error"].as_str().unwrap()), (400, "Unknown topic: nope"));
+    assert_eq!(
+        (s, b["error"].as_str().unwrap()),
+        (400, "Unknown topic: nope")
+    );
     let (_, b) = f.route("POST", "/prefs", &[], json!({"kind":"source","key":"nope"}));
     assert_eq!(b["error"], "Unknown source: nope");
     let (_, b) = f.route("POST", "/prefs", &[], json!({"kind":"x","key":"a"}));
-    assert_eq!(b["error"], "body/kind must be equal to one of the allowed values");
+    assert_eq!(
+        b["error"],
+        "body/kind must be equal to one of the allowed values"
+    );
     let (_, b) = f.route("POST", "/prefs", &[], json!({"kind":"source"}));
     assert_eq!(b["error"], "body must have required property 'key'");
     let (_, b) = f.route("DELETE", "/prefs/:id", &[("id", "nope")], json!(null));
@@ -40,10 +52,23 @@ fn another_person_sees_and_removes_nothing() {
     let (_, mine) = f.route("POST", "/prefs", &[], json!({"kind":"source","key":"bbc"}));
     let id = mine["pref"]["id"].as_str().unwrap().to_owned();
     f.as_actor(B);
-    assert_eq!(f.route("GET", "/prefs", &[], json!(null)).1["prefs"], json!([]));
-    assert_eq!(f.route("DELETE", "/prefs/:id", &[("id", &id)], json!(null)).1, json!({"ok":false}));
+    assert_eq!(
+        f.route("GET", "/prefs", &[], json!(null)).1["prefs"],
+        json!([])
+    );
+    assert_eq!(
+        f.route("DELETE", "/prefs/:id", &[("id", &id)], json!(null))
+            .1,
+        json!({"ok":false})
+    );
     f.as_actor(A);
-    assert_eq!(f.route("GET", "/prefs", &[], json!(null)).1["prefs"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        f.route("GET", "/prefs", &[], json!(null)).1["prefs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]
@@ -58,7 +83,13 @@ fn catalog_lists_sources_and_topics() {
 #[test]
 fn unknown_routes_and_failures_have_fixed_answers() {
     let f = Fake::new();
-    assert_eq!(f.route("GET", "/nope", &[], json!(null)), (404, json!({"message":"Route not found"})));
+    assert_eq!(
+        f.route("GET", "/nope", &[], json!(null)),
+        (404, json!({"message":"Route not found"}))
+    );
     *f.db_failure.borrow_mut() = Some("boom".into());
-    assert_eq!(f.route("GET", "/prefs", &[], json!(null)), (500, json!({"message":"Internal server error"})));
+    assert_eq!(
+        f.route("GET", "/prefs", &[], json!(null)),
+        (500, json!({"message":"Internal server error"}))
+    );
 }

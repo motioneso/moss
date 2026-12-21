@@ -16,6 +16,7 @@ use safety_core::secret::{Secret, SecretCipher, SecretFields};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+#[allow(dead_code)] // the shared fake serves several tests; this one uses a subset
 #[path = "../../standins/src/plaid.rs"]
 mod plaid;
 use plaid::{PlaidConfig, PlaidStandIn};
@@ -471,8 +472,7 @@ fn a_module_cannot_override_attached_keys_or_aim_them_elsewhere() {
         .plaid
         .seen()
         .into_iter()
-        .filter(|s| s.path == "/accounts/balance/get")
-        .last()
+        .rfind(|s| s.path == "/accounts/balance/get")
         .unwrap();
     assert_eq!(last.body["secret"], SECRET);
     assert_eq!(last.body["client_id"], CLIENT);
@@ -591,14 +591,20 @@ fn a_package_cannot_expose_a_secret_field_or_share_bank_links() {
     // A secret-looking reply field cannot be exposed, so a fresh bank token never gets through.
     let mut d = finance_declaration();
     d["plaid-keys"]["exposeFields"] = json!(["access_token"]);
-    assert!(try_manifest(d).is_err(), "access_token must not be exposable");
+    assert!(
+        try_manifest(d).is_err(),
+        "access_token must not be exposable"
+    );
     let mut ok = finance_declaration();
     ok["plaid-keys"]["exposeFields"] = json!(["link_token", "public_token"]);
     assert!(try_manifest(ok).is_ok());
     // A bank swap must be per person, never one shared record.
     let mut shared = finance_declaration();
     shared["plaid-item"]["scope"] = json!("instance");
-    assert!(try_manifest(shared).is_err(), "a shared token swap must be refused");
+    assert!(
+        try_manifest(shared).is_err(),
+        "a shared token swap must be refused"
+    );
 }
 
 #[test]

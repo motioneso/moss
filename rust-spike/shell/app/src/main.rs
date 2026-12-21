@@ -20,15 +20,37 @@ use moss_network::{
 };
 use moss_shell_contract::stub::StubShellData;
 use moss_shell_contract::{
-    ChatError, ChatThread, DecideApproval, SendMessage, ShellData, ShellView, TodayView,
+    ChatError, ChatThread, DecideApproval, DecideApprovalBatch, SendMessage, ShellData, ShellView,
 };
 use safety_core::access::AccessContext;
 use tower_http::services::ServeDir;
 
+mod activity_settings;
+mod admin_devices;
+mod agent_catalog;
+mod agent_signin;
+mod agents_backend;
+mod agents_routes;
+mod ai_settings;
+mod app_actions;
 mod backup_restore;
 mod backups;
 mod chat_approvals;
+mod chat_attachment_setup;
 mod chat_completed;
+mod chat_diagnostics;
+mod chat_mute;
+mod chat_provenance;
+mod chat_replay;
+mod chat_saved;
+mod data_export;
+#[cfg(test)]
+mod f116_security_tests;
+mod push;
+mod shell_routes;
+use shell_routes::router;
+mod chat_instructions;
+mod chat_steps;
 mod chat_tools;
 mod companion;
 mod companion_links;
@@ -36,13 +58,33 @@ mod companion_owner;
 mod companion_startup;
 mod desktop_notices;
 mod integrations;
+mod notifications;
+
+/// Producer queue for the host jobs; schedules are saved when an owner opens the app.
+static HOST_JOBS: std::sync::OnceLock<Arc<moss_platform_jobs::Queue>> = std::sync::OnceLock::new();
+/// The model the summary job calls, when the install has an AI key. Chat asks it whether a
+/// summary can be made before queueing one.
+static SUMMARY_MODEL: std::sync::OnceLock<Arc<dyn moss_host_jobs::model_jobs::ModelPort>> =
+    std::sync::OnceLock::new();
+mod chat_archive;
+mod chat_voice;
+mod codex_login;
+mod codex_login_io;
+mod codex_shared;
+mod codex_verify;
+mod digest_mail;
+mod ask_first_routes;
+mod heartbeat_reads;
+mod heartbeat_routes;
 mod module_admin;
 mod module_ai;
 mod module_bootstrap;
+mod module_bundled;
 mod module_catalog_view;
 mod module_embedding;
 mod module_install;
 mod module_install_requests;
+mod module_keys;
 mod module_lifecycle;
 mod module_lifecycle_service;
 mod module_lists;
@@ -59,148 +101,112 @@ mod module_trust;
 mod module_updates;
 mod modules;
 mod proactive_feedback;
+mod proactive_scan;
+mod assistant_settings;
+mod profile_settings;
+mod proactive_sources;
+mod route_catalog;
+mod route_catalog_shell;
+mod runner_config;
+mod runner_credential;
 mod runner_data;
+mod runner_relay;
+mod settings_limit;
+mod source_pack;
 mod updates;
+mod yolo_routes;
 
 type Data = Arc<dyn ShellData>;
+type AccountData = (Data, Option<Arc<runner_data::RunnerShellData>>);
 
 struct Accounts {
     platform: Arc<safety_core::http::Platform>,
+    agents: agents_backend::AgentBackendHolder,
+    attachments: Option<Arc<moss_chat_attachments::Store>>,
     runner: Option<PathBuf>,
     modules: modules::Slot,
+    app_actions: app_actions::AppActionCaller,
     /// True when the server has an instance folder the module installer can work in.
     can_install_modules: bool,
     module_admin: Option<Arc<module_admin::Admin>>,
-    data: Mutex<HashMap<uuid::Uuid, Data>>,
+    data: Mutex<HashMap<uuid::Uuid, AccountData>>,
 }
 
 impl Accounts {
-    fn for_actor(&self, access: &AccessContext) -> Data {
+    fn account(&self, access: &AccessContext) -> AccountData {
         self.data
             .lock()
             .expect("account data lock")
             .entry(access.actor_user_id())
             .or_insert_with(|| match &self.runner {
-                Some(root) => Arc::new(runner_data::RunnerShellData::new(
-                    root.clone(),
-                    access.actor_user_id().to_string(),
-                    chat_tools::source(self.modules.clone(), access.clone()),
-                )) as Data,
-                None => Arc::new(StubShellData::default()) as Data,
+                Some(root) => {
+                    let runner = Arc::new(
+                        runner_data::RunnerShellData::with_store(
+                            root.clone(),
+                            access.actor_user_id().to_string(),
+                            chat_tools::source_with_app_actions(
+                                self.modules.clone(),
+                                access.clone(),
+                                self.platform.app.clone(),
+                                self.attachments.clone(),
+                                Some(self.app_actions.clone()),
+                            ),
+                            runner_data::Limits::from_env(),
+                            Arc::new(
+                                chat_saved::Pg::new(self.platform.clone(), access.clone())
+                                    .with_summaries(chat_saved::Summaries {
+                                        queue: &HOST_JOBS,
+                                        model: &SUMMARY_MODEL,
+                                    }),
+                            ),
+                        )
+                        .with_attachments(self.attachments.clone(), access.clone())
+                        .with_provenance(chat_provenance::PgProvenance::new(
+                            self.platform.app.clone(),
+                            access.clone(),
+                        ))
+                        .with_app_actions(self.app_actions.clone(), access.clone())
+                        .with_instructions(chat_instructions::source(
+                            self.modules.clone(),
+                            access.clone(),
+                            self.platform.app.clone(),
+                        ))
+                        .with_activity(Arc::new(
+                            module_embedding::ActivityRows {
+                                database: self.platform.app.clone(),
+                            },
+                        )),
+                    );
+                    runner.set_wake(chat_voice::wake_when_free(access.actor_user_id()));
+                    (runner.clone() as Data, Some(runner))
+                }
+                None => (Arc::new(StubShellData::default()) as Data, None),
             })
             .clone()
     }
-}
 
-/// The UI shell's routes. `ShellData` is the seam: Phase 2/3 pass a database-backed
-/// implementation here instead of the stub.
-fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
-    let index = web.join("index.html");
-    let module_page = index.clone();
-    let registry_page = index.clone();
-    let local_page = index.clone();
-    Router::new()
-        .route("/settings/modules", get(move |uri: Uri| app_page(uri, module_page.clone())))
-        .route("/settings/modules/registries", get(move |uri: Uri| app_page(uri, registry_page.clone())))
-        .route("/settings/modules/local", get(move |uri: Uri| app_page(uri, local_page.clone())))
-        .route(
-            "/api/shell",
-            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move {
-                let cx = safety_core::db::DataContext::open(&d.platform.app, &access).await?;
-                let row = cx.db().query_one("SELECT name, is_instance_admin FROM app.get_user_by_id($1::uuid)", &[&access.actor_user_id()]).await?;
-                let mut shell = d.for_actor(&access).shell();
-                shell.account.display_name = row.get(0);
-                shell.account.is_admin = row.get(1);
-                if d.can_install_modules {
-                    shell.nav.push(moss_shell_contract::NavSection {
-                        label: Some("Settings".into()),
-                        links: vec![moss_shell_contract::NavLink {
-                            path: "/settings/modules".into(),
-                            label: "Modules".into(),
-                            icon: "package".into(),
-                            unread: 0,
-                        }],
-                    });
-                }
-                cx.commit().await?;
-                if let Some(admin) = &d.module_admin {
-                    module_refresh::app_open(admin.clone(), d.modules.clone());
-                }
-                Ok::<_, safety_core::error::ApiError>(Json::<ShellView>(shell))
-            }),
-        )
-        .route(
-            "/api/today",
-            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move { Json::<TodayView>(d.for_actor(&access).today()) }),
-        )
-        .route("/api/companion/protocol", post(companion::protocol))
-        .route("/api/companion/pair", post(companion::pair))
-        .route("/api/companion/pair/attempt", post(companion::attempt))
-        .route("/api/companion/pair/decide", post(companion::decide))
-        .route("/api/companion/pair/redeem", post(companion::redeem))
-        .route("/api/companion/pair/cancel", post(companion::cancel))
-        // The Meetings Devices screen reaches these through its own module path.
-        .route("/api/m/meetings/devices", get(companion_owner::list))
-        .route(
-            "/api/m/meetings/devices/{id}",
-            axum::routing::patch(companion_owner::rename).delete(companion_owner::unlink),
-        )
-        .route("/api/m/meetings/link/attempt", post(companion::attempt))
-        .route("/api/m/meetings/link/decide", post(companion::decide))
-        .route("/api/companion/heartbeat", post(companion::heartbeat))
-        .route("/api/companion/device", axum::routing::patch(companion::rename))
-        .route("/api/companion/logout", post(companion::logout))
-        .route("/api/companion/ring-session", get(companion::ring_session))
-        .route("/api/companion/ring-logout", post(companion::ring_logout))
-        .route("/api/desktop/notices", get(desktop_notices::list).post(desktop_notices::accept))
-        // The notifier program signs in with a device token instead of a session.
-        .route("/api/notifier/notices", get(desktop_notices::list).post(desktop_notices::accept))
-        .route(
-            "/api/desktop/notifier",
-            post(desktop_notices::register_notifier).delete(desktop_notices::remove_notifier),
-        )
-        .route(
-            "/api/chat/thread",
-            get(|State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>| async move { Json::<ChatThread>(d.for_actor(&access).chat_thread()) }),
-        )
-        .route(
-            "/api/chat/messages",
-            post(
-                |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, Json(body): Json<SendMessage>| async move {
-                    // The turn runs in the background. The drawer polls the thread for its progress.
-                    let data = d.for_actor(&access);
-                    match data.send_message(&body) {
-                        Ok(thread) => (StatusCode::ACCEPTED, Json::<ChatThread>(thread)).into_response(),
-                        Err(error) => chat_error(error),
-                    }
-                },
-            ),
-        )
-        .route(
-            "/api/chat/approvals/{id}",
-            post(
-                |State(d): State<Arc<Accounts>>, Extension(access): Extension<AccessContext>, axum::extract::Path(id): axum::extract::Path<String>, Json(body): Json<DecideApproval>| async move {
-                    let actor = access.actor_user_id().to_string();
-                    match d.for_actor(&access).decide_approval(&actor, &id, body.decision) {
-                        Ok(thread) => Json::<ChatThread>(thread).into_response(),
-                        Err(error) => chat_error(error),
-                    }
-                },
-            ),
-        )
-        // Client-side routes (/today, /tasks, ...) load the app page. Unknown API routes and
-        // missing files answer 404 instead.
-        .fallback_service(
-            ServeDir::new(&web)
-                .fallback((move |uri: Uri| app_page(uri, index.clone())).into_service()),
-        )
-        .with_state(data)
+    fn for_actor(&self, access: &AccessContext) -> Data {
+        self.account(access).0
+    }
+
+    /// The account's chat runner, the one the drawer uses. None when no runner is connected.
+    fn runner_for(&self, access: &AccessContext) -> Option<Arc<runner_data::RunnerShellData>> {
+        self.account(access).1
+    }
 }
 
 fn chat_error(error: ChatError) -> Response {
     match error {
         ChatError::Busy | ChatError::Closed => StatusCode::CONFLICT,
         ChatError::NotFound => StatusCode::NOT_FOUND,
+        ChatError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        ChatError::Refused(why) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": why })),
+            )
+                .into_response();
+        }
     }
     .into_response()
 }
@@ -339,7 +345,7 @@ fn migrate_keys(raw: Vec<String>) -> Result<(), String> {
             let path = key_file
                 .as_ref()
                 .ok_or("no keychain session here. Name the key file to create with --key-file")?;
-            let path = keystore::custody::headless_key_file_path(&folder, &path)
+            let path = keystore::custody::headless_key_file_path(&folder, path)
                 .map_err(|e| format!("{}: {}", e.code(), e.reason()))?;
             Box::new(KeyFileStore::new(path))
         }
@@ -449,6 +455,10 @@ fn supply_module_secrets_from_args() -> Result<(), String> {
     modules::set_module_secrets(modules::ModuleSecrets {
         connector_key: secrets.connector_key,
         ai_key: secrets.ai_key,
+        ai_key_id: secrets.ai_key_id,
+        ai_keys_retired: secrets.ai_keys_retired,
+        connector_key_id: secrets.connector_key_id,
+        connector_keys_retired: secrets.connector_keys_retired,
         producer_url: secrets.producer_url,
         migrations_url: secrets.migrations_url,
         worker_url: secrets.worker_url,
@@ -477,6 +487,9 @@ fn installed_consumer(folder: &Path) -> std::io::Result<std::fs::File> {
 }
 
 fn main() {
+    if moss_chat_attachments::worker_main() {
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("update-fence-protocol") {
         println!("{}", portability::update_fence::PROTOCOL);
         return;
@@ -536,6 +549,12 @@ fn main() {
             1
         });
     }
+    if std::env::args().nth(1).as_deref() == Some("update-install") {
+        let Some(instance) = std::env::args().nth(2) else {
+            std::process::exit(2);
+        };
+        std::process::exit(if updates::installer(instance.into()) { 0 } else { 1 });
+    }
     if std::env::args().nth(1).as_deref() == Some("migrate-keys") {
         if let Err(error) = migrate_keys(std::env::args().skip(2).collect()) {
             eprintln!("moss-server migrate-keys: {error}");
@@ -555,6 +574,13 @@ fn main() {
         let runtime_free = module_install::run(std::env::args().skip(2).collect());
         if let Err(error) = runtime_free {
             eprintln!("moss-server: {error:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("agents") {
+        if let Err(error) = agents_routes::run_cli(std::env::args().skip(2).collect()) {
+            eprintln!("moss-server agents: {error}");
             std::process::exit(1);
         }
         return;
@@ -596,6 +622,8 @@ fn main() {
             .or_else(|| args.network.parent().map(Path::to_path_buf))
             .ok_or("The network file needs a folder")?;
         portability::update_fence::check(&folder).map_err(|e| e.to_string())?;
+        safety_core::diag::init(&folder);
+        safety_core::diag::step("server", "starting");
         let firewall = firewall::Firewall::new(
             &folder,
             std::env::current_exe().map_err(|_| "Cannot find the server program")?,
@@ -618,6 +646,10 @@ fn main() {
             modules::set_module_secrets(modules::ModuleSecrets {
                 connector_key: secrets.connector_key,
                 ai_key: secrets.ai_key,
+                ai_key_id: secrets.ai_key_id,
+                ai_keys_retired: secrets.ai_keys_retired,
+                connector_key_id: secrets.connector_key_id,
+                connector_keys_retired: secrets.connector_keys_retired,
                 producer_url: secrets.producer_url,
                 migrations_url: secrets.migrations_url,
                 worker_url: secrets.worker_url,
@@ -627,6 +659,11 @@ fn main() {
         let acceptor = tls::acceptor(&config.certificate, &config.private_key)?;
         // Sharing off binds loopback only. The switch rebinds when the owner changes it.
         let (listening, switch) = tls::Listening::bind(config.listen, config.sharing).await?;
+        let listening = if config.redirect_plain_http {
+            listening.redirect_plain_http(config.origins.clone())
+        } else {
+            listening
+        };
         let port = listening.port();
         let running = match &args.instance {
             Some(folder) => Some(running_record(folder, &config, port)?),
@@ -637,6 +674,19 @@ fn main() {
             firewall,
             port,
         };
+        let local_origin = config
+            .origins
+            .iter()
+            .map(|s| s.trim_end_matches('/'))
+            .find(|s| {
+                s.starts_with("https://localhost:")
+                    || s.starts_with("https://127.0.0.1:")
+                    || s.starts_with("https://[::1]:")
+            })
+            .or_else(|| config.origins.first().map(|s| s.trim_end_matches('/')))
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("https://localhost:{port}"));
+        let local_authority = local_origin.trim_start_matches("https://").to_owned();
         let network = Network::with_control(platform.clone(), config, args.network, Some(control))?;
         // The registry and file-import paths do not run install-module. Prepare the core
         // device lookup before loading modules or accepting a pairing request.
@@ -644,34 +694,77 @@ fn main() {
             .await.is_err() {
             eprintln!("moss-server: device lookup is unavailable; linking stays disabled until module installation or a successful restart");
         }
+        activity_settings::note_version(&platform.app, args.instance.as_deref(), instance::VERSION)
+            .await;
+        let agents_backend = agents_backend::AgentBackendHolder::herdr();
+        agents_backend
+            .connect_on_startup(platform.app.clone(), stop.clone())
+            .await;
         // The host opens in the background, last: errors above must not drop its runtimes on
         // this executor, and a module installed later is picked up without a restart.
         let modules: modules::Slot = Arc::new(Mutex::new(None));
         let loader = modules_path.clone().map(|path| {
-            let (slot, database, stop) = (modules.clone(), platform.app.clone(), stop.clone());
+            let (slot, database, agents_backend, stop) = (
+                modules.clone(),
+                platform.app.clone(),
+                agents_backend.clone(),
+                stop.clone(),
+            );
             let instance = args.instance.clone();
             tokio::task::spawn_blocking(move || {
-                modules::load_when_ready(slot, path, database, stop, instance)
+                modules::load_when_ready(slot, path, database, agents_backend, stop, instance)
             })
         });
         let admin = args
             .instance
             .clone()
             .map(|folder| Arc::new(module_admin::Admin::new(platform.clone(), folder)));
-        let data = Arc::new(Accounts {
+        let startup_catalog = Arc::new(std::sync::RwLock::new(
+            route_catalog_shell::build_shipping_catalog()?,
+        ));
+        let shipped_source = source_pack::SourcePack::open_default().map(Arc::new);
+        let front_door_slot = Arc::new(std::sync::OnceLock::new());
+        let app_action_caller = app_actions::AppActionCaller {
+            catalog: startup_catalog,
+            source_pack: shipped_source,
+            front_door: front_door_slot.clone(),
+            local_origin,
+            local_authority,
             platform: platform.clone(),
+            modules: modules.clone(),
+        };
+        let attachments =
+            chat_attachment_setup::open(modules_path.as_deref(), platform.clone());
+        let data = Arc::new(Accounts {
+            attachments,
+            platform: platform.clone(),
+            agents: agents_backend,
+            app_actions: app_action_caller,
             can_install_modules: args.instance.is_some(),
             module_admin: admin.clone(),
-            runner: args.runner,
+            runner: args.runner.clone(),
             modules: modules.clone(),
             data: Mutex::new(HashMap::new()),
         });
         companion::register_revoker(&data);
-        let private = router(data, args.web.clone());
+        let private = router(data.clone(), args.web.clone());
         let private = match &loader {
             Some(_) => private.merge(modules::routes(modules.clone(), args.web.clone())),
             None => private,
         };
+        let ai_cipher = modules_path.as_deref()
+            .and_then(|p| modules::read_settings(p).ok())
+            .and_then(|settings| settings.ai_key)
+            .and_then(|key| safety_core::secret::SecretCipher::ai(&modules::ai_keyring_env(&key)).ok());
+        let private = private.merge(ai_settings::routes(ai_settings::Settings {
+            database: platform.app.clone(), cipher: ai_cipher.map(Arc::new), runner: data.runner.clone(),
+        }));
+        let private = private.merge(yolo_routes::routes(platform.app.clone()));
+        let private = private.merge(profile_settings::routes(platform.clone()));
+        let private = private.merge(activity_settings::routes(platform.clone()));
+        let private = private.merge(assistant_settings::routes(platform.app.clone()));
+        let private = private.merge(safety_core::admin::routes().with_state(platform.clone()));
+        let private = private.merge(admin_devices::routes(platform.clone()));
         // Embedding settings are served by the host itself, so the credential never reaches a
         // module's guest code.
         let private = match modules_path
@@ -689,8 +782,20 @@ fn main() {
             },
             None => private,
         };
+        let private = private.merge(digest_mail::routes(Arc::new(digest_mail::Routes {
+            database: platform.app.clone(),
+            modules: modules.clone(),
+            queue: &HOST_JOBS,
+        })));
+        let private = private.merge(heartbeat_routes::routes(Arc::new(heartbeat_routes::Routes {
+            database: platform.app.clone(),
+        })));
+        let private = private.merge(ask_first_routes::routes(Arc::new(ask_first_routes::Routes {
+            modules: modules.clone(),
+            database: platform.app.clone(),
+        })));
         let private = private.merge(proactive_feedback::routes(Arc::new(
-            proactive_feedback::Feedback::new(platform.app.clone()),
+            proactive_feedback::Feedback::new(platform.app.clone(), Arc::new(proactive_scan::QueueSink(&HOST_JOBS)), &HOST_JOBS),
         )));
 
         let private = match modules_path
@@ -701,7 +806,53 @@ fn main() {
                 let wiring = integrations::Wiring {
                     producer_url: settings.producer_url.clone(),
                     worker_url: settings.worker_url.clone(),
+                    model: None,
                 };
+                let ai_env = settings.ai_key.as_deref().map(modules::ai_keyring_env);
+                let vaults_dir = settings.data.join("vault").join("private");
+                let export = moss_host_jobs::export::ExportEnv { auth: platform.auth.clone(), vaults_dir: vaults_dir.clone() };
+                let model = modules::job_model(platform.app.clone(), &settings).ok().flatten();
+                let wiring = integrations::Wiring { model: model.clone(), ..wiring };
+                if let Some(model) = &model {
+                    let _ = SUMMARY_MODEL.set(model.clone());
+                }
+                let release = moss_host_jobs::upgrade_jobs::FeedRelease::installed()
+                    .map(|r| Arc::new(r) as Arc<dyn moss_host_jobs::upgrade_jobs::ReleasePort>);
+                type Provider = Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>;
+                let proactive: moss_host_jobs::proactive_scan::Providers = [
+                    ("tasks".to_owned(), Arc::new(proactive_scan::TasksSignals { modules: modules.clone() }) as Provider),
+                    ("calendar".to_owned(), Arc::new(proactive_sources::CalendarSignals { modules: modules.clone() }) as Provider),
+                    ("notes".to_owned(), Arc::new(proactive_sources::NotesSignals { modules: modules.clone() }) as Provider),
+                    ("email".to_owned(), Arc::new(proactive_sources::EmailSignals { modules: modules.clone() }) as Provider),
+                ]
+                .into();
+                let archive = Arc::new(chat_archive::NotesArchive { modules: modules.clone() }) as moss_host_jobs::archive_job::Port;
+                let _ = chat_voice::RUNTIME.set(tokio::runtime::Handle::current());
+                let runner_turns = Arc::new(chat_voice::RunnerTurns { accounts: data.clone() });
+                moss_host_jobs::chat_background_jobs::set_queued_turn_port(runner_turns.clone());
+                let voice = runner_turns as moss_host_jobs::voice_request::Port;
+                let reads = Arc::new(heartbeat_reads::ModuleReads { modules: modules.clone() }) as moss_host_jobs::source_read::Reader;
+                let digest = Arc::new(digest_mail::ConnectorsDigest { modules: modules.clone() }) as moss_host_jobs::digest_job::Port;
+                moss_host_jobs::agents_keep::set_agents_env(moss_host_jobs::agents_keep::AgentsEnv {
+                    backend: Arc::new(data.agents.clone()),
+                    vaults_dir: Some(vaults_dir.clone()),
+                    on_stored: None,
+                });
+                let mut private = private;
+                let started =
+                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive, Some(archive), Some(voice), Some(reads), Some(digest)).await;
+                if let Err(why) = &started {
+                    eprintln!("moss-server: host jobs did not start: {why}");
+                }
+                if let Ok(queue) = started {
+                    data.agents.start_chat_keeper(platform.app.clone(), queue.clone(), stop.clone());
+                    private = private.merge(data_export::routes(Arc::new(data_export::Exports {
+                        app: platform.app.clone(),
+                        queue: queue.clone(),
+                        vaults_dir,
+                    })));
+                    let _ = HOST_JOBS.set(queue);
+                }
                 match integrations::routes(platform.app.clone(), wiring, stop.clone()).await {
                     Ok(routes) => private.merge(routes),
                     Err(_) => private,
@@ -714,7 +865,10 @@ fn main() {
                 module_refresh::start(admin.clone(), modules.clone(), stop.clone());
                 backups::schedule(admin.clone(), stop.clone());
                 let private = private.merge(backups::routes(admin.clone()));
-                let private = private.merge(updates::routes(admin.clone()));
+                let private = private.merge(updates::routes(Arc::new(updates::Server::new(
+                    admin.clone(),
+                    args.runner.clone(),
+                ))));
                 private.merge(module_admin::routes(admin))
             },
             None => private,
@@ -725,14 +879,17 @@ fn main() {
         let app = app.layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
             let folder = fence_folder.clone();
             async move {
-                if portability::update_fence::check(&folder).is_err() {
+                if let Err(refused) = portability::update_fence::check(&folder) {
+                    let message = refused.to_string();
+                    let code = if message.starts_with("app_import_rolled_back") { "app_import_rolled_back" } else { "app_update_in_progress" };
                     return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                        "error": "app_update_in_progress", "message": portability::update_fence::ERROR
+                        "error": code, "message": message
                     }))).into_response();
                 }
                 next.run(request).await
             }
         }));
+        let _ = front_door_slot.set(app.clone());
         Ok::<_, String>((listening, acceptor, app, running, modules, loader))
     });
     let (listening, acceptor, app, running, modules, loader) = match prepared {

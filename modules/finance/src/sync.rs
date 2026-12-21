@@ -35,26 +35,57 @@ pub fn run<H: Host + ?Sized>(host: &H) -> Result<Value> {
     let mut items = bank::items(host)?;
     items.sort_by_key(|i| i["item_id"].as_str().unwrap_or_default().to_owned());
     for item in &items {
-        let Some(id) = item["item_id"].as_str() else { continue };
+        let Some(id) = item["item_id"].as_str() else {
+            continue;
+        };
         results.push(sync_item(host, item, id, &day, &at)?);
     }
     Ok(json!({"status":"ok","items":results}))
 }
 
 /// Stores a refusal as the bank's state, and notes a change of state in the activity list.
-fn refuse<H: Host + ?Sized>(host: &H, item: &Value, id: &str, error: &PlaidError, counts: &Counts) -> Result<Value> {
+fn refuse<H: Host + ?Sized>(
+    host: &H,
+    item: &Value,
+    id: &str,
+    error: &PlaidError,
+    counts: &Counts,
+) -> Result<Value> {
     let status = bank::fail_item(host, id, error)?;
     if item["status"] != status {
-        log_as(host, "moss", "bank.sync-failed", json!({"itemId":id,"code":error.code}), None)?;
+        log_as(
+            host,
+            "moss",
+            "bank.sync-failed",
+            json!({"itemId":id,"code":error.code}),
+            None,
+        )?;
     }
     Ok(report(id, status, counts))
 }
 
-fn sync_item<H: Host + ?Sized>(host: &H, item: &Value, id: &str, day: &str, at: &str) -> Result<Value> {
+fn sync_item<H: Host + ?Sized>(
+    host: &H,
+    item: &Value,
+    id: &str,
+    day: &str,
+    at: &str,
+) -> Result<Value> {
     let mut counts = Counts::default();
     let Some(link) = bank::link(host, id)? else {
-        let missing = PlaidError { code: "TOKEN_MISSING".into(), status: 0, detail: Value::Null };
-        bank::update_item(host, id, vec![("status", json!("error")), ("last_error", json!(missing.code))])?;
+        let missing = PlaidError {
+            code: "TOKEN_MISSING".into(),
+            status: 0,
+            detail: Value::Null,
+        };
+        bank::update_item(
+            host,
+            id,
+            vec![
+                ("status", json!("error")),
+                ("last_error", json!(missing.code)),
+            ],
+        )?;
         return Ok(report(id, "error", &counts));
     };
     let slot = link["slot"].as_str().unwrap_or_default().to_owned();
@@ -82,7 +113,11 @@ fn sync_item<H: Host + ?Sized>(host: &H, item: &Value, id: &str, day: &str, at: 
         match plaid::transactions_sync(host, &slot, cursor.as_deref())? {
             Ok(page) => {
                 if !apply(host, &page, &mut counts)? {
-                    let bad = PlaidError { code: "INVALID_TRANSACTION".into(), status: 0, detail: Value::Null };
+                    let bad = PlaidError {
+                        code: "INVALID_TRANSACTION".into(),
+                        status: 0,
+                        detail: Value::Null,
+                    };
                     return refuse(host, item, id, &bad, &counts);
                 }
                 pages += 1;
@@ -91,7 +126,10 @@ fn sync_item<H: Host + ?Sized>(host: &H, item: &Value, id: &str, day: &str, at: 
                     LINKS,
                     &Query::update(
                         Filter::eq("item_id", id),
-                        values(vec![("sync_cursor", json!(page.next_cursor)), ("pagination_start", json!(begin))]),
+                        values(vec![
+                            ("sync_cursor", json!(page.next_cursor)),
+                            ("pagination_start", json!(begin)),
+                        ]),
                     ),
                 )?;
                 if !page.has_more {
@@ -110,12 +148,21 @@ fn sync_item<H: Host + ?Sized>(host: &H, item: &Value, id: &str, day: &str, at: 
     }
 
     // The bank's display name is looked up once. A failed lookup is not a sync failure.
-    let institution = listing.institution.or_else(|| item["institution_id"].as_str().map(str::to_owned));
+    let institution = listing
+        .institution
+        .or_else(|| item["institution_id"].as_str().map(str::to_owned));
     let mut done = vec![
         ("status", json!("connected")),
         ("last_sync_at", json!(at)),
         ("last_error", Value::Null),
-        ("last_error_detail", if balance_failure.is_null() { Value::Null } else { json!(balance_failure.to_string()) }),
+        (
+            "last_error_detail",
+            if balance_failure.is_null() {
+                Value::Null
+            } else {
+                json!(balance_failure.to_string())
+            },
+        ),
     ];
     if let Some(institution) = &institution {
         done.push(("institution_id", json!(institution)));
@@ -151,7 +198,9 @@ fn parse(v: &Value) -> Option<Tx> {
         currency: v["iso_currency_code"].as_str().unwrap_or("USD").to_owned(),
         name: v["name"].as_str()?.to_owned(),
         merchant: v["merchant_name"].as_str().map(str::to_owned),
-        category: v["personal_finance_category"]["primary"].as_str().map(str::to_owned),
+        category: v["personal_finance_category"]["primary"]
+            .as_str()
+            .map(str::to_owned),
         pending: v["pending"] == true,
         pending_id: v["pending_transaction_id"].as_str().map(str::to_owned),
     })
@@ -163,7 +212,9 @@ fn apply<H: Host + ?Sized>(host: &H, page: &Page, counts: &mut Counts) -> Result
     let client = Client(host);
     for (list, added) in [(&page.added, true), (&page.modified, false)] {
         for raw in list {
-            let Some(tx) = parse(raw) else { return Ok(false) };
+            let Some(tx) = parse(raw) else {
+                return Ok(false);
+            };
             if upsert(host, &tx)? {
                 if added {
                     counts.added += 1;
@@ -174,7 +225,10 @@ fn apply<H: Host + ?Sized>(host: &H, page: &Page, counts: &mut Counts) -> Result
         }
     }
     for id in &page.removed {
-        if !client.query(TRANSACTIONS, &Query::delete(Filter::eq("id", id.clone())))?.is_empty() {
+        if !client
+            .query(TRANSACTIONS, &Query::delete(Filter::eq("id", id.clone())))?
+            .is_empty()
+        {
             counts.removed += 1;
         }
     }
@@ -193,8 +247,14 @@ fn upsert<H: Host + ?Sized>(host: &H, tx: &Tx) -> Result<bool> {
     let mut carried = None;
     if let (false, Some(pending_id)) = (tx.pending, &tx.pending_id) {
         if let Some(twin) = first(host, TRANSACTIONS, Filter::eq("id", pending_id.clone()))? {
-            if twin["source"] == "provider" && twin["pending"] == true && twin["account_id"] == json!(tx.account) {
-                client.query(TRANSACTIONS, &Query::delete(Filter::eq("id", pending_id.clone())))?;
+            if twin["source"] == "provider"
+                && twin["pending"] == true
+                && twin["account_id"] == json!(tx.account)
+            {
+                client.query(
+                    TRANSACTIONS,
+                    &Query::delete(Filter::eq("id", pending_id.clone())),
+                )?;
                 carried = Some(twin).filter(|t| t["categorized_by"] == "user");
             }
         }
@@ -214,7 +274,10 @@ fn upsert<H: Host + ?Sized>(host: &H, tx: &Tx) -> Result<bool> {
         Some(row) => {
             let mut set = values(plaid_columns);
             let user = row["categorized_by"] == "user";
-            if user && (row["amount_cents"] != json!(tx.amount) || row["iso_currency"] != json!(tx.currency)) {
+            if user
+                && (row["amount_cents"] != json!(tx.amount)
+                    || row["iso_currency"] != json!(tx.currency))
+            {
                 set.insert("review_state".into(), json!("needs_look"));
             }
             if !user {
@@ -222,7 +285,10 @@ fn upsert<H: Host + ?Sized>(host: &H, tx: &Tx) -> Result<bool> {
                     carry(&mut set, &twin);
                 }
             }
-            client.query(TRANSACTIONS, &Query::update(Filter::eq("id", tx.id.clone()), set))?;
+            client.query(
+                TRANSACTIONS,
+                &Query::update(Filter::eq("id", tx.id.clone()), set),
+            )?;
         }
         None => {
             let mut row = values(plaid_columns);
