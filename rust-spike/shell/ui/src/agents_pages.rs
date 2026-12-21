@@ -358,7 +358,7 @@ fn SpacesListView(
     let nav = use_context::<Navigate>();
 
     view! {
-        <div class="agents-spaces-view">
+        <div>
             <header class="agents-page__head">
                 <div>
                     <h1 class="agents-page__title">"Spaces"</h1>
@@ -402,10 +402,7 @@ fn SpacesListView(
                     }
                     return view! {
                         <div class="jds-empty">
-                            <div class="jds-empty__title">"herdr is not linked yet"</div>
-                            <div class="jds-empty__sub">
-                                "An instance administrator can link herdr from this page."
-                            </div>
+                            <div class="jds-empty__title">"herdr is not linked"</div>
                         </div>
                     }.into_any();
                 }
@@ -415,10 +412,7 @@ fn SpacesListView(
                         .unwrap_or_else(|| "another account".into());
                     return view! {
                         <div class="jds-empty" data-other-account-notice="true">
-                            <div class="jds-empty__title">"Linked to another account"</div>
-                            <div class="jds-empty__sub">
-                                {format!("herdr is linked to {who}. Only the linked account can view spaces and tasks.")}
-                            </div>
+                            <div class="jds-empty__title">{format!("Linked to {who}")}</div>
                         </div>
                     }.into_any();
                 }
@@ -428,10 +422,7 @@ fn SpacesListView(
                 if ov.spaces.is_empty() {
                     return view! {
                         <div class="jds-empty">
-                            <div class="jds-empty__title">"No spaces found"</div>
-                            <div class="jds-empty__sub">
-                                "Spaces from herdr will appear here once created."
-                            </div>
+                            <div class="jds-empty__title">"No spaces"</div>
                         </div>
                     }.into_any();
                 }
@@ -499,7 +490,7 @@ fn SpacesListView(
                                                 <span class="agents-space-row__folder">{f}</span>
                                             })}
                                             {machine_label.map(|m| view! {
-                                                <span class="agents-space-row__machine">{m}</span>
+                                                <span>{m}</span>
                                             })}
                                         </div>
                                     </div>
@@ -509,7 +500,7 @@ fn SpacesListView(
                                             <span class="jds-indicator__dot" aria-hidden="true"></span>
                                             {coord_label}
                                         </span>
-                                        <span class="agents-space-row__tasks">
+                                        <span>
                                             {if !reachable {
                                                 "—".to_string()
                                             } else if open_count == 0 {
@@ -522,7 +513,7 @@ fn SpacesListView(
                                         </span>
                                     </div>
 
-                                    <div class="agents-space-row__facts">
+                                    <div>
                                         <label class="jds-switch" title="Learn facts from this space">
                                             <input
                                                 type="checkbox"
@@ -568,7 +559,7 @@ fn SpaceDetailView(
     let sid_signal = StoredValue::new(space_id);
 
     view! {
-        <div class="agents-space-detail" data-space-detail=sid_signal.get_value()>
+        <div data-space-detail=sid_signal.get_value()>
             <div class="agents-breadcrumb">
                 <a
                     href="/agents"
@@ -666,7 +657,7 @@ fn SpaceDetailView(
                                         <span class="agents-space-row__folder">{f}</span>
                                     })}
                                     {machine_label.map(|m| view! {
-                                        <span class="agents-space-row__machine">{m}</span>
+                                        <span>{m}</span>
                                     })}
                                     <span class=format!("jds-indicator {coord_cls}")>
                                         <span class="jds-indicator__dot" aria-hidden="true"></span>
@@ -698,61 +689,71 @@ fn SpaceDetailView(
                             </div>
                         </header>
 
-                        <nav class="agents-tabs" role="tablist" aria-label=space_name_for_tabs.clone()>
-                            <button
-                                type="button"
-                                role="tab"
-                                class="agents-tab"
-                                data-tab="tasks"
-                                aria-selected=move || if tab.get() == SpaceTab::Tasks { "true" } else { "false" }
-                                on:click=move |_| tab.set(SpaceTab::Tasks)
-                            >
-                                "Tasks"
-                                <span class="jds-badge-count">{open_tasks_count}</span>
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                class="agents-tab"
-                                data-tab="chats"
-                                aria-selected=move || if tab.get() == SpaceTab::Chats { "true" } else { "false" }
-                                on:click=move |_| tab.set(SpaceTab::Chats)
-                            >
-                                "Chats"
-                                <span class="jds-badge-count">{chat_count}</span>
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                class="agents-tab"
-                                data-tab="artifacts"
-                                aria-selected=move || if tab.get() == SpaceTab::Artifacts { "true" } else { "false" }
-                                on:click=move |_| tab.set(SpaceTab::Artifacts)
-                            >
-                                "Artifacts"
-                                <span class="jds-badge-count">{space_artifacts.len()}</span>
-                            </button>
-                        </nav>
+                        <div class="jds-tabs__root">
+                            <nav class="jds-tabs__list" role="tablist" aria-label=space_name_for_tabs.clone()>
+                                <button
+                                    type="button"
+                                    id="agents-tab-tasks"
+                                    role="tab"
+                                    class="jds-tabs__tab"
+                                    data-tab="tasks"
+                                    aria-controls="agents-panel-tasks"
+                                    aria-selected=move || if tab.get() == SpaceTab::Tasks { "true" } else { "false" }
+                                    on:click=move |_| tab.set(SpaceTab::Tasks)
+                                >
+                                    "Tasks"
+                                    <span class="jds-tabs__count">{open_tasks_count}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    id="agents-tab-chats"
+                                    role="tab"
+                                    class="jds-tabs__tab"
+                                    data-tab="chats"
+                                    aria-controls="agents-panel-chats"
+                                    aria-selected=move || if tab.get() == SpaceTab::Chats { "true" } else { "false" }
+                                    on:click=move |_| tab.set(SpaceTab::Chats)
+                                >
+                                    "Chats"
+                                    <span class="jds-tabs__count">{chat_count}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    id="agents-tab-artifacts"
+                                    role="tab"
+                                    class="jds-tabs__tab"
+                                    data-tab="artifacts"
+                                    aria-controls="agents-panel-artifacts"
+                                    aria-selected=move || if tab.get() == SpaceTab::Artifacts { "true" } else { "false" }
+                                    on:click=move |_| tab.set(SpaceTab::Artifacts)
+                                >
+                                    "Artifacts"
+                                    <span class="jds-tabs__count">{space_artifacts.len()}</span>
+                                </button>
+                            </nav>
 
-                        {move || match tab.get() {
-                            SpaceTab::Tasks => {
-                                if !reachable {
-                                    return view! {
-                                        <p class="agents-banner" role="status">
-                                            "herdr is not reachable. Task board will return when herdr reconnects."
-                                        </p>
-                                    }.into_any();
-                                }
-                                let cols = [
-                                    ("needs", "Needs you"),
-                                    ("ready", "Ready"),
-                                    ("working", "Working"),
-                                    ("up_next", "Up next"),
-                                    ("done", "Done"),
-                                ];
-                                let sname_board = space_name_for_tabs.clone();
-                                view! {
-                                    <div class="agents-board" data-task-board="true">
+                            {move || match tab.get() {
+                                SpaceTab::Tasks => {
+                                    if !reachable {
+                                        return view! {
+                                            <div id="agents-panel-tasks" role="tabpanel" aria-labelledby="agents-tab-tasks" class="jds-tabs__panel">
+                                                <p class="agents-banner" role="status">
+                                                    "herdr is not reachable."
+                                                </p>
+                                            </div>
+                                        }.into_any();
+                                    }
+                                    let cols = [
+                                        ("needs", "Needs you"),
+                                        ("ready", "Ready"),
+                                        ("working", "Working"),
+                                        ("up_next", "Up next"),
+                                        ("done", "Done"),
+                                    ];
+                                    let sname_board = space_name_for_tabs.clone();
+                                    view! {
+                                        <div id="agents-panel-tasks" role="tabpanel" aria-labelledby="agents-tab-tasks" class="jds-tabs__panel">
+                                            <div class="agents-board" data-task-board="true">
                                         {cols.into_iter().map(|(col_key, col_title)| {
                                             let col_tasks: Vec<AgentTaskInfo> = space_tasks
                                                 .iter()
@@ -867,28 +868,31 @@ fn SpaceDetailView(
                                                     }}
                                                 </section>
                                             }
-                                        }).collect_view()}
-                                    </div>
-                                }.into_any()
-                            }
-                            SpaceTab::Chats => {
-                                let coord_key = space_coord_for_chats.clone();
-                                let sname_chats = space_name_for_tabs.clone();
-                                let chat_tasks: Vec<AgentTaskInfo> = space_tasks
-                                    .iter()
-                                    .filter(|t| t.chat.is_some())
-                                    .cloned()
-                                    .collect();
-                                if coord_key.is_none() && chat_tasks.is_empty() {
-                                    return view! {
-                                        <div class="jds-empty">
-                                            <div class="jds-empty__title">"No chats yet"</div>
-                                            <div class="jds-empty__sub">"Coordinator and task chats for this space will appear here."</div>
+                                            }).collect_view()}
+                                            </div>
                                         </div>
-                                    }.into_any();
+                                    }.into_any()
                                 }
-                                view! {
-                                    <ul class="agents-list" data-space-chats="true">
+                                SpaceTab::Chats => {
+                                    let coord_key = space_coord_for_chats.clone();
+                                    let sname_chats = space_name_for_tabs.clone();
+                                    let chat_tasks: Vec<AgentTaskInfo> = space_tasks
+                                        .iter()
+                                        .filter(|t| t.chat.is_some())
+                                        .cloned()
+                                        .collect();
+                                    if coord_key.is_none() && chat_tasks.is_empty() {
+                                        return view! {
+                                            <div id="agents-panel-chats" role="tabpanel" aria-labelledby="agents-tab-chats" class="jds-tabs__panel">
+                                                <div class="jds-empty">
+                                                    <div class="jds-empty__title">"No chats"</div>
+                                                </div>
+                                            </div>
+                                        }.into_any();
+                                    }
+                                    view! {
+                                        <div id="agents-panel-chats" role="tabpanel" aria-labelledby="agents-tab-chats" class="jds-tabs__panel">
+                                            <ul class="agents-list" data-space-chats="true">
                                         {coord_key.map(|ckey| {
                                             let sname = sname_chats.clone();
                                             view! {
@@ -948,43 +952,48 @@ fn SpaceDetailView(
                                                     </button>
                                                 </li>
                                             }
-                                        }).collect_view()}
-                                    </ul>
-                                }.into_any()
-                            }
-                            SpaceTab::Artifacts => {
-                                if space_artifacts.is_empty() {
-                                    return view! {
-                                        <div class="jds-empty">
-                                            <div class="jds-empty__title">"No artifacts yet"</div>
-                                            <div class="jds-empty__sub">"Artifacts published by agents in this space will appear here."</div>
+                                            }).collect_view()}
+                                            </ul>
                                         </div>
-                                    }.into_any();
+                                    }.into_any()
                                 }
-                                view! {
-                                    <ul class="agents-list" data-space-artifacts="true">
-                                        {space_artifacts.iter().map(|art| {
-                                            let when = format_timestamp(art.at);
-                                            view! {
-                                                <li class="jds-card agents-list__row" data-artifact-id=art.id.clone()>
-                                                    <div>
-                                                        <p class="agents-list__title">{art.title.clone()}</p>
-                                                        <p class="agents-list__sub">
-                                                            {match (art.by.is_empty(), when) {
-                                                                (false, Some(ts)) => format!("{} · {}", art.by, ts),
-                                                                (false, None) => art.by.clone(),
-                                                                (true, Some(ts)) => ts,
-                                                                (true, None) => String::new(),
-                                                            }}
-                                                        </p>
-                                                    </div>
-                                                </li>
-                                            }
-                                        }).collect_view()}
-                                    </ul>
-                                }.into_any()
-                            }
-                        }}
+                                SpaceTab::Artifacts => {
+                                    if space_artifacts.is_empty() {
+                                        return view! {
+                                            <div id="agents-panel-artifacts" role="tabpanel" aria-labelledby="agents-tab-artifacts" class="jds-tabs__panel">
+                                                <div class="jds-empty">
+                                                    <div class="jds-empty__title">"No artifacts"</div>
+                                                </div>
+                                            </div>
+                                        }.into_any();
+                                    }
+                                    view! {
+                                        <div id="agents-panel-artifacts" role="tabpanel" aria-labelledby="agents-tab-artifacts" class="jds-tabs__panel">
+                                            <ul class="agents-list" data-space-artifacts="true">
+                                                {space_artifacts.iter().map(|art| {
+                                                    let when = format_timestamp(art.at);
+                                                    view! {
+                                                        <li class="jds-card agents-list__row" data-artifact-id=art.id.clone()>
+                                                            <div>
+                                                                <p class="agents-list__title">{art.title.clone()}</p>
+                                                                <p class="agents-list__sub">
+                                                                    {match (art.by.is_empty(), when) {
+                                                                        (false, Some(ts)) => format!("{} · {}", art.by, ts),
+                                                                        (false, None) => art.by.clone(),
+                                                                        (true, Some(ts)) => ts,
+                                                                        (true, None) => String::new(),
+                                                                    }}
+                                                                </p>
+                                                            </div>
+                                                        </li>
+                                                    }
+                                                }).collect_view()}
+                                            </ul>
+                                        </div>
+                                    }.into_any()
+                                }
+                            }}
+                        </div>
                     </div>
                 }.into_any()
             }}

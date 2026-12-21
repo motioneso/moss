@@ -212,8 +212,7 @@
 
 /* Stage 1 P6: Agents pages, task board, and Move from herdr card. */
 .agents-page {
-  max-width: 1200px;
-  margin: 0 auto;
+  width: 100%;
   padding: var(--space-5) var(--space-5) var(--space-8);
   display: flex;
   flex-direction: column;
@@ -488,34 +487,6 @@
 
 .agents-back-link:hover {
   color: var(--text);
-}
-
-.agents-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin: var(--space-4) 0;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.agents-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-}
-
-.agents-tab[aria-selected="true"] {
-  color: var(--text);
-  border-bottom-color: var(--accent-fg);
 }
 
 .agents-board {

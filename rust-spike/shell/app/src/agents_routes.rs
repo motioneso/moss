@@ -7,7 +7,8 @@
 //! - `POST /api/agents/import`              — linked admin only
 //! - `POST /api/agents/import/pause`        — linked admin only
 //! - `POST /api/agents/import/resume`       — linked admin only
-//! - `GET /api/agents/import`               — linked account only
+//! - `GET /api/agents/import`               — linked account only (run state & counts)
+//! - `GET /api/agents/import/exports`       — linked account only (per-space export file preview)
 //! - `moss-server agents unlink`            — recovery CLI only
 
 use std::collections::HashMap;
@@ -283,6 +284,13 @@ pub async fn get_import(
     handle_get_import(&AgentsApi::from_accounts(&accounts), &access).await
 }
 
+pub async fn get_import_exports(
+    State(accounts): State<Arc<Accounts>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
+    handle_get_import_exports(&AgentsApi::from_accounts(&accounts), &access).await
+}
+
 fn import_run_json(run: &AgentImportRun) -> Value {
     json!({
         "id": run.id.to_string(),
@@ -516,10 +524,9 @@ pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) 
 }
 
 pub async fn handle_get_import(api: &AgentsApi, access: &AccessContext) -> Response {
-    let owner = match require_linked_owner(&api.database, access).await {
-        Ok(id) => id,
-        Err(reply) => return reply,
-    };
+    if let Err(reply) = require_linked_owner(&api.database, access).await {
+        return reply;
+    }
     let Ok(cx) = DataContext::open(&api.database, access).await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
@@ -527,7 +534,17 @@ pub async fn handle_get_import(api: &AgentsApi, access: &AccessContext) -> Respo
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
     let _ = cx.commit().await;
+    json_reply(
+        StatusCode::OK,
+        json!({ "run": run.as_ref().map(import_run_json) }),
+    )
+}
 
+pub async fn handle_get_import_exports(api: &AgentsApi, access: &AccessContext) -> Response {
+    let owner = match require_linked_owner(&api.database, access).await {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
     let mut exports = Vec::new();
     if let Some(backend) = api.backend.get().await {
         if let Ok(overview) = backend.overview(&OwnerId(owner)).await {
@@ -596,13 +613,7 @@ pub async fn handle_get_import(api: &AgentsApi, access: &AccessContext) -> Respo
         }
     }
 
-    json_reply(
-        StatusCode::OK,
-        json!({
-            "run": run.as_ref().map(import_run_json),
-            "exports": exports,
-        }),
-    )
+    json_reply(StatusCode::OK, json!({ "exports": exports }))
 }
 
 pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Response {

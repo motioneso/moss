@@ -198,7 +198,7 @@ pub fn AgentsDrawerSection(
             let reachable = ov.reachable;
             let tasks = ov.tasks;
             view! {
-                <div class="chatd-agents-section" data-agents-drawer="true">
+                <div data-agents-drawer="true">
                     {ov.spaces.into_iter().map(|space| {
                         let space_id = space.id.clone();
                         let space_name = space.name.clone();

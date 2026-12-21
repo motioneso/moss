@@ -675,7 +675,7 @@ try {
           (typeof t.id === "number" && readyRef.endsWith(`-${t.id}`))
       );
       const state = String(found?.state ?? found?.status ?? "").toLowerCase();
-      if (found && state !== "ready") {
+      if (found && state === "done") {
         herdrTaskAfter = found;
         break;
       }

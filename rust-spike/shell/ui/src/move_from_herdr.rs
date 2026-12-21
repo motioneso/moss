@@ -75,6 +75,10 @@ pub struct ImportRunView {
 pub struct ImportStatusView {
     #[serde(default)]
     pub run: Option<ImportRunView>,
+}
+
+#[derive(Deserialize, Clone, PartialEq, Default)]
+pub struct ImportExportsView {
     #[serde(default)]
     pub exports: Vec<SpaceExportPreview>,
 }
@@ -152,6 +156,7 @@ pub fn MoveFromHerdrCard(
     }
 
     let status = RwSignal::new(None::<ImportStatusView>);
+    let exports_preview = RwSignal::new(Vec::<SpaceExportPreview>::new());
     let import_notes = RwSignal::new(true);
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
@@ -178,14 +183,29 @@ pub fn MoveFromHerdrCard(
         });
     };
 
+    let load_exports_once = move || {
+        spawn_local(async move {
+            if let Ok(view) =
+                api::get_json::<ImportExportsView>("/api/agents/import/exports").await
+            {
+                exports_preview.set(view.exports);
+            }
+        });
+    };
+
+    // Only react when linked-owner availability actually transitions, not on every 5s poll.
+    let can_read_import = Memo::new(move |_| {
+        link.get()
+            .is_some_and(|l| l.linked && l.is_linked_account)
+    });
+
     Effect::new(move |_| {
-        let can_read_import = link
-            .get()
-            .is_some_and(|l| l.linked && l.is_linked_account);
-        if can_read_import {
+        if can_read_import.get() {
             load_import();
+            load_exports_once();
         } else {
             status.set(None);
+            exports_preview.set(Vec::new());
         }
     });
 
@@ -310,9 +330,6 @@ pub fn MoveFromHerdrCard(
                 if !link_view.linked {
                     return view! {
                         <div class="agents-move-card__body">
-                            <p class="agents-muted">
-                                "Press Start to link herdr to your account. The first account to link owns the connection."
-                            </p>
                             <div class="agents-actions">
                                 <button
                                     type="button"
@@ -334,7 +351,7 @@ pub fn MoveFromHerdrCard(
                         .unwrap_or_else(|| "another account".into());
                     return view! {
                         <p class="agents-muted" data-linked-notice="true">
-                            {format!("herdr is linked to {who}. Only that account can run history import.")}
+                            {format!("Linked to {who}.")}
                         </p>
                     }.into_any();
                 }
@@ -343,20 +360,26 @@ pub fn MoveFromHerdrCard(
                 let st = status.get().unwrap_or_default();
                 let space_count = ov.as_ref().map(|o| o.spaces.len()).unwrap_or(0);
                 let task_count = ov.as_ref().map(|o| o.tasks.len()).unwrap_or(0);
-                let artifact_count = ov.as_ref().map(|o| o.artifacts.len()).unwrap_or(0);
+                let chat_count = ov
+                    .as_ref()
+                    .map(|o| {
+                        o.spaces.iter().filter(|s| s.coordinator.is_some()).count()
+                            + o.tasks.iter().filter(|t| t.chat.is_some()).count()
+                    })
+                    .unwrap_or(0);
                 let run = st.run.clone();
                 let run_state = run.as_ref().map(|r| r.state.clone()).unwrap_or_default();
                 let is_running = run_state == "running";
-                let exports = st.exports.clone();
+                let exports = exports_preview.get();
 
                 view! {
                     <div class="agents-move-card__body">
                         <p class="agents-move-found">
                             {format!(
-                                "Found {space_count} {}, {task_count} {}, {artifact_count} {}.",
+                                "Found {space_count} {}, {task_count} {}, {chat_count} {}.",
                                 if space_count == 1 { "space" } else { "spaces" },
                                 if task_count == 1 { "task" } else { "tasks" },
-                                if artifact_count == 1 { "artifact" } else { "artifacts" },
+                                if chat_count == 1 { "chat" } else { "chats" },
                             )}
                         </p>
 

@@ -659,7 +659,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         // Shell UI pages, notifications, companion & chat (shell_routes.rs)
         blocked("GET", "/notifications", InternalTransport),
         blocked("GET", "/agents", InternalTransport),
-        blocked("GET", "/agents/{*rest}", InternalTransport),
+        blocked("GET", "/agents/space/{space}", InternalTransport),
         read(
             "GET",
             "/api/agents/link",
@@ -688,6 +688,11 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "GET",
             "/api/agents/import",
             "Read agent history import state and counts",
+        ),
+        read(
+            "GET",
+            "/api/agents/import/exports",
+            "Preview per-space agent export file counts",
         ),
         blocked("POST", "/api/agents/import", SelfAuthority),
         blocked("POST", "/api/agents/import/pause", SelfAuthority),
