@@ -41,23 +41,24 @@ After the full build, the person can:
 
 ## 1. What already exists
 
-| Seam                        | What it does today                                                                                                                                                                                                             | Where                                                                     | Mark                |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | ------------------- |
-| Per-account agent folders   | Each account gets `accounts/<id>/work`, `agent-home` and `run` under the runner root, made 0700                                                                                                                                | `agents/src/runner.rs:59`, `:217`, `:347-355`                             | read in code        |
-| Runner root location        | Set by a server launch option, so whether it sits inside the instance folder depends on the install                                                                                                                            | `shell/app/src/main.rs:264`                                               | read in code        |
-| File confinement (Linux)    | `moss-confine` applies a Landlock allow list to itself, then becomes the agent. Everything the agent starts inherits it                                                                                                        | `agents/src/confine.rs:1-8`, `:65`, `:161`                                | read in code        |
-| What confinement allows     | System folders read-only; a few device nodes; the account's `work`, `agent-home`, `run` and sign-in folder writable                                                                                                            | `agents/src/confine.rs:33`, `:44`; `agents/src/runner.rs:398-419`         | read in code        |
-| What confinement leaves     | Files only, Landlock ABI V3. No network rules. `/proc` readable. Session bus reachable. No new pseudo-terminals. Shared `/tmp` withheld; private TMPDIR instead                                                                | `agents/src/confine.rs:37-43`, `:91-100`, `:134`; `runner.rs:376`         | read in code        |
-| Other systems               | macOS and Windows confine nothing; `status()` says so                                                                                                                                                                          | `agents/src/confine.rs:9-15`, `:101-123`                                  | read in code        |
-| Shell commands              | Agent shell tools always ask                                                                                                                                                                                                   | `agents/src/policy.rs:75`, `:394`                                         | read in code        |
-| Tool gateway                | Moss tools reach the agent through `moss-tool-gateway`, which the agent starts as its tool server, so it runs inside the agent's confinement                                                                                   | `agents/src/runner.rs:400`, `:492-493`; `confine.rs:4-6`                  | read in code        |
-| Terminals                   | A real pseudo-terminal with the same confinement, used today only for agent sign-in                                                                                                                                            | `agents/src/terminal.rs:1-4`; `shell/app/src/agent_signin.rs:889`         | read in code        |
-| Server file access          | `VaultContext` confines server I/O to the acting user's vault, follows no links, writes 0600. Known gap: a folder swapped for a link between check and open                                                                    | `vault/src/lib.rs:1-17`, `:341`, `:346`                                   | read in code        |
-| Sandboxed screens           | Module screens load in an iframe with `sandbox allow-scripts allow-forms` (opaque origin, no cookies) and a CSP of `default-src 'none'`. The parent holds the session and makes API calls for the frame through a message port | `module-host/src/frame.rs:14`, `:75`; `module-ui/web/host-bridge.mjs:1-5` | read in code        |
-| Agents Artifacts tab        | Lists herdr's artifacts for the linked account (id, title, space, time, author). Moss stores none of them                                                                                                                      | `agent-backend/src/lib.rs:82-95`; `shell/ui/src/agents_pages.rs:1079`     | read in code        |
-| Backup                      | Copies the whole instance folder except a fixed list                                                                                                                                                                           | `backup/src/lib.rs:31-51`, `:83`                                          | read in code        |
-| Account export              | Includes only `.md` files from the owner's vault                                                                                                                                                                               | `host-jobs/src/export_vault.rs:15`                                        | read in code        |
-| Library, app state, publish | Nothing                                                                                                                                                                                                                        | —                                                                         | searched, not found |
+| Seam                        | What it does today                                                                                                                                                                                                             | Where                                                                         | Mark                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------- |
+| Per-account agent folders   | Each account gets `accounts/<id>/work`, `agent-home` and `run` under the runner root, made 0700                                                                                                                                | `agents/src/runner.rs:59`, `:217`, `:347-355`                                 | read in code        |
+| Runner root location        | Set by a server launch option, so whether it sits inside the instance folder depends on the install                                                                                                                            | `shell/app/src/main.rs:264`                                                   | read in code        |
+| File confinement (Linux)    | `moss-confine` applies a Landlock allow list to itself, then becomes the agent. Everything the agent starts inherits it                                                                                                        | `agents/src/confine.rs:1-8`, `:65`, `:161`                                    | read in code        |
+| What confinement allows     | System folders read-only; a few device nodes; the account's `work`, `agent-home`, `run` and the agent's sign-in folder (which holds its credentials) writable                                                                  | `agents/src/confine.rs:33`, `:44`; `agents/src/runner.rs:398-419`, `:408-415` | read in code        |
+| What confinement leaves     | Files only, Landlock ABI V3. No network rules. `/proc` readable. Session bus reachable. No new pseudo-terminals. Shared `/tmp` withheld; private TMPDIR instead                                                                | `agents/src/confine.rs:37-43`, `:91-100`, `:134`; `runner.rs:376`             | read in code        |
+| Other systems               | macOS and Windows confine nothing; `status()` says so                                                                                                                                                                          | `agents/src/confine.rs:9-15`, `:101-123`                                      | read in code        |
+| Shell commands              | Agent shell tools always ask                                                                                                                                                                                                   | `agents/src/policy.rs:75`, `:394`                                             | read in code        |
+| Tool gateway                | Moss tools reach the agent through `moss-tool-gateway`, which the agent starts as its tool server, so it runs inside the agent's confinement. It holds no tools and only forwards list and call; reading files would be new    | `agents/src/runner.rs:400`, `:492-493`; `confine.rs:4-6`; `gateway.rs:1-6`    | read in code        |
+| Terminals                   | A real pseudo-terminal with the same confinement. Its only caller found today is agent sign-in                                                                                                                                 | `agents/src/terminal.rs:1-4`; `shell/app/src/agent_signin.rs:889`             | read in code        |
+| Server file access          | `VaultContext` confines server I/O to the acting user's vault, follows no links, writes 0600. Known gap: a folder swapped for a link between check and open                                                                    | `vault/src/lib.rs:1-17`, `:341`, `:346`                                       | read in code        |
+| Sandboxed screens           | Module screens load in an iframe with `sandbox allow-scripts allow-forms` (opaque origin, no cookies) and a CSP of `default-src 'none'`. The parent holds the session and makes API calls for the frame through a message port | `module-host/src/frame.rs:14`, `:75`; `module-ui/web/host-bridge.mjs:1-5`     | read in code        |
+| Log secret masking          | Masks token-shaped words in agent error lines before logging. It has no refuse mode and no file scanning                                                                                                                       | `agents/src/redact.rs:1-4`                                                    | read in code        |
+| Agents Artifacts tab        | Lists herdr's artifacts for the linked account (id, title, space, time, author). Moss stores none of them                                                                                                                      | `agent-backend/src/lib.rs:82-95`; `shell/ui/src/agents_pages.rs:1079`         | read in code        |
+| Backup                      | Copies the whole instance folder except a fixed list                                                                                                                                                                           | `backup/src/lib.rs:31-51`, `:83`                                              | read in code        |
+| Account export              | Includes only `.md` files from the owner's vault                                                                                                                                                                               | `host-jobs/src/export_vault.rs:15`                                            | read in code        |
+| Library, app state, publish | Nothing                                                                                                                                                                                                                        | —                                                                             | searched, not found |
 
 ## 2. Rulings this design keeps
 
@@ -112,7 +113,7 @@ accounts/<id>/work/
 | Who                   | Today                    | This design                                                                                                                              |
 | --------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Moss's agent          | Every shell command asks | Unchanged in Phases 1-2. Phase 3 may let commands run unasked **only** inside a confined process that also has no network (kill gate K2) |
-| The person (terminal) | Only for agent sign-in   | A workspace terminal is Drive level. It waits for the harness device check (harness note 3.2) and is not built here                      |
+| The person (terminal) | Agent sign-in only       | A workspace terminal is Drive level. It waits for the harness device check (harness note 3.2) and is not built here                      |
 
 Why network decides it: a fenced command that can still reach the internet can upload anything in
 the workspace. Landlock V3 has no network rules (read in code, `confine.rs:134`). V4 matches TCP
@@ -137,13 +138,25 @@ The agent can put anything in `work/`, including links into other folders. The s
 confined. So the server must never serve, or even open, a Library file by path from an
 agent-writable folder.
 
-| Option                                                                                                                                          | For                                                                        | Against                                                                   |
-| ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| **A. The agent calls a `library_publish` tool; the gateway reads the files inside the agent's confinement and streams the bytes** (recommended) | The reader can see only what the agent can see. No server path walk at all | Bytes cross the gateway socket; large files need chunking                 |
-| B. The server opens the agent's folder through a vault `Root`                                                                                   | Reuses no-link opening                                                     | Runs unconfined; the known swap-for-a-link gap (`vault/src/lib.rs:15-17`) |
+| Option                                                                                                                                          | For                                                                        | Against                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A. The agent calls a `library_publish` tool; the gateway reads the files inside the agent's confinement and streams the bytes** (recommended) | The reader can see only what the agent can see. No server path walk at all | A new gateway capability. The agent can also see its sign-in credentials, so the reader needs its own fence. Bytes cross the socket; large files need chunking |
+| B. The server opens the agent's folder through a vault `Root`                                                                                   | Reuses no-link opening                                                     | Runs unconfined; the known swap-for-a-link gap (`vault/src/lib.rs:15-17`)                                                                                      |
+
+The gateway's publish reader is a new capability, and it gets its own fence (all proposed):
+
+- It reads only beneath `work/library/<draft>/`, resolved once at the start of the call.
+- It opens every file and folder without following links, so a link to the sign-in folder or
+  anywhere else is refused, not read.
+- It reads regular files only, and the server checks the byte count and digest it receives.
+- The tool's approval class is decided in the plan. The tool is in the Moss family, which is allowed
+  unasked today (`policy.rs:393`), and publishing only copies what the agent already wrote, so the
+  recommendation is unasked with the chat card as the record.
 
 The server stores each publish as a new immutable version through `VaultContext` under
-`library/<item>/<version>/`, and records it in owner-only rows (4.5).
+`library/<item>/<version>/`, and records it in owner-only rows (4.5). Files are written first and the row last, so a half
+publish leaves no visible version; a daily sweep removes unreferenced version folders (proposed).
+Version folders are not notes: they stay out of Notes, search, indexing and the notes export.
 
 ### 4.3 Showing an item
 
@@ -152,10 +165,21 @@ The server stores each publish as a new immutable version through `VaultContext`
 - Its CSP is tighter than the module frame's: `default-src 'none'`, scripts and styles only from the
   version's own path, `img-src` only the version's own path and `data:`, **no `connect-src`**,
   `form-action 'none'`, `frame-ancestors 'self'`. Pages get no script source at all.
+- The CSP header itself carries the `sandbox` directive (`sandbox allow-scripts allow-forms` for apps,
+  bare `sandbox` for pages), as the module frame does (`frame.rs:75`). The iframe attribute alone is
+  not enough, because a person or a link can open the route directly in a tab, and without the
+  header the agent's scripts would then run with Moss's origin and session.
+- It copies the module frame's other headers (`frame.rs:76-80`): no-referrer, no-store, nosniff.
+- The server checks each file's digest against the version row before serving it.
 - The frame keeps `sandbox allow-scripts allow-forms` with no `allow-same-origin`, so it has no
   cookies, storage or session (read in code for module frames, `frame.rs:14`; proposed here).
-- The parent screen talks to an app through the existing message-port bridge, extended with three
-  calls: read state, write state, and (Phase 3) ask to run a Moss tool.
+- The parent screen talks to an app through the existing message-port bridge, with a Library
+  variant. The general `request` call that module frames use is not offered. The variant has three
+  calls: read state, write state, and (Phase 3) ask to run a Moss tool. State calls carry no item
+  id; the parent binds them to the item it is showing, so an app cannot reach another item's state.
+- The frame gets no network from CSP, but CSP does not cover every channel. WebRTC, prefetch hints
+  and top-level navigation are tested separately in Phase 2, and W3 claims only what those tests
+  show.
 
 ### 4.4 App state
 
@@ -164,6 +188,10 @@ The server stores each publish as a new immutable version through `VaultContext`
 - Publishing a new version keeps the state. Restoring an old version keeps it too, with a note if
   the old version declares a different state shape.
 - Size warns, never refuses (Q5).
+- A runaway app is different from a big one. The server keeps a per-item write rate limit and a
+  hard ceiling far above any real app (both numbers set in the plan). These protect the server from
+  a looping script; they are abuse protection, not a size cap, so the warn-never-refuse ruling still
+  governs normal use. A refusal names the app and offers to reset its state.
 
 ### 4.5 Data (decision-level DDL, owner-only)
 
@@ -211,7 +239,19 @@ carry item and owner ids only.
 | B. Library also shows herdr's artifacts live, read through, under an Agents filter                                                           | One place to look now                                      | Depends on herdr being reachable; herdr artifacts have no state |
 | C. Copy herdr artifacts into the Library                                                                                                     | One place, works offline                                   | Breaks the stage 1 ruling                                       |
 
-### 4.7 Fork: core screen or module
+### 4.7 Who may do what
+
+The harness's Look, Talk and Drive levels govern reach into agent sessions. The Library is the
+person's own data in Moss, so it follows the rule for notes until the harness rules otherwise:
+
+| Action                           | Needs                                                              |
+| -------------------------------- | ------------------------------------------------------------------ |
+| List and open items              | Signed in                                                          |
+| Save app state, restore, archive | Signed in (an edit of the person's own data, like a note)          |
+| Approve an app's tool call       | Signed in today; Talk level (approved device) once harness lands   |
+| Publish                          | Only Moss's agent, through its gateway; no browser route publishes |
+
+### 4.8 Fork: core screen or module
 
 Core, recommended. The Library needs the agent gateway, the vault and a frame route that only the
 server can serve. A module package runs in its own sandbox and reaches none of those.
@@ -219,11 +259,24 @@ server can serve. A module package runs in its own sandbox and reaches none of t
 ## 5. Groundwork for "Moss builds Moss"
 
 - An app's manifest uses the same screen fields as a UI-only module package, so a Library app can
-  later be packaged without rewriting (proposed; the package format is read in code,
-  `module-host/src/frame.rs:16-21`).
+  later be packaged without rewriting (proposed; the module screen record with title, source and
+  sandbox is read in code, `module-host/src/frame.rs:14-21`).
 - Turning an app into an installed module, or changing Moss's own code, goes through the approved
   "proposed change" flow (Moss runs itself, piece 4). This spec builds neither.
 - The `projects/` folder is where a separate working copy of Moss's source would live for that flow.
+
+## 5a. Relation to Moss Computer
+
+Moss Computer (`2026-10-23-moss-computer-persistent-desktop.md`) is a container desktop, browser and
+terminal for the owner, which Moss can also drive. Its own status says Moss integration is not yet
+qualified. This design complements it and does not compete:
+
+- Moss Computer gives a person a whole desktop; this gives Moss's agent a fenced folder and gives the
+  person a place to keep what Moss made.
+- Option C in 3.1 is the same kind of boundary as Moss Computer. If Computer qualifies, the
+  workspace folder can be mounted as one of its designated folders, and Library items stay where
+  they are.
+- Both keep files and drop running processes (its settled decision 3).
 
 ## 6. Invariants
 
@@ -231,12 +284,17 @@ server can serve. A module package runs in its own sandbox and reaches none of t
   the browser. Library files are read by item id and version only.
 - **W2** Library items, versions and app state are owner-only under row-level security. No admin
   route reads another person's Library.
-- **W3** A Library frame has no session, no cookies and no network. Everything it reads or saves goes
-  through the parent and the person's own session.
+- **W3** A Library frame has no session and no cookies, by the `sandbox` directive in both the
+  iframe and the CSP header. It has no `fetch`, XHR or WebSocket access, by CSP. Other channels
+  (WebRTC, prefetch, navigation) are claimed only after Phase 2's tests show them blocked. State
+  and tool calls go through the parent, bound to the item shown.
 - **W4** An app's request to run a Moss tool goes through the same approval path as chat, marked as
   coming from that app. The app cannot approve itself.
-- **W5** No secret is written to the workspace, the Library or app state. Publish runs Moss's secret
-  cleaner over text files and refuses on a hit, naming the file.
+- **W5** Moss writes no secret it holds into the workspace, the Library or app state. Publish adds
+  a scanner (proposed, new code; today's log masker in `agents/src/redact.rs` does not refuse or
+  scan files) that checks text files for secret-shaped strings and refuses on a hit, naming the
+  file. It does not see secrets inside PDFs, images, other binary files or encoded text, so it is a
+  guard against accidents, not a proof that nothing leaked.
 - **W6** Job payloads carry ids only.
 - **W7** Screens claim only the confinement `status()` reports for this system. On an unenforced
   system the workspace says so in plain words (Q4).
@@ -295,14 +353,14 @@ Recommendation first in each.
 
 Each phase ships alone and is judged before the next is planned in detail.
 
-| Phase | Builds                                                                                                                                                     | Exit proof                                                                                                                                                                                                                                                                                                                  |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0a    | This spec approved; Q1-Q7 answered; task issue opened                                                                                                      | Ben's approval on the pull request                                                                                                                                                                                                                                                                                          |
-| 0b    | Mockups of section 7                                                                                                                                       | Ben's approval                                                                                                                                                                                                                                                                                                              |
-| 1     | Folder contract; runner root inside the instance folder for new installs; backup coverage check; tables; `library_publish`; Library list and document view | Live: Moss writes a report in one chat, it appears in Library, survives a server restart and a backup-restore, and a second account cannot list or open it (403). Negative controls observed failing with each guard removed: publish of a link pointing outside `work/`, another account's id, a secret sentinel in a file |
-| 2     | Pages and apps in the frame route; app state; versions and restore; PDF spike result                                                                       | Live: an app saves state, the browser is closed, state is back next day; a script in a page does not run; an app's `fetch` to any address is blocked by CSP (observed in the browser console); restore of an old version keeps state                                                                                        |
-| 3     | App tool calls through approvals; chat card; workspace status screen                                                                                       | Live: an app's tool call raises the normal approval card and does nothing on refuse                                                                                                                                                                                                                                         |
-| 4     | Only if K2 passes and Q2 says so: unasked shell inside a no-network fence                                                                                  | A confined command cannot reach any network address (TCP, UDP, DNS), observed failing with the fence removed                                                                                                                                                                                                                |
+| Phase | Builds                                                                                                                                                     | Exit proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0a    | This spec approved; Q1-Q7 answered; task issue opened                                                                                                      | Ben's approval on the pull request                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 0b    | Mockups of section 7                                                                                                                                       | Ben's approval                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 1     | Folder contract; runner root inside the instance folder for new installs; backup coverage check; tables; `library_publish`; Library list and document view | Live: Moss writes a report in one chat, it appears in Library, survives a server restart and a backup-restore, and a second account cannot list or open it (404, as if it did not exist). Negative controls observed failing with each guard removed: publish of a link pointing outside `work/`, a link into the sign-in folder, another account's id, a secret sentinel in a file                                                                                                                                                                   |
+| 2     | Pages and apps in the frame route; app state; versions and restore; PDF spike result                                                                       | Live: an app saves state, the browser is closed, state is back next day; a script in a page does not run; an app's `fetch` to any address is blocked by CSP (observed in the browser console); WebRTC, prefetch and top-level navigation attempts are tried and their result recorded; opening the frame route directly in a tab leaves the app without the Moss origin or session (control: remove the header `sandbox` directive and watch it gain them); an app writing in a tight loop hits the rate limit; restore of an old version keeps state |
+| 3     | App tool calls through approvals; chat card; workspace status screen                                                                                       | Live: an app's tool call raises the normal approval card and does nothing on refuse                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 4     | Only if K2 passes and Q2 says so: unasked shell inside a no-network fence                                                                                  | A confined command cannot reach any network address (TCP, UDP, DNS), observed failing with the fence removed                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Every gate command in the plan is unpiped with an expected exit code, and DB-touching runs go through
 the `verify-gate` skill. Browser proof runs through the Rust app on a live dev instance (live-path
