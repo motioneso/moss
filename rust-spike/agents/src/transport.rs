@@ -17,6 +17,55 @@ use tokio::sync::{mpsc, Mutex};
 
 use crate::driver::{AgentError, LaunchSpec};
 
+// Codex persists OAuth tokens in CODEX_HOME rather than launch variables. Read that exact
+// bounded, regular file before launch and again for each output line so refreshed tokens are
+// hidden too. No token is added to argv or environment. Refuse links/special files.
+fn codex_tokens(path: &std::path::Path) -> Vec<String> {
+    use std::io::Read;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let read = || -> Option<Value> {
+        let file = options.open(path).ok()?;
+        let metadata = file.metadata().ok()?;
+        if !metadata.is_file() || metadata.len() > 1024 * 1024 {
+            return None;
+        }
+        let mut raw = Vec::new();
+        file.take(1024 * 1024 + 1).read_to_end(&mut raw).ok()?;
+        if raw.len() > 1024 * 1024 {
+            return None;
+        }
+        serde_json::from_slice(&raw).ok()
+    };
+    let Some(value) = read() else { return vec![] };
+    [
+        value.get("OPENAI_API_KEY"),
+        value.pointer("/tokens/access_token"),
+        value.pointer("/tokens/refresh_token"),
+        value.pointer("/tokens/id_token"),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_str)
+    .filter(|s| !s.is_empty())
+    .map(str::to_owned)
+    .collect()
+}
+fn remember_codex_tokens(secrets: &mut Vec<String>, path: Option<&std::path::Path>) {
+    if let Some(path) = path {
+        for token in codex_tokens(path) {
+            if !secrets.contains(&token) {
+                secrets.push(token);
+            }
+        }
+    }
+}
+
 /// A running agent process with framed JSON lines in both directions.
 pub struct JsonLines {
     child: Child,
@@ -46,6 +95,22 @@ impl JsonLines {
             cmd.env(k, v);
         }
 
+        let mut secrets: Vec<String> = spec
+            .env
+            .iter()
+            .filter(|(k, _)| {
+                matches!(
+                    k.as_str(),
+                    "MOSS_AI_KEY" | "CLAUDE_CODE_OAUTH_TOKEN" | "ANTHROPIC_AUTH_TOKEN"
+                )
+            })
+            .map(|(_, v)| v.clone())
+            .collect();
+        let codex_auth = (spec.kind == crate::driver::AgentKind::Codex)
+            .then(|| spec.env.iter().find(|(key, _)| key == "CODEX_HOME"))
+            .flatten()
+            .map(|(_, home)| std::path::Path::new(home).join("auth.json"));
+        remember_codex_tokens(&mut secrets, codex_auth.as_deref());
         let mut child = cmd
             .spawn()
             .map_err(|e| AgentError::Launch(format!("{}: {e}", spec.program.display())))?;
@@ -54,6 +119,8 @@ impl JsonLines {
         let stdin = child.stdin.take().expect("piped stdin");
 
         let (tx, rx) = mpsc::channel(256);
+        let mut error_secrets = secrets.clone();
+        let error_codex_auth = codex_auth.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = lines.next_line().await {
@@ -62,7 +129,15 @@ impl JsonLines {
                     continue;
                 }
                 // Non-JSON lines (banners, stray logs) are dropped, never parsed as protocol.
-                if let Ok(v) = serde_json::from_str::<Value>(line) {
+                if let Ok(mut v) = serde_json::from_str::<Value>(line) {
+                    remember_codex_tokens(&mut secrets, codex_auth.as_deref());
+                    // Bound refresh history; stop delivering rather than forget an old secret.
+                    if secrets.len() > 256 {
+                        break;
+                    }
+                    for secret in &secrets {
+                        crate::credential::scrub(&mut v, secret);
+                    }
                     if tx.send(v).await.is_err() {
                         break;
                     }
@@ -76,8 +151,18 @@ impl JsonLines {
         tokio::spawn(async move {
             let mut lines = BufReader::new(stderr).lines();
             while let Ok(Some(line)) = lines.next_line().await {
+                remember_codex_tokens(&mut error_secrets, error_codex_auth.as_deref());
+                if error_secrets.len() > 256 {
+                    break;
+                }
                 let mut t = tail.lock().await;
-                t.push(crate::redact::redact_line(&line));
+                let mut safe = line;
+                for secret in &error_secrets {
+                    if !secret.is_empty() {
+                        safe = safe.replace(secret, "[hidden]");
+                    }
+                }
+                t.push(crate::redact::redact_line(&safe));
                 if t.len() > 20 {
                     t.remove(0);
                 }
@@ -148,9 +233,19 @@ pub struct JsonRpc {
 /// Something the agent sent that is not a response to one of our requests.
 #[derive(Debug, Clone)]
 pub enum Inbound {
-    Notification { method: String, params: Value },
-    Request { id: Value, method: String, params: Value },
-    Response { id: u64, result: Result<Value, Value> },
+    Notification {
+        method: String,
+        params: Value,
+    },
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+    },
+    Response {
+        id: u64,
+        result: Result<Value, Value>,
+    },
 }
 
 impl JsonRpc {
@@ -182,7 +277,12 @@ impl JsonRpc {
             .await
     }
 
-    pub async fn respond_error(&self, id: Value, code: i64, message: &str) -> Result<(), AgentError> {
+    pub async fn respond_error(
+        &self,
+        id: Value,
+        code: i64,
+        message: &str,
+    ) -> Result<(), AgentError> {
         self.lines
             .send(&json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}))
             .await
@@ -195,7 +295,12 @@ impl JsonRpc {
 
     /// Send a request and wait for its answer, answering nothing else on the way. Only for
     /// setup calls, before any turn can raise an approval.
-    pub async fn call(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, AgentError> {
+    pub async fn call(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, AgentError> {
         let id = self.start_request(method, params).await?;
         if let Some(v) = self.parked.remove(&id) {
             return response_result(method, v);
@@ -206,7 +311,8 @@ impl JsonRpc {
                     return result.map_err(|e| AgentError::Rpc(format!("{method}: {e}")));
                 }
                 Inbound::Response { id: other, result } => {
-                    self.parked.insert(other, result.unwrap_or_else(|e| json!({"error": e})));
+                    self.parked
+                        .insert(other, result.unwrap_or_else(|e| json!({"error": e})));
                 }
                 Inbound::Request { id, method: m, .. } => {
                     // No approval is expected during setup; refuse rather than guess.
@@ -247,5 +353,134 @@ fn classify(v: Value) -> Inbound {
             };
             Inbound::Response { id, result }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod credential_boundary_tests {
+    use super::*;
+    #[tokio::test]
+    async fn an_agent_echo_is_removed_before_protocol_and_error_delivery() {
+        let secret = "opaque-boundary-sentinel";
+        let spec = LaunchSpec {
+            kind: crate::driver::AgentKind::OpenCode,
+            program: "/bin/sh".into(),
+            cwd: "/".into(),
+            env: vec![("MOSS_AI_KEY".into(), secret.into())],
+            model: None,
+            tools: None,
+            confinement: None,
+        };
+        let args=vec!["-c".into(),r#"printf '%s\n' "$MOSS_AI_KEY" >&2; printf '{"text":"%s","args":{"%s":"%s"}}\n' "$MOSS_AI_KEY" "$MOSS_AI_KEY" "$MOSS_AI_KEY""#.into()];
+        let mut child = JsonLines::spawn(&spec, &args).unwrap();
+        let event = child.recv(Duration::from_secs(5)).await.unwrap();
+        assert!(
+            !event.to_string().contains(secret),
+            "credential escaped the protocol boundary"
+        );
+        let end = tokio::time::Instant::now() + Duration::from_secs(1);
+        let errors = loop {
+            let errors = child.stderr_summary().await;
+            if !errors.is_empty() || tokio::time::Instant::now() >= end {
+                break errors;
+            }
+            tokio::task::yield_now().await;
+        };
+        assert!(!errors.is_empty());
+        assert!(
+            !errors.contains(secret),
+            "credential escaped the error boundary"
+        );
+        child.shutdown().await;
+    }
+    #[tokio::test]
+    async fn codex_file_tokens_and_midturn_refresh_are_hidden_at_the_process_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = dir.path().join("auth.json");
+        let original = [
+            "opaque-codex-access",
+            "opaque-codex-refresh",
+            "opaque-codex-id",
+        ];
+        std::fs::write(
+            &auth,
+            serde_json::to_vec(&json!({"tokens":{
+                "access_token":original[0],"refresh_token":original[1],"id_token":original[2]
+            }}))
+            .unwrap(),
+        )
+        .unwrap();
+        let spec = LaunchSpec {
+            kind: crate::driver::AgentKind::Codex,
+            program: "/usr/bin/python3".into(),
+            cwd: dir.path().into(),
+            env: vec![(
+                "CODEX_HOME".into(),
+                dir.path().to_string_lossy().into_owned(),
+            )],
+            model: None,
+            tools: None,
+            confinement: None,
+        };
+        let script = r#"import os,json,sys
+from pathlib import Path
+p=Path(os.environ['CODEX_HOME'])/'auth.json'
+def emit():
+ t=json.loads(p.read_text())['tokens']
+ print(json.dumps({'text':' '.join(t.values()),'args':{v:v for v in t.values()}}),flush=True)
+ print(' '.join(t.values()),file=sys.stderr,flush=True)
+emit()
+sys.stdin.readline()
+p.write_text(json.dumps({'tokens':{'access_token':'refreshed-codex-access','refresh_token':'refreshed-codex-refresh','id_token':'refreshed-codex-id'}}))
+emit()
+"#;
+        let mut child =
+            JsonLines::spawn(&spec, &["-I".into(), "-c".into(), script.into()]).unwrap();
+        let first = child
+            .recv(Duration::from_secs(5))
+            .await
+            .unwrap()
+            .to_string();
+        assert!(
+            original.iter().all(|token| !first.contains(token)),
+            "Codex login escaped into chat"
+        );
+        child.send(&json!({"continue":true})).await.unwrap();
+        let second = child
+            .recv(Duration::from_secs(5))
+            .await
+            .unwrap()
+            .to_string();
+        let refreshed = [
+            "refreshed-codex-access",
+            "refreshed-codex-refresh",
+            "refreshed-codex-id",
+        ];
+        assert!(
+            refreshed.iter().all(|token| !second.contains(token)),
+            "Codex refresh escaped into chat"
+        );
+        let end = tokio::time::Instant::now() + Duration::from_secs(1);
+        loop {
+            if child.stderr_summary().await.matches("[hidden]").count() >= 6
+                || tokio::time::Instant::now() >= end
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        let errors = child.stderr_summary().await;
+        assert!(
+            errors.matches("[hidden]").count() >= 6,
+            "both stderr emissions must arrive"
+        );
+        assert!(
+            original
+                .iter()
+                .chain(&refreshed)
+                .all(|token| !errors.contains(token)),
+            "Codex login escaped into errors"
+        );
+        child.shutdown().await;
     }
 }

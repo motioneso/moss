@@ -25,6 +25,7 @@ ENTRIES = [
         "kit-evening-planning",
     ]),
 ]
+ENTRIES.append(WEB / "src/notifications/notifications.css")
 ENTRIES.append(ROOT / "rust-spike/module-ui/web/dialog.css")
 ALIASES = {"@moss/ui/styles.css": ROOT / "packages/ui/src/styles.css"}
 IMPORT = re.compile(r'@import\s+"([^"]+)";')
@@ -47,6 +48,7 @@ out.mkdir(parents=True, exist_ok=True)
 seen: set = set()
 (out / "app.css").write_text(
     "\n".join(flatten(p, seen) for p in ENTRIES) + "\n" + (Path(__file__).parent / "shell-extra.css").read_text() + "\n" + (Path(__file__).parent / "module-catalog.css").read_text()
+    + "\n" + (Path(__file__).parent / "settings-frame.css").read_text()
 )
 for folder in ["fonts", "textures"]:
     shutil.copytree(WEB / "public" / folder, out / folder, dirs_exist_ok=True)
