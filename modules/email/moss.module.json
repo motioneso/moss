@@ -313,7 +313,7 @@
     },
     {
       "id": "email.ask-first",
-      "description": "Email owns the email.draftReply and email.sendReply chat tools (calling Connectors' public mail-write API) and the Ask me first section in Email settings (Save a draft and Send a reply, both on by default). Each switch asks the person first with a card when on, or runs without a card and shows a done receipt when off.",
+      "description": "Email owns the Gmail chat tools (draft, send, reply all, forward, archive, label, mark read and delete, calling Connectors' public mail API) and the Ask me first section in Email settings. It has one switch each for Save a draft, Send a reply, Send a new email, Forward, Archive, Label or move, Mark read or unread and Delete, all on by default. Each switch asks the person first with a card when on, or runs without a card and shows a done receipt when off.",
       "errors": [
         {
           "code": "ask-first-load-failed",
