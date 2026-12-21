@@ -614,3 +614,82 @@ fn fixtures_hold_only_example_addresses() {
         );
     }
 }
+
+fn event_url(g: &GoogleStandIn, id: &str) -> String {
+    format!("{}/calendar/v3/calendars/primary/events/{id}", g.base_url())
+}
+
+#[tokio::test]
+async fn event_attendees_carry_response_status_and_the_organiser() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let base = format!("{}/calendar/v3/calendars/primary/events", g.base_url());
+    let new = json!({"summary": "Review", "start": {"dateTime": "2026-03-06T12:00:00Z"}, "end": {"dateTime": "2026-03-06T13:00:00Z"},
+        "attendees": [{"email": "alice@example.com"}, {"email": "carol@example.com", "responseStatus": "accepted"}]});
+    let ev: Value = c.post(&base).bearer_auth(&access).json(&new).send().await.unwrap().json().await.unwrap();
+    let guests = ev["attendees"].as_array().unwrap();
+    assert_eq!(guests.len(), 3);
+    assert_eq!(guests[0]["email"], "bob@example.com");
+    assert_eq!(guests[0]["responseStatus"], "accepted");
+    assert_eq!(guests[1]["responseStatus"], "needsAction");
+    assert_eq!(guests[2]["responseStatus"], "accepted");
+}
+
+#[tokio::test]
+async fn send_updates_is_recorded_for_each_event_write() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let base = format!("{}/calendar/v3/calendars/primary/events", g.base_url());
+    let new = json!({"summary": "Sync", "start": {"dateTime": "2026-03-06T12:00:00Z"}, "end": {"dateTime": "2026-03-06T13:00:00Z"}});
+    let ev: Value = c.post(format!("{base}?sendUpdates=all")).bearer_auth(&access).json(&new).send().await.unwrap().json().await.unwrap();
+    let id = ev["id"].as_str().unwrap().to_string();
+    c.patch(format!("{base}/{id}?sendUpdates=none")).bearer_auth(&access).json(&json!({"summary": "Sync 2"})).send().await.unwrap();
+    c.delete(format!("{base}/{id}")).bearer_auth(&access).send().await.unwrap();
+    assert_eq!(
+        g.send_updates(),
+        vec![format!("POST {id} all"), format!("PATCH {id} none"), format!("DELETE {id} ")]
+    );
+}
+
+#[tokio::test]
+async fn a_guest_patch_changes_only_their_own_response() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let id = g.add_guest_event(
+        "Planning",
+        "2026-03-06T12:00:00Z",
+        "2026-03-06T13:00:00Z",
+        "alice@example.com",
+        "needsAction",
+        &[("carol@example.com", "tentative")],
+    );
+    let url = event_url(&g, &id);
+    let r = c.patch(&url).bearer_auth(&access)
+        .json(&json!({"attendees": [{"email": "bob@example.com", "responseStatus": "declined"}]}))
+        .send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let ev: Value = r.json().await.unwrap();
+    let status = |email: &str| ev["attendees"].as_array().unwrap().iter()
+        .find(|a| a["email"] == email).unwrap()["responseStatus"].clone();
+    assert_eq!(status("bob@example.com"), "declined");
+    assert_eq!(status("carol@example.com"), "tentative");
+    assert_eq!(status("alice@example.com"), "accepted");
+    // Any other change is refused, as Google refuses a non-organiser.
+    let r = c.patch(&url).bearer_auth(&access).json(&json!({"summary": "Mine now"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+}
+
+#[tokio::test]
+async fn send_updates_logs_the_client_chosen_id_and_skips_refused_writes() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let base = format!("{}/calendar/v3/calendars/primary/events", g.base_url());
+    let new = json!({"id": "jfbchosen01", "summary": "Pick", "start": {"dateTime": "2026-03-06T12:00:00Z"}, "end": {"dateTime": "2026-03-06T13:00:00Z"}});
+    c.post(format!("{base}?sendUpdates=all")).bearer_auth(&access).json(&new).send().await.unwrap();
+    let gone = c.delete(format!("{base}/nosuchevent?sendUpdates=all")).bearer_auth(&access).send().await.unwrap();
+    assert_eq!(gone.status().as_u16(), 404);
+    let guest = g.add_guest_event("Theirs", "2026-03-06T12:00:00Z", "2026-03-06T13:00:00Z", "alice@example.com", "needsAction", &[]);
+    let refused = c.patch(format!("{base}/{guest}")).bearer_auth(&access).json(&json!({"summary": "x"})).send().await.unwrap();
+    assert_eq!(refused.status().as_u16(), 403);
+    assert_eq!(g.send_updates(), vec!["POST jfbchosen01 all".to_string()]);
+}

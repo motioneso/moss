@@ -78,6 +78,8 @@ struct State_ {
     token_scope: Option<String>,
     next_token_error: Option<(u16, String)>,
     requests: Vec<String>,
+    // "METHOD eventId sendUpdates" for every event write; the value is empty when the call sent none.
+    send_updates: Vec<String>,
 }
 
 type Shared = Arc<Mutex<State_>>;
@@ -117,6 +119,7 @@ impl GoogleStandIn {
             token_scope: None,
             next_token_error: None,
             requests: vec![],
+            send_updates: vec![],
         }));
         let app = Router::new()
             .route("/token", post(token))
@@ -306,6 +309,43 @@ impl GoogleStandIn {
 
     pub fn events(&self) -> Vec<Value> {
         self.with(|s| s.events.clone())
+    }
+
+    /// Adds an event someone else organises, with this account as a guest answering `my_status`
+    /// (such as "needsAction"), plus the other guests as `(email, responseStatus)` pairs.
+    pub fn add_guest_event(
+        &self,
+        summary: &str,
+        start: &str,
+        end: &str,
+        organizer: &str,
+        my_status: &str,
+        others: &[(&str, &str)],
+    ) -> String {
+        let id = self.add_event(summary, start, end);
+        self.with(|s| {
+            let me = s.cfg.email.clone();
+            let ev = s.events.iter_mut().find(|e| e["id"] == id.as_str()).unwrap();
+            ev["creator"] = json!({"email": organizer});
+            ev["organizer"] = json!({"email": organizer});
+            let mut guests = vec![
+                json!({"email": organizer, "organizer": true, "responseStatus": "accepted"}),
+                json!({"email": me, "self": true, "responseStatus": my_status}),
+            ];
+            guests.extend(
+                others
+                    .iter()
+                    .map(|(e, st)| json!({"email": e, "responseStatus": st})),
+            );
+            ev["attendees"] = Value::Array(guests);
+        });
+        id
+    }
+
+    /// The `sendUpdates` value of every event write, as "METHOD eventId value". The value is
+    /// empty when the call did not send one.
+    pub fn send_updates(&self) -> Vec<String> {
+        self.with(|s| s.send_updates.clone())
     }
 
     /// "METHOD /path" for every API call, including refused ones.
@@ -818,6 +858,7 @@ async fn insert_event(
     State(st): State<Shared>,
     h: HeaderMap,
     Path(_cal): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
     body: Bytes,
 ) -> Response {
     guarded!(st, "POST", "/calendar/v3/calendars/{cal}/events", h);
@@ -845,6 +886,15 @@ async fn insert_event(
     for (k, v) in input.as_object().cloned().unwrap_or_default() {
         ev[k] = v;
     }
+    if input["attendees"].is_array() {
+        let me = s.cfg.email.clone();
+        ev["attendees"] = with_organizer(&input["attendees"], &me);
+    }
+    let logged_id = ev["id"].as_str().unwrap_or(&id).to_string();
+    s.send_updates.push(format!(
+        "POST {logged_id} {}",
+        q.get("sendUpdates").map_or("", String::as_str)
+    ));
     // The inserting sign-in owns the event, so events.get can tell accounts apart.
     let chosen = input["id"].as_str().map(String::from);
     let family = h
@@ -892,6 +942,7 @@ async fn patch_event(
     State(st): State<Shared>,
     h: HeaderMap,
     Path((_cal, id)): Path<(String, String)>,
+    Query(q): Query<HashMap<String, String>>,
     body: Bytes,
 ) -> Response {
     guarded!(st, "PATCH", "/calendar/v3/calendars/{cal}/events/{id}", h);
@@ -899,22 +950,52 @@ async fn patch_event(
     if s.deleted_events.contains(&id) {
         return json_response(410, fx::ERROR_410_DELETED.into());
     }
+    let me = s.cfg.email.clone();
+    let logged = format!(
+        "PATCH {id} {}",
+        q.get("sendUpdates").map_or("", String::as_str)
+    );
     let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let Some(ev) = s.events.iter_mut().find(|e| e["id"] == id.as_str()) else {
         return json_response(404, fx::ERROR_404.into());
     };
-    for (k, v) in input.as_object().cloned().unwrap_or_default() {
-        ev[k] = v;
+    let guest = ev["organizer"]["email"].as_str().is_some_and(|o| o != me);
+    let fields = input.as_object().cloned().unwrap_or_default();
+    if guest {
+        // A guest may change only their own answer, as Google enforces.
+        if fields.keys().any(|k| k != "attendees") {
+            return json_response(403, json!({"error":{"code":403,"message":"Forbidden for non-organizer","errors":[{"domain":"calendar","reason":"forbiddenForNonOrganizer","message":"Forbidden for non-organizer"}]}}).to_string());
+        }
+        let answer = input["attendees"]
+            .as_array()
+            .and_then(|a| a.iter().find(|g| g["email"] == me.as_str()))
+            .and_then(|g| g["responseStatus"].as_str().map(String::from));
+        if let (Some(answer), Some(list)) = (answer, ev["attendees"].as_array_mut()) {
+            if let Some(g) = list.iter_mut().find(|g| g["email"] == me.as_str()) {
+                g["responseStatus"] = json!(answer);
+            }
+        }
+    } else {
+        for (k, v) in fields {
+            if k == "attendees" {
+                ev[k] = with_organizer(&v, &me);
+            } else {
+                ev[k] = v;
+            }
+        }
     }
     let seq = ev["sequence"].as_i64().unwrap_or(0) + 1;
     ev["sequence"] = json!(seq);
-    json_response(200, ev.to_string())
+    let body = ev.to_string();
+    s.send_updates.push(logged);
+    json_response(200, body)
 }
 
 async fn delete_event(
     State(st): State<Shared>,
     h: HeaderMap,
     Path((_cal, id)): Path<(String, String)>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> Response {
     guarded!(st, "DELETE", "/calendar/v3/calendars/{cal}/events/{id}", h);
     let mut s = st.lock().unwrap();
@@ -926,6 +1007,39 @@ async fn delete_event(
     if s.events.len() == before {
         return json_response(404, fx::ERROR_404.into());
     }
+    s.send_updates.push(format!(
+        "DELETE {id} {}",
+        q.get("sendUpdates").map_or("", String::as_str)
+    ));
     s.deleted_events.insert(id);
     StatusCode::NO_CONTENT.into_response()
+}
+
+/// Guest list as Google stores it. Every guest answers "needsAction" until they reply, and the
+/// organiser is listed as a guest who accepted once anyone else is invited.
+fn with_organizer(sent: &Value, organizer: &str) -> Value {
+    let mut out: Vec<Value> = sent
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|mut g| {
+            if g["email"] == organizer {
+                g["organizer"] = json!(true);
+                g["self"] = json!(true);
+            }
+            if g["responseStatus"].is_null() {
+                let own = g["email"] == organizer;
+                g["responseStatus"] = json!(if own { "accepted" } else { "needsAction" });
+            }
+            g
+        })
+        .collect();
+    if !out.is_empty() && !out.iter().any(|g| g["email"] == organizer) {
+        out.insert(
+            0,
+            json!({"email": organizer, "organizer": true, "self": true, "responseStatus": "accepted"}),
+        );
+    }
+    Value::Array(out)
 }
