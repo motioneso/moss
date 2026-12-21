@@ -533,6 +533,10 @@
       "outside": "Outlook calendar API",
       "fixture": "standin"
     },
+    "email:email-understand": {
+      "outside": "model provider",
+      "fixture": "planned-model-fixture"
+    },
     "finance:finance.connect-poll": {
       "outside": "Plaid",
       "fixture": "standin"
