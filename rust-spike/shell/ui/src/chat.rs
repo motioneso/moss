@@ -605,7 +605,9 @@ pub fn ChatDrawer(
                                 open=conv_open
                                 active_key=active_agent_key
                                 on_select=Callback::new(move |chat| {
-                                    active_agent.set(Some(chat));
+                                    if active_agent.get_untracked().as_ref() != Some(&chat) {
+                                        active_agent.set(Some(chat));
+                                    }
                                     conv_open.set(false);
                                 })
                             />

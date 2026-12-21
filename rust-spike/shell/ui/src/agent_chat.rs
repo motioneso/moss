@@ -13,6 +13,7 @@ use leptos::ev;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use moss_shell_contract::strip_coordinator_setup_prefix;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -22,48 +23,6 @@ use crate::{api, icons};
 
 const POLL_WORKING: Duration = Duration::from_secs(2);
 const POLL_IDLE: Duration = Duration::from_secs(5);
-
-const SETUP_PREFIXES: &[&str] = &[
-    "You are the coordinator of one space in Herdr",
-    "You are the assistant for one space in Herdr",
-];
-
-const SETUP_CLOSERS: &[&str] = &[
-    "If the person's first message follows these instructions, it is your first ask: start on it. Otherwise say in one short line that you are ready, then wait for the person.",
-    "Otherwise say in one short line that you are ready, then wait for the person.",
-];
-
-/// JS-723 display filter: strips herdr's coordinator setup prompt from a coordinator's first
-/// message. Returns `None` if the message contains only setup text, or `Some(remainder)` if the
-/// person's actual first message follows the setup block. Never modifies stored data.
-pub fn strip_coordinator_setup_prefix(text: &str) -> Option<String> {
-    let trimmed = text.trim_start();
-    // Handle optional YAML frontmatter before the setup prompt.
-    let body = if let Some(rest) = trimmed.strip_prefix("---") {
-        if let Some(end) = rest.find("\n---") {
-            rest[end + 4..].trim_start()
-        } else {
-            trimmed
-        }
-    } else {
-        trimmed
-    };
-    if !SETUP_PREFIXES.iter().any(|p| body.starts_with(p)) {
-        return Some(text.to_string());
-    }
-    for closer in SETUP_CLOSERS {
-        if let Some(pos) = body.find(closer) {
-            let after = body[pos + closer.len()..].trim();
-            return if after.is_empty() {
-                None
-            } else {
-                Some(after.to_string())
-            };
-        }
-    }
-    // Setup prefix present with no recognisable trailing user message: hide the setup block.
-    None
-}
 
 #[derive(Deserialize, Clone, PartialEq)]
 pub struct AgentChatMessage {

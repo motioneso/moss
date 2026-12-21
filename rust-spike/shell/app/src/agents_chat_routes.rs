@@ -10,6 +10,7 @@ use axum::response::Response;
 use axum::{Extension, Json};
 use moss_agent_backend::{BackendError, ChatKey, MessageKind, OwnerId, Sender};
 use moss_chat_store::agents::{self, AgentSender, ThreadKind};
+use moss_shell_contract::is_herdr_coordinator_setup;
 use safety_core::access::AccessContext;
 use safety_core::db::DataContext;
 use safety_core::server_log::{self, Target};
@@ -18,6 +19,8 @@ use serde_json::{json, Value};
 
 use crate::agents_routes::{err_reply, json_reply, require_linked_owner, secs, AgentsApi};
 use crate::Accounts;
+
+const MAX_AGENT_SEND_BYTES: usize = 32 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -97,7 +100,10 @@ async fn stored_chat_fallback(
     let _ = cx.commit().await;
     let is_coordinator = thread.kind == ThreadKind::Coordinator;
     let unmarked_senders = thread.kind == ThreadKind::Export
-        || messages.iter().any(|m| m.sender == AgentSender::Unmarked);
+        || messages.iter().enumerate().any(|(idx, m)| {
+            !(is_coordinator && idx == 0 && is_herdr_coordinator_setup(&m.body))
+                && m.sender == AgentSender::Unmarked
+        });
     json_reply(
         StatusCode::OK,
         json!({
@@ -151,6 +157,7 @@ pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str)
     };
 
     // Determine coordinator vs task chat strictly from overview, never by parsing key text.
+    // Refuse keys not present in the live overview (spaces' coordinators or tasks' chats).
     let coordinator_space = overview
         .spaces
         .iter()
@@ -159,13 +166,15 @@ pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str)
         .tasks
         .iter()
         .find(|t| t.chat.as_ref().is_some_and(|c| c.0 == key));
+    if coordinator_space.is_none() && task_match.is_none() {
+        return err_reply(StatusCode::NOT_FOUND, "Agent chat not found");
+    }
     let is_coordinator = coordinator_space.is_some();
 
     let chat_key = ChatKey(key.to_string());
-    let _ = backend
-        .watch(&OwnerId(owner), std::slice::from_ref(&chat_key))
-        .await;
-
+    // Do NOT call `backend.watch(&[chat_key])` here: in `HerdrService`, `watch` replaces the
+    // entire background watch set maintained by the P4 keeper. The keeper already watches
+    // coordinator and open-task chats.
     let chat = match backend.chat(&OwnerId(owner), &chat_key).await {
         Ok(c) => c,
         Err(BackendError::WrongOwner) => {
@@ -194,15 +203,13 @@ pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str)
                     .map(|s| s.name.clone())
             })
         });
-    let unmarked_senders = chat
-        .messages
-        .iter()
-        .enumerate()
-        .any(|(idx, m)| !(is_coordinator && idx == 0) && m.sender == Sender::Unmarked)
-        || chat
-            .program
-            .as_deref()
-            .is_some_and(|p| p.eq_ignore_ascii_case("opencode"));
+    let unmarked_senders = chat.messages.iter().enumerate().any(|(idx, m)| {
+        !(is_coordinator && idx == 0 && is_herdr_coordinator_setup(&m.text))
+            && m.sender == Sender::Unmarked
+    }) || chat
+        .program
+        .as_deref()
+        .is_some_and(|p| p.eq_ignore_ascii_case("opencode"));
 
     json_reply(
         StatusCode::OK,
@@ -237,16 +244,21 @@ pub async fn handle_post_send(
     key: &str,
     body: Result<Json<SendAgentChatBody>, JsonRejection>,
 ) -> Response {
+    // Check linked-account ownership before inspecting the request body so non-linked accounts
+    // always receive 403 rather than 400.
+    let owner = match require_linked_owner(&api.database, access).await {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
     let Ok(Json(body)) = body else {
         return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
     };
     if body.text.trim().is_empty() {
         return err_reply(StatusCode::BAD_REQUEST, "Message text is required");
     }
-    let owner = match require_linked_owner(&api.database, access).await {
-        Ok(id) => id,
-        Err(reply) => return reply,
-    };
+    if body.text.len() > MAX_AGENT_SEND_BYTES {
+        return err_reply(StatusCode::BAD_REQUEST, "Message is too long");
+    }
     let Some(backend) = api.backend.get().await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
     };
@@ -294,8 +306,11 @@ pub async fn handle_post_send(
         Err(BackendError::Down | BackendError::WrongVersion(_)) => {
             return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
         }
-        Err(BackendError::Refused(why)) => {
-            return err_reply(StatusCode::UNPROCESSABLE_ENTITY, &why);
+        Err(BackendError::Refused(_)) => {
+            return err_reply(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "herdr refused the message",
+            );
         }
     }
 
@@ -453,7 +468,7 @@ mod tests {
         let (st, _) = read_json(handle_post_link(&api, &acc_owner).await).await;
         assert_eq!(st, StatusCode::OK);
 
-        // 1. Other signed-in account gets 403 from both GET and POST send.
+        // 1. Other signed-in account gets 403 from both GET and POST send (even with empty body).
         let (st, _) = read_json(handle_get_chat(&api, &acc_other, "p:alpha").await).await;
         assert_eq!(st, StatusCode::FORBIDDEN);
         let (st, _) = read_json(
@@ -462,7 +477,7 @@ mod tests {
                 &acc_other,
                 "p:alpha",
                 Ok(Json(SendAgentChatBody {
-                    text: "should fail".into(),
+                    text: "   ".into(),
                 })),
             )
             .await,
@@ -470,18 +485,27 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::FORBIDDEN);
 
-        // 2. Linked owner reads coordinator chat (can_send=true) and task chat (can_send=false).
+        // Seed a keeper watch list and prove reading one chat never overwrites it (Review #1).
+        let initial_watch = vec![ChatKey("p:alpha".into()), ChatKey("AL-1/worker".into())];
+        fake.watch(&OwnerId(owner_id), &initial_watch).await.unwrap();
+
+        // 2. Linked owner reads coordinator chat (can_send=true), task chat (can_send=false),
+        //    and gets 404 for a forged key not in live overview (Review #2).
         let (st, body) = read_json(handle_get_chat(&api, &acc_owner, "p:alpha").await).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(body["source"], "live");
         assert_eq!(body["is_coordinator"], true);
         assert_eq!(body["can_send"], true);
         assert_eq!(body["space_name"], "Alpha Space");
+        assert_eq!(fake.watched(), initial_watch);
 
         let (st, body) = read_json(handle_get_chat(&api, &acc_owner, "AL-1/worker").await).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(body["is_coordinator"], false);
         assert_eq!(body["can_send"], false);
+
+        let (st, _) = read_json(handle_get_chat(&api, &acc_owner, "p:not-a-real-space").await).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
 
         // 3. Linked owner gets 403 sending to a task chat key AND to a forged `p:` key not in overview.
         let (st, _) = read_json(

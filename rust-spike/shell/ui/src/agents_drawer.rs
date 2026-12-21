@@ -165,13 +165,9 @@ pub fn AgentsDrawerSection(
                 return view! {
                     <nav class="jds-navindex chatd-agents-link-row" aria-label="Agents">
                         <p class="jds-navindex__label">"Agents"</p>
-                        <ul class="jds-navindex__list">
-                            <li class="jds-navindex__row">
-                                <a class="jds-navindex__item" href="/agents">
-                                    <span class="jds-navindex__name">"Move from herdr"</span>
-                                </a>
-                            </li>
-                        </ul>
+                        <p class="chatd-conversations__empty" role="status">
+                            "herdr is not linked yet."
+                        </p>
                     </nav>
                 }.into_any();
             }
@@ -339,9 +335,6 @@ pub fn AgentsDrawerSection(
                                                     }).collect_view()}
                                                 </ul>
                                             })}
-                                            <Show when=move || is_expanded.get()>
-                                                <a class="chatd-agents-board-link" href="/agents">"Open task board"</a>
-                                            </Show>
                                         </div>
                                     }.into_any()
                                 }}

@@ -184,6 +184,29 @@ pub fn apply_appearance(theme: &str, mode: &str) {
     }
 }
 
+fn computed_task_color_hex(var: &str) -> String {
+    let raw = document()
+        .document_element()
+        .and_then(|root| window().get_computed_style(&root).ok().flatten())
+        .and_then(|style| style.get_property_value(var).ok())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    if raw.len() == 7 && raw.starts_with('#') && raw[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+        return raw;
+    }
+    // Parse rgb(r, g, b) if a browser normalises the computed property.
+    if let Some(inner) = raw.strip_prefix("rgb(").and_then(|s| s.strip_suffix(')')) {
+        let parts: Vec<u8> = inner
+            .split(',')
+            .filter_map(|p| p.trim().parse::<u8>().ok())
+            .collect();
+        if parts.len() == 3 {
+            return format!("#{:02x}{:02x}{:02x}", parts[0], parts[1], parts[2]);
+        }
+    }
+    String::new()
+}
+
 /// Applies user task dot colour overrides (or removes them to restore theme tokens).
 pub fn apply_task_colors(colors: &TaskColors) {
     use wasm_bindgen::JsCast;
@@ -813,16 +836,17 @@ pub fn AppearancePane() -> impl IntoView {
                         <Row label="Status dots">
                             <div class="you-task-colors" role="group" aria-label="Task status dot colours">
                                 {move || {
-                                    let is_dark = shown_mode() == "dark";
+                                    let _theme_trigger = current().map(|a| (a.theme, a.mode));
+                                    let _mode_trigger = shown_mode();
                                     let tc = current().map(|a| a.task_colors).unwrap_or_default();
                                     let slots = [
-                                        ("working", "Working", "jds-indicator--task-working", tc.working, if is_dark { "#eab338" } else { "#d4961a" }),
-                                        ("needsYou", "Needs you", "jds-indicator--task-needs-you", tc.needs_you, if is_dark { "#e26455" } else { "#c93b2b" }),
-                                        ("ready", "Ready", "jds-indicator--task-ready", tc.ready, if is_dark { "#49b86b" } else { "#2f8f4e" }),
-                                        ("waiting", "Waiting", "jds-indicator--task-waiting", tc.waiting, if is_dark { "#8a8576" } else { "#8b8678" }),
+                                        ("working", "Working", "jds-indicator--task-working", tc.working, "--jds-task-working"),
+                                        ("needsYou", "Needs you", "jds-indicator--task-needs-you", tc.needs_you, "--jds-task-needs-you"),
+                                        ("ready", "Ready", "jds-indicator--task-ready", tc.ready, "--jds-task-ready"),
+                                        ("waiting", "Waiting", "jds-indicator--task-waiting", tc.waiting, "--jds-task-waiting"),
                                     ];
-                                    slots.into_iter().map(|(slot, label, dot_cls, saved, default_hex)| {
-                                        let current_hex = saved.unwrap_or_else(|| default_hex.to_string());
+                                    slots.into_iter().map(|(slot, label, dot_cls, saved, css_var)| {
+                                        let current_hex = saved.unwrap_or_else(|| computed_task_color_hex(css_var));
                                         let id = format!("you-task-color-{slot}");
                                         let label_for = id.clone();
                                         view! {
