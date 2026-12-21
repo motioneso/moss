@@ -1,12 +1,12 @@
 //! Markup for the settings form. Pure rendering, so tests can render it on the server.
-use crate::model;
+use crate::model::{self, AskFirstSwitch};
 use leptos::prelude::*;
 use moss_module_ui::{Field, FormLabel};
 use serde_json::{json, Value};
 
 #[component]
 fn Switch(
-    label: &'static str,
+    label: String,
     checked: bool,
     busy: Signal<bool>,
     on_toggle: Callback<bool>,
@@ -22,10 +22,42 @@ fn Switch(
 }
 
 #[component]
+pub fn AskFirstSection(
+    switches: Vec<AskFirstSwitch>,
+    busy: Signal<bool>,
+    #[prop(default = false)] save_failed: bool,
+    on_toggle: Callback<(String, bool)>,
+) -> impl IntoView {
+    view! {
+        <section class="email-settings-section" aria-label="Ask me first">
+            <h2>"Ask me first"</h2>
+            {switches.into_iter().map(|item| {
+                let key = item.key.clone();
+                view! {
+                    <Switch
+                        label=item.label
+                        checked=item.ask
+                        busy
+                        on_toggle=Callback::new(move |on: bool| on_toggle.run((key.clone(), on)))/>
+                }
+            }).collect_view()}
+            {save_failed.then(|| view! {
+                <p class="jds-hint jds-hint--error" role="alert">
+                    "Could not save your ask-first choice. Returned to your saved setting. Try again."
+                </p>
+            })}
+        </section>
+    }
+}
+
+#[component]
 pub fn SettingsForm(
     settings: Value,
     busy: Signal<bool>,
     on_change: Callback<(String, Value)>,
+    #[prop(default = Vec::new())] ask_first: Vec<AskFirstSwitch>,
+    #[prop(default = false)] ask_first_failed: bool,
+    #[prop(default = Callback::new(|_| {}))] on_ask_first_change: Callback<(String, bool)>,
 ) -> impl IntoView {
     let flag = |key: &str| settings[key].as_bool().unwrap_or(false);
     let alerts_enabled = settings["alertsEnabled"].as_bool().unwrap_or(true);
@@ -58,9 +90,9 @@ pub fn SettingsForm(
     view! {
         <section class="email-settings-section" aria-label="Alerts">
             <h2>"Alerts"</h2>
-            <Switch label="Raise important email in chat" checked=alerts_enabled busy
+            <Switch label="Raise important email in chat".into() checked=alerts_enabled busy
                 on_toggle=toggle("alertsEnabled")/>
-            <Switch label="Quiet hours" checked=qh_enabled busy
+            <Switch label="Quiet hours".into() checked=qh_enabled busy
                 on_toggle=toggle("quietHoursEnabled")/>
             <div class="email-quiet-hours">
                 <Field><FormLabel control_id="email-quiet-start">"Start"</FormLabel>
@@ -79,7 +111,7 @@ pub fn SettingsForm(
         </section>
         <section class="email-settings-section" aria-label="Briefings">
             <h2>"Briefings"</h2>
-            <Switch label="Include important email in briefings" checked=flag("enabled") busy
+            <Switch label="Include important email in briefings".into() checked=flag("enabled") busy
                 on_toggle=toggle("enabled")/>
         </section>
         <section class="email-settings-section" aria-label="Tasks">
@@ -92,20 +124,22 @@ pub fn SettingsForm(
                     {options}
                 </select></span>
             </Field>
-            <Switch label="Suggest tasks in briefings" checked=flag("createTasks") busy
+            <Switch label="Suggest tasks in briefings".into() checked=flag("createTasks") busy
                 on_toggle=toggle("createTasks")/>
         </section>
         <section class="email-settings-section" aria-label="Replies">
             <h2>"Replies"</h2>
-            <Switch label="Suggest replies" checked=flag("suggestReplies") busy
+            <Switch label="Suggest replies".into() checked=flag("suggestReplies") busy
                 on_toggle=toggle("suggestReplies")/>
-            <Switch label="Draft replies" checked=flag("draftReplies") busy
+            <Switch label="Draft replies".into() checked=flag("draftReplies") busy
                 on_toggle=toggle("draftReplies")/>
-            <Switch label="Suggest sending replies" checked=flag("autoSend") busy
+            <Switch label="Suggest sending replies".into() checked=flag("autoSend") busy
                 on_toggle=toggle("autoSend")/>
-            <Switch label="Let your assistant draft email replies without asking"
-                checked=settings["tier"] == "trusted_auto" busy
-                on_toggle=Callback::new(move |on: bool| on_change.run(("tier".into(), json!(model::tier_for(on)))))/>
         </section>
+        <AskFirstSection
+            switches=ask_first
+            busy
+            save_failed=ask_first_failed
+            on_toggle=on_ask_first_change/>
     }
 }

@@ -243,3 +243,111 @@ fn a_card_without_a_title_says_action_request() {
         .unwrap();
     assert_eq!(card.title, "Action request");
 }
+
+#[test]
+fn a_send_reply_switch_turned_off_in_connectors_is_copied_once_to_email() {
+    use moss_module_host::{
+        registry::{Index, Source},
+        trust::{self, Publisher, RegistryIdentity},
+    };
+    use ring::signature::KeyPair;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let f = base();
+    let registry = tempfile::tempdir().unwrap();
+    let keys = common::Keys::new();
+    let identity = RegistryIdentity {
+        id: "first-party".into(),
+        name: "First party".into(),
+        root_fingerprint: trust::digest(keys.root.public_key().as_ref()),
+        index_keys: BTreeMap::from([("online".into(), common::Keys::public(&keys.index))]),
+        publishers: BTreeMap::from([(
+            "first-party".into(),
+            Publisher {
+                key: common::Keys::public(&keys.root),
+                prefix: String::new(),
+                replaces: BTreeSet::new(),
+            },
+        )]),
+        lifted_revocations: BTreeSet::new(),
+    };
+    let index = Index {
+        publish_reviews: Default::default(),
+        serial: 1,
+        expires: chrono::Utc::now() + chrono::Duration::days(1),
+        signing_key: "online".into(),
+        modules: vec![],
+        revoked: vec![],
+    };
+    for (name, data, key) in [
+        ("registry.json", serde_json::to_vec(&identity).unwrap(), &keys.root),
+        ("index.json", serde_json::to_vec(&index).unwrap(), &keys.index),
+    ] {
+        std::fs::write(registry.path().join(name), &data).unwrap();
+        std::fs::write(
+            registry.path().join(format!("{name}.sig")),
+            common::Keys::sign(key, &data),
+        )
+        .unwrap();
+    }
+    let root = common::Keys::public(&keys.root);
+    let source = f
+        .host
+        .refresh(
+            &f.a,
+            Source::Folder(registry.path().into()),
+            &root,
+            &root,
+            "first-party",
+        )
+        .unwrap();
+    let install = |id: &str| {
+        let mut m = with_switches(&[
+            (
+                "email.draftReply",
+                switched("write", false, "save_draft", "Save a draft"),
+            ),
+            (
+                "email.sendReply",
+                switched("outbound", true, "send_reply", "Send a reply"),
+            ),
+        ]);
+        m.id = id.into();
+        let mut files = common::files(&m);
+        files.insert("code/module.wasm".into(), wasm(&card(), "kv", None));
+        let bytes = moss_module_host::archive::pack(&files).unwrap();
+        let digest = trust::digest(&bytes);
+        f.host
+            .import_file(
+                &f.a,
+                &source,
+                &bytes,
+                &common::Keys::sign(&keys.root, digest.as_bytes()),
+                "first-party",
+                true,
+            )
+            .unwrap();
+    };
+
+    install("connectors");
+    f.host
+        .set_ask_first(&f.a, "connectors", "send_reply", false)
+        .unwrap();
+    install("email");
+
+    // After the move, person A's off choice is preserved in Email; save_draft stays on;
+    // person B is unaffected.
+    assert!(!f.host.ask_first(&f.a, "email", "send_reply").unwrap());
+    assert!(f.host.ask_first(&f.a, "email", "save_draft").unwrap());
+    assert!(f.host.ask_first(&f.b, "email", "send_reply").unwrap());
+
+    let rows = f.services.ask_first_switches(&f.a, "email").unwrap();
+    assert!(!rows.iter().find(|r| r.key == "send_reply").unwrap().ask);
+    assert!(rows.iter().find(|r| r.key == "save_draft").unwrap().ask);
+
+    // Turning send_reply back on in Email sticks (the copy runs once only).
+    f.host
+        .set_ask_first(&f.a, "email", "send_reply", true)
+        .unwrap();
+    assert!(f.host.ask_first(&f.a, "email", "send_reply").unwrap());
+}

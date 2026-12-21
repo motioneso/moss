@@ -51,6 +51,9 @@ struct State {
     briefing_saving: RwSignal<bool>,
     briefing_failed: RwSignal<bool>,
     briefing_saved: RwSignal<bool>,
+    ask_first: RwSignal<Option<Vec<model::AskFirstSwitch>>>,
+    ask_first_saving: RwSignal<bool>,
+    ask_first_failed: RwSignal<bool>,
     loading: RwSignal<Refresh>,
     failed: RwSignal<bool>,
     view: RwSignal<String>,
@@ -113,6 +116,34 @@ impl State {
             restore(&focused);
         });
     }
+    fn save_ask_first(self, key: String, ask: bool) {
+        if self.ask_first_saving.get_untracked() || self.loading.get_untracked() != Refresh::Idle {
+            return;
+        }
+        let focused = preserve();
+        self.ask_first_saving.set(true);
+        self.ask_first_failed.set(false);
+        let (method, path, body) = model::ask_first_save_request(&key, ask);
+        spawn_local(async move {
+            match request(method, &path, body).await {
+                Ok(_) => {
+                    self.ask_first.update(|items| {
+                        if let Some(list) = items.as_mut() {
+                            if let Some(item) = list.iter_mut().find(|s| s.key == key) {
+                                item.ask = ask;
+                            }
+                        }
+                    });
+                }
+                Err(_) => {
+                    self.ask_first_failed.set(true);
+                    self.ask_first.set(self.ask_first.get_untracked());
+                }
+            }
+            self.ask_first_saving.set(false);
+            restore(&focused);
+        });
+    }
     fn zone(self) -> chrono_tz::Tz {
         self.display.get()["timezone"]
             .as_str()
@@ -167,7 +198,10 @@ impl State {
                     briefing["sources"] = request("GET", "/source-behaviors", Value::Null)
                         .await
                         .unwrap_or(Value::Null);
-                    Some(briefing)
+                    let switches = model::parse_ask_first(
+                        &request("GET", "/ask-first", Value::Null).await?,
+                    );
+                    Some((briefing, switches))
                 } else {
                     None
                 };
@@ -204,10 +238,12 @@ impl State {
                             restore(&saved);
                         }
                     }
-                    if let Some(briefing) = briefing {
+                    if let Some((briefing, switches)) = briefing {
                         self.briefing.set(briefing);
+                        self.ask_first.set(Some(switches));
                         self.briefing_saved.set(false);
                         self.briefing_failed.set(false);
+                        self.ask_first_failed.set(false);
                     }
                     self.failed.set(false);
                 }
@@ -241,6 +277,9 @@ pub fn Calendar() -> impl IntoView {
         briefing_saving: RwSignal::new(false),
         briefing_failed: RwSignal::new(false),
         briefing_saved: RwSignal::new(false),
+        ask_first: RwSignal::new(None),
+        ask_first_saving: RwSignal::new(false),
+        ask_first_failed: RwSignal::new(false),
         loading: RwSignal::new(Refresh::Idle),
         failed: RwSignal::new(false),
         view: RwSignal::new("day".into()),
@@ -384,6 +423,13 @@ fn Settings(state: State) -> impl IntoView {
                 <ModeSetting state=state field="timeBlockMode" label="Time blocks"/>
                 <p class="jds-hint">"Auto gives Moss permission to act without asking, including in the existing app. This version saves your choices but does not run automatic actions."</p>
             </section>
+            {move || state.ask_first.get().map(|switches| view! {
+                <AskFirstSection
+                    switches=switches
+                    disabled=Signal::derive(move || state.ask_first_saving.get() || state.loading.get() != Refresh::Idle)
+                    save_failed=state.ask_first_failed.get()
+                    on_toggle=Callback::new(move |(key, ask)| state.save_ask_first(key, ask))/>
+            })}
             <p class="jds-hint">{move||format!("Timezone: {}",state.zone().name())}</p>
         })}
         {move||state.briefing_saving.get().then(||view!{<p role="status">"Saving settings…"</p>})}

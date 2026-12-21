@@ -125,21 +125,6 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
                 Some("calendar.listLiveEvents") => {
                     live(live_tools::events(host, &input["parameters"]))
                 }
-                Some(name @ ("email.draftReply" | "email.sendReply")) => live(
-                    email_writes::run(
-                        host,
-                        name == "email.sendReply",
-                        &input["parameters"],
-                        input["approvalVersion"].as_str(),
-                    )
-                    .map(|result| {
-                        if name == "email.draftReply" {
-                            chat::completed_draft(&input["parameters"], result)
-                        } else {
-                            chat::completed_send(&input["parameters"], result)
-                        }
-                    }),
-                ),
                 _ => Err("Connectors tool is unavailable".into()),
             }
         }
@@ -164,6 +149,13 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         }
         "prepareChatAction" => chat::prepare(host, input),
         "prepareEmailAction" => email_writes::prepare(host, input),
+        "draftEmailReply" => email_writes::run(host, false, input, None),
+        "sendEmailReply" => email_writes::run(
+            host,
+            true,
+            &input["parameters"],
+            input["approvalVersion"].as_str(),
+        ),
         "createCalendarEvent" => calendar_writes::create(host, input),
         "deleteCalendarEvent" => calendar_writes::delete(host, input),
         "rescheduleCalendarEvent" => calendar_writes::reschedule(host, input),

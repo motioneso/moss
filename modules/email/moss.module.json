@@ -43,6 +43,11 @@
       "port": "ai",
       "operations": ["generate"],
       "resources": ["chat", "structured"]
+    },
+    {
+      "port": "api",
+      "operations": ["call"],
+      "resources": ["connectors"]
     }
   ],
   "database": {
@@ -215,7 +220,8 @@
     "listSavedMessages": "1.0.0",
     "replyContext": "1.0.0",
     "getBriefingSource": "1.0.0",
-    "setBriefingSource": "1.0.0"
+    "setBriefingSource": "1.0.0",
+    "prepareChatAction": "1.0.0"
   },
   "icons": ["icons/email.svg"],
   "accounts": {
@@ -249,7 +255,7 @@
     },
     {
       "id": "email.settings",
-      "description": "Settings, Email chooses whether important mail is raised in chat and when quiet hours hold those alerts, whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and whether the assistant may draft replies without asking. Missing choices use the defaults."
+      "description": "Settings, Email chooses whether important mail is raised in chat and when quiet hours hold those alerts, whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and which mail actions ask first in chat (Save a draft and Send a reply, both on by default). Missing choices use the defaults."
     },
     {
       "id": "email.cache-api",
@@ -304,9 +310,77 @@
     {
       "id": "email.monitor-signals",
       "description": "The proactive scan reads recent cached mail from accounts that allow Email and collects reply or time-sensitive signals within the installed host's bounded call budget. A single ordinary email signal stays below the card threshold."
+    },
+    {
+      "id": "email.reply-tools",
+      "description": "The assistant can save a reply as a draft (email.draftReply) and send one (email.sendReply) through Connectors' public mail-write API. Each action asks the person first by default, with the exact text on a card, and runs without a card only after the person turns that action's Ask me first switch off in Email settings."
     }
   ],
-  "tools": {},
+  "tools": {
+    "email.draftReply": {
+      "description": "Save a reply to one cached email as a draft in the person's own mailbox. Input is the cached message id and the body only. The recipient, subject and thread come from the original message.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "save_draft",
+        "label": "Save a draft"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cacheMessageId": {
+            "type": "string",
+            "description": "Cached message id from email.listVisibleMessages.",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text reply to show before sending.",
+            "maxLength": 4000
+          }
+        },
+        "required": ["cacheMessageId", "body"],
+        "examples": [
+          {
+            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
+            "body": "Thanks, I will be there."
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.sendReply": {
+      "description": "Send a reply to one cached email from the person's own mailbox, to the original sender on the same thread. Sends only after the person approves the exact text shown.",
+      "risk": "outbound",
+      "approvalSwitch": {
+        "key": "send_reply",
+        "label": "Send a reply"
+      },
+      "approvalVersion": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cacheMessageId": {
+            "type": "string",
+            "description": "Cached message id from email.listVisibleMessages.",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text reply to show before sending.",
+            "maxLength": 4000
+          }
+        },
+        "required": ["cacheMessageId", "body"],
+        "examples": [
+          {
+            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
+            "body": "Thanks, I will be there."
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    }
+  },
   "jobs": {
     "email-understand": {
       "trigger": {
@@ -325,9 +399,12 @@
       "label": "Email",
       "path": "/settings/email",
       "scope": "user",
-      "description": "Chat alerts and quiet hours for important mail, briefings, task capture and drafted replies for your mail. Briefings can also change the Include in briefings switch, and only for your own account."
+      "description": "Chat alerts and quiet hours for important mail, briefings, task capture, reply suggestions, and Ask me first switches for saving drafts and sending replies. Briefings can also change the Include in briefings switch, and only for your own account."
     }
   ],
+  "optionalRequires": {
+    "connectors": ">=0.5.0, <1.0.0"
+  },
   "lifecycle": {
     "required": true,
     "bundled": true,

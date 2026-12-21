@@ -369,3 +369,43 @@ fn the_draft_chat_card_says_save_this_draft_not_send() {
     let sent = chat_card(&h, "email.sendReply", "Maybe later");
     assert_ne!(card["title"], sent["title"]);
 }
+
+#[test]
+fn public_api_exposes_draft_and_send_reply_for_email_module() {
+    let h = google(message());
+    let drafted: Value = serde_json::from_str(
+        &moss_connectors::handle(
+            &h,
+            "api",
+            &json!({"name":"draftEmailReply","parameters":input("Draft via API")}).to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(drafted["data"]["ok"], true);
+    assert_eq!(drafted["data"]["mode"], "drafted");
+
+    let h = google(message());
+    let version = prepare(&h, &input("Send via API")).unwrap()["version"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let sent: Value = serde_json::from_str(
+        &moss_connectors::handle(
+            &h,
+            "api",
+            &json!({
+                "name": "sendEmailReply",
+                "parameters": {
+                    "parameters": input("Send via API"),
+                    "approvalVersion": version
+                }
+            })
+            .to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(sent["data"]["ok"], true);
+    assert_eq!(sent["data"]["mode"], "sent");
+}

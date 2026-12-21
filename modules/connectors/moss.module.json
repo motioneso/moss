@@ -345,7 +345,9 @@
     "rescheduleCalendarEvent": "1.0.0",
     "lookupCalendarEvent": "1.0.0",
     "checkCalendarWrite": "1.0.0",
-    "prepareChatAction": "1.0.0"
+    "prepareChatAction": "1.0.0",
+    "draftEmailReply": "1.0.0",
+    "sendEmailReply": "1.0.0"
   },
   "icons": ["icons/connectors.svg"],
   "accounts": {
@@ -614,11 +616,11 @@
     },
     {
       "id": "connectors.email-writes",
-      "description": "The assistant can save a reply as a draft and send one. Each of these actions asks the person first by default, with the exact text on a card, and runs without a card only after the person turns that action's switch off. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
+      "description": "Connectors provides the public mail-write operations that Email's email.draftReply and email.sendReply tools call to save a reply draft or send a reply. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
     },
     {
       "id": "connectors.ask-first",
-      "description": "Gmail and Calendar actions have one ask-first switch each, named Save a draft, Send a reply, Add an event, Change an event and Cancel an event. Every switch starts on, so Moss shows a card and waits for a yes before acting, even when YOLO is on. With a switch off, Moss does that action without a card and shows a done receipt in chat. An action whose recipients Moss chose itself, such as an event with guests, still asks while the chat holds outside content like a read email. Moss can read the switches but cannot change them, and it refuses with a plain reason when no working connection exists. Every action, asked or not, is written to the action log. A settings screen for the switches comes later."
+      "description": "Gmail and Calendar actions have one ask-first switch each, owned by Email (Save a draft, Send a reply) and Calendar (Add an event, Change an event, Cancel an event) and shown in the Ask me first section of their settings screens. Every switch starts on, so Moss shows a card and waits for a yes before acting, even when YOLO is on. With a switch off, Moss does that action without a card and shows a done receipt in chat. An action whose recipients Moss chose itself, such as an event with guests, still asks while the chat holds outside content like a read email. Moss can read the switches but cannot change them, and it refuses with a plain reason when no working connection exists. Every action, asked or not, is written to the action log."
     },
     {
       "id": "connectors.outlook-calendar",
@@ -674,73 +676,10 @@
     },
     {
       "id": "connectors.chat-approvals",
-      "description": "Moss can guide Google setup, read mail and calendar events, and draft replies. Sending a reply always asks first, showing the saved recipient, subject and reply body. Drafting asks only when you choose to ask."
+      "description": "Moss can guide Google setup and read live mail and calendar events. Reply drafting and sending belong to Email, which calls Connectors' public mail-write operations."
     }
   ],
   "tools": {
-    "email.draftReply": {
-      "description": "Save a reply to one cached email as a draft in the person's own mailbox. Input is the cached message id and the body only. The recipient, subject and thread come from the original message.",
-      "risk": "write",
-      "approvalSwitch": {
-        "key": "save_draft",
-        "label": "Save a draft"
-      },
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "cacheMessageId": {
-            "type": "string",
-            "description": "Cached message id from email.listVisibleMessages.",
-            "maxLength": 200
-          },
-          "body": {
-            "type": "string",
-            "description": "Plain-text reply to show before sending.",
-            "maxLength": 4000
-          }
-        },
-        "required": ["cacheMessageId", "body"],
-        "examples": [
-          {
-            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
-            "body": "Thanks, I will be there."
-          }
-        ]
-      },
-      "card": "prepareChatAction"
-    },
-    "email.sendReply": {
-      "description": "Send a reply to one cached email from the person's own mailbox, to the original sender on the same thread. Sends only after the person approves the exact text shown.",
-      "risk": "outbound",
-      "approvalSwitch": {
-        "key": "send_reply",
-        "label": "Send a reply"
-      },
-      "approvalVersion": true,
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "cacheMessageId": {
-            "type": "string",
-            "description": "Cached message id from email.listVisibleMessages.",
-            "maxLength": 200
-          },
-          "body": {
-            "type": "string",
-            "description": "Plain-text reply to show before sending.",
-            "maxLength": 4000
-          }
-        },
-        "required": ["cacheMessageId", "body"],
-        "examples": [
-          {
-            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
-            "body": "Thanks, I will be there."
-          }
-        ]
-      },
-      "card": "prepareChatAction"
-    },
     "connectors.startGoogleGuidance": {
       "description": "Explain, step by step, how the user connects Google (Calendar, plus Gmail when not using a Gmail app password) through a Personal-mode Google app. Read-only guidance; the user completes the secret-entry steps in Settings.",
       "risk": "read",

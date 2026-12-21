@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 #[cfg(target_arch = "wasm32")]
 mod abi;
 pub mod cache;
+pub mod chat;
 pub mod fastify;
 pub mod messages;
 pub mod providers;
@@ -79,6 +80,13 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
             };
             serde_json::to_string(&response).map_err(|_| "Invalid email response".into())
         }
+        "tool" => {
+            let input: Value =
+                serde_json::from_str(payload).map_err(|_| "Invalid email request")?;
+            let tool = input["tool"].as_str().unwrap_or("");
+            let data = chat::run(host, tool, &input).map_err(|e| e.message)?;
+            serde_json::to_string(&data).map_err(|_| "Invalid email response".into())
+        }
         _ => Err("Email handler is unavailable".into()),
     }
 }
@@ -125,6 +133,7 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "triageFeedbackCounts" => kv(host, "get", "email.triage-feedback", json!({})),
         "listActionSuppression" => kv(host, "get", "email.suppression", input.clone()),
         "updateActionSuppression" => kv(host, "set", "email.suppression", input.clone()),
+        "prepareChatAction" => chat::prepare(host, input),
         _ => Err(Error::new(404, "Email operation not found")),
     }
 }
