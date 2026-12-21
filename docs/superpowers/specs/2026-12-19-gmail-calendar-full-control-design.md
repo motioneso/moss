@@ -145,9 +145,10 @@ The host decides, top to bottom. The first row that matches wins.
 Row 1 is checked inside the module's own prepare and run steps, before any card or send, as it
 is today. Rows 2-4 are the shell's.
 
-A working connection for a Gmail action is an active `google` account whose grant has email on
-(`modules/connectors/host/src/google.rs:602-610`). An active Gmail app password does not count.
-The refusal points to Connect Google.
+A working connection for a new Gmail action (§5) is an active `google` account whose grant has
+email on (`modules/connectors/host/src/google.rs:602-610`). A Gmail app password does not count,
+and the refusal points to Connect Google. Today's reply and draft keep working on any active
+IMAP account, including a stored Gmail app password until Google takes over mail (Q8).
 
 "An address Moss chose" means a recipient that the original message or event did not fix.
 

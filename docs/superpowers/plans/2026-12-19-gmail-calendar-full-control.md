@@ -6,8 +6,9 @@
 setup that publishes each person's app to Production, unverified). JS-727 (connection Delete and
 the live mail fallback for generic IMAP) runs beside it.
 **Revised 2026-12-20 (JS-745):** Gmail mail actions and compose run on the Gmail API over the
-Google app, not IMAP and SMTP (spec §2.4). P1a and P1b are unchanged. P2 gains Gmail stand-in
-work, P2b is new, and P4, P5 and P7 are redrawn. Citations added on 2026-12-20 are at `9b60a8ef4`.
+Google app, not IMAP and SMTP (spec §2.4). P1a and P1b are unchanged. P2g (Gmail
+stand-in routes) and P2b (Gmail connects through the Google app) are new, and P4, P5 and P7 are
+redrawn. Citations added on 2026-12-20 are at `9b60a8ef4`.
 
 This plan carries decisions: files, signatures, manifest JSON, test cases and commands. Function
 bodies are written against the compiler.
@@ -37,7 +38,7 @@ Every capability the parts assume, with where it lives today.
 | 17  | Mail send and draft dispatch, by account type                                      | `modules/connectors/src/email_writes.rs:75-79`, `:221-252`, `modules/connectors/host/src/write.rs:39-60`                                                                                                | P4, P5     |
 | 18  | Gmail API send and draft, thread id kept; no Sent append on this path              | `modules/connectors/host/src/write.rs:196-216`. The IMAP path (`:375`, Sent append `:431`) stays for generic IMAP                                                                                       | P5         |
 | 19  | Calendar tools reach Connectors through its public API                             | `modules/connectors/src/calendar_writes.rs:2`; move refuses guests at `:612-619`, delete does not (`:510-566`)                                                                                          | P6         |
-| 20  | IMAP stand-in commands                                                             | `rust-spike/standins/src/imap.rs`. JS-731 added `MOVE`, `COPY` and All Mail (PR 4816, on hold)                                                                                                          | P2         |
+| 20  | IMAP stand-in commands                                                             | `rust-spike/standins/src/imap.rs`. JS-731 added `MOVE`, `COPY` and special-use `LIST` (PR 4816, on hold)                                                                                                | P2         |
 | 21  | Google stand-in routes                                                             | `rust-spike/standins/src/google.rs:122-136`: Gmail list, get (`format=raw` at `:569`), send (raw kept at `:715`), drafts, history. No modify, trash or labels. JS-731 added attendees and `sendUpdates` | P2         |
 | 22  | Connect Google asks for Calendar only while a Gmail app password is active         | `modules/connectors/host/src/google.rs:295-300`, `:395`, `:488-492`; mail scopes stripped at `:542-546`; email grant set false at `:604-605`                                                            | P2b        |
 | 23  | The Gmail app-password preset                                                      | `modules/connectors/src/imap.rs:9`, `:49`; `modules/connectors/ui/src/model.rs:97`; `ui/src/browser.rs:138`; manifest description `moss.module.json:366`                                                | P2b        |
@@ -90,11 +91,12 @@ flock "$MOSS_BUILD_LOCK" cargo test -j 8 <args> > "$LOG" 2>&1; echo "EXIT=$?"
 | P1a  | Switch store, routes and cards        | none           | P2             | `module-host/src/{manifest,chat_tools,chat_services,services}.rs`, `shell/app/src/{route_catalog,route_catalog_shell}.rs`, new `shell/app/src/ask_first_routes.rs`, `modules/connectors/{moss.module.json,src/email_writes.rs,src/chat.rs}`, `modules/email/moss.module.json`, `modules/calendar/moss.module.json` |
 | P1b  | Switched routing, receipts and log    | P1a            | P2             | `agents/src/{approvals,gateway}.rs`, `shell/app/src/{chat_tools,chat_provenance,runner_data,app_actions}.rs`, `module-host/src/{chat_tools,chat_services}.rs`, `modules/connectors/src/{lib,chat}.rs`, `modules/calendar/src/chat.rs`                                                                              |
 | P2   | Stand-ins learn the new actions       | none           | P1a, P1b       | `rust-spike/standins/src/{imap,google,smtp}.rs`, `rust-spike/standins/tests/*`                                                                                                                                                                                                                                     |
-| P2b  | Gmail connects through the Google app | none           | P1a, P1b, P2   | `modules/connectors/host/src/google.rs`, `modules/connectors/src/{google,imap}.rs`, `modules/connectors/ui/src/{model,browser,google}.rs`, `modules/connectors/moss.module.json`                                                                                                                                   |
+| P2g  | Gmail stand-in routes                 | none           | P1a, P1b, P2   | `rust-spike/standins/src/google.rs`, `rust-spike/standins/tests/google.rs`                                                                                                                                                                                                                                         |
+| P2b  | Gmail connects through the Google app | none           | P1a, P1b, P2   | `modules/connectors/host/src/{google,imap}.rs`, `modules/connectors/src/{google,imap}.rs`, `packages/connectors/sql/` (only if a migration is needed), `modules/connectors/ui/src/{model,browser,google}.rs`, `modules/connectors/moss.module.json`                                                                |
 | —    | **Kill gate**                         | P1b            |                |                                                                                                                                                                                                                                                                                                                    |
 | P3   | Switches on the settings screens      | P1b            | P2             | `modules/email/{moss.module.json,src,ui}`, `modules/calendar/{moss.module.json,ui}`, `modules/connectors/{moss.module.json,src/lib.rs}`                                                                                                                                                                            |
-| P4   | Mail actions                          | P2, P2b, P3    | P6             | `modules/email/src/mail_actions.rs` (new), `modules/connectors/src/mail_actions.rs` (new), `modules/connectors/host/src/write.rs`                                                                                                                                                                                  |
-| P5   | Mail compose                          | P4             | P6             | `modules/email/src/compose.rs` (new), `modules/connectors/src/email_writes.rs`, `modules/connectors/host/src/write.rs`                                                                                                                                                                                             |
+| P4   | Mail actions                          | P2g, P2b, P3   | P6             | `modules/email/src/mail_actions.rs` (new), `modules/connectors/src/mail_actions.rs` (new), `modules/connectors/host/src/write.rs`                                                                                                                                                                                  |
+| P5   | Mail compose                          | P4, P2g        | P6             | `modules/email/src/compose.rs` (new), `modules/connectors/src/email_writes.rs`, `modules/connectors/host/src/write.rs`                                                                                                                                                                                             |
 | P6   | Calendar actions                      | P2, P3, JS-729 | P4, P5         | `modules/calendar/src`, `modules/connectors/src/calendar_writes.rs`                                                                                                                                                                                                                                                |
 | P7   | End-to-end proof and app map sweep    | P4, P5, P6     | none           | `tests/e2e/` for the browser run, manifests for the map                                                                                                                                                                                                                                                            |
 
@@ -102,8 +104,9 @@ P1a and P1b run one after the other in one worktree and PR if the builder's sess
 
 P2b, P4, P5 and P6 all touch `modules/connectors/moss.module.json`. P4 and P5 also share
 `modules/connectors/host/src/write.rs`. The later PR rebases. P6 keeps to the calendar arms of
-`write.rs` (lines 53-60 today). P2b and P6 both touch `host/src/google.rs`, P2b the connect step
-only.
+`write.rs` (lines 53-60 today). P1a, P2b and P3 also touch the Connectors manifest. P2b edits
+only the Connect Google and mail-connect descriptions, so it rebases on P1a. P2g and JS-731 share
+`rust-spike/standins/src/google.rs`, so P2g rebases on JS-731.
 
 ### P1a. Switch store, routes and cards
 
@@ -339,16 +342,16 @@ The Google stand-in is the primary one. Gmail and Calendar actions are both prov
 
 | Stand-in         | Adds                                                                                                                                                                                                                                                                                                                 | State                                             |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Google, Gmail    | `POST messages/{id}/modify` and `messages/batchModify` (add and remove label ids, seen by the next list and get), `POST messages/{id}/trash` (adds `TRASH`, removes `INBOX`), `GET` and `POST labels`, the thread id recorded per send. `messages/{id}` DELETE and `batchDelete` answer 403, so a test sees any call | New                                               |
+| Google, Gmail    | `POST messages/{id}/modify` and `messages/batchModify` (add and remove label ids, seen by the next list and get), `POST messages/{id}/trash` (adds `TRASH`, removes `INBOX`), `GET` and `POST labels`, the thread id recorded per send. `messages/{id}` DELETE and `batchDelete` answer 403, so a test sees any call | New, built in P2g                                 |
 | Google, Calendar | Event `attendees` with `responseStatus`, the `sendUpdates` query value recorded per write, `events/{id}` PATCH of the caller's own response                                                                                                                                                                          | Built by JS-731 (PR 4816, on hold)                |
 | IMAP             | `UID MOVE`, `UID COPY`, `LIST` with special-use marks (`\All`, `\Trash`, `\Sent`, `\Drafts`), `\Seen` flag changes visible to the next fetch                                                                                                                                                                         | Built by JS-731. Kept for generic IMAP and JS-727 |
 | SMTP             | A record of each message's envelope recipients, for tests to read                                                                                                                                                                                                                                                    | Built by JS-731. Kept for generic IMAP            |
 
-JS-731 lands its rows as built. The Gmail row is new work in the same part, on JS-731's branch if
-it is still open, else a follow-up PR.
+JS-731 lands its rows as built. The Gmail row is its own part, P2g, with its own task, because
+JS-731's PR 4816 is on hold. The coordinator opens that task. P4 and P5 need P2g; P6 needs P2.
 
 **Tests:** one per row above in `rust-spike/standins/tests/{imap,smtp,google}.rs`. Each fails if
-the command or field is dropped. The Gmail row adds:
+the command or field is dropped. P2g's Gmail row adds:
 
 | Test                                                                | Fails when                       |
 | ------------------------------------------------------------------- | -------------------------------- |
@@ -379,11 +382,20 @@ Generic IMAP presets stay.
 - Connect Google always asks for `SCOPES` (`gmail.modify` and `calendar`). Remove the
   calendar-only branch that fires while a Gmail app password is active (seam 22). The grant gets
   email on when Google grants a Gmail scope.
-- Drop `imap-gmail` from the presets the Connect screen offers (seam 23). Keep its password
-  cleanup at `imap.rs:49`, and keep the provider id readable, so existing accounts still load.
+- Refuse new `imap-gmail` connects on the server, not only on the screen (seam 23). Remove it
+  from `PROVIDERS` (`modules/connectors/src/imap.rs:8-14`) and from the Connect screen. Keep its
+  server preset (`host/src/imap.rs:16`) and password cleanup (`src/imap.rs:49`) so stored
+  accounts still sync.
+- Remove `disable_google_duplicate_email_grant` (`host/src/imap.rs:173-200`). Today an
+  `imap-gmail` connect switches the Google account's email grant off, which would break row 1 for
+  every Gmail tool.
 - Existing Gmail app-password accounts follow spec Q8. They keep syncing until Google with Gmail
-  connects. Then the app-password account stops syncing and Connections shows Delete on it
-  (JS-727). If JS-727 has not merged, P2b stops the sync and leaves the Delete to JS-727.
+  connects. Then the Google connect sets the app-password account's status to `revoked`. IMAP
+  sync and IDLE already skip revoked accounts (`host/src/imap_sync.rs:136`, `:149`, `:175`,
+  `:202`; `app.list_connected_imap_accounts()` in
+  `packages/connectors/sql/0332_connector_imap_gmail.sql`, read at `host/src/imap_idle.rs:151-165`).
+  JS-727's Delete then removes it. If JS-727 has not merged, P2b stops the sync and leaves Delete
+  to JS-727.
 - The walkthrough text (seam 25) tells the person to turn on both APIs and to publish the app,
   and links to the setup JS-740 ships. Until JS-740 lands, P2b changes only the Gmail API line,
   which today says to skip it when an app password is in use.
@@ -397,6 +409,8 @@ Generic IMAP presets stay.
 | After that connect, the grant has email on and the app-password account no longer syncs    | both sources sync, so every message shows twice       |
 | The Connect screen lists no Gmail app-password preset and still lists Fastmail and iCloud  | the preset list is unchanged, or generic IMAP is gone |
 | An existing `imap-gmail` account still loads and syncs before Google connects              | dropping the preset broke stored accounts             |
+| A direct `imap-gmail` connect request is refused by the server                             | only the screen hides the preset                      |
+| A stored `imap-gmail` account no longer turns the Google email grant off                   | the duplicate-grant switch is still wired             |
 
 **Verify:** each must print `EXIT=0`.
 
@@ -518,8 +532,11 @@ labels.
   `message/rfc822`.
 - No Sent append on this path. Record in the rulings ledger whether the stand-in run and Google's
   documentation settle the Sent copy. Today the documentation is silent.
-- Row 1 as in P4. `email.sendReply` and `email.draftReply` keep their IMAP and SMTP path for
-  generic IMAP accounts. The four new tools refuse them.
+- Row 1 as in P4 for the four new tools. They refuse generic IMAP and Gmail app-password
+  accounts.
+- `email.sendReply` and `email.draftReply` keep their IMAP and SMTP path for any active IMAP
+  account (`email_writes.rs:75-79`), including a stored Gmail app password until Google takes
+  over mail (spec Q8). Their row 1 is unchanged.
 
 **Tests:**
 
@@ -605,14 +622,14 @@ Expected `EXIT=0`. It checks manifest map fields (`rust-spike/module-host/tests/
 
 Each part updates the map in its own PR. A stale entry is a blocker.
 
-| Part | Manifest change                                                                                                                                                                                                                                         |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1a  | Connectors and Calendar `tools` gain `approvalSwitch`. Email `routes`: `/draft-policy` PUT becomes blocked                                                                                                                                              |
-| P3   | Email `settings` description names "Ask me first"; Calendar's too. Email `features` gains `email.ask-first` with errors `ask-first-save-failed`. Email gains `optionalRequires` connectors and an `api` capability. Tools move from Connectors to Email |
-| P2b  | Connectors `settings` description (`moss.module.json:366`) drops the app-password preset and the calendar-only rule, and says Connect Google gives Gmail and Calendar. Its remediation for missing mail points to Connect Google                        |
-| P4   | Email `tools` and `features` (`email.mail-actions`) with errors `mail-label-missing`, `mail-connection-missing` and a remediation pointing to Connect Google                                                                                            |
-| P5   | Email `tools` and `features` (`email.compose`) with error `mail-send-failed`                                                                                                                                                                            |
-| P6   | Calendar `tools` and `features` (`calendar.event-actions`) with error `calendar-guest-update-failed`                                                                                                                                                    |
+| Part | Manifest change                                                                                                                                                                                                                                                                                                                                |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1a  | Connectors and Calendar `tools` gain `approvalSwitch`. Email `routes`: `/draft-policy` PUT becomes blocked                                                                                                                                                                                                                                     |
+| P3   | Email `settings` description names "Ask me first"; Calendar's too. Email `features` gains `email.ask-first` with errors `ask-first-save-failed`. Email gains `optionalRequires` connectors and an `api` capability. Tools move from Connectors to Email                                                                                        |
+| P2b  | Connectors `settings` description (`moss.module.json:366`) drops the app-password preset and the calendar-only rule, and says Connect Google gives Gmail and Calendar. Its remediation for missing mail points to Connect Google. Check the core Connections entry (`packages/shared/src/app-map-core.ts:441`); it names no Gmail preset today |
+| P4   | Email `tools` and `features` (`email.mail-actions`) with errors `mail-label-missing`, `mail-connection-missing` and a remediation pointing to Connect Google                                                                                                                                                                                   |
+| P5   | Email `tools` and `features` (`email.compose`) with error `mail-send-failed`                                                                                                                                                                                                                                                                   |
+| P6   | Calendar `tools` and `features` (`calendar.event-actions`) with error `calendar-guest-update-failed`                                                                                                                                                                                                                                           |
 
 ## 6. Rulings ledger
 
