@@ -15,7 +15,8 @@
   first record links, and app map declarations. No legacy TypeScript server work.
 
 Every code claim carries a mark: **read in code** (seen at `cb771cac7`), **stated** (in a repo
-doc), or **searched, not found**.
+doc), or **searched, not found**. A path that starts with `shell/`, `chat-store/`, `contract/` or
+`module-host/` is under `rust-spike/`; a bare file name repeats the last full path above it.
 
 ---
 
@@ -80,30 +81,39 @@ Model prose cannot be checked by a rule, so this phase is measured, not gated (�
 - **Thumbs down** records `not_useful`. On the newest reply it then shows "What should change?"
   with fixed host-written choices: **Shorter**, **Wrong**, **Missed the point**, **Something
   else**. On an older reply it only records, because a redo there would answer out of order.
-  - The first three send a fixed user message that names the reply, such as "Try that again,
-    shorter." Moss answers it as an ordinary turn. The wording lives in host code, so it is never
-    model text. The message carries origin `feedback_choice` (Invariant 1).
+  - The first three are sent by the server, not typed by the client. A tap posts
+    `SendMessage { tap: Change { message_id, change } }`, and the server saves a fixed message
+    that refers to the last reply, such as "Try your last answer again, shorter." It goes through
+    the same locked tap send as a chip (§3.4), so it works once, only on the newest reply, and
+    never while a turn runs. The wording lives in host code, so it is never model text, and the
+    message carries origin `feedback_choice` (Invariant 1). Because the text is the host's, the
+    outside-content mark does not block it.
   - **Something else** focuses the composer with "Change that reply: " filled in. Ben types the
     rest and sends it himself, so it is his own message.
-- **One chat-owned route holds the state:** `PUT /api/chat/messages/{id}/feedback` with
-  `{ mark: "up" | "down" | "none", change?: "shorter" | "wrong" | "missed" }`.
+- **One chat-owned route holds the thumb:** `PUT /api/chat/messages/{id}/feedback` with
+  `{ mark: "up" | "down" | "none" }`.
   - In one transaction it undoes the other active thumb on that message and creates the new one.
     The existing one-active-row rule keeps a double tap from making two rows.
   - It verifies the message is an assistant reply in a thread the signed-in person owns, read
     through `chat-store` under row-level security. Another person's message id gets 404.
-  - It writes through the usefulness-feedback store, so the rows stay in one table and the
-    existing undo and export paths keep working.
+  - It writes through a new usefulness-feedback function, `record_chat_feedback`, which takes a
+    message id the chat route has already verified in the same transaction and a kind. It skips
+    the generic target lookup, which still refuses `chat_message` (`usefulness_feedback.rs:109`),
+    so the public feedback routes still cannot write chat rows. The usefulness-feedback code
+    never reads chat tables. Rows stay in one table, so the existing undo and export paths keep
+    working.
   - `ChatMessage` gains `feedback: Option<"up" | "down">`, so the client never holds a row id.
-- **The picked choice is stored, not free text.** `change` goes in the row's `metadata_json`
-  (`{"change":"shorter"}`). That column already accepts any JSON object, so no migration and no
-  widened reason check. Typed "Something else" text is never stored on the row.
+- **The picked choice is stored, not free text.** The tap send also sets the active `not_useful`
+  row's `metadata_json` to `{"change":"shorter"}` through the same new function, from a fixed
+  allow-list in `usefulness-rules`. That column already accepts any JSON object, so no migration
+  and no widened reason check. Typed "Something else" text is never stored on the row.
 - **Something reads the signals.** A deterministic check, not the model, counts recent "Shorter"
   picks. After three in 30 days, while answers are not already Brief, the next reply shows a
   host-written offer: "Make answers brief?" with **Yes** and **Not now**. Yes saves Brief through
   the existing assistant setting (`PUT /api/me/assistant`), so the change is Ben's own choice. Not
   now saves a date in the same chat settings preference that holds `responseStyle`
-  (`assistant_settings.rs:166`) and hides the offer for 30 days. Nothing else turns feedback into a lasting preference; a rule
-  still needs Ben's own words under JS-738.
+  (`rust-spike/shell/app/src/assistant_settings.rs:166`) and hides the offer for 30 days. Nothing
+  else turns feedback into a lasting preference; a rule still needs Ben's own words under JS-738.
 
 ### 3.3 Record links
 
@@ -154,20 +164,29 @@ id }`. If the kind is not in the list, or the id fails the shape check, the labe
 - **Storage:** the runner reads the tool reply the way it reads a mute result
   (`runner_data.rs:1263`), but keeps the cleaned list on the open turn instead of saving it at
   once. When `finish_turn` saves the reply, `chat-store` writes the list into that reply's
-  `tool_metadata` as `suggestedRepliesV1: [{id, text, usedAt: null}]`. `ChatMessage`
-  gains `suggested_replies`, filled only for the newest assistant message and only for unused
-  chips.
-- **Sending:** a tap posts `SendMessage { chip: { message_id, chip_id } }` with no text. Under the
-  owner's thread lock (`lock_thread_selection`, `chat-store/src/lib.rs:20-28`) the server, in one
-  transaction:
+  `tool_metadata` as `replyTapsV1: {chips: [{id, text}], usedAt: null}`. Every successful reply
+  gets this key from Phase 2 on, with an empty chip list until Phase 4, because thumbs-down
+  choices use the same `usedAt`. The chat-store read
+  query names its `tool_metadata` keys (`chat-store/src/lib.rs:374`), so it gains this key beside
+  `heartbeatMuteV1`. `ChatMessage` gains `suggested_replies`, filled only for the newest assistant
+  message and only while `usedAt` is null. A cancelled, steered or failed turn keeps no chips.
+- **Sending:** a tap posts `SendMessage { tap: Chip { message_id, chip_id } }` with no text.
+  Chips and thumbs-down choices share this tap send. Under the owner's thread lock
+  (`lock_thread_selection`, `chat-store/src/lib.rs:20-28`) the server, in one transaction:
   1. refuses with 409 if a turn is running;
-  2. rechecks the outside-content mark on the conversation and refuses with 409 if it is set;
-  3. consumes the chip with one conditional update that sets `usedAt` only where the message is
-     still the newest assistant reply, the chip id exists and `usedAt` is null, and refuses with
-     409 if no row changed;
-  4. saves the user message with the stored text and
-     `{"origin":{"version":1,"kind":"reply_chip","messageId":…,"chipId":…}}` in `model_metadata`.
-     The turn then starts as normal. Two quick taps, or two devices, cannot both send.
+  2. for a chip, rechecks the outside-content mark on the conversation and refuses with 409 if it
+     is set;
+  3. consumes every tap on that reply at once with one conditional update. It sets the reply's
+     `usedAt` only where the message is still the newest assistant reply, the chip id exists (for
+     a chip) and `usedAt` is null, and refuses with 409 if no row changed;
+  4. saves the user message with the stored chip text or fixed choice text and an origin in
+     `model_metadata`, such as
+     `{"origin":{"version":1,"kind":"reply_chip","messageId":…,"chipId":…}}`. Readers tell it
+     from a module notice origin by `kind`, as they do today.
+     The turn then starts as normal. Two quick taps on the same or different chips, or two
+     devices, cannot both send.
+- **Typing also uses them up:** any user message saved while a reply's `usedAt` is null sets it in
+  the same transaction, so a typed message followed by a stale chip tap is refused.
 - **Display:** chips sit in one row under the newest reply, above the composer. They disappear as
   soon as Ben sends anything. They stay hidden while a turn runs or an approval card is open.
 - **Outside content:** a marked conversation is not offered the tool, a turn that becomes marked
@@ -223,19 +242,23 @@ with `herdr-browser`.
   cover this line.
 - Measurement: run 20 fixed prompts on dev before and after. A small checker counts first lines
   over 140 characters, filler openers ("Great question", "Sure", "I'd be happy") and filler
-  closers ("Let me know if"). Recorded on the PR, not a CI gate.
+  closers ("Let me know if"). Recorded on the PR, not a CI gate. The bar to merge is no filler
+  opener or closer in the 20 replies and fewer long first lines than before; short of that, the
+  line is revised and measured again.
 - App map: update `rust-chat-standing-instructions` in `packages/shared/src/app-map-rust-chat.ts`
   to describe the glance rule.
 
 ### Phase 2: Tapbacks
 
-- Change: the `PUT /api/chat/messages/{id}/feedback` route, writing through the
-  usefulness-feedback store; `feedback` on `ChatMessage`; the thumbs pair and follow-up choices in
+- Change: the `PUT /api/chat/messages/{id}/feedback` route and `record_chat_feedback`;
+  `feedback` on `ChatMessage`; `replyTapsV1` on every reply; the locked tap send for `Change`; the thumbs pair and follow-up choices in
   `MessageRow`; the `feedback_choice` origin; the "Make answers brief?" offer and its count.
 - Tests, each observed failing with its guard removed:
   - thumbs on another account's message returns 404;
   - switching up to down leaves exactly one active row, and `none` leaves none;
   - a follow-up choice sends the fixed host text and carries the `feedback_choice` origin;
+  - a second follow-up tap on the same reply, or one sent while a turn runs, is refused with 409;
+  - the public feedback routes still refuse a `chat_message` target;
   - older replies show no follow-up choices;
   - the brief offer appears after the third "Shorter" pick, not the second, and not when answers
     are already Brief.
@@ -264,11 +287,13 @@ with `herdr-browser`.
 - Change: `chat_suggestReplies` registered at `chat_tools.rs:127-129` and reserved at `:152-160`,
   risk class Read; the held list on the open turn; save and read in `chat-store`;
   `suggested_replies` on `ChatMessage`; `chip` on `SendMessage` with the locked, conditional
-  consume; the `reply_chip` origin; the chip row in the drawer.
+  consume through the tap send from Phase 2; the `reply_chip` origin; the chip row in the
+  drawer.
 - Tests, each observed failing with its guard removed:
   - request text sent with a chip id is ignored;
   - a chip from an older reply is refused with 409;
-  - two concurrent sends of one chip start exactly one turn;
+  - two concurrent taps on the same or different chips of one reply start exactly one turn;
+  - a chip tap after a typed message is refused with 409;
   - a send while a turn runs is refused with 409;
   - a marked conversation is offered no tool and keeps no chips, and a chip sent after the mark
     lands is refused;
