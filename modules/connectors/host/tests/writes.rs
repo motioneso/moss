@@ -39,6 +39,7 @@ const BODY: &str = "SENTINEL-REPLY-BODY-5b02e8";
 struct Seen {
     calls: Mutex<Vec<(String, Value)>>,
     original: Mutex<Value>,
+    messages: Mutex<std::collections::HashMap<String, Value>>,
     events: Mutex<Vec<Value>>,
 }
 
@@ -58,7 +59,16 @@ impl Ports for Seen {
                 "actorUserId": scope.access().actor_user_id().to_string(),
                 "now": "2026-03-02T08:00:00.000Z",
             }),
-            ("api", "replyContext") => self.original.lock().unwrap().clone(),
+            ("api", "replyContext") => {
+                let id = request.parameters["parameters"]["cacheMessageId"]
+                    .as_str()
+                    .unwrap_or("");
+                if let Some(found) = self.messages.lock().unwrap().get(id).cloned() {
+                    found
+                } else {
+                    self.original.lock().unwrap().clone()
+                }
+            }
             ("api", "listEvents") => json!({"events":*self.events.lock().unwrap()}),
             ("api", "getEvent") => {
                 let id = request.parameters["parameters"]["id"].clone();
@@ -844,4 +854,158 @@ fn calendar_guest_actions_send_updates_all_and_respond_only_own_rsvp() {
     );
     assert_eq!(free["ok"], true, "{free}");
     assert_eq!(free["freeSlots"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn gmail_mail_actions_archive_label_mark_read_and_trash_via_gmail_api() {
+    let f = Fixture::new();
+    let account_id = f.connect_google(f.a, "code-mail-p4");
+    let imap_id = f.connect_mail(f.a);
+
+    let m1 = f
+        .google
+        .add_message("From: Ann <ann@example.com>\r\nSubject: One\r\n\r\nHi", &["INBOX", "UNREAD", "STARRED"]);
+    let m2 = f
+        .google
+        .add_message("From: Ben <ben@example.com>\r\nSubject: Two\r\n\r\nHi", &["INBOX", "UNREAD"]);
+    let m3 = f
+        .google
+        .add_message("From: Cara <cara@example.com>\r\nSubject: Three\r\n\r\nHi", &["INBOX", "UNREAD"]);
+    {
+        let mut map = f.seen.messages.lock().unwrap();
+        for (cid, gid, sender, subj) in [
+            ("c-1", m1.as_str(), "Ann <ann@example.com>", "One"),
+            ("c-2", m2.as_str(), "Ben <ben@example.com>", "Two"),
+            ("c-3", m3.as_str(), "Cara <cara@example.com>", "Three"),
+        ] {
+            map.insert(
+                cid.into(),
+                json!({
+                    "accountId": account_id.to_string(),
+                    "externalId": gid,
+                    "sender": sender,
+                    "subject": subj,
+                    "receivedAt": "2026-12-20T09:00:00.000Z",
+                }),
+            );
+        }
+        map.insert(
+            "c-imap".into(),
+            json!({
+                "accountId": imap_id.to_string(),
+                "externalId": "imap:1",
+                "sender": "Dan <dan@example.com>",
+                "subject": "Generic IMAP",
+                "receivedAt": "2026-12-20T09:00:00.000Z",
+            }),
+        );
+    }
+
+    // 1. Batch of three -> one batch card with 3 rows and one batchModify removing INBOX only.
+    let card = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "prepareChatAction",
+            "parameters": {"tool": "email.archive", "parameters": {"messageIds": ["c-1", "c-2", "c-3"]}}
+        }),
+    );
+    assert_eq!(card["batch"], true, "{card}");
+    assert_eq!(card["fields"].as_array().unwrap().len(), 3, "{card}");
+    let archived = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "runMailAction",
+            "parameters": {"tool": "email.archive", "parameters": {"messageIds": ["c-1", "c-2", "c-3"]}}
+        }),
+    );
+    assert_eq!(archived["data"]["ok"], true, "{archived}");
+    let batch_calls = f
+        .google
+        .requests()
+        .into_iter()
+        .filter(|r| r == "POST /gmail/v1/users/me/messages/batchModify")
+        .count();
+    assert_eq!(batch_calls, 1);
+    assert_eq!(
+        f.google.labels_of(&m1).unwrap(),
+        vec!["UNREAD".to_string(), "STARRED".to_string()]
+    );
+
+    // 2. Mark read removes UNREAD; mark unread adds it back.
+    let marked = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "runMailAction",
+            "parameters": {"tool": "email.markRead", "parameters": {"messageIds": ["c-1"], "read": true}}
+        }),
+    );
+    assert_eq!(marked["data"]["ok"], true, "{marked}");
+    assert!(!f.google.labels_of(&m1).unwrap().contains(&"UNREAD".to_string()));
+
+    // 3. New label shows "New label" on card, creates only on run, and applies by id (not name).
+    let label_card = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "prepareChatAction",
+            "parameters": {"tool": "email.label", "parameters": {"messageIds": ["c-1"], "label": "Receipts"}}
+        }),
+    );
+    assert!(
+        label_card["fields"][2]["value"]
+            .as_str()
+            .unwrap()
+            .contains("New label"),
+        "{label_card}"
+    );
+    assert!(
+        !f.google
+            .requests()
+            .iter()
+            .any(|r| r == "POST /gmail/v1/users/me/labels"),
+        "prepare must not create labels"
+    );
+    let labeled = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "runMailAction",
+            "parameters": {"tool": "email.label", "parameters": {"messageIds": ["c-1"], "label": "Receipts"}}
+        }),
+    );
+    assert_eq!(labeled["data"]["ok"], true, "{labeled}");
+    let label_id = labeled["data"]["labelId"].as_str().unwrap().to_string();
+    assert!(label_id.starts_with("Label_"), "{label_id}");
+    assert!(f.google.labels_of(&m1).unwrap().contains(&label_id));
+
+    // 4. Delete calls trash, message stays readable under TRASH, and refused_deletes is empty.
+    let trashed = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "runMailAction",
+            "parameters": {"tool": "email.trash", "parameters": {"messageIds": ["c-2"]}}
+        }),
+    );
+    assert_eq!(trashed["data"]["ok"], true, "{trashed}");
+    let m2_labels = f.google.labels_of(&m2).unwrap();
+    assert!(m2_labels.contains(&"TRASH".to_string()), "{m2_labels:?}");
+    assert!(!m2_labels.contains(&"INBOX".to_string()), "{m2_labels:?}");
+    assert!(f.google.refused_deletes().is_empty());
+
+    // 5. Generic IMAP account is refused before any card.
+    let imap_out = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "runMailAction",
+            "parameters": {"tool": "email.archive", "parameters": {"messageIds": ["c-imap"]}}
+        }),
+    );
+    assert_eq!(imap_out["data"]["ok"], false, "{imap_out}");
+    assert_eq!(imap_out["data"]["code"], "mail-connection-missing");
 }

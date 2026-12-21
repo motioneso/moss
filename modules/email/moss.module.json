@@ -255,7 +255,7 @@
     },
     {
       "id": "email.settings",
-      "description": "Settings, Email chooses whether important mail is raised in chat and when quiet hours hold those alerts, whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and which mail actions ask first in chat (Save a draft and Send a reply, both on by default). Missing choices use the defaults."
+      "description": "Settings, Email chooses whether important mail is raised in chat and when quiet hours hold those alerts, whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and which mail actions ask first in chat (Save a draft, Send a reply, Archive, Label or move, Mark read or unread, and Delete, all on by default). Missing choices use the defaults."
     },
     {
       "id": "email.cache-api",
@@ -340,6 +340,31 @@
           "path": "/settings/email"
         }
       ]
+    },
+    {
+      "id": "email.mail-actions",
+      "description": "Archives, labels, marks read or unread, and moves Gmail messages to Trash over the Gmail API using the person's Personal Google app connection. Each action asks first by default with a per-person switch, supports batches in one card, and never permanently deletes mail.",
+      "errors": [
+        {
+          "code": "mail-label-missing",
+          "class": "transient",
+          "description": "Gmail labels could not be listed or the requested label could not be created",
+          "remediationRef": "email-connect-google"
+        },
+        {
+          "code": "mail-connection-missing",
+          "class": "prerequisite",
+          "description": "No active Google account with Gmail modification permission and Email enabled is connected",
+          "remediationRef": "email-connect-google"
+        }
+      ],
+      "remediations": [
+        {
+          "id": "email-connect-google",
+          "description": "Connect Google in Connections and allow Email access for Gmail mail actions",
+          "path": "/settings/connections"
+        }
+      ]
     }
   ],
   "tools": {
@@ -405,6 +430,137 @@
         ]
       },
       "card": "prepareChatAction"
+    },
+    "email.archive": {
+      "description": "Archive one or more Gmail messages by removing the Inbox label while keeping all other labels.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "archive",
+        "label": "Archive"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "description": "Cached message ids from email.listVisibleMessages.",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 50
+          }
+        },
+        "required": ["messageIds"],
+        "examples": [
+          {
+            "messageIds": ["00000000-0000-4000-8000-000000000004"]
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.label": {
+      "description": "Apply a Gmail label to one or more messages, creating the label if new, and optionally move them out of Inbox.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "label",
+        "label": "Label or move"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "description": "Cached message ids from email.listVisibleMessages.",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 50
+          },
+          "label": {
+            "type": "string",
+            "description": "Gmail label name to apply. Created after approval if it does not exist yet.",
+            "maxLength": 200
+          },
+          "removeFromInbox": {
+            "type": "boolean",
+            "description": "When true, also removes the Inbox label to move the message."
+          }
+        },
+        "required": ["messageIds", "label"],
+        "examples": [
+          {
+            "messageIds": ["00000000-0000-4000-8000-000000000004"],
+            "label": "Receipts"
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.markRead": {
+      "description": "Mark one or more Gmail messages as read or unread.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "mark_read",
+        "label": "Mark read or unread"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "description": "Cached message ids from email.listVisibleMessages.",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 50
+          },
+          "read": {
+            "type": "boolean",
+            "description": "True to mark as read, false to mark as unread."
+          }
+        },
+        "required": ["messageIds", "read"],
+        "examples": [
+          {
+            "messageIds": ["00000000-0000-4000-8000-000000000004"],
+            "read": true
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.trash": {
+      "description": "Move one or more Gmail messages to Trash. Never permanently deletes mail.",
+      "risk": "destructive",
+      "approvalSwitch": {
+        "key": "trash",
+        "label": "Delete"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "description": "Cached message ids from email.listVisibleMessages.",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 50
+          }
+        },
+        "required": ["messageIds"],
+        "examples": [
+          {
+            "messageIds": ["00000000-0000-4000-8000-000000000004"]
+          }
+        ]
+      },
+      "card": "prepareChatAction"
     }
   },
   "jobs": {
@@ -425,7 +581,7 @@
       "label": "Email",
       "path": "/settings/email",
       "scope": "user",
-      "description": "Chat alerts and quiet hours for important mail, briefings, task capture, reply suggestions, and Ask me first switches for saving drafts and sending replies. Briefings can also change the Include in briefings switch, and only for your own account."
+      "description": "Chat alerts and quiet hours for important mail, briefings, task capture, reply suggestions, and Ask me first switches for saving drafts, sending replies, archiving, labeling or moving, marking read or unread, and deleting Gmail messages. Briefings can also change the Include in briefings switch, and only for your own account."
     }
   ],
   "optionalRequires": {

@@ -10,6 +10,7 @@ mod abi;
 pub mod cache;
 pub mod chat;
 pub mod fastify;
+pub mod mail_actions;
 pub mod messages;
 pub mod providers;
 pub mod settings;

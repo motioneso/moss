@@ -1,12 +1,19 @@
-//! Adapt the shared chat envelope to the saved-message reply preview.
-use crate::{email_writes, Error, Result};
+//! Adapt the shared chat envelope to the saved-message reply preview and Gmail mail actions.
+use crate::{email_writes, mail_actions, Error, Result};
 use moss_module_sdk::Host;
 use serde_json::{json, Value};
 
 pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
-    let (action, title) = match input["tool"].as_str() {
-        Some("email.sendReply") => ("Send reply", "Send this reply?"),
-        Some("email.draftReply") => ("Save reply draft", "Save this draft?"),
+    let tool = input["tool"].as_str().unwrap_or("");
+    if matches!(
+        tool,
+        "email.markRead" | "email.archive" | "email.label" | "email.trash"
+    ) {
+        return mail_actions::prepare(host, tool, &input["parameters"]);
+    }
+    let (action, title) = match tool {
+        "email.sendReply" => ("Send reply", "Send this reply?"),
+        "email.draftReply" => ("Save reply draft", "Save this draft?"),
         _ => return Err(Error::new(400, "Unknown email action")),
     };
     let mut card = email_writes::prepare(host, &input["parameters"])?;
