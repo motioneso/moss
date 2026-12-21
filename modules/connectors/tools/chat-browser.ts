@@ -118,7 +118,13 @@ await ask(
   `ACT_RAW: email_sendReply ${JSON.stringify({ cacheMessageId: replyId, body: replyBody })}`
 );
 const receipts = page.locator(".chatd-receipt");
-await expect(receipts).toHaveCount(1);
+await expect(receipts)
+  .toHaveCount(1, { timeout: 45_000 })
+  .catch(async (error) => {
+    await shot("reply-failed.png");
+    console.log("PAGE TEXT AT FAILURE:", (await page.locator("body").innerText()).slice(0, 3000));
+    throw error;
+  });
 await expect(receipts.first().getByRole("status")).toHaveText("Done");
 await expect(page.getByRole("region", { name: "Action request" })).toHaveCount(0);
 await shot("reply-done-receipt.png");

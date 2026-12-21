@@ -1024,6 +1024,12 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
             )
             .status()
             .unwrap();
+        if !status.success() {
+            eprintln!(
+                "runner log:\n{}",
+                fs::read_to_string(root.join("runner.log")).unwrap_or_default()
+            );
+        }
         assert!(status.success(), "chat proof failed\n{}", log());
     }
     {
