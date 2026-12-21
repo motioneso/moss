@@ -26,11 +26,11 @@
 
 ## 3. Google facts the design rests on
 
-Read on Google's pages on 2026-12-20. The exact quotes are in the JS-740 proof artifact.
+Read on Google's pages on 2026-12-20.
 
 | Fact                                                                                                                                                                                | Source                                                                             |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| A project in "Testing" "is issued a refresh token expiring in 7 days". A token issued while in Testing keeps that expiry after publishing                                           | [OAuth 2.0 overview](https://developers.google.com/identity/protocols/oauth2)      |
+| A project in "Testing" "is issued a refresh token expiring in 7 days"                                                                                                               | [OAuth 2.0 overview](https://developers.google.com/identity/protocols/oauth2)      |
 | "Personal mode apps do not require OAuth app verification, are not subject to the OAuth user cap or 7-day test user token expiration, and do not display the unverified app screen" | [Audience](https://support.google.com/cloud/answer/15549945)                       |
 | Personal mode is chosen once; existing External apps "cannot be switched to Personal"; other accounts get `client_user_mismatch`                                                    | same                                                                               |
 | "In production" starts after "selecting the Publish app button"; an unverified app shows the unverified-app screen and is "limited to 100 new users"                                | same; [Unverified apps](https://support.google.com/cloud/answer/7454865)           |
@@ -91,8 +91,9 @@ B and C need one. §8.2 ranks where it comes from.
 | **Personal app** (recommended default, subject to Phase 0a) | New setup, personal Gmail account                                                                   | No warning screen, no 7-day expiry, only this account can sign in |
 | **Production, unverified**                                  | Someone already on a Testing app; anyone whose Personal page is refused; everyone if Phase 0a fails | Unverified-app warning at each sign-in, no 7-day expiry           |
 
-The wizard asks one question first: "Have you made a Google app for Moss before?" Yes leads to
-§6.3 from step P7. No leads to §6.2. If Google refuses the Personal page or the Personal sign-in,
+The wizard asks one question first: "Have you made a Google app for Moss before?" with three
+answers. **No** leads to §6.2. **Yes, a Personal app** leads to §6.2 step 6. **Yes, an older
+app** (Testing) leads to §6.3 step P5 on that project, then P7. If Google refuses the Personal page or the Personal sign-in,
 the wizard offers §6.3 from step P1. Both paths ship in Phase 1, so the design does not depend on
 how Q1 is answered.
 
@@ -126,8 +127,10 @@ Phase 0b.
 | P8  | Google says it hasn't verified this app. Press **Advanced**, then **Go to Moss (unsafe)**. Approve. Copy the address of the page that will not load     | —                                              | localhost address                       |
 | P9  | Done, as §6.2 step 7                                                                                                                                    | —                                              | —                                       |
 
-A person on an existing Testing app must do P7 and P8 even though they connected before, because
-their old token still expires 7 days after it was issued (§3).
+A person on an existing Testing app does P7 and P8 even though they connected before. Google's
+text says a Testing project is issued 7-day tokens; whether a token issued before publishing keeps
+that expiry is not in Google's text (only the 2026-12-20 coordinator note says so). A fresh
+sign-in costs one minute and removes the doubt, so the wizard always asks for it.
 
 ### 6.4 Screen layout
 
@@ -153,11 +156,12 @@ their old token still expires 7 days after it was issued (§3).
 
 ### 6.6 Recovery
 
-- `invalid_grant` already maps to `google-sign-in-needed` (`moss.module.json:405`). Moss cannot
-  tell from that code whether a Testing app expired or access was removed. So no new error code:
-  the existing code's remediation gains an **Open setup guide** button, and the message adds "If
-  this happens about a week after you connected, your Google app is still in Testing" when the
-  stored sign-in is 6 to 8 days old.
+- Any refusal of the stored sign-in (status 400, 401 or 403 on refresh,
+  `host/src/google.rs:704-711`) marks the account as needing sign-in, declared as
+  `google-sign-in-needed` (`moss.module.json:405`). Moss cannot tell an expired Testing app from
+  removed access. So no new error code: that remediation gains an **Open setup guide** button and
+  the line "If this happened about a week after you connected, your Google app is probably still
+  in Testing." No timestamp is needed.
 - `client_user_mismatch` and `admin_policy_enforced` keep their current messages, plus the same
   button. `client_user_mismatch` on the Personal path offers the Production path.
 
@@ -174,7 +178,8 @@ their old token still expires 7 days after it was issued (§3).
 ### 7.1 Flow
 
 1. The agent's browser reaches a page with a password field. The agent calls one tool,
-   `request_secure_entry`, naming the field and the kind (password, one-time code).
+   `request_secure_entry`, naming the field and the kind (password, one-time code). Moss records
+   which field it types into; every rule below keys on that field, whatever its type.
 2. The browser service records the page's origin itself. The agent cannot set it.
 3. Moss shows a **Secure sign-in** card to the owner: site origin, a masked box and **Sign in** /
    **I'll do it myself** (which starts Part C).
@@ -189,9 +194,9 @@ Saving a password for reuse is out of scope (Q3).
 
 - **Freeze** starts when the card opens. Every agent browser tool except a plain wait returns
   `"secure entry in progress"`.
-- **Unfreeze** happens only when the browser service sees no password field on the page holding a
-  value. That covers a new page, a single-page app that removes the form, and a form that empties
-  the field after a failed sign-in.
+- **Unfreeze** happens only when the field Moss typed into is gone or empty. That covers a new
+  page, a single-page app that removes the form, and a form that empties the field after a failed
+  sign-in. It works the same for a password box and for a plain text box holding a one-time code.
 - **Failed sign-in that keeps the value:** 10 seconds after submit, if the field still holds a
   value, the service clears it with browser input, then unfreezes. The card shows "That didn't
   work" with **Try again**.
@@ -203,7 +208,7 @@ Saving a password for reuse is out of scope (Q3).
 | Route                        | Guard                                                                                                                | Test that must fail with the guard removed                                |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Screenshot or watch frame    | Frozen (§7.2); password fields render as dots anyway                                                                 | Agent screenshot during entry returns the frozen error                    |
-| Page snapshot or field value | Frozen; unfreeze only once no password field holds a value                                                           | Snapshot after a failed sign-in contains no typed characters              |
+| Page snapshot or field value | Frozen; unfreeze only once the typed-into field is gone or empty                                                     | Snapshot after a failed sign-in contains no typed characters              |
 | Running a script in the page | Frozen                                                                                                               | Script reading `input.value` during entry is refused                      |
 | Network capture              | The agent gets no request-body capture tool; browser network logging off                                             | Grep of every agent-visible tool result for the marker finds nothing      |
 | Saved-password autofill      | Browser password manager off in the agent profile                                                                    | Profile setting asserted at launch                                        |
