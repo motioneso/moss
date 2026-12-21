@@ -20,10 +20,19 @@ pub const QUEUES: [&str; 5] = [
 pub const METADATA_KEYS: [&str; 2] = ["queue", "parameters"];
 
 /// The only parameter a summary job carries is the meeting it is for.
-const PARAMETER_KEYS: [&str; 6] = ["meeting-id", "import-id", "kind", "window", "grant-id", "sequence"];
+const PARAMETER_KEYS: [&str; 6] = [
+    "meeting-id",
+    "import-id",
+    "kind",
+    "window",
+    "grant-id",
+    "sequence",
+];
 
 pub fn is_metadata_only(payload: &Value) -> bool {
-    let top = payload.as_object().is_some_and(|map| map.keys().all(|key| METADATA_KEYS.contains(&key.as_str())));
+    let top = payload
+        .as_object()
+        .is_some_and(|map| map.keys().all(|key| METADATA_KEYS.contains(&key.as_str())));
     let parameters = payload["parameters"]
         .as_object()
         .is_none_or(|map| map.keys().all(|key| PARAMETER_KEYS.contains(&key.as_str())));
@@ -49,7 +58,10 @@ pub fn handle<H: Host + ?Sized>(host: &H, payload: &str) -> Result<String> {
     if ![QUEUE, NOTICE_QUEUE, MEMORY_QUEUE].contains(&queue) {
         return Err(Error::new("No Meetings job handler for this queue"));
     }
-    let meeting = value["parameters"]["meeting-id"].as_str().filter(|id| is_uuid(id)).ok_or_else(refused)?;
+    let meeting = value["parameters"]["meeting-id"]
+        .as_str()
+        .filter(|id| is_uuid(id))
+        .ok_or_else(refused)?;
     let meeting = meeting.to_lowercase();
     if queue == NOTICE_QUEUE {
         return recording_jobs::notice(host, &meeting);

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::driver::*;
 use crate::transport::{Inbound, JsonLines, JsonRpc};
 
-const TURN_QUIET: Duration = Duration::from_secs(180);
+const TURN_QUIET: Duration = Duration::from_secs(600);
 
 pub struct AcpSession {
     rpc: JsonRpc,
@@ -54,7 +54,11 @@ impl AcpSession {
             })
             .collect();
         let created = rpc
-            .call("session/new", json!({"cwd": spec.cwd, "mcpServers": mcp}), setup)
+            .call(
+                "session/new",
+                json!({"cwd": spec.cwd, "mcpServers": mcp}),
+                setup,
+            )
             .await?;
         let session_id = created["sessionId"]
             .as_str()
@@ -102,7 +106,11 @@ impl AcpSession {
         })
     }
 
-    pub async fn prompt(&mut self, text: &str, events: &EventSink) -> Result<TurnOutcome, AgentError> {
+    pub async fn prompt(
+        &mut self,
+        text: &str,
+        events: &EventSink,
+    ) -> Result<TurnOutcome, AgentError> {
         let req = self
             .rpc
             .start_request(
@@ -122,6 +130,8 @@ impl AcpSession {
                         Ok(_) => Ok(TurnOutcome {
                             text: text_out,
                             tools_used,
+                            usage: None,
+                            model: None,
                         }),
                         Err(e) => Err(AgentError::Rpc(e.to_string())),
                     };
@@ -142,7 +152,10 @@ impl AcpSession {
                             let name = real.clone().unwrap_or_else(|| {
                                 u["title"].as_str().unwrap_or("tool").to_string()
                             });
-                            events(AgentEvent::ToolStarted { id: id.clone(), name: name.clone() });
+                            events(AgentEvent::ToolStarted {
+                                id: id.clone(),
+                                name: name.clone(),
+                            });
                             if let Some(n) = real {
                                 self.announced.insert(id, n.clone());
                                 tools_used.push(n);
@@ -175,7 +188,9 @@ impl AcpSession {
                     if method == "session/request_permission" {
                         self.answer_permission(id, &params).await?;
                     } else {
-                        self.rpc.respond_error(id, -32601, "not offered by Moss").await?;
+                        self.rpc
+                            .respond_error(id, -32601, "not offered by Moss")
+                            .await?;
                     }
                 }
             }
@@ -185,7 +200,11 @@ impl AcpSession {
     async fn answer_permission(&mut self, id: Value, params: &Value) -> Result<(), AgentError> {
         let call = &params["toolCall"];
         let call_id = call["toolCallId"].as_str().unwrap_or_default().to_string();
-        let tool_name = self.announced.get(&call_id).cloned().or_else(|| real_tool_name(call));
+        let tool_name = self
+            .announced
+            .get(&call_id)
+            .cloned()
+            .or_else(|| real_tool_name(call));
         let input = call["rawInput"].clone();
         let mut paths = crate::policy::paths_in(&input);
         for loc in call["locations"].as_array().into_iter().flatten() {
