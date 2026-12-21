@@ -43,11 +43,7 @@ fn login(body: &Value) -> Result<Login> {
     let password = text(body, "password")?;
     let provider_id = fastify::trimmed(&provider, "providerId")?;
     let username = fastify::trimmed(&username, "username")?;
-    let mut password = fastify::trimmed(&password, "password")?;
-    // Google displays 16-letter app passwords in four-letter groups separated by spaces.
-    if provider_id == "imap-gmail" {
-        password.retain(|c| !c.is_ascii_whitespace());
-    }
+    let password = fastify::trimmed(&password, "password")?;
     Ok(Login {
         provider_id,
         username,

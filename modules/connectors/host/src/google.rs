@@ -599,17 +599,19 @@ async fn complete(
             )
             .await?;
     }
-    // Google now carries the mail, so a stored Gmail app-password account stops syncing. This
-    // runs only after Google granted gmail.modify; a calendar-only grant leaves it syncing.
-    if granted.iter().any(|s| grants_gmail_modify(s)) {
-        revoke_gmail_app_password(cx, cipher).await?;
-    }
     cx.db()
         .execute(
             "DELETE FROM app.connector_oauth_pending WHERE provider_id = $1",
             &[&PROVIDER],
         )
         .await?;
+    // Google now carries the mail, so a stored Gmail app-password account stops syncing. This
+    // runs only after Google granted gmail.modify; a calendar-only grant leaves it syncing.
+    // The connect is already complete and its one-time code spent, so a failure here is logged
+    // and does not fail the connect.
+    if granted.iter().any(|s| grants_gmail_modify(s)) && revoke_gmail_app_password(cx, cipher).await.is_err() {
+        diag::step("connector-signin", "gmail-app-password-revoke-failed");
+    }
     diag::step("connector-signin", "google-complete");
     Ok(json!({"account":account}))
 }
