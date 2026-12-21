@@ -89,15 +89,7 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 shell.nav[0].links.push(moss_shell_contract::NavLink {
                     path: "/notifications".into(), label: "Notifications".into(), icon: "bell".into(), unread: 0,
                 });
-                shell.nav.push(moss_shell_contract::NavSection {
-                    label: None,
-                    links: vec![moss_shell_contract::NavLink {
-                        path: "/settings".into(),
-                        label: "Settings".into(),
-                        icon: "settings".into(),
-                        unread: 0,
-                    }],
-                });
+                // Settings opens from the account menu only, not the sidebar.
                 let running = moss_shell_contract::settings::Running { modules: d.can_install_modules, jobs: HOST_JOBS.get().is_some() };
                 shell.settings = moss_shell_contract::settings::settings_groups(shell.account.is_admin, running);
                 let is_owner = cx

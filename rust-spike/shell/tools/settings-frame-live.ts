@@ -397,7 +397,8 @@ try {
   console.log(`member account menu: ${menu.join(",")}`);
   check(menu.includes("Sign out"), "member account menu offers Sign out");
   check(!menu.includes("Backups"), "member account menu hides Backups");
-  check(menu.includes("Your data"), "member account menu offers Your data");
+  check(!menu.includes("Your data"), "member account menu keeps Your data inside Settings");
+  check(menu.includes("Settings"), "member account menu offers Settings");
   await shot(memberPage, "member-account-menu", "[role=menu]");
   await memberPage.keyboard.press("Escape");
 
