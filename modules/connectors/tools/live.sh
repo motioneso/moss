@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+# A shared box sets MOSS_BUILD_LOCK so builds queue. The function reaches the child build scripts.
+if [[ -n "${MOSS_BUILD_LOCK:-}" ]]; then
+  cargo() { flock "$MOSS_BUILD_LOCK" "$(type -P cargo)" "$@"; }
+  export -f cargo
+fi
 [[ "${JARVIS_GATE_RUN:-}" == 1 ]] || { echo 'Use scripts/run-gate.sh' >&2; exit 4; }
 : "${CARGO_TARGET_DIR:=${MOSS_BUILD_ROOT:-/tmp}/moss-connectors-host}"
 export CARGO_TARGET_DIR
+export CARGO_BUILD_JOBS=4
 export CONNECTORS_UI_DIR="${CONNECTORS_UI_DIR:-$CARGO_TARGET_DIR/connectors-ui/web}"
 modules/connectors/tools/build-ui.sh
 # The sync writes through Email and Calendar, and Calendar needs Tasks, so all three are installed.

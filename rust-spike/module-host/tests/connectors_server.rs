@@ -137,6 +137,8 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
         .timeout(Duration::from_secs(60))
         .build()
         .unwrap();
+    // The chat proof (JS-754) sets a runner folder before the second server start.
+    let runner_dir: std::cell::OnceCell<std::path::PathBuf> = std::cell::OnceCell::new();
     let start = |modules: bool| {
         let mut command = Command::new(std::env::var("JS170_SERVER").unwrap());
         command
@@ -146,6 +148,9 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
             .arg(root.join("web"));
         if modules {
             command.arg("--modules").arg(root.join("modules.json"));
+        }
+        if let Some(runner) = runner_dir.get() {
+            command.arg("--runner").arg(runner);
         }
         let log = fs::OpenOptions::new()
             .create(true)
@@ -342,6 +347,11 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
             std::env::var("JS230_FAKE_GOOGLE").expect("the gate must supply the fake Google"),
         )
         .args(["live-http-code", "live-browser-code"])
+        .envs(
+            std::env::var("JS754_GOOGLE_STATE")
+                .map(|path| ("FAKE_GOOGLE_STATE".to_owned(), path))
+                .ok(),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -484,6 +494,41 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
         &json!({"data":root.join("data"),"admin_user_id":owner,"migrations_url":bootstrap_url,"producer_url":app_url,"worker_url":worker_url,"connector_key":connector_key,"test_only_google_token_url":token_url,"outlook_browser":{"endpoint":outlook_endpoint,"owner":owner.to_string(),"account":"person@example.invalid"},
             "test_only_mail":{"imap_port":mail_lines["imap-port"].parse::<u16>().unwrap(),"imap_tls":true,"smtp_port":mail_lines["smtp-port"].parse::<u16>().unwrap(),"smtp_security":"implicit_tls","trusted_certificate":mail_certificate}}),
     );
+    // The chat proof runs a real runner whose agent program is a scripted stand-in that calls the
+    // real tool gateway, so cards, receipts and tool effects are the server's own.
+    let _runner = std::env::var("JS754_RUNNER_BIN").ok().map(|runner_bin| {
+        let base = std::env::var("JS754_RUNNER_BASE").expect("JS754_RUNNER_BASE");
+        let dir = tempfile::Builder::new()
+            .prefix("jr-")
+            .tempdir_in(&base)
+            .unwrap()
+            .keep();
+        let signin = root.join("runner-signin");
+        fs::create_dir_all(&signin).unwrap();
+        let account = json!({"kind":"claude","program":std::env::var("JS754_STAND_IN").unwrap(),
+            "sign_in_home":signin,"person_home":false,"model":null});
+        private(
+            &root.join("runner.json"),
+            &json!({"root":dir,"gateway_bin":std::env::var("JS754_GATEWAY_BIN").unwrap(),
+                "confine_bin":null,"accounts":{owner.to_string():account}}),
+        );
+        let child = Server(
+            Command::new(runner_bin)
+                .arg(root.join("runner.json"))
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(fs::File::create(root.join("runner.log")).unwrap())
+                .spawn()
+                .unwrap(),
+        );
+        let until = Instant::now() + Duration::from_secs(20);
+        while !dir.join("runner.sock").exists() {
+            assert!(Instant::now() < until, "the runner socket never appeared");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        runner_dir.set(dir).unwrap();
+        child
+    });
     let _server = start(true);
     if public != origin {
         assert!(
@@ -958,6 +1003,52 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
             .status()
             .unwrap();
         assert!(status.success(), "browser check failed\n{}", log());
+    }
+    if let Ok(script) = std::env::var("JS754_CHAT_SCRIPT") {
+        use std::io::Write;
+        // The stand-in's default token answer drops Gmail send access, so grant it for the chat
+        // proof and restore it on the account.
+        writeln!(
+            google_commands,
+            "set-scope https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar"
+        )
+        .unwrap();
+        google_commands.flush().unwrap();
+        let (status, text) = call(
+            Method::PATCH,
+            &format!("/accounts/{google_account}"),
+            Some(&cookie),
+            Some(
+                json!({"scopes":["https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/calendar"]}),
+            ),
+        );
+        assert_eq!(status, 200, "{text}");
+        // The chat proof opens the Email settings and the chat drawer in a real browser.
+        let status = Command::new("timeout")
+            .args(["--kill-after=10", "420", "pnpm", "exec", "tsx", &script])
+            .env("ORIGIN", &origin)
+            .env("EMAIL", "connectors-owner@example.test")
+            .env(
+                "PASSWORD",
+                "temporary-connectors-password-224-not-a-real-secret",
+            )
+            .env("GOOGLE_STATE", std::env::var("JS754_GOOGLE_STATE").unwrap())
+            .env("MAIL_USER", &mail_lines["username"])
+            .env("MAIL_PASSWORD", &mail_lines["password"])
+            .env(
+                "OUT",
+                std::env::var("MOSS_CONNECTORS_BROWSER_OUT")
+                    .unwrap_or_else(|_| root.display().to_string()),
+            )
+            .status()
+            .unwrap();
+        if !status.success() {
+            eprintln!(
+                "runner log:\n{}",
+                fs::read_to_string(root.join("runner.log")).unwrap_or_default()
+            );
+        }
+        assert!(status.success(), "chat proof failed\n{}", log());
     }
     {
         // After both Google connects (HTTP and browser): none of the secrets or tokens is

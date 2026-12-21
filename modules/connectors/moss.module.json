@@ -631,7 +631,7 @@
     },
     {
       "id": "connectors.ask-first",
-      "description": "Gmail and Calendar actions have one ask-first switch each, owned by Email (Save a draft, Send a reply) and Calendar (Add an event, Change an event, Cancel an event) and shown in the Ask me first section of their settings screens. Every switch starts on, so Moss shows a card and waits for a yes before acting, even when YOLO is on. With a switch off, Moss does that action without a card and shows a done receipt in chat. An action whose recipients Moss chose itself, such as an event with guests, still asks while the chat holds outside content like a read email. Moss can read the switches but cannot change them, and it refuses with a plain reason when no working connection exists. Every action, asked or not, is written to the action log."
+      "description": "Gmail and Calendar actions have one ask-first switch each, owned by Email (Save a draft, Send a reply, Send a new email, Forward, Archive, Label or move, Mark read or unread, Delete) and Calendar (Add an event, Change an event, Cancel an event, Reply to an invite) and shown in the Ask me first section of their settings screens. Every switch starts on, so Moss shows a card and waits for a yes before acting, even when YOLO is on. With a switch off, Moss does that action without a card and shows a done receipt in chat. An action whose recipients Moss chose itself, such as an event with guests, still asks while the chat holds outside content like a read email. Moss can read the switches but cannot change them, and it refuses with a plain reason when no working connection exists. Every action, asked or not, is written to the action log."
     },
     {
       "id": "connectors.outlook-calendar",
