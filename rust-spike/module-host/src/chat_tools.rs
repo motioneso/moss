@@ -148,7 +148,9 @@ impl Installer {
         access: &AccessContext,
         error: anyhow::Error,
     ) -> anyhow::Error {
-        eprintln!("JS754-DEBUG card failure: {error:#}");
+        if let Some(p) = error.downcast_ref::<crate::runtime::PublicModuleError>() {
+            eprintln!("JS754-DEBUG public error code={} message={}", p.0.code, p.0.message);
+        }
         let fallback = || CardBuildError {
             code: "approval_preparation_failed".into(),
             message: "Approval details could not be prepared. Try again later.".into(),
