@@ -424,11 +424,55 @@ async fn agent_fact_extraction_gates_on_learn_switch_forces_inferred_and_tags_sp
         "learn switch on must enqueue fact extraction"
     );
 
-    // Run extraction: forged 'volunteered' candidate must yield ONLY 'inferred' fact tagged with 'beta'.
+    // Run extraction: forged 'volunteered' candidate must be forced to 'inferred' and held as
+    // pending (never auto-promoted to active memory without review).
     jobs.extract_facts_for_turn(owner, thread_id, u.message_id, a.message_id)
         .await
         .unwrap();
     assert_eq!(model.generate_calls.load(Ordering::SeqCst), 1);
+
+    let cx = DataContext::open(&app_db, &access).await.unwrap();
+    let auto_facts: i64 = cx
+        .db()
+        .query_one(
+            "SELECT count(*) FROM app.memory_facts WHERE owner_user_id = app.current_actor_user_id()",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        auto_facts, 0,
+        "forged person-said marker in agent chat must stay pending and never auto-promote"
+    );
+
+    let cands = cx
+        .db()
+        .query(
+            "SELECT id, provenance, status FROM app.memory_candidates WHERE owner_user_id = app.current_actor_user_id()",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(cands.len(), 1);
+    let cand_id: Uuid = cands[0].get(0);
+    let cand_prov: String = cands[0].get(1);
+    let cand_status: String = cands[0].get(2);
+    assert_eq!(
+        cand_prov, "inferred",
+        "forged person-said marker in agent chat must yield only inferred candidates"
+    );
+    assert_eq!(cand_status, "pending");
+    cx.commit().await.unwrap();
+
+    // When the pending agent candidate is explicitly promoted, the resulting fact records
+    // provenance = 'inferred' and agent_space_id = 'beta'.
+    assert!(
+        jobs.promote_pending_agent_candidate(owner, cand_id)
+            .await
+            .unwrap(),
+        "explicit promotion of pending agent candidate must succeed"
+    );
 
     let cx = DataContext::open(&app_db, &access).await.unwrap();
     let facts = cx
@@ -439,33 +483,19 @@ async fn agent_fact_extraction_gates_on_learn_switch_forces_inferred_and_tags_sp
         )
         .await
         .unwrap();
-    assert!(!facts.is_empty(), "expected extracted fact row");
+    assert_eq!(facts.len(), 1, "expected one promoted fact row");
     for row in &facts {
         let provenance: String = row.get(0);
         let space_id: Option<String> = row.get(1);
         assert_eq!(
             provenance, "inferred",
-            "forged person-said marker in agent chat must yield only inferred facts"
+            "fact promoted from agent chat must keep inferred provenance"
         );
         assert_eq!(
             space_id.as_deref(),
             Some("beta"),
-            "every fact extracted from an agent thread must carry agent_space_id"
+            "every fact from an agent thread must carry agent_space_id"
         );
-    }
-
-    let cands = cx
-        .db()
-        .query(
-            "SELECT provenance FROM app.memory_candidates WHERE owner_user_id = app.current_actor_user_id()",
-            &[],
-        )
-        .await
-        .unwrap();
-    assert!(!cands.is_empty());
-    for row in &cands {
-        let provenance: String = row.get(0);
-        assert_eq!(provenance, "inferred");
     }
     cx.commit().await.unwrap();
 }

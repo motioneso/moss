@@ -258,7 +258,10 @@ impl AgentMessageHook for AgentMemoryHook {
         }
 
         // Enqueue fact extraction only when this space's learn_facts switch is on.
-        let pair = {
+        // Pair each newly inserted assistant message with the most recent user message at or
+        // before it in the thread (falling back to the reply itself when none precedes it), so
+        // multi-turn batches and history imports extract every turn in chronological order.
+        let pairs: Vec<(Uuid, Uuid)> = {
             let access = AccessContext::new(owner, Uuid::new_v4());
             let Ok(cx) = DataContext::open(&self.db, &access).await else {
                 return;
@@ -282,50 +285,53 @@ impl AgentMessageHook for AgentMemoryHook {
                 return;
             }
 
-            let latest_assistant: Option<Uuid> = cx
+            let assistant_rows = cx
                 .db()
-                .query_opt(
-                    "SELECT id
+                .query(
+                    "SELECT id, created_at
                        FROM app.chat_messages
                       WHERE thread_id = $1
                         AND owner_user_id = app.current_actor_user_id()
                         AND status = 'stored'
                         AND role = 'assistant'
                         AND id = ANY($2)
-                      ORDER BY created_at DESC, id DESC
-                      LIMIT 1",
+                      ORDER BY created_at ASC, id ASC",
                     &[&thread_id, &inserted_message_ids],
                 )
                 .await
-                .ok()
-                .flatten()
-                .map(|r| r.get(0));
-            let anchor_id = latest_assistant
-                .or_else(|| inserted_message_ids.last().copied())
-                .expect("inserted_message_ids is non-empty");
+                .unwrap_or_default();
 
-            let latest_user: Option<Uuid> = cx
-                .db()
-                .query_opt(
-                    "SELECT id
-                       FROM app.chat_messages
-                      WHERE thread_id = $1
-                        AND owner_user_id = app.current_actor_user_id()
-                        AND status = 'stored'
-                        AND role = 'user'
-                      ORDER BY created_at DESC, id DESC
-                      LIMIT 1",
-                    &[&thread_id],
-                )
-                .await
-                .ok()
-                .flatten()
-                .map(|r| r.get(0));
+            let mut out = Vec::with_capacity(assistant_rows.len());
+            for row in assistant_rows {
+                let assistant_id: Uuid = row.get(0);
+                let created_at: chrono::DateTime<Utc> = row.get(1);
+                let preceding_user: Option<Uuid> = cx
+                    .db()
+                    .query_opt(
+                        "SELECT id
+                           FROM app.chat_messages
+                          WHERE thread_id = $1
+                            AND owner_user_id = app.current_actor_user_id()
+                            AND status = 'stored'
+                            AND role = 'user'
+                            AND (created_at < $2 OR (created_at = $2 AND id < $3))
+                          ORDER BY created_at DESC, id DESC
+                          LIMIT 1",
+                        &[&thread_id, &created_at, &assistant_id],
+                    )
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|r| r.get(0));
+                out.push((preceding_user.unwrap_or(assistant_id), assistant_id));
+            }
             let _ = cx.commit().await;
-            (latest_user.unwrap_or(anchor_id), anchor_id)
+            out
         };
 
-        let _ = enqueue_extract_facts(queue, owner, thread_id, pair.0, pair.1).await;
+        for (user_id, assistant_id) in pairs {
+            let _ = enqueue_extract_facts(queue, owner, thread_id, user_id, assistant_id).await;
+        }
     }
 }
 

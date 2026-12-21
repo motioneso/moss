@@ -103,11 +103,11 @@ fn encode_query_component(input: &str) -> String {
     out
 }
 
-fn conversation_link(chat_key: &str, thread_id: uuid::Uuid) -> String {
+fn conversation_link(space_id: &str, chat_key: &str) -> String {
     format!(
-        "/agents?chat={}&thread={}",
-        encode_query_component(chat_key),
-        thread_id
+        "/agents/space/{}?chat={}",
+        encode_query_component(space_id),
+        encode_query_component(chat_key)
     )
 }
 
@@ -180,8 +180,8 @@ pub async fn search_agent_chats(
         .to_string());
     };
 
-    let embedded = match model.embed_query(access.actor_user_id(), question).await {
-        Ok(emb) if !emb.vector.is_empty() => emb.vector,
+    let (embedded, embed_model) = match model.embed_query(access.actor_user_id(), question).await {
+        Ok(emb) if !emb.vector.is_empty() => (emb.vector, emb.model),
         _ => {
             return Ok(json!({
                 "ok": false,
@@ -227,13 +227,21 @@ pub async fn search_agent_chats(
               WHERE c.owner_user_id = app.current_actor_user_id()
                 AND c.source_kind = $2
                 AND c.embedding IS NOT NULL
+                AND c.embed_model_name = $6
                 AND c.text !~* $3
                 AND ($4::text IS NULL
                      OR lower(at.space_id) = lower($4)
                      OR lower(coalesce(s.name, '')) = lower($4))
               ORDER BY c.embedding <=> $1::text::vector
               LIMIT $5",
-            &[&vector, &AGENT_CHAT_SOURCE_KIND, &SENSITIVE, &space, &limit],
+            &[
+                &vector,
+                &AGENT_CHAT_SOURCE_KIND,
+                &SENSITIVE,
+                &space,
+                &limit,
+                &embed_model,
+            ],
         )
         .await
         .map_err(|_| "Could not search agent chats".to_owned())?;
@@ -259,7 +267,7 @@ pub async fn search_agent_chats(
                 "spaceName": redact_text(&space_name),
                 "taskRef": task_ref,
                 "title": redact_text(&title),
-                "link": conversation_link(&chat_key, thread_id),
+                "link": conversation_link(&space_id, &chat_key),
                 "quote": truncate_quote(&text, MAX_QUOTE_CHARS),
                 "similarity": (similarity * 1000.0).round() / 1000.0,
             })
@@ -292,11 +300,10 @@ mod tests {
     }
 
     #[test]
-    fn conversation_link_encodes_chat_key() {
-        let tid = uuid::Uuid::nil();
+    fn conversation_link_encodes_space_and_chat_key() {
         assert_eq!(
-            conversation_link("p:my space/1", tid),
-            format!("/agents?chat=p%3Amy%20space%2F1&thread={tid}")
+            conversation_link("my space", "p:my space/1"),
+            "/agents/space/my%20space?chat=p%3Amy%20space%2F1"
         );
     }
 
@@ -490,7 +497,7 @@ mod tests {
         assert!(matches
             .iter()
             .any(|m| m["quote"].as_str().unwrap().contains("blue pelican")
-                && m["link"].as_str().unwrap().contains("/agents?chat=")));
+                && m["link"].as_str().unwrap() == "/agents/space/sp-alpha?chat=p%3Asp-alpha"));
 
         // Space filter narrows to Alpha only.
         let filtered: Value = serde_json::from_str(

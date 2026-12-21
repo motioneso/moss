@@ -113,11 +113,111 @@ enum SpaceTab {
 /// Parses `/agents/space/<id>` to extract the space id, or `None` for `/agents`.
 pub fn parse_space_id(path: &str) -> Option<String> {
     let rest = path.strip_prefix("/agents/space/")?;
-    let raw = rest.split('/').next().unwrap_or("").trim();
+    let raw = rest.split(['/', '?']).next().unwrap_or("").trim();
     if raw.is_empty() {
         return None;
     }
     Some(decode_segment(raw))
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                out.push(((hi << 4) | lo) as u8);
+                i += 3;
+                continue;
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Extracts and percent-decodes the `chat` query parameter from a URL search string or path
+/// (e.g. `?chat=p%3Aalpha` or `/agents/space/alpha?chat=p%3Aalpha`).
+pub fn parse_chat_query_param(input: &str) -> Option<String> {
+    let query = match input.split_once('?') {
+        Some((_, q)) => q,
+        None => return None,
+    };
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == "chat" {
+                let decoded = percent_decode(v);
+                let trimmed = decoded.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Resolves a chat key from a deep link into an `ActiveAgentChat` using the live overview,
+/// falling back to a read-only chat entry when the key is archived or herdr is unreachable.
+pub fn resolve_active_agent_chat(ov: &AgentOverviewInfo, chat_key: &str) -> ActiveAgentChat {
+    for space in &ov.spaces {
+        if space.coordinator.as_deref() == Some(chat_key) {
+            return ActiveAgentChat {
+                key: chat_key.to_owned(),
+                title: format!("{} coordinator", space.name),
+                space_name: space.name.clone(),
+                is_coordinator: true,
+            };
+        }
+    }
+    for task in &ov.tasks {
+        if task.chat.as_deref() == Some(chat_key) {
+            let space_name = ov
+                .spaces
+                .iter()
+                .find(|s| s.id == task.space)
+                .map(|s| s.name.clone())
+                .unwrap_or_else(|| task.space.clone());
+            return ActiveAgentChat {
+                key: chat_key.to_owned(),
+                title: format!("{} {}", task.reference, task.title),
+                space_name,
+                is_coordinator: false,
+            };
+        }
+    }
+    ActiveAgentChat {
+        key: chat_key.to_owned(),
+        title: chat_key.to_owned(),
+        space_name: String::new(),
+        is_coordinator: false,
+    }
+}
+
+fn current_chat_query(path: &str) -> Option<String> {
+    if let Some(found) = parse_chat_query_param(path) {
+        return Some(found);
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Ok(search) = web_sys::window()
+            .map(|w| w.location().search())
+            .transpose()
+            .map(|o| o.unwrap_or_default())
+        {
+            return parse_chat_query_param(&search);
+        }
+    }
+    None
 }
 
 fn decode_segment(raw: &str) -> String {
@@ -234,9 +334,28 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
     let busy_accept = RwSignal::new(HashSet::<String>::new());
     let busy_toggle = RwSignal::new(HashSet::<String>::new());
     let poll_gen = StoredValue::new(0u64);
+    let open_chat = use_context::<OpenAgentChat>();
+    let opened_query_chat = RwSignal::new(None::<String>);
 
     on_cleanup(move || {
         let _ = poll_gen.try_update_value(|g| *g = g.wrapping_add(1));
+    });
+
+    Effect::new(move |_| {
+        let current_path = path.get();
+        let Some(chat_key) = current_chat_query(&current_path) else {
+            return;
+        };
+        if opened_query_chat.get_untracked().as_deref() == Some(chat_key.as_str()) {
+            return;
+        }
+        let Some(ov) = overview.get() else {
+            return;
+        };
+        if let Some(open) = open_chat {
+            open.0.run(resolve_active_agent_chat(&ov, &chat_key));
+            opened_query_chat.set(Some(chat_key));
+        }
     });
 
     let fetch_now = move || {
@@ -1055,6 +1174,60 @@ mod tests {
             parse_space_id("/agents/space/my-space/tasks"),
             Some("my-space".to_string())
         );
+        assert_eq!(
+            parse_space_id("/agents/space/my-space?chat=p%3Amy-space"),
+            Some("my-space".to_string())
+        );
+    }
+
+    #[test]
+    fn parses_chat_query_param_and_resolves_coordinator_or_task_chat() {
+        assert_eq!(parse_chat_query_param("/agents"), None);
+        assert_eq!(
+            parse_chat_query_param("?chat=p%3Amy%20space%2F1"),
+            Some("p:my space/1".to_string())
+        );
+        assert_eq!(
+            parse_chat_query_param("/agents/space/alpha?foo=1&chat=t%3AJS-758"),
+            Some("t:JS-758".to_string())
+        );
+
+        let ov = AgentOverviewInfo {
+            reachable: true,
+            machines: vec![],
+            spaces: vec![AgentSpaceInfo {
+                id: "alpha".into(),
+                name: "Alpha".into(),
+                machine: None,
+                coordinator: Some("p:alpha".into()),
+                folder: None,
+                coordinator_running: true,
+                learn_facts: false,
+            }],
+            tasks: vec![AgentTaskInfo {
+                reference: "AL-1".into(),
+                title: "Ship search".into(),
+                space: "alpha".into(),
+                status: "ready".into(),
+                status_line: None,
+                progress: None,
+                needs: None,
+                chat: Some("t:AL-1".into()),
+                updated_at: None,
+                done_at: None,
+                summary: None,
+            }],
+            artifacts: vec![],
+        };
+        let coord = resolve_active_agent_chat(&ov, "p:alpha");
+        assert!(coord.is_coordinator);
+        assert_eq!(coord.title, "Alpha coordinator");
+        assert_eq!(coord.space_name, "Alpha");
+
+        let task = resolve_active_agent_chat(&ov, "t:AL-1");
+        assert!(!task.is_coordinator);
+        assert_eq!(task.title, "AL-1 Ship search");
+        assert_eq!(task.space_name, "Alpha");
     }
 
     #[test]

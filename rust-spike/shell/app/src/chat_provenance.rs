@@ -213,6 +213,9 @@ pub fn tool_admits_outside_content(
         if wire_name == moss_chat_attachments::WIRE_NAME {
             return Some(OutsideSource::Attachment);
         }
+        if wire_name == crate::agent_chat_search::SEARCH_AGENT_CHATS_WIRE {
+            return Some(OutsideSource::RecalledMemory);
+        }
         if wire_name == CALL_ACTION_WIRE {
             if let Some(entry) = matched_app_entry {
                 if entry.content == RouteContentOrigin::Outside {
@@ -593,6 +596,46 @@ mod tests {
         assert_eq!(
             route(&r_yolo_destr.tool_facts, &r_yolo_destr.call_facts),
             Route::YoloConfirm
+        );
+    }
+
+    #[test]
+    fn search_agent_chats_admits_outside_content_and_taints_thread() {
+        assert_eq!(
+            tool_admits_outside_content(
+                APP_MODULE_ID,
+                crate::agent_chat_search::SEARCH_AGENT_CHATS_WIRE,
+                None
+            ),
+            Some(OutsideSource::RecalledMemory)
+        );
+        let prov = MemoryProvenance::default();
+        let thread = Uuid::new_v4();
+        let defs = vec![crate::agent_chat_search::tool_def()];
+        assert!(!prov.is_tainted(thread));
+        let resolved = resolve_turn_call(
+            &defs,
+            &prov,
+            thread,
+            None,
+            None,
+            None,
+            crate::agent_chat_search::SEARCH_AGENT_CHATS_WIRE,
+            &serde_json::json!({ "question": "what did we decide?" }),
+            &|_, _| true,
+        )
+        .unwrap();
+        assert!(resolved.refusal.is_none());
+        if let Some(src) = tool_admits_outside_content(
+            APP_MODULE_ID,
+            crate::agent_chat_search::SEARCH_AGENT_CHATS_WIRE,
+            None,
+        ) {
+            prov.mark_outside(thread, src);
+        }
+        assert!(
+            prov.is_tainted(thread),
+            "searching agent chats must mark the conversation as holding outside content"
         );
     }
 }
