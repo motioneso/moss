@@ -1005,6 +1005,23 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
         assert!(status.success(), "browser check failed\n{}", log());
     }
     if let Ok(script) = std::env::var("JS754_CHAT_SCRIPT") {
+        // The stand-in's default token answer drops Gmail send access, so grant it for the chat
+        // proof and restore it on the account.
+        writeln!(
+            google_commands,
+            "set-scope https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar"
+        )
+        .unwrap();
+        google_commands.flush().unwrap();
+        let (status, text) = call(
+            Method::PATCH,
+            &format!("/accounts/{google_account}"),
+            Some(&cookie),
+            Some(
+                json!({"scopes":["https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/calendar"]}),
+            ),
+        );
+        assert_eq!(status, 200, "{text}");
         // The chat proof opens the Email settings and the chat drawer in a real browser.
         let status = Command::new("timeout")
             .args(["--kill-after=10", "420", "pnpm", "exec", "tsx", &script])
