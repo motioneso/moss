@@ -150,7 +150,10 @@ fn Capture(on_added: EventHandler<()>) -> Element {
 
 #[component]
 fn GroupView(group: Group, lists: Signal<Vec<List>>, on_changed: Callback<Option<u32>>) -> Element {
-    let heading = format!("tasks-group-{}", group.value.map_or("none".to_owned(), |v| v.to_string()));
+    let heading = format!(
+        "tasks-group-{}",
+        group.value.map_or("none".to_owned(), |v| v.to_string())
+    );
     let count = group.tasks.len();
     let noun = if count == 1 { "task" } else { "tasks" };
     rsx! {
@@ -189,7 +192,11 @@ fn TaskRow(task: Task, lists: Signal<Vec<List>>, on_changed: Callback<Option<u32
     };
     let due = model::due_info(&task);
     let chip = model::list_chip(&lists(), &task.list_id);
-    let check_label = format!("{} {}", if done() { "Reopen" } else { "Complete" }, task.title);
+    let check_label = format!(
+        "{} {}",
+        if done() { "Reopen" } else { "Complete" },
+        task.title
+    );
     let open_label = format!("Open {}", task.title);
     let extra_tags = task.tags.len().saturating_sub(2);
     rsx! {

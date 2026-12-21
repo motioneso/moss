@@ -4,9 +4,11 @@
   "name": "Email",
   "description": "Keeps the cached mail messages that Connectors fills in, and the Email settings for briefings, task capture and drafted replies. It never contacts a mail service.",
   "publisher": "Moss",
-  "version": "0.5.1",
+  "version": "0.5.5",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
+  "fuelLimit": 200000000,
+  "callLimitMs": 45000,
   "capabilities": [
     {
       "port": "kv",
@@ -16,6 +18,8 @@
         "email.preferences",
         "email.source-behaviors",
         "email.draft-policy",
+        "email.alert-settings",
+        "email.chat-alert",
         "email.cache-write",
         "email.cache-keys",
         "email.understand",
@@ -24,6 +28,16 @@
         "email.thread",
         "email.recent"
       ]
+    },
+    {
+      "port": "context",
+      "operations": ["read", "uuid"],
+      "resources": ["call", "new"]
+    },
+    {
+      "port": "jobs",
+      "operations": ["enqueue-options"],
+      "resources": ["email-understand"]
     },
     {
       "port": "ai",
@@ -57,57 +71,128 @@
     {
       "method": "GET",
       "path": "/messages",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List email messages"
+      }
     },
     {
       "method": "GET",
       "path": "/messages/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email message"
+      }
     },
     {
       "method": "GET",
       "path": "/briefing-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email briefing settings",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/briefing-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email briefing settings",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/task-creation-mode",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email task creation mode",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/task-creation-mode",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email task creation mode",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/briefing-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email briefing source selection",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/briefing-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email briefing source selection",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/draft-policy",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email draft policy",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/draft-policy",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/alert-settings",
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email alert settings",
+        "content": "own"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/alert-settings",
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email alert settings",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/understand",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Analyze email thread"
+      }
     }
   ],
   "provides": {
@@ -115,7 +200,9 @@
     "updateCachedMessage": "1.0.0",
     "listCachedMessageKeys": "1.0.0",
     "pruneCachedMessages": "1.0.0",
+    "countCachedMessages": "1.0.0",
     "understandMessages": "1.0.0",
+    "enqueueUnderstand": "1.0.0",
     "recordTriageFeedback": "1.0.0",
     "triageFeedbackCounts": "1.0.0",
     "listActionSuppression": "1.0.0",
@@ -162,7 +249,7 @@
     },
     {
       "id": "email.settings",
-      "description": "Settings, Email chooses whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and whether the assistant may draft replies without asking. Missing choices use the defaults."
+      "description": "Settings, Email chooses whether important mail is raised in chat and when quiet hours hold those alerts, whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and whether the assistant may draft replies without asking. Missing choices use the defaults."
     },
     {
       "id": "email.cache-api",
@@ -170,7 +257,7 @@
     },
     {
       "id": "email.understanding",
-      "description": "Reads cached mail with the person's configured AI model and stores a short summary and signals for each message. Only the cached subject, sender and preview text are sent. Sign-in codes are skipped without a model call, and a message that keeps failing is left alone after five tries.",
+      "description": "Reads newly arrived cached mail (24-hour window, with a daily cap) with the person's configured AI model whenever a mail sync saves new messages, and stores a short summary and signals for each message. Only the cached subject, sender and preview text are sent. Sign-in codes are skipped without a model call, and a message that keeps failing is left alone after five tries.",
       "errors": [
         {
           "code": "email-ai-not-configured",
@@ -186,6 +273,10 @@
           "path": "/settings/connections"
         }
       ]
+    },
+    {
+      "id": "email.chat-alerts",
+      "description": "Raises newly understood important mail as one short message from Moss in the person's Main chat, grouped if several arrive together, with phone and desktop chat notifications and no bell item or Today card. Marks each alerted message so it is never raised twice, and holds alerts during quiet hours until quiet hours end."
     },
     {
       "id": "email.triage-feedback",
@@ -209,10 +300,21 @@
     {
       "id": "email.thread-reads",
       "description": "Connectors reads saved threads, newer replies, recent messages and saved triage for the signed-in person only, asks Email to triage one message, and reads one message's reply details for drafting. Another person's mail is never reachable, even through a share."
+    },
+    {
+      "id": "email.monitor-signals",
+      "description": "The proactive scan reads recent cached mail from accounts that allow Email and collects reply or time-sensitive signals within the installed host's bounded call budget. A single ordinary email signal stays below the card threshold."
     }
   ],
   "tools": {},
-  "jobs": {},
+  "jobs": {
+    "email-understand": {
+      "trigger": {
+        "kind": "choice",
+        "choices": ["sync", "continue", "quiet-release"]
+      }
+    }
+  },
   "screens": {
     "/settings/email": "ui/settings.html"
   },
@@ -223,12 +325,15 @@
       "label": "Email",
       "path": "/settings/email",
       "scope": "user",
-      "description": "Briefings, task capture and drafted replies for your mail. Briefings can also change the Include in briefings switch, and only for your own account."
+      "description": "Chat alerts and quiet hours for important mail, briefings, task capture and drafted replies for your mail. Briefings can also change the Include in briefings switch, and only for your own account."
     }
   ],
   "lifecycle": {
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

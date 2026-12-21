@@ -110,10 +110,14 @@ try {
   // Claim immediately before binding so unrelated local processes have the
   // smallest possible opportunity to race a reservation they do not honor.
   const rustPort = claim("rust");
-  const rust = spawn(resolve("rust-spike/platform/target/debug/server"), [String(rustPort)], {
-    stdio: "inherit",
-    env: process.env
-  });
+  const rust = spawn(
+    resolve(process.env.CARGO_TARGET_DIR ?? "rust-spike/platform/target", "debug/server"),
+    [String(rustPort)],
+    {
+      stdio: "inherit",
+      env: process.env
+    }
+  );
   children.push(rust);
   await ready(`http://127.0.0.1:${rustPort}`, rust);
   const tsPort = claim("reference");

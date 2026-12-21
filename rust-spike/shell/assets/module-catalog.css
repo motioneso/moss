@@ -47,6 +47,14 @@
 .catalog-row .catalog-actions {
   justify-content: flex-end;
 }
+.catalog-row > .jds-action-status {
+  flex-basis: 100%;
+  margin-top: 0;
+}
+.catalog-choice > .jds-action-status,
+.catalog-summary > .jds-action-status {
+  margin-top: 0;
+}
 .catalog-filters {
   display: grid;
   grid-template-columns: minmax(14rem, 2fr) repeat(3, minmax(9rem, 1fr));

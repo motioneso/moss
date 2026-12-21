@@ -31,6 +31,13 @@ pub struct ServicePorts {
     #[cfg(feature = "browser-proof")]
     pooled: bool,
 }
+/// One ask-first switch as a person sees it in settings.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct SwitchState {
+    pub key: String,
+    pub label: String,
+    pub ask: bool,
+}
 impl ServicePorts {
     pub fn new(
         data: &Path,
@@ -302,6 +309,53 @@ impl ServicePorts {
             &key,
             &json!({"expires":chrono::Utc::now().timestamp()+300,"version":version}),
         )
+    }
+    /// One row per declared switch key, in tool-name order. Missing saved choices read as ask.
+    pub fn ask_first_switches(
+        &self,
+        access: &AccessContext,
+        module: &str,
+    ) -> Result<Vec<SwitchState>> {
+        let manifest = self.host()?.module_manifest(module)?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut out = Vec::new();
+        for tool in manifest.tools.values() {
+            let Some(switch) = &tool.approval_switch else {
+                continue;
+            };
+            if seen.insert(switch.key.clone()) {
+                out.push(SwitchState {
+                    key: switch.key.clone(),
+                    label: switch.label.clone(),
+                    ask: self.ask_first(module, access, &switch.key)?,
+                });
+            }
+        }
+        Ok(out)
+    }
+    /// Refuses any key no tool of the module declares.
+    pub fn set_ask_first(
+        &self,
+        access: &AccessContext,
+        module: &str,
+        key: &str,
+        ask: bool,
+    ) -> Result<()> {
+        let manifest = self.host()?.module_manifest(module)?;
+        ensure!(
+            manifest
+                .tools
+                .values()
+                .any(|t| t.approval_switch.as_ref().is_some_and(|s| s.key == key)),
+            "No such ask-first switch"
+        );
+        let _guard = self.serial_lock()?;
+        let mut saved = match self.read(module, access, "ask-first")? {
+            Value::Object(map) => map,
+            _ => serde_json::Map::new(),
+        };
+        saved.insert(key.to_owned(), Value::Bool(ask));
+        self.write(module, access, "ask-first", &Value::Object(saved))
     }
     pub fn set_action_policy(
         &self,
