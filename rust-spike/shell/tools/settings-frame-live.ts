@@ -399,6 +399,14 @@ try {
   check(!menu.includes("Backups"), "member account menu hides Backups");
   check(!menu.includes("Your data"), "member account menu keeps Your data inside Settings");
   check(menu.includes("Settings"), "member account menu offers Settings");
+  check(
+    !menu.includes("Sharing") && !menu.includes("Updates"),
+    "member account menu has no Sharing or Updates"
+  );
+  check(
+    (await memberPage.locator("nav[aria-label=Main] a", { hasText: /^Settings$/ }).count()) === 0,
+    "sidebar has no Settings link"
+  );
   await shot(memberPage, "member-account-menu", "[role=menu]");
   await memberPage.keyboard.press("Escape");
 
