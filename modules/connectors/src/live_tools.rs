@@ -23,13 +23,13 @@ fn text(value: &Value) -> Option<&str> {
 }
 
 const NOT_CONNECTED: &str =
-    "Gmail isn't connected. Connect Gmail with an app password in Connections.";
-const GOOGLE_REVOKED: &str = "The Google connection is revoked. Reconnect it or remove it in Connections, or connect Gmail with an app password.";
+    "Gmail isn't connected. Connect Google in Connections to read mail.";
+const GOOGLE_REVOKED: &str = "The Google connection is revoked. Reconnect it or remove it in Connections, then use Connect Google.";
 const APP_PASSWORD_REJECTED: &str =
-    "Gmail rejected the app password. Connect Gmail again with a new app password in Connections.";
-const GOOGLE_ERRORED: &str = "The Google connection has a problem. Remove it in Connections and connect Gmail with an app password.";
+    "Gmail rejected the app password. Connect Google in Connections to read Gmail instead.";
+const GOOGLE_ERRORED: &str = "The Google connection has a problem. Remove it in Connections and use Connect Google again.";
 const APP_PASSWORD_ERRORED: &str =
-    "The Gmail app-password connection has a problem. Try again shortly, or connect Gmail again in Connections.";
+    "The Gmail app-password connection has a problem. Try again shortly, or use Connect Google in Connections.";
 const UNREACHABLE: &str = "Your mail could not be reached. Try again shortly.";
 const MAIL_NOT_CONNECTED: &str = "MAIL_NOT_CONNECTED";
 /// A live mail search reads this many of the newest messages from an app-password connection.

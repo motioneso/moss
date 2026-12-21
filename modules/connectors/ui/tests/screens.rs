@@ -80,7 +80,7 @@ fn revoked_rows_offer_delete_and_lock_their_switches() {
     );
     assert!(html.contains("disabled"));
     assert!(
-        html.contains("connect Gmail with an app password"),
+        html.contains("use Connect Google to read mail again"),
         "a revoked row must say what to do instead: {html}"
     );
 }
@@ -135,20 +135,15 @@ mod google_flow {
         GOOGLE_PERSONAL_APP_URL,
     };
 
-    fn render_with(phase: Phase, has_gmail_imap: bool, error: Option<&str>) -> String {
+    fn render(phase: Phase, error: Option<&str>) -> String {
         let error = error.map(String::from);
         view! {<GoogleConnect phase=Signal::derive(move || phase)
-        has_gmail_imap=Signal::derive(move || has_gmail_imap)
         client_id=RwSignal::new(String::new()) client_secret=RwSignal::new(String::new())
         redirect=RwSignal::new(String::new()) error=Signal::derive(move || error.clone())
         consent_url=Signal::derive(|| Some("https://accounts.example/consent?state=s1".to_string()))
         busy=Signal::derive(|| false) on_open=Callback::new(|_| {}) on_finish=Callback::new(|_| {})
         on_cancel=Callback::new(|_| {}) on_file=Callback::new(|_| {})/>}
         .to_html()
-    }
-
-    fn render(phase: Phase, error: Option<&str>) -> String {
-        render_with(phase, false, error)
     }
 
     #[test]
@@ -171,16 +166,13 @@ mod google_flow {
     }
 
     #[test]
-    fn when_gmail_imap_is_connected_guide_focuses_on_calendar_without_duplicating_mail() {
-        let html = render_with(Phase::Credentials, true, None);
-        assert!(html.contains(GOOGLE_PERSONAL_APP_URL));
+    fn guide_asks_for_both_apis_and_the_publish_step_whatever_is_connected() {
+        let html = render(Phase::Credentials, None);
         assert!(html.contains(GOOGLE_CALENDAR_API_URL));
-        assert!(
-            !html.contains(GOOGLE_GMAIL_API_URL),
-            "Calendar-only guide should not ask user to enable Gmail API: {html}"
-        );
-        assert!(html.contains("will connect Google Calendar only"));
-        assert!(html.contains("will not duplicate your mail"));
+        assert!(html.contains(GOOGLE_GMAIL_API_URL));
+        assert!(html.contains("Publish app"));
+        assert!(!html.contains("Calendar only"));
+        assert!(!html.contains("app password"));
     }
 
     #[test]
@@ -220,67 +212,18 @@ mod google_flow {
         );
         assert_eq!(model::google_client_from_json("{}"), None);
         assert!(model::google_error_text(429, "x").contains("Too many"));
-        let gmail_active = json!({"id":"g1","providerId":"imap-gmail","status":"active","revokedAt":null,"lastSyncStatus":"success","scopes":["email.read"]});
-        let gmail_revoked = json!({"id":"g2","providerId":"imap-gmail","status":"revoked","revokedAt":"2026-01-01T00:00:00Z","lastSyncStatus":null,"scopes":["email.read"]});
-        assert!(model::has_active_gmail_imap(&[(gmail_active, json!(null))]));
-        assert!(!model::has_active_gmail_imap(&[(
-            gmail_revoked,
-            json!(null)
-        )]));
     }
 }
 
-mod gmail_imap_flow {
+mod connect_screen {
     use super::*;
-    use moss_connectors_ui::gmail_imap::{
-        GmailImapConnect, GOOGLE_APP_PASSWORDS_URL, GOOGLE_SECURITY_URL,
-    };
-
-    fn render(error: Option<&str>) -> String {
-        let error = error.map(String::from);
-        view! {<GmailImapConnect email=RwSignal::new(String::new())
-        password=RwSignal::new(String::new())
-        error=Signal::derive(move || error.clone())
-        busy=Signal::derive(|| false)
-        on_connect=Callback::new(|_| {})
-        on_cancel=Callback::new(|_| {})/>}
-        .to_html()
-    }
 
     #[test]
-    fn renders_steps_links_fields_and_errors() {
-        let html = render(None);
-        assert!(html.contains("2-Step Verification"));
-        assert!(html.contains(GOOGLE_SECURITY_URL));
-        assert!(html.contains(GOOGLE_APP_PASSWORDS_URL));
-        assert!(html.contains("Gmail address"));
-        assert!(html.contains("App password"));
-        assert!(html.contains("Connect Gmail"));
-        let err = render(Some("Wrong email address or app password."));
-        assert!(err.contains("role=\"alert\"") && err.contains("Wrong email address"));
-    }
-
-    #[test]
-    fn validates_credentials_and_maps_plain_errors() {
-        assert!(!model::gmail_imap_credentials_ok("", "abcd efgh ijkl mnop"));
-        assert!(!model::gmail_imap_credentials_ok(
-            "not-an-email",
-            "abcd efgh"
-        ));
-        assert!(!model::gmail_imap_credentials_ok("a@gmail.com", "  "));
-        assert!(model::gmail_imap_credentials_ok(
-            "a@gmail.com",
-            "abcd efgh ijkl mnop"
-        ));
-        assert!(model::gmail_imap_error_text(
-            400,
-            "The mail server rejected the supplied username/password"
-        )
-        .contains("Wrong email address or app password"));
-        assert!(model::gmail_imap_error_text(
-            400,
-            "IMAP is turned off for this account. Turn on IMAP in your mail settings and try again."
-        )
-        .contains("IMAP is turned off"));
+    fn the_revoked_note_points_mail_accounts_to_connect_google() {
+        for provider in ["google", "imap-gmail"] {
+            let note = model::revoked_note(&json!({"providerId":provider}));
+            assert!(note.contains("Connect Google"), "{provider}: {note}");
+            assert!(!note.contains("app password"), "{provider}: {note}");
+        }
     }
 }

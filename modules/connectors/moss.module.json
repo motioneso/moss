@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "connectors",
   "name": "Connectors",
-  "description": "Keeps the mail and calendar connections of each account, their sign-in secrets and the Email and Calendar permissions. Gmail connects with an app password over IMAP with IDLE push, and Google sign-in stays available for Calendar and full Google access. Yahoo, Proton Bridge, iCloud and Fastmail mail also connect with an app password and use IMAP IDLE push. Outlook calendar syncing reads the Outlook web page through a dedicated browser, calendar only and read-only. Outlook mail and sign-in are not part of this package yet.",
+  "description": "Keeps the mail and calendar connections of each account, their sign-in secrets and the Email and Calendar permissions. Gmail and Google Calendar connect through Connect Google. Existing Gmail app-password accounts keep syncing until Google connects, then stop. Yahoo, Proton Bridge, iCloud and Fastmail mail also connect with an app password and use IMAP IDLE push. Outlook calendar syncing reads the Outlook web page through a dedicated browser, calendar only and read-only. Outlook mail and sign-in are not part of this package yet.",
   "publisher": "Moss",
   "version": "0.7.6",
   "requiresMoss": ">=0.1.0, <1.0.0",
@@ -384,7 +384,7 @@
     },
     {
       "id": "connectors.google-connect",
-      "description": "Settings, Connections, Connect Google walks through creating a Personal-mode Google Desktop app (one Google page, no weekly Testing token expiry, limited to the creating Google account), turning on the Google Calendar API (and Gmail API when Gmail is not already connected by app password), pasting the Client ID and Client secret or loading a client JSON file, opening Google's consent page and pasting the localhost address back to finish. Moss swaps the code for tokens on the server and seals them. When Gmail is already connected by app password (imap-gmail), Connect Google requests Calendar only and does not create a second mail source; connecting Gmail app password after Google disables duplicate email sync on the Google account while keeping Calendar on. Reconnecting replaces the old sign-in. The chat can explain the steps but never sees the secret.",
+      "description": "Settings, Connections, Connect Google walks through creating a Personal-mode Google Desktop app (one Google page, no weekly Testing token expiry, limited to the creating Google account), turning on the Google Calendar API and the Gmail API, publishing the app to Production (unverified) when it is in Testing so sign-in does not expire weekly, pasting the Client ID and Client secret or loading a client JSON file, opening Google's consent page and pasting the localhost address back to finish. Moss swaps the code for tokens on the server and seals them. Connect Google always asks for Gmail and Calendar. When Google grants Gmail access, any Gmail app-password account (imap-gmail) is revoked so mail is not synced twice; a failed or calendar-only connect leaves it syncing. Moss refuses new Gmail app-password connects. Reconnecting replaces the old sign-in. The chat can explain the steps but never sees the secret.",
       "errors": [
         {
           "code": "google-connect-no-pending",
@@ -451,7 +451,7 @@
     },
     {
       "id": "connectors.imap-connect",
-      "description": "Connects a Gmail, Yahoo, Proton Bridge, iCloud or Fastmail mail account with an app password. On Settings, Connections, Connect Gmail walks through turning on 2-Step Verification, opening Google's app passwords page, creating a 16-letter app password and pasting it. Moss takes the server settings from the provider choice, signs in to the mail server and sending server before saving, and seals the password only when both work. The test answers ok, wrong password, IMAP turned off, secure connection failed or unreachable without saving anything. Once connected, Moss watches the Inbox with IMAP IDLE for immediate sync on arrival alongside a 15-minute fallback poll, and syncs straight after connecting.",
+      "description": "Connects a Yahoo, Proton Bridge, iCloud or Fastmail mail account with an app password. Gmail is not offered here; it connects through Connect Google, and the server refuses a new Gmail app-password connect. Accounts connected earlier keep syncing until Google connects. Moss takes the server settings from the provider choice, signs in to the mail server and sending server before saving, and seals the password only when both work. The test answers ok, wrong password, IMAP turned off, secure connection failed or unreachable without saving anything. Once connected, Moss watches the Inbox with IMAP IDLE for immediate sync on arrival alongside a 15-minute fallback poll, and syncs straight after connecting.",
       "errors": [
         {
           "code": "imap-auth-failed",
@@ -742,7 +742,7 @@
       "card": "prepareChatAction"
     },
     "connectors.startGoogleGuidance": {
-      "description": "Explain, step by step, how the user connects Google (Calendar, plus Gmail when not using a Gmail app password) through a Personal-mode Google app. Read-only guidance; the user completes the secret-entry steps in Settings.",
+      "description": "Explain, step by step, how the user connects Google (Gmail and Calendar) through a Personal-mode Google app. Read-only guidance; the user completes the secret-entry steps in Settings.",
       "risk": "read",
       "inputSchema": {
         "type": "object",
@@ -767,7 +767,7 @@
       }
     },
     "gmail.searchLive": {
-      "description": "Search the user's live mail (Gmail by app password, or Google sign-in). Returns bounded message metadata and snippets, not full bodies. An app-password search covers only the newest 40 messages from the last 30 days and says so in a note. When no working mail connection exists it answers with a plain reason; repeat it and point the person to Connections, Connect Gmail (app password).",
+      "description": "Search the user's live mail (Google sign-in, or an older Gmail app-password connection). Returns bounded message metadata and snippets, not full bodies. An app-password search covers only the newest 40 messages from the last 30 days and says so in a note. When no working mail connection exists it answers with a plain reason; repeat it and point the person to Connections, Connect Google.",
       "risk": "read",
       "inputSchema": {
         "type": "object",
@@ -1000,7 +1000,7 @@
       "label": "Connections",
       "path": "/settings/connections",
       "scope": "user",
-      "description": "Opens at /settings/connections in the Rust app (the old TypeScript app used a section= address); it is listed in Settings under Modules. Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Gmail (app password over IMAP with IDLE push) and Connect Google (Personal-mode Google app for Calendar, and mail when Gmail app password is not already connected) are offered here. Other IMAP providers connect through the connection service; Outlook calendar is not offered on this screen yet."
+      "description": "Opens at /settings/connections in the Rust app (the old TypeScript app used a section= address); it is listed in Settings under Modules. Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Google (Personal-mode Google app for Gmail and Calendar) is offered here. Other IMAP providers connect through the connection service; Outlook calendar is not offered on this screen yet."
     }
   ],
   "lifecycle": {

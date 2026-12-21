@@ -130,6 +130,20 @@ impl Fixture {
         )
     }
 
+    /// Stores a working account under the retired `imap-gmail` provider, as an install made before
+    /// Gmail moved to Connect Google would hold it.
+    fn seed_stored_gmail(&self, actor: Uuid) {
+        let (status, body) = self.connect(actor, "imap-fastmail", PASSWORD);
+        assert_eq!(status, 201, "{body}");
+        self.rt
+            .block_on(self.root.execute(
+                "UPDATE app.connector_accounts SET provider_id='imap-gmail'
+                  WHERE owner_user_id=$1 AND provider_id='imap-fastmail'",
+                &[&actor],
+            ))
+            .unwrap();
+    }
+
     fn rows(&self, owner: Uuid) -> Vec<Value> {
         self.rt
             .block_on(self.root.query(
@@ -384,55 +398,23 @@ fn the_mail_password_never_appears_in_an_answer_or_a_plain_row() {
 
 #[test]
 #[ignore = "Only through verify-gate"]
-fn connecting_gmail_imap_disables_duplicate_email_grant_on_active_google_account() {
+fn a_direct_gmail_app_password_connect_is_refused_and_nothing_is_stored() {
     let f = Fixture::trusting();
-    let google_id = Uuid::new_v4();
-    let sealed = connector_cipher(KEY).unwrap().encrypt_json(
-        json!({"kind":"google-oauth","refreshToken":"1//r"})
-            .as_object()
-            .unwrap(),
+    let (s, body) = f.connect(f.a, "imap-gmail", PASSWORD);
+    assert_eq!(s, 400, "only the screen hides the preset: {body}");
+    assert!(f.rows(f.a).is_empty(), "a refused connect must store nothing");
+    let (s, _) = f.route(
+        f.a,
+        "POST",
+        "/imap/test-connection",
+        json!({"providerId":"imap-gmail","username":USER,"password":PASSWORD}),
     );
-    f.rt.block_on(f.root.execute(
-        "INSERT INTO app.connector_accounts(id,provider_id,owner_user_id,scopes,status,encrypted_secret)
-         VALUES($1,'google',$2,ARRAY['https://www.googleapis.com/auth/gmail.modify','https://www.googleapis.com/auth/calendar'],'active',$3)",
-        &[&google_id, &f.a, &sealed],
-    ))
-    .unwrap();
-    let (s, _) = f.connect(f.a, "imap-gmail", PASSWORD);
-    assert_eq!(s, 201);
-    let request = json!({
-        "method": "GET",
-        "path": "/accounts/:id/feature-grants",
-        "params": {"id": google_id.to_string()},
-        "query": {},
-        "body": Value::Null,
-    });
-    let wasm = package::component(
-        &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
-            .unwrap(),
-    )
-    .unwrap();
-    let out = Host::new(Limits::default())
-        .unwrap()
-        .call(
-            &wasm,
-            Arc::new(package::manifest().unwrap()),
-            AccessContext::new(f.a, "imap-proof"),
-            f.ports.clone(),
-            "route",
-            &request.to_string(),
-        )
-        .unwrap();
-    let reply: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(reply["status"], 200, "{reply}");
-    assert_eq!(
-        reply["body"]["email"], false,
-        "connecting imap-gmail must turn off email on the active Google account: {reply}"
-    );
-    assert_eq!(
-        reply["body"]["calendar"], true,
-        "connecting imap-gmail must keep Google Calendar enabled: {reply}"
-    );
+    assert_eq!(s, 400);
+    // Other providers still connect.
+    let (s, body) = f.connect(f.a, "imap-fastmail", PASSWORD);
+    assert_eq!(s, 201, "{body}");
+    let (s, body) = f.connect(f.a, "imap-icloud", PASSWORD);
+    assert_eq!(s, 201, "{body}");
 }
 
 #[test]
@@ -504,12 +486,11 @@ fn live_mail_search_uses_the_app_password_connection_while_google_is_revoked() {
     let said = none["data"]["error"].as_str().unwrap_or_default();
     println!("PROOF revoked-only answer: {said}");
     assert!(
-        said.contains("revoked") && said.contains("app password"),
+        said.contains("revoked") && said.contains("Connect Google"),
         "{none}"
     );
     // A working app-password connection, with three messages.
-    let (status, mail) = f.connect(f.a, "imap-gmail", PASSWORD);
-    assert_eq!(status, 201, "{mail}");
+    f.seed_stored_gmail(f.a);
     f.mail("Ann <ann@example.com>", "Lunch");
     f.mail("Bob <bob@example.com>", "Invoice");
     f.mail("Ann <ann@example.com>", "Re-Lunch");

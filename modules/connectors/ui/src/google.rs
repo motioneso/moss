@@ -19,7 +19,6 @@ pub enum Phase {
 #[component]
 pub fn GoogleConnect(
     phase: Signal<Phase>,
-    has_gmail_imap: Signal<bool>,
     client_id: RwSignal<String>,
     client_secret: RwSignal<String>,
     redirect: RwSignal<String>,
@@ -50,19 +49,13 @@ pub fn GoogleConnect(
                 <li>
                     "Turn on the "
                     <a href=GOOGLE_CALENDAR_API_URL target="_blank" rel="noopener noreferrer">"Google Calendar API"</a>
-                    {move || (!has_gmail_imap.get()).then(|| view! {
-                        " and the "
-                        <a href=GOOGLE_GMAIL_API_URL target="_blank" rel="noopener noreferrer">"Gmail API"</a>
-                    })}
+                    " and the "
+                    <a href=GOOGLE_GMAIL_API_URL target="_blank" rel="noopener noreferrer">"Gmail API"</a>
                     " for this project."
                 </li>
+                <li>"On Google Auth Platform, Audience, if Publishing status says Testing, press Publish app and skip verification. Google then shows an unverified-app warning when you sign in. That is expected for your own account. Sign in to Moss again after publishing."</li>
                 <li>"Press Open consent screen and approve access. The browser ends on a localhost page that will not load (expected) \u{2014} copy that full address and paste it below."</li>
             </ol>
-            {move || has_gmail_imap.get().then(|| view! {
-                <p class="conn-google__note">
-                    "Gmail is already connected by app password, so Moss will connect Google Calendar only and will not duplicate your mail."
-                </p>
-            })}
             <Field>
                 <FormLabel control_id="google-client-id">"Client ID"</FormLabel>
                 <input id="google-client-id" class="jds-input" autocomplete="off"
