@@ -51,6 +51,7 @@ enum Change {
     Added(String),
     Deleted(String),
     LabelsAdded(String, Vec<String>),
+    LabelsRemoved(String, Vec<String>),
 }
 
 struct State_ {
@@ -71,6 +72,12 @@ struct State_ {
     history_id: u64,
     oldest_history_id: u64,
     sent: Vec<String>,
+    // Thread id of every sent message, in send order.
+    sent_threads: Vec<String>,
+    // User-made labels as (id, name).
+    labels: Vec<(String, String)>,
+    // Message ids named by refused permanent deletes.
+    refused_deletes: Vec<String>,
     drafts: Vec<(String, Option<String>)>,
     events: Vec<Value>,
     deleted_events: HashSet<String>,
@@ -112,6 +119,9 @@ impl GoogleStandIn {
             history_id: 4821,
             oldest_history_id: 4821,
             sent: vec![],
+            sent_threads: vec![],
+            labels: vec![],
+            refused_deletes: vec![],
             drafts: vec![],
             events: vec![],
             deleted_events: HashSet::new(),
@@ -127,8 +137,25 @@ impl GoogleStandIn {
             .route("/gmail/v1/users/me/messages", get(list_messages))
             .route("/gmail/v1/users/me/messages/send", post(send))
             .route("/gmail/v1/users/me/drafts", post(create_draft))
+            .route(
+                "/gmail/v1/users/me/labels",
+                get(list_labels).post(create_label),
+            )
+            .route(
+                "/gmail/v1/users/me/messages/batchModify",
+                post(batch_modify),
+            )
+            .route(
+                "/gmail/v1/users/me/messages/batchDelete",
+                post(batch_delete),
+            )
+            .route("/gmail/v1/users/me/messages/{id}/modify", post(modify_message))
+            .route("/gmail/v1/users/me/messages/{id}/trash", post(trash_message))
             .route("/calendar/v3/freeBusy", post(free_busy))
-            .route("/gmail/v1/users/me/messages/{id}", get(get_message))
+            .route(
+                "/gmail/v1/users/me/messages/{id}",
+                get(get_message).delete(delete_message),
+            )
             .route("/gmail/v1/users/me/history", get(history))
             .route("/calendar/v3/users/me/calendarList", get(calendar_list))
             .route(
@@ -271,6 +298,21 @@ impl GoogleStandIn {
     /// Messages sent through the send endpoint, as decoded RFC 822 text.
     pub fn sent(&self) -> Vec<String> {
         self.with(|s| s.sent.clone())
+    }
+
+    /// Thread id of every sent message, in send order.
+    pub fn sent_thread_ids(&self) -> Vec<String> {
+        self.with(|s| s.sent_threads.clone())
+    }
+
+    /// Message ids named by permanent deletes the stand-in refused, in call order.
+    pub fn refused_deletes(&self) -> Vec<String> {
+        self.with(|s| s.refused_deletes.clone())
+    }
+
+    /// Current label ids of a message, or `None` when it does not exist.
+    pub fn labels_of(&self, id: &str) -> Option<Vec<String>> {
+        self.with(|s| s.messages.iter().find(|m| m.id == id).map(|m| m.labels.clone()))
     }
 
     /// Drafts saved through the drafts endpoint, as decoded RFC 822 text with the thread id sent.
@@ -708,6 +750,9 @@ async fn history(
             Change::LabelsAdded(id, l) => {
                 json!({"id": hid.to_string(), "messages": [{"id": id, "threadId": id}], "labelsAdded": [{"message": msg_ref(id), "labelIds": l}]})
             }
+            Change::LabelsRemoved(id, l) => {
+                json!({"id": hid.to_string(), "messages": [{"id": id, "threadId": id}], "labelsRemoved": [{"message": msg_ref(id), "labelIds": l}]})
+            }
         };
         records.push(rec);
     }
@@ -753,9 +798,176 @@ async fn send(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
         internal_ms,
     });
     s.sent.push(raw);
+    s.sent_threads.push(thread.clone());
     json_response(
         200,
         json!({"id": id, "threadId": thread, "labelIds": ["SENT"]}).to_string(),
+    )
+}
+
+const SYSTEM_LABELS: &[&str] = &[
+    "INBOX",
+    "SENT",
+    "DRAFT",
+    "TRASH",
+    "SPAM",
+    "UNREAD",
+    "STARRED",
+    "IMPORTANT",
+];
+
+/// Applies label changes to one message and records them for history. Returns false when the
+/// message does not exist.
+fn apply_labels(s: &mut State_, id: &str, add: &[String], remove: &[String]) -> bool {
+    let Some(m) = s.messages.iter_mut().find(|m| m.id == id) else {
+        return false;
+    };
+    let added: Vec<String> = add.iter().filter(|l| !m.labels.contains(l)).cloned().collect();
+    let removed: Vec<String> = remove.iter().filter(|l| m.labels.contains(l)).cloned().collect();
+    m.labels.retain(|l| !removed.contains(l));
+    m.labels.extend(added.iter().cloned());
+    if !added.is_empty() {
+        s.history_id += 1;
+        let hid = s.history_id;
+        s.changes.push((hid, Change::LabelsAdded(id.into(), added)));
+    }
+    if !removed.is_empty() {
+        s.history_id += 1;
+        let hid = s.history_id;
+        s.changes
+            .push((hid, Change::LabelsRemoved(id.into(), removed)));
+    }
+    true
+}
+
+fn string_list(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default()
+}
+
+async fn modify_message(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    guarded!(st, "POST", "/gmail/v1/users/me/messages/{id}/modify", h);
+    let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let (add, remove) = (
+        string_list(&input, "addLabelIds"),
+        string_list(&input, "removeLabelIds"),
+    );
+    let mut s = st.lock().unwrap();
+    if !apply_labels(&mut s, &id, &add, &remove) {
+        return json_response(404, fx::ERROR_404.into());
+    }
+    let m = s.messages.iter().find(|m| m.id == id).unwrap();
+    json_response(
+        200,
+        json!({"id": m.id, "threadId": m.thread_id, "labelIds": m.labels}).to_string(),
+    )
+}
+
+async fn batch_modify(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
+    guarded!(st, "POST", "/gmail/v1/users/me/messages/batchModify", h);
+    let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let ids = string_list(&input, "ids");
+    if ids.is_empty() {
+        return api_error(400, fx::ERROR_400_INVALID_RAW, &[]);
+    }
+    let (add, remove) = (
+        string_list(&input, "addLabelIds"),
+        string_list(&input, "removeLabelIds"),
+    );
+    let mut s = st.lock().unwrap();
+    for id in &ids {
+        apply_labels(&mut s, id, &add, &remove);
+    }
+    // Google answers an empty body with 200.
+    json_response(200, String::new())
+}
+
+async fn trash_message(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    guarded!(st, "POST", "/gmail/v1/users/me/messages/{id}/trash", h);
+    let mut s = st.lock().unwrap();
+    if !apply_labels(&mut s, &id, &["TRASH".into()], &["INBOX".into()]) {
+        return json_response(404, fx::ERROR_404.into());
+    }
+    let m = s.messages.iter().find(|m| m.id == id).unwrap();
+    json_response(
+        200,
+        json!({"id": m.id, "threadId": m.thread_id, "labelIds": m.labels}).to_string(),
+    )
+}
+
+fn forbidden_delete() -> Response {
+    json_response(
+        403,
+        json!({"error":{"code":403,"message":"Insufficient Permission","errors":[{"message":"Insufficient Permission","domain":"global","reason":"insufficientPermissions"}],"status":"PERMISSION_DENIED"}}).to_string(),
+    )
+}
+
+/// Permanent delete is never allowed. The stand-in records the ids so a test sees any attempt.
+async fn delete_message(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    guarded!(st, "DELETE", "/gmail/v1/users/me/messages/{id}", h);
+    st.lock().unwrap().refused_deletes.push(id);
+    forbidden_delete()
+}
+
+async fn batch_delete(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
+    guarded!(st, "POST", "/gmail/v1/users/me/messages/batchDelete", h);
+    let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    st.lock()
+        .unwrap()
+        .refused_deletes
+        .extend(string_list(&input, "ids"));
+    forbidden_delete()
+}
+
+async fn list_labels(State(st): State<Shared>, h: HeaderMap) -> Response {
+    guarded!(st, "GET", "/gmail/v1/users/me/labels", h);
+    let s = st.lock().unwrap();
+    let mut labels: Vec<Value> = SYSTEM_LABELS
+        .iter()
+        .map(|l| json!({"id": l, "name": l, "type": "system"}))
+        .collect();
+    labels.extend(
+        s.labels
+            .iter()
+            .map(|(id, name)| json!({"id": id, "name": name, "type": "user"})),
+    );
+    json_response(200, json!({"labels": labels}).to_string())
+}
+
+async fn create_label(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
+    guarded!(st, "POST", "/gmail/v1/users/me/labels", h);
+    let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let Some(name) = input["name"].as_str().filter(|n| !n.is_empty()) else {
+        return api_error(400, fx::ERROR_400_INVALID_RAW, &[]);
+    };
+    let mut s = st.lock().unwrap();
+    if SYSTEM_LABELS.contains(&name) || s.labels.iter().any(|(_, n)| n == name) {
+        return json_response(
+            409,
+            json!({"error":{"code":409,"message":"Label name exists or conflicts","status":"ALREADY_EXISTS"}}).to_string(),
+        );
+    }
+    s.counter += 1;
+    let id = format!("Label_{}", s.counter);
+    s.labels.push((id.clone(), name.to_string()));
+    json_response(
+        200,
+        json!({"id": id, "name": name, "type": "user", "messageListVisibility": "show", "labelListVisibility": "labelShow"}).to_string(),
     )
 }
 
