@@ -1009,3 +1009,192 @@ fn gmail_mail_actions_archive_label_mark_read_and_trash_via_gmail_api() {
     assert_eq!(imap_out["data"]["ok"], false, "{imap_out}");
     assert_eq!(imap_out["data"]["code"], "mail-connection-missing");
 }
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn gmail_compose_send_new_draft_new_reply_all_and_forward_via_gmail_api() {
+    let f = Fixture::new();
+    let account_id = f.connect_google(f.a, "code-compose-p5");
+    let imap_id = f.connect_mail(f.a);
+
+    let raw_orig = concat!(
+        "From: Ann <ann@example.com>\r\n",
+        "To: me@example.com, Cara <cara@example.com>\r\n",
+        "Cc: Dan <dan@example.com>\r\n",
+        "Subject: Project kickoff\r\n",
+        "Content-Type: multipart/mixed; boundary=\"orig-b\"\r\n\r\n",
+        "--orig-b\r\nContent-Type: text/plain\r\n\r\nSee attached deck.\r\n",
+        "--orig-b\r\nContent-Type: application/pdf; name=\"deck.pdf\"\r\n",
+        "Content-Disposition: attachment; filename=\"deck.pdf\"\r\n\r\nPDFDATA\r\n",
+        "--orig-b--\r\n"
+    );
+    let gm_id = f.google.add_message(raw_orig, &["INBOX"]);
+    {
+        let mut map = f.seen.messages.lock().unwrap();
+        map.insert(
+            "c-orig".into(),
+            json!({
+                "accountId": account_id.to_string(),
+                "externalId": gm_id,
+                "sender": "Ann <ann@example.com>",
+                "recipients": [
+                    "me@example.com",
+                    "Cara <cara@example.com>",
+                    "Dan <dan@example.com>"
+                ],
+                "subject": "Project kickoff",
+                "receivedAt": "2026-12-20T09:00:00.000Z",
+                "threadId": "thr-kickoff",
+                "messageId": "kickoff-1@example.com",
+                "references": ["kickoff-0@example.com"]
+            }),
+        );
+        map.insert(
+            "c-imap".into(),
+            json!({
+                "accountId": imap_id.to_string(),
+                "externalId": "imap:9",
+                "sender": "Eve <eve@example.com>",
+                "recipients": ["bob@example.com"],
+                "subject": "IMAP thread",
+                "receivedAt": "2026-12-20T09:00:00.000Z",
+                "threadId": "thr-imap",
+                "messageId": "imap-1@example.com",
+                "references": []
+            }),
+        );
+    }
+
+    // 1. Send a new email: To/Cc match card, no Bcc, exact-text version enforced.
+    let new_params = json!({
+        "to": ["ann@example.com"],
+        "cc": ["cara@example.com"],
+        "subject": "Hello P5",
+        "body": "Exact body for P5."
+    });
+    let new_card = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "prepareChatAction",
+            "parameters": {"tool": "email.sendNew", "parameters": new_params}
+        }),
+    );
+    assert_eq!(new_card["title"], "Send this email?", "{new_card}");
+    let new_ver = new_card["version"].as_str().unwrap().to_string();
+    let new_sent = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "runComposeEmail",
+            "parameters": {"tool": "email.sendNew", "parameters": new_params, "approvalVersion": new_ver}
+        }),
+    );
+    assert_eq!(new_sent["data"]["ok"], true, "{new_sent}");
+    let sent = f.google.sent();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].contains("To: ann@example.com\r\n"));
+    assert!(sent[0].contains("Cc: cara@example.com\r\n"));
+    assert!(!sent[0].to_ascii_lowercase().contains("bcc:"));
+    assert!(sent[0].ends_with("\r\n\r\nExact body for P5."));
+
+    // 2. Draft a new email.
+    let draft_params = json!({
+        "to": ["ann@example.com"],
+        "subject": "Draft P5",
+        "body": "Draft body for P5."
+    });
+    let draft_card = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "prepareChatAction",
+            "parameters": {"tool": "email.draftNew", "parameters": draft_params}
+        }),
+    );
+    let draft_ver = draft_card["version"].as_str().unwrap().to_string();
+    let drafted = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "runComposeEmail",
+            "parameters": {"tool": "email.draftNew", "parameters": draft_params, "approvalVersion": draft_ver}
+        }),
+    );
+    assert_eq!(drafted["data"]["ok"], true, "{drafted}");
+    assert_eq!(f.google.drafts().len(), 1);
+    assert!(f.google.drafts()[0].0.contains("Draft body for P5."));
+
+    // 3. Reply all: excludes Google profile address (me@example.com) and keeps threadId.
+    let ra_params = json!({"cacheMessageId": "c-orig", "body": "Replying to everyone."});
+    let ra_card = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "prepareChatAction",
+            "parameters": {"tool": "email.replyAll", "parameters": ra_params}
+        }),
+    );
+    let ra_ver = ra_card["version"].as_str().unwrap().to_string();
+    let ra_sent = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "runComposeEmail",
+            "parameters": {"tool": "email.replyAll", "parameters": ra_params, "approvalVersion": ra_ver}
+        }),
+    );
+    assert_eq!(ra_sent["data"]["ok"], true, "{ra_sent}");
+    let sent = f.google.sent();
+    assert_eq!(sent.len(), 2);
+    assert!(sent[1].contains("To: Ann <ann@example.com>\r\n"));
+    assert!(sent[1].contains("Cc: Cara <cara@example.com>, Dan <dan@example.com>\r\n"));
+    assert!(!sent[1].to_ascii_lowercase().contains("me@example.com"));
+    assert_eq!(f.google.sent_thread_ids(), vec!["thr-kickoff".to_string()]);
+
+    // 4. Forward: reads original with format=raw and attaches it as message/rfc822.
+    let fwd_params = json!({
+        "cacheMessageId": "c-orig",
+        "to": ["frank@example.com"],
+        "note": "Forwarding deck."
+    });
+    let fwd_card = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "prepareChatAction",
+            "parameters": {"tool": "email.forward", "parameters": fwd_params}
+        }),
+    );
+    assert_eq!(fwd_card["title"], "Forward this email?", "{fwd_card}");
+    assert_eq!(fwd_card["fields"][2]["value"], "deck.pdf", "{fwd_card}");
+    let fwd_ver = fwd_card["version"].as_str().unwrap().to_string();
+    let fwd_sent = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "runComposeEmail",
+            "parameters": {"tool": "email.forward", "parameters": fwd_params, "approvalVersion": fwd_ver}
+        }),
+    );
+    assert_eq!(fwd_sent["data"]["ok"], true, "{fwd_sent}");
+    let sent = f.google.sent();
+    assert_eq!(sent.len(), 3);
+    assert!(sent[2].contains("To: frank@example.com\r\n"));
+    assert!(sent[2].contains("Content-Type: multipart/mixed;"));
+    assert!(sent[2].contains("Content-Type: message/rfc822\r\n"));
+    assert!(sent[2].contains("Forwarding deck."));
+    assert!(sent[2].contains("See attached deck."));
+
+    // 5. Generic IMAP message is refused by replyAll/forward (never falls through to SMTP).
+    let imap_refused = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "runComposeEmail",
+            "parameters": {"tool": "email.replyAll", "parameters": {"cacheMessageId": "c-imap", "body": "Nope"}}
+        }),
+    );
+    assert_eq!(imap_refused["data"]["ok"], false, "{imap_refused}");
+    assert_eq!(imap_refused["data"]["code"], "mail-connection-missing");
+}

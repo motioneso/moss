@@ -11,6 +11,12 @@ pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
     ) {
         return mail_actions::prepare(host, tool, &input["parameters"]);
     }
+    if matches!(
+        tool,
+        "email.sendNew" | "email.replyAll" | "email.forward" | "email.draftNew"
+    ) {
+        return email_writes::prepare_compose(host, tool, &input["parameters"]);
+    }
     let (action, title) = match tool {
         "email.sendReply" => ("Send reply", "Send this reply?"),
         "email.draftReply" => ("Save reply draft", "Save this draft?"),

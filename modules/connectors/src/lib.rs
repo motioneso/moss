@@ -162,6 +162,12 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
             input["tool"].as_str().unwrap_or(""),
             &input["parameters"],
         ),
+        "runComposeEmail" => email_writes::run_compose(
+            host,
+            input["tool"].as_str().unwrap_or(""),
+            &input["parameters"],
+            input["approvalVersion"].as_str(),
+        ),
         "createCalendarEvent" => calendar_writes::create(host, input),
         "deleteCalendarEvent" => calendar_writes::delete(host, input),
         "rescheduleCalendarEvent" => calendar_writes::reschedule(host, input),

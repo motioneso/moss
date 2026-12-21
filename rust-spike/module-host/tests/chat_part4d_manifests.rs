@@ -29,7 +29,7 @@ fn all_part4d_tools_have_install_validated_schemas_examples_and_cards() {
             count += 1;
         }
     }
-    assert_eq!(count, 52);
+    assert_eq!(count, 56);
 }
 
 #[test]
@@ -50,6 +50,7 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
         "calendar.respondInvite",
         "connectors.startGoogleGuidance",
         "email.archive",
+        "email.draftNew",
         "email.draftReply",
         "email.label",
         "email.listVisibleMessages",
@@ -100,7 +101,7 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
         };
         for (name, declaration) in tools {
             let verb = name.rsplit('.').next().unwrap().to_ascii_lowercase();
-            let sends = ["send", "publish", "invite", "forward"]
+            let sends = ["send", "publish", "invite", "forward", "reply"]
                 .iter()
                 .any(|v| verb.starts_with(v));
             let external_delete = matches!(name.as_str(), "calendar.deleteEvent" | "email.trash");
@@ -140,4 +141,30 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
         sending >= 2,
         "The known email send and external calendar delete must be audited"
     );
+}
+
+#[test]
+fn compose_open_recipient_tools_declare_open_recipients_and_approval_version() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let text = std::fs::read_to_string(root.join("modules/email/moss.module.json")).unwrap();
+    let manifest: Manifest = serde_json::from_str(&text).unwrap();
+
+    for (name, expected_open, expected_key) in [
+        ("email.sendNew", true, "send_new"),
+        ("email.forward", true, "forward"),
+        ("email.replyAll", false, "send_reply"),
+        ("email.draftNew", false, "save_draft"),
+    ] {
+        let tool = manifest
+            .tools
+            .get(name)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        assert!(tool.approval_version, "{name} must pin exact text");
+        let sw = tool
+            .approval_switch
+            .as_ref()
+            .unwrap_or_else(|| panic!("missing switch on {name}"));
+        assert_eq!(sw.key, expected_key, "{name}");
+        assert_eq!(sw.open_recipients, expected_open, "{name}");
+    }
 }

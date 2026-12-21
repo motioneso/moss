@@ -62,6 +62,12 @@ pub async fn run(
                 "connectors.write-gmail-label-create" => {
                     gmail_label_create(cx, cipher, google, p, deadline).await?
                 }
+                "connectors.write-gmail-profile" => {
+                    gmail_profile(cx, cipher, google, deadline).await?
+                }
+                "connectors.write-gmail-get-raw" => {
+                    gmail_get_raw(cx, cipher, google, p, deadline).await?
+                }
                 "connectors.write-calendar-freebusy" => {
                     freebusy(cx, cipher, google, p, deadline).await?
                 }
@@ -459,6 +465,113 @@ async fn gmail_label_create(
         200..=299 => Ok(json!({"result":"ok","id":r.body["id"],"name":r.body["name"]})),
         409 => Ok(json!({"result":"exists"})),
         _ => Err(refused(&r, "gmail-label-create")),
+    }))
+}
+
+const RAW_MAX: usize = 750_000;
+
+async fn gmail_profile(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    config: &GoogleConfig,
+    deadline: Instant,
+) -> Result<Answer> {
+    let url = list_url(config.gmail_base(), "users/me/profile", &[])?;
+    let sent = write(
+        cx,
+        cipher,
+        config,
+        GoogleWrite {
+            method: Method::GET,
+            url,
+            body: None,
+            operation: "gmail-profile",
+        },
+        deadline,
+    )
+    .await?;
+    Ok(sent.and_then(|r| {
+        if !(200..300).contains(&r.status) {
+            return Err(refused(&r, "gmail-profile"));
+        }
+        let email = r.body["emailAddress"]
+            .as_str()
+            .map(str::trim)
+            .filter(|e| !e.is_empty())
+            .ok_or_else(|| Failure {
+                status: Some(r.status),
+                reason: Some("missing-email-address".into()),
+                operation: "gmail-profile",
+                sign_in: false,
+            })?;
+        Ok(json!({"result":"ok","emailAddress":email}))
+    }))
+}
+
+async fn gmail_get_raw(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    config: &GoogleConfig,
+    p: &Value,
+    deadline: Instant,
+) -> Result<Answer> {
+    use base64::Engine;
+    let id = store::text(p, "messageId")?.trim();
+    if id.is_empty() {
+        bail!("Missing messageId");
+    }
+    let url = list_url(
+        config.gmail_base(),
+        &format!("users/me/messages/{}", urlencode(id)),
+        &[("format", "raw")],
+    )?;
+    let sent = write(
+        cx,
+        cipher,
+        config,
+        GoogleWrite {
+            method: Method::GET,
+            url,
+            body: None,
+            operation: "gmail-get-raw",
+        },
+        deadline,
+    )
+    .await?;
+    Ok(sent.and_then(|r| {
+        if r.status == 404 {
+            return Ok(json!({"result":"gone"}));
+        }
+        if !(200..300).contains(&r.status) {
+            return Err(refused(&r, "gmail-get-raw"));
+        }
+        let encoded = r.body["raw"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| Failure {
+                status: Some(r.status),
+                reason: Some("missing-raw".into()),
+                operation: "gmail-get-raw",
+                sign_in: false,
+            })?;
+        let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(encoded.trim_end_matches('='))
+            .map_err(|_| Failure {
+                status: Some(r.status),
+                reason: Some("invalid-raw".into()),
+                operation: "gmail-get-raw",
+                sign_in: false,
+            })?;
+        if decoded.len() > RAW_MAX {
+            return Ok(json!({"result":"too_large"}));
+        }
+        let raw = String::from_utf8_lossy(&decoded).into_owned();
+        Ok(json!({
+            "result": "ok",
+            "raw": raw,
+            "threadId": r.body["threadId"],
+        }))
     }))
 }
 
