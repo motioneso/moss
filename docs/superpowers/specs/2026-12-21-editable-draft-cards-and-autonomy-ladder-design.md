@@ -5,7 +5,8 @@
   approves the Phase 0 static UI mockups ([§6.1](#61-design-system--mockup-gate)).
 - **Task:** JS-739
 - **Date:** 2026-12-21
-- **Repo:** `~/Jarv1s` (verified against `main` at `22b3514b3`)
+- **Repo:** `~/Jarv1s` (all file and line citations below are pinned to this branch's base commit,
+  `main` at `22b3514b3`)
 - **Builds on:**
   - `docs/superpowers/specs/2026-12-19-gmail-calendar-full-control-design.md` (F162 / JS-728,
     shipped across JS-730, JS-750, JS-751, JS-752)
@@ -81,14 +82,16 @@ Violating any invariant below is a blocker.
    open if any locked field drifted), mints a fresh `approvalVersion` over the exact edited text,
    and executes `run_approved` with those server-held parameters (**proposed**). Edited bytes never
    return to `moss-runner` or the agent process before execution (**proposed**).
-2. **Verbatim fast-path is server-verified, clean-chat + bare-address only, and fail-closed.**
+2. **Verbatim fast-path is server-verified, clean-chat + exact bare-address only, and fail-closed.**
    Whether a message matches exact user-authored text is computed strictly by the Moss server
    against the current open turn's raw user message (`question` at
    `rust-spike/shell/app/src/runner_start.rs:108`, before any replay, steer, or memory prefix —
    **read in code**), never from a model-supplied flag or previous turn. It requires a **clean**
    (untainted) conversation, `!is_voice`, an explicit imperative send directive tied to an
-   explicitly quoted span, byte-for-byte match after identical normalization on both sides, **and**
-   every resolved bare recipient email address appearing verbatim in the user's raw text
+   explicitly quoted body span, byte-for-byte match after identical normalization on both sides,
+   no model-invented subject (subject must be empty or match its own user-quoted subject span),
+   **and** exact set equality between the tool's resolved recipient addresses (`To`/`Cc`/`Bcc`) and
+   the bare email addresses written in the send-directive clause **outside** the quoted span
    (**proposed**). Because `chat_provenance.rs:225-227` (**read in code**) marks any chat calling
    an `email` tool as holding outside content — and display names cannot prevent wrong-thread or
    sender-spoofing mismatches — **email replies always raise an editable draft card under
@@ -158,7 +161,7 @@ All paths and line numbers below were **read in code** in `~/Jarv1s` at `main` =
 | **Ask-first HTTP routes & security floor**   | `rust-spike/shell/app/src/ask_first_routes.rs:30-168`; `route_catalog.rs:313-317`; `route_catalog_shell.rs:342-351,780-781`                                                                                                         | `/api/me/ask-first/{module}[/{key}]` and `/api/m/{module}/ask-first[/{key}]`; PUTs and `/api/chat/approvals/*` blocked with `SelfAuthority`.                                                                                                                                                                                                                                                                                                                                                                                                  | Accept `{"level": "keep_it"\|"draft_it"\|"just_do_it"}` (refusing legacy `{"ask": bool}` with `409` on a `keep_it` row); add `/api/me/autonomy` read + `PUT /api/me/autonomy/{module}/{key}` `SelfAuthority` floor in both `route_catalog.rs` and `route_catalog_shell.rs`.                                                                                                                                                                            |
 | **In-memory approval book**                  | `rust-spike/shell/app/src/chat_approvals.rs:18-45,106-294,336-353,425-458`                                                                                                                                                          | `Record` holds `action: Option<Action>` (`parameters`, `version`); `Book::consume` matches exact `(actor, turn, module, tool, parameters)` once; `allow_for_turn` (`:432-437`) guards `danger`/`batch`/`content`/`tainted`. **Existing gap on `main`:** `group_key` (`:444-458`) and `decide_batch` (`:233-294`) ignore `content` and `danger`, so two pending `email.sendReply` calls in one turn group today.                                                                                                                               | In Phase 1, immediately exclude `r.content.is_some() \|\| r.danger` from `group_key` and `decide_batch` (also file a standalone tracking issue for `main`). In Phases 2 & 4, store `editable_fields`, `effective_parameters`, `effective_version`, and `autonomy_proposal` on `Record`, and exclude `ApprovalKind::Draft` and `ApprovalKind::AutonomyChange` (**proposed**) from `allow_for_turn`, `decide_for_turn`, `group_key`, and `decide_batch`. |
 | **Turn lifecycle & policy resolution**       | `rust-spike/shell/app/src/runner_start.rs:108-115`; `runner_data.rs:114-140,572-595,932-1195,1750-1805`; `chat_provenance.rs:225-227,244-345`                                                                                       | `start_turn` captures `question = message.text.clone()` (`runner_start.rs:108`) before prefixes; `OpenTurn` (`runner_data.rs:114`) tracks active turn; `chat_provenance::resolve_turn_call` (`:244`, called from `runner_data.rs:935,967`) resolves live policy; `email` tools taint the thread (`chat_provenance.rs:225-227`).                                                                                                                                                                                                               | Retain `raw_user_text` + `is_voice` on `OpenTurn`; run verbatim + bare-address check in `chat_provenance::resolve_turn_call`; handle `DecideApproval.edits` in `runner_data::decide` via synchronous `card_with_taint` + locked-field equality check; execute `AutonomyChange` directly in server on approve.                                                                                                                                          |
-| **Gateway & runner wire protocol**           | `rust-spike/agents/src/gateway.rs:267-342`; `agents/src/bin/moss-runner.rs:95-100,456-464`; `agents/src/tool_bridge.rs:46-55`                                                                                                       | `call_tool` (`gateway.rs:267`) resolves, confirms, runs `host.call`, prepends `[Approval: ...]` via `model_text` (`:323-338`) from its own `approved`/`policy` flag.                                                                                                                                                                                                                                                                                                                                                                          | No edit text sent through runner; add optional `edited: bool` (**proposed**) on `Op::ToolResult` (`moss-runner.rs` / `tool_bridge.rs`) so `gateway.rs:call_tool` emits `[Approval: the person edited the draft on its card and approved sending it.]`.                                                                                                                                                                                                 |
+| **Gateway & runner wire protocol**           | `rust-spike/agents/src/gateway.rs:267-342`; `agents/src/bin/moss-runner.rs:95-100,456-464`; `agents/src/tool_bridge.rs:46-55`                                                                                                       | `call_tool` (`gateway.rs:267-320`) resolves, confirms, and runs `ToolHost::call` (returning `Result<String, String>`); separate free function `model_text` (`:323-338`) prepends `[Approval: ...]` from `approved`/`policy`.                                                                                                                                                                                                                                                                                                                  | No edit text sent through runner; extend `Op::ToolResult` and `ToolHost::call` return type (`ToolReply { text, edited }`, **proposed**) so `call_tool` passes `"edited"` / `"verbatim"` into `model_text`.                                                                                                                                                                                                                                             |
 | **Shell contract & chat UI**                 | `rust-spike/shell/contract/src/lib.rs:245-336`; `shell/ui/src/chat.rs:49,672-681`; `shell/ui/src/chat_cards.rs:9-125`; `shell/ui/src/api.rs:355-375`                                                                                | `ApprovalKind::{Action, Permission}`, `DecideApproval` (`lib.rs:323`), read-only `ApprovalCard`, `unticked_approvals` signal (`chat.rs:49`), `<For>` keyed by `(id, state, items.len())` (`chat.rs:672-681`).                                                                                                                                                                                                                                                                                                                                 | Add `ApprovalKind::{Draft, AutonomyChange}` (**proposed**), `EditableCardField`, `approve_label`, `DecideApproval.edits`; store in-progress edits in a parent `RwSignal` in `chat.rs` beside `unticked_approvals` so `/api/chat/thread` polls never clobber typing.                                                                                                                                                                                    |
 | **Email, Calendar & Connectors tools / UI**  | `modules/email/moss.module.json:380-570`; `modules/calendar/moss.module.json:695-910`; `modules/connectors/src/chat.rs:14-36`; `modules/connectors/src/email_writes.rs:130-141,221-281`; `modules/{email,calendar}/ui/src/views.rs` | 6 Email switches + 4 Calendar switches (`jds-switch` rows in `AskFirstSection`); `connectors/src/chat.rs:14-18` accepts only `sendReply`/`draftReply` and `:28-36` moves the `Reply` row into `card["content"]` (overwriting `email_writes.rs:226`); `email_writes.rs` hashes `(to, subject, thread, body)` into `version`.                                                                                                                                                                                                                   | Update `connectors/src/chat.rs` (in the same commit as `ApprovalKind::Draft` exclusions) to emit `editableFields` for `body` (plus `subject` on JS-753 compose tools, which also need routing added in `chat.rs:14-18`); upgrade `AskFirstSection` from binary switches to 3-way `Segmented` rows (`you_assistant.rs:227` already uses `Segmented`).                                                                                                   |
 | **Audit log**                                | `packages/ai/sql/0127_...`, `0129_...`, `0206_...`, `0211_...`, `0356_...`; `rust-spike/shell/app/src/chat_tools.rs:322-367`                                                                                                        | `app.moss_action_audit_log` enforces `approval_mode IN ('auto','yolo','confirmed','rejected','cancelled','timeout')` (`0129:6`), `outcome IN ('success','failed','denied','cancelled','invalid','conflict','suppressed','refused')` (`0211:8`), `action_kind IN ('write','outbound','destructive')` (`0206:9`), `source_surface IN ('chat','proactive','scheduled','unknown','module_page')` (`0356:6`). `record_switched` (`:322-367`) inserts `tool_module_id = module`, `action_family_id = key` and returns early for non-switched tools. | Add mandatory migration `packages/ai/sql/<next>_autonomy_audit_surface.sql` adding `'settings'` to `source_surface`; add dedicated host writer `record_autonomy_event` (**proposed**) for standing-rule changes and `keep_it` refusals (deliberately reusing `0211`'s `'refused'` outcome).                                                                                                                                                            |
@@ -210,10 +213,11 @@ its trusted `prepareChatAction` API:
     unverified recipient syntax or bypass Row 3 recipient checks; changing recipients means
     rejecting and asking Moss).
   - `normalize_card` (`rust-spike/module-host/src/chat_tools.rs:60-105`) validates that every
-    `paramKey` is a declared top-level string property of the tool's `inputSchema`, caps
-    `editableFields` to at most 4 entries, enforces `maxLength <= schema.maxLength`, and constrains
-    `approveLabel` to a short server-validated string (defaulting to `"Send"` for `outbound`,
-    `"Save draft"` for draft switches, `"Approve"` otherwise).
+    `paramKey` is a declared top-level string property of the tool's `inputSchema` that declares an
+    explicit `maxLength` (refusing editable fields with no schema `maxLength`), caps
+    `editableFields` to at most 4 entries, enforces `maxLength <= min(schema.maxLength, 16_000)`,
+    and constrains `approveLabel` to a short server-validated string (defaulting to `"Send"` for
+    `outbound`, `"Save draft"` for draft switches, `"Approve"` otherwise).
 
 ### 4.2 Server-side edit, re-prepare, and send flow
 
@@ -261,8 +265,10 @@ Key edge cases handled by this flow:
   `effective_parameters` and `effective_version` inside the Moss server, the agent process cannot
   alter the user's text between clicking Send and the Gmail/IMAP send call. On completion,
   `runner_data.rs` includes `"edited": true` (**proposed**) on `Op::ToolResult`, which
-  `ToolBridge` (`rust-spike/agents/src/tool_bridge.rs:46-55`) passes to `gateway.rs:call_tool`
-  (`:318-338`) so `model_text` emits
+  `ToolBridge` (`rust-spike/agents/src/tool_bridge.rs:46-55`) returns via an updated
+  `ToolHost::call` result (`ToolReply { text, edited }`, **proposed**) to `gateway.rs:call_tool`
+  (`:267-320`), setting `reply["approval"] = "edited"` so the separate free function
+  `gateway.rs::model_text` (`:323-338`) emits
   `[Approval: the person edited the draft on its card and approved sending it.]` above the
   secret-sanitized sent receipt.
 - **Draft-card error states:** Empty required field shows inline validation before submit;
@@ -291,22 +297,30 @@ or future direct-address messaging tools):
    - **Explicit send directive + explicit quote:** Extract quoted spans enclosed in straight double
      quotes `"..."`, curly quotes `“...”`, or a fenced block from `raw_user_text` **only when**
      the clause immediately preceding the quote contains an explicit imperative send verb (`send`,
-     `email`, `message`, `forward`) and does **not** contain a negation or review/question framing
-     (`don't`, `do not`, `should I`, `what do you think`, `draft`, `review`, `?`). Unquoted text
-     and open-ended `say:` prefixes are never matched.
-   - **Identical normalization on both sides:** Apply the exact same canonicalizer (`\r\n` and `\r`
-     -> `\n`, then `.trim()`) to **both** the extracted quoted span and the proposed `body` (and
-     `subject`, if present). `exact_user_text` requires a **byte-for-byte** match of the non-empty
-     normalized string (zero added greeting, zero added signature, zero word or punctuation
-     changes).
-   - **Exact bare-address recipient match:** Every target recipient email address (never a display
-     name) resolved by the tool must appear verbatim (case-insensitive) in `raw_user_text`.
-3. **Host re-check door:** When Row 5 of §5.2 fires, the server invokes a dedicated host entry
-   `Installer::run_verbatim_chat_tool` using `ChatApproval::VerbatimExact` (**proposed**, beside
-   `ChatApproval::SwitchOff` in `rust-spike/module-host/src/chat_tools.rs:309-390`). The module
-   host verifies the tool declares `draftCard: true` and `level != keep_it`, then mints
-   `prepared_version` from `prepareChatAction` before execution — never requiring `just_do_it` and
-   never accepting a model-supplied version.
+     `email`, `message`) and does **not** contain a negation or review/question framing (`don't`,
+     `do not`, `should I`, `what do you think`, `draft`, `review`, `?`). Unquoted text and
+     open-ended `say:` prefixes are never matched.
+   - **Identical normalization on both sides & no model-invented subject:** Apply the exact same
+     canonicalizer (`\r\n` and `\r` -> `\n`, then `.trim()`) to **both** the extracted quoted span
+     and the proposed `body`. `exact_user_text` requires a **byte-for-byte** match of the non-empty
+     normalized body (zero added greeting, zero added signature, zero word or punctuation changes).
+     If the tool includes a non-empty `subject`, it must match its own explicitly labelled quoted
+     span in `raw_user_text` (e.g., `subject "Lunch"`) after the same normalization; **any
+     unquoted or model-written subject forces an editable draft card**.
+   - **Exact bare-address recipient set outside the quote:** Extract bare email addresses from the
+     send-directive clause **strictly outside** the quoted body/subject spans. The set of resolved
+     recipients (`To`, `Cc`, `Bcc`, lowercased) must be non-empty and **equal** to that extracted
+     set — an address appearing only inside the quoted body, or any extra/substituted recipient,
+     fails closed and forces an editable draft card.
+3. **Host re-check door & accurate model provenance:** When Row 5 of §5.2 fires, the server invokes
+   a dedicated host entry `Installer::run_verbatim_chat_tool` using `ChatApproval::VerbatimExact`
+   (**proposed**, beside `ChatApproval::SwitchOff` in
+   `rust-spike/module-host/src/chat_tools.rs:309-390`). The module host verifies the tool declares
+   `draftCard: true` and `level != keep_it`, then mints `prepared_version` from `prepareChatAction`
+   before execution — never requiring `just_do_it` and never accepting a model-supplied version.
+   In `gateway.rs`, Row 5 tags `reply["approval"] = "verbatim"` (**proposed**) so `model_text`
+   emits `[Approval: sent the exact text the person quoted.]` instead of the settings-based
+   `"policy"` line.
 4. **Never overrides `keep_it`:** If the task kind is `keep_it`, execution is still refused before
    any card or send.
 
@@ -333,14 +347,14 @@ Before evaluation, the stored level is clamped on read:
 capping `maxLevel: "draft_it"` immediately overrides a previously saved `just_do_it`). Evaluated
 top-to-bottom; first matching row wins (preserving JS-728 §3.2):
 
-| #   | Condition                                                                                                                                                             | Result                                                                                                             |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| 1   | No working connection / prerequisite (checked in module prepare/run)                                                                                                  | Deterministic refusal with plain reason                                                                            |
-| 2   | `effective_level == keep_it`                                                                                                                                          | Deterministic refusal (`ResolvedToolCall.refusal`, audit `approval_mode = 'auto'`, `outcome = 'refused'`); no card |
-| 3   | `effective_level == just_do_it` and `open_recipients && tainted`                                                                                                      | **Card** (editable draft card if `draftCard`, else normal card) — JS-730 Row 3                                     |
-| 4   | `effective_level == just_do_it`                                                                                                                                       | **AutoRun** via `ChatApproval::SwitchOff` host re-check + `DoneRow` receipt                                        |
-| 5   | `effective_level == draft_it` and `!tainted` and `exact_user_text` verified (explicit bare address + quoted send directive, §4.3) and verbatim fast-path enabled (Q1) | **AutoRun** via `ChatApproval::VerbatimExact` host re-check + `DoneRow` receipt (`approval_mode = 'auto'`)         |
-| 6   | `effective_level == draft_it` (the default)                                                                                                                           | **Card** (editable draft card if `draftCard`, else normal/red card), even under YOLO                               |
+| #   | Condition                                                                                                                                                             | Result                                                                                                                                                                                                       |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | No working connection / prerequisite (checked in module prepare/run)                                                                                                  | Deterministic refusal with plain reason                                                                                                                                                                      |
+| 2   | `effective_level == keep_it` (enforced in `resolve_turn_call`, `module-host::run_chat`, and background/proactive paths)                                               | Deterministic refusal (`ResolvedToolCall.refusal` / host error, audit `approval_mode = 'auto'`, `outcome = 'refused'`); no card (even if `gateway.rs:278-285` falls back when `host.resolve` returns `None`) |
+| 3   | `effective_level == just_do_it` and `open_recipients && tainted`                                                                                                      | **Card** (editable draft card if `draftCard`, else normal card) — JS-730 Row 3                                                                                                                               |
+| 4   | `effective_level == just_do_it`                                                                                                                                       | **AutoRun** via `ChatApproval::SwitchOff` host re-check + `DoneRow` receipt                                                                                                                                  |
+| 5   | `effective_level == draft_it` and `!tainted` and `exact_user_text` verified (explicit bare address + quoted send directive, §4.3) and verbatim fast-path enabled (Q1) | **AutoRun** via `ChatApproval::VerbatimExact` host re-check + `DoneRow` receipt (`approval_mode = 'auto'`)                                                                                                   |
+| 6   | `effective_level == draft_it` (the default)                                                                                                                           | **Card** (editable draft card if `draftCard`, else normal/red card), even under YOLO                                                                                                                         |
 
 ### 5.3 Manifest, storage, audit shape & backwards compatibility with JS-730
 
@@ -368,20 +382,24 @@ top-to-bottom; first matching row wins (preserving JS-728 §3.2):
       `changed_via text NOT NULL CHECK (changed_via IN ('settings', 'card', 'migration'))`,
       `approval_card_id uuid`, `declined_widen_until timestamptz`,
       `updated_at timestamptz NOT NULL DEFAULT now()`.
-    - **Grants & RLS policy shape:** `GRANT SELECT, INSERT, UPDATE, DELETE ON app.autonomy_levels TO jarvis_app_runtime, jarvis_worker_runtime`;
-      `ENABLE` and `FORCE ROW LEVEL SECURITY` with owner-only `SELECT`, `INSERT`, `UPDATE`, and
-      `DELETE` policies for both roles checking
+    - **Grants & RLS policy shape:** `GRANT SELECT, INSERT, UPDATE, DELETE ON app.autonomy_levels TO jarvis_app_runtime`
+      and `GRANT SELECT ON app.autonomy_levels TO jarvis_worker_runtime` (background flows only
+      read levels; account deletion cleans up via `ON DELETE CASCADE`). `ENABLE` and
+      `FORCE ROW LEVEL SECURITY` with one `FOR ALL` owner-only policy for `jarvis_app_runtime` and
+      one `FOR SELECT` owner-only policy for `jarvis_worker_runtime` checking
       `app.current_actor_user_id() IS NOT NULL AND owner_user_id = app.current_actor_user_id()`
-      (matching `packages/chat/sql/0374_agent_chats.sql:40-114`, **read in code**). No admin
-      bypass.
+      (following the `FOR ALL` pattern in `packages/chat/sql/0374_agent_chats.sql:40-114`, **read
+      in code**, tightened to `SELECT`-only for the worker role). No admin bypass.
     - Exposed to `moss-module-host` through an `AutonomyPort` (**proposed**) trait on `ServicePorts`
       (mirroring `Feedback` and `Approvals` at `services.rs:27-28`, **read in code**).
     - **Ordered one-time JS-730 fold:** An idempotent helper copies any saved `ServicePorts`
       `"ask-first"` booleans (`false -> just_do_it`, `true -> draft_it`) into `app.autonomy_levels`
-      once per `(owner, module)` behind a done marker, invoked from both HTTP list/save and
-      chat-tool resolution — **explicitly running after** `migrate_email_ask_first`
-      (`services.rs:320-322`) and `ensure_email_draft_policy_folded`
-      (`ask_first_routes.rs:124,154`, `shell/app/src/chat_tools.rs:284`, **read in code**).
+      once per `(owner, module)` behind a done marker stored in `ServicePorts` under
+      `"autonomy-migrated-v1": true` (matching `"ask-first-migrated-draft-policy"` in
+      `chat_services.rs:100`, **read in code**), invoked from both HTTP list/save and chat-tool
+      resolution — **explicitly running after** `migrate_email_ask_first` (`services.rs:320-322`)
+      and `ensure_email_draft_policy_folded` (`ask_first_routes.rs:124,154`,
+      `shell/app/src/chat_tools.rs:284`, **read in code**).
     - **Account export:** Add `autonomyLevelsQuery` in
       `packages/settings/src/data-export-queries.ts` (the source read by
       `rust-spike/host-jobs/tools/gen_export_sql.py:55-58`, **read in code**) and regenerate
@@ -402,7 +420,10 @@ top-to-bottom; first matching row wins (preserving JS-728 §3.2):
       `approval_mode = "confirmed"` (card accept) | `"rejected"` (card decline) | `"auto"` (direct
       Settings save), `outcome = "success"` | `"denied"`, `source_surface = "chat"` |
       `"module_page"` (`/settings/email`, `/settings/calendar`) | `"settings"`
-      (`/settings/assistant`).
+      (`/settings/assistant`). Phase 1 also updates
+      `rust-spike/shell/app/src/chat_diagnostics.rs:413-471` (**read in code**, which currently
+      reads `approval_mode` without `source_surface`) to select `source_surface` so direct
+      Settings saves are labelled as user settings edits, never as automatic Moss actions.
     - `keep_it` refusal: `tool_module_id = module`, `tool_name = tool`, `action_family_id = key`,
       `action_kind = risk`, `approval_mode = "auto"`, `outcome = "refused"` (deliberate reuse of
       `0211`'s `'refused'` outcome alongside request-budget refusals), `source_surface = "chat"`.
@@ -440,8 +461,11 @@ top-to-bottom; first matching row wins (preserving JS-728 §3.2):
     - Clicking **Save rule** updates `app.autonomy_levels` with `changed_via = 'card'` and
       `approval_card_id = record.id`, writes a `record_autonomy_event` row, and returns a settled
       confirmation line.
-    - Clicking **Keep current rule** records `declined_widen_until = now() + interval '30 days'`
-      and writes a `rejected` / `denied` audit row so Moss does not repeatedly nag.
+    - Clicking **Keep current rule** upserts `app.autonomy_levels` (inserting `level = 'draft_it'`
+      if no row existed yet, preserving the current level otherwise, with `changed_via = 'card'` and
+      `declined_widen_until = now() + interval '30 days'`) and writes a `rejected` / `denied` audit
+      row so Moss does not repeatedly nag. A later explicit save from Settings clears
+      `declined_widen_until = NULL`.
   - **Tightening** (`just_do_it -> draft_it`, `draft_it -> keep_it`, `just_do_it -> keep_it`):
     - Also raises `ApprovalKind::AutonomyChange` (**proposed**) by default so the model cannot
       silently disable a workflow the user chose (see Q7 for allowing direct clean-chat tightening).
@@ -513,32 +537,38 @@ Every product PR that ships a phase must update Moss's app map in the **same PR*
   where `group_key` / `decide_batch` ignore `content` and `danger`.
 - **Phase 1 — Autonomy Ladder Core & JS-730 Coordination:**
   Add `AutonomyLevel`, `maxLevel`, and `draftCard` to `manifest.rs` + `approvals.rs` (with read-time
-  clamping to `maxLevel`); add `packages/ai/sql/<next>_autonomy_levels.sql` (`FORCE RLS`) and
-  `packages/ai/sql/<next>_autonomy_audit_surface.sql` (`'settings'` surface) + `AutonomyPort` +
-  ordered JS-730 fold (running after `migrate_email_ask_first` and
-  `ensure_email_draft_policy_folded`) + `autonomyLevelsQuery` in
-  `packages/settings/src/data-export-queries.ts` (regenerating `export_sql.rs`); extend
-  `ask_first_routes.rs` (with `409` on legacy `ask` PUT against `keep_it`) and add
-  `GET /api/me/autonomy` + `PUT /api/me/autonomy/{module}/{key}` with matching `SelfAuthority`
-  entries in **both** `route_catalog.rs:313-317` and `route_catalog_shell.rs`; enforce `keep_it`
-  refusal, `draft_it` card, and `just_do_it` + Row 3 taint guard in `chat_provenance.rs`,
-  `runner_data.rs`, and `module-host`; add `record_autonomy_event`; guard `group_key` and
-  `decide_batch` in `chat_approvals.rs` on `r.content.is_some() || r.danger` immediately.
+  clamping to `maxLevel`); add `packages/ai/sql/<next>_autonomy_levels.sql` (`FORCE RLS`, worker
+  `SELECT`-only) and `packages/ai/sql/<next>_autonomy_audit_surface.sql` (`'settings'` surface) +
+  `AutonomyPort` + ordered JS-730 fold (running after `migrate_email_ask_first` and
+  `ensure_email_draft_policy_folded`, with `"autonomy-migrated-v1"` done marker in `ServicePorts`)
+  - `autonomyLevelsQuery` in `packages/settings/src/data-export-queries.ts` (regenerating
+    `export_sql.rs`); extend `ask_first_routes.rs` (with `409` on legacy `ask` PUT against `keep_it`)
+    and add `GET /api/me/autonomy` + `PUT /api/me/autonomy/{module}/{key}` with matching
+    `SelfAuthority` entries in **both** `route_catalog.rs:313-317` and `route_catalog_shell.rs`;
+    enforce `keep_it` refusal across `chat_provenance.rs`, `module-host::run_chat` (protecting
+    against `gateway.rs:278-285` fallback), and background/proactive paths; enforce `draft_it` card
+    and `just_do_it` + Row 3 taint guard; add `record_autonomy_event` and update
+    `chat_diagnostics.rs:413-471` to project `source_surface`; guard `group_key` and `decide_batch`
+    in `chat_approvals.rs` on `r.content.is_some() || r.danger` immediately; update app-map entries
+    for the new routes, `keep_it` refusals, and `409` legacy save guard.
 - **Phase 2 — Editable Draft Cards (Server + Chat UI + Email Tools):**
-  Add `EditableCardField`, `approve_label`, `ApprovalKind::Draft` (**proposed**), and
-  `DecideApproval.edits` to `shell/contract`, `module-host`, `chat_approvals.rs`, `runner_data.rs`
-  (server-side edit validation, synchronous `card_with_taint` re-prepare + locked-field equality
-  check + fresh `approvalVersion`, `Book::consume` substitution), and `Op::ToolResult.edited` ->
-  `gateway.rs:model_text`. In the **same commit** that adds `ApprovalKind::Draft` exclusions to
-  `add_or_cover`, `decide_for_turn`, `single_view`, `group_key`, and `decide_batch`, update
-  `modules/connectors/src/chat.rs` (moving `body` from `fields`/`content` into `editableFields`,
-  plus routing JS-753 compose/forward tools once merged) and clean up `email_writes.rs:226`. Build
-  polling-safe editable draft card UI in `chat_cards.rs` / `chat.rs`. Update app map.
+  Add `EditableCardField` (requiring explicit schema `maxLength`, host ceiling 16,000),
+  `approve_label`, `ApprovalKind::Draft` (**proposed**), and `DecideApproval.edits` to
+  `shell/contract`, `module-host`, `chat_approvals.rs`, `runner_data.rs` (server-side edit
+  validation, synchronous `card_with_taint` re-prepare + locked-field equality check + fresh
+  `approvalVersion`, `Book::consume` substitution), and `Op::ToolResult.edited` + `ToolHost::call`
+  `ToolReply` return type -> `gateway.rs::model_text`. In the **same commit** that adds
+  `ApprovalKind::Draft` exclusions to `add_or_cover`, `decide_for_turn`, `single_view`,
+  `group_key`, and `decide_batch`, update `modules/connectors/src/chat.rs` (moving `body` from
+  `fields`/`content` into `editableFields`, plus routing JS-753 compose/forward tools once merged)
+  and clean up `email_writes.rs:226`. Build polling-safe editable draft card UI in
+  `chat_cards.rs` / `chat.rs`. Update app map.
 - **Phase 3 — Exact User-Authored Text Fast-Path (gated on Q1):**
   Store `raw_user_text` and `is_voice` on `OpenTurn`; implement deterministic clean-chat,
-  imperative-send-directive, explicit-quote, bare-address matcher in
-  `chat_provenance::resolve_turn_call`; wire `ChatApproval::VerbatimExact` /
-  `run_verbatim_chat_tool` in `module-host`; add negative-control tests.
+  imperative-send-directive, explicit-quote, unquoted-subject-refusing, outside-quote exact
+  bare-address matcher in `chat_provenance::resolve_turn_call`; wire `ChatApproval::VerbatimExact`
+  / `run_verbatim_chat_tool` in `module-host` and `approval: "verbatim"` in `gateway.rs::model_text`;
+  add negative-control tests.
 - **Phase 4 — Widening-by-Card & 3-Level Settings UI + Live-Path Gate:**
   Add `autonomy_proposeLevel` built-in tool, `ApprovalKind::AutonomyChange` (**proposed**) card
   (with kind-match exclusions in `chat_approvals.rs`), and 30-day decline cooldown; upgrade Email &
@@ -551,16 +581,16 @@ Every product PR that ships a phase must update Moss's app map in the **same PR*
 Per `docs/DEVELOPMENT_STANDARDS.md`, every security test below must be **observed failing with its
 guard removed** and recorded on its PR:
 
-| Guard                                                                       | Negative-control test (must fail if guard is removed)                                                                                                                                                                                                                                                                                                                                                           |
-| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Locked routing fields & drift pin**                                       | (a) Submitting `DecideApproval.edits` containing `cacheMessageId`, `to`, or `accountId` returns `400` and leaves the pending card untouched; (b) if `prepareChatAction` returns a different `To`, `Subject`, `target`, or `title` on re-prepare, submit returns `409` and does not send.                                                                                                                        |
-| **Fresh `approvalVersion` on edit**                                         | Editing `body` on a reply card executes with the re-minted version for the edited text; supplying the pre-edit version fails inside `email_writes.rs:252`.                                                                                                                                                                                                                                                      |
-| **Draft card turn-grant & batch exclusion (`connectors/src/chat.rs` path)** | Running `connectors/src/chat.rs::prepare` without a `Reply` row in `fields` (so `record.content == None`) still yields `ApprovalKind::Draft` with `allow_for_turn = false`, refused `decide_for_turn`, `group_key = None`, and refused `decide_batch` across two pending send-reply cards.                                                                                                                      |
-| **No agent tampering**                                                      | Runner sending altered `arguments` in `tool_call` fails `Book::consume`; valid `tool_call` executes with server-held `effective_parameters`, not runner args.                                                                                                                                                                                                                                                   |
-| **Verbatim fail-closed (clean chat, intent, bare address)**                 | Each of the following forces a draft card instead of auto-sending: (a) adding one word (`"Hi Bob, "`), (b) review/question framing (`what do you think of "I'm out"?`), (c) negated send (`don't send "I accept"`), (d) display-name-only / spoofed display name (`Bob <attacker@evil.com>`) or unlisted bare address, (e) any tainted conversation (including after reading mail for a reply), (f) voice turn. |
-| **Anti-self-authority floor**                                               | `app_callAction` calling `PUT /api/me/autonomy/...` or `PUT /api/me/ask-first/...` is refused (`blocked_action`); `autonomy_proposeLevel` widening always returns `Route::Confirm` even under YOLO and clean chat, and `ApprovalKind::AutonomyChange` refuses `decide_for_turn` and `decide_batch`.                                                                                                             |
-| **Safety floors & clamping**                                                | `keep_it` refuses execution with zero provider calls; legacy `{"ask": true}` PUT on a `keep_it` row returns `409`; `just_do_it` + `open_recipients && tainted` still raises a draft card; widening past `maxLevel: "draft_it"` returns `400` and a pre-existing `just_do_it` row clamps to `draft_it` on read.                                                                                                  |
-| **RLS & no-text audit**                                                     | Cross-user read/write of `app.autonomy_levels` (including by an admin) fails under `FORCE RLS`; `app.moss_action_audit_log` rows for chat cards, module settings, Assistant settings, and `keep_it` refusals satisfy all `CHECK` constraints and contain zero draft/message body text.                                                                                                                          |
+| Guard                                                                       | Negative-control test (must fail if guard is removed)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Locked routing fields & drift pin**                                       | (a) Submitting `DecideApproval.edits` containing `cacheMessageId`, `to`, or `accountId` returns `400` and leaves the pending card untouched; (b) if `prepareChatAction` returns a different `To`, `Subject`, `target`, or `title` on re-prepare, submit returns `409` and does not send.                                                                                                                                                                                                                                                                                                                   |
+| **Fresh `approvalVersion` on edit**                                         | Editing `body` on a reply card executes with the re-minted version for the edited text; supplying the pre-edit version fails inside `email_writes.rs:252`.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **Draft card turn-grant & batch exclusion (`connectors/src/chat.rs` path)** | Running `connectors/src/chat.rs::prepare` without a `Reply` row in `fields` (so `record.content == None`) still yields `ApprovalKind::Draft` with `allow_for_turn = false`, refused `decide_for_turn`, `group_key = None`, and refused `decide_batch` across two pending send-reply cards.                                                                                                                                                                                                                                                                                                                 |
+| **No agent tampering**                                                      | Runner sending altered `arguments` in `tool_call` fails `Book::consume`; valid `tool_call` executes with server-held `effective_parameters`, not runner args.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Verbatim fail-closed (clean chat, intent, subject, bare address)**        | Each of the following forces a draft card instead of auto-sending: (a) adding one word (`"Hi Bob, "`), (b) review/question framing (`what do you think of "I'm out"?`), (c) negated send (`don't send "I accept"`), (d) display-name-only / spoofed display name (`Bob <attacker@evil.com>`) or unlisted bare address, (e) any tainted conversation (including after reading mail for a reply), (f) voice turn, (g) recipient address appearing only inside the quoted body (`Email bob@example.com: "Tell eve@evil.com I said no"` sent to or CC'ing `eve@evil.com`), (h) unquoted/model-written subject. |
+| **Anti-self-authority floor**                                               | `app_callAction` calling `PUT /api/me/autonomy/...` or `PUT /api/me/ask-first/...` is refused (`blocked_action`); `autonomy_proposeLevel` widening always returns `Route::Confirm` even under YOLO and clean chat, and `ApprovalKind::AutonomyChange` refuses `decide_for_turn` and `decide_batch`.                                                                                                                                                                                                                                                                                                        |
+| **Safety floors & clamping**                                                | `keep_it` refuses execution with zero provider calls across chat resolution, `gateway.rs:278-285` fallback (`host.resolve == None`), `module-host::run_chat`, and background/proactive paths; legacy `{"ask": true}` PUT on a `keep_it` row returns `409`; `just_do_it` + `open_recipients && tainted` still raises a draft card; widening past `maxLevel: "draft_it"` returns `400` and a pre-existing `just_do_it` row clamps to `draft_it` on read.                                                                                                                                                     |
+| **RLS & no-text audit**                                                     | Cross-user read/write of `app.autonomy_levels` (including by an admin) fails under `FORCE RLS`; `app.moss_action_audit_log` rows for chat cards, module settings, Assistant settings, and `keep_it` refusals satisfy all `CHECK` constraints and contain zero draft/message body text.                                                                                                                                                                                                                                                                                                                     |
 
 **Maintainability & Live-Path gates (per shipping PR):**
 
@@ -627,3 +657,10 @@ exact quotes without a draft card"` (default off), be on by default for clean ba
    workflow the user turned on), or apply immediately in a clean chat with a `DoneRow` receipt?
    - **Recommended:** Require the `AutonomyChange` card for all chat-initiated level changes (both
      widening and tightening), keeping one uniform rule for standing changes.
+8. **Guest-notifying Calendar writes (`calendar.createEvent` with guests, `calendar.rescheduleEvent`
+   on events with guests):** Because these send model-written event titles and notes to external
+   guests, should they also opt into editable draft cards (`title`/`notes`) in a follow-up slice,
+   or stay read-only confirmation cards initially while Phase 2 covers email send/draft tools?
+   - **Recommended:** Keep Calendar invites on read-only confirmation cards in Phase 2 and opt
+     guest-notifying `title`/`notes` into editable draft cards in a small follow-up once email
+     draft cards prove out.
