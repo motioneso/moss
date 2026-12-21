@@ -52,6 +52,7 @@ struct State {
     briefing_failed: RwSignal<bool>,
     briefing_saved: RwSignal<bool>,
     ask_first: RwSignal<Option<Vec<model::AskFirstSwitch>>>,
+    ask_first_load_failed: RwSignal<bool>,
     ask_first_saving: RwSignal<bool>,
     ask_first_failed: RwSignal<bool>,
     loading: RwSignal<Refresh>,
@@ -198,9 +199,10 @@ impl State {
                     briefing["sources"] = request("GET", "/source-behaviors", Value::Null)
                         .await
                         .unwrap_or(Value::Null);
-                    let switches = model::parse_ask_first(
-                        &request("GET", "/ask-first", Value::Null).await?,
-                    );
+                    let switches = request("GET", "/ask-first", Value::Null)
+                        .await
+                        .ok()
+                        .map(|raw| model::parse_ask_first(&raw));
                     Some((briefing, switches))
                 } else {
                     None
@@ -240,7 +242,13 @@ impl State {
                     }
                     if let Some((briefing, switches)) = briefing {
                         self.briefing.set(briefing);
-                        self.ask_first.set(Some(switches));
+                        match switches {
+                            Some(list) => {
+                                self.ask_first_load_failed.set(false);
+                                self.ask_first.set(Some(list));
+                            }
+                            None => self.ask_first_load_failed.set(true),
+                        }
                         self.briefing_saved.set(false);
                         self.briefing_failed.set(false);
                         self.ask_first_failed.set(false);
@@ -278,6 +286,7 @@ pub fn Calendar() -> impl IntoView {
         briefing_failed: RwSignal::new(false),
         briefing_saved: RwSignal::new(false),
         ask_first: RwSignal::new(None),
+        ask_first_load_failed: RwSignal::new(false),
         ask_first_saving: RwSignal::new(false),
         ask_first_failed: RwSignal::new(false),
         loading: RwSignal::new(Refresh::Idle),
@@ -423,10 +432,11 @@ fn Settings(state: State) -> impl IntoView {
                 <ModeSetting state=state field="timeBlockMode" label="Time blocks"/>
                 <p class="jds-hint">"Auto gives Moss permission to act without asking, including in the existing app. This version saves your choices but does not run automatic actions."</p>
             </section>
-            {move || state.ask_first.get().map(|switches| view! {
+            {move || (state.ask_first.get().is_some() || state.ask_first_load_failed.get()).then(|| view! {
                 <AskFirstSection
-                    switches=switches
+                    switches=state.ask_first.get().unwrap_or_default()
                     disabled=Signal::derive(move || state.ask_first_saving.get() || state.loading.get() != Refresh::Idle)
+                    load_failed=state.ask_first_load_failed.get()
                     save_failed=state.ask_first_failed.get()
                     on_toggle=Callback::new(move |(key, ask)| state.save_ask_first(key, ask))/>
             })}

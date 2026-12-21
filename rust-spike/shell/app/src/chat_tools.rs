@@ -280,6 +280,13 @@ impl ChatTools for InstalledTools {
         else {
             return true;
         };
+        if module == "email" {
+            self.block_on(crate::ask_first_routes::ensure_email_draft_policy_folded(
+                &self.database,
+                &app.installer,
+                &self.access,
+            ));
+        }
         app.installer
             .ask_first(&self.access, module, key)
             .unwrap_or(true)

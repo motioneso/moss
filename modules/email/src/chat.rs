@@ -21,7 +21,11 @@ pub fn run(host: &impl Host, tool: &str, input: &Value) -> Result<Value> {
     match tool {
         "email.draftReply" => {
             let result = Client(host)
-                .api("connectors", "draftEmailReply", parameters.clone())
+                .api(
+                    "connectors",
+                    "draftEmailReply",
+                    json!({"parameters": parameters}),
+                )
                 .map_err(|e| Error::new(500, e.message))?;
             Ok(completed_draft(parameters, result))
         }
@@ -148,7 +152,7 @@ mod tests {
         let calls = host.calls.borrow();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].1, "draftEmailReply");
-        assert_eq!(calls[0].2["cacheMessageId"], "c1");
+        assert_eq!(calls[0].2["parameters"]["cacheMessageId"], "c1");
     }
 
     #[test]

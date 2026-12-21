@@ -25,12 +25,18 @@ fn Switch(
 pub fn AskFirstSection(
     switches: Vec<AskFirstSwitch>,
     busy: Signal<bool>,
+    #[prop(default = false)] load_failed: bool,
     #[prop(default = false)] save_failed: bool,
     on_toggle: Callback<(String, bool)>,
 ) -> impl IntoView {
     view! {
         <section class="email-settings-section" aria-label="Ask me first">
             <h2>"Ask me first"</h2>
+            {load_failed.then(|| view! {
+                <p class="jds-hint jds-hint--error" role="alert">
+                    "Could not load your ask-first switches. Reload the page to try again."
+                </p>
+            })}
             {switches.into_iter().map(|item| {
                 let key = item.key.clone();
                 view! {
@@ -56,6 +62,7 @@ pub fn SettingsForm(
     busy: Signal<bool>,
     on_change: Callback<(String, Value)>,
     #[prop(default = Vec::new())] ask_first: Vec<AskFirstSwitch>,
+    #[prop(default = false)] ask_first_load_failed: bool,
     #[prop(default = false)] ask_first_failed: bool,
     #[prop(default = Callback::new(|_| {}))] on_ask_first_change: Callback<(String, bool)>,
 ) -> impl IntoView {
@@ -139,6 +146,7 @@ pub fn SettingsForm(
         <AskFirstSection
             switches=ask_first
             busy
+            load_failed=ask_first_load_failed
             save_failed=ask_first_failed
             on_toggle=on_ask_first_change/>
     }

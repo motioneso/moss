@@ -133,43 +133,17 @@ fn failed_ask_first_save_shows_error_under_section_and_keeps_saved_state() {
 }
 
 #[test]
-fn stored_trusted_auto_tier_folds_to_save_draft_off_once_only() {
-    let mut switches = default_switches();
-    let mut stored_tier = "trusted_auto".to_string();
-    let mut calls: Vec<(String, String, Value)> = Vec::new();
-
-    let folded = model::fold_draft_policy_with(
-        &json!({"tier": stored_tier}),
-        &mut switches,
-        |method, path, body| {
-            calls.push((method.into(), path.into(), body.clone()));
-            if path == "/draft-policy" {
-                stored_tier = body["tier"].as_str().unwrap().into();
-            }
-            Ok(())
-        },
-    );
-    assert!(folded);
-    assert!(!switches.iter().find(|s| s.key == "save_draft").unwrap().ask);
-    assert_eq!(stored_tier, "ask_each_time");
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0], ("PUT".into(), "/ask-first/save_draft".into(), json!({"ask": false})));
-    assert_eq!(calls[1], ("PUT".into(), "/draft-policy".into(), json!({"tier": "ask_each_time"})));
-
-    // Person turns "Save a draft" back on; a second load must not fold again.
-    switches.iter_mut().find(|s| s.key == "save_draft").unwrap().ask = true;
-    calls.clear();
-    let folded_again = model::fold_draft_policy_with(
-        &json!({"tier": stored_tier}),
-        &mut switches,
-        |method, path, body| {
-            calls.push((method.into(), path.into(), body));
-            Ok(())
-        },
-    );
-    assert!(!folded_again);
-    assert!(calls.is_empty());
-    assert!(switches.iter().find(|s| s.key == "save_draft").unwrap().ask);
+fn failed_ask_first_load_shows_error_inside_section_only() {
+    let html = view! {
+        <AskFirstSection
+            switches=Vec::new()
+            busy=Signal::derive(|| false)
+            load_failed=true
+            on_toggle=Callback::new(|_| {})/>
+    }
+    .to_html();
+    assert!(html.contains("role=\"alert\""), "{html}");
+    assert!(html.contains("Could not load your ask-first switches"), "{html}");
 }
 
 #[test]

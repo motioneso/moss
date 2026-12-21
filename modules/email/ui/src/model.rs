@@ -112,39 +112,6 @@ pub fn ask_first_save_request(key: &str, ask: bool) -> (&'static str, String, Va
     ("PUT", format!("/ask-first/{key}"), json!({"ask": ask}))
 }
 
-/// Whether a legacy `trusted_auto` draft policy still needs folding into `save_draft = false`.
-pub fn needs_draft_policy_fold(policy: &Value, switches: &[AskFirstSwitch]) -> bool {
-    policy["tier"].as_str() == Some("trusted_auto")
-        && switches.iter().any(|s| s.key == "save_draft")
-}
-
-/// Runs the one-time `trusted_auto` draft-tier fold using the supplied request runner.
-/// Turns `save_draft` off, then resets `/draft-policy` to `ask_each_time` so a later
-/// toggle back on is never overwritten.
-pub fn fold_draft_policy_with<F>(
-    policy: &Value,
-    switches: &mut [AskFirstSwitch],
-    mut send: F,
-) -> bool
-where
-    F: FnMut(&str, &str, Value) -> Result<(), ()>,
-{
-    if !needs_draft_policy_fold(policy, switches) {
-        return false;
-    }
-    let (method, path, body) = ask_first_save_request("save_draft", false);
-    if send(method, &path, body).is_err() {
-        return false;
-    }
-    let _ = send("PUT", "/draft-policy", json!({"tier": "ask_each_time"}));
-    for switch in switches.iter_mut() {
-        if switch.key == "save_draft" {
-            switch.ask = false;
-        }
-    }
-    true
-}
-
 /// Flattens the four settings replies into one object the screen reads.
 pub fn combine(alerts: &Value, source: &Value, briefing: &Value, mode: &Value) -> Value {
     let mut all = briefing["settings"].clone();

@@ -496,6 +496,14 @@ impl ServicePorts {
                     target.manifest.provides.contains_key(api),
                     "This API is not public"
                 );
+                if r.resource == "connectors"
+                    && matches!(api, "draftEmailReply" | "sendEmailReply")
+                {
+                    ensure!(
+                        scope.module().id == "email",
+                        "Only Email may call Connectors mail-write operations"
+                    );
+                }
                 ensure!(
                     r.parameters.as_object().is_some_and(|fields| fields
                         .keys()

@@ -149,7 +149,7 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         }
         "prepareChatAction" => chat::prepare(host, input),
         "prepareEmailAction" => email_writes::prepare(host, input),
-        "draftEmailReply" => email_writes::run(host, false, input, None),
+        "draftEmailReply" => email_writes::run(host, false, &input["parameters"], None),
         "sendEmailReply" => email_writes::run(
             host,
             true,

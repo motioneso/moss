@@ -312,8 +312,23 @@
       "description": "The proactive scan reads recent cached mail from accounts that allow Email and collects reply or time-sensitive signals within the installed host's bounded call budget. A single ordinary email signal stays below the card threshold."
     },
     {
-      "id": "email.reply-tools",
-      "description": "The assistant can save a reply as a draft (email.draftReply) and send one (email.sendReply) through Connectors' public mail-write API. Each action asks the person first by default, with the exact text on a card, and runs without a card only after the person turns that action's Ask me first switch off in Email settings."
+      "id": "email.ask-first",
+      "description": "Email owns the email.draftReply and email.sendReply chat tools (calling Connectors' public mail-write API) and the Ask me first section in Email settings (Save a draft and Send a reply, both on by default). Each switch asks the person first with a card when on, or runs without a card and shows a done receipt when off.",
+      "errors": [
+        {
+          "code": "ask-first-save-failed",
+          "class": "transient",
+          "description": "Saving an Ask me first switch failed; the switch returns to its saved state",
+          "remediationRef": "email-retry-ask-first"
+        }
+      ],
+      "remediations": [
+        {
+          "id": "email-retry-ask-first",
+          "description": "Check the connection and toggle the switch again in Email settings",
+          "path": "/settings/email"
+        }
+      ]
     }
   ],
   "tools": {

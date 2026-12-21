@@ -792,6 +792,7 @@ fn main() {
         })));
         let private = private.merge(ask_first_routes::routes(Arc::new(ask_first_routes::Routes {
             modules: modules.clone(),
+            database: platform.app.clone(),
         })));
         let private = private.merge(proactive_feedback::routes(Arc::new(
             proactive_feedback::Feedback::new(platform.app.clone(), Arc::new(proactive_scan::QueueSink(&HOST_JOBS)), &HOST_JOBS),

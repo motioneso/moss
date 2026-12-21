@@ -495,6 +495,25 @@
     {
       "id": "calendar.chat-approvals",
       "description": "Moss can read events, save day-plan intent, create focus time and move events with a verified whole-number guest count of zero. Unknown or invalid guest counts block a move; check the event in Google Calendar. Deleting an event always asks first before removing it from the linked calendar. Other writes ask when you choose to ask."
+    },
+    {
+      "id": "calendar.ask-first",
+      "description": "Calendar settings includes an Ask me first section with switches for Add an event, Change an event and Cancel an event (all on by default). When on, Moss shows a card and waits for approval; when off, Moss runs the action and shows a done receipt in chat.",
+      "errors": [
+        {
+          "code": "ask-first-save-failed",
+          "class": "transient",
+          "description": "Saving an Ask me first switch failed; the switch returns to its saved state",
+          "remediationRef": "calendar-retry-ask-first"
+        }
+      ],
+      "remediations": [
+        {
+          "id": "calendar-retry-ask-first",
+          "description": "Check the connection and toggle the switch again in Calendar settings",
+          "path": "/settings/calendar"
+        }
+      ]
     }
   ],
   "tools": {

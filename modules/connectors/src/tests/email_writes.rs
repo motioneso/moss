@@ -377,7 +377,8 @@ fn public_api_exposes_draft_and_send_reply_for_email_module() {
         &moss_connectors::handle(
             &h,
             "api",
-            &json!({"name":"draftEmailReply","parameters":input("Draft via API")}).to_string(),
+            &json!({"name":"draftEmailReply","parameters":{"parameters":input("Draft via API")}})
+                .to_string(),
         )
         .unwrap(),
     )

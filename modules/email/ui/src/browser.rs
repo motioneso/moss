@@ -4,7 +4,7 @@ use crate::{
 };
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{EmptyState, Masthead};
-use serde_json::{json, Value};
+use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
@@ -21,25 +21,15 @@ async fn request(method: &str, path: &str, body: Value) -> Result<Value, ()> {
     serde_json::from_str(&result.as_string().ok_or(())?).map_err(|_| ())
 }
 
-async fn load() -> Result<(Value, Vec<AskFirstSwitch>), ()> {
+async fn load() -> Result<(Value, Option<Vec<AskFirstSwitch>>), ()> {
     let alerts = request("GET", "/alert-settings", Value::Null).await?;
     let source = request("GET", "/briefing-source", Value::Null).await?;
     let briefing = request("GET", "/briefing-settings", Value::Null).await?;
     let mode = request("GET", "/task-creation-mode", Value::Null).await?;
-    let mut switches = model::parse_ask_first(&request("GET", "/ask-first", Value::Null).await?);
-    if let Ok(policy) = request("GET", "/draft-policy", Value::Null).await {
-        if model::needs_draft_policy_fold(&policy, &switches) {
-            let (method, path, body) = model::ask_first_save_request("save_draft", false);
-            if request(method, &path, body).await.is_ok() {
-                let _ = request("PUT", "/draft-policy", json!({"tier": "ask_each_time"})).await;
-                for switch in &mut switches {
-                    if switch.key == "save_draft" {
-                        switch.ask = false;
-                    }
-                }
-            }
-        }
-    }
+    let switches = request("GET", "/ask-first", Value::Null)
+        .await
+        .ok()
+        .map(|raw| model::parse_ask_first(&raw));
     Ok((model::combine(&alerts, &source, &briefing, &mode), switches))
 }
 
@@ -47,6 +37,7 @@ async fn load() -> Result<(Value, Vec<AskFirstSwitch>), ()> {
 pub fn EmailSettings() -> impl IntoView {
     let settings = RwSignal::new(None::<Value>);
     let ask_first = RwSignal::new(Vec::<AskFirstSwitch>::new());
+    let ask_first_load_failed = RwSignal::new(false);
     let load_failed = RwSignal::new(false);
     let refresh_failed = RwSignal::new(false);
     let save_failed = RwSignal::new(false);
@@ -58,7 +49,13 @@ pub fn EmailSettings() -> impl IntoView {
                 Ok((next, switches)) => {
                     load_failed.set(false);
                     refresh_failed.set(false);
-                    ask_first.set(switches);
+                    match switches {
+                        Some(list) => {
+                            ask_first_load_failed.set(false);
+                            ask_first.set(list);
+                        }
+                        None => ask_first_load_failed.set(true),
+                    }
                     settings.set(Some(next));
                 }
                 Err(()) if settings.get_untracked().is_some() => refresh_failed.set(true),
@@ -128,6 +125,7 @@ pub fn EmailSettings() -> impl IntoView {
                     busy=busy.into()
                     on_change
                     ask_first=ask_first.get()
+                    ask_first_load_failed=ask_first_load_failed.get()
                     ask_first_failed=ask_first_failed.get()
                     on_ask_first_change/>
             })}

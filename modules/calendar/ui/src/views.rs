@@ -138,12 +138,18 @@ pub fn ReadFailure(
 pub fn AskFirstSection(
     switches: Vec<model::AskFirstSwitch>,
     disabled: Signal<bool>,
+    #[prop(default = false)] load_failed: bool,
     #[prop(default = false)] save_failed: bool,
     on_toggle: Callback<(String, bool)>,
 ) -> impl IntoView {
     view! {
         <section class="calendar-settings-section" aria-label="Ask me first">
             <h2>"Ask me first"</h2>
+            {load_failed.then(|| view! {
+                <p class="jds-hint jds-hint--error" role="alert">
+                    "Could not load your ask-first switches. Reload the page to try again."
+                </p>
+            })}
             {switches.into_iter().map(|item| {
                 let key = item.key.clone();
                 view! {
