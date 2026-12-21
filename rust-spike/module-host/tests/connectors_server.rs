@@ -1005,6 +1005,7 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
         assert!(status.success(), "browser check failed\n{}", log());
     }
     if let Ok(script) = std::env::var("JS754_CHAT_SCRIPT") {
+        use std::io::Write;
         // The stand-in's default token answer drops Gmail send access, so grant it for the chat
         // proof and restore it on the account.
         writeln!(
