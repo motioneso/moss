@@ -18,14 +18,20 @@ fn eleventh_start_in_a_minute_is_refused_with_an_exact_delay() {
     let refused = budget(&starts, at + Duration::seconds(10)).unwrap_err();
     assert_eq!(refused, Failure::rate_limited(50));
     assert_eq!(refused.status, 429);
-    assert_eq!(budget(&starts, at + Duration::seconds(60)).unwrap().len(), 11);
+    assert_eq!(
+        budget(&starts, at + Duration::seconds(60)).unwrap().len(),
+        11
+    );
 }
 
 #[test]
 fn sixty_first_hourly_start_is_refused_and_old_entries_expire() {
     let at = base();
     let starts: Vec<_> = (0..60).map(|i| at - Duration::seconds(120 + i)).collect();
-    assert_eq!(budget(&starts, at).unwrap_err(), Failure::rate_limited(3421));
+    assert_eq!(
+        budget(&starts, at).unwrap_err(),
+        Failure::rate_limited(3421)
+    );
     assert_eq!(budget(&starts, at + Duration::hours(1)).unwrap().len(), 1);
 }
 

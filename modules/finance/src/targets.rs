@@ -3,7 +3,7 @@
 //! A target guides an envelope and never allocates money itself. Funding turns the guidance
 //! into ordinary assignments through the same write the budget screen uses. Activity rows hold
 //! the category id, month and kind only.
-use crate::budget::{self, check, gate, read_month, read_review, stale, Book, TARGETS, BOUND};
+use crate::budget::{self, check, gate, read_month, read_review, stale, Book, BOUND, TARGETS};
 use crate::budget_write::{apply_items, Item, MAX_BATCH};
 use crate::envelope::{day_number, Cat};
 use crate::input::{self, ranged, refuse, required_string, MAX_SAFE};
@@ -42,7 +42,12 @@ fn target_of(row: &Value) -> Option<Target> {
 /// The latest version at or before `month` for each category, without removed ones.
 pub fn for_month(book: &Book, month: &str) -> Vec<Target> {
     let mut latest: BTreeMap<String, Target> = BTreeMap::new();
-    for target in book.targets.iter().filter_map(target_of).filter(|t| t.month.as_str() <= month) {
+    for target in book
+        .targets
+        .iter()
+        .filter_map(target_of)
+        .filter(|t| t.month.as_str() <= month)
+    {
         match latest.get(&target.category) {
             Some(held) if held.month >= target.month => {}
             _ => {
@@ -50,7 +55,10 @@ pub fn for_month(book: &Book, month: &str) -> Vec<Target> {
             }
         }
     }
-    latest.into_values().filter(|t| t.kind != "removed").collect()
+    latest
+        .into_values()
+        .filter(|t| t.kind != "removed")
+        .collect()
 }
 
 fn days_in(month: &str) -> i64 {
@@ -87,7 +95,8 @@ pub fn progress(target: &Target, state: Option<&Cat>, month: &str, as_of: &str) 
         (weekday, occurrences, target.amount * occurrences)
     });
     let amount = weekly.map_or(target.amount, |w| w.2);
-    let (assigned, activity, available) = state.map_or((0, 0, 0), |c| (c.assigned, c.activity, c.available));
+    let (assigned, activity, available) =
+        state.map_or((0, 0, 0), |c| (c.assigned, c.activity, c.available));
     let base = match target.kind.as_str() {
         "refill" => available + activity,
         "monthly" | "weekly" => assigned,
@@ -105,7 +114,13 @@ pub fn progress(target: &Target, state: Option<&Cat>, month: &str, as_of: &str) 
         progress: base.max(0),
         remaining,
         suggested: (remaining + months - 1) / months,
-        status: if remaining == 0 { "reached" } else if overdue { "overdue" } else { "in-progress" },
+        status: if remaining == 0 {
+            "reached"
+        } else if overdue {
+            "overdue"
+        } else {
+            "in-progress"
+        },
     }
 }
 
@@ -129,25 +144,52 @@ impl Progress {
 /// The day a month's progress is measured on.
 pub fn as_of(month: &str, today: &str) -> String {
     let current = &today[..7];
-    if month < current { budget::last_day(month) } else if month > current { format!("{month}-01") } else { today.to_owned() }
+    if month < current {
+        budget::last_day(month)
+    } else if month > current {
+        format!("{month}-01")
+    } else {
+        today.to_owned()
+    }
 }
 
 /// Progress for every target in force that month.
-pub fn progress_all(book: &Book, categories: &BTreeMap<String, Cat>, month: &str, today: &str) -> Vec<Progress> {
+pub fn progress_all(
+    book: &Book,
+    categories: &BTreeMap<String, Cat>,
+    month: &str,
+    today: &str,
+) -> Vec<Progress> {
     let day = as_of(month, today);
-    for_month(book, month).iter().map(|t| progress(t, categories.get(&t.category), month, &day)).collect()
+    for_month(book, month)
+        .iter()
+        .map(|t| progress(t, categories.get(&t.category), month, &day))
+        .collect()
 }
 
 /// `finance.target.set`.
 pub fn set<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome> {
-    let Some(input) = body.as_object() else { return Ok(Err(input::invalid("Input must be an object"))) };
+    let Some(input) = body.as_object() else {
+        return Ok(Err(input::invalid("Input must be an object")));
+    };
     let month = ask!(read_month(input));
     let category = ask!(required_string(input, "categoryId", None));
     let kind = ask!(required_string(input, "kind", None));
     if !["monthly", "weekly", "refill", "balance"].contains(&kind.as_str()) {
-        return Ok(Err(input::invalid("kind must be one of monthly, weekly, refill, balance")));
+        return Ok(Err(input::invalid(
+            "kind must be one of monthly, weekly, refill, balance",
+        )));
     }
-    let cents = ask!(ranged(input, "amountCents", 1, if kind == "weekly" { MAX_WEEKLY } else { MAX_SAFE }));
+    let cents = ask!(ranged(
+        input,
+        "amountCents",
+        1,
+        if kind == "weekly" {
+            MAX_WEEKLY
+        } else {
+            MAX_SAFE
+        }
+    ));
     let weekday = if kind == "weekly" {
         Some(ask!(ranged(input, "weekday", 0, 6)))
     } else if input.get("weekday").is_some_and(|v| !v.is_null()) {
@@ -164,42 +206,101 @@ pub fn set<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome> {
     }
     let expected = ask!(read_review(input));
     let reviewed = ask!(check(host, &expected)?);
-    ask!(crate::flex::assert_category_funding(&reviewed.book, &month, std::slice::from_ref(&category)));
-    let eligible = reviewed.book.categories.iter().any(|c| c["id"] == category.as_str() && c["archived_at"].is_null() && c["is_income"] != true && category != "transfers");
+    ask!(crate::flex::assert_category_funding(
+        &reviewed.book,
+        &month,
+        std::slice::from_ref(&category)
+    ));
+    let eligible = reviewed.book.categories.iter().any(|c| {
+        c["id"] == category.as_str()
+            && c["archived_at"].is_null()
+            && c["is_income"] != true
+            && category != "transfers"
+    });
     if !eligible || !gate(host, &reviewed)? {
         return Ok(Err(stale()));
     }
-    save(host, &Target { category: category.clone(), month: month.clone(), kind: kind.clone(), amount: cents, due, weekday })?;
-    Ok(Ok(json!({"status":"ok","categoryId":category,"month":month})))
+    save(
+        host,
+        &Target {
+            category: category.clone(),
+            month: month.clone(),
+            kind: kind.clone(),
+            amount: cents,
+            due,
+            weekday,
+        },
+    )?;
+    Ok(Ok(
+        json!({"status":"ok","categoryId":category,"month":month}),
+    ))
 }
 
 /// Removal skips the funding check, so an archived or pooled category can still drop its target.
 pub fn remove<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome> {
-    let Some(input) = body.as_object() else { return Ok(Err(input::invalid("Input must be an object"))) };
+    let Some(input) = body.as_object() else {
+        return Ok(Err(input::invalid("Input must be an object")));
+    };
     let month = ask!(read_month(input));
     let category = ask!(required_string(input, "categoryId", None));
     let expected = ask!(read_review(input));
     let reviewed = ask!(check(host, &expected)?);
-    let eligible = reviewed.book.categories.iter().any(|c| c["id"] == category.as_str() && c["is_income"] != true && category != "transfers");
+    let eligible =
+        reviewed.book.categories.iter().any(|c| {
+            c["id"] == category.as_str() && c["is_income"] != true && category != "transfers"
+        });
     if !eligible || !gate(host, &reviewed)? {
         return Ok(Err(stale()));
     }
-    save(host, &Target { category: category.clone(), month: month.clone(), kind: "removed".into(), amount: 0, due: None, weekday: None })?;
-    Ok(Ok(json!({"status":"ok","categoryId":category,"month":month})))
+    save(
+        host,
+        &Target {
+            category: category.clone(),
+            month: month.clone(),
+            kind: "removed".into(),
+            amount: 0,
+            due: None,
+            weekday: None,
+        },
+    )?;
+    Ok(Ok(
+        json!({"status":"ok","categoryId":category,"month":month}),
+    ))
 }
 
 fn save<H: Host + ?Sized>(host: &H, t: &Target) -> Result<()> {
     let now = text(host, "call", "read", "now")?;
     let mut upsert = Query::insert(values(vec![
-        ("category_id", json!(t.category)), ("effective_month", json!(t.month)), ("kind", json!(t.kind)),
-        ("amount_cents", json!(t.amount)), ("due_date", json!(t.due)), ("weekday", json!(t.weekday)), ("updated_at", json!(now)),
+        ("category_id", json!(t.category)),
+        ("effective_month", json!(t.month)),
+        ("kind", json!(t.kind)),
+        ("amount_cents", json!(t.amount)),
+        ("due_date", json!(t.due)),
+        ("weekday", json!(t.weekday)),
+        ("updated_at", json!(now)),
     ]));
     upsert.conflict = Conflict::Update {
-        columns: vec!["owner_user_id".into(), "category_id".into(), "effective_month".into()],
-        values: values(vec![("kind", json!(t.kind)), ("amount_cents", json!(t.amount)), ("due_date", json!(t.due)), ("weekday", json!(t.weekday)), ("updated_at", json!(now))]),
+        columns: vec![
+            "owner_user_id".into(),
+            "category_id".into(),
+            "effective_month".into(),
+        ],
+        values: values(vec![
+            ("kind", json!(t.kind)),
+            ("amount_cents", json!(t.amount)),
+            ("due_date", json!(t.due)),
+            ("weekday", json!(t.weekday)),
+            ("updated_at", json!(now)),
+        ]),
     };
     Client(host).query(TARGETS, &upsert)?;
-    log_as(host, "user", "target.set", json!({"categoryId":t.category,"month":t.month,"kind":t.kind}), None)?;
+    log_as(
+        host,
+        "user",
+        "target.set",
+        json!({"categoryId":t.category,"month":t.month,"kind":t.kind}),
+        None,
+    )?;
     Ok(())
 }
 
@@ -232,10 +333,17 @@ impl Line {
 
 /// True when any envelope other than income and transfers is overspent.
 pub fn overspent(categories: &BTreeMap<String, Cat>) -> bool {
-    categories.iter().any(|(id, c)| id != "income" && id != "transfers" && c.available < 0)
+    categories
+        .iter()
+        .any(|(id, c)| id != "income" && id != "transfers" && c.available < 0)
 }
 
-pub fn lines(targets: &[Progress], categories: &BTreeMap<String, Cat>, book: &Book, pooled: &[String]) -> Vec<Line> {
+pub fn lines(
+    targets: &[Progress],
+    categories: &BTreeMap<String, Cat>,
+    book: &Book,
+    pooled: &[String],
+) -> Vec<Line> {
     targets
         .iter()
         .map(|p| {
@@ -245,7 +353,10 @@ pub fn lines(targets: &[Progress], categories: &BTreeMap<String, Cat>, book: &Bo
             let total = i128::from(previous) + i128::from(p.suggested);
             let bound = i128::from(BOUND);
             let within = i128::from(p.suggested) <= bound && total.abs() <= bound;
-            let reason = if category.is_none_or(|c| !c["archived_at"].is_null()) || id == "income" || id == "transfers" {
+            let reason = if category.is_none_or(|c| !c["archived_at"].is_null())
+                || id == "income"
+                || id == "transfers"
+            {
                 Some("archived")
             } else if pooled.iter().any(|x| x == id) {
                 Some("pooled")
@@ -258,7 +369,10 @@ pub fn lines(targets: &[Progress], categories: &BTreeMap<String, Cat>, book: &Bo
             };
             Line {
                 category: id.to_owned(),
-                name: category.and_then(|c| c["name"].as_str()).unwrap_or("Archived category").to_owned(),
+                name: category
+                    .and_then(|c| c["name"].as_str())
+                    .unwrap_or("Archived category")
+                    .to_owned(),
                 kind: p.target.kind.clone(),
                 weekly: p.weekly,
                 due: p.target.due.clone(),
@@ -273,14 +387,27 @@ pub fn lines(targets: &[Progress], categories: &BTreeMap<String, Cat>, book: &Bo
 
 /// `finance.targets.fund`.
 pub fn fund<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome> {
-    let Some(input) = body.as_object() else { return Ok(Err(input::invalid("Input must be an object"))) };
+    let Some(input) = body.as_object() else {
+        return Ok(Err(input::invalid("Input must be an object")));
+    };
     let month = ask!(read_month(input));
     let date = today(host)?;
     if month != date[..7] {
-        return Ok(Err(refuse("current_month_required", "Fund targets from the current month's saved budget")));
+        return Ok(Err(refuse(
+            "current_month_required",
+            "Fund targets from the current month's saved budget",
+        )));
     }
-    let selection = || refuse("invalid_selection", "Choose one to twenty different targets and their captured amounts");
-    let (Some(ids), Some(amounts)) = (input.get("categoryIds").and_then(Value::as_array), input.get("expectedAmountsCents").and_then(Value::as_array)) else {
+    let selection = || {
+        refuse(
+            "invalid_selection",
+            "Choose one to twenty different targets and their captured amounts",
+        )
+    };
+    let (Some(ids), Some(amounts)) = (
+        input.get("categoryIds").and_then(Value::as_array),
+        input.get("expectedAmountsCents").and_then(Value::as_array),
+    ) else {
         return Ok(Err(selection()));
     };
     let mut names = Vec::new();
@@ -303,30 +430,56 @@ pub fn fund<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome> {
     let ctx = budget::context(host, &reviewed.book, &reviewed.policy.iso, &month, &date)?;
     ask!(ctx.blocked());
     if overspent(&ctx.month.categories) || ctx.card_overspent {
-        return Ok(Err(refuse("cover_overspending", "Cover category and card-payment overspending before funding targets")));
+        return Ok(Err(refuse(
+            "cover_overspending",
+            "Cover category and card-payment overspending before funding targets",
+        )));
     }
     let pooled = crate::flex::pooled_ids(&reviewed.book, &month);
     let all = progress_all(&reviewed.book, &ctx.month.categories, &month, &date);
     let guidance = lines(&all, &ctx.month.categories, &reviewed.book, &pooled);
     let mut items = Vec::new();
     for (index, id) in names.iter().enumerate() {
-        let Some(line) = guidance.iter().find(|l| l.category == *id).filter(|l| l.reason.is_none()) else {
-            return Ok(Err(refuse("target_unavailable", "A selected target is no longer eligible; check the saved budget")));
+        let Some(line) = guidance
+            .iter()
+            .find(|l| l.category == *id)
+            .filter(|l| l.reason.is_none())
+        else {
+            return Ok(Err(refuse(
+                "target_unavailable",
+                "A selected target is no longer eligible; check the saved budget",
+            )));
         };
         let Some(new_assigned) = line.new_assigned else {
-            return Ok(Err(refuse("target_unavailable", "A selected target is no longer eligible; check the saved budget")));
+            return Ok(Err(refuse(
+                "target_unavailable",
+                "A selected target is no longer eligible; check the saved budget",
+            )));
         };
         if line.amount != cents[index] {
-            return Ok(Err(refuse("stale_target_guidance", "Target guidance changed; check the saved budget before choosing again")));
+            return Ok(Err(refuse(
+                "stale_target_guidance",
+                "Target guidance changed; check the saved budget before choosing again",
+            )));
         }
-        items.push(Item { category: (*id).to_owned(), amount: new_assigned, previous: line.previous });
+        items.push(Item {
+            category: (*id).to_owned(),
+            amount: new_assigned,
+            previous: line.previous,
+        });
     }
     let Some(ready) = ctx.ready else {
-        return Ok(Err(refuse("funding_unavailable", "Ready to assign is unavailable; check the saved budget")));
+        return Ok(Err(refuse(
+            "funding_unavailable",
+            "Ready to assign is unavailable; check the saved budget",
+        )));
     };
     let total: i64 = cents.iter().sum();
     if total <= 0 || total > ready {
-        return Ok(Err(refuse("not_enough_ready", "Choose fewer targets to stay within ready-to-assign money")));
+        return Ok(Err(refuse(
+            "not_enough_ready",
+            "Choose fewer targets to stay within ready-to-assign money",
+        )));
     }
     let applied = items.len();
     let outcome = apply_items(host, &month, &items, &expected, "user")?;
@@ -341,10 +494,21 @@ mod tests {
     use super::*;
 
     fn cat(assigned: i64, activity: i64, available: i64) -> Cat {
-        Cat { assigned, activity, available }
+        Cat {
+            assigned,
+            activity,
+            available,
+        }
     }
     fn target(kind: &str, amount: i64, due: Option<&str>, weekday: Option<i64>) -> Target {
-        Target { category: "groceries".into(), month: "2026-11".into(), kind: kind.into(), amount, due: due.map(Into::into), weekday }
+        Target {
+            category: "groceries".into(),
+            month: "2026-11".into(),
+            kind: kind.into(),
+            amount,
+            due: due.map(Into::into),
+            weekday,
+        }
     }
 
     #[test]
@@ -359,22 +523,45 @@ mod tests {
 
     #[test]
     fn monthly_target_measures_what_is_assigned() {
-        let p = progress(&target("monthly", 50_000, None, None), Some(&cat(20_000, 5_000, 15_000)), "2026-11", "2026-11-10");
-        assert_eq!((p.progress, p.remaining, p.suggested, p.status), (20_000, 30_000, 30_000, "in-progress"));
-        let done = progress(&target("monthly", 50_000, None, None), Some(&cat(50_000, 0, 50_000)), "2026-11", "2026-11-10");
+        let p = progress(
+            &target("monthly", 50_000, None, None),
+            Some(&cat(20_000, 5_000, 15_000)),
+            "2026-11",
+            "2026-11-10",
+        );
+        assert_eq!(
+            (p.progress, p.remaining, p.suggested, p.status),
+            (20_000, 30_000, 30_000, "in-progress")
+        );
+        let done = progress(
+            &target("monthly", 50_000, None, None),
+            Some(&cat(50_000, 0, 50_000)),
+            "2026-11",
+            "2026-11-10",
+        );
         assert_eq!((done.remaining, done.status), (0, "reached"));
     }
 
     #[test]
     fn weekly_target_multiplies_by_the_weekday_count() {
-        let p = progress(&target("weekly", 1_000, None, Some(0)), Some(&cat(2_000, 0, 2_000)), "2026-11", "2026-11-10");
+        let p = progress(
+            &target("weekly", 1_000, None, Some(0)),
+            Some(&cat(2_000, 0, 2_000)),
+            "2026-11",
+            "2026-11-10",
+        );
         assert_eq!(p.weekly, Some((0, 5, 5_000)));
         assert_eq!((p.remaining, p.suggested), (3_000, 3_000));
     }
 
     #[test]
     fn refill_counts_what_was_spent_back_in() {
-        let p = progress(&target("refill", 10_000, None, None), Some(&cat(4_000, 3_000, 1_000)), "2026-11", "2026-11-10");
+        let p = progress(
+            &target("refill", 10_000, None, None),
+            Some(&cat(4_000, 3_000, 1_000)),
+            "2026-11",
+            "2026-11-10",
+        );
         assert_eq!((p.progress, p.remaining), (4_000, 6_000));
     }
 
@@ -382,14 +569,27 @@ mod tests {
     fn balance_target_spreads_over_months_and_goes_overdue() {
         let t = target("balance", 90_000, Some("2027-01-15"), None);
         let p = progress(&t, Some(&cat(0, 0, 30_000)), "2026-11", "2026-11-10");
-        assert_eq!((p.remaining, p.suggested, p.status), (60_000, 20_000, "in-progress"));
-        let late = progress(&target("balance", 90_000, Some("2026-10-15"), None), None, "2026-11", "2026-11-10");
+        assert_eq!(
+            (p.remaining, p.suggested, p.status),
+            (60_000, 20_000, "in-progress")
+        );
+        let late = progress(
+            &target("balance", 90_000, Some("2026-10-15"), None),
+            None,
+            "2026-11",
+            "2026-11-10",
+        );
         assert_eq!((late.suggested, late.status), (90_000, "overdue"));
     }
 
     #[test]
     fn a_negative_envelope_shows_no_progress() {
-        let p = progress(&target("balance", 1_000, Some("2026-11-30"), None), Some(&cat(0, 0, -400)), "2026-11", "2026-11-10");
+        let p = progress(
+            &target("balance", 1_000, Some("2026-11-30"), None),
+            Some(&cat(0, 0, -400)),
+            "2026-11",
+            "2026-11-10",
+        );
         assert_eq!((p.progress, p.remaining), (0, 1_400));
     }
 }

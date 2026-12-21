@@ -4,7 +4,7 @@
   "name": "Commitments",
   "description": "Moss reads your email and chats and suggests things you said you would do. You review each suggestion and mark it done or dismiss it.",
   "publisher": "Moss",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "callLimitMs": 30000,
@@ -50,6 +50,7 @@
         "commitments.get",
         "commitments.accept",
         "commitments.reject",
+        "commitments.rejectMany",
         "commitments.snooze"
       ]
     }
@@ -86,37 +87,66 @@
     {
       "method": "GET",
       "path": "/candidates",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List commitment candidates"
+      }
     },
     {
       "method": "GET",
       "path": "/candidates/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read commitment candidate details"
+      }
     },
     {
       "method": "PATCH",
       "path": "/candidates/:id/status",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update commitment candidate status"
+      }
     },
     {
       "method": "POST",
       "path": "/candidates/:id/resolve",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Resolve commitment"
+      }
     },
     {
       "method": "POST",
       "path": "/candidates/:id/suppress",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Suppress commitment candidate"
+      }
     },
     {
       "method": "POST",
       "path": "/extract",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Scan messages for commitments"
+      }
     },
     {
       "method": "GET",
       "path": "/extraction-state",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read commitment extraction status",
+        "content": "own"
+      }
     }
   ],
   "requires": {},
@@ -195,7 +225,7 @@
     },
     {
       "id": "commitments.review-in-chat",
-      "description": "Chat can list saved suggestions, show their evidence and ask for approval before accepting, rejecting or snoozing one. Each card shows the saved suggestion and the proposed action."
+      "description": "Chat can list saved suggestions, show their evidence and ask for approval before accepting, rejecting one or many, or snoozing one. Each card shows the saved suggestion or every listed suggestion in the batch and the proposed action."
     },
     {
       "id": "commitments.heartbeat_source",
@@ -210,7 +240,7 @@
     },
     {
       "id": "commitments.chat_app_actions",
-      "description": "Ask Moss in chat to list suggestions and their evidence, accept one, reject one or snooze it. Every change shows the saved suggestion in an approval card first. Resolving a suggestion is still unavailable."
+      "description": "Ask Moss in chat to list suggestions and their evidence, accept one, reject one or reject many at once, or snooze one. Every change shows the saved suggestion or full batch in an approval card first, and an approval card for a plain change can be approved for the rest of that chat turn so repeated changes of the same kind do not ask again. Resolving a suggestion is still unavailable."
     },
     {
       "id": "structured.commitments.email-judgement",
@@ -354,7 +384,7 @@
       "card": "prepareChatAction"
     },
     "commitments.reject": {
-      "description": "Reject a commitment suggestion after the person approves.",
+      "description": "Reject one commitment suggestion after the person approves. To clear two or more, call commitments.rejectMany once instead.",
       "risk": "write",
       "approvalVersion": true,
       "inputSchema": {
@@ -370,6 +400,36 @@
         "examples": [
           {
             "candidateId": "00000000-0000-4000-8000-000000000001"
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "commitments.rejectMany": {
+      "description": "Reject two or more commitment suggestions in one call, with one approval card for the whole list. Prefer this over repeated commitments.reject calls.",
+      "risk": "write",
+      "approvalVersion": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "candidateIds": {
+            "type": "array",
+            "description": "The saved suggestion ids to reject, returned by commitments.list.",
+            "items": {
+              "type": "string",
+              "description": "A saved suggestion id.",
+              "maxLength": 36
+            },
+            "maxItems": 250
+          }
+        },
+        "required": ["candidateIds"],
+        "examples": [
+          {
+            "candidateIds": [
+              "00000000-0000-4000-8000-000000000001",
+              "00000000-0000-4000-8000-000000000002"
+            ]
           }
         ]
       },
@@ -403,5 +463,8 @@
       },
       "card": "prepareChatAction"
     }
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

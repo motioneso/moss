@@ -49,12 +49,21 @@ impl Fake {
             .find(|p| p["id"] == provider)
             .map(|p| p["providerType"].clone())
             .unwrap_or(json!("email"));
-        self.state.borrow_mut().accounts.push(account(id, provider, kind, scopes, "active"));
+        self.state
+            .borrow_mut()
+            .accounts
+            .push(account(id, provider, kind, scopes, "active"));
         self
     }
 }
 
-fn account(id: &str, provider: &str, kind: Value, scopes: &[impl AsRef<str>], status: &str) -> Value {
+fn account(
+    id: &str,
+    provider: &str,
+    kind: Value,
+    scopes: &[impl AsRef<str>],
+    status: &str,
+) -> Value {
     let scopes: Vec<&str> = scopes.iter().map(AsRef::as_ref).collect();
     json!({
         "id":id,"providerId":provider,"providerType":kind,
@@ -71,17 +80,30 @@ impl Host for Fake {
         if self.failing {
             return Err(Error::new("host failure"));
         }
+        if port == "api" && operation == "call" {
+            return Ok(match p["name"].as_str() {
+                Some("countCachedMessages") => json!({"count":1240}),
+                Some("countCachedEvents") => json!({"count":85}),
+                _ => json!({"id":"row-1","now":TIME,"uuid":"id-1"}),
+            });
+        }
         if port != "kv" {
             return Ok(json!({"id":"row-1","now":TIME,"uuid":"id-1"}));
         }
         if operation == "set" {
-            self.writes.borrow_mut().push(json!({"resource":resource,"parameters":p}));
+            self.writes
+                .borrow_mut()
+                .push(json!({"resource":resource,"parameters":p}));
         }
         let mut state = self.state.borrow_mut();
         Ok(match (operation, resource) {
             ("get", "connectors.providers") => json!(providers()),
             ("get", "connectors.accounts") => match p["id"].as_str() {
-                Some(id) => json!(state.accounts.iter().filter(|a| a["id"] == id).collect::<Vec<_>>()),
+                Some(id) => json!(state
+                    .accounts
+                    .iter()
+                    .filter(|a| a["id"] == id)
+                    .collect::<Vec<_>>()),
                 None => json!(state.accounts),
             },
             ("set", "connectors.account-write") => {
@@ -93,10 +115,29 @@ impl Host for Fake {
                     };
                     state.next += 1;
                     let id = format!("acct-{}", state.next);
-                    let scopes: Vec<String> = serde_json::from_value(p["scopes"].clone()).unwrap_or_default();
-                    let row = account(&id, provider, found["providerType"].clone(), &scopes, p["status"].as_str().unwrap_or("active"));
+                    let scopes: Vec<String> =
+                        serde_json::from_value(p["scopes"].clone()).unwrap_or_default();
+                    let row = account(
+                        &id,
+                        provider,
+                        found["providerType"].clone(),
+                        &scopes,
+                        p["status"].as_str().unwrap_or("active"),
+                    );
                     state.accounts.insert(0, row.clone());
                     return Ok(row);
+                }
+                let Some(row) = state.accounts.iter_mut().find(|a| a["id"] == p["id"]) else {
+                    return Ok(Value::Null);
+                };
+                if action == "delete" {
+                    let before = state.accounts.len();
+                    state.accounts.retain(|a| a["id"] != p["id"]);
+                    return Ok(if state.accounts.len() < before {
+                        json!({"deleted":true})
+                    } else {
+                        Value::Null
+                    });
                 }
                 let Some(row) = state.accounts.iter_mut().find(|a| a["id"] == p["id"]) else {
                     return Ok(Value::Null);
@@ -115,9 +156,11 @@ impl Host for Fake {
                 }
                 row.clone()
             }
-            ("get", "connectors.feature-grants") => {
-                state.grants.get(p["accountId"].as_str().unwrap_or("")).cloned().unwrap_or(Value::Null)
-            }
+            ("get", "connectors.feature-grants") => state
+                .grants
+                .get(p["accountId"].as_str().unwrap_or(""))
+                .cloned()
+                .unwrap_or(Value::Null),
             ("set", "connectors.feature-grants") => {
                 let id = p["accountId"].as_str().unwrap_or("").to_string();
                 if !state.accounts.iter().any(|a| a["id"] == id.as_str()) {
@@ -135,14 +178,27 @@ impl Host for Fake {
             ("set", "connectors.google-complete") => {
                 let url = p["redirectUrl"].as_str().unwrap_or("");
                 if url.contains("refuse") {
-                    return Ok(json!({"refused":{"status":429,"body":{"statusCode":429,"error":"Too Many Requests","message":"Rate limit exceeded, retry in 1 minute"}}}));
+                    return Ok(
+                        json!({"refused":{"status":429,"body":{"statusCode":429,"error":"Too Many Requests","message":"Rate limit exceeded, retry in 1 minute"}}}),
+                    );
                 }
                 if url.contains("mismatch") {
-                    return Ok(json!({"failure":"Authorization state did not match \u{2014} please retry the connect flow"}));
+                    return Ok(
+                        json!({"failure":"Authorization state did not match \u{2014} please retry the connect flow"}),
+                    );
                 }
                 state.next += 1;
                 let id = format!("acct-{}", state.next);
-                let row = account(&id, "google", json!("google"), &["https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/calendar"], "active");
+                let row = account(
+                    &id,
+                    "google",
+                    json!("google"),
+                    &[
+                        "https://www.googleapis.com/auth/gmail.modify",
+                        "https://www.googleapis.com/auth/calendar",
+                    ],
+                    "active",
+                );
                 state.accounts.insert(0, row.clone());
                 json!({"account":row})
             }

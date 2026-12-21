@@ -1,0 +1,31 @@
+import type { CoreAppSurfaceDeclaration } from "./app-map-core.js";
+
+export const RUST_AGENTS_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
+  {
+    id: "rust-agents",
+    runtime: "rust",
+    label: "Rust Moss - Agents",
+    description:
+      "Agents connects Moss to herdr's local service through a single instance link and opens from the Agents sidebar item at /agents. Shows the linked account name, the Spaces list (name, folder, coordinator status, open task count, per-space Learn facts switch via PUT /api/agents/spaces/{id}), and the chat drawer integration (Moss main chat, side chats, spaces with coordinator and open task rows, board link, steady status dots, coordinator composer for the linked account, read-only Look only task chats, Unmarked senders badge, and JS-723 setup-text hiding). Any signed-in account can read link state, linked account name, admin status and herdr health at GET /api/agents/link. Only the linked account can read GET /api/agents/overview (falling back to stored spaces when unreachable), GET /api/agents/chats/{key}, POST /api/agents/chats/{key}/send (coordinator keys only, refusing task chats and other accounts with 403), and GET /api/agents/threads/{id}/messages; other accounts receive 403. Agent chats, import runs and imported note records live under owner-only row-level security and agent threads cannot be shared.",
+    path: "/agents",
+    scope: "user"
+  },
+  {
+    id: "rust-agents-space",
+    runtime: "rust",
+    label: "Rust Moss - Agent space",
+    description:
+      "Opens a single linked agent space at /agents/space/{space} with Tasks, Chats, and Artifacts tabs. The Tasks tab groups live tasks by status (Needs you, Ready including Merging with its label, Working, Up next, Done) using steady status-dot tokens and offers Accept only on Ready tasks to the linked account via POST /api/agents/tasks/{ref}/accept (validated against live overview, refusing non-Ready tasks with 409 and other accounts with 403, recording a fixed server log entry). The Chats tab lists the space's coordinator and task chats; the Artifacts tab lists space artifacts from Overview.artifacts.",
+    path: "/agents/space/{space}",
+    scope: "user"
+  },
+  {
+    id: "rust-agents-move",
+    runtime: "rust",
+    label: "Rust Moss - Move from herdr",
+    description:
+      "Admin-only card on /agents (never shown to non-admins) showing the linked account name, one-click Start linking via POST /api/agents/link while unlinked (first link wins, posts a link notice in Main chat, later attempts get 409; unlinking is recovery-only via moss-server agents unlink), found spaces/tasks/chats counts, per-space .moss/coordinator-export.jsonl previews via GET /api/agents/import/exports, the Import notes tick box (importing into Agents/<space>/ without overwriting existing files), and Start/Pause/Resume history import controls via POST /api/agents/import, /pause, /resume and GET /api/agents/import.",
+    path: "/agents",
+    scope: "admin"
+  }
+];
