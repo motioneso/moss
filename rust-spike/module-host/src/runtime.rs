@@ -376,7 +376,7 @@ impl Host {
         let response = response.map_err(|raw| {
             match serde_json::from_str::<moss_module_sdk::PublicErrorEnvelope>(&raw) {
                 Ok(envelope) => anyhow::Error::new(PublicModuleError(envelope.moss_public_error)),
-                Err(_) => anyhow::anyhow!("The module could not finish this request"),
+                Err(_) => { eprintln!("JS754-DEBUG raw guest error: {raw}"); anyhow::anyhow!("The module could not finish this request") }
             }
         })?;
         ensure!(
