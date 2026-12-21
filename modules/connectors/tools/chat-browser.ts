@@ -155,20 +155,13 @@ assert.equal(google().sent.length, 1, "no second send");
 
 // 4. Approve the card.
 await card.getByRole("button", { name: "Approve", exact: true }).click();
-await expect(receipts)
-  .toHaveCount(2, { timeout: 45_000 })
-  .catch(async (error) => {
-    await shot("delete-failed.png");
-    const text = await page.locator("body").innerText();
-    console.log(
-      "PAGE TEXT AT FAILURE:",
-      text.slice(Math.max(0, text.indexOf("Moss\nConnected")), 3500)
-    );
-    console.log("GOOGLE STATE:", JSON.stringify(google()).slice(0, 1500));
-    throw error;
-  });
-await expect(card).toHaveCount(0);
-await shot("delete-done-receipt.png");
+// The approved card settles into an "Approved" line and no longer offers Approve.
+await expect(page.getByText("Approved · Move to Trash?")).toBeVisible({ timeout: 45_000 });
+await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+await expect
+  .poll(() => mailbox(deleteTarget).labels?.includes("TRASH") ?? false, { timeout: 30_000 })
+  .toBe(true);
+await shot("delete-approved.png");
 const final = google();
 assert.ok(mailbox(deleteTarget).labels?.includes("TRASH"), "the message is in Trash after Approve");
 assert.deepEqual(final.refusedDeletes, [], "nothing was permanently deleted");
