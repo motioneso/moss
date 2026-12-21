@@ -440,6 +440,8 @@
     "test:rust-agents-p4-live": "tsx rust-spike/shell/tools/agents-p4-live.ts",
     "test:rust-agents-p5": "tsx rust-spike/shell/tools/agents-p5-gate.ts",
     "test:rust-agents-p5-live": "tsx rust-spike/shell/tools/agents-p5-live.ts",
+    "test:rust-agents-p6": "tsx rust-spike/shell/tools/agents-p6-gate.ts",
+    "test:rust-agents-p6-live": "tsx rust-spike/shell/tools/agents-p6-live.ts",
     "test:rust-people-devices": "tsx rust-spike/shell/tools/people-devices-gate.ts",
     "test:rust-recall": "tsx rust-spike/shell/tools/recall-gate.ts",
     "test:rust-recall-live": "bash rust-spike/shell/tools/chat-recall-live.sh",

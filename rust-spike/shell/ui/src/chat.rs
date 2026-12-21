@@ -19,6 +19,7 @@ pub fn ChatDrawer(
     assistant_name: String,
     #[prop(into)] owner_id: String,
     open: RwSignal<bool>,
+    active_agent: RwSignal<Option<crate::agents_drawer::ActiveAgentChat>>,
     #[prop(into)] docked: Signal<bool>,
     #[prop(into)] expanded: Signal<bool>,
     #[prop(into)] phone: Signal<bool>,
@@ -200,7 +201,6 @@ pub fn ChatDrawer(
     let conv_open = RwSignal::new(false);
     let conv_error = RwSignal::new(false);
     let conversations = RwSignal::new(Vec::<moss_shell_contract::ChatThreadSummary>::new());
-    let active_agent = RwSignal::new(None::<crate::agents_drawer::ActiveAgentChat>);
     let active_agent_key = Signal::derive(move || active_agent.get().map(|a| a.key));
     let load_conversations = move || {
         spawn_local(async move {

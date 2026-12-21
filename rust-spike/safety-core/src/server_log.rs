@@ -31,6 +31,7 @@ pub const AGENTS_LINK: &str = "agents.link";
 pub const AGENTS_UNLINK: &str = "agents.unlink";
 pub const AGENTS_IMPORT: &str = "agents.import";
 pub const AGENTS_SEND: &str = "agents.send";
+pub const AGENTS_ACCEPT: &str = "agents.accept";
 
 /// What an event is about.
 pub enum Target<'a> {

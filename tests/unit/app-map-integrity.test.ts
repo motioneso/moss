@@ -146,6 +146,8 @@ describe("app-map integrity and truthfulness", () => {
       "rust-today",
       "rust-notifications",
       "rust-agents",
+      "rust-agents-space",
+      "rust-agents-move",
       "rust-settings",
       "rust-profile",
       "rust-appearance",

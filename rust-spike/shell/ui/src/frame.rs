@@ -18,6 +18,10 @@ use crate::{api, chat::ChatDrawer, focus, icons, today::TodayPage};
 #[allow(dead_code)]
 pub struct Navigate(pub Callback<String>);
 
+/// Opens the chat drawer directly to a specific agent coordinator or task chat.
+#[derive(Clone, Copy)]
+pub struct OpenAgentChat(pub Callback<crate::agents_drawer::ActiveAgentChat>);
+
 const WIDE_QUERY: &str = "(min-width: 1280px)";
 const PHONE_QUERY: &str = "(max-width: 720px)";
 const NAV_STORAGE_KEY: &str = "jarvis.nav:v1";
@@ -266,6 +270,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let scratchpad_open = RwSignal::new(false);
     let chat_expanded_wish = RwSignal::new(false);
     let chat_unread = RwSignal::new(shell.chat_unread);
+    let active_agent = RwSignal::new(None::<crate::agents_drawer::ActiveAgentChat>);
 
     let dock_chat = Memo::new(move |_| wide.get() && !scratchpad_open.get());
     let expanded = Memo::new(move |_| {
@@ -309,6 +314,14 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     };
 
     provide_context(Navigate(Callback::new(navigate)));
+    provide_context(OpenAgentChat(Callback::new(move |chat| {
+        if phone.get_untracked() {
+            scratchpad_open.set(false);
+        }
+        active_agent.set(Some(chat));
+        chat_open.set(true);
+        chat_unread.set(0);
+    })));
     moss_module_ui::ActionStore::provide();
 
     let chat_button = NodeRef::<html::Button>::new();
@@ -355,6 +368,9 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
         if pane_for_path(&current).is_some() {
             return "Settings".to_string();
         }
+        if current == "/agents" || current.starts_with("/agents/") {
+            return "Agents".to_string();
+        }
         nav.get()
             .into_iter()
             .flat_map(|section| section.links)
@@ -379,6 +395,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let assistant_name = shell.assistant_name.clone();
     let chat_label = format!("Chat with {assistant_name}");
     let account = shell.account.clone();
+    let account_is_admin = account.is_admin;
     let settings_groups = shell.settings.clone();
     let notice_unread = RwSignal::new(account.unread_notifications);
     provide_context(crate::notifications::NotificationUnread(notice_unread));
@@ -484,7 +501,9 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                                     let p = link.path.clone();
                                     move || {
                                         let current = path.get();
-                                        current == p || (p == "/settings" && pane_for_path(&current).is_some())
+                                        current == p
+                                            || (p == "/agents" && current.starts_with("/agents/"))
+                                            || (p == "/settings" && pane_for_path(&current).is_some())
                                     }
                                 };
                                 let active_class = active.clone();
@@ -642,6 +661,8 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                             view! { <crate::settings_page::SettingsPage groups=settings_groups.clone() path=path.get() /> }.into_any()
                         } else if path.get() == "/today" {
                             view! { <TodayPage /> }.into_any()
+                        } else if path.get() == "/agents" || path.get().starts_with("/agents/") {
+                            view! { <crate::agents_pages::AgentsPage path=path.read_only() is_admin=account_is_admin /> }.into_any()
                         } else if path.get() == "/notifications" {
                             view! { <crate::notifications::NotificationsPage assistant_name=assistant_name.clone()/> }.into_any()
                         } else if path.get() == "/scratchpad-settings" {
@@ -670,6 +691,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                         assistant_name=shell.assistant_name.clone()
                         owner_id=shell.account.owner_id.clone()
                         open=chat_open
+                        active_agent=active_agent
                         docked=dock_chat
                         expanded=expanded
                         phone=phone

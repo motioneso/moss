@@ -7,7 +7,8 @@
 //! - `POST /api/agents/import`              — linked admin only
 //! - `POST /api/agents/import/pause`        — linked admin only
 //! - `POST /api/agents/import/resume`       — linked admin only
-//! - `GET /api/agents/import`               — linked account only
+//! - `GET /api/agents/import`               — linked account only (run state & counts)
+//! - `GET /api/agents/import/exports`       — linked account only (per-space export file preview)
 //! - `moss-server agents unlink`            — recovery CLI only
 
 use std::collections::HashMap;
@@ -24,7 +25,7 @@ use moss_agent_backend::{BackendError, Health, Overview, OwnerId, Status};
 use moss_chat_store::agents::{
     self, AgentImportRun, AgentSpace, ImportState, BACKEND_HERDR_SERVICE,
 };
-use moss_host_jobs::agents_import;
+use moss_host_jobs::{agents_export_file, agents_import};
 use moss_network::config::Config;
 use moss_network::instance;
 use moss_platform_jobs::Queue;
@@ -283,6 +284,13 @@ pub async fn get_import(
     handle_get_import(&AgentsApi::from_accounts(&accounts), &access).await
 }
 
+pub async fn get_import_exports(
+    State(accounts): State<Arc<Accounts>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
+    handle_get_import_exports(&AgentsApi::from_accounts(&accounts), &access).await
+}
+
 fn import_run_json(run: &AgentImportRun) -> Value {
     json!({
         "id": run.id.to_string(),
@@ -532,6 +540,82 @@ pub async fn handle_get_import(api: &AgentsApi, access: &AccessContext) -> Respo
     )
 }
 
+pub async fn handle_get_import_exports(api: &AgentsApi, access: &AccessContext) -> Response {
+    let owner = match require_linked_owner(&api.database, access).await {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+    let mut exports = Vec::new();
+    if let Some(backend) = api.backend.get().await {
+        if let Ok(overview) = backend.overview(&OwnerId(owner)).await {
+            let spaces: Vec<(String, String, Option<PathBuf>)> = overview
+                .spaces
+                .into_iter()
+                .map(|s| (s.id.0, s.name, s.folder))
+                .collect();
+            if let Ok(scanned) = tokio::task::spawn_blocking(move || {
+                spaces
+                    .into_iter()
+                    .map(|(space_id, name, folder)| {
+                        let Some(dir) = folder else {
+                            return json!({
+                                "space_id": space_id,
+                                "name": name,
+                                "status": agents_import::EXPORT_NOT_READABLE,
+                                "chats": 0,
+                                "turns": 0,
+                                "notes": 0,
+                            });
+                        };
+                        match agents_export_file::read_export_file_capped(&dir) {
+                            Ok(None) => json!({
+                                "space_id": space_id,
+                                "name": name,
+                                "status": agents_import::EXPORT_NOT_FOUND,
+                                "chats": 0,
+                                "turns": 0,
+                                "notes": 0,
+                            }),
+                            Ok(Some(bytes)) => match agents_export_file::parse_export(&bytes, &space_id) {
+                                Ok(parsed) => json!({
+                                    "space_id": space_id,
+                                    "name": name,
+                                    "status": "found",
+                                    "chats": parsed.chats.len(),
+                                    "turns": parsed.turns.len(),
+                                    "notes": parsed.notes.len(),
+                                }),
+                                Err(_) => json!({
+                                    "space_id": space_id,
+                                    "name": name,
+                                    "status": agents_import::EXPORT_INVALID,
+                                    "chats": 0,
+                                    "turns": 0,
+                                    "notes": 0,
+                                }),
+                            },
+                            Err(_) => json!({
+                                "space_id": space_id,
+                                "name": name,
+                                "status": agents_import::EXPORT_INVALID,
+                                "chats": 0,
+                                "turns": 0,
+                                "notes": 0,
+                            }),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            {
+                exports = scanned;
+            }
+        }
+    }
+
+    json_reply(StatusCode::OK, json!({ "exports": exports }))
+}
+
 pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Response {
     let Ok(cx) = DataContext::open(&api.database, access).await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
@@ -551,6 +635,7 @@ pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Respons
                 "linked": false,
                 "linked_account_name": Value::Null,
                 "is_linked_account": false,
+                "is_admin": is_admin,
                 "can_link": is_admin,
                 "health": { "state": "unlinked" },
             }),
@@ -568,6 +653,7 @@ pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Respons
             "linked": true,
             "linked_account_name": linked_name,
             "is_linked_account": owner_id == access.actor_user_id(),
+            "is_admin": is_admin,
             "can_link": false,
             "health": health_json(&health),
         }),

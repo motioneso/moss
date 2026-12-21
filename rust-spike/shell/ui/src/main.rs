@@ -1,6 +1,7 @@
 mod agent_chat;
 mod agent_signin;
 mod agents_drawer;
+mod agents_pages;
 mod ai_chat_check;
 mod ai_settings;
 mod ai_yolo;
@@ -27,6 +28,7 @@ mod module_requests;
 mod module_trust;
 mod module_update;
 mod modules_page;
+mod move_from_herdr;
 mod notifications;
 mod scratchpad;
 mod server_people;

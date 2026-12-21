@@ -57,6 +57,7 @@ impl ShellData for StubShellData {
                     label: None,
                     links: vec![
                         link("/today", "Today", "house"),
+                        link("/agents", "Agents", "bot"),
                         link("/workshop", "The Workshop", "wrench"),
                     ],
                 },
