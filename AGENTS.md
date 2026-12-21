@@ -134,3 +134,4 @@ github.event_name == 'pull_request' && 'pr' || github.run_id }}`.
 - Linux restart-limit checks assert the unit reaches the failed state with a stable
   `NRestarts`. `Result` can stay `exit-code`.
 - Reading commitments marks a chat as holding outside content.
+- Chat proof gate: `pnpm test:rust-connectors-chat-live` via verify-gate; needs Rust env and build lock.
