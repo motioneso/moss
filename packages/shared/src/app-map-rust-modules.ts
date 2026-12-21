@@ -11,6 +11,13 @@ export const RUST_MODULE_FEATURES: readonly (AppMapItem & {
 })[] = [
   {
     moduleId: "core",
+    id: "rust-chat-mute-check-in-topic",
+    runtime: "rust",
+    description:
+      "In chat, asking Moss to stop telling you about a topic or an item from a check-in (for example stop telling me about timecards) saves a mute in your own account without asking for approval. The chat then shows a Muted pill with the topic and an Undo link; Undo removes the mute and the pill reads Unmuted. When the words match several different check-in items, nothing is saved yet and the chat asks Which one should I stop? with up to three buttons, one per item; picking a button mutes that item and shows the pill. A phrase shorter than three letters, or an item that is no longer in your recent check-ins, saves nothing and shows nothing. The result stays in the conversation after a reload. The mute appears under Muted topics in the Briefings settings page, and later check-ins skip the muted item or topic. It only ever reads or changes your own mutes."
+  },
+  {
+    moduleId: "core",
     id: "rust-module-trust-screens",
     runtime: "rust",
     description:
@@ -21,14 +28,14 @@ export const RUST_MODULE_FEATURES: readonly (AppMapItem & {
     id: "rust-module-catalog-view",
     runtime: "rust",
     description:
-      "GET /api/modules/catalog-view is a read-only session-scoped member projection of verified signed catalogs and visible installed records. It includes only the signed-in account’s switch and user-scoped settings. Members receive no management projection, registry configuration, keys or other accounts’ state. Existing administrative endpoints remain protected. The header cog opens declared module settings paths, including paths outside /settings/. Unmatched paths keep the existing not-built screen. Administrators receive a separate management projection. Recent activity shows recorded registry notices and lifts, with local dates; install and update history is not recorded by this endpoint. Category and screenshot references are optional signed index metadata checked by the existing signature path. GET /api/modules/catalog-media/{source}/{file} serves only signed referenced image files after digest verification. No new signing or storage scheme is used."
+      'GET /api/modules/catalog-view is a read-only session-scoped member projection of verified signed catalogs and visible installed records. It includes only the signed-in account’s switch and user-scoped settings. Members receive no management projection, registry configuration, keys or other accounts’ state. Existing administrative endpoints remain protected. The header cog opens declared module settings paths, including paths outside /settings/. Unmatched paths keep the existing not-built screen. Administrators receive a separate management projection. Recent activity shows recorded registry notices and lifts, with local dates; install and update history is not recorded by this endpoint. Category and screenshot references are optional signed index metadata checked by the existing signature path. While an install has never seen a registry, administrators also see the optional modules cached with the app (source name "Included with Moss", status Available); a missing registry file is then not an error. Once any registry has been added, even one later removed, cached modules are no longer offered. GET /api/modules/catalog-media/{source}/{file} serves only signed referenced image files after digest verification. No new signing or storage scheme is used.'
   },
   {
     moduleId: "core",
     id: "rust-module-management-service",
     runtime: "rust",
     description:
-      "The module management service lists signed sources separately and lets an instance administrator review an exact package before installation. The saved review includes its source, version, digest, capabilities and migrations. Installing checks administrator permission and the reviewed package again. A saved operation reports queued, checking, downloading, verifying, setting up data, activating, success or failure and survives a server restart; repeating a completed operation returns its saved result. Source changes or changed package bytes require a fresh review. The install review and result screens use the saved journal. A reload reads the same operation. Fixed failure messages distinguish download, package verification and data setup without exposing internal error details. Retry obtains a fresh review and requires explicit approval again."
+      "The module management service lists signed sources separately and lets an instance administrator review an exact package before installation. The saved review includes its source, version, digest, capabilities and migrations. Installing checks administrator permission and the reviewed package again. A saved operation reports queued, checking, downloading, verifying, setting up data, activating, success or failure and survives a server restart; repeating a completed operation returns its saved result. Source changes or changed package bytes require a fresh review. On an install that has never seen a registry, an administrator can review and install an optional module cached with the app through the same review and install routes, with the cached source name. The cached bytes must match the digest compiled into the release; a changed or missing cache entry is refused and nothing is installed. After any registry has been added, even one later removed, the review is refused with a plain reason and the module must come from a registry. The install review and result screens use the saved journal. A reload reads the same operation. Fixed failure messages distinguish download, package verification and data setup without exposing internal error details. Retry obtains a fresh review and requires explicit approval again."
   },
   {
     moduleId: "core",
@@ -56,7 +63,7 @@ export const RUST_MODULE_FEATURES: readonly (AppMapItem & {
     id: "rust-module-lifecycle-service",
     runtime: "rust",
     description:
-      "The authenticated Rust management API accepts remove and typed remove-and-delete-data at POST /api/modules/remove, lists snapshot metadata at GET /api/modules/snapshots and restores at POST /api/modules/restore. Remove keeps every account's rows, key-value data, files and credentials for reinstallation. Deleting data first takes a snapshot of every account's module data, kept for 30 days; a wrong typed module name refuses before changing that data. Restore requires the module name and acknowledgement that newer writes will be lost. Expired snapshots refuse with a plain reason, including after restart. GET /api/modules/operations/{id} returns the signed-in administrator's saved result and recovers interrupted changes through the migration service. POST /api/modules/operations/{id}/cancel cancels queued lifecycle work; an operation already changing data refuses cancellation and completes or recovers safely. Administrator power manages configuration and never grants access to other accounts' private rows or another builder's private local module. The Remove screen offers removal with data kept or typed-name deletion with an all-account, 30-day warning. The Restore screen lists snapshot dates, previous versions and availability; Restore snapshot confirms replacement of current module data for every account. Expired or empty snapshots cannot be restored. Both screens show the saved host result and read the same operation after reload."
+      "After an app update, startup repairs missing app and worker grants on previously adopted legacy module tables through the normal migration login; each account still sees only its own data. The authenticated Rust management API accepts remove and typed remove-and-delete-data at POST /api/modules/remove, lists snapshot metadata at GET /api/modules/snapshots and restores at POST /api/modules/restore. Remove keeps every account's rows, key-value data, files and credentials for reinstallation. Deleting data first takes a snapshot of every account's module data, kept for 30 days; a wrong typed module name refuses before changing that data. Restore requires the module name and acknowledgement that newer writes will be lost. Expired snapshots refuse with a plain reason, including after restart. GET /api/modules/operations/{id} returns the signed-in administrator's saved result and recovers interrupted changes through the migration service. POST /api/modules/operations/{id}/cancel cancels queued lifecycle work; an operation already changing data refuses cancellation and completes or recovers safely. Administrator power manages configuration and never grants access to other accounts' private rows or another builder's private local module. The Remove screen offers removal with data kept or typed-name deletion with an all-account, 30-day warning. The Restore screen lists snapshot dates, previous versions and availability; Restore snapshot confirms replacement of current module data for every account. Expired or empty snapshots cannot be restored. Both screens show the saved host result and read the same operation after reload."
   },
 
   {
@@ -121,7 +128,7 @@ export const RUST_MODULE_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] 
     id: "core.modules.catalog_retry",
     runtime: "rust",
     description:
-      "Use Retry after a catalog read fails. Offline sources retain verified cached records and installed modules. Missing or unreadable registry configuration shows a notice while installed modules remain usable. Ask an administrator to check the configured source if Retry keeps failing. A missing module may be private to another builder. Reopen details for unavailable settings or screenshots; a source must publish valid signed image metadata and matching bytes.",
+      "Use Retry after a catalog read fails. Offline sources retain verified cached records and installed modules. Unreadable registry configuration shows a notice while installed modules remain usable; no registry configuration at all is a normal state and shows no notice. Ask an administrator to check the configured source if Retry keeps failing. A missing module may be private to another builder. Reopen details for unavailable settings or screenshots; a source must publish valid signed image metadata and matching bytes.",
     path: "/settings/modules",
     scope: "user"
   },
@@ -179,6 +186,14 @@ export const RUST_MODULE_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] 
       "Check the saved operation result and registry configuration. An instance administrator must obtain and approve a fresh review before trying a failed installation again.",
     path: "/settings?section=instmods",
     scope: "admin"
+  },
+  {
+    id: "core.modules.check_default_install",
+    runtime: "rust",
+    description:
+      "Read the server log line that starts moss-server: default module install failed. It names the cause. Fix it, or reinstall the app if the bundle is damaged. The next attempt picks the fix up on its own.",
+    path: "/",
+    scope: "user"
   }
 ];
 
@@ -299,7 +314,7 @@ export const RUST_MODULE_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "On for you",
     description:
-      "The installed row changes only the signed-in account’s own saved module choice. Failed saves leave the previous value with an error.",
+      "The installed row changes only the signed-in account’s own saved module choice. Each change shows Saving, then what changed under the row, settling into Saved with the time until the next change. A refused save puts the switch back and says why, with Retry; a lost connection says Couldn't confirm with Check again. A result that arrives after you leave the page shows as a short notice.",
     path: "/settings/modules",
     scope: "user"
   },
@@ -308,7 +323,7 @@ export const RUST_MODULE_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Server controls",
     description:
-      "Administrators separately change On for everyone. The module-management header cog opens Automatic updates and Quiet time. The detail page offers Pin or Unpin. These controls change configuration only.",
+      "Administrators separately change On for everyone. The module-management header cog opens Automatic updates and Quiet time. The detail page offers Pin or Unpin. On for everyone, Pin and the module-management switches each confirm their result next to the control the same way as On for you, and a failed module-management save re-reads the saved choices so the switches show the truth. These controls change configuration only.",
     path: "/settings/modules",
     scope: "admin"
   },
@@ -403,5 +418,13 @@ export const RUST_MODULE_ERRORS: readonly CoreAppErrorDeclaration[] = [
     remediationRef: "core.modules.catalog_retry",
     description:
       "Catalog, source, screenshot or declared module settings are unavailable; the screen reports the failure rather than inventing records."
+  },
+  {
+    code: "core.modules.default_install_failed",
+    runtime: "rust",
+    class: "transient",
+    remediationRef: "core.modules.check_default_install",
+    description:
+      "The first-start install of the default module bundle failed. Module screens show Default modules could not be installed. Moss will try again; the server log has the reason. The server retries with growing waits (30 seconds up to 10 minutes) and logs each attempt."
   }
 ];
