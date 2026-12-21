@@ -270,6 +270,7 @@ impl Event<'_> {
                 _ => format!("{who} updated agent history import"),
             },
             server_log::AGENTS_SEND => format!("{who} sent a message to an agent coordinator"),
+            server_log::AGENTS_ACCEPT => format!("{who} accepted an agent task"),
             _ => format!("{who} changed a server setting"),
         }
     }

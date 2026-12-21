@@ -67,8 +67,11 @@ pub const USERS: &str = r##"<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
 
 pub const SMARTPHONE: &str = r##"<rect width="14" height="20" x="5" y="2" rx="2" ry="2"></rect><path d="M12 18h.01"></path>"##;
 
+pub const BOT: &str = r##"<path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path>"##;
+
 pub fn by_name(name: &str) -> &'static str {
     match name {
+        "bot" => BOT,
         "bell" => BELL,
         "sparkles" => SPARKLES,
         "house" => HOUSE,

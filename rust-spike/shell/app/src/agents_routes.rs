@@ -24,7 +24,7 @@ use moss_agent_backend::{BackendError, Health, Overview, OwnerId, Status};
 use moss_chat_store::agents::{
     self, AgentImportRun, AgentSpace, ImportState, BACKEND_HERDR_SERVICE,
 };
-use moss_host_jobs::agents_import;
+use moss_host_jobs::{agents_export_file, agents_import};
 use moss_network::config::Config;
 use moss_network::instance;
 use moss_platform_jobs::Queue;
@@ -516,9 +516,10 @@ pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) 
 }
 
 pub async fn handle_get_import(api: &AgentsApi, access: &AccessContext) -> Response {
-    if let Err(reply) = require_linked_owner(&api.database, access).await {
-        return reply;
-    }
+    let owner = match require_linked_owner(&api.database, access).await {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
     let Ok(cx) = DataContext::open(&api.database, access).await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
@@ -526,9 +527,81 @@ pub async fn handle_get_import(api: &AgentsApi, access: &AccessContext) -> Respo
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
     let _ = cx.commit().await;
+
+    let mut exports = Vec::new();
+    if let Some(backend) = api.backend.get().await {
+        if let Ok(overview) = backend.overview(&OwnerId(owner)).await {
+            let spaces: Vec<(String, String, Option<PathBuf>)> = overview
+                .spaces
+                .into_iter()
+                .map(|s| (s.id.0, s.name, s.folder))
+                .collect();
+            if let Ok(scanned) = tokio::task::spawn_blocking(move || {
+                spaces
+                    .into_iter()
+                    .map(|(space_id, name, folder)| {
+                        let Some(dir) = folder else {
+                            return json!({
+                                "space_id": space_id,
+                                "name": name,
+                                "status": agents_import::EXPORT_NOT_READABLE,
+                                "chats": 0,
+                                "turns": 0,
+                                "notes": 0,
+                            });
+                        };
+                        match agents_export_file::read_export_file_capped(&dir) {
+                            Ok(None) => json!({
+                                "space_id": space_id,
+                                "name": name,
+                                "status": agents_import::EXPORT_NOT_FOUND,
+                                "chats": 0,
+                                "turns": 0,
+                                "notes": 0,
+                            }),
+                            Ok(Some(bytes)) => match agents_export_file::parse_export(&bytes, &space_id) {
+                                Ok(parsed) => json!({
+                                    "space_id": space_id,
+                                    "name": name,
+                                    "status": "found",
+                                    "chats": parsed.chats.len(),
+                                    "turns": parsed.turns.len(),
+                                    "notes": parsed.notes.len(),
+                                }),
+                                Err(_) => json!({
+                                    "space_id": space_id,
+                                    "name": name,
+                                    "status": agents_import::EXPORT_INVALID,
+                                    "chats": 0,
+                                    "turns": 0,
+                                    "notes": 0,
+                                }),
+                            },
+                            Err(_) => json!({
+                                "space_id": space_id,
+                                "name": name,
+                                "status": agents_import::EXPORT_INVALID,
+                                "chats": 0,
+                                "turns": 0,
+                                "notes": 0,
+                            }),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            {
+                exports = scanned;
+            }
+        }
+    }
+
     json_reply(
         StatusCode::OK,
-        json!({ "run": run.as_ref().map(import_run_json) }),
+        json!({
+            "run": run.as_ref().map(import_run_json),
+            "exports": exports,
+        }),
     )
 }
 
@@ -551,6 +624,7 @@ pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Respons
                 "linked": false,
                 "linked_account_name": Value::Null,
                 "is_linked_account": false,
+                "is_admin": is_admin,
                 "can_link": is_admin,
                 "health": { "state": "unlinked" },
             }),
@@ -568,6 +642,7 @@ pub async fn handle_get_link(api: &AgentsApi, access: &AccessContext) -> Respons
             "linked": true,
             "linked_account_name": linked_name,
             "is_linked_account": owner_id == access.actor_user_id(),
+            "is_admin": is_admin,
             "can_link": false,
             "health": health_json(&health),
         }),

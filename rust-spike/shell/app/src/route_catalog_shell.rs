@@ -659,6 +659,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         // Shell UI pages, notifications, companion & chat (shell_routes.rs)
         blocked("GET", "/notifications", InternalTransport),
         blocked("GET", "/agents", InternalTransport),
+        blocked("GET", "/agents/{*rest}", InternalTransport),
         read(
             "GET",
             "/api/agents/link",
@@ -677,6 +678,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "Read an agent chat thread",
         ),
         blocked("POST", "/api/agents/chats/{key}/send", SelfAuthority),
+        blocked("POST", "/api/agents/tasks/{task_ref}/accept", SelfAuthority),
         read(
             "GET",
             "/api/agents/threads/{id}/messages",

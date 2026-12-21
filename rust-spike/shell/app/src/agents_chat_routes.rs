@@ -1,6 +1,7 @@
-//! Stage 1 P5 agent chat read & send routes:
+//! Stage 1 P5 & P6 agent chat read, send, and task accept routes:
 //! - `GET /api/agents/chats/{key}`       — linked account only (live from backend, stored fallback when down)
 //! - `POST /api/agents/chats/{key}/send` — linked account only, coordinator keys only (verified against overview)
+//! - `POST /api/agents/tasks/{ref}/accept` — linked account only, Ready tasks only (verified against overview)
 
 use std::sync::Arc;
 
@@ -8,7 +9,7 @@ use axum::extract::{rejection::JsonRejection, Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::{Extension, Json};
-use moss_agent_backend::{BackendError, ChatKey, MessageKind, OwnerId, Sender};
+use moss_agent_backend::{BackendError, ChatKey, MessageKind, OwnerId, Sender, Status};
 use moss_chat_store::agents::{self, AgentSender, ThreadKind};
 use moss_shell_contract::is_herdr_coordinator_setup;
 use safety_core::access::AccessContext;
@@ -21,11 +22,19 @@ use crate::agents_routes::{err_reply, json_reply, require_linked_owner, secs, Ag
 use crate::Accounts;
 
 const MAX_AGENT_SEND_BYTES: usize = 32 * 1024;
+const MAX_ACCEPT_COMMENT_BYTES: usize = 4 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SendAgentChatBody {
     pub text: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct AcceptTaskBody {
+    #[serde(default)]
+    pub comment: Option<String>,
 }
 
 fn sender_str(sender: Sender) -> &'static str {
@@ -64,6 +73,20 @@ pub async fn post_send(
     body: Result<Json<SendAgentChatBody>, JsonRejection>,
 ) -> Response {
     handle_post_send(&AgentsApi::from_accounts(&accounts), &access, &key, body).await
+}
+
+pub async fn post_accept(
+    State(accounts): State<Arc<Accounts>>,
+    Extension(access): Extension<AccessContext>,
+    Path(task_ref): Path<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let parsed: Result<AcceptTaskBody, ()> = if body.iter().all(|b| b.is_ascii_whitespace()) {
+        Ok(AcceptTaskBody::default())
+    } else {
+        serde_json::from_slice::<AcceptTaskBody>(&body).map_err(|_| ())
+    };
+    handle_post_accept(&AgentsApi::from_accounts(&accounts), &access, &task_ref, parsed).await
 }
 
 async fn stored_chat_fallback(
@@ -325,6 +348,97 @@ pub async fn handle_post_send(
     .await;
 
     json_reply(StatusCode::OK, json!({ "sent": true }))
+}
+
+pub async fn handle_post_accept(
+    api: &AgentsApi,
+    access: &AccessContext,
+    task_ref: &str,
+    body: Result<AcceptTaskBody, ()>,
+) -> Response {
+    // Check linked-account ownership first so non-linked accounts always get 403.
+    let owner = match require_linked_owner(&api.database, access).await {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+    let Ok(body) = body else {
+        return err_reply(StatusCode::BAD_REQUEST, "Invalid request body");
+    };
+    let task_ref = task_ref.trim();
+    if task_ref.is_empty() {
+        return err_reply(StatusCode::BAD_REQUEST, "Task reference is required");
+    }
+    let comment = body
+        .comment
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(text) = comment {
+        if text.len() > MAX_ACCEPT_COMMENT_BYTES {
+            return err_reply(StatusCode::BAD_REQUEST, "Comment is too long");
+        }
+    }
+    let Some(backend) = api.backend.get().await else {
+        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
+    };
+    let overview = match backend.overview(&OwnerId(owner)).await {
+        Ok(ov) => ov,
+        Err(BackendError::WrongOwner) => {
+            return err_reply(
+                StatusCode::FORBIDDEN,
+                "Only the linked account can access agents",
+            );
+        }
+        Err(BackendError::Down | BackendError::WrongVersion(_)) => {
+            return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
+        }
+        Err(_) => return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable"),
+    };
+
+    // P6 invariant: Accept only Ready tasks, verified strictly against live overview.
+    let Some(task) = overview.tasks.iter().find(|t| t.reference == task_ref) else {
+        return err_reply(StatusCode::NOT_FOUND, "Task not found");
+    };
+    if task.status != Status::Ready {
+        return err_reply(
+            StatusCode::CONFLICT,
+            "Only ready tasks can be accepted",
+        );
+    }
+
+    match backend.accept(&OwnerId(owner), task_ref, comment).await {
+        Ok(()) => {}
+        Err(BackendError::WrongOwner) => {
+            return err_reply(
+                StatusCode::FORBIDDEN,
+                "Only the linked account can accept tasks",
+            );
+        }
+        Err(BackendError::NotLinked | BackendError::NotFound) => {
+            return err_reply(StatusCode::NOT_FOUND, "Task not found");
+        }
+        Err(BackendError::Down | BackendError::WrongVersion(_)) => {
+            return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
+        }
+        Err(BackendError::Refused(_)) => {
+            return err_reply(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "herdr refused the accept",
+            );
+        }
+    }
+
+    // Fixed server log entry: never includes free-text comment.
+    server_log::note(
+        &api.database,
+        access,
+        server_log::AGENTS_ACCEPT,
+        Target::Server,
+        json!({ "task_ref": task_ref }),
+    )
+    .await;
+
+    json_reply(StatusCode::OK, json!({ "accepted": true, "ref": task_ref }))
 }
 
 #[cfg(test)]
@@ -595,5 +709,169 @@ mod tests {
         assert_eq!(body["reachable"], false);
         assert_eq!(body["can_send"], false);
         assert_eq!(body["messages"][0]["text"], "Saved offline reply.");
+    }
+
+    /// Real PostgreSQL P6 Accept route test: Ready-only + linked-owner-only + server log.
+    /// Run through `scripts/run-gate.sh` (`JARVIS_GATE_RUN=1`).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore]
+    async fn agents_p6_accept_ready_only_and_owner_checks() {
+        assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
+        let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} not set"));
+        let (root, conn) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+
+        root.execute("DELETE FROM app.agent_links", &[])
+            .await
+            .unwrap();
+
+        let owner_id = Uuid::new_v4();
+        let other_id = Uuid::new_v4();
+        for (id, name, is_admin) in [(owner_id, "Linked Owner", true), (other_id, "Other User", false)] {
+            root.execute(
+                "INSERT INTO app.users(id, email, name, is_instance_admin, status) \
+                 VALUES($1, $2, $3, $4, 'active')",
+                &[&id, &format!("p6-{id}@example.test"), &name, &is_admin],
+            )
+            .await
+            .unwrap();
+        }
+
+        let overview = Overview {
+            machines: vec![Machine {
+                id: "m:local".into(),
+                label: "This computer".into(),
+                online: true,
+            }],
+            spaces: vec![Space {
+                id: SpaceId("alpha".into()),
+                name: "Alpha Space".into(),
+                machine: "m:local".into(),
+                coordinator: Some(ChatKey("p:alpha".into())),
+                folder: Some(PathBuf::from("/tmp/alpha")),
+                coordinator_running: true,
+            }],
+            tasks: vec![
+                Task {
+                    reference: "AL-1".into(),
+                    title: "Still working".into(),
+                    space: SpaceId("alpha".into()),
+                    status: Status::Working,
+                    status_line: Some("Coding".into()),
+                    progress: Some(40),
+                    needs: None,
+                    chat: Some(ChatKey("AL-1/worker".into())),
+                    updated_at: Some(SystemTime::now()),
+                    done_at: None,
+                    summary: None,
+                },
+                Task {
+                    reference: "AL-2".into(),
+                    title: "Ready to accept".into(),
+                    space: SpaceId("alpha".into()),
+                    status: Status::Ready,
+                    status_line: Some("Proof ready".into()),
+                    progress: Some(100),
+                    needs: None,
+                    chat: Some(ChatKey("AL-2/worker".into())),
+                    updated_at: Some(SystemTime::now()),
+                    done_at: None,
+                    summary: Some("All tests passed.".into()),
+                },
+            ],
+            artifacts: vec![],
+        };
+        let fake = Arc::new(FakeBackend::new(OwnerId(owner_id), overview, vec![]));
+        let app_db = Database::connect(&env("JS48_APP_URL"), 4, RuntimeRole::App)
+            .await
+            .unwrap();
+        let holder = AgentBackendHolder::with_connector(Arc::new(StaticConnector(fake.clone())));
+        let api = AgentsApi {
+            database: app_db.clone(),
+            backend: holder,
+            queue: None,
+        };
+
+        let acc_owner = AccessContext::new(owner_id, "p6-owner");
+        let acc_other = AccessContext::new(other_id, "p6-other");
+
+        let (st, _) = read_json(handle_post_link(&api, &acc_owner).await).await;
+        assert_eq!(st, StatusCode::OK);
+
+        // 1. Non-linked account gets 403 on Ready task; backend.accept is never called.
+        let (st, _) = read_json(
+            handle_post_accept(
+                &api,
+                &acc_other,
+                "AL-2",
+                Ok(AcceptTaskBody { comment: None }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert!(fake.accepted().is_empty());
+
+        // 2. Linked owner cannot accept a non-Ready task (Working -> 409).
+        let (st, _) = read_json(
+            handle_post_accept(
+                &api,
+                &acc_owner,
+                "AL-1",
+                Ok(AcceptTaskBody { comment: None }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        assert!(fake.accepted().is_empty());
+
+        // 3. Unknown task ref returns 404.
+        let (st, _) = read_json(
+            handle_post_accept(
+                &api,
+                &acc_owner,
+                "AL-999",
+                Ok(AcceptTaskBody { comment: None }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+
+        // 4. Linked owner accepts Ready task -> 200 OK, backend records task + comment.
+        let (st, body) = read_json(
+            handle_post_accept(
+                &api,
+                &acc_owner,
+                "AL-2",
+                Ok(AcceptTaskBody {
+                    comment: Some("Looks good".into()),
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["accepted"], true);
+        assert_eq!(body["ref"], "AL-2");
+        let accepted = fake.accepted();
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(accepted[0].0, "AL-2");
+        assert_eq!(accepted[0].1.as_deref(), Some("Looks good"));
+
+        let logged: i64 = root
+            .query_one(
+                "SELECT count(*) FROM app.admin_audit_events WHERE action = $1 AND actor_user_id = $2",
+                &[&server_log::AGENTS_ACCEPT, &owner_id],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(logged, 1);
     }
 }

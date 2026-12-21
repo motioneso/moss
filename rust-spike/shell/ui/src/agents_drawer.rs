@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::Deserialize;
 
-use crate::frame::Icon;
+use crate::frame::{Icon, Navigate};
 use crate::{api, icons};
 
 const OVERVIEW_REFRESH: Duration = Duration::from_secs(5);
@@ -80,6 +80,7 @@ pub fn task_status_meta(status: &str) -> (&'static str, &'static str) {
         "todo" => ("jds-indicator--task-waiting", "To do"),
         "queued" => ("jds-indicator--task-waiting", "Queued"),
         "hold" => ("jds-indicator--task-waiting", "On hold"),
+        "done" => ("jds-indicator--task-waiting", "Done"),
         _ => ("jds-indicator--task-waiting", "Waiting"),
     }
 }
@@ -113,6 +114,7 @@ pub fn AgentsDrawerSection(
     let overview = RwSignal::new(None::<AgentOverviewView>);
     let expanded_spaces = RwSignal::new(HashSet::<String>::new());
     let poll_gen = StoredValue::new(0u64);
+    let nav = use_context::<Navigate>();
 
     on_cleanup(move || {
         let _ = poll_gen.try_update_value(|g| *g = g.wrapping_add(1));
@@ -165,9 +167,25 @@ pub fn AgentsDrawerSection(
                 return view! {
                     <nav class="jds-navindex chatd-agents-link-row" aria-label="Agents">
                         <p class="jds-navindex__label">"Agents"</p>
-                        <p class="chatd-conversations__empty" role="status">
-                            "herdr is not linked yet."
-                        </p>
+                        <ul class="jds-navindex__list">
+                            <li class="jds-navindex__row">
+                                <a
+                                    href="/agents"
+                                    class="jds-navindex__item"
+                                    on:click=move |ev: leptos::ev::MouseEvent| {
+                                        if ev.ctrl_key() || ev.meta_key() || ev.shift_key() {
+                                            return;
+                                        }
+                                        ev.prevent_default();
+                                        if let Some(n) = nav {
+                                            n.0.run("/agents".to_string());
+                                        }
+                                    }
+                                >
+                                    "Move from herdr"
+                                </a>
+                            </li>
+                        </ul>
                     </nav>
                 }.into_any();
             }
@@ -264,6 +282,11 @@ pub fn AgentsDrawerSection(
                                     }.into_any()
                                 } else {
                                     let sname_for_tasks = space_name.clone();
+                                    let board_href = format!(
+                                        "/agents/space/{}",
+                                        js_sys::encode_uri_component(&space_id)
+                                    );
+                                    let board_target = board_href.clone();
                                     view! {
                                         <div>
                                             {(!space_tasks.is_empty()).then(|| view! {
@@ -335,6 +358,26 @@ pub fn AgentsDrawerSection(
                                                     }).collect_view()}
                                                 </ul>
                                             })}
+                                            <Show when=move || is_expanded.get()>
+                                                <a
+                                                    href=board_href.clone()
+                                                    class="chatd-agents-board-link"
+                                                    on:click={
+                                                        let target = board_target.clone();
+                                                        move |ev: leptos::ev::MouseEvent| {
+                                                            if ev.ctrl_key() || ev.meta_key() || ev.shift_key() {
+                                                                return;
+                                                            }
+                                                            ev.prevent_default();
+                                                            if let Some(n) = nav {
+                                                                n.0.run(target.clone());
+                                                            }
+                                                        }
+                                                    }
+                                                >
+                                                    "Task board"
+                                                </a>
+                                            </Show>
                                         </div>
                                     }.into_any()
                                 }}
@@ -398,5 +441,6 @@ mod tests {
         assert_eq!(task_status_meta("todo"), ("jds-indicator--task-waiting", "To do"));
         assert_eq!(task_status_meta("queued"), ("jds-indicator--task-waiting", "Queued"));
         assert_eq!(task_status_meta("hold"), ("jds-indicator--task-waiting", "On hold"));
+        assert_eq!(task_status_meta("done"), ("jds-indicator--task-waiting", "Done"));
     }
 }
