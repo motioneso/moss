@@ -15,8 +15,8 @@
   first record links, and app map declarations. No legacy TypeScript server work.
 
 Every code claim carries a mark: **read in code** (seen at `cb771cac7`), **stated** (in a repo
-doc), or **searched, not found**. A path that starts with `shell/`, `chat-store/`, `contract/` or
-`module-host/` is under `rust-spike/`; a bare file name repeats the last full path above it.
+doc), or **searched, not found**. A path that starts with `shell/` or `chat-store/` is under
+`rust-spike/`; a bare file name is the file of that name cited in full elsewhere in this spec.
 
 ---
 
@@ -42,7 +42,7 @@ voice, and anything that changes what Moss is allowed to do.
 | Address handed to a module  | `rust-spike/shell/ui/src/frame.rs:94-102` (`focus_of`), iframe address `:672-683`                                                    | read in code        | The frame passes only `focus=<short word>` into a module screen. A record id in the address never reaches the module.                           |
 | Frame bridge script         | `rust-spike/shell/assets/module-frame.js:10,107`                                                                                     | read in code        | Reads `focus` from the outer address and copies it into the module screen address after a shape check. Nothing else is copied.                  |
 | Module manifest navigation  | `rust-spike/module-host/src/manifest.rs:72` (`navigation: Vec<Value>`), `requiresMoss` `:54,392`                                     | read in code        | Navigation entries are untyped JSON. There is no field for record kinds.                                                                        |
-| Navigation list for the UI  | `shell/ui/src/api.rs:31-36` (`ModuleNav`), served `shell/app/src/modules.rs:888`; `NavLink` `contract/src/lib.rs:25`                 | read in code        | The UI gets module id, label, path and icon per enabled module. No record kinds.                                                                |
+| Navigation list for the UI  | `shell/ui/src/api.rs:31-36` (`ModuleNav`), served `shell/app/src/modules.rs:888`; `NavLink` `shell/contract/src/lib.rs:25`           | read in code        | The UI gets module id, label, path and icon per enabled module. No record kinds.                                                                |
 | Host chat tools             | `rust-spike/shell/app/src/chat_tools.rs:127-129`, reserved names `:152-160`                                                          | read in code        | Two host tools (current time, mute). Module tools may not take a reserved name.                                                                 |
 | Tasks launch address        | `modules/tasks/ui/focus.mjs:32-34` (`launchFocus`)                                                                                   | read in code        | Reads `focus` only. No "open this task" address.                                                                                                |
 | Agent board addresses       | `rust-spike/shell/ui/src/agents_pages.rs:115` (`/agents/space/<id>`)                                                                 | read in code        | Spaces have addresses. Single agent tasks do not.                                                                                               |
@@ -162,11 +162,12 @@ id }`. If the kind is not in the list, or the id fails the shape check, the labe
   characters. At most three are kept, and duplicates are dropped. Only the last call in a turn
   counts. A failed or empty reply keeps no chips.
 - **Storage:** the runner reads the tool reply the way it reads a mute result
-  (`runner_data.rs:1263`), but keeps the cleaned list on the open turn instead of saving it at
+  (`rust-spike/shell/app/src/runner_data.rs:1263`), but keeps the cleaned list on the open turn instead of saving it at
   once. When `finish_turn` saves the reply, `chat-store` writes the list into that reply's
   `tool_metadata` as `replyTapsV1: {chips: [{id, text}], usedAt: null}`. Every successful reply
   gets this key from Phase 2 on, with an empty chip list until Phase 4, because thumbs-down
-  choices use the same `usedAt`. The chat-store read
+  choices use the same `usedAt`. A reply saved before Phase 2 has no key, so the conditional
+  update matches nothing and a tap on it is refused with 409; such replies show no taps. The chat-store read
   query names its `tool_metadata` keys (`chat-store/src/lib.rs:374`), so it gains this key beside
   `heartbeatMuteV1`. `ChatMessage` gains `suggested_replies`, filled only for the newest assistant
   message and only while `usedAt` is null. A cancelled, steered or failed turn keeps no chips.
@@ -206,7 +207,8 @@ id }`. If the kind is not in the list, or the id fails the shape check, the labe
    are hidden while one is pending. Every action a chip-started turn takes goes through the same
    approval routing as a typed message.
 3. **The server sends stored chip text.** The client sends ids only. Text in the request is
-   ignored. Only the newest reply's chips can be sent, each once, consumed atomically.
+   ignored. Only the newest reply's taps can be sent, and the first one sent uses up all of
+   them in one atomic update.
 4. **No chips after outside content.** A conversation with the outside-content mark gets no model
    chips, checked when chips are offered, saved and sent. The fixed thumbs-down choices are host
    text and stay available.
@@ -216,7 +218,8 @@ id }`. If the kind is not in the list, or the id fails the shape check, the labe
 6. **Module isolation holds.** The shell resolves a kind from manifests only. Only the owning
    module reads its records, under row-level security.
 7. **Feedback is private.** Feedback rows are owner-only. Message text never enters job payloads,
-   logs or the feedback row; the row carries the message id only.
+   logs or the feedback row. The row carries the message id and, at most, one picked choice from
+   the fixed list. Typed text is never stored on it.
 8. **Provider-agnostic.** No feature depends on a provider's structured-output mode. Chips and
    record refs travel as ordinary tool calls and tool results.
 9. **Instructions stay plain.** The new standing lines carry no model or provider names and fit the
@@ -286,7 +289,7 @@ with `herdr-browser`.
 
 - Change: `chat_suggestReplies` registered at `chat_tools.rs:127-129` and reserved at `:152-160`,
   risk class Read; the held list on the open turn; save and read in `chat-store`;
-  `suggested_replies` on `ChatMessage`; `chip` on `SendMessage` with the locked, conditional
+  `suggested_replies` on `ChatMessage`; `tap: Chip` on `SendMessage` with the locked, conditional
   consume through the tap send from Phase 2; the `reply_chip` origin; the chip row in the
   drawer.
 - Tests, each observed failing with its guard removed:
