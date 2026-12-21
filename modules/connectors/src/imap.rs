@@ -5,8 +5,7 @@ use crate::{fastify, kv, Error, Result};
 use moss_module_sdk::Host;
 use serde_json::{json, Map, Value};
 
-const PROVIDERS: [&str; 5] = [
-    "imap-gmail",
+const PROVIDERS: [&str; 4] = [
     "imap-yahoo",
     "imap-proton",
     "imap-icloud",
@@ -44,11 +43,7 @@ fn login(body: &Value) -> Result<Login> {
     let password = text(body, "password")?;
     let provider_id = fastify::trimmed(&provider, "providerId")?;
     let username = fastify::trimmed(&username, "username")?;
-    let mut password = fastify::trimmed(&password, "password")?;
-    // Google displays 16-letter app passwords in four-letter groups separated by spaces.
-    if provider_id == "imap-gmail" {
-        password.retain(|c| !c.is_ascii_whitespace());
-    }
+    let password = fastify::trimmed(&password, "password")?;
     Ok(Login {
         provider_id,
         username,
@@ -80,14 +75,6 @@ pub fn connect(host: &impl Host, body: &Value) -> Result<(u16, Value)> {
         if let Some(id) = account["id"].as_str() {
             crate::mail_sync::reconcile_schedule(host, id);
             crate::mail_sync::sync_soon(host, id);
-        }
-        for google_id in answer["disabledGoogleEmailIds"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-        {
-            crate::monitors::reconcile_features(host, google_id, false, true);
         }
         return Ok((201, json!({"account":account})));
     }

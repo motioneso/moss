@@ -91,15 +91,6 @@ pub fn audit_category(action: &str) -> &'static str {
     }
 }
 
-/// True when the loaded account list already has an active Gmail app-password IMAP connection.
-pub fn has_active_gmail_imap(accounts: &[(Value, Value)]) -> bool {
-    accounts.iter().any(|(account, _)| {
-        account["providerId"] == "imap-gmail"
-            && health(account) != "revoked"
-            && account["status"] == "active"
-    })
-}
-
 /// True when both pasted credentials are long enough to be real.
 pub fn google_credentials_ok(client_id: &str, client_secret: &str) -> bool {
     client_id.trim().len() > 8 && client_secret.trim().len() > 6
@@ -143,46 +134,10 @@ pub fn google_error_text(status: u16, message: &str) -> String {
     }
 }
 
-/// True when both the Gmail address and app password have non-empty values.
-pub fn gmail_imap_credentials_ok(email: &str, password: &str) -> bool {
-    let email = email.trim();
-    let pass_len = password
-        .chars()
-        .filter(|c| !c.is_ascii_whitespace())
-        .count();
-    email.contains('@') && email.len() >= 3 && pass_len >= 4
-}
-
-/// Plain words for a failed Gmail app-password connect attempt.
-pub fn gmail_imap_error_text(status: u16, message: &str) -> String {
-    let lower = message.to_ascii_lowercase();
-    if lower.contains("imap is turned off") || lower.contains("imap_disabled") {
-        return "IMAP is turned off for this account. Turn on IMAP in your Gmail settings and try again."
-            .to_string();
-    }
-    if lower.contains("rejected the supplied username/password") || lower.contains("auth_failed") {
-        return "Wrong email address or app password. Check both and try again.".to_string();
-    }
-    if lower.contains("secure connection") || lower.contains("tls_failed") {
-        return "Could not establish a secure connection to Gmail. Try again later.".to_string();
-    }
-    if lower.contains("reach") || lower.contains("unreachable") {
-        return "Could not reach Gmail right now. Check your connection and try again.".to_string();
-    }
-    if status == 429 {
-        return "Too many tries. Wait a minute and try again.".to_string();
-    }
-    if message.is_empty() {
-        return "Could not connect Gmail. Check your email address and app password, then try again."
-            .to_string();
-    }
-    message.to_string()
-}
-
 /// What a revoked row tells the person to do next, by provider.
 pub fn revoked_note(account: &Value) -> &'static str {
     match account["providerId"].as_str() {
-        Some("google") | Some("imap-gmail") => "Moss no longer uses this connection and it cannot be turned back on. Delete it, then connect Gmail with an app password to read mail again.",
+        Some("google") | Some("imap-gmail") => "Moss no longer uses this connection and it cannot be turned back on. Delete it, then use Connect Google to read mail again.",
         _ => "Moss no longer uses this connection and it cannot be turned back on. Delete it, then connect it again if you want it back.",
     }
 }

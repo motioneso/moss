@@ -400,12 +400,8 @@ fn google_refusals_return_clear_plain_messages_and_never_leak_secrets() {
     assert_eq!(s, 201);
 }
 
-#[test]
-#[ignore = "Only through verify-gate"]
-fn personal_mode_with_gmail_imap_connects_calendar_only_and_avoids_duplicate_mail() {
-    let f = Fixture::new();
-    // Seed an active Gmail app-password IMAP connection for user A.
-    let gmail_imap_id = Uuid::new_v4();
+fn seed_gmail_imap(f: &Fixture) -> Uuid {
+    let id = Uuid::new_v4();
     let sealed = connector_cipher(KEY).unwrap().encrypt_json(
         json!({"kind":"imap-password","providerId":"imap-gmail"})
             .as_object()
@@ -414,11 +410,22 @@ fn personal_mode_with_gmail_imap_connects_calendar_only_and_avoids_duplicate_mai
     f.rt.block_on(f.root.execute(
         "INSERT INTO app.connector_accounts(id,provider_id,owner_user_id,scopes,status,encrypted_secret)
          VALUES($1,'imap-gmail',$2,ARRAY['email.read'],'active',$3)",
-        &[&gmail_imap_id, &f.a, &sealed],
+        &[&id, &f.a, &sealed],
     ))
     .unwrap();
-    // Authorize asks Google for Calendar only and omits include_granted_scopes.
-    f.fake.issue_code("code-cal-only");
+    id
+}
+
+fn account_status(f: &Fixture, id: Uuid) -> String {
+    f.rt.block_on(f.root.query_one(
+        "SELECT status::text FROM app.connector_accounts WHERE id=$1",
+        &[&id],
+    ))
+    .unwrap()
+    .get(0)
+}
+
+fn authorize_state(f: &Fixture) -> (String, std::collections::HashMap<String, String>) {
     let (status, auth_body) = f.route(
         f.a,
         "POST",
@@ -432,54 +439,42 @@ fn personal_mode_with_gmail_imap_connects_calendar_only_and_avoids_duplicate_mai
         .query_pairs()
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect();
+    (params.get("state").unwrap().clone(), params)
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn google_connect_with_gmail_imap_active_asks_for_mail_and_calendar_then_revokes_the_app_password() {
+    let f = Fixture::new();
+    let gmail_imap_id = seed_gmail_imap(&f);
+    f.fake.issue_code("code-full");
+    let (state, params) = authorize_state(&f);
     assert_eq!(
         params.get("scope").map(String::as_str),
-        Some("https://www.googleapis.com/auth/calendar"),
-        "with imap-gmail active, authorize must request Calendar only: {url}"
+        Some("https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar"),
+        "Connect Google must always ask for Gmail and Calendar"
     );
-    assert!(
-        !params.contains_key("include_granted_scopes"),
-        "calendar-only authorize must not merge earlier mail scopes: {url}"
+    assert_eq!(
+        params.get("include_granted_scopes").map(String::as_str),
+        Some("true")
     );
-    let state = params.get("state").unwrap().clone();
-    // If Google refuses to grant Calendar scope at all (e.g. user unchecked it), complete fails clearly.
-    f.fake
-        .set_token_scope(Some("https://www.googleapis.com/auth/gmail.readonly"));
-    let (s, b) = f.route(
-        f.a,
-        "POST",
-        "/google/complete",
-        None,
-        json!({"redirectUrl": format!("http://localhost:1/?code=code-cal-only&state={state}")}),
-    );
-    assert_eq!(s, 400, "{b}");
-    assert!(
-        b["error"]
-            .as_str()
-            .unwrap()
-            .contains("did not grant Google Calendar access"),
-        "{b}"
-    );
-    // Even if Google returns Gmail + Calendar scopes, Moss strips mail scopes and disables Google email grant.
-    f.fake.issue_code("code-cal-only-2");
     f.fake.set_token_scope(Some(
         "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar",
     ));
+    assert_eq!(
+        account_status(&f, gmail_imap_id),
+        "active",
+        "the app password syncs until Google has granted mail"
+    );
     let (s, body) = f.route(
         f.a,
         "POST",
         "/google/complete",
         None,
-        json!({"redirectUrl": format!("http://localhost:1/?code=code-cal-only-2&state={state}")}),
+        json!({"redirectUrl": format!("http://localhost:1/?code=code-full&state={state}")}),
     );
     assert_eq!(s, 201, "{body}");
-    let account = &body["account"];
-    assert_eq!(
-        account["scopes"],
-        json!(["https://www.googleapis.com/auth/calendar"]),
-        "mail scopes must be stripped when Gmail app password is active: {account}"
-    );
-    let google_id = account["id"].as_str().unwrap();
+    let google_id = body["account"]["id"].as_str().unwrap();
     let (gs, grants) = f.route(
         f.a,
         "GET",
@@ -488,35 +483,48 @@ fn personal_mode_with_gmail_imap_connects_calendar_only_and_avoids_duplicate_mai
         Value::Null,
     );
     assert_eq!(gs, 200, "{grants}");
-    assert_eq!(grants["email"], false, "{grants}");
+    assert_eq!(grants["email"], true, "{grants}");
     assert_eq!(grants["calendar"], true, "{grants}");
-    // Revoking imap-gmail and reconnecting Google with Mail + Calendar re-enables email grant.
-    let (rs, _) = f.route(
+    assert_eq!(
+        account_status(&f, gmail_imap_id),
+        "revoked",
+        "both sources would sync and every message would show twice"
+    );
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn google_connect_that_fails_or_skips_gmail_leaves_the_app_password_syncing() {
+    let f = Fixture::new();
+    let gmail_imap_id = seed_gmail_imap(&f);
+    f.fake.issue_code("code-skip");
+    let (state, _) = authorize_state(&f);
+    // A refused code fails the connect.
+    let (s, _) = f.route(
         f.a,
         "POST",
-        "/accounts/:id/revoke",
-        Some(&gmail_imap_id.to_string()),
-        Value::Null,
+        "/google/complete",
+        None,
+        json!({"redirectUrl": format!("http://localhost:1/?code=never-issued&state={state}")}),
     );
-    assert_eq!(rs, 200);
-    f.fake.set_token_scope(Some(
-        "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar",
-    ));
-    let reconnected = f.connect(f.a, "code-full-after-revoke");
-    assert_eq!(reconnected["id"], google_id);
-    let (gs2, grants2) = f.route(
+    assert_eq!(s, 400);
+    assert_eq!(account_status(&f, gmail_imap_id), "active");
+    // A calendar-only grant skips Gmail.
+    f.fake
+        .set_token_scope(Some("https://www.googleapis.com/auth/calendar"));
+    let (s, body) = f.route(
         f.a,
-        "GET",
-        "/accounts/:id/feature-grants",
-        Some(google_id),
-        Value::Null,
+        "POST",
+        "/google/complete",
+        None,
+        json!({"redirectUrl": format!("http://localhost:1/?code=code-skip&state={state}")}),
     );
-    assert_eq!(gs2, 200, "{grants2}");
+    assert_eq!(s, 201, "{body}");
     assert_eq!(
-        grants2["email"], true,
-        "reconnecting Google after revoking imap-gmail must clear stale email:false grant: {grants2}"
+        account_status(&f, gmail_imap_id),
+        "active",
+        "the person would be left with no mail"
     );
-    assert_eq!(grants2["calendar"], true, "{grants2}");
 }
 
 #[test]

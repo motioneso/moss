@@ -5,10 +5,11 @@ use crate::{fastify, kv, Error, Result};
 use moss_module_sdk::Host;
 use serde_json::{json, Value};
 
-const STEPS: [&str; 5] = [
+const STEPS: [&str; 6] = [
     "Open Google's Personal app page (https://console.cloud.google.com/auth/overview/personal) while signed in as the Google account you are connecting.",
     "Choose 'Desktop app', accept the terms, and press Continue. Copy the Client ID and Client secret (or download the client JSON file).",
-    "Turn on the Google Calendar API (https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), and the Gmail API (https://console.cloud.google.com/apis/library/gmail.googleapis.com) if you are not already using a Gmail app password.",
+    "Turn on the Google Calendar API (https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), and the Gmail API (https://console.cloud.google.com/apis/library/gmail.googleapis.com). Both must be on for mail and calendar to connect.",
+    "On Google Auth Platform \u{2192} Audience, if Publishing status says Testing, press Publish app and skip verification. Your app stays unverified, so Google shows an unverified-app warning at sign-in (expected for your own account), and sign-in no longer expires weekly. Sign in to Moss again after publishing.",
     "Open Moss Settings \u{2192} Connections \u{2192} Connect Google, paste the Client ID and Client secret (or load the JSON file), and open the consent screen.",
     "Approve in the browser. The http://localhost:1 page will fail to load (expected). Copy the full address-bar URL and paste it back in Connections to finish.",
 ];

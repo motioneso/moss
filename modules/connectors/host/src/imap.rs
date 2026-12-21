@@ -157,6 +157,11 @@ pub async fn run(
     let Some((servers, trust)) = config.servers(provider) else {
         bail!("Unknown imap provider");
     };
+    // Gmail connects through Google. Its preset stays so stored accounts keep syncing.
+    ensure!(
+        provider != "imap-gmail",
+        "Gmail connects through Connect Google"
+    );
     let outcome = probe(&servers, &trust, username, password).await;
     match (request.resource.as_str(), outcome.as_str()) {
         ("connectors.imap-test", result) => Ok(json!({"result":result})),
@@ -170,55 +175,11 @@ pub async fn run(
                 "smtpSecurity":security_name(real.smtp_security),
             });
             let account = upsert(cx, cipher, provider, bundle).await?;
-            let disabled_google_email_ids = if provider == "imap-gmail" {
-                disable_google_duplicate_email_grant(cx).await?
-            } else {
-                Vec::new()
-            };
-            Ok(json!({
-                "account": account,
-                "disabledGoogleEmailIds": disabled_google_email_ids,
-            }))
+            Ok(json!({"account": account}))
         }
         ("connectors.imap-connect", result) => Ok(json!({"result":result})),
         _ => bail!("Unknown connectors resource"),
     }
-}
-
-/// When Gmail is connected by app password alongside an active Google OAuth account,
-/// switch off the Google account's email grant so Moss does not sync or list duplicate mail
-/// while keeping Google Calendar enabled. Returns the affected Google account IDs so the guest
-/// can also unschedule their `email-monitor`.
-async fn disable_google_duplicate_email_grant(cx: &DataContext) -> Result<Vec<String>> {
-    let rows = cx
-        .db()
-        .query(
-            "SELECT id::text FROM app.connector_accounts
-              WHERE provider_id = 'google' AND status = 'active'",
-            &[],
-        )
-        .await?;
-    let mut disabled = Vec::new();
-    for row in rows {
-        let google_id: String = row.get(0);
-        let key = moss_connectors::grants::key(&google_id);
-        let existing = store::preference(cx, &key).await?;
-        let calendar = moss_connectors::grants::is_granted(&existing, "calendar");
-        let value = json!({"email": false, "calendar": calendar});
-        cx.db()
-            .execute(
-                "INSERT INTO app.preferences(owner_user_id, key, value_json, updated_at)
-                 VALUES (app.current_actor_user_id(), $1, $2, now())
-                 ON CONFLICT (owner_user_id, key) DO UPDATE
-                   SET value_json = EXCLUDED.value_json,
-                       revision = app.preferences.revision + 1,
-                       updated_at = EXCLUDED.updated_at",
-                &[&key, &value],
-            )
-            .await?;
-        disabled.push(google_id);
-    }
-    Ok(disabled)
 }
 
 /// Updates the person's account for this provider or creates it, with the provider's default scopes.

@@ -24,7 +24,6 @@ pub const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 pub const GMAIL_BASE: &str = "https://gmail.googleapis.com/gmail/v1";
 pub const CALENDAR_BASE: &str = "https://www.googleapis.com/calendar/v3";
 pub const LOOPBACK_REDIRECT: &str = "http://localhost:1";
-pub const CALENDAR_SCOPES: [&str; 1] = ["https://www.googleapis.com/auth/calendar"];
 pub const SCOPES: [&str; 2] = [
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/calendar",
@@ -242,10 +241,8 @@ pub fn build_auth_url(client_id: &str, state: &str) -> Url {
     build_auth_url_for_scopes(client_id, state, &SCOPES, true)
 }
 
-/// Builds a Google consent address for an explicit scope list. Personal-mode calendar-only
-/// connections pass `CALENDAR_SCOPES` with `include_granted_scopes = false` so Google does not
-/// silently attach earlier mail scopes when Gmail is already connected by app password.
-pub fn build_auth_url_for_scopes(
+/// Builds a Google consent address for an explicit scope list.
+fn build_auth_url_for_scopes(
     client_id: &str,
     state: &str,
     scopes: &[&str],
@@ -292,17 +289,27 @@ fn is_calendar_scope(scope: &str) -> bool {
     is_sync_calendar_scope(scope) || scope == "https://www.googleapis.com/auth/calendar.events"
 }
 
-async fn has_active_gmail_imap(cx: &DataContext) -> Result<bool> {
-    let row = cx
+fn grants_gmail_modify(scope: &str) -> bool {
+    scope == "https://www.googleapis.com/auth/gmail.modify"
+        || scope == "https://mail.google.com/"
+        || scope == "gmail.modify"
+}
+
+/// Revokes every active Gmail app-password account so the same mail is not synced twice.
+async fn revoke_gmail_app_password(cx: &DataContext, cipher: &JsonSecretCipher) -> Result<()> {
+    let rows = cx
         .db()
-        .query_opt(
-            "SELECT 1 FROM app.connector_accounts
-              WHERE provider_id = 'imap-gmail' AND status = 'active'
-              LIMIT 1",
+        .query(
+            "SELECT id::text FROM app.connector_accounts
+              WHERE provider_id = 'imap-gmail' AND status = 'active'",
             &[],
         )
         .await?;
-    Ok(row.is_some())
+    for row in rows {
+        let id: String = row.get(0);
+        store::revoke(cx, cipher, &json!({"id": id})).await?;
+    }
+    Ok(())
 }
 
 fn extract_redirect_error(pasted: &str) -> Option<String> {
@@ -392,14 +399,12 @@ pub fn parse_redirect(pasted: &str) -> Result<(String, String)> {
 async fn authorize(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Result<Value> {
     let client_id = store::text(p, "clientId")?;
     let client_secret = store::text(p, "clientSecret")?;
-    let calendar_only = has_active_gmail_imap(cx).await?;
     let state = Uuid::new_v4().to_string();
     let sealed = store::seal(
         cipher,
         &json!({
             "clientId": client_id,
             "clientSecret": client_secret,
-            "calendarOnly": calendar_only,
         }),
     )?;
     cx.db()
@@ -416,11 +421,7 @@ async fn authorize(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Re
             &[&Uuid::new_v4(), &PROVIDER, &state, &sealed],
         )
         .await?;
-    let auth_url = if calendar_only {
-        build_auth_url_for_scopes(client_id, &state, &CALENDAR_SCOPES, false)
-    } else {
-        build_auth_url(client_id, &state)
-    };
+    let auth_url = build_auth_url(client_id, &state);
     Ok(json!({"authUrl": auth_url.to_string()}))
 }
 
@@ -485,11 +486,6 @@ async fn complete(
     let credentials = open(cipher, &pending.get::<_, Value>(1))?;
     let client_id = string(&credentials, "clientId")?;
     let client_secret = string(&credentials, "clientSecret")?;
-    let calendar_only = credentials
-        .get("calendarOnly")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || has_active_gmail_imap(cx).await?;
     let tokens = match post_token(
         config,
         &[
@@ -532,26 +528,13 @@ async fn complete(
             "Google did not return a refresh token \u{2014} re-consent with prompt=consent",
         ));
     };
-    let mut granted: Vec<String> = match &tokens.scope {
+    let granted: Vec<String> = match &tokens.scope {
         Some(scope) if !scope.trim().is_empty() => {
             scope.split_whitespace().map(String::from).collect()
         }
-        _ if calendar_only => CALENDAR_SCOPES.iter().map(|s| s.to_string()).collect(),
         _ => SCOPES.iter().map(|s| s.to_string()).collect(),
     };
-    if calendar_only {
-        granted.retain(|s| !is_email_scope(s));
-        if !granted.iter().any(|s| is_sync_calendar_scope(s)) {
-            diag::fail(
-                "connector-signin",
-                "google-complete",
-                "Google did not grant calendar access",
-            );
-            return Ok(failure(
-                "Google did not grant Google Calendar access. Open the consent screen again and approve Calendar access.",
-            ));
-        }
-    } else if tokens
+    if tokens
         .scope
         .as_deref()
         .is_some_and(|s| !s.trim().is_empty())
@@ -601,13 +584,9 @@ async fn complete(
     };
     if let Some(account_id) = account["id"].as_str() {
         let key = moss_connectors::grants::key(account_id);
-        let value = if calendar_only {
-            json!({"email": false, "calendar": true})
-        } else {
-            let has_email = granted.iter().any(|s| is_email_scope(s));
-            let has_calendar = granted.iter().any(|s| is_calendar_scope(s));
-            json!({"email": has_email, "calendar": has_calendar})
-        };
+        let has_email = granted.iter().any(|s| is_email_scope(s));
+        let has_calendar = granted.iter().any(|s| is_calendar_scope(s));
+        let value = json!({"email": has_email, "calendar": has_calendar});
         cx.db()
             .execute(
                 "INSERT INTO app.preferences(owner_user_id, key, value_json, updated_at)
@@ -626,6 +605,13 @@ async fn complete(
             &[&PROVIDER],
         )
         .await?;
+    // Google now carries the mail, so a stored Gmail app-password account stops syncing. This
+    // runs only after Google granted gmail.modify; a calendar-only grant leaves it syncing.
+    // The connect is already complete and its one-time code spent, so a failure here is logged
+    // and does not fail the connect.
+    if granted.iter().any(|s| grants_gmail_modify(s)) && revoke_gmail_app_password(cx, cipher).await.is_err() {
+        diag::step("connector-signin", "gmail-app-password-revoke-failed");
+    }
     diag::step("connector-signin", "google-complete");
     Ok(json!({"account":account}))
 }

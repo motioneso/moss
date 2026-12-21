@@ -271,7 +271,7 @@ pub(crate) async fn update(
     visible(cx, id).await
 }
 
-async fn revoke(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Result<Value> {
+pub(crate) async fn revoke(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Result<Value> {
     let Some(id) = canonical_id(p)? else {
         return Ok(Value::Null);
     };

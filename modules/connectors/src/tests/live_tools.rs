@@ -100,7 +100,7 @@ fn no_active_account_or_a_sign_in_failure_gives_a_plain_reason_not_an_error() {
     let out = search(&h, &json!({})).unwrap();
     let said = out["data"]["error"].as_str().unwrap();
     assert!(
-        said.contains("isn't connected") && said.contains("app password"),
+        said.contains("isn't connected") && said.contains("Connect Google"),
         "{said}"
     );
 }
@@ -191,7 +191,7 @@ fn only_a_revoked_google_connection_says_to_reconnect_or_remove_it() {
         said.contains("revoked") && said.contains("remove"),
         "{said}"
     );
-    assert!(said.contains("app password"), "{said}");
+    assert!(said.contains("Connect Google"), "{said}");
 }
 
 #[test]

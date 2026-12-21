@@ -225,56 +225,69 @@ fn listing_calendar_only_google_account_never_schedules_email_monitor() {
     );
 }
 
-#[test]
-fn connecting_imap_gmail_unschedules_google_email_monitor_for_disabled_ids() {
-    use moss_module_sdk::{Host, Result};
-    use std::cell::RefCell;
+/// Records every host call and answers a generic IMAP connect.
+struct ImapRecorder {
+    calls: std::cell::RefCell<Vec<(String, String, String)>>,
+}
 
-    struct Recorder {
-        jobs: RefCell<Vec<(String, String, Value)>>,
-    }
-    impl Host for Recorder {
-        fn call(&self, port: &str, op: &str, resource: &str, p: Value) -> Result<Value> {
-            if port == "jobs" {
-                self.jobs
-                    .borrow_mut()
-                    .push((op.to_string(), resource.to_string(), p));
-                return Ok(json!({"id":"row-1"}));
-            }
-            if port == "context" {
-                return Ok(json!({"now":"2026-01-01T00:00:00.000Z","id":"uuid-1"}));
-            }
-            Ok(match (op, resource) {
-                ("set", "connectors.imap-connect") => json!({
-                    "account": {"id":"imap-1","providerId":"imap-gmail","status":"active"},
-                    "disabledGoogleEmailIds": ["google-1"],
-                }),
-                _ => Value::Null,
-            })
+impl moss_module_sdk::Host for ImapRecorder {
+    fn call(&self, port: &str, op: &str, resource: &str, _p: Value) -> moss_module_sdk::Result<Value> {
+        self.calls
+            .borrow_mut()
+            .push((port.to_string(), op.to_string(), resource.to_string()));
+        if port == "context" {
+            return Ok(json!({"now":"2026-01-01T00:00:00.000Z","id":"uuid-1"}));
         }
+        Ok(match (op, resource) {
+            ("set", "connectors.imap-connect") => {
+                json!({"account": {"id":"imap-1","providerId":"imap-fastmail","status":"active"}})
+            }
+            _ => Value::Null,
+        })
     }
-    let host = Recorder {
-        jobs: RefCell::default(),
+}
+
+fn imap_connect(provider: &str) -> (Value, ImapRecorder) {
+    let host = ImapRecorder {
+        calls: Default::default(),
     };
     let request = json!({
         "method": "POST",
         "path": "/imap/connect",
         "params": {},
-        "body": {"providerId":"imap-gmail","username":"u@gmail.com","password":"abcd efgh ijkl mnop"},
+        "body": {"providerId":provider,"username":"u@example.com","password":"abcd efgh ijkl mnop"},
     });
     let reply: Value =
         serde_json::from_str(&handle(&host, "route", &request.to_string()).unwrap()).unwrap();
-    assert_eq!(reply["status"], 201);
-    let jobs = host.jobs.borrow();
+    (reply, host)
+}
+
+#[test]
+fn a_direct_imap_gmail_connect_is_refused_before_reaching_the_host() {
+    let (reply, host) = imap_connect("imap-gmail");
+    assert_eq!(reply["status"], 400, "{reply}");
     assert!(
-        jobs.iter()
-            .any(|(op, q, _)| op == "unschedule" && q == "email-monitor"),
-        "connecting imap-gmail must unschedule Google email-monitor: {jobs:?}"
+        host.calls
+            .borrow()
+            .iter()
+            .all(|(_, _, resource)| resource != "connectors.imap-connect"),
+        "a refused connect must never reach the host: {:?}",
+        host.calls.borrow()
     );
-    assert!(
-        jobs.iter().any(|(op, q, p)| op == "schedule"
-            && q == "calendar-monitor"
-            && p["key"] == "google-1"),
-        "connecting imap-gmail must keep Google calendar-monitor: {jobs:?}"
-    );
+}
+
+#[test]
+fn generic_imap_presets_still_connect_and_no_connect_touches_the_google_email_grant() {
+    for provider in ["imap-fastmail", "imap-icloud", "imap-yahoo", "imap-proton"] {
+        let (reply, host) = imap_connect(provider);
+        assert_eq!(reply["status"], 201, "{provider}: {reply}");
+        assert!(
+            host.calls
+                .borrow()
+                .iter()
+                .all(|(port, op, r)| !r.contains("feature-grants") && !(port == "jobs" && op == "unschedule")),
+            "{provider} must not change a Google grant: {:?}",
+            host.calls.borrow()
+        );
+    }
 }

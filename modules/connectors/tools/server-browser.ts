@@ -94,20 +94,14 @@ console.log(
   "PASS Google connect through the screen: fields, consent address, paste, finish, success"
 );
 
-// Guided Gmail app-password walkthrough and plain wrong-password error on the real screen.
-await frame.getByRole("button", { name: "Connect Gmail" }).click();
-await frame.getByText("2-Step Verification", { exact: false }).waitFor({ timeout: 15_000 });
-await frame.getByText("App passwords page", { exact: false }).waitFor({ timeout: 15_000 });
-await page.screenshot({ path: join(OUT!, "gmail-connect-steps.png") });
-await frame.getByLabel("Gmail address", { exact: true }).fill("bob@example.com");
-await frame.getByLabel("App password", { exact: true }).fill("wrong-app-password");
-await frame.getByRole("button", { name: "Connect Gmail" }).click();
-await frame
-  .getByText("Wrong email address or app password", { exact: false })
-  .waitFor({ timeout: 30_000 });
-await page.screenshot({ path: join(OUT!, "gmail-wrong-password.png") });
-await frame.getByRole("button", { name: "Cancel" }).click();
-console.log("PASS Gmail app-password screen: guided steps, links, and plain wrong-password error");
+// The Gmail app-password preset is gone from the Connect screen; Gmail connects through Google.
+assert.equal(
+  await frame.getByRole("button", { name: "Connect Gmail" }).count(),
+  0,
+  "Connect screen must not offer a Gmail app-password preset"
+);
+await page.screenshot({ path: join(OUT!, "connect-screen-no-gmail-preset.png") });
+console.log("PASS Connect screen offers Connect Google and no Gmail app-password preset");
 
 // Verify synced Google Calendar events show on the Calendar screen and reach the Today screen's feed.
 for (let i = 0; i < 120; i++) {
