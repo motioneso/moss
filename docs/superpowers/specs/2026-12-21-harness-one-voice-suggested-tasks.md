@@ -1,0 +1,268 @@
+# Moss Agent Harness Stage 1 (P5–P7) Amendment: Suggested Tasks, Board Polish, and One-Voice Main Chat
+
+- **Status:** **Draft amendment for Ben's approval.** No product code is written here.
+- **Task:** JS-743
+- **Date:** 2026-12-21
+- **Repo:** `~/Jarv1s` (verified against `main` at `b5125a4ac`)
+- **Amends:**
+  - `docs/superpowers/specs/2026-12-18-moss-harness-stage1-spec.md` (§3, §5–9)
+  - `docs/superpowers/plans/2026-12-18-moss-harness-stage1-plan.md` (P5–P7, queued as `JS-756`–`JS-758`)
+- **Aligns with:**
+  - `docs/superpowers/specs/2026-12-18-moss-as-agent-harness-design.md` and its approved mockups (`docs/superpowers/specs/2026-12-18-moss-as-agent-harness-design/index.html`)
+  - `docs/superpowers/plans/2026-12-21-moss-daily-work-cutover-plan.md` (Phase A steps A0/A4 and Phase C)
+  - 2026-12-20 Claude Duet capabilities survey (coordinator notes)
+- **Scope:** Design amendment only, covering Rust Moss (`rust-spike/`), `packages/chat/sql`, `packages/shared/src/app-map-rust-agents.ts`, `packages/shared/src/app-map-rust-chat.ts`, and verification gates. No changes to herdr core or its service.
+
+Every security or runtime claim carries a verification mark: **read in code** (verified in `~/Jarv1s` on 2026-12-21), **stated** (documented in a spec or external note), **searched, not found** (confirmed absent in `rust-spike/`), **assumed**, or **proposed**.
+
+---
+
+## 1. Ask & Scope
+
+Stage 1 P1–P4 are merged on `main` (**read in code**): the `AgentBackend` seam, herdr adapter, owner-only SQL tables (`0374`, `0375`), server backend holder, live chat keeper, and history/notes importer all exist. P5–P7 (`JS-756` drawer/chat, `JS-757` `/agents` board/pages, `JS-758` memory/search) have not shipped yet.
+
+The 2026-12-20 Claude Duet capabilities survey highlighted three high-leverage patterns that fit Moss's P5–P7 surface without expanding Stage 1 into a full coordinator or backend rewrite:
+
+1. **Agent-suggested tasks on the shared board** that the user can **Add** or **Dismiss** with one click.
+2. **Clear task states, summaries, and linked resources** on board cards and in a task detail view, grounded strictly in live backend data.
+3. **One-voice orchestration cues in Main chat** that hide multi-agent plumbing (`p:` keys, `/worker` suffixes, pane jargon) behind a single assistant voice while keeping direct per-space inspection one click away.
+
+### Explicitly out of scope for this amendment
+
+- Silent dispatch from Main chat to coordinators (`agents_dispatchToSpace`), deterministic dispatch ledgers (`app.coordinator_dispatches`), and rationed proactive check-in jobs (`agents.coordinator-relay`) — these belong to Stage 2B / Phase C (`docs/superpowers/plans/2026-12-21-moss-daily-work-cutover-plan.md` §4).
+- New `AgentBackend` v2 write actions (`task_add`, `task_mutate`, `stop`, `delete`, artifact recipe rendering) and SSE streams — these belong to Stage 2A-1 / Phase B1.
+- Approved Devices (`Talk` access level) — Stage 2A-2 / Phase B2 closes Stage 1's Orders exception (§7.6).
+- Any change to herdr core, herdr's local service, or the personal `Tasks` module.
+
+---
+
+## 2. Design Delta (Three Additions to P5–P7)
+
+### 2.1 Agent-Suggested Tasks (Shared Board Add / Dismiss)
+
+A user-and-agent board works best when agents can propose next work without silently mutating the queue. Moss already uses a suggested-item Add/Dismiss pattern on Today for morning-briefing follow-ups (`packages/shared/src/app-map-core.ts:95`, **read in code**). This amendment brings the same deterministic hand-off to `/agents`.
+
+- **Storage (`packages/chat/sql/<next>_agent_suggested_tasks.sql`):**
+  New owner-only table `app.agent_suggested_tasks` (**proposed**):
+
+  ```sql
+  CREATE TABLE app.agent_suggested_tasks (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
+    space_id text NOT NULL,
+    title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 1 AND 200),
+    summary text NOT NULL DEFAULT '' CHECK (char_length(summary) <= 2000),
+    resources_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+    suggested_by text NOT NULL CHECK (suggested_by IN ('moss', 'coordinator', 'user')),
+    source_thread_id uuid REFERENCES app.chat_threads(id) ON DELETE SET NULL,
+    state text NOT NULL DEFAULT 'suggested' CHECK (state IN ('suggested', 'added', 'dismissed')),
+    created_task_ref text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    decided_at timestamptz
+  );
+  CREATE INDEX agent_suggested_tasks_owner_space_state
+    ON app.agent_suggested_tasks (owner_user_id, space_id, state, created_at DESC);
+  ```
+
+  - `ENABLE` and `FORCE ROW LEVEL SECURITY` with owner-only policies for `jarvis_app_runtime` and `jarvis_worker_runtime` (same pattern as `0374_agent_chats.sql:46-114`, **read in code**).
+  - `resources_json` holds a bounded array (at most 10 entries) of typed items `{ "kind": "artifact" | "chat" | "link" | "doc", "label": string (<=120 chars), "target": string (<=512 chars) }`, validated in Rust before insert.
+  - All free-text fields (`title`, `summary`, resource `label`) pass `safety_core::redact::redact_text` before storage.
+  - `app.agent_suggested_tasks` is added to `rust-spike/host-jobs/tools/gen_export_sql.py` so account exports include it (and `export_sql.rs` is regenerated, never hand-edited).
+
+- **How suggestions are created:**
+  - Main Moss gets one non-executing built-in tool, `agents_suggestTask`, offered only when herdr is linked to the signed-in owner. It validates `space_id` against known spaces (live overview or `app.agent_spaces`), sanitizes fields, inserts one `suggested` row, and returns `{ id, space_id, title, state: "suggested" }`.
+  - It **never** calls `AgentBackend::send` or launches any worker. Because it cannot execute code or send orders, it remains safe to call even in a tainted turn (after reading mail, notes, or agent logs).
+  - Direct UI creation (`POST /api/agents/suggestions`) is also available to the linked owner if needed; see Open Question Q2 on whether space coordinators should emit suggestions in Stage 1.
+
+- **How Ben acts on suggestions (Add / Dismiss):**
+  - On `/agents` (each space's Tasks tab), a **Suggested** strip appears above the board columns whenever `state = 'suggested'` rows exist for that space (hidden when empty, following the Workshop "no empty panel" ruling in `docs/DEVELOPMENT_STANDARDS.md:214`). Each item shows title, summary, resource chips, and two deterministic buttons: **Add** and **Dismiss** (with an inline **Undo** on Dismiss before reload).
+  - Optionally, when Main Moss calls `agents_suggestTask`, Main chat renders a compact inline suggestion card with the same **Add** and **Dismiss** buttons (see Open Question Q3).
+  - **Add in Stage 1 vs Stage 2:** Stage 1 `AgentBackend` v1 exposes 7 methods (`health`, `overview`, `chat`, `watch`, `changes`, `send`, `accept`) and has **no** `task_add` method (`rust-spike/agent-backend/src/lib.rs:163-179`, **read in code**). In Stage 1, `POST /api/agents/suggestions/{id}/add` validates that the actor is the linked owner, verifies the suggestion is still `suggested`, resolves that space's live `coordinator` key from `AgentBackend::overview` (never parsing key text), calls `AgentBackend::send` with a deterministic task-request line containing the title/summary/resources, transitions the row atomically to `state = 'added'` with `decided_at = now()`, and writes a fixed-sentence `server_log::record` entry. When Stage 2A-1 adds `AgentBackend::task_add`, the same endpoint upgrades to call `task_add` directly and populate `created_task_ref` with zero schema or UI change (see Open Question Q1).
+  - **Dismiss:** `POST /api/agents/suggestions/{id}/dismiss` transitions `suggested -> dismissed` (`decided_at = now()`) in Postgres only; it never touches the backend. `POST /api/agents/suggestions/{id}/restore` (optional undo) transitions `dismissed -> suggested` while owned by the linked account.
+
+- **Space boundary:** Agent suggestions live under `/agents` and never mix into the personal `Tasks` module (preserving approved mockup decision #1 in `docs/superpowers/specs/2026-12-18-moss-as-agent-harness-design/index.html`, **read in code**).
+
+### 2.2 Clear Task States, Summaries, and Resources (P5–P6 Board Polish)
+
+Stage 1's existing `Overview` already fetches more task detail than the brief drawer row shows (`rust-spike/agent-backend/src/lib.rs:60-82` and `herdr/snapshot.rs:79-112`, **read in code**). This polish surfaces it cleanly without inventing states or calling a model.
+
+- **Clear, canonical task states:**
+  - Preserve herdr's exact 8 `Status` variants (`ToDo`, `Queued`, `OnHold`, `Working`, `NeedsYou`, `Ready`, `Merging`, `Done`) and Ben's approved steady status-dot tokens (`--jds-task-working` yellow, `--jds-task-needs-you` red, `--jds-task-ready` green for both `Ready` and `Merging` with an explicit `Merging` pill, `--jds-task-waiting` grey for `ToDo`/`Queued`/`OnHold`). Nothing pulses.
+  - On `/agents` (space Tasks tab), group columns plainly with deterministic counts: **Needs you**, **Ready** (including `Merging` with its label), **Working**, **Up next** (`ToDo`, `Queued`, `OnHold` — each card badged with its exact status word), and **Done** (herdr's 7-day window). Done tasks stay off the drawer list, as already ruled.
+- **Deterministic task summaries:**
+  - Board cards show key, title, steady status dot/word, `status_line`, progress bar when `progress` is `Some(0..=100)`, and a clamped 2-line preview of `Task.summary` (herdr's `facts` line, mapped at `herdr/snapshot.rs:95-96`, **read in code**) or `Task.needs` when `NeedsYou`.
+  - Clicking a card opens an inline **Task detail** drawer/panel on `/agents` showing full `summary`, `needs`, `status_line`, timestamps (`updated_at`, `done_at`), and **Accept** (for `Ready` tasks, linked owner only).
+  - Moss **never** asks a model to invent or rewrite a task summary. When `summary` is `None`, the summary block is simply omitted (no placeholder "No summary yet" noise).
+- **Linked resources (strictly from real Stage 1 data):**
+  - Each task detail view assembles a deterministic **Resources** list from data already served in Stage 1:
+    1. **Artifacts** from `Overview.artifacts` matching the same `space` whose `by` starts with or contains the task ref (e.g. `"T-1 agent"` in `fixtures/herdr/frames.jsonl:2`, **read in code**) or whose `title` names the task ref;
+    2. **Task chat** link when `Task.chat` is `Some(...)` (opens the read-only **Look only** agent chat);
+    3. **Space folder** (read-only path label when `Space.folder` is `Some(...)` on this machine);
+    4. **Carried suggestion resources** (when `created_task_ref` matches a row in `app.agent_suggested_tasks`, Stage 2+).
+  - **Honest Stage 1 limit:** Herdr's snapshot does not include per-task step checklists or arbitrary PR links (`herdr/snapshot.rs:79-98`, **read in code**). Those are absent in Stage 1 rather than stubbed or scraped from folders, and arrive with Stage 2A-1 (`task_show`) and Stage 3 (Moss-owned task records).
+- **Design-system & mockup gate:**
+  - Every new UI block (Suggested strip, Task detail panel, inline suggestion card) uses `@moss/ui` `jds-*` primitives and tokens (`docs/design-system.md`).
+  - Per `docs/DEVELOPMENT_STANDARDS.md` (Design System Guardrails), a small static mockup delta extending `07-tasks--board.html` and `01-conversations.html` must be reviewed and approved by Ben before Slice 2 UI code begins.
+
+### 2.3 One-Voice Main Chat (Hiding Multi-Agent Seams in P5 & P7)
+
+Duet's defining ergonomic win is that the main chat feels like **one chief of staff**: background work happens in task threads, while Main chat speaks in one voice and relays only what needs the user's attention. Stage 1 can deliver the read/recall/suggest half of this cleanly without breaking Stage 1's determinism boundary.
+
+- **UI seam cleanup (P5):**
+  - Never display raw backend keys (`p:space-1`, `T-902/worker`) in user-facing labels, breadcrumbs, or Main-chat tool citations; map them to plain space names and task refs/titles.
+  - Apply the JS-723 display filter in `agent_chat.rs` to strip herdr's coordinator bootstrap header block from the rendered first coordinator turn while leaving stored database text untouched.
+- **Byte-stable one-voice standing guidance (P7):**
+  - Add one boolean flag `has_agent_tools: bool` to `StandingContext` (`rust-spike/shell/app/src/chat_instructions.rs:14-29`, **read in code**), set only when `agents_*` tools are in the turn's offered tool list (linked owner only).
+  - When `true`, `render_base` appends three static, byte-stable bullets:
+    - Speak as one assistant across the person's spaces; translate agent work into plain language, leading with what needs their decision.
+    - Keep internal routing details (raw chat keys, thread IDs, backend names) out of replies unless the person asks for them.
+    - When proposing follow-up work for a space, save it as a suggested task with `agents_suggestTask` so the person can Add or Dismiss it; never claim to have started or accepted a task yourself.
+  - **Prompt-Cache Discipline (`docs/DEVELOPMENT_STANDARDS.md:254-269`):** Never embed live task lists, space counts, or timestamps in `StandingContext`. All dynamic agent state enters strictly through turn-level tool calls so provider prefix caching stays intact.
+- **Clean read vs tainted read tool split (P7 — closes a real gap found in code):**
+  - Reading `rust-spike/shell/app/src/route_catalog_shell.rs:669-676` and `rust-spike/shell/app/src/chat_provenance.rs:206-241` uncovered a concrete taint hole:
+    1. `GET /api/agents/overview` and `GET /api/agents/threads/{id}/messages` are currently registered with `read(...)` instead of `read_outside(...)`, even though both return untrusted free-text prose from coding agents (`status_line`, `needs`, `summary`, `artifacts[].title`, and raw agent chat turns).
+    2. `tool_admits_outside_content` returns `None` for any `APP_MODULE_ID` tool except attachments and `app_callAction`. If P7 adds `agents_searchChats` under `APP_MODULE_ID` without updating `chat_provenance.rs`, recalling untrusted agent chats will **not** mark the conversation tainted.
+  - This amendment closes both holes cleanly and enables one-voice status checks without unnecessary taint:
+    1. Add `OutsideSource::AgentContent` (`"agent.content"`) to `chat_provenance.rs:20-41`.
+    2. Change `GET /api/agents/overview` and `GET /api/agents/threads/{id}/messages` (and new `GET /api/agents/suggestions`) in `route_catalog_shell.rs` to `read_outside(...)`.
+    3. Offer three narrow, owner-only built-in tools in `chat_tools.rs` (each description under 150 words, omitted entirely for non-linked accounts):
+
+       | Tool Wire Name       | Risk / Tier                             | Taints Turn?                                           | What It Returns / Does                                                                                                                               |
+       | -------------------- | --------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+       | `agents_listStatus`  | `Read` / `TrustedAuto`                  | **No** (IDs, names, enums, progress ints, counts only) | Live spaces, coordinator running flag, open task refs + titles + `Status` enums + `progress`, and count of `suggested` tasks. Omits free-text prose. |
+       | `agents_searchChats` | `Read` / `TrustedAuto`                  | **Yes** (`OutsideSource::AgentContent`)                | Stage 1 P7 semantic/text search over `agent_chat` chunks, returning redacted short excerpts with plain space/task labels and `/agents` deep links.   |
+       | `agents_suggestTask` | `Write` / `TrustedAuto` (non-executing) | N/A (safe while tainted)                               | Validates & redacts a suggested task and inserts a `suggested` row in `app.agent_suggested_tasks`. Never sends to herdr or starts an agent.          |
+    - Because `agents_listStatus` omits free-text agent logs, Main Moss can answer _"What's ready or blocked across my spaces?"_ in one voice without tainting the chat for later personal writes. As soon as Main Moss reads free-text agent prose (`agents_searchChats`, or `GET /api/agents/threads/{id}/messages` via `app_callAction`), the turn is durably marked `OutsideSource::AgentContent`, so any subsequent write tool follows Moss's outside-content approval policy.
+
+- **Direct access stays intact:** Hiding seams in Main chat is a presentation layer, never a wall. Expanding any space in the docked drawer or opening `/agents` still gives Ben direct coordinator chat, read-only task chats, and the full board.
+
+---
+
+## 3. Hard Invariants
+
+| Invariant                                  | Enforcement                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Mark                                                                                      |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Owner-only RLS, no admin bypass**        | `app.agent_suggested_tasks` enables & forces RLS with `owner_user_id = app.current_actor_user_id()` for `jarvis_app_runtime` and `jarvis_worker_runtime`; routes check `require_linked_owner`; non-linked accounts get `403` and zero `agents_*` chat tools                                                                                                                                                                                                                        | Proposed; pattern read in `0374_agent_chats.sql:46-114`, `agents_routes.rs:179-197`       |
+| **Human click only for Add and Accept**    | `POST /api/agents/suggestions/{id}/{add,dismiss,restore}`, `POST /api/agents/chats/{key}/send`, and `POST /api/agents/tasks/{ref}/accept` are `blocked(..., SelfAuthority)` in `route_catalog_shell.rs`. No chat tool can send orders or accept tasks in Stage 1                                                                                                                                                                                                                   | Proposed; pattern read in `route_catalog_shell.rs:661-686`                                |
+| **Outside-content taint integrity**        | `agents_searchChats` and `read_outside` agent routes mark the thread `OutsideSource::AgentContent` (`chat_provenance.rs`). `agents_listStatus` carries structured enums/IDs/counts only (no free text). `agents_suggestTask` is strictly non-executing                                                                                                                                                                                                                             | Proposed; gap read in `chat_provenance.rs:206-241`, `route_catalog_shell.rs:669-676`      |
+| **Determinism boundary**                   | Statuses, steady dots, progress bars, `Task.summary`, resource matches, and Add/Dismiss transitions render strictly from `AgentBackend` and Postgres rows — never LLM prose                                                                                                                                                                                                                                                                                                        | Proposed; seam read in `agent-backend/src/lib.rs:60-82`                                   |
+| **Secret redaction & safe resource links** | Suggestion titles, summaries, and labels pass `safety_core::redact::redact_text`; resource `target` allows only `https://`, `http://`, or normalized Moss-internal `/agents/...` paths (rejecting `javascript:`, `data:`, `file://`, and `..` segments); server logs write fixed sentences only                                                                                                                                                                                    | Proposed; redaction read in `agents_keep.rs:24`, server log in `agents_routes.rs:395-407` |
+| **Prompt-cache discipline**                | `StandingContext` carries only a static `has_agent_tools: bool` flag; zero dynamic task lists, counts, or timestamps enter standing instructions                                                                                                                                                                                                                                                                                                                                   | Proposed; seam read in `chat_instructions.rs:14-29`, `:215-315`                           |
+| **Metadata-only job payloads**             | No new job payloads carry prompts, summaries, or free text (UUIDs/enums only)                                                                                                                                                                                                                                                                                                                                                                                                      | Read in `host-jobs/src/lib.rs:65-75`, `agents_keep.rs:84-89`                              |
+| **Migration hygiene & file size**          | Never edit applied migrations; `0376_connector_account_delete.sql` is already merged on `main` (**read in code**), so P7 allocates `>= 0377` and this amendment allocates `>= 0378` via `pnpm check:migration-numbers`. New suggestion store/route code lives in focused sibling files (`agents_suggestions.rs`, `agents_suggestions_routes.rs`) instead of growing `agents_routes.rs` (already 1,426 lines, **read in code**) or pushing `agents.rs` (852 lines) over 1,000 lines | Read in code                                                                              |
+| **Honest Stage 1 security boundary**       | Clicking **Add** in Stage 1 (via `AgentBackend::send`) inherits Stage 1's Orders exception (§7.6: any signed-in session of the linked account) until Stage 2A-2 ships Approved Devices (`Talk` level). Until Stage 4 separates `moss-server` from the owner's OS account, a compromised server can still read herdr's token file                                                                                                                                                   | Stated; `HerdrConfig` read in `agent-backend/src/herdr/mod.rs`                            |
+
+---
+
+## 4. Verified Existing Rust Seams
+
+All locations below were **read in code** in `~/Jarv1s` on 2026-12-21.
+
+| Seam                                    | File & Lines                                                                                                                          | Current State                                                                                                                                                                                                           | How This Amendment Uses or Fixes It                                                                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend trait & `Task`/`Artifact` types | `rust-spike/agent-backend/src/lib.rs:13-179`                                                                                          | 8 `Status` variants; `Task` already has `status_line`, `progress`, `needs`, `chat`, `updated_at`, `done_at`, `summary`; `Artifact` has `id`, `title`, `space`, `at`, `by`; `AgentBackend` has 7 methods (no `task_add`) | Drives board states, summaries, and resource matching with zero backend-trait changes in Stage 1                                                   |
+| Herdr snapshot parser                   | `rust-spike/agent-backend/src/herdr/snapshot.rs:17-115`                                                                               | Maps 8 exact status words, `facts` -> `Task.summary`, `report.progress`, `agent.chat`, `artifacts`                                                                                                                      | Confirms `Task.summary` and `Artifact.by` are already populated; confirms no per-task steps exist yet                                              |
+| Herdr chat frame parser                 | `rust-spike/agent-backend/src/herdr/chat.rs:23-62`                                                                                    | Detects `p:` coordinator keys and `settled` messages                                                                                                                                                                    | Raw `ChatKey`s stay internal; P5 UI maps them to space/task labels and filters setup prefix                                                        |
+| Agent SQL migrations                    | `packages/chat/sql/0374_agent_chats.sql:5-303`, `0375_agent_import.sql`; highest on `main`: `0376_connector_account_delete.sql`       | Forced RLS, owner policies, `app.agent_link_owner()`, share-block trigger                                                                                                                                               | New `app.agent_suggested_tasks` follows the exact 0374 RLS/grant pattern at migration `>= 0378`                                                    |
+| Chat-store agent API                    | `rust-spike/chat-store/src/agents.rs:1-250` (852 lines total)                                                                         | `link_owner`, `spaces`, `ensure_thread`, `store_message`                                                                                                                                                                | Add sibling `rust-spike/chat-store/src/agents_suggestions.rs` to keep both files well under 1,000 lines                                            |
+| Server backend holder & keeper          | `rust-spike/shell/app/src/agents_backend.rs:1-514`                                                                                    | Holds `Option<Arc<dyn AgentBackend>>`; 2s coalescing `ChatThrottle`, 30s watch rotation                                                                                                                                 | Reused as-is by `agents_listStatus` and suggestion Add handler                                                                                     |
+| Agent HTTP routes & mount               | `rust-spike/shell/app/src/agents_routes.rs:1-850` (1,426 lines total), `shell_routes.rs:15-24`                                        | `require_linked_owner`, `overview_payload`, `offline_overview_payload`, `server_log::record`                                                                                                                            | Mount new `/api/agents/suggestions*` handlers from sibling `agents_suggestions_routes.rs`                                                          |
+| Route catalog                           | `rust-spike/shell/app/src/route_catalog_shell.rs:22-45`, `:661-686`                                                                   | `GET /api/agents/overview` and `GET /api/agents/threads/{id}/messages` currently use `read(...)`                                                                                                                        | Fix both to `read_outside(...)`; add `GET /api/agents/suggestions` as `read_outside` and all suggestion mutations as `blocked(..., SelfAuthority)` |
+| Built-in chat tools                     | `rust-spike/shell/app/src/chat_tools.rs:94-175`, `:360-445`; `chat_diagnostics.rs:1-120`                                              | `InstalledTools` registers built-in `ToolDef`s with wire-name collision guard, `Tier::TrustedAuto`, `MAX_DIAG_BYTES = 16_000`                                                                                           | Register `agents_listStatus`, `agents_searchChats` (P7), and `agents_suggestTask` for linked owner only, with collision guard                      |
+| Conversation taint & provenance         | `rust-spike/shell/app/src/chat_provenance.rs:20-41`, `:206-241`; `runner_data.rs:1010-1024`                                           | `tool_admits_outside_content` returns `None` for non-attachment `APP_MODULE_ID` tools                                                                                                                                   | Add `OutsideSource::AgentContent`; classify `agents_searchChats` as admitting outside content while keeping `agents_listStatus` untainted          |
+| Standing instructions                   | `rust-spike/shell/app/src/chat_instructions.rs:14-29`, `:215-315`                                                                     | `StandingContext` builds byte-stable persona text previewed at `/api/me/assistant/told`                                                                                                                                 | Add static `has_agent_tools: bool` + concise one-voice rules                                                                                       |
+| P7 memory & archive seams               | `rust-spike/host-jobs/src/agents_keep.rs:36-56`, `archive_job.rs:285-305`, `extract_facts.rs:617-635`, `tools/gen_export_sql.py:1-80` | `AgentMessageHook` ready for P7; archive filters `mtg-%`; generator produces `export_sql.rs`                                                                                                                            | Keep P7 hook intact; add `app.agent_suggested_tasks` to `gen_export_sql.py`                                                                        |
+| Chat drawer & inline cards              | `rust-spike/shell/ui/src/chat.rs:1-120`, `chat_cards.rs:1-100`                                                                        | Leptos drawer and `jds-card` action cards                                                                                                                                                                               | Reuse `jds-card` patterns for inline suggestion cards (if Q3a)                                                                                     |
+| App map & integrity test                | `packages/shared/src/app-map-rust-agents.ts:1-13`, `app-map-rust-chat.ts:1-108`, `tests/unit/app-map-integrity.test.ts:119-165`       | `rust-agents` registered at `/agents`; Rust route integrity test verifies every surface                                                                                                                                 | Updated in the same PR for every slice that ships user-visible behavior                                                                            |
+
+---
+
+## 5. Phased Build, App Map, and Verification Plan
+
+Recommended order (matching `docs/superpowers/plans/2026-12-21-moss-daily-work-cutover-plan.md` §2.1 & §9 Q1a): let P5 (`JS-756`), P6 (`JS-757`), and P7 (`JS-758`) ship first against the already-approved Stage 1 spec, then land this amendment in three small additive slices right behind them. (If Ben prefers Q4b, Slices 2–3 fold into P5–P7.)
+
+### Slice 1 — Suggested-Task Storage, Routes, Export & Taint Fix
+
+- **Builds:**
+  - Migration `packages/chat/sql/<next>_agent_suggested_tasks.sql` (`>= 0378`, checked via `pnpm check:migration-numbers`) creating `app.agent_suggested_tasks` with forced owner-only RLS and grants.
+  - `rust-spike/chat-store/src/agents_suggestions.rs`: `create`, `list`, `mark_added`, `mark_dismissed`, `restore` (with redaction and strict resource-target validation).
+  - `rust-spike/shell/app/src/agents_suggestions_routes.rs` mounted in `shell_routes.rs`:
+    - `GET /api/agents/suggestions` (`?space=&state=`, linked owner only)
+    - `POST /api/agents/suggestions` (linked owner only)
+    - `POST /api/agents/suggestions/{id}/add` (linked owner only; checks live `Overview` coordinator key; sends structured task request via `AgentBackend::send` in Stage 1; updates row atomically; writes fixed `server_log::record`)
+    - `POST /api/agents/suggestions/{id}/dismiss` and `POST /api/agents/suggestions/{id}/restore` (linked owner only)
+  - `rust-spike/shell/app/src/route_catalog_shell.rs`: change `GET /api/agents/overview` and `GET /api/agents/threads/{id}/messages` to `read_outside(...)`; register `GET /api/agents/suggestions` as `read_outside` and all suggestion write routes as `blocked(..., SelfAuthority)`.
+  - `rust-spike/host-jobs/tools/gen_export_sql.py`: add `app.agent_suggested_tasks` and regenerate `rust-spike/host-jobs/src/export_sql.rs`.
+- **App map update (same PR):** Update `packages/shared/src/app-map-rust-agents.ts` to describe the suggested-task routes, Add/Dismiss ownership rules, and `read_outside` provenance classification truthfully (noting UI arrives in Slice 2 if not yet merged).
+- **Checks & negative controls (each expected `EXIT=0`):**
+  - `pnpm check:migration-numbers`
+  - `cargo test --manifest-path rust-spike/chat-store/Cargo.toml` (RLS cross-account isolation test observed failing with policy dropped; `javascript:`/`file://` resource URL rejection; redaction test)
+  - `cargo test --manifest-path rust-spike/shell/Cargo.toml` (non-linked `403`, `SelfAuthority` refusal via `app_callAction`, unknown/stale coordinator key refusal, Add/Dismiss state transitions)
+  - `python3 -I rust-spike/host-jobs/tools/gen_export_sql.py && git diff --exit-code rust-spike/host-jobs/src/export_sql.rs`
+  - `npx vitest run tests/unit/app-map-integrity.test.ts`
+
+### Slice 2 — Shared Board Polish & Suggested Tasks UI (Mockup-Gated)
+
+- **Prerequisite:** Ben approves a small static mockup delta under `docs/superpowers/specs/2026-12-18-moss-as-agent-harness-design/` showing the **Suggested** strip (Add / Dismiss / Undo) and **Task detail** drawer (state, progress, summary, matched resources, empty/unreachable states).
+- **Builds:**
+  - `rust-spike/shell/ui/src/agents_pages.rs` (and focused helper module if approaching size limit):
+    - Space Tasks tab columns (`Needs you`, `Ready`, `Working`, `Up next`, `Done`) with canonical status badges and steady dot tokens.
+    - **Suggested** strip above columns (hidden when empty) with deterministic **Add** and **Dismiss** buttons + Undo on Dismiss.
+    - **Task detail** panel displaying `Task.summary`, `needs`, `status_line`, `progress`, timestamps, **Accept** (when `Ready`), and deterministic **Resources** (matched `Overview.artifacts`, task chat link, local space folder).
+  - `rust-spike/shell/ui/src/agents_drawer.rs` & `agent_chat.rs`: ensure raw `ChatKey`s (`p:...`, `.../worker`) never render in user-visible labels and the JS-723 setup-prefix display filter runs cleanly.
+- **App map update (same PR):** Update `packages/shared/src/app-map-rust-agents.ts` to describe the live `/agents` board columns, task summaries/resources detail view, and Suggested tasks Add/Dismiss workflow (and update `tests/unit/app-map-integrity.test.ts` if any new route or error code is introduced).
+- **Checks:** `pnpm check:design-tokens`, `pnpm check:ui-classes`, `cargo test --manifest-path rust-spike/shell/Cargo.toml`, `npx vitest run tests/unit/app-map-integrity.test.ts`, plus Playwright layout assertions on desktop and phone widths.
+
+### Slice 3 — One-Voice Main Chat Tools, Taint & Standing Guidance
+
+- **Builds:**
+  - `rust-spike/shell/app/src/chat_provenance.rs`: add `OutsideSource::AgentContent` (`"agent.content"`); return `Some(OutsideSource::AgentContent)` for `agents_searchChats` in `tool_admits_outside_content`.
+  - `rust-spike/shell/app/src/chat_tools.rs` (plus focused `agents_chat_tools.rs` helper): offer `agents_listStatus` (untainted structured overview), `agents_searchChats` (tainted P7 recall with plain space/task citations and `/agents` links, no raw keys), and `agents_suggestTask` (non-executing write to `app.agent_suggested_tasks`) only for the linked owner, adding all three wire names to the built-in collision guard.
+  - `rust-spike/shell/app/src/chat_instructions.rs`: add `has_agent_tools: bool` to `StandingContext` and the three static one-voice lines in `render_base`.
+  - `rust-spike/shell/ui/src/chat_cards.rs` (if Q3a approved): compact inline Suggested Task card with Add / Dismiss buttons backed by the Slice 1 HTTP routes.
+- **App map update (same PR):** Update `packages/shared/src/app-map-rust-chat.ts` (`rust-chat-standing-instructions` and a truthful agent-tools feature description covering `agents_listStatus`, `agents_searchChats`, `agents_suggestTask`, and `OutsideSource::AgentContent`) and `packages/shared/src/app-map-rust-agents.ts`.
+- **Checks & negative controls (each expected `EXIT=0`):**
+  - `cargo test --manifest-path rust-spike/shell/Cargo.toml`:
+    - **Taint negative control:** calling `agents_searchChats` marks the thread tainted (`OutsideSource::AgentContent`) so a subsequent write requires an approval card — observed failing with the provenance branch removed; calling `agents_listStatus` leaves a clean thread untainted; `agents_suggestTask` succeeds while tainted and never invokes `AgentBackend::send` or `accept`.
+    - **Non-linked negative control:** a second signed-in account sees zero `agents_*` tools in `InstalledTools::list()` and zero one-voice lines in `/api/me/assistant/told`.
+    - **Prompt-cache stability test:** `chat_instructions::render_base` produces byte-identical output across two runs with different live task snapshots.
+  - `npx vitest run tests/unit/app-map-integrity.test.ts` and the full local gate (`scripts/run-gate.sh start` / `wait --follow` via `verify-gate`).
+
+### Live-Path Gate (Required Before Marking Done)
+
+Run on a disposable dev instance linked to herdr (never prod port `1533`), recording executable command output and database/herdr record diffs (never screenshots alone, per `docs/DEVELOPMENT_STANDARDS.md:112`):
+
+1. **One-voice status & recall:** In Main Moss chat as the linked owner, ask _"What tasks are open across my spaces?"_ -> verify `agents_listStatus` returns structured status without tainting the thread and the reply uses plain space/task names with zero `p:` or `/worker` keys. Ask about a line from a scratch coordinator chat -> verify `agents_searchChats` taints the thread and quotes it with an `/agents` link.
+2. **Suggested task Add & Dismiss:** Ask Main Moss to suggest two follow-up tasks for a scratch space -> verify two `suggested` rows appear in `app.agent_suggested_tasks` and render in `/agents`. Click **Dismiss** on one (row transitions to `dismissed`, zero herdr send) and **Add** on the other (row transitions to `added`, scratch coordinator chat receives the structured task request in herdr).
+3. **Task detail summary & resources:** Open a scratch task card on `/agents` with a `facts` summary, matched artifact, and task chat -> verify all three render from live `Overview` data, and non-linked account requests return `403`.
+
+---
+
+## 6. Open Questions for Ben
+
+Each question puts the **Recommended** option first.
+
+1. **Q1 — What should clicking "Add" on a suggested task do during Stage 1 (before Stage 2A-1 adds `AgentBackend::task_add`)?**
+   - **(a) Recommended:** Send one deterministic task-request message to that space's coordinator via `AgentBackend::send` (validating the live coordinator key and linked owner) and mark the suggestion `added`; upgrade **Add** seamlessly to direct `AgentBackend::task_add` in Stage 2A-1.
+   - **(b)** Hold the **Add** button (or hold Slices 1–2) until Stage 2A-1 ships `AgentBackend::task_add`, so **Add** creates a `To do` task directly with `created_task_ref` from day one.
+   - **(c)** Let **Add** create an item in the personal `Tasks` module instead of the agent board (not recommended — blurs the approved separation between personal tasks and `/agents`).
+
+2. **Q2 — Who may create rows in `app.agent_suggested_tasks` in Stage 1?**
+   - **(a) Recommended:** Main Moss via `agents_suggestTask` (plus manual creation by the linked owner on `/agents`); space coordinators keep using normal chat until Stage 2B/3 adds structured coordinator suggestions.
+   - **(b)** Also parse a structured suggestion block from settled coordinator messages in `agents.keep-chat` so space coordinators can populate the **Suggested** strip during Stage 1.
+
+3. **Q3 — Should `agents_suggestTask` also render an inline Add/Dismiss card in Main chat?**
+   - **(a) Recommended:** Yes — render a compact inline card in Main chat (reusing `chat_cards.rs` `jds-card` patterns) backed by the same `/api/agents/suggestions/{id}/{add,dismiss}` endpoints, so Ben can accept or dismiss a suggestion without leaving Main chat.
+   - **(b)** Show suggested tasks on `/agents` only in Stage 1 (with a link from Main chat) to keep the P5 chat-drawer surface smaller.
+
+4. **Q4 — How should this amendment sequence with `JS-756` (P5), `JS-757` (P6), and `JS-758` (P7)?** (Matches `docs/superpowers/plans/2026-12-21-moss-daily-work-cutover-plan.md` §9 Q1.)
+   - **(a) Recommended:** Ship P5, P6, and P7 first against the already-approved Stage 1 spec, then land Slices 1–3 right behind them as small additive PRs.
+   - **(b)** Pause P5–P7 and fold Slices 1–3 directly into their PRs once this spec and the mockup delta are approved.
+
+---
+
+## 7. Assumed, Not Proven
+
+- Matching `Overview.artifacts` to a task by `space` plus task ref in `Artifact.by` or `Artifact.title` covers most Stage 1 proof artifacts; artifacts whose `by`/`title` omit the task ref stay visible on the space's Artifacts tab rather than guessing.
+- Herdr's `facts` line (`Task.summary`) is concise enough to display directly on task cards with 2-line clamping; full text displays in the task detail view.
+- Upgrading **Add** from `AgentBackend::send` (Stage 1) to `AgentBackend::task_add` (Stage 2A-1) requires no change to `app.agent_suggested_tasks` or the UI because `created_task_ref` is already a nullable column on the table.
