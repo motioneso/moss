@@ -140,19 +140,26 @@ async fn saved(cx: &DataContext, p: &Value) -> Result<Value> {
     Ok(Value::Array(rows.iter().map(|row| row.get(0)).collect()))
 }
 
-/// What a reply needs from one cached message of the signed-in person: the account it came
-/// through, who sent it and how it threads. A message that is not theirs answers null.
+/// What a reply or mail action needs from one cached message of the signed-in person: the
+/// account it came through, its provider id, who sent it, subject, date and how it threads.
+/// Accepts either a cached message UUID or its provider external id. A message that is not
+/// theirs answers null.
 async fn reply(cx: &DataContext, p: &Value) -> Result<Value> {
-    let Ok(id) = Uuid::parse_str(text(p, "cacheMessageId")?) else {
-        return Ok(Value::Null);
-    };
-    let sql = "SELECT jsonb_build_object('accountId', m.connector_account_id::text, 'externalId', m.external_id,
-           'sender', m.sender, 'subject', m.subject, 'threadId', m.external_metadata->>'threadId',
+    let raw = text(p, "cacheMessageId")?;
+    let select = format!(
+        "SELECT jsonb_build_object('accountId', m.connector_account_id::text, 'externalId', m.external_id,
+           'sender', m.sender, 'subject', m.subject, 'receivedAt', {r},
+           'threadId', m.external_metadata->>'threadId',
            'messageId', m.external_metadata->>'messageId', 'references', m.external_metadata->'references')
-         FROM app.email_messages m WHERE m.owner_user_id = app.current_actor_user_id() AND m.id = $1";
-    Ok(cx
-        .db()
-        .query_opt(sql, &[&id])
-        .await?
-        .map_or(Value::Null, |row| row.get(0)))
+         FROM app.email_messages m WHERE m.owner_user_id = app.current_actor_user_id()",
+        r = received()
+    );
+    let row = if let Ok(id) = Uuid::parse_str(raw) {
+        let sql = format!("{select} AND m.id = $1");
+        cx.db().query_opt(&sql, &[&id]).await?
+    } else {
+        let sql = format!("{select} AND m.external_id = $1 ORDER BY m.received_at DESC, m.id LIMIT 1");
+        cx.db().query_opt(&sql, &[&raw]).await?
+    };
+    Ok(row.map_or(Value::Null, |row| row.get(0)))
 }

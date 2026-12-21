@@ -50,6 +50,18 @@ pub async fn run(
                 "connectors.write-gmail-send" => {
                     gmail(cx, cipher, google, p, false, deadline).await?
                 }
+                "connectors.write-gmail-batch-modify" => {
+                    gmail_batch_modify(cx, cipher, google, p, deadline).await?
+                }
+                "connectors.write-gmail-trash" => {
+                    gmail_trash(cx, cipher, google, p, deadline).await?
+                }
+                "connectors.write-gmail-labels-list" => {
+                    gmail_labels_list(cx, cipher, google, deadline).await?
+                }
+                "connectors.write-gmail-label-create" => {
+                    gmail_label_create(cx, cipher, google, p, deadline).await?
+                }
                 "connectors.write-calendar-freebusy" => {
                     freebusy(cx, cipher, google, p, deadline).await?
                 }
@@ -242,6 +254,211 @@ async fn gmail(
         }
         let message = if draft { &r.body["message"] } else { &r.body };
         Ok(json!({"result":"ok","id":r.body["id"],"messageId":message["id"],"threadId":message["threadId"]}))
+    }))
+}
+
+const GMAIL_BATCH_MAX: usize = 50;
+const GMAIL_TRASH_MAX: usize = 10;
+const GMAIL_LABEL_NAME_MAX: usize = 200;
+
+fn gmail_string_list(p: &Value, key: &str) -> Vec<String> {
+    p[key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::trim))
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+fn batch_modify_body(p: &Value) -> Result<Value> {
+    let ids = gmail_string_list(p, "ids");
+    if ids.is_empty() || ids.len() > GMAIL_BATCH_MAX {
+        bail!("Between 1 and {GMAIL_BATCH_MAX} message ids are required");
+    }
+    let add = gmail_string_list(p, "addLabelIds");
+    let remove = gmail_string_list(p, "removeLabelIds");
+    if add.is_empty() && remove.is_empty() {
+        bail!("At least one label change is required");
+    }
+    let mut body = serde_json::Map::new();
+    body.insert("ids".into(), json!(ids));
+    if !add.is_empty() {
+        body.insert("addLabelIds".into(), json!(add));
+    }
+    if !remove.is_empty() {
+        body.insert("removeLabelIds".into(), json!(remove));
+    }
+    Ok(Value::Object(body))
+}
+
+async fn gmail_batch_modify(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    config: &GoogleConfig,
+    p: &Value,
+    deadline: Instant,
+) -> Result<Answer> {
+    let body = batch_modify_body(p)?;
+    let url = list_url(config.gmail_base(), "users/me/messages/batchModify", &[])?;
+    let sent = write(
+        cx,
+        cipher,
+        config,
+        GoogleWrite {
+            method: Method::POST,
+            url,
+            body: Some(body),
+            operation: "gmail-batch-modify",
+        },
+        deadline,
+    )
+    .await?;
+    Ok(sent.and_then(|r| {
+        if !(200..300).contains(&r.status) {
+            return Err(refused(&r, "gmail-batch-modify"));
+        }
+        Ok(json!({"result":"ok"}))
+    }))
+}
+
+/// Moves messages to Gmail Trash one call per id. Never calls permanent delete.
+/// If a later call fails or times out after some messages were already trashed, returns
+/// `result: "partial"` with the already-trashed ids so the caller never reports a false failure.
+async fn gmail_trash(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    config: &GoogleConfig,
+    p: &Value,
+    deadline: Instant,
+) -> Result<Answer> {
+    let ids = gmail_string_list(p, "ids");
+    if ids.is_empty() || ids.len() > GMAIL_TRASH_MAX {
+        bail!("Between 1 and {GMAIL_TRASH_MAX} message ids are required");
+    }
+    let mut trashed = Vec::with_capacity(ids.len());
+    for id in &ids {
+        let url = list_url(
+            config.gmail_base(),
+            &format!("users/me/messages/{}/trash", urlencode(id)),
+            &[],
+        )?;
+        let sent = write(
+            cx,
+            cipher,
+            config,
+            GoogleWrite {
+                method: Method::POST,
+                url,
+                body: None,
+                operation: "gmail-trash",
+            },
+            deadline,
+        )
+        .await?;
+        match sent {
+            Ok(r) if (200..300).contains(&r.status) => trashed.push(id.clone()),
+            Ok(r) => {
+                if !trashed.is_empty() {
+                    return Ok(Ok(json!({
+                        "result": "partial",
+                        "trashedIds": trashed,
+                        "status": r.status,
+                    })));
+                }
+                return Ok(Err(refused(&r, "gmail-trash")));
+            }
+            Err(failure) => {
+                if !trashed.is_empty() {
+                    return Ok(Ok(json!({
+                        "result": "partial",
+                        "trashedIds": trashed,
+                        "signIn": failure.sign_in,
+                    })));
+                }
+                return Ok(Err(failure));
+            }
+        }
+    }
+    Ok(Ok(json!({"result":"ok","trashedIds":trashed})))
+}
+
+async fn gmail_labels_list(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    config: &GoogleConfig,
+    deadline: Instant,
+) -> Result<Answer> {
+    let url = list_url(config.gmail_base(), "users/me/labels", &[])?;
+    let sent = write(
+        cx,
+        cipher,
+        config,
+        GoogleWrite {
+            method: Method::GET,
+            url,
+            body: None,
+            operation: "gmail-labels-list",
+        },
+        deadline,
+    )
+    .await?;
+    Ok(sent.and_then(|r| {
+        if !(200..300).contains(&r.status) {
+            return Err(refused(&r, "gmail-labels-list"));
+        }
+        let labels: Vec<Value> = r.body["labels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|l| {
+                let id = l["id"].as_str()?;
+                let name = l["name"].as_str()?;
+                Some(json!({
+                    "id": id,
+                    "name": name,
+                    "type": l["type"].as_str().unwrap_or("user"),
+                }))
+            })
+            .collect();
+        Ok(json!({"result":"ok","labels":labels}))
+    }))
+}
+
+async fn gmail_label_create(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    config: &GoogleConfig,
+    p: &Value,
+    deadline: Instant,
+) -> Result<Answer> {
+    let name = store::text(p, "name")?.trim();
+    if name.is_empty() || name.len() > GMAIL_LABEL_NAME_MAX {
+        bail!("Invalid label name");
+    }
+    let url = list_url(config.gmail_base(), "users/me/labels", &[])?;
+    let sent = write(
+        cx,
+        cipher,
+        config,
+        GoogleWrite {
+            method: Method::POST,
+            url,
+            body: Some(json!({
+                "name": name,
+                "labelListVisibility": "labelShow",
+                "messageListVisibility": "show",
+            })),
+            operation: "gmail-label-create",
+        },
+        deadline,
+    )
+    .await?;
+    Ok(sent.and_then(|r| match r.status {
+        200..=299 => Ok(json!({"result":"ok","id":r.body["id"],"name":r.body["name"]})),
+        409 => Ok(json!({"result":"exists"})),
+        _ => Err(refused(&r, "gmail-label-create")),
     }))
 }
 
@@ -537,5 +754,19 @@ mod calendar_tests {
         assert_eq!(all.query(), Some("sendUpdates=all"));
         let invalid = calendar_url(&cfg, "primary", "/events", Some("bogus")).unwrap();
         assert!(invalid.query().unwrap_or("").is_empty(), "{invalid}");
+    }
+
+    #[test]
+    fn batch_modify_body_validates_ids_and_omits_empty_label_lists() {
+        assert!(batch_modify_body(&json!({"ids":[],"removeLabelIds":["INBOX"]})).is_err());
+        assert!(batch_modify_body(&json!({"ids":["m1"]})).is_err());
+        let body = batch_modify_body(&json!({
+            "ids": ["m1", "m2"],
+            "removeLabelIds": ["INBOX"]
+        }))
+        .unwrap();
+        assert_eq!(body["ids"], json!(["m1", "m2"]));
+        assert_eq!(body["removeLabelIds"], json!(["INBOX"]));
+        assert!(body.get("addLabelIds").is_none());
     }
 }

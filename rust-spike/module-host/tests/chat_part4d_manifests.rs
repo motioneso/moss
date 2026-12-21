@@ -29,7 +29,7 @@ fn all_part4d_tools_have_install_validated_schemas_examples_and_cards() {
             count += 1;
         }
     }
-    assert_eq!(count, 48);
+    assert_eq!(count, 52);
 }
 
 #[test]
@@ -49,8 +49,11 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
         "calendar.rescheduleEvent",
         "calendar.respondInvite",
         "connectors.startGoogleGuidance",
+        "email.archive",
         "email.draftReply",
+        "email.label",
         "email.listVisibleMessages",
+        "email.markRead",
         "gmail.getLiveMessage",
         "gmail.searchLive",
         "meals.day.edit",
@@ -100,7 +103,7 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
             let sends = ["send", "publish", "invite", "forward"]
                 .iter()
                 .any(|v| verb.starts_with(v));
-            let external_delete = name == "calendar.deleteEvent";
+            let external_delete = matches!(name.as_str(), "calendar.deleteEvent" | "email.trash");
             let risk = declaration["risk"].as_str().unwrap();
             if ["meals", "calendar", "connectors", "email", "web"].contains(&module)
                 && risk != "destructive"

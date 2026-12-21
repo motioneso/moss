@@ -19,6 +19,7 @@ pub mod grants;
 pub mod health;
 pub mod imap;
 pub mod live_tools;
+pub mod mail_actions;
 pub mod mail_sync;
 pub mod monitors;
 pub mod outlook;
@@ -155,6 +156,11 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
             true,
             &input["parameters"],
             input["approvalVersion"].as_str(),
+        ),
+        "runMailAction" => mail_actions::run(
+            host,
+            input["tool"].as_str().unwrap_or(""),
+            &input["parameters"],
         ),
         "createCalendarEvent" => calendar_writes::create(host, input),
         "deleteCalendarEvent" => calendar_writes::delete(host, input),
