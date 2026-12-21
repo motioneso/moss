@@ -5,7 +5,10 @@ use wasm_bindgen::JsCast;
 const CHECKBOXES: &str = ".tk-task__check input";
 
 fn document() -> web_sys::Document {
-    web_sys::window().expect("window").document().expect("document")
+    web_sys::window()
+        .expect("window")
+        .document()
+        .expect("document")
 }
 
 /// Position of the checkbox that has focus, among all checkboxes on the page.
@@ -23,7 +26,10 @@ pub async fn refocus_checkbox(index: u32) {
         _ => return,
     };
     let target = index.min(all.length() - 1);
-    if let Some(input) = all.item(target).and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok()) {
+    if let Some(input) = all
+        .item(target)
+        .and_then(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
+    {
         let _ = input.focus();
     }
 }

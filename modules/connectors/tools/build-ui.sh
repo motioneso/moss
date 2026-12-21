@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-ui_target="${CONNECTORS_UI_TARGET:-${CARGO_TARGET_DIR:-/tmp/moss-connectors-host}/connectors-ui}"
+ui_target="${CONNECTORS_UI_TARGET:-${CARGO_TARGET_DIR:-${MOSS_BUILD_ROOT:-/tmp}/moss-connectors-host}/connectors-ui}"
 ui_out="${CONNECTORS_UI_DIR:-$ui_target/web}"
 bindgen_target="${CONNECTORS_BINDGEN_TARGET:-$ui_target/bindgen}"
 CARGO_TARGET_DIR="$ui_target" cargo +1.95.0 build --locked --offline --release \
