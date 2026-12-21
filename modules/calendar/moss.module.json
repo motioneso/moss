@@ -649,6 +649,10 @@
     "calendar.createEvent": {
       "description": "Add a focus-time block to the person's own Google Calendar in the first free slot of the window, then show it in Calendar. Never double-books.",
       "risk": "write",
+      "approvalSwitch": {
+        "key": "add_event",
+        "label": "Add an event"
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -693,6 +697,10 @@
     "calendar.deleteEvent": {
       "description": "Delete one event from the person's own Google Calendar and remove it from Calendar. Outlook events are read-only.",
       "risk": "destructive",
+      "approvalSwitch": {
+        "key": "cancel_event",
+        "label": "Cancel an event"
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -724,6 +732,10 @@
     "calendar.rescheduleEvent": {
       "description": "Move one event without guests on the person's own Google Calendar and update it in Calendar.",
       "risk": "write",
+      "approvalSwitch": {
+        "key": "change_event",
+        "label": "Change an event"
+      },
       "inputSchema": {
         "type": "object",
         "properties": {

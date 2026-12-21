@@ -386,7 +386,7 @@ pub fn tool() -> moss_agents::gateway::ToolDef {
         name: WIRE_NAME.into(), module: Some("_moss".into()),
         description: "Read a file attached by the current user, using attachmentId from the attachments manifest. Images return viewable images. PDFs, Word DOCX and text return a page with totalChars and nextOffset; keep reading until nextOffset is absent. Use search for up to six case-insensitive matches and their offsets. Document extraction can return an explicit failure or truncation note when safety limits are reached; ask for a smaller valid document or a plain-text copy.".into(),
         input_schema: serde_json::json!({"type":"object","additionalProperties":false,"required":["attachmentId"],"properties":{"attachmentId":{"type":"string"},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":12000},"search":{"type":"string"}}}),
-        facts: ToolFacts { risk: Risk::Read, is_external: true, execution_auto: true, confirm_under_yolo: false, family: None },
+        facts: ToolFacts { risk: Risk::Read, is_external: true, execution_auto: true, confirm_under_yolo: false, switch: None, family: None },
     }
 }
 

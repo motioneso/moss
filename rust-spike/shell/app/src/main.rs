@@ -73,6 +73,7 @@ mod codex_login_io;
 mod codex_shared;
 mod codex_verify;
 mod digest_mail;
+mod ask_first_routes;
 mod heartbeat_reads;
 mod heartbeat_routes;
 mod module_admin;
@@ -788,6 +789,9 @@ fn main() {
         })));
         let private = private.merge(heartbeat_routes::routes(Arc::new(heartbeat_routes::Routes {
             database: platform.app.clone(),
+        })));
+        let private = private.merge(ask_first_routes::routes(Arc::new(ask_first_routes::Routes {
+            modules: modules.clone(),
         })));
         let private = private.merge(proactive_feedback::routes(Arc::new(
             proactive_feedback::Feedback::new(platform.app.clone(), Arc::new(proactive_scan::QueueSink(&HOST_JOBS)), &HOST_JOBS),

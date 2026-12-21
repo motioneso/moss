@@ -344,6 +344,7 @@
     "deleteCalendarEvent": "1.0.0",
     "rescheduleCalendarEvent": "1.0.0",
     "lookupCalendarEvent": "1.0.0",
+    "checkCalendarWrite": "1.0.0",
     "prepareChatAction": "1.0.0"
   },
   "icons": ["icons/connectors.svg"],
@@ -613,7 +614,11 @@
     },
     {
       "id": "connectors.email-writes",
-      "description": "The assistant can save a reply as a draft, and send one only after the person approves the exact text. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
+      "description": "The assistant can save a reply as a draft and send one. Each of these actions asks the person first by default, with the exact text on a card, and runs without a card only after the person turns that action's switch off. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
+    },
+    {
+      "id": "connectors.ask-first",
+      "description": "Gmail and Calendar actions have one ask-first switch each, named Save a draft, Send a reply, Add an event, Change an event and Cancel an event. Every switch starts on, so Moss shows a card and waits for a yes before acting, even when YOLO is on. With a switch off, Moss does that action without a card and shows a done receipt in chat. An action whose recipients Moss chose itself, such as an event with guests, still asks while the chat holds outside content like a read email. Moss can read the switches but cannot change them, and it refuses with a plain reason when no working connection exists. Every action, asked or not, is written to the action log. A settings screen for the switches comes later."
     },
     {
       "id": "connectors.outlook-calendar",
@@ -676,6 +681,10 @@
     "email.draftReply": {
       "description": "Save a reply to one cached email as a draft in the person's own mailbox. Input is the cached message id and the body only. The recipient, subject and thread come from the original message.",
       "risk": "write",
+      "approvalSwitch": {
+        "key": "save_draft",
+        "label": "Save a draft"
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -702,7 +711,11 @@
     },
     "email.sendReply": {
       "description": "Send a reply to one cached email from the person's own mailbox, to the original sender on the same thread. Sends only after the person approves the exact text shown.",
-      "risk": "destructive",
+      "risk": "outbound",
+      "approvalSwitch": {
+        "key": "send_reply",
+        "label": "Send a reply"
+      },
       "approvalVersion": true,
       "inputSchema": {
         "type": "object",

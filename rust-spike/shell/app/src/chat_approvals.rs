@@ -98,6 +98,16 @@ impl Book {
         refused
     }
 
+    /// The module and tool of one of `actor`'s records, so a decline can reach the action log.
+    pub fn action_of(&self, actor: &str, id: &str) -> Option<(String, String)> {
+        let record = self
+            .records
+            .iter()
+            .find(|r| r.id.to_string() == id && r.actor == actor)?;
+        let action = record.action.as_ref()?;
+        Some((action.module.clone(), action.tool.clone()))
+    }
+
     /// Answers one pending record for `actor`. Returns the runner id and whether to allow.
     /// A record that is not this actor's is reported as unknown.
     pub fn decide(

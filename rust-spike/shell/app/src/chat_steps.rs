@@ -655,6 +655,7 @@ mod tests {
                 is_external: false,
                 execution_auto: true,
                 confirm_under_yolo: false,
+                switch: None,
                 family: None,
             },
         }

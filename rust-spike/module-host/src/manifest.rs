@@ -228,6 +228,23 @@ pub struct Tool {
     pub input_schema: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<String>,
+    /// A per-person "ask me first" switch. Present means the tool is switched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_switch: Option<ApprovalSwitch>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApprovalSwitch {
+    /// Store and route key. Several tools may share one key, and so one switch.
+    pub key: String,
+    /// Settings label. Tools sharing a key must declare the same label.
+    pub label: String,
+    /// Recipients are always chosen by Moss (new email, forward).
+    #[serde(default)]
+    pub open_recipients: bool,
+    /// Input field whose non-empty list makes this call open-recipient (event guests).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_recipients_field: Option<String>,
 }
 impl Tool {
     fn permission_label(&self, name: &str) -> String {
@@ -271,6 +288,15 @@ pub enum ParameterKind {
     Flag,
     Count,
     Choice(BTreeSet<String>),
+}
+
+/// A switch key or input field name: lowercase letters, digits and underscores, led by a letter.
+fn switch_word(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.as_bytes()[0].is_ascii_lowercase()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 pub fn identifier(s: &str) -> bool {
@@ -328,6 +354,35 @@ pub const MAX_FUEL_REQUEST: u64 = 2_000_000_000;
 pub const MAX_CALL_LIMIT_REQUEST_MS: u64 = 120_000;
 
 impl Manifest {
+    /// Tools sharing a switch key must agree on its label, and a key must be a plain identifier.
+    pub(crate) fn validate_switches(&self) -> Result<()> {
+        let mut labels: BTreeMap<&str, &str> = BTreeMap::new();
+        for tool in self.tools.values() {
+            let Some(switch) = &tool.approval_switch else {
+                continue;
+            };
+            ensure!(
+                switch_word(&switch.key),
+                "An ask-first switch key is not a safe identifier"
+            );
+            ensure!(
+                !switch.label.trim().is_empty() && switch.label.len() <= 80,
+                "An ask-first switch needs a short label"
+            );
+            if let Some(field) = &switch.open_recipients_field {
+                ensure!(
+                    switch_word(field),
+                    "An ask-first switch names an unsafe recipient field"
+                );
+            }
+            let first = labels.entry(switch.key.as_str()).or_insert(&switch.label);
+            ensure!(
+                *first == switch.label,
+                "Tools sharing an ask-first switch must share its label"
+            );
+        }
+        Ok(())
+    }
     pub fn validate(&self, moss: &Version) -> Result<()> {
         self.validate_package()?;
         self.check_moss_version(moss)
@@ -343,6 +398,7 @@ impl Manifest {
     /// new release's host. Installation still checks compatibility through validate/read.
     pub(crate) fn validate_package(&self) -> Result<()> {
         crate::metadata::validate(self)?;
+        self.validate_switches()?;
         if let Some(fuel) = self.fuel_limit {
             ensure!(
                 (1..=MAX_FUEL_REQUEST).contains(&fuel),

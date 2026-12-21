@@ -571,15 +571,23 @@ impl Inner {
 
     fn decide(&self, actor: &str, id: &str, decision: Decision) -> Result<ChatThread, ChatError> {
         self.expire(Instant::now());
+        let mut rejected = None;
         {
             let mut st = self.state.lock().expect("chat lock");
             let writer = st.turn.as_ref().ok_or(ChatError::Closed)?.writer.clone();
+            let action = st.book.action_of(actor, id);
             let (runner_id, allow) = st.book.decide(actor, id, decision)?;
+            if let (false, Some(action)) = (allow, action) {
+                rejected = Some(action);
+            }
             send_line(
                 &writer,
                 &json!({"op":"answer","id":runner_id,"allow":allow}),
             )
             .map_err(|_| ChatError::Closed)?;
+        }
+        if let Some((module, tool)) = rejected {
+            self.tools.record_switched(&module, &tool, "rejected", "denied");
         }
         Ok(self.thread())
     }
@@ -592,9 +600,14 @@ impl Inner {
     ) -> Result<ChatThread, ChatError> {
         let now = Instant::now();
         self.expire(now);
+        let declined: Vec<(String, String)>;
         {
             let mut st = self.state.lock().expect("chat lock");
             let writer = st.turn.as_ref().ok_or(ChatError::Closed)?.writer.clone();
+            declined = declined_ids
+                .iter()
+                .filter_map(|id| st.book.action_of(actor, id))
+                .collect();
             let answers = st.book.decide_batch(actor, approved_ids, declined_ids)?;
             for (runner_id, allow) in answers {
                 send_line(
@@ -603,6 +616,9 @@ impl Inner {
                 )
                 .map_err(|_| ChatError::Closed)?;
             }
+        }
+        for (module, tool) in declined {
+            self.tools.record_switched(&module, &tool, "rejected", "denied");
         }
         Ok(self.thread())
     }
@@ -910,6 +926,7 @@ impl Inner {
                         self.app_actions.as_ref().map(|(_, _, r)| r),
                         name,
                         &m["arguments"],
+                        &|wire, key| switch_is_on(&*self.tools, &turn, wire, key),
                     );
                     if let Err(e) = send_line(
                         &writer,
@@ -932,7 +949,7 @@ impl Inner {
                     } else {
                         None
                     };
-                    let server_requires_approval = crate::chat_provenance::resolve_turn_call(
+                    let resolved = crate::chat_provenance::resolve_turn_call(
                         &turn.defs,
                         &*self.provenance,
                         turn_thread,
@@ -941,19 +958,29 @@ impl Inner {
                         self.app_actions.as_ref().map(|(_, _, r)| r),
                         wire_name,
                         &m["arguments"],
-                    )
-                    .is_some_and(|r| {
-                        r.refusal.is_none()
-                            && matches!(
-                                moss_agents::approvals::route(&r.tool_facts, &r.call_facts),
-                                moss_agents::approvals::Route::Confirm
-                                    | moss_agents::approvals::Route::YoloConfirm
-                            )
+                        &|wire, key| switch_is_on(&*self.tools, &turn, wire, key),
+                    );
+                    let routed = resolved.as_ref().and_then(|r| {
+                        r.refusal
+                            .is_none()
+                            .then(|| moss_agents::approvals::route(&r.tool_facts, &r.call_facts))
                     });
+                    let server_requires_approval = matches!(
+                        routed,
+                        Some(
+                            moss_agents::approvals::Route::Confirm
+                                | moss_agents::approvals::Route::YoloConfirm
+                        )
+                    );
+                    // A switched tool the person turned off runs through the host's own
+                    // switch-off door, which checks the switch again.
+                    let switch_off = resolved.as_ref().is_some_and(|r| r.tool_facts.switch.is_some())
+                        && routed == Some(moss_agents::approvals::Route::AutoRun);
                     let (ok, text) = match turn.dispatch_checked(
                         &m,
                         &*self.tools,
                         server_requires_approval,
+                        switch_off,
                         |module, tool, parameters| {
                             self.state.lock().expect("chat lock").book.consume(
                                 &self.account,
@@ -989,7 +1016,7 @@ impl Inner {
                                         st.completed.remove(0);
                                     }
                                 }
-                            } else if turn.plain_writes.contains(wire_name) {
+                            } else if turn.plain_writes.contains(wire_name) || switch_off {
                                 if let Some(done) = crate::chat_completed::from_reply(
                                     m["call_id"].as_str().unwrap_or_default(),
                                     &text,
@@ -1649,6 +1676,19 @@ impl ShellData for RunnerShellData {
     }
 }
 
+/// Whether the person's switch for `key` says to ask first, for the module that offered `wire`.
+/// Anything unknown asks.
+fn switch_is_on(
+    tools: &dyn crate::chat_tools::ChatTools,
+    turn: &ToolTurn,
+    wire: &str,
+    key: &str,
+) -> bool {
+    turn.offered
+        .get(wire)
+        .map_or(true, |module| tools.ask_first(module, key))
+}
+
 /// The socket owns this snapshot for exactly one turn. Only definitions sent in its chat op
 /// can select a module; the runner never supplies a module id or an actor.
 struct ToolTurn {
@@ -1689,13 +1729,14 @@ impl ToolTurn {
         event: &Value,
         tools: &dyn crate::chat_tools::ChatTools,
     ) -> Result<String, String> {
-        self.dispatch_checked(event, tools, false, |_, _, _| None)
+        self.dispatch_checked(event, tools, false, false, |_, _, _| None)
     }
     fn dispatch_checked(
         &mut self,
         event: &Value,
         tools: &dyn crate::chat_tools::ChatTools,
         requires_approval: bool,
+        switch_off: bool,
         approved: impl FnOnce(&str, &str, &Value) -> Option<chat_approvals::Action>,
     ) -> Result<String, String> {
         let id = event["call_id"].as_str().unwrap_or_default();
@@ -1715,9 +1756,25 @@ impl ToolTurn {
         let tool = name.replace('_', ".");
         let parameters = event["arguments"].clone();
         if let Some(action) = approved(module, &tool, &parameters) {
-            tools.run_approved(module, &tool, parameters, action.version.as_deref())
+            let result = tools.run_approved(module, &tool, parameters, action.version.as_deref());
+            tools.record_switched(
+                module,
+                &tool,
+                "confirmed",
+                if result.is_ok() { "success" } else { "failed" },
+            );
+            result
         } else if requires_approval {
             Err("This action requires an approved card before it can run.".into())
+        } else if switch_off {
+            let result = tools.run_switch_off(module, &tool, parameters);
+            tools.record_switched(
+                module,
+                &tool,
+                "auto",
+                if result.is_ok() { "success" } else { "failed" },
+            );
+            result
         } else {
             tools.run(module, &tool, parameters)
         }

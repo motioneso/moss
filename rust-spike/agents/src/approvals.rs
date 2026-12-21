@@ -44,6 +44,35 @@ pub struct ToolFacts {
     /// The declared family, if any; `None` inside `Some` means declared but unreadable.
     #[serde(default)]
     pub family: Option<Option<FamilyFacts>>,
+    /// The tool's per-person "ask me first" switch, when its module declares one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switch: Option<SwitchFacts>,
+}
+
+/// What the module declared about a switched tool. Only the switch's key and how the tool's
+/// recipients are fixed travel here; whether the switch is on is read fresh for every call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwitchFacts {
+    pub key: String,
+    /// Recipients are always chosen by Moss (new email, forward).
+    #[serde(default)]
+    pub open_recipients: bool,
+    /// Input field whose non-empty list makes one call open-recipient (event guests).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_recipients_field: Option<String>,
+}
+
+impl SwitchFacts {
+    /// Whether this call sends to an address Moss chose rather than one the original fixed.
+    pub fn open_for(&self, arguments: &serde_json::Value) -> bool {
+        self.open_recipients
+            || self.open_recipients_field.as_deref().is_some_and(|field| {
+                arguments
+                    .get(field)
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|list| !list.is_empty())
+            })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -66,6 +95,12 @@ pub struct CallFacts {
     /// The person marked that outside content as trusted.
     #[serde(default)]
     pub marked: bool,
+    /// For a switched tool: whether the person's switch is on. Missing reads as on.
+    #[serde(default)]
+    pub ask_first: Option<bool>,
+    /// For a switched tool: this call sends to an address Moss chose.
+    #[serde(default)]
+    pub open_recipients: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,12 +188,41 @@ pub fn family_allows_auto_run(tool: &ToolFacts, per_call_resolved: bool) -> bool
     }
 }
 
+/// What a switched tool does. Rows 2-4 of the decision table: the switch on asks (YOLO and
+/// the risk class do not matter), the switch off asks only when Moss chose the recipient and the
+/// chat holds outside content, otherwise it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwitchedDecision {
+    Card,
+    Run,
+}
+
+pub fn route_switched(ask_first: bool, open_recipients: bool, tainted: bool) -> SwitchedDecision {
+    if ask_first || (open_recipients && tainted) {
+        SwitchedDecision::Card
+    } else {
+        SwitchedDecision::Run
+    }
+}
+
 pub fn route(tool: &ToolFacts, call: &CallFacts) -> Route {
     if call.force_confirm {
         return Route::Confirm;
     }
     if tool.risk == Risk::Read && !call.confirm_when_tainted {
         return Route::AutoRun;
+    }
+    // The one narrow lift: only a tool that declared a switch, and only for a call the shell
+    // resolved with the person's own switch. No saved choice means ask.
+    if tool.switch.is_some() && tool.risk != Risk::Read {
+        return match route_switched(
+            call.ask_first.unwrap_or(true),
+            call.open_recipients,
+            call.tainted,
+        ) {
+            SwitchedDecision::Card => Route::Confirm,
+            SwitchedDecision::Run => Route::AutoRun,
+        };
     }
     let yolo = tool.risk != Risk::Read && call.yolo;
     let yolo_runs =
@@ -194,6 +258,7 @@ mod tests {
             is_external: false,
             execution_auto: true,
             confirm_under_yolo: false,
+            switch: None,
             family: Some(Some(FamilyFacts {
                 default_tier: Tier::TrustedAuto,
                 allowed_tiers: vec![Tier::TrustedAuto, Tier::AlwaysConfirm],
@@ -257,6 +322,7 @@ mod tests {
             is_external: false,
             execution_auto: true,
             confirm_under_yolo: false,
+            switch: None,
             family: None,
         };
         assert!(!family_allows_auto_run(&tool, true));
@@ -266,5 +332,78 @@ mod tests {
             ..Default::default()
         };
         assert_ne!(route(&tool, &call), Route::YoloRun);
+    }
+
+    fn switched(risk: Risk, open_recipients: bool, field: Option<&str>) -> ToolFacts {
+        ToolFacts {
+            switch: Some(SwitchFacts {
+                key: "send_reply".into(),
+                open_recipients,
+                open_recipients_field: field.map(str::to_owned),
+            }),
+            ..tool(risk)
+        }
+    }
+
+    #[test]
+    fn a_switched_tool_with_the_switch_on_or_unset_gets_a_card_even_under_yolo() {
+        for risk in [Risk::Write, Risk::Outbound, Risk::Destructive] {
+            for ask_first in [Some(true), None] {
+                let call = CallFacts {
+                    yolo: true,
+                    per_call_resolved: true,
+                    ask_first,
+                    ..Default::default()
+                };
+                assert_eq!(route(&switched(risk, false, None), &call), Route::Confirm);
+            }
+        }
+    }
+
+    #[test]
+    fn a_switched_tool_with_the_switch_off_runs_even_when_outbound_or_destructive() {
+        for risk in [Risk::Write, Risk::Outbound, Risk::Destructive] {
+            let call = CallFacts {
+                ask_first: Some(false),
+                ..Default::default()
+            };
+            assert_eq!(route(&switched(risk, false, None), &call), Route::AutoRun);
+        }
+    }
+
+    #[test]
+    fn an_open_recipient_call_with_outside_content_gets_a_card_even_with_the_switch_off() {
+        let call = |open_recipients, tainted| CallFacts {
+            ask_first: Some(false),
+            open_recipients,
+            tainted,
+            ..Default::default()
+        };
+        let t = switched(Risk::Outbound, true, None);
+        assert_eq!(route(&t, &call(true, true)), Route::Confirm);
+        assert_eq!(route(&t, &call(true, false)), Route::AutoRun);
+        assert_eq!(route(&t, &call(false, true)), Route::AutoRun);
+    }
+
+    #[test]
+    fn the_recipient_field_decides_per_call() {
+        let facts = SwitchFacts {
+            key: "add_event".into(),
+            open_recipients: false,
+            open_recipients_field: Some("guests".into()),
+        };
+        assert!(facts.open_for(&serde_json::json!({"guests":["a@example.com"]})));
+        assert!(!facts.open_for(&serde_json::json!({"guests":[]})));
+        assert!(!facts.open_for(&serde_json::json!({})));
+    }
+
+    #[test]
+    fn a_tool_without_a_switch_ignores_the_switch_facts() {
+        let call = CallFacts {
+            ask_first: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(route(&tool(Risk::Destructive), &call), Route::Confirm);
+        assert_eq!(route(&tool(Risk::Outbound), &call), Route::Confirm);
     }
 }

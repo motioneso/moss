@@ -196,3 +196,30 @@ fn shipping_startup_catalog_builds_and_searches_plain_words() {
         "blocked routes must never appear in find_actions: {blocked_search:?}"
     );
 }
+
+#[test]
+fn chat_can_read_the_ask_first_switches_but_never_change_them_or_the_draft_tier() {
+    use axum::http::Method;
+    let catalog = build_shipping_catalog().expect("shipping catalog must validate cleanly");
+    for path in [
+        "/api/me/ask-first/connectors",
+        "/api/m/email/ask-first",
+        "/api/m/calendar/ask-first",
+    ] {
+        let (entry, _) = catalog
+            .match_request(&Method::GET, path)
+            .unwrap_or_else(|| panic!("GET {path} is not in the catalog"));
+        assert_eq!(entry.class, RouteChatClass::Read, "{path}");
+    }
+    for path in [
+        "/api/me/ask-first/connectors/send_reply",
+        "/api/m/email/ask-first/send_reply",
+        "/api/m/calendar/ask-first/add_event",
+        "/api/m/email/draft-policy",
+    ] {
+        let (entry, _) = catalog
+            .match_request(&Method::PUT, path)
+            .unwrap_or_else(|| panic!("PUT {path} is not in the catalog"));
+        assert_eq!(entry.class, RouteChatClass::Blocked, "{path}");
+    }
+}

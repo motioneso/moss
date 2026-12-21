@@ -1,11 +1,11 @@
 //! Build the current account's offered list for each chat op.
 use moss_agents::gateway::PreparationError;
 use moss_agents::{
-    approvals::{FamilyFacts, Risk, Tier, ToolFacts},
+    approvals::{FamilyFacts, Risk, SwitchFacts, Tier, ToolFacts},
     gateway::ToolDef,
 };
 use moss_module_host::chat_tools::{CardBuildError, ChatToolRule};
-use safety_core::access::AccessContext;
+use safety_core::{access::AccessContext, db::DataContext};
 use std::sync::Arc;
 
 fn preparation_error(message: &str) -> PreparationError {
@@ -44,6 +44,23 @@ pub trait ChatTools: Send + Sync {
     }
     fn run(&self, module: &str, tool: &str, arguments: serde_json::Value)
         -> Result<String, String>;
+    /// Whether the person's own switch for this key says to ask first. Anything unknown asks.
+    fn ask_first(&self, _module: &str, _key: &str) -> bool {
+        true
+    }
+    /// Runs a switched tool the shell found switched off. The module host re-reads the switch
+    /// itself and refuses unless it is off.
+    fn run_switch_off(
+        &self,
+        _: &str,
+        _: &str,
+        _: serde_json::Value,
+    ) -> Result<String, String> {
+        Err("Switched tools are unavailable".into())
+    }
+    /// Leaves one owner-only action-log row for a switched tool: `auto` when the switch was
+    /// off, `confirmed` or `rejected` after a card. Never holds message text.
+    fn record_switched(&self, _module: &str, _tool: &str, _mode: &str, _outcome: &str) {}
 }
 pub type Source = Arc<dyn ChatTools>;
 struct InstalledTools {
@@ -144,6 +161,11 @@ impl ChatTools for InstalledTools {
                         is_external: false,
                         execution_auto: !matches!(def.rule, ChatToolRule::Card { .. }),
                         confirm_under_yolo: false,
+                        switch: def.approval_switch.map(|s| SwitchFacts {
+                            key: s.key,
+                            open_recipients: s.open_recipients,
+                            open_recipients_field: s.open_recipients_field,
+                        }),
                         family: Some(Some(FamilyFacts {
                             default_tier: Tier::TrustedAuto,
                             allowed_tiers: vec![Tier::TrustedAuto, Tier::AlwaysConfirm],
@@ -248,6 +270,88 @@ impl ChatTools for InstalledTools {
             .run_approved_chat_tool(&self.access, module, tool, arguments, version)
             .map(|v| v.to_string())
             .map_err(|_| "The approved action could not run. Ask Moss again.".into())
+    }
+    fn ask_first(&self, module: &str, key: &str) -> bool {
+        let Some(app) = self
+            .modules
+            .lock()
+            .ok()
+            .and_then(|m| m.as_ref().map(|m| m.application.clone()))
+        else {
+            return true;
+        };
+        app.installer
+            .ask_first(&self.access, module, key)
+            .unwrap_or(true)
+    }
+    fn run_switch_off(
+        &self,
+        module: &str,
+        tool: &str,
+        arguments: serde_json::Value,
+    ) -> Result<String, String> {
+        let app = self
+            .modules
+            .lock()
+            .map_err(|_| "Module host is busy")?
+            .as_ref()
+            .map(|m| m.application.clone())
+            .ok_or("Module host unavailable")?;
+        app.installer
+            .run_switch_off_chat_tool(&self.access, module, tool, arguments)
+            .map(|v| v.to_string())
+            .map_err(|error| {
+                error
+                    .downcast_ref::<CardBuildError>()
+                    .map(|error| error.message.clone())
+                    .unwrap_or_else(|| "The action could not run. Ask Moss again.".into())
+            })
+    }
+    fn record_switched(&self, module: &str, tool: &str, mode: &str, outcome: &str) {
+        let Some(app) = self
+            .modules
+            .lock()
+            .ok()
+            .and_then(|m| m.as_ref().map(|m| m.application.clone()))
+        else {
+            return;
+        };
+        let Some((key, risk)) = app.installer.switched_tool(module, tool) else {
+            return;
+        };
+        let (database, access) = (self.database.clone(), self.access.clone());
+        let (module, tool, mode, outcome) = (
+            module.to_owned(),
+            tool.to_owned(),
+            mode.to_owned(),
+            outcome.to_owned(),
+        );
+        let written = self.block_on(async move {
+            let cx = DataContext::open(&database, &access).await.map_err(|_| ())?;
+            cx.db()
+                .execute(
+                    "INSERT INTO app.moss_action_audit_log \
+                       (id, owner_user_id, tool_module_id, tool_name, action_family_id, \
+                        action_kind, approval_mode, outcome, source_surface) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'chat')",
+                    &[
+                        &uuid::Uuid::new_v4(),
+                        &access.actor_user_id(),
+                        &module,
+                        &tool,
+                        &key,
+                        &risk,
+                        &mode,
+                        &outcome,
+                    ],
+                )
+                .await
+                .map_err(|_| ())?;
+            cx.commit().await.map_err(|_| ())
+        });
+        if written.is_err() {
+            eprintln!("moss-server: could not write a switched action to the action log");
+        }
     }
     fn run(
         &self,

@@ -243,6 +243,7 @@ fn approval_describes_changed_credential_tool_and_install_scope() {
         "save".into(),
         Tool {
             approval_version: false,
+            approval_switch: None,
             input_schema: None,
             card: None,
             description: "Save".into(),
@@ -279,6 +280,7 @@ fn target_approval_requirement_changes_are_visible_to_install_approval() {
             description: "Save".into(),
             risk: "write".into(),
             approval_version: false,
+            approval_switch: None,
             input_schema: None,
             card: None,
         },

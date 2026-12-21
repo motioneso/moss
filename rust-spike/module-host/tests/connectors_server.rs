@@ -869,6 +869,53 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
         assert_eq!(sealed, 1, "the stored secret should be one sealed envelope");
     });
     println!("PASS Connectors routes on the real server: sign-in required, providers, create, list, grants, edit, admin list, unknown account 404, revoke; marker secret absent from every response, the server log, and every job, audit and account row");
+    {
+        // Ask-first switches over the real server: every switch starts on, a saved choice sticks,
+        // and a bad body or unknown key is refused.
+        let url = format!("{origin}/api/me/ask-first/connectors");
+        let get = || {
+            let r = client
+                .get(&url)
+                .header("origin", &origin)
+                .header("cookie", &cookie)
+                .send()
+                .unwrap();
+            (r.status().as_u16(), json_of(&r.text().unwrap_or_default()))
+        };
+        let put = |key: &str, body: Value| {
+            client
+                .put(format!("{url}/{key}"))
+                .header("origin", &origin)
+                .header("cookie", &cookie)
+                .json(&body)
+                .send()
+                .unwrap()
+                .status()
+                .as_u16()
+        };
+        let (status, list) = get();
+        let rows = list.as_array().cloned().unwrap_or_default();
+        assert_eq!(status, 200, "{list}");
+        assert!(rows.len() >= 2, "switches listed: {list}");
+        assert!(rows.iter().all(|r| r["ask"] == true), "all start on: {list}");
+        println!("PASS ask-first: {} switches listed, all on", rows.len());
+        let key = rows[0]["key"].as_str().unwrap().to_string();
+        assert_eq!(put(&key, json!({"ask": false})), 200);
+        let (_, after) = get();
+        let saved: Vec<_> = after
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["ask"] == false)
+            .collect();
+        assert_eq!(saved.len(), 1, "exactly one switch turned off: {after}");
+        println!("PASS ask-first: one switch turned off and read back off");
+        assert_eq!(put(&key, json!({"ask": true})), 200);
+        assert!(get().1.as_array().unwrap().iter().all(|r| r["ask"] == true));
+        assert_eq!(put(&key, json!({"ask": "no"})), 400);
+        assert_eq!(put("no_such_switch", json!({"ask": false})), 404);
+        println!("PASS ask-first: switched back on, bad body 400, unknown switch 404");
+    }
     let screen_url = format!("{origin}/api/modules/connectors/screen?path=/settings/connections");
     assert_eq!(client.get(&screen_url).send().unwrap().status(), 401);
     let screen: Value = client
