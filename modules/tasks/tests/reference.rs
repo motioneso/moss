@@ -12,12 +12,14 @@ impl Host for Rows {
         if !query.to_string().contains(TASK) {
             return Ok(json!([]));
         }
-        Ok(json!([{"id":TASK,"owner_user_id":"o","list_id":"l","parent_task_id":null,
+        Ok(
+            json!([{"id":TASK,"owner_user_id":"o","list_id":"l","parent_task_id":null,
             "title":"Secret title","description":"Secret body","status":"todo","priority":null,
             "position":0,"due_at":"2026-11-09T10:00:00.000Z","do_at":null,"effort":null,
             "source":"user","source_ref":null,"completed_at":null,"created_at":stamp,
             "updated_at":stamp,"suggestion_metadata":null,"recurrence":null,
-            "recurrence_series_id":null}]))
+            "recurrence_series_id":null}]),
+        )
     }
 }
 

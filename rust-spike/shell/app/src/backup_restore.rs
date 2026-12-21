@@ -103,10 +103,10 @@ pub fn start(instance: &Path, id: &str, words: &str) -> Result<Value, &'static s
         FAILED
     })?;
     let input = json!({"id":id,"words":words});
-    if !child
+    if child
         .stdin
         .take()
-        .is_some_and(|mut stdin| stdin.write_all(input.to_string().as_bytes()).is_ok())
+        .is_none_or(|mut stdin| stdin.write_all(input.to_string().as_bytes()).is_err())
     {
         let _ = child.kill();
         let _ = child.wait();

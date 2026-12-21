@@ -13,7 +13,10 @@ fn main() {
     let mut out = Vec::new();
     for case in cases {
         if let Some(seed) = case["seed"].as_object() {
-            host = host.with_message(seed["id"].as_str().unwrap(), seed["subject"].as_str().unwrap());
+            host = host.with_message(
+                seed["id"].as_str().unwrap(),
+                seed["subject"].as_str().unwrap(),
+            );
             continue;
         }
         let (path, id) = route_of(case["url"].as_str().unwrap());
