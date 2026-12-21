@@ -258,6 +258,7 @@ async fn gmail(
 }
 
 const GMAIL_BATCH_MAX: usize = 50;
+const GMAIL_TRASH_MAX: usize = 10;
 const GMAIL_LABEL_NAME_MAX: usize = 200;
 
 fn gmail_string_list(p: &Value, key: &str) -> Vec<String> {
@@ -323,6 +324,8 @@ async fn gmail_batch_modify(
 }
 
 /// Moves messages to Gmail Trash one call per id. Never calls permanent delete.
+/// If a later call fails or times out after some messages were already trashed, returns
+/// `result: "partial"` with the already-trashed ids so the caller never reports a false failure.
 async fn gmail_trash(
     cx: &DataContext,
     cipher: &JsonSecretCipher,
@@ -331,8 +334,8 @@ async fn gmail_trash(
     deadline: Instant,
 ) -> Result<Answer> {
     let ids = gmail_string_list(p, "ids");
-    if ids.is_empty() || ids.len() > GMAIL_BATCH_MAX {
-        bail!("Between 1 and {GMAIL_BATCH_MAX} message ids are required");
+    if ids.is_empty() || ids.len() > GMAIL_TRASH_MAX {
+        bail!("Between 1 and {GMAIL_TRASH_MAX} message ids are required");
     }
     let mut trashed = Vec::with_capacity(ids.len());
     for id in &ids {
@@ -356,8 +359,26 @@ async fn gmail_trash(
         .await?;
         match sent {
             Ok(r) if (200..300).contains(&r.status) => trashed.push(id.clone()),
-            Ok(r) => return Ok(Err(refused(&r, "gmail-trash"))),
-            Err(failure) => return Ok(Err(failure)),
+            Ok(r) => {
+                if !trashed.is_empty() {
+                    return Ok(Ok(json!({
+                        "result": "partial",
+                        "trashedIds": trashed,
+                        "status": r.status,
+                    })));
+                }
+                return Ok(Err(refused(&r, "gmail-trash")));
+            }
+            Err(failure) => {
+                if !trashed.is_empty() {
+                    return Ok(Ok(json!({
+                        "result": "partial",
+                        "trashedIds": trashed,
+                        "signIn": failure.sign_in,
+                    })));
+                }
+                return Ok(Err(failure));
+            }
         }
     }
     Ok(Ok(json!({"result":"ok","trashedIds":trashed})))

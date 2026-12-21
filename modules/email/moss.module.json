@@ -356,6 +356,17 @@
           "class": "prerequisite",
           "description": "No active Google account with Gmail modification permission and Email enabled is connected",
           "remediationRef": "email-connect-google"
+        },
+        {
+          "code": "mail-action-failed",
+          "class": "transient",
+          "description": "Updating Gmail failed or only part of a batch completed; try again for any remaining messages",
+          "remediationRef": "email-connect-google"
+        },
+        {
+          "code": "email-message-not-found",
+          "class": "validation",
+          "description": "One or more requested messages no longer exist in the person's cached mailbox"
         }
       ],
       "remediations": [
@@ -534,7 +545,7 @@
       "card": "prepareChatAction"
     },
     "email.trash": {
-      "description": "Move one or more Gmail messages to Trash. Never permanently deletes mail.",
+      "description": "Move up to 10 Gmail messages to Trash. Never permanently deletes mail.",
       "risk": "destructive",
       "approvalSwitch": {
         "key": "trash",
@@ -545,12 +556,12 @@
         "properties": {
           "messageIds": {
             "type": "array",
-            "description": "Cached message ids from email.listVisibleMessages.",
+            "description": "Cached message ids from email.listVisibleMessages (at most 10 per call).",
             "items": {
               "type": "string",
               "maxLength": 200
             },
-            "maxItems": 50
+            "maxItems": 10
           }
         },
         "required": ["messageIds"],

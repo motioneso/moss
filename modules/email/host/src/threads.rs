@@ -158,7 +158,7 @@ async fn reply(cx: &DataContext, p: &Value) -> Result<Value> {
         let sql = format!("{select} AND m.id = $1");
         cx.db().query_opt(&sql, &[&id]).await?
     } else {
-        let sql = format!("{select} AND m.external_id = $1 LIMIT 1");
+        let sql = format!("{select} AND m.external_id = $1 ORDER BY m.received_at DESC, m.id LIMIT 1");
         cx.db().query_opt(&sql, &[&raw]).await?
     };
     Ok(row.map_or(Value::Null, |row| row.get(0)))

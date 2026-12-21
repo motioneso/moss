@@ -10,8 +10,14 @@ use serde_json::{json, Value};
 
 const GMAIL_MODIFY_SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
 const MAX_BATCH: usize = 50;
+const MAX_TRASH_BATCH: usize = 10;
 const MAX_CHANGED_ROWS: usize = 32;
 const MAX_LABEL_LEN: usize = 200;
+
+const SAFE_SYSTEM_LABELS: &[&str] = &["STARRED", "IMPORTANT"];
+const RESERVED_SYSTEM_LABELS: &[&str] = &[
+    "TRASH", "SPAM", "INBOX", "UNREAD", "SENT", "DRAFT", "CHAT",
+];
 
 const GONE: &str = "That message isn't in your inbox anymore — it may have been removed.";
 const CONNECT: &str = "Connect Google in Settings to use Gmail mail actions.";
@@ -23,6 +29,8 @@ const DISABLED: &str = "Email access is disabled for this Google account in Sett
 const REFRESH: &str = "Couldn't refresh your Google access — reconnect Google in Settings.";
 const FAILED: &str = "Couldn't update Gmail right now — try again.";
 const LABEL_FAILED: &str = "Couldn't read or create that Gmail label right now — try again.";
+const RESERVED_LABEL: &str =
+    "System labels like Trash, Spam, Inbox, Unread, Sent, or Draft can't be applied with Label — use the dedicated action instead.";
 const MIXED_ACCOUNTS: &str = "All messages in one action must belong to the same Gmail account.";
 
 struct ResolvedMessage {
@@ -41,7 +49,7 @@ fn clean(value: &str) -> String {
     value.replace(['\r', '\n'], " ").trim().to_string()
 }
 
-fn parse_ids(parameters: &Value) -> std::result::Result<Vec<String>, Error> {
+fn parse_ids(parameters: &Value, max: usize) -> std::result::Result<Vec<String>, Error> {
     let Some(raw) = parameters["messageIds"].as_array() else {
         return Err(Error::new(400, "messageIds must be a non-empty list"));
     };
@@ -57,13 +65,26 @@ fn parse_ids(parameters: &Value) -> std::result::Result<Vec<String>, Error> {
     if ids.is_empty() {
         return Err(Error::new(400, "At least one messageId is required"));
     }
-    if ids.len() > MAX_BATCH {
+    if ids.len() > max {
         return Err(Error::new(
             400,
-            format!("At most {MAX_BATCH} messages can be changed in one action"),
+            format!("At most {max} messages can be changed in one action"),
         ));
     }
     Ok(ids)
+}
+
+fn max_batch_for(tool: &str) -> usize {
+    if tool == "email.trash" {
+        MAX_TRASH_BATCH
+    } else {
+        MAX_BATCH
+    }
+}
+
+fn is_reserved_system_label(name: &str) -> bool {
+    let upper = name.trim().to_ascii_uppercase();
+    RESERVED_SYSTEM_LABELS.contains(&upper.as_str()) || upper.starts_with("CATEGORY_")
 }
 
 fn parse_read_flag(parameters: &Value) -> std::result::Result<bool, Error> {
@@ -130,7 +151,7 @@ fn resolve(
         }
         if let Some(expected) = &account_id {
             if expected != &msg_account {
-                return Err(Error::new(400, MIXED_ACCOUNTS));
+                return Ok(Err(("mail-action-failed", MIXED_ACCOUNTS)));
             }
         } else {
             account_id = Some(msg_account);
@@ -164,8 +185,18 @@ fn resolve(
     }))
 }
 
+fn is_label_allowed(label: &Value) -> bool {
+    let kind = label["type"].as_str().unwrap_or("user");
+    if kind == "user" {
+        return true;
+    }
+    label["id"]
+        .as_str()
+        .is_some_and(|id| SAFE_SYSTEM_LABELS.contains(&id))
+}
+
 fn find_label(labels: &[Value], name: &str) -> Option<(String, String)> {
-    let exact = labels.iter().find_map(|l| {
+    let exact = labels.iter().filter(|l| is_label_allowed(l)).find_map(|l| {
         let id = l["id"].as_str()?;
         let lname = l["name"].as_str()?;
         (lname == name).then(|| (id.to_string(), lname.to_string()))
@@ -173,7 +204,7 @@ fn find_label(labels: &[Value], name: &str) -> Option<(String, String)> {
     if exact.is_some() {
         return exact;
     }
-    labels.iter().find_map(|l| {
+    labels.iter().filter(|l| is_label_allowed(l)).find_map(|l| {
         let id = l["id"].as_str()?;
         let lname = l["name"].as_str()?;
         lname
@@ -234,14 +265,18 @@ fn batch_fields(messages: &[ResolvedMessage], include_date: bool) -> Vec<Value> 
 
 /// Builds the approval card for a mail action without writing anything to Gmail.
 pub fn prepare(host: &impl Host, tool: &str, parameters: &Value) -> Result<Value> {
-    let ids = parse_ids(parameters)?;
+    let ids = parse_ids(parameters, max_batch_for(tool))?;
     let read_flag = if tool == "email.markRead" {
         Some(parse_read_flag(parameters)?)
     } else {
         None
     };
     let label_name = if tool == "email.label" {
-        Some(parse_label_name(parameters)?)
+        let name = parse_label_name(parameters)?;
+        if is_reserved_system_label(&name) {
+            return Err(Error::new(409, RESERVED_LABEL));
+        }
+        Some(name)
     } else {
         None
     };
@@ -307,7 +342,7 @@ pub fn prepare(host: &impl Host, tool: &str, parameters: &Value) -> Result<Value
             } else {
                 "Label this email?"
             };
-            let mut fields = if is_batch {
+            let fields = if is_batch {
                 let mut rows = vec![json!({"label": "Label", "value": label_display})];
                 if remove_inbox {
                     rows.push(json!({"label": "Move", "value": "Remove from Inbox"}));
@@ -322,7 +357,6 @@ pub fn prepare(host: &impl Host, tool: &str, parameters: &Value) -> Result<Value
                 }
                 rows
             };
-            let _ = &mut fields;
             (title, fields)
         }
         _ => return Err(Error::new(400, "Unknown email action")),
@@ -400,14 +434,18 @@ pub fn run(host: &impl Host, tool: &str, parameters: &Value) -> Result<Value> {
         "email.trash" => "trash",
         _ => return Err(Error::new(404, "Unknown email action")),
     };
-    let ids = parse_ids(parameters)?;
+    let ids = parse_ids(parameters, max_batch_for(tool))?;
     let read_flag = if tool == "email.markRead" {
         Some(parse_read_flag(parameters)?)
     } else {
         None
     };
     let label_name = if tool == "email.label" {
-        Some(parse_label_name(parameters)?)
+        let name = parse_label_name(parameters)?;
+        if is_reserved_system_label(&name) {
+            return Ok(outcome_err(action, "mail-label-missing", RESERVED_LABEL));
+        }
+        Some(name)
     } else {
         None
     };
@@ -547,10 +585,10 @@ pub fn run(host: &impl Host, tool: &str, parameters: &Value) -> Result<Value> {
                 let (code, msg) = map_write_error(&wrote);
                 return Ok(outcome_err(action, code, msg));
             }
-            let after = if remove_inbox {
-                format!("Moved to {resolved_name}")
+            let (before, after) = if remove_inbox {
+                ("In Inbox", format!("Moved to {resolved_name}"))
             } else {
-                format!("Labeled {resolved_name}")
+                ("Not labeled", format!("Labeled {resolved_name}"))
             };
             Ok(json!({
                 "data": {
@@ -560,7 +598,7 @@ pub fn run(host: &impl Host, tool: &str, parameters: &Value) -> Result<Value> {
                     "labelName": resolved_name,
                     "createdLabel": created_label,
                     "count": ctx.messages.len(),
-                    "changed": changed_rows(&ctx.messages, "No label change", &after),
+                    "changed": changed_rows(&ctx.messages, before, &after),
                 }
             }))
         }
@@ -574,6 +612,33 @@ pub fn run(host: &impl Host, tool: &str, parameters: &Value) -> Result<Value> {
                     "ids": external_ids,
                 }),
             )?;
+            if wrote["result"] == "partial" {
+                let total = external_ids.len();
+                let trashed_ids: Vec<&str> = wrote["trashedIds"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
+                let trashed_msgs: Vec<ResolvedMessage> = ctx
+                    .messages
+                    .into_iter()
+                    .filter(|m| trashed_ids.contains(&m.external_id.as_str()))
+                    .collect();
+                let moved = trashed_msgs.len();
+                return Ok(json!({
+                    "data": {
+                        "ok": false,
+                        "action": action,
+                        "code": "mail-action-failed",
+                        "count": moved,
+                        "message": format!(
+                            "Moved {moved} of {total} messages to Trash before Gmail stopped answering — try again for the rest."
+                        ),
+                        "changed": changed_rows(&trashed_msgs, "In mailbox", "Moved to Trash"),
+                    }
+                }));
+            }
             if wrote["result"] != "ok" {
                 let (code, msg) = map_write_error(&wrote);
                 return Ok(outcome_err(action, code, msg));
@@ -883,5 +948,62 @@ mod tests {
         assert_eq!(unread_out["data"]["ok"], true);
         assert_eq!(unread_out["data"]["changed"][0]["after"], "Unread");
         assert_eq!(h2.writes()[0].1["addLabelIds"], json!(["UNREAD"]));
+    }
+
+    #[test]
+    fn label_refuses_reserved_system_labels_like_trash_and_spam_before_any_card() {
+        let mut h = FakeHost::google();
+        h.labels = json!([
+            {"id": "TRASH", "name": "TRASH", "type": "system"},
+            {"id": "SPAM", "name": "SPAM", "type": "system"},
+            {"id": "STARRED", "name": "STARRED", "type": "system"}
+        ]);
+        for forbidden in ["Trash", "TRASH", "Spam", "INBOX", "CATEGORY_PROMOTIONS"] {
+            let err = prepare(
+                &h,
+                "email.label",
+                &json!({"messageIds": ["c1"], "label": forbidden}),
+            )
+            .unwrap_err();
+            assert_eq!(err.status, 409, "{forbidden}");
+            assert!(h.writes().is_empty(), "{forbidden} must not write");
+
+            let out = run(
+                &h,
+                "email.label",
+                &json!({"messageIds": ["c1"], "label": forbidden}),
+            )
+            .unwrap();
+            assert_eq!(out["data"]["ok"], false, "{forbidden}");
+            assert!(h.writes().is_empty(), "{forbidden} must not write");
+        }
+        // Safe system labels (STARRED) are still allowed.
+        let ok = run(
+            &h,
+            "email.label",
+            &json!({"messageIds": ["c1"], "label": "STARRED"}),
+        )
+        .unwrap();
+        assert_eq!(ok["data"]["ok"], true);
+        assert_eq!(ok["data"]["labelId"], "STARRED");
+    }
+
+    #[test]
+    fn partial_trash_reports_already_moved_messages_and_enforces_ten_message_cap() {
+        let mut h = FakeHost::google();
+        h.write_reply = json!({"result": "partial", "trashedIds": ["gm-1"]});
+        let out = run(&h, "email.trash", &json!({"messageIds": ["c1", "c2"]})).unwrap();
+        assert_eq!(out["data"]["ok"], false);
+        assert_eq!(out["data"]["code"], "mail-action-failed");
+        assert_eq!(out["data"]["count"], 1);
+        assert_eq!(out["data"]["changed"].as_array().unwrap().len(), 1);
+        assert!(out["data"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("1 of 2"));
+
+        let eleven: Vec<String> = (1..=11).map(|i| format!("c{i}")).collect();
+        let err = prepare(&h, "email.trash", &json!({"messageIds": eleven})).unwrap_err();
+        assert_eq!(err.status, 400);
     }
 }
