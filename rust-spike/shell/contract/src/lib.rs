@@ -505,3 +505,50 @@ mod mute_result_tests {
 
 pub mod notifications;
 pub mod settings;
+
+const HERDR_SETUP_PREFIXES: &[&str] = &[
+    "You are the coordinator of one space in Herdr",
+    "You are the assistant for one space in Herdr",
+];
+
+const HERDR_SETUP_CLOSERS: &[&str] = &[
+    "If the person's first message follows these instructions, it is your first ask: start on it. Otherwise say in one short line that you are ready, then wait for the person.",
+    "Otherwise say in one short line that you are ready, then wait for the person.",
+];
+
+fn strip_frontmatter(text: &str) -> &str {
+    let trimmed = text.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("---") {
+        if let Some(end) = rest.find("\n---") {
+            return rest[end + 4..].trim_start();
+        }
+    }
+    trimmed
+}
+
+/// Returns true when `text` starts with herdr's coordinator bootstrap setup prompt (JS-723).
+pub fn is_herdr_coordinator_setup(text: &str) -> bool {
+    let body = strip_frontmatter(text);
+    HERDR_SETUP_PREFIXES.iter().any(|p| body.starts_with(p))
+}
+
+/// JS-723 display filter: strips herdr's coordinator setup prompt from a coordinator's first
+/// message. Returns `None` if the message contains only setup text, or `Some(remainder)` if the
+/// person's actual first message follows the setup block. Never modifies stored data.
+pub fn strip_coordinator_setup_prefix(text: &str) -> Option<String> {
+    let body = strip_frontmatter(text);
+    if !HERDR_SETUP_PREFIXES.iter().any(|p| body.starts_with(p)) {
+        return Some(text.to_string());
+    }
+    for closer in HERDR_SETUP_CLOSERS {
+        if let Some(pos) = body.find(closer) {
+            let after = body[pos + closer.len()..].trim();
+            return if after.is_empty() {
+                None
+            } else {
+                Some(after.to_string())
+            };
+        }
+    }
+    None
+}

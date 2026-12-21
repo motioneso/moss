@@ -25,6 +25,8 @@ pub const NAME_MAX: usize = 60;
 const LOCALE_KEY: &str = "locale";
 const THEME_KEY: &str = "themes.active";
 const MODE_KEY: &str = "themes.color-mode";
+const TASK_COLORS_KEY: &str = "themes.task-colors";
+const TASK_COLOR_SLOTS: &[&str] = &["working", "needsYou", "ready", "waiting"];
 const DEFAULT_ZONE: &str = "America/Los_Angeles";
 const DEFAULT_REGION: &str = "en-US";
 pub const REGIONS: &[(&str, &str)] = &[
@@ -319,7 +321,78 @@ pub fn effective_appearance(theme: Option<&Value>, mode: Option<&Value>) -> Valu
     json!({ "theme": theme, "mode": mode })
 }
 
-fn appearance_reply(current: Value) -> Value {
+fn valid_hex_color(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.len() == 7
+        && trimmed.starts_with('#')
+        && trimmed[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        Some(trimmed.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+/// Normalises saved task status dot colour overrides; unset slots stay `null` so theme tokens apply.
+pub fn effective_task_colors(saved: Option<&Value>) -> Value {
+    let mut out = Map::new();
+    for slot in TASK_COLOR_SLOTS {
+        let value = saved
+            .and_then(|v| v.get(*slot))
+            .and_then(Value::as_str)
+            .and_then(valid_hex_color)
+            .map(Value::String)
+            .unwrap_or(Value::Null);
+        out.insert((*slot).to_string(), value);
+    }
+    Value::Object(out)
+}
+
+/// Applies a partial patch to the saved task dot colours. Each key accepts a `#rrggbb` hex colour
+/// or `null` to reset that slot to the theme default.
+pub fn patch_task_colors(current: &Value, patch: &Map<String, Value>) -> Result<Value, ApiError> {
+    let mut next = effective_task_colors(Some(current))
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    if patch.is_empty() {
+        return Err(ApiError::http(400, "Nothing to save"));
+    }
+    for (key, value) in patch {
+        if !TASK_COLOR_SLOTS.contains(&key.as_str()) {
+            return Err(ApiError::http(
+                400,
+                format!("Unknown task colour slot {key}"),
+            ));
+        }
+        match value {
+            Value::Null => {
+                next.insert(key.clone(), Value::Null);
+            }
+            Value::String(s) => {
+                let hex = valid_hex_color(s).ok_or_else(|| {
+                    ApiError::http(
+                        400,
+                        "Task colours must be 6-digit hex codes like #2f8f4e",
+                    )
+                })?;
+                next.insert(key.clone(), Value::String(hex));
+            }
+            _ => {
+                return Err(ApiError::http(
+                    400,
+                    "Task colours must be 6-digit hex codes or null",
+                ));
+            }
+        }
+    }
+    Ok(Value::Object(next))
+}
+
+fn appearance_reply(mut current: Value, task_colors: Value) -> Value {
+    if let Some(obj) = current.as_object_mut() {
+        obj.insert("taskColors".into(), task_colors);
+    }
     let themes: Vec<Value> = THEMES
         .iter()
         .map(|(id, name)| json!({ "id": id, "name": name }))
@@ -338,8 +411,10 @@ async fn read_appearance(
                 preference(&cx, THEME_KEY).await?.as_ref(),
                 preference(&cx, MODE_KEY).await?.as_ref(),
             );
+            let task_colors =
+                effective_task_colors(preference(&cx, TASK_COLORS_KEY).await?.as_ref());
             cx.commit().await?;
-            Ok(appearance_reply(current))
+            Ok(appearance_reply(current, task_colors))
         }
         .await,
     )
@@ -355,7 +430,16 @@ async fn save_appearance(
             let patch = body_json(&body)?;
             let theme = patch.get("theme").map(|v| v.as_str().unwrap_or_default());
             let mode = patch.get("mode").map(|v| v.as_str().unwrap_or_default());
-            if theme.is_none() && mode.is_none() {
+            let task_colors_patch = patch.get("taskColors");
+            let reset_task_colors = patch
+                .get("resetTaskColors")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if theme.is_none()
+                && mode.is_none()
+                && task_colors_patch.is_none()
+                && !reset_task_colors
+            {
                 return Err(ApiError::http(400, "Nothing to save"));
             }
             if theme.is_some_and(|t| !THEMES.iter().any(|(id, _)| *id == t)) {
@@ -382,12 +466,26 @@ async fn save_appearance(
             if let Some(mode) = mode {
                 put_preference(&cx, MODE_KEY, &json!(mode)).await?;
             }
+            if reset_task_colors {
+                let empty = effective_task_colors(None);
+                put_preference(&cx, TASK_COLORS_KEY, &empty).await?;
+            } else if let Some(raw_colors) = task_colors_patch {
+                let obj = raw_colors
+                    .as_object()
+                    .ok_or_else(|| ApiError::http(400, "taskColors must be an object"))?;
+                let existing =
+                    effective_task_colors(preference(&cx, TASK_COLORS_KEY).await?.as_ref());
+                let next_colors = patch_task_colors(&existing, obj)?;
+                put_preference(&cx, TASK_COLORS_KEY, &next_colors).await?;
+            }
             let current = effective_appearance(
                 preference(&cx, THEME_KEY).await?.as_ref(),
                 preference(&cx, MODE_KEY).await?.as_ref(),
             );
+            let task_colors =
+                effective_task_colors(preference(&cx, TASK_COLORS_KEY).await?.as_ref());
             cx.commit().await?;
-            Ok(appearance_reply(current))
+            Ok(appearance_reply(current, task_colors))
         }
         .await,
     )
@@ -542,6 +640,40 @@ mod tests {
         assert_eq!(legacy, json!({ "theme": "light", "mode": "dark" }));
         let saved = effective_appearance(Some(&json!("dusk")), Some(&json!("light")));
         assert_eq!(saved, json!({ "theme": "dusk", "mode": "light" }));
+    }
+
+    #[test]
+    fn task_colors_validate_merge_and_reset() {
+        let empty = effective_task_colors(None);
+        assert_eq!(
+            empty,
+            json!({ "working": null, "needsYou": null, "ready": null, "waiting": null })
+        );
+        let merged = patch_task_colors(
+            &empty,
+            json!({ "ready": "#2F8F4E", "working": "#d4961a" })
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(merged["ready"], "#2f8f4e");
+        assert_eq!(merged["working"], "#d4961a");
+        assert!(merged["needsYou"].is_null());
+
+        let cleared = patch_task_colors(&merged, json!({ "working": null }).as_object().unwrap())
+            .unwrap();
+        assert_eq!(cleared["ready"], "#2f8f4e");
+        assert!(cleared["working"].is_null());
+
+        for bad in [
+            json!({ "ready": "green" }),
+            json!({ "ready": "#fff" }),
+            json!({ "ready": "#zzzzzz" }),
+            json!({ "unknown": "#112233" }),
+            json!({}),
+        ] {
+            assert!(patch_task_colors(&empty, bad.as_object().unwrap()).is_err());
+        }
     }
 
     #[test]

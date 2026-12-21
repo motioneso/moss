@@ -515,6 +515,25 @@ pub async fn find_thread_by_id(db: &Client, thread_id: Uuid) -> Result<Option<Ag
     Ok(row.as_ref().and_then(row_to_agent_thread))
 }
 
+/// Loads one agent thread owned by the signed-in actor by its backend `chat_key`, preferring
+/// live-backed (`coordinator` / `task`) rows over `export` rows.
+pub async fn find_thread_by_key(db: &Client, chat_key: &str) -> Result<Option<AgentThread>, Error> {
+    let row = db
+        .query_opt(
+            "SELECT t.thread_id, t.chat_key, t.space_id, t.task_ref, t.kind, ct.title \
+             FROM app.agent_threads t \
+             JOIN app.chat_threads ct ON ct.id = t.thread_id \
+             WHERE t.owner_user_id = app.current_actor_user_id() \
+               AND t.chat_key = $1 \
+               AND ct.surface = $2 \
+             ORDER BY CASE t.kind WHEN 'coordinator' THEN 0 WHEN 'task' THEN 1 ELSE 2 END \
+             LIMIT 1",
+            &[&chat_key, &AGENT_SURFACE],
+        )
+        .await?;
+    Ok(row.as_ref().and_then(row_to_agent_thread))
+}
+
 /// Finds an existing `task` thread for `(actor, space_id, task_ref)` so export chats carrying a
 /// task ref can join that task's thread.
 pub async fn find_task_thread(
