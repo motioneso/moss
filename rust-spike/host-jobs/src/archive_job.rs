@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, NaiveDate, SecondsFormat, Utc};
+use moss_agent_backend::{Overview, OwnerId, Status};
 use moss_platform_contracts::{Actor, Error};
+use safety_core::redact::redact_text;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -217,6 +219,86 @@ pub fn build_sessions(rows: &[Row], local_date: &str, locale: &OwnerLocale) -> V
         .collect()
 }
 
+fn status_label(status: Status) -> &'static str {
+    match status {
+        Status::ToDo => "To do",
+        Status::Queued => "Queued",
+        Status::OnHold => "On hold",
+        Status::Working => "Working",
+        Status::NeedsYou => "Needs you",
+        Status::Ready => "Ready",
+        Status::Merging => "Merging",
+        Status::Done => "Done",
+    }
+}
+
+/// Builds one deterministic daily-notes section per space from the backend's overview:
+/// every task in that space whose `updated_at` or `done_at` falls on `local_date` in the owner's
+/// timezone, with key, title, status, and ready summary when present. No model is called.
+pub fn build_agent_space_sessions(
+    overview: &Overview,
+    local_date: &str,
+    locale: &OwnerLocale,
+) -> Vec<Value> {
+    let tz = locale.tz();
+    let on_day = |t: Option<std::time::SystemTime>| -> bool {
+        t.map(|ts| {
+            DateTime::<Utc>::from(ts)
+                .with_timezone(&tz)
+                .date_naive()
+                .format("%Y-%m-%d")
+                .to_string()
+                == local_date
+        })
+        .unwrap_or(false)
+    };
+
+    let mut spaces: Vec<_> = overview.spaces.iter().collect();
+    spaces.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.0.cmp(&b.id.0)));
+
+    let mut out = Vec::new();
+    for space in spaces {
+        let mut tasks: Vec<_> = overview
+            .tasks
+            .iter()
+            .filter(|t| t.space == space.id && (on_day(t.updated_at) || on_day(t.done_at)))
+            .collect();
+        if tasks.is_empty() {
+            continue;
+        }
+        tasks.sort_by(|a, b| a.reference.cmp(&b.reference));
+        let mut lines = Vec::with_capacity(tasks.len());
+        for task in tasks {
+            let title = redact_text(task.title.trim());
+            let status = status_label(task.status);
+            let summary = task
+                .summary
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(redact_text);
+            match summary {
+                Some(summary) => {
+                    lines.push(format!("- **{}** — {} ({}): {}", task.reference, title, status, summary));
+                }
+                None => {
+                    lines.push(format!("- **{}** — {} ({})", task.reference, title, status));
+                }
+            }
+        }
+        out.push(json!({
+            "threadId": format!("agent-space:{}", space.id.0),
+            "title": redact_text(&space.name),
+            "timeLabel": "Agents",
+            "messages": [{
+                "role": "assistant",
+                "body": lines.join("\n"),
+            }],
+        }));
+    }
+    out
+}
+
 fn paused(reason: &str) -> Value {
     json!({ "state": "paused", "reason": reason })
 }
@@ -291,7 +373,7 @@ impl HostJobs {
                    FROM app.chat_messages m
                    JOIN app.chat_threads t ON t.id = m.thread_id
                   WHERE m.owner_user_id = app.current_actor_user_id()
-                    AND t.incognito = false AND t.surface NOT LIKE 'mtg-%'
+                    AND t.incognito = false AND t.surface NOT LIKE 'mtg-%' AND t.surface <> 'agent'
                     AND m.status = 'stored' AND m.role IN ('user','assistant')
                     AND NOT COALESCE(m.body = '' AND m.role = 'assistant'
                                      AND m.tool_metadata->'actionOutcomeOnly' = 'true'::jsonb
@@ -324,7 +406,14 @@ impl HostJobs {
                 }
             })
             .collect();
-        let sessions = build_sessions(&rows, &local_date, &locale);
+        let mut sessions = build_sessions(&rows, &local_date, &locale);
+        if let Some(env) = crate::agents_keep::agents_env() {
+            if let Some(backend) = env.backend.backend().await {
+                if let Ok(overview) = backend.overview(&OwnerId(actor)).await {
+                    sessions.extend(build_agent_space_sessions(&overview, &local_date, &locale));
+                }
+            }
+        }
         if sessions.is_empty() {
             return Ok(());
         }

@@ -443,6 +443,17 @@ pub async fn build_archive_with(
             ]),
         ),
         (
+            "agents",
+            obj([
+                ("links", take("agentLinks")),
+                ("spaces", take("agentSpaces")),
+                ("threads", take("agentThreads")),
+                ("messageSources", take("agentMessageSources")),
+                ("importRuns", take("agentImportRuns")),
+                ("importedNotes", take("agentImportedNotes")),
+            ]),
+        ),
+        (
             "briefings",
             obj([
                 ("definitions", take("briefingDefinitions")),

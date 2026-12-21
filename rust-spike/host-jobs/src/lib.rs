@@ -1,5 +1,6 @@
 //! Host job kinds that belong to no module: nightly purges and other upkeep the old server ran
 //! from its own worker. Payloads carry the owner id and the kind, never content.
+pub mod agents_embed;
 pub mod agents_export_file;
 pub mod agents_import;
 pub mod agents_keep;
@@ -67,6 +68,7 @@ pub enum Job {
     ChatQueuedTurn,
     AgentsKeepChat,
     AgentsImport,
+    AgentsEmbedMessage,
 }
 
 /// One declared job parameter. Times travel as whole numbers because the queue accepts no text.
@@ -462,6 +464,18 @@ pub const KINDS: &[Kind] = &[
         retention: 86400,
         ..PUSH
     },
+    Kind {
+        queue: agents_embed::AGENTS_EMBED_MESSAGE,
+        old_queue: "agents.embed-message",
+        job: Job::AgentsEmbedMessage,
+        params: &[("threadId", Param::Uuid), ("messageId", Param::Uuid)],
+        retry_limit: 3,
+        retry_delay: 30,
+        backoff: true,
+        lease: 120,
+        retention: 600,
+        ..PUSH
+    },
 ];
 
 impl Kind {
@@ -674,6 +688,7 @@ impl JobHandler for HostJobs {
             Job::ChatQueuedTurn => self.chat_queued_turn(actor.user_id(), params).await,
             Job::AgentsKeepChat => self.agents_keep_chat(actor.user_id(), params).await,
             Job::AgentsImport => self.agents_import(actor.user_id(), params).await,
+            Job::AgentsEmbedMessage => self.agents_embed_message(actor.user_id(), params).await,
         }
     }
 }

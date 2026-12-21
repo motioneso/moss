@@ -28,6 +28,7 @@ use tower_http::services::ServeDir;
 mod activity_settings;
 mod admin_devices;
 mod agent_catalog;
+mod agent_chat_search;
 mod agent_signin;
 mod agents_backend;
 mod agents_chat_routes;
@@ -145,12 +146,13 @@ impl Accounts {
                         runner_data::RunnerShellData::with_store(
                             root.clone(),
                             access.actor_user_id().to_string(),
-                            chat_tools::source_with_app_actions(
+                            chat_tools::source_with_app_actions_and_model(
                                 self.modules.clone(),
                                 access.clone(),
                                 self.platform.app.clone(),
                                 self.attachments.clone(),
                                 Some(self.app_actions.clone()),
+                                Some(&SUMMARY_MODEL),
                             ),
                             runner_data::Limits::from_env(),
                             Arc::new(
@@ -834,10 +836,12 @@ fn main() {
                 let voice = runner_turns as moss_host_jobs::voice_request::Port;
                 let reads = Arc::new(heartbeat_reads::ModuleReads { modules: modules.clone() }) as moss_host_jobs::source_read::Reader;
                 let digest = Arc::new(digest_mail::ConnectorsDigest { modules: modules.clone() }) as moss_host_jobs::digest_job::Port;
+                let (memory_hook, memory_hook_queue) =
+                    moss_host_jobs::agents_embed::AgentMemoryHook::deferred(platform.app.clone());
                 moss_host_jobs::agents_keep::set_agents_env(moss_host_jobs::agents_keep::AgentsEnv {
                     backend: Arc::new(data.agents.clone()),
                     vaults_dir: Some(vaults_dir.clone()),
-                    on_stored: None,
+                    on_stored: Some(Arc::new(memory_hook)),
                 });
                 let mut private = private;
                 let started =
@@ -846,6 +850,7 @@ fn main() {
                     eprintln!("moss-server: host jobs did not start: {why}");
                 }
                 if let Ok(queue) = started {
+                    let _ = memory_hook_queue.set(queue.clone());
                     data.agents.start_chat_keeper(platform.app.clone(), queue.clone(), stop.clone());
                     private = private.merge(data_export::routes(Arc::new(data_export::Exports {
                         app: platform.app.clone(),

@@ -380,6 +380,7 @@ pub const QUERIES: &[(&str, &str)] = &[
       object_text AS "objectText",
       recording_side AS "recordingSide",
       record_kind AS "recordKind",
+      agent_space_id AS "agentSpaceId",
       confidence,
       provenance,
       status,
@@ -1043,5 +1044,77 @@ pub const QUERIES: &[(&str, &str)] = &[
         r#"select operation_id as "operationId",receipt_id as "receiptId",source_module_id as "sourceModuleId",
       source_id as "sourceId",state,destination_ids as "destinationIds",payload
     from app.notes_contribution_operations order by operation_id"#,
+    ),
+    (
+        "agentLinks",
+        r#"SELECT
+      owner_user_id::text AS "ownerUserId",
+      backend,
+      backend_version AS "backendVersion",
+      linked_at AS "linkedAt"
+    FROM app.agent_links
+    WHERE owner_user_id = $1::uuid
+    ORDER BY linked_at, owner_user_id"#,
+    ),
+    (
+        "agentSpaces",
+        r#"SELECT
+      owner_user_id::text AS "ownerUserId",
+      space_id AS "spaceId",
+      name,
+      learn_facts AS "learnFacts"
+    FROM app.agent_spaces
+    WHERE owner_user_id = $1::uuid
+    ORDER BY name, space_id"#,
+    ),
+    (
+        "agentThreads",
+        r#"SELECT
+      thread_id::text AS "threadId",
+      owner_user_id::text AS "ownerUserId",
+      chat_key AS "chatKey",
+      space_id AS "spaceId",
+      task_ref AS "taskRef",
+      kind
+    FROM app.agent_threads
+    WHERE owner_user_id = $1::uuid
+    ORDER BY space_id, kind, chat_key, thread_id"#,
+    ),
+    (
+        "agentMessageSources",
+        r#"SELECT
+      owner_user_id::text AS "ownerUserId",
+      thread_id::text AS "threadId",
+      source,
+      source_id AS "sourceId",
+      message_id::text AS "messageId"
+    FROM app.agent_message_sources
+    WHERE owner_user_id = $1::uuid
+    ORDER BY thread_id, source, source_id"#,
+    ),
+    (
+        "agentImportRuns",
+        r#"SELECT
+      id::text AS id,
+      owner_user_id::text AS "ownerUserId",
+      state,
+      import_notes AS "importNotes",
+      counts,
+      started_at AS "startedAt",
+      finished_at AS "finishedAt"
+    FROM app.agent_import_runs
+    WHERE owner_user_id = $1::uuid
+    ORDER BY started_at, id"#,
+    ),
+    (
+        "agentImportedNotes",
+        r#"SELECT
+      owner_user_id::text AS "ownerUserId",
+      space_id AS "spaceId",
+      note_id AS "noteId",
+      vault_path AS "vaultPath"
+    FROM app.agent_imported_notes
+    WHERE owner_user_id = $1::uuid
+    ORDER BY space_id, note_id"#,
     ),
 ];

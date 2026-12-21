@@ -63,6 +63,8 @@ pub trait ChatTools: Send + Sync {
     fn record_switched(&self, _module: &str, _tool: &str, _mode: &str, _outcome: &str) {}
 }
 pub type Source = Arc<dyn ChatTools>;
+pub type ModelCell = &'static std::sync::OnceLock<Arc<dyn moss_host_jobs::model_jobs::ModelPort>>;
+
 struct InstalledTools {
     modules: crate::modules::Slot,
     access: AccessContext,
@@ -70,6 +72,7 @@ struct InstalledTools {
     runtime: tokio::runtime::Handle,
     attachments: Option<moss_chat_attachments::Reader>,
     app_actions: Option<crate::app_actions::AppActionCaller>,
+    model: Option<ModelCell>,
 }
 
 /// Call from inside the server's runtime.
@@ -90,6 +93,17 @@ pub fn source_with_app_actions(
     attachments: Option<Arc<moss_chat_attachments::Store>>,
     app_actions: Option<crate::app_actions::AppActionCaller>,
 ) -> Source {
+    source_with_app_actions_and_model(modules, access, database, attachments, app_actions, None)
+}
+
+pub fn source_with_app_actions_and_model(
+    modules: crate::modules::Slot,
+    access: AccessContext,
+    database: safety_core::db::Database,
+    attachments: Option<Arc<moss_chat_attachments::Store>>,
+    app_actions: Option<crate::app_actions::AppActionCaller>,
+    model: Option<ModelCell>,
+) -> Source {
     let attachments = attachments.map(|store| moss_chat_attachments::source(store, access.clone()));
     Arc::new(InstalledTools {
         modules,
@@ -97,6 +111,7 @@ pub fn source_with_app_actions(
         database,
         attachments,
         app_actions,
+        model,
         runtime: tokio::runtime::Handle::current(),
     })
 }
@@ -119,6 +134,7 @@ impl ChatTools for InstalledTools {
             tools.extend(crate::app_actions::tool_defs());
         }
         tools.extend(crate::chat_diagnostics::tool_defs());
+        tools.push(crate::agent_chat_search::tool_def());
         let application = self
             .modules
             .lock()
@@ -141,6 +157,7 @@ impl ChatTools for InstalledTools {
                     || def.wire_name == crate::chat_diagnostics::READ_JOB_HISTORY_WIRE
                     || def.wire_name == crate::chat_diagnostics::READ_RECENT_ERRORS_WIRE
                     || def.wire_name == crate::chat_diagnostics::READ_CONNECTION_HEALTH_WIRE
+                    || def.wire_name == crate::agent_chat_search::SEARCH_AGENT_CHATS_WIRE
                 {
                     continue;
                 }
@@ -423,6 +440,15 @@ impl ChatTools for InstalledTools {
             if wire == crate::chat_diagnostics::READ_CONNECTION_HEALTH_WIRE {
                 return self.block_on(crate::chat_diagnostics::read_connection_health(
                     &self.database,
+                    &self.access,
+                    &arguments,
+                ));
+            }
+            if wire == crate::agent_chat_search::SEARCH_AGENT_CHATS_WIRE {
+                let model = self.model.and_then(|cell| cell.get().cloned());
+                return self.block_on(crate::agent_chat_search::search_agent_chats(
+                    &self.database,
+                    model,
                     &self.access,
                     &arguments,
                 ));

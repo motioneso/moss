@@ -481,7 +481,7 @@ accepted. Run an import with Import notes on; the note files appear under `Agent
 
 ## P7. Memory
 
-Migration `packages/memory/sql/0376_agent_chat_memory.sql`:
+Migration `packages/memory/sql/0377_agent_chat_memory.sql`:
 
 - Drop and re-add `memory_chunks_source_kind_check` (and the file-index one from 0040) with
   `'agent_chat'` added.
