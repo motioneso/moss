@@ -1,7 +1,8 @@
 //! Server-side chat entry points. Turn/record matching belongs to the server, not this crate.
 use crate::{
     chat_schema,
-    manifest::{Manifest, Tool},
+    manifest::{ApprovalSwitch, Manifest, Tool},
+    services::SwitchState,
     store::Installer,
 };
 use access_context::AccessContext;
@@ -17,7 +18,13 @@ pub enum ChatToolRule {
     Card { pinned: bool },
 }
 pub fn chat_tool_rule(tool: &Tool, explicit_policy: Option<bool>) -> ChatToolRule {
-    if tool.approval_version || matches!(tool.risk.as_str(), "destructive" | "outbound") {
+    // A switched tool never runs unasked from here. Only the shell may lift this, by handing
+    // `ChatApproval::SwitchOff`, and the host then re-reads the switch itself.
+    if tool.approval_switch.is_some() {
+        ChatToolRule::Card {
+            pinned: tool.approval_version,
+        }
+    } else if tool.approval_version || matches!(tool.risk.as_str(), "destructive" | "outbound") {
         ChatToolRule::Card {
             pinned: tool.approval_version,
         }
@@ -38,6 +45,17 @@ pub struct ChatToolDef {
     pub input_schema: Value,
     pub risk: String,
     pub rule: ChatToolRule,
+    /// The tool's ask-first switch, when it declares one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_switch: Option<ApprovalSwitch>,
+}
+/// How a caller vouches for a chat tool call that skips the plain-run path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChatApproval {
+    /// The person approved a card. Carries the version they saw, when the tool pins one.
+    Card(Option<String>),
+    /// The shell found the tool's switch off. The host checks the switch again itself.
+    SwitchOff,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -94,12 +112,13 @@ fn normalize_card(manifest: &Manifest, tool: &Tool, raw: Value) -> Result<Approv
             .map(|value| value.as_bool().context("Invalid batch flag"))
             .transpose()?
             .unwrap_or(false),
-        title: "Action request".into(),
+        title: text("title", 80)?.unwrap_or_else(|| "Action request".into()),
         target,
         fields,
         version,
         content: text("content", usize::MAX)?,
-        danger: matches!(tool.risk.as_str(), "destructive" | "outbound"),
+        // Only deleting is red. Sending is a normal, asked-first action.
+        danger: tool.risk == "destructive",
     })
 }
 /// A caller-visible preparation failure. Only these messages may reach the model.
@@ -155,12 +174,51 @@ impl Installer {
             _ => fallback().into(),
         }
     }
-    fn chat_services(&self) -> Result<std::sync::Arc<crate::services::ServicePorts>> {
+    pub(crate) fn chat_services(&self) -> Result<std::sync::Arc<crate::services::ServicePorts>> {
         self.chat_services
             .read()
             .map_err(|_| anyhow::anyhow!("Chat services are busy"))?
             .upgrade()
             .context("Chat services are not connected")
+    }
+    pub fn enabled_module_ids(&self, access: &AccessContext) -> Result<BTreeSet<String>> {
+        let _fence = self
+            .fence
+            .read()
+            .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
+        let _disk = self.disk_lock(false)?;
+        let state = self.catalog.load()?;
+        let mut enabled = BTreeSet::new();
+        for (id, installed) in &state.installed {
+            let manifest = &installed.manifest;
+            if installed.visible_to(access)
+                && !installed.is_blocked()
+                && self
+                    .lifecycle
+                    .account_enabled(id, access, manifest.accounts.default_enabled)?
+            {
+                enabled.insert(id.clone());
+            }
+        }
+        Ok(enabled)
+    }
+    pub fn sanitize_module_reply(
+        &self,
+        access: &AccessContext,
+        module_id: &str,
+        value: &mut Value,
+    ) -> Result<()> {
+        let _fence = self
+            .fence
+            .read()
+            .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
+        let _disk = self.disk_lock(false)?;
+        let state = self.catalog.load()?;
+        if let Some(installed) = state.installed.get(module_id) {
+            self.chat_services()?
+                .sanitize_chat(&installed.manifest, access, value)?;
+        }
+        Ok(())
     }
     pub fn chat_tools(&self, access: &AccessContext) -> Result<Vec<ChatToolDef>> {
         let _fence = self
@@ -194,6 +252,7 @@ impl Installer {
                     input_schema: schema.clone(),
                     risk: tool.risk.clone(),
                     rule: chat_tool_rule(tool, services.chat_policy(id, access, name)?),
+                    approval_switch: tool.approval_switch.clone(),
                 })?;
                 services.sanitize_chat(manifest, access, &mut value)?;
                 let def: ChatToolDef = serde_json::from_value(value)?;
@@ -244,6 +303,18 @@ impl Installer {
     ) -> Result<Value> {
         self.run_chat(access, module, name, params, None)
     }
+    /// The shell calls this only after finding the tool's switch off. It still refuses unless
+    /// the stored switch is off, and mints any exact-text version from the same prepare step
+    /// that builds the card, so the model never supplies it.
+    pub fn run_switch_off_chat_tool(
+        &self,
+        access: &AccessContext,
+        module: &str,
+        name: &str,
+        params: Value,
+    ) -> Result<Value> {
+        self.run_chat(access, module, name, params, Some(ChatApproval::SwitchOff))
+    }
     /// Trusted caller must first match an approved server record to the open turn and exact params.
     pub fn run_approved_chat_tool(
         &self,
@@ -253,7 +324,13 @@ impl Installer {
         params: Value,
         version: Option<&str>,
     ) -> Result<Value> {
-        self.run_chat(access, module, name, params, Some(version))
+        self.run_chat(
+            access,
+            module,
+            name,
+            params,
+            Some(ChatApproval::Card(version.map(str::to_owned))),
+        )
     }
     fn run_chat(
         &self,
@@ -261,7 +338,7 @@ impl Installer {
         module: &str,
         name: &str,
         params: Value,
-        approved: Option<Option<&str>>,
+        approved: Option<ChatApproval>,
     ) -> Result<Value> {
         let _fence = self
             .fence
@@ -275,24 +352,112 @@ impl Installer {
             (ChatToolRule::Card { .. }, None) => {
                 anyhow::bail!("This chat tool needs an approval card")
             }
-            (_, Some(version)) => services.approved_chat_payload(
+            (_, Some(ChatApproval::Card(version))) => services.approved_chat_payload(
                 module,
                 access,
                 name,
                 &params,
                 tool.approval_version,
-                version,
+                version.as_deref(),
             )?,
+            (_, Some(ChatApproval::SwitchOff)) => {
+                let switch = tool
+                    .approval_switch
+                    .as_ref()
+                    .context("This chat tool has no ask-first switch")?;
+                ensure!(
+                    !services.ask_first(module, access, &switch.key)?,
+                    "This chat tool needs an approval card"
+                );
+                let version = if tool.approval_version {
+                    Some(self.prepared_version(&manifest, &tool, access, module, name, &params)?)
+                } else {
+                    None
+                };
+                services.approved_chat_payload(
+                    module,
+                    access,
+                    name,
+                    &params,
+                    tool.approval_version,
+                    version.as_deref(),
+                )?
+            }
             _ => json!({"tool":name,"parameters":params}),
         };
         // Grant lock has been released: guest ports may re-enter ServicePorts.
         let result = self
             .call_chat_unfenced(module, access.clone(), "tool", &payload.to_string())
-            .map_err(|_| anyhow::anyhow!("Chat tool failed"))?;
+            .map_err(|error| {
+                let temporary = error
+                    .downcast_ref::<crate::runtime::PublicModuleError>()
+                    .is_some_and(|public| is_dependency_failure(&public.0.code));
+                anyhow::anyhow!(if temporary {
+                    DEPENDENCY_FAILURE
+                } else {
+                    "Chat tool failed"
+                })
+            })?;
         let mut value: Value = serde_json::from_str(&result)
             .map_err(|_| anyhow::anyhow!("Invalid chat tool reply"))?;
         services.sanitize_chat(&manifest, access, &mut value)?;
         Ok(value)
+    }
+    /// The version the card builder would show for these exact inputs.
+    fn prepared_version(
+        &self,
+        manifest: &Manifest,
+        tool: &Tool,
+        access: &AccessContext,
+        module: &str,
+        name: &str,
+        params: &Value,
+    ) -> Result<String> {
+        let api = tool.card.as_ref().context("Card API unavailable")?;
+        ensure!(manifest.provides.contains_key(api), "Card API unavailable");
+        let payload = json!({"name":api,"parameters":{"tool":name,"parameters":params}});
+        let result = self
+            .call_chat_unfenced(module, access.clone(), "api", &payload.to_string())
+            .map_err(|error| self.card_failure(manifest, access, error))?;
+        let raw: Value = serde_json::from_str(&result).map_err(|_| CardBuildError::invalid())?;
+        normalize_card(manifest, tool, raw)
+            .map_err(|_| CardBuildError::invalid())?
+            .version
+            .context("Pinned card version required")
+    }
+    /// The person's switches for a module, one per key.
+    pub fn ask_first_switches(
+        &self,
+        access: &AccessContext,
+        module: &str,
+    ) -> Result<Vec<SwitchState>> {
+        self.chat_services()?.ask_first_switches(access, module)
+    }
+    pub fn set_ask_first(
+        &self,
+        access: &AccessContext,
+        module: &str,
+        key: &str,
+        ask: bool,
+    ) -> Result<()> {
+        self.chat_services()?.set_ask_first(access, module, key, ask)
+    }
+    /// Whether Moss must ask first for this switch key. A missing choice reads as ask.
+    pub fn ask_first(&self, access: &AccessContext, module: &str, key: &str) -> Result<bool> {
+        self.chat_services()?.ask_first(module, access, key)
+    }
+    /// The switch key and risk of a switched tool, or none for any other tool.
+    pub fn switched_tool(&self, module: &str, tool: &str) -> Option<(String, String)> {
+        let manifest = self.module_manifest(module).ok()?;
+        let tool = manifest.tools.get(tool)?;
+        let switch = tool.approval_switch.as_ref()?;
+        Some((switch.key.clone(), tool.risk.clone()))
+    }
+    pub(crate) fn module_manifest(&self, module: &str) -> Result<Manifest> {
+        let state = self.catalog.load()?;
+        let installed = state.installed.get(module).context("Module unavailable")?;
+        ensure!(!installed.is_blocked(), "Module disabled");
+        Ok(installed.manifest.clone())
     }
     pub fn chat_tool_card(
         &self,
@@ -332,5 +497,54 @@ impl Installer {
         })();
         // Failures remain errors and can never become a runnable fallback.
         card.map(Some)
+    }
+}
+
+/// Message for a tool that failed because a service it needs could not be reached.
+pub const DEPENDENCY_FAILURE: &str = "Chat tool dependency unavailable";
+
+/// The error codes the old gateway treated as a temporary dependency failure (connection refused,
+/// unreachable, timeout). An HTTP error status is not one.
+pub fn is_dependency_failure(code: &str) -> bool {
+    matches!(
+        code,
+        "ECONNREFUSED"
+            | "ECONNRESET"
+            | "ENOTFOUND"
+            | "EAI_AGAIN"
+            | "EPIPE"
+            | "EHOSTUNREACH"
+            | "ETIMEDOUT"
+            | "UND_ERR_CONNECT_TIMEOUT"
+            | "UND_ERR_HEADERS_TIMEOUT"
+            | "UND_ERR_BODY_TIMEOUT"
+            | "AbortError"
+    )
+}
+
+#[cfg(test)]
+mod dependency_tests {
+    use super::is_dependency_failure;
+
+    #[test]
+    fn only_the_old_connection_and_timeout_codes_are_temporary() {
+        for code in [
+            "ECONNREFUSED",
+            "ECONNRESET",
+            "ENOTFOUND",
+            "EAI_AGAIN",
+            "EPIPE",
+            "EHOSTUNREACH",
+            "ETIMEDOUT",
+            "UND_ERR_CONNECT_TIMEOUT",
+            "UND_ERR_HEADERS_TIMEOUT",
+            "UND_ERR_BODY_TIMEOUT",
+            "AbortError",
+        ] {
+            assert!(is_dependency_failure(code), "{code}");
+        }
+        for code in ["upstream_http_error", "HTTP_500", "HostError", ""] {
+            assert!(!is_dependency_failure(code), "{code}");
+        }
     }
 }

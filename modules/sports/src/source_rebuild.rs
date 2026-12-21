@@ -5,7 +5,10 @@ use crate::source_discovery::{self as discovery, Authority, Candidate, Resolutio
 use crate::source_input as input;
 use crate::source_preview;
 use crate::source_refresh;
-use crate::source_routes::{baseline_core, candidate_response, error, follow_rows, rejected, same_identity, source_id, text, wanted, ACKNOWLEDGEMENT};
+use crate::source_routes::{
+    baseline_core, candidate_response, error, follow_rows, rejected, same_identity, source_id,
+    text, wanted, ACKNOWLEDGEMENT,
+};
 use crate::source_scope::Target;
 use crate::sources;
 use crate::teams::TeamList;
@@ -31,8 +34,13 @@ pub fn retry<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respo
 }
 
 fn saved_target(assignment: &Value) -> Option<Target> {
-    match (assignment["sportKey"].as_str(), assignment["followId"].as_str()) {
-        (Some(key), _) if crate::source_scope::is_sport_key(key) => Some(Target::Sport(key.to_owned())),
+    match (
+        assignment["sportKey"].as_str(),
+        assignment["followId"].as_str(),
+    ) {
+        (Some(key), _) if crate::source_scope::is_sport_key(key) => {
+            Some(Target::Sport(key.to_owned()))
+        }
         (Some(_), _) => None,
         (None, Some(follow)) => Some(Target::Follow(follow.to_owned())),
         (None, None) => None,
@@ -40,36 +48,63 @@ fn saved_target(assignment: &Value) -> Option<Target> {
 }
 
 /// `POST /sources/:id/rebuild/preview`.
-pub fn preview<H: Host + ?Sized>(host: &H, teams: &dyn TeamList, request: &RouteRequest) -> Result<Response> {
+pub fn preview<H: Host + ?Sized>(
+    host: &H,
+    teams: &dyn TeamList,
+    request: &RouteRequest,
+) -> Result<Response> {
     let id = match source_id(request) {
         Ok(id) => id,
         Err(response) => return Ok(response),
     };
-    let Some(baseline) = sources::baseline(host, &id)? else { return Ok(error(404, "Source not found")) };
+    let Some(baseline) = sources::baseline(host, &id)? else {
+        return Ok(error(404, "Source not found"));
+    };
     let source = &baseline["source"];
     let rows = follow_rows(host)?;
     let mut cache = HashMap::new();
     let mut asked: Vec<Wanted> = Vec::new();
-    for assignment in baseline["assignments"].as_array().map(Vec::as_slice).unwrap_or_default() {
-        let Some(target) = saved_target(assignment) else { return Ok(rejected("stale_source")) };
-        let Some(one) = wanted::<H>(teams, &target, &rows, &mut cache) else { return Ok(rejected("stale_source")) };
+    for assignment in baseline["assignments"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let Some(target) = saved_target(assignment) else {
+            return Ok(rejected("stale_source"));
+        };
+        let Some(one) = wanted(teams, &target, &rows, &mut cache) else {
+            return Ok(rejected("stale_source"));
+        };
         asked.push(one);
     }
     let authority = Authority {
         canonical_domain: text(&source["canonicalDomain"]),
-        confirmed_fetch_hosts: baseline["confirmedFetchHosts"].as_array().map(|h| h.iter().map(text).collect()).unwrap_or_default(),
+        confirmed_fetch_hosts: baseline["confirmedFetchHosts"]
+            .as_array()
+            .map(|h| h.iter().map(text).collect())
+            .unwrap_or_default(),
         recipe: None,
     };
-    let address = source["feedUrl"].as_str().unwrap_or_else(|| source["homepageUrl"].as_str().unwrap_or_default());
+    let address = source["feedUrl"]
+        .as_str()
+        .unwrap_or_else(|| source["homepageUrl"].as_str().unwrap_or_default());
     let mut candidate = match discovery::resolve(host, address, &asked, Some(&authority))? {
         Resolution::Rejected(reason) => return Ok(rejected(reason)),
         Resolution::Ok(candidate) => candidate,
     };
     let same = if source["retrievalMethod"] == "reddit" || candidate.retrieval_method == "reddit" {
         sources::candidate_identity_key(&candidate)
-            == sources::identity_key("reddit", &text(&source["canonicalDomain"]), source["feedUrl"].as_str(), source["homepageUrl"].as_str())
+            == sources::identity_key(
+                "reddit",
+                &text(&source["canonicalDomain"]),
+                source["feedUrl"].as_str(),
+                source["homepageUrl"].as_str(),
+            )
     } else {
-        moss_news_reader::same_publisher(&candidate.canonical_domain, &text(&source["canonicalDomain"]))
+        moss_news_reader::same_publisher(
+            &candidate.canonical_domain,
+            &text(&source["canonicalDomain"]),
+        )
     };
     if !same {
         return Ok(rejected("stale_source"));
@@ -104,8 +139,11 @@ pub fn confirm<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Res
         Ok(confirm) => confirm,
         Err(message) => return Ok(bad_request(message)),
     };
-    let stored = source_preview::take(host, &confirm.confirmation_id)?.filter(|v| v["kind"] == "recipe-rebuild" && v["sourceId"] == id.as_str());
-    let Some(stored) = stored else { return Ok(error(409, "Recipe preview expired or was not found")) };
+    let stored = source_preview::take(host, &confirm.confirmation_id)?
+        .filter(|v| v["kind"] == "recipe-rebuild" && v["sourceId"] == id.as_str());
+    let Some(stored) = stored else {
+        return Ok(error(409, "Recipe preview expired or was not found"));
+    };
     let candidate: Candidate = serde_json::from_value(stored["candidate"].clone())?;
     if !same_identity(&confirm, &candidate) {
         return Ok(error(409, "Recipe preview identity changed"));
