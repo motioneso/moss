@@ -1,4 +1,5 @@
 //! Settings rules shared by the screen and its tests.
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// Task creation choices as (value, label, description).
@@ -21,6 +22,63 @@ pub const MODES: [(&str, &str, &str); 4] = [
     ),
 ];
 
+/// Display order for Email's "Ask me first" switches (spec §4).
+/// Any additional switch declared by the manifest follows in API order.
+pub const ASK_FIRST_ORDER: [&str; 8] = [
+    "save_draft",
+    "send_reply",
+    "send_email",
+    "forward",
+    "archive",
+    "label",
+    "mark_read",
+    "delete",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskFirstSwitch {
+    pub key: String,
+    pub label: String,
+    #[serde(default = "default_ask")]
+    pub ask: bool,
+}
+
+fn default_ask() -> bool {
+    true
+}
+
+/// Parses and orders the `/ask-first` response, deduplicating by key and defaulting missing
+/// `ask` fields to `true`.
+pub fn parse_ask_first(raw: &Value) -> Vec<AskFirstSwitch> {
+    let mut parsed: Vec<AskFirstSwitch> = Vec::new();
+    let Some(items) = raw.as_array() else {
+        return parsed;
+    };
+    for item in items {
+        let Some(key) = item["key"].as_str() else {
+            continue;
+        };
+        let Some(label) = item["label"].as_str() else {
+            continue;
+        };
+        if parsed.iter().any(|existing| existing.key == key) {
+            continue;
+        }
+        parsed.push(AskFirstSwitch {
+            key: key.to_owned(),
+            label: label.to_owned(),
+            ask: item["ask"].as_bool().unwrap_or(true),
+        });
+    }
+    parsed.sort_by_key(|item| {
+        ASK_FIRST_ORDER
+            .iter()
+            .position(|k| *k == item.key)
+            .unwrap_or(usize::MAX)
+    });
+    parsed
+}
+
 /// The request that saves one changed choice, as (method, path, body).
 pub fn save_request(key: &str, value: &Value) -> Option<(&'static str, &'static str, Value)> {
     Some(match key {
@@ -42,7 +100,6 @@ pub fn save_request(key: &str, value: &Value) -> Option<(&'static str, &'static 
         ),
         "enabled" => ("PUT", "/briefing-source", json!({"enabled": value})),
         "mode" => ("PUT", "/task-creation-mode", json!({"mode": value})),
-        "tier" => ("PUT", "/draft-policy", json!({"tier": value})),
         "createTasks" | "suggestReplies" | "draftReplies" | "autoSend" => {
             ("PATCH", "/briefing-settings", json!({ key: value }))
         }
@@ -50,23 +107,13 @@ pub fn save_request(key: &str, value: &Value) -> Option<(&'static str, &'static 
     })
 }
 
-/// The draft policy tier a switch position stands for.
-pub fn tier_for(on: bool) -> &'static str {
-    if on {
-        "trusted_auto"
-    } else {
-        "ask_each_time"
-    }
+/// The request that saves one "Ask me first" switch.
+pub fn ask_first_save_request(key: &str, ask: bool) -> (&'static str, String, Value) {
+    ("PUT", format!("/ask-first/{key}"), json!({"ask": ask}))
 }
 
-/// Flattens the five settings replies into one object the screen reads.
-pub fn combine(
-    alerts: &Value,
-    source: &Value,
-    briefing: &Value,
-    mode: &Value,
-    policy: &Value,
-) -> Value {
+/// Flattens the four settings replies into one object the screen reads.
+pub fn combine(alerts: &Value, source: &Value, briefing: &Value, mode: &Value) -> Value {
     let mut all = briefing["settings"].clone();
     all["alertsEnabled"] = json!(alerts["enabled"].as_bool().unwrap_or(true));
     all["quietHoursEnabled"] = json!(alerts["quietHours"]["enabled"].as_bool().unwrap_or(false));
@@ -74,6 +121,5 @@ pub fn combine(
     all["quietHoursEnd"] = json!(alerts["quietHours"]["end"].as_str().unwrap_or("07:00"));
     all["enabled"] = source["enabled"].clone();
     all["mode"] = mode["mode"].clone();
-    all["tier"] = policy["tier"].clone();
     all
 }

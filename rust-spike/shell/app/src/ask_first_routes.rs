@@ -12,12 +12,19 @@ use axum::{
     routing::get,
     Extension, Router,
 };
-use safety_core::{access::AccessContext, error::json_reply};
+use safety_core::{
+    access::AccessContext,
+    db::{DataContext, Database},
+    error::json_reply,
+};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+const DRAFT_POLICY_KEY: &str = "assistant.action_policy.v1.email.email_drafts";
+
 pub struct Routes {
     pub modules: Slot,
+    pub database: Database,
 }
 
 pub fn routes(state: Arc<Routes>) -> Router {
@@ -55,6 +62,56 @@ fn parse_ask(body: &Bytes) -> Option<bool> {
     object.get("ask")?.as_bool()
 }
 
+/// One-time P3 migration: if the signed-in person has not yet had their legacy
+/// `assistant.action_policy.v1.email.email_drafts` preference folded, read it under their own
+/// RLS `DataContext` and record `save_draft = false` once behind a done marker.
+pub(crate) async fn ensure_email_draft_policy_folded(
+    database: &Database,
+    installer: &Arc<moss_module_host::store::Installer>,
+    access: &AccessContext,
+) {
+    let inst = installer.clone();
+    let acc = access.clone();
+    let already = tokio::task::spawn_blocking(move || inst.has_folded_email_draft_policy(&acc))
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .unwrap_or(false);
+    if already {
+        return;
+    }
+    let is_trusted_auto = match DataContext::open(database, access).await {
+        Ok(cx) => {
+            let row = match cx
+                .db()
+                .query_opt(
+                    "SELECT value_json FROM app.preferences WHERE key = $1",
+                    &[&DRAFT_POLICY_KEY],
+                )
+                .await
+            {
+                Ok(row) => row,
+                Err(_) => return,
+            };
+            let trusted = row
+                .map(|r| r.get::<_, Value>(0))
+                .is_some_and(|v| v.as_str() == Some("trusted_auto"));
+            let _ = cx.commit().await;
+            Some(trusted)
+        }
+        Err(_) => None,
+    };
+    let Some(trusted) = is_trusted_auto else {
+        return;
+    };
+    let inst = installer.clone();
+    let acc = access.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        inst.fold_email_draft_policy_once(&acc, trusted)
+    })
+    .await;
+}
+
 async fn list(
     State(state): State<Arc<Routes>>,
     Extension(access): Extension<AccessContext>,
@@ -63,8 +120,11 @@ async fn list(
     let Some(installer) = installer(&state) else {
         return unavailable();
     };
-    let listed = tokio::task::spawn_blocking(move || installer.ask_first_switches(&access, &module))
-        .await;
+    if module == "email" {
+        ensure_email_draft_policy_folded(&state.database, &installer, &access).await;
+    }
+    let listed =
+        tokio::task::spawn_blocking(move || installer.ask_first_switches(&access, &module)).await;
     match listed {
         Ok(Ok(switches)) => json_reply(200, &json!(switches)),
         Ok(Err(_)) => json_reply(
@@ -90,6 +150,9 @@ async fn save(
     let Some(installer) = installer(&state) else {
         return unavailable();
     };
+    if module == "email" {
+        ensure_email_draft_policy_folded(&state.database, &installer, &access).await;
+    }
     let saved = tokio::task::spawn_blocking(move || {
         installer.set_ask_first(&access, &module, &key, ask)
     })

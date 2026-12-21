@@ -1,7 +1,7 @@
 use leptos::prelude::*;
 use moss_calendar_ui::{
-    model::{group, Event},
-    views::{CalendarLegend, EventDetails, Month, ReadFailure},
+    model::{ask_first_save_request, group, parse_ask_first, AskFirstSwitch, Event},
+    views::{AskFirstSection, CalendarLegend, EventDetails, Month, ReadFailure},
 };
 
 #[test]
@@ -275,4 +275,80 @@ fn month_restores_authored_date_markers_and_row_geometry() {
         assert!(output.contains(&format!("min-height:{}px", 42 + rows * 144)));
         assert!(output.contains(&format!("grid-template-rows:repeat({rows},1fr)")));
     }
+}
+
+#[test]
+fn calendar_ask_first_lists_every_declared_switch_once_in_spec_order_and_defaults_on() {
+    let parsed = parse_ask_first(&serde_json::json!([
+        {"key": "cancel_event", "label": "Cancel an event"},
+        {"key": "add_event", "label": "Add an event", "ask": true},
+        {"key": "change_event", "label": "Change an event"},
+        {"key": "cancel_event", "label": "Cancel an event", "ask": false},
+    ]));
+    assert_eq!(
+        parsed.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
+        ["add_event", "change_event", "cancel_event"]
+    );
+    assert!(parsed.iter().all(|s| s.ask), "{parsed:?}");
+
+    let html = view! {
+        <AskFirstSection
+            switches=parsed
+            disabled=Signal::derive(|| false)
+            save_failed=false
+            on_toggle=Callback::new(|_| {})/>
+    }
+    .to_html();
+    for text in [
+        "Ask me first",
+        "Add an event",
+        "Change an event",
+        "Cancel an event",
+    ] {
+        assert!(html.contains(text), "missing {text}: {html}");
+    }
+    assert_eq!(html.matches("checked").count(), 3, "{html}");
+    assert_eq!(
+        ask_first_save_request("change_event", false),
+        (
+            "PUT",
+            "/ask-first/change_event".into(),
+            serde_json::json!({"ask": false})
+        )
+    );
+}
+
+#[test]
+fn calendar_ask_first_failed_save_shows_error_under_section_and_keeps_saved_state() {
+    let switches = vec![
+        AskFirstSwitch {
+            key: "add_event".into(),
+            label: "Add an event".into(),
+            ask: true,
+        },
+        AskFirstSwitch {
+            key: "change_event".into(),
+            label: "Change an event".into(),
+            ask: false,
+        },
+        AskFirstSwitch {
+            key: "cancel_event".into(),
+            label: "Cancel an event".into(),
+            ask: true,
+        },
+    ];
+    let html = view! {
+        <AskFirstSection
+            switches=switches
+            disabled=Signal::derive(|| false)
+            save_failed=true
+            on_toggle=Callback::new(|_| {})/>
+    }
+    .to_html();
+    assert!(html.contains("role=\"alert\""), "{html}");
+    assert!(
+        html.contains("Could not save your ask-first choice"),
+        "{html}"
+    );
+    assert_eq!(html.matches("checked").count(), 2, "{html}");
 }

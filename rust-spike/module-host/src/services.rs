@@ -317,6 +317,9 @@ impl ServicePorts {
         module: &str,
     ) -> Result<Vec<SwitchState>> {
         let manifest = self.host()?.module_manifest(module)?;
+        if module == "email" {
+            self.migrate_email_ask_first(access)?;
+        }
         let mut seen = std::collections::BTreeSet::new();
         let mut out = Vec::new();
         for tool in manifest.tools.values() {
@@ -349,6 +352,9 @@ impl ServicePorts {
                 .any(|t| t.approval_switch.as_ref().is_some_and(|s| s.key == key)),
             "No such ask-first switch"
         );
+        if module == "email" {
+            self.migrate_email_ask_first(access)?;
+        }
         let _guard = self.serial_lock()?;
         let mut saved = match self.read(module, access, "ask-first")? {
             Value::Object(map) => map,
@@ -490,6 +496,14 @@ impl ServicePorts {
                     target.manifest.provides.contains_key(api),
                     "This API is not public"
                 );
+                if r.resource == "connectors"
+                    && matches!(api, "draftEmailReply" | "sendEmailReply")
+                {
+                    ensure!(
+                        scope.module().id == "email",
+                        "Only Email may call Connectors mail-write operations"
+                    );
+                }
                 ensure!(
                     r.parameters.as_object().is_some_and(|fields| fields
                         .keys()

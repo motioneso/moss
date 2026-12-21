@@ -446,6 +446,17 @@ impl Installer {
     pub fn ask_first(&self, access: &AccessContext, module: &str, key: &str) -> Result<bool> {
         self.chat_services()?.ask_first(module, access, key)
     }
+    pub fn has_folded_email_draft_policy(&self, access: &AccessContext) -> Result<bool> {
+        self.chat_services()?.has_folded_email_draft_policy(access)
+    }
+    pub fn fold_email_draft_policy_once(
+        &self,
+        access: &AccessContext,
+        is_trusted_auto: bool,
+    ) -> Result<()> {
+        self.chat_services()?
+            .fold_email_draft_policy_once(access, is_trusted_auto)
+    }
     /// The switch key and risk of a switched tool, or none for any other tool.
     pub fn switched_tool(&self, module: &str, tool: &str) -> Option<(String, String)> {
         let manifest = self.module_manifest(module).ok()?;

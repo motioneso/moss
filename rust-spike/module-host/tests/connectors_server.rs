@@ -872,7 +872,7 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
     {
         // Ask-first switches over the real server: every switch starts on, a saved choice sticks,
         // and a bad body or unknown key is refused.
-        let url = format!("{origin}/api/me/ask-first/connectors");
+        let url = format!("{origin}/api/me/ask-first/email");
         let get = || {
             let r = client
                 .get(&url)

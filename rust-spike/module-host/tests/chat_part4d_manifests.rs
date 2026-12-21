@@ -9,7 +9,7 @@ use std::path::Path;
 fn all_part4d_tools_have_install_validated_schemas_examples_and_cards() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut count = 0;
-    for module in ["meals", "calendar", "connectors", "web-research"] {
+    for module in ["meals", "calendar", "connectors", "email", "web-research"] {
         let text = std::fs::read_to_string(root.join(format!("modules/{module}/moss.module.json")))
             .unwrap();
         let manifest: Manifest = serde_json::from_str(&text).unwrap();
@@ -99,7 +99,7 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
                 .any(|v| verb.starts_with(v));
             let external_delete = name == "calendar.deleteEvent";
             let risk = declaration["risk"].as_str().unwrap();
-            if ["meals", "calendar", "connectors", "web"].contains(&module)
+            if ["meals", "calendar", "connectors", "email", "web"].contains(&module)
                 && risk != "destructive"
                 && !sends
                 && !external_delete

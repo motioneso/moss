@@ -43,6 +43,11 @@
       "port": "ai",
       "operations": ["generate"],
       "resources": ["chat", "structured"]
+    },
+    {
+      "port": "api",
+      "operations": ["call"],
+      "resources": ["connectors"]
     }
   ],
   "database": {
@@ -215,7 +220,8 @@
     "listSavedMessages": "1.0.0",
     "replyContext": "1.0.0",
     "getBriefingSource": "1.0.0",
-    "setBriefingSource": "1.0.0"
+    "setBriefingSource": "1.0.0",
+    "prepareChatAction": "1.0.0"
   },
   "icons": ["icons/email.svg"],
   "accounts": {
@@ -249,7 +255,7 @@
     },
     {
       "id": "email.settings",
-      "description": "Settings, Email chooses whether important mail is raised in chat and when quiet hours hold those alerts, whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and whether the assistant may draft replies without asking. Missing choices use the defaults."
+      "description": "Settings, Email chooses whether important mail is raised in chat and when quiet hours hold those alerts, whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and which mail actions ask first in chat (Save a draft and Send a reply, both on by default). Missing choices use the defaults."
     },
     {
       "id": "email.cache-api",
@@ -304,9 +310,103 @@
     {
       "id": "email.monitor-signals",
       "description": "The proactive scan reads recent cached mail from accounts that allow Email and collects reply or time-sensitive signals within the installed host's bounded call budget. A single ordinary email signal stays below the card threshold."
+    },
+    {
+      "id": "email.ask-first",
+      "description": "Email owns the email.draftReply and email.sendReply chat tools (calling Connectors' public mail-write API) and the Ask me first section in Email settings (Save a draft and Send a reply, both on by default). Each switch asks the person first with a card when on, or runs without a card and shows a done receipt when off.",
+      "errors": [
+        {
+          "code": "ask-first-load-failed",
+          "class": "transient",
+          "description": "Loading the Ask me first switches failed while the rest of Email settings remained available",
+          "remediationRef": "email-reload-ask-first"
+        },
+        {
+          "code": "ask-first-save-failed",
+          "class": "transient",
+          "description": "Saving an Ask me first switch failed; the switch returns to its saved state",
+          "remediationRef": "email-retry-ask-first"
+        }
+      ],
+      "remediations": [
+        {
+          "id": "email-reload-ask-first",
+          "description": "Reload Email settings to try loading the Ask me first switches again",
+          "path": "/settings/email"
+        },
+        {
+          "id": "email-retry-ask-first",
+          "description": "Check the connection and toggle the switch again in Email settings",
+          "path": "/settings/email"
+        }
+      ]
     }
   ],
-  "tools": {},
+  "tools": {
+    "email.draftReply": {
+      "description": "Save a reply to one cached email as a draft in the person's own mailbox. Input is the cached message id and the body only. The recipient, subject and thread come from the original message.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "save_draft",
+        "label": "Save a draft"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cacheMessageId": {
+            "type": "string",
+            "description": "Cached message id from email.listVisibleMessages.",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text reply to show before sending.",
+            "maxLength": 4000
+          }
+        },
+        "required": ["cacheMessageId", "body"],
+        "examples": [
+          {
+            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
+            "body": "Thanks, I will be there."
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.sendReply": {
+      "description": "Send a reply to one cached email from the person's own mailbox, to the original sender on the same thread. Sends only after the person approves the exact text shown.",
+      "risk": "outbound",
+      "approvalSwitch": {
+        "key": "send_reply",
+        "label": "Send a reply"
+      },
+      "approvalVersion": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cacheMessageId": {
+            "type": "string",
+            "description": "Cached message id from email.listVisibleMessages.",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text reply to show before sending.",
+            "maxLength": 4000
+          }
+        },
+        "required": ["cacheMessageId", "body"],
+        "examples": [
+          {
+            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
+            "body": "Thanks, I will be there."
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    }
+  },
   "jobs": {
     "email-understand": {
       "trigger": {
@@ -325,9 +425,12 @@
       "label": "Email",
       "path": "/settings/email",
       "scope": "user",
-      "description": "Chat alerts and quiet hours for important mail, briefings, task capture and drafted replies for your mail. Briefings can also change the Include in briefings switch, and only for your own account."
+      "description": "Chat alerts and quiet hours for important mail, briefings, task capture, reply suggestions, and Ask me first switches for saving drafts and sending replies. Briefings can also change the Include in briefings switch, and only for your own account."
     }
   ],
+  "optionalRequires": {
+    "connectors": ">=0.5.0, <1.0.0"
+  },
   "lifecycle": {
     "required": true,
     "bundled": true,

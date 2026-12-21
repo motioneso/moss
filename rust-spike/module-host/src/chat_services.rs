@@ -15,8 +15,99 @@ impl ServicePorts {
     ) -> Result<Option<bool>> {
         Ok(self.read(module, access, "action-policy")?[tool].as_bool())
     }
+    /// One-time P3 migration (removable once all installs have upgraded past JS-750):
+    /// copies saved `save_draft` and `send_reply` choices once from Connectors' store to Email's,
+    /// after those two tools moved from Connectors to Email.
+    pub(crate) fn migrate_email_ask_first(&self, access: &AccessContext) -> Result<()> {
+        if self
+            .read("email", access, "ask-first-migrated-connectors")?
+            .as_bool()
+            == Some(true)
+        {
+            return Ok(());
+        }
+        let _guard = self.serial_lock()?;
+        self.migrate_email_ask_first_locked(access)
+    }
+    fn migrate_email_ask_first_locked(&self, access: &AccessContext) -> Result<()> {
+        if self
+            .read("email", access, "ask-first-migrated-connectors")?
+            .as_bool()
+            == Some(true)
+        {
+            return Ok(());
+        }
+        let legacy = self.read("connectors", access, "ask-first")?;
+        let mut current = match self.read("email", access, "ask-first")? {
+            Value::Object(map) => map,
+            _ => serde_json::Map::new(),
+        };
+        let mut changed = false;
+        for key in ["save_draft", "send_reply"] {
+            if !current.contains_key(key) {
+                if let Some(ask) = legacy[key].as_bool() {
+                    current.insert(key.to_owned(), Value::Bool(ask));
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.write("email", access, "ask-first", &Value::Object(current))?;
+        }
+        self.write(
+            "email",
+            access,
+            "ask-first-migrated-connectors",
+            &Value::Bool(true),
+        )?;
+        Ok(())
+    }
+    /// One-time P3 migration (removable once all installs have upgraded past JS-750):
+    /// returns whether the legacy `email_drafts` tier has already been folded for this person.
+    pub fn has_folded_email_draft_policy(&self, access: &AccessContext) -> Result<bool> {
+        Ok(self
+            .read("email", access, "ask-first-migrated-draft-policy")?
+            .as_bool()
+            == Some(true))
+    }
+    /// One-time P3 migration: folds a stored `trusted_auto` draft tier into `save_draft = false`
+    /// behind a done marker so turning "Save a draft" back on is never overwritten.
+    pub fn fold_email_draft_policy_once(
+        &self,
+        access: &AccessContext,
+        is_trusted_auto: bool,
+    ) -> Result<()> {
+        if self.has_folded_email_draft_policy(access)? {
+            return Ok(());
+        }
+        let _guard = self.serial_lock()?;
+        if self.has_folded_email_draft_policy(access)? {
+            return Ok(());
+        }
+        self.migrate_email_ask_first_locked(access)?;
+        if is_trusted_auto {
+            let mut current = match self.read("email", access, "ask-first")? {
+                Value::Object(map) => map,
+                _ => serde_json::Map::new(),
+            };
+            if !current.contains_key("save_draft") {
+                current.insert("save_draft".to_owned(), Value::Bool(false));
+                self.write("email", access, "ask-first", &Value::Object(current))?;
+            }
+        }
+        self.write(
+            "email",
+            access,
+            "ask-first-migrated-draft-policy",
+            &Value::Bool(true),
+        )?;
+        Ok(())
+    }
     /// A missing saved choice reads as "ask": every switch starts on, for every person.
     pub(crate) fn ask_first(&self, module: &str, access: &AccessContext, key: &str) -> Result<bool> {
+        if module == "email" {
+            self.migrate_email_ask_first(access)?;
+        }
         Ok(self.read(module, access, "ask-first")?[key]
             .as_bool()
             .unwrap_or(true))
