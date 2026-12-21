@@ -28,6 +28,7 @@ pub async fn run(cx: &DataContext, request: &Request) -> Result<Value> {
         ("set", Some("upsert")) => upsert(cx, p).await,
         ("set", Some("prune")) => prune(cx, p).await,
         ("get", Some("mirror-rows")) => mirror_rows(cx, p).await,
+        ("get", Some("count")) => count(cx, p).await,
         ("set", Some("mirror-merge")) => mirror_merge(cx, p).await,
         _ => bail!("Unknown calendar cache action"),
     }
@@ -78,7 +79,10 @@ async fn upsert(cx: &DataContext, p: &Value) -> Result<Value> {
         .db()
         .query_one(
             &sql,
-            &[&account, &title, &starts, &ends, &location, &summary, &excerpt, &external, &metadata],
+            &[
+                &account, &title, &starts, &ends, &location, &summary, &excerpt, &external,
+                &metadata,
+            ],
         )
         .await;
     match result {
@@ -107,10 +111,29 @@ async fn prune(cx: &DataContext, p: &Value) -> Result<Value> {
     Ok(json!({"deleted":deleted}))
 }
 
+/// How many events the account has cached for the caller. Row-level security keeps another
+/// person's rows out of the count.
+async fn count(cx: &DataContext, p: &Value) -> Result<Value> {
+    let Ok(account) = Uuid::parse_str(text(p, "connectorAccountId")?) else {
+        return Ok(json!({"count":0}));
+    };
+    let row = cx
+        .db()
+        .query_one(
+            "SELECT count(*) FROM app.calendar_events WHERE connector_account_id = $1",
+            &[&account],
+        )
+        .await?;
+    Ok(json!({"count":row.get::<_, i64>(0)}))
+}
+
 /// The account's Outlook mirror rows whose external id starts with `prefix`, with only the
 /// metadata keys the import reads. Rows belong to the caller by row-level security.
 async fn mirror_rows(cx: &DataContext, p: &Value) -> Result<Value> {
-    let (Ok(account), Some(prefix)) = (Uuid::parse_str(text(p, "connectorAccountId")?), p["prefix"].as_str()) else {
+    let (Ok(account), Some(prefix)) = (
+        Uuid::parse_str(text(p, "connectorAccountId")?),
+        p["prefix"].as_str(),
+    ) else {
         return Ok(json!({"rows":[]}));
     };
     let sql = format!(
@@ -138,7 +161,10 @@ async fn mirror_rows(cx: &DataContext, p: &Value) -> Result<Value> {
 
 /// Merges the given keys into one mirror row's metadata.
 async fn mirror_merge(cx: &DataContext, p: &Value) -> Result<Value> {
-    let (Ok(account), Ok(id)) = (Uuid::parse_str(text(p, "connectorAccountId")?), Uuid::parse_str(text(p, "id")?)) else {
+    let (Ok(account), Ok(id)) = (
+        Uuid::parse_str(text(p, "connectorAccountId")?),
+        Uuid::parse_str(text(p, "id")?),
+    ) else {
         return Ok(json!({"updated":0}));
     };
     let updated = cx
