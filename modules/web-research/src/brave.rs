@@ -34,9 +34,12 @@ pub fn url(query: &Query) -> String {
     url
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SearchFailed;
+
 /// The provider's results in order. A failed call or a non-success status is an error with no
 /// reply text, because the reply can echo the query.
-pub fn search<H: Host + ?Sized>(host: &H, query: &Query) -> Result<Vec<Found>, ()> {
+pub fn search<H: Host + ?Sized>(host: &H, query: &Query) -> Result<Vec<Found>, SearchFailed> {
     let reply = host
         .call(
             "credentials",
@@ -44,12 +47,12 @@ pub fn search<H: Host + ?Sized>(host: &H, query: &Query) -> Result<Vec<Found>, (
             BRAVE_HOST,
             json!({"credential": BRAVE_KEY, "url": url(query), "method": "GET"}),
         )
-        .map_err(|_| ())?;
+        .map_err(|_| SearchFailed)?;
     if !reply["status"]
         .as_u64()
         .is_some_and(|s| (200..300).contains(&s))
     {
-        return Err(());
+        return Err(SearchFailed);
     }
     Ok(parse(&reply["body"]))
 }

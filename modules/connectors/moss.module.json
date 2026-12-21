@@ -2,11 +2,12 @@
   "schemaVersion": 2,
   "id": "connectors",
   "name": "Connectors",
-  "description": "Keeps the mail and calendar connections of each account, their sign-in secrets and the Email and Calendar permissions. Connecting Google works by pasting your own Google client details. Yahoo, Proton Bridge, iCloud and Fastmail mail connect with an app password. Google mail and calendar sync into the Email and Calendar caches. Outlook calendar syncing reads the Outlook web page through a dedicated browser, calendar only and read-only. Outlook mail and sign-in are not part of this package yet.",
+  "description": "Keeps the mail and calendar connections of each account, their sign-in secrets and the Email and Calendar permissions. Gmail connects with an app password over IMAP with IDLE push, and Google sign-in stays available for Calendar and full Google access. Yahoo, Proton Bridge, iCloud and Fastmail mail also connect with an app password and use IMAP IDLE push. Outlook calendar syncing reads the Outlook web page through a dedicated browser, calendar only and read-only. Outlook mail and sign-in are not part of this package yet.",
   "publisher": "Moss",
-  "version": "0.7.3",
+  "version": "0.7.6",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
+  "callLimitMs": 30000,
   "abi": "moss:module@1",
   "capabilities": [
     {
@@ -117,7 +118,9 @@
       "sql/0215_connector_sync_previous_run.sql",
       "sql/0244_email_refresh.sql",
       "sql/0248_connector_email_history_id.sql",
-      "sql/0331_outlook_browser_calendar.sql"
+      "sql/0331_outlook_browser_calendar.sql",
+      "sql/0332_connector_imap_gmail.sql",
+      "sql/0376_connector_account_delete.sql"
     ],
     "ledger": "core-legacy",
     "access": {
@@ -133,102 +136,199 @@
     {
       "method": "GET",
       "path": "/providers",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List available connector providers",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/accounts",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List connected accounts"
+      }
     },
     {
       "method": "POST",
       "path": "/accounts",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create connector account entry"
+      }
     },
     {
       "method": "PATCH",
       "path": "/accounts/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update connected account label or settings"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/:id/removal-preview",
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Count the saved emails and calendar events a connection deletion would remove",
+        "content": "own"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/accounts/:id",
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete a connected account, its sealed secret and its saved emails and calendar events"
+      }
     },
     {
       "method": "POST",
       "path": "/accounts/:id/revoke",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Disconnect and revoke connected account"
+      }
     },
     {
       "method": "GET",
       "path": "/accounts/:id/feature-grants",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read connected account feature permissions",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/accounts/:id/feature-grants",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
     },
     {
       "method": "POST",
       "path": "/google/authorize",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "secret_bearing"
+      }
     },
     {
       "method": "POST",
       "path": "/google/complete",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "secret_bearing"
+      }
     },
     {
       "method": "POST",
       "path": "/google/sync",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Sync connected Google account now"
+      }
     },
     {
       "method": "POST",
       "path": "/imap/test-connection",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "secret_bearing"
+      }
     },
     {
       "method": "POST",
       "path": "/imap/connect",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "secret_bearing"
+      }
     },
     {
       "method": "POST",
       "path": "/email-refresh",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Refresh connected email inbox"
+      }
     },
     {
       "method": "GET",
       "path": "/email-refresh/:refresh_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Check email refresh status"
+      }
     },
     {
       "method": "GET",
       "path": "/outlook-calendar",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Outlook calendar helper status"
+      }
     },
     {
       "method": "POST",
       "path": "/outlook-calendar/connect",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "secret_bearing"
+      }
     },
     {
       "method": "POST",
       "path": "/outlook-calendar/refresh",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Refresh Outlook calendar events"
+      }
     },
     {
       "method": "POST",
       "path": "/outlook-calendar/disconnect",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Disconnect Outlook calendar"
+      }
     },
     {
       "method": "GET",
       "path": "/admin/accounts",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List connector accounts for administration"
+      }
     }
   ],
   "requires": {
-    "email": ">=0.4.0, <1.0.0",
-    "calendar": ">=0.30.0, <1.0.0"
+    "email": ">=0.5.5, <1.0.0",
+    "calendar": ">=0.35.3, <1.0.0"
   },
   "optionalRequires": {
     "notes": ">=0.1.23, <1.0.0"
@@ -237,13 +337,17 @@
     "listCalendarContext": "1.0.0",
     "listEmailContext": "1.0.0",
     "listSavedEmailContext": "1.0.0",
+    "listGrantedAccounts": "1.0.0",
     "captureWorkMail": "1.0.0",
     "prepareEmailAction": "1.0.0",
     "createCalendarEvent": "1.0.0",
     "deleteCalendarEvent": "1.0.0",
     "rescheduleCalendarEvent": "1.0.0",
     "lookupCalendarEvent": "1.0.0",
-    "prepareChatAction": "1.0.0"
+    "checkCalendarWrite": "1.0.0",
+    "prepareChatAction": "1.0.0",
+    "draftEmailReply": "1.0.0",
+    "sendEmailReply": "1.0.0"
   },
   "icons": ["icons/connectors.svg"],
   "accounts": {
@@ -253,7 +357,7 @@
   "features": [
     {
       "id": "connectors.accounts",
-      "description": "Lists, creates, updates and revokes the signed-in person's connection accounts. Secrets are sealed on save and never returned; only a safe summary is shown. Google connects through its own guided flow, and mail providers connect with an app password. Outlook calendar connects through its own dedicated-browser requests, not through this list.",
+      "description": "Lists, creates, updates, revokes and deletes the signed-in person's connection accounts. Delete is on every connection, including a revoked one: a confirmation says how many saved emails and calendar events from that account will be removed, and deleting removes the connection, its sealed secret and those saved copies for good. Secrets are sealed on save and never returned; only a safe summary is shown. Google connects through its own guided flow, and mail providers connect with an app password. Outlook calendar connects through its own dedicated-browser requests, not through this list.",
       "errors": [
         {
           "code": "connector-account-not-found",
@@ -282,7 +386,7 @@
     },
     {
       "id": "connectors.google-connect",
-      "description": "Settings, Connections, Connect Google walks through making a Google client (a desktop-app type), then you paste its client ID and secret, open Google's consent page and paste the address you land on to finish. Moss swaps the code for tokens on the server and seals them. With no Google account connected, the Connections screen offers this flow first. Reconnecting replaces the old sign-in. The chat can explain the steps but never sees the secret.",
+      "description": "Settings, Connections, Connect Google walks through creating a Personal-mode Google Desktop app (one Google page, no weekly Testing token expiry, limited to the creating Google account), turning on the Google Calendar API (and Gmail API when Gmail is not already connected by app password), pasting the Client ID and Client secret or loading a client JSON file, opening Google's consent page and pasting the localhost address back to finish. Moss swaps the code for tokens on the server and seals them. When Gmail is already connected by app password (imap-gmail), Connect Google requests Calendar only and does not create a second mail source; connecting Gmail app password after Google disables duplicate email sync on the Google account while keeping Calendar on. Reconnecting replaces the old sign-in. The chat can explain the steps but never sees the secret.",
       "errors": [
         {
           "code": "google-connect-no-pending",
@@ -303,6 +407,12 @@
           "remediationRef": "connectors-restart-google"
         },
         {
+          "code": "google-connect-refused",
+          "class": "validation",
+          "description": "Google refused authorization or token exchange (such as client_user_mismatch, access_denied, invalid_client, invalid_grant, unauthorized_client, invalid_scope, or missing Calendar access) and Moss returned a plain-English reason",
+          "remediationRef": "connectors-restart-google"
+        },
+        {
           "code": "google-connect-rate-limited",
           "class": "transient",
           "description": "Finishing was tried more than five times in a minute",
@@ -311,7 +421,7 @@
         {
           "code": "google-connect-failed",
           "class": "transient",
-          "description": "Google refused the code or could not be reached",
+          "description": "Google could not be reached to finish sign-in",
           "remediationRef": "connectors-restart-google"
         },
         {
@@ -335,7 +445,7 @@
     },
     {
       "id": "connectors.health",
-      "description": "Settings, Connections shows each account as never synced, healthy, partly synced, failing, in error or revoked. Outlook calendar shows healthy, partial, stale, collecting, disconnected, sign-in needed, source changed or settings not found."
+      "description": "Settings, Connections shows each account as never synced, healthy, partly synced, failing, in error or revoked. A revoked row says Moss no longer uses it and offers Delete. Outlook calendar shows healthy, partial, stale, collecting, disconnected, sign-in needed, source changed or settings not found."
     },
     {
       "id": "connectors.admin-list",
@@ -343,13 +453,19 @@
     },
     {
       "id": "connectors.imap-connect",
-      "description": "Connects a Yahoo, Proton Bridge, iCloud or Fastmail mail account with an app password. Moss takes the server settings from the provider choice, signs in to the mail server and then to the sending server to test the details, and seals the password only when both work. The test answers ok, wrong password, secure connection failed or unreachable without saving anything. Once connected, Moss reads the Inbox every 15 minutes and also straight after connecting.",
+      "description": "Connects a Gmail, Yahoo, Proton Bridge, iCloud or Fastmail mail account with an app password. On Settings, Connections, Connect Gmail walks through turning on 2-Step Verification, opening Google's app passwords page, creating a 16-letter app password and pasting it. Moss takes the server settings from the provider choice, signs in to the mail server and sending server before saving, and seals the password only when both work. The test answers ok, wrong password, IMAP turned off, secure connection failed or unreachable without saving anything. Once connected, Moss watches the Inbox with IMAP IDLE for immediate sync on arrival alongside a 15-minute fallback poll, and syncs straight after connecting.",
       "errors": [
         {
           "code": "imap-auth-failed",
           "class": "validation",
           "description": "The mail server rejected the supplied username and password",
           "remediationRef": "connectors-imap-app-password"
+        },
+        {
+          "code": "imap-disabled",
+          "class": "validation",
+          "description": "IMAP is turned off for this mail account",
+          "remediationRef": "connectors-imap-enable"
         },
         {
           "code": "imap-tls-failed",
@@ -367,12 +483,17 @@
           "id": "connectors-imap-app-password",
           "description": "Make an app password with the mail provider and try again",
           "path": "/settings/connections"
+        },
+        {
+          "id": "connectors-imap-enable",
+          "description": "Turn on IMAP in your mail provider settings and try again",
+          "path": "/settings/connections"
         }
       ]
     },
     {
       "id": "connectors.imap-sync",
-      "description": "Reads the Inbox of each connected Yahoo, Proton Bridge, iCloud or Fastmail account every 15 minutes, looking back 30 days. New and changed messages are copied into Email as sender, recipients, subject, time and a short plain-text preview, and messages the mail server no longer lists are removed from Email. Sign-in code messages get no preview. The connection's health shows the last run, its result and the counts. Read and unread changes are not copied. Revoking the account stops the schedule.",
+      "description": "Keeps one host-side IMAP IDLE watcher per connected Gmail, Yahoo, Proton Bridge, iCloud or Fastmail account on the Inbox (re-IDLE every 20 minutes, reconnect with backoff, 15-minute fallback poll while IDLE is healthy, and 5-minute poll fallback when a provider refuses IDLE). When new mail arrives, Moss runs the account's normal sync at once, copying sender, recipients, subject, time and a short plain-text preview for the last 30 days into Email and removing messages the server no longer lists. Sign-in code messages get no preview. Passwords and mail content are never logged. Revoking the account stops both the IDLE watcher and the schedule.",
       "errors": [
         {
           "code": "auth-error",
@@ -495,7 +616,11 @@
     },
     {
       "id": "connectors.email-writes",
-      "description": "The assistant can save a reply as a draft, and send one only after the person approves the exact text. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
+      "description": "Connectors provides the public mail-write operations that Email's email.draftReply and email.sendReply tools call to save a reply draft or send a reply. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
+    },
+    {
+      "id": "connectors.ask-first",
+      "description": "Gmail and Calendar actions have one ask-first switch each, owned by Email (Save a draft, Send a reply) and Calendar (Add an event, Change an event, Cancel an event) and shown in the Ask me first section of their settings screens. Every switch starts on, so Moss shows a card and waits for a yes before acting, even when YOLO is on. With a switch off, Moss does that action without a card and shows a done receipt in chat. An action whose recipients Moss chose itself, such as an event with guests, still asks while the chat holds outside content like a read email. Moss can read the switches but cannot change them, and it refuses with a plain reason when no working connection exists. Every action, asked or not, is written to the action log."
     },
     {
       "id": "connectors.outlook-calendar",
@@ -551,67 +676,12 @@
     },
     {
       "id": "connectors.chat-approvals",
-      "description": "Moss can guide Google setup, read mail and calendar events, and draft replies. Sending a reply always asks first, showing the saved recipient, subject and reply body. Drafting asks only when you choose to ask."
+      "description": "Moss can guide Google setup and read live mail and calendar events. Reply drafting and sending belong to Email, which calls Connectors' public mail-write operations."
     }
   ],
   "tools": {
-    "email.draftReply": {
-      "description": "Save a reply to one cached email as a draft in the person's own mailbox. Input is the cached message id and the body only. The recipient, subject and thread come from the original message.",
-      "risk": "write",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "cacheMessageId": {
-            "type": "string",
-            "description": "Cached message id from email.listVisibleMessages.",
-            "maxLength": 200
-          },
-          "body": {
-            "type": "string",
-            "description": "Plain-text reply to show before sending.",
-            "maxLength": 4000
-          }
-        },
-        "required": ["cacheMessageId", "body"],
-        "examples": [
-          {
-            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
-            "body": "Thanks, I will be there."
-          }
-        ]
-      },
-      "card": "prepareChatAction"
-    },
-    "email.sendReply": {
-      "description": "Send a reply to one cached email from the person's own mailbox, to the original sender on the same thread. Sends only after the person approves the exact text shown.",
-      "risk": "destructive",
-      "approvalVersion": true,
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "cacheMessageId": {
-            "type": "string",
-            "description": "Cached message id from email.listVisibleMessages.",
-            "maxLength": 200
-          },
-          "body": {
-            "type": "string",
-            "description": "Plain-text reply to show before sending.",
-            "maxLength": 4000
-          }
-        },
-        "required": ["cacheMessageId", "body"],
-        "examples": [
-          {
-            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
-            "body": "Thanks, I will be there."
-          }
-        ]
-      },
-      "card": "prepareChatAction"
-    },
     "connectors.startGoogleGuidance": {
-      "description": "Explain, step by step, how the user connects their Google account (Gmail + Calendar). Read-only guidance; the user completes the secret-entry steps in Settings.",
+      "description": "Explain, step by step, how the user connects Google (Calendar, plus Gmail when not using a Gmail app password) through a Personal-mode Google app. Read-only guidance; the user completes the secret-entry steps in Settings.",
       "risk": "read",
       "inputSchema": {
         "type": "object",
@@ -636,7 +706,7 @@
       }
     },
     "gmail.searchLive": {
-      "description": "Search the user's live Gmail. Returns bounded message metadata and snippets, not full bodies.",
+      "description": "Search the user's live mail (Gmail by app password, or Google sign-in). Returns bounded message metadata and snippets, not full bodies. An app-password search covers only the newest 40 messages from the last 30 days and says so in a note. When no working mail connection exists it answers with a plain reason; repeat it and point the person to Connections, Connect Gmail (app password).",
       "risk": "read",
       "inputSchema": {
         "type": "object",
@@ -657,7 +727,7 @@
       }
     },
     "gmail.getLiveMessage": {
-      "description": "Fetch one live Gmail message by id. Returns a capped plain-text body.",
+      "description": "Fetch one live mail message by the id a search returned. Returns a capped plain-text body.",
       "risk": "read",
       "inputSchema": {
         "type": "object",
@@ -869,12 +939,27 @@
       "label": "Connections",
       "path": "/settings/connections",
       "scope": "user",
-      "description": "Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Google is offered here. Mail connects by app password through the connection service, but this screen does not offer it yet, and it does not offer Outlook calendar yet either."
+      "description": "Opens at /settings/connections in the Rust app (the old TypeScript app used a section= address); it is listed in Settings under Modules. Mail and calendar connections for this account, their health and the Email and Calendar switches for each. Connect Gmail (app password over IMAP with IDLE push) and Connect Google (Personal-mode Google app for Calendar, and mail when Gmail app password is not already connected) are offered here. Other IMAP providers connect through the connection service; Outlook calendar is not offered on this screen yet."
     }
   ],
   "lifecycle": {
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "jobFailureNotices": ["imap-sync", "email-refresh-imap"],
+  "jobRetentions": {
+    "imap-sync": 300,
+    "google-sync": 300,
+    "google-sync-sweep": 300,
+    "email-monitor": 300,
+    "calendar-monitor": 300,
+    "outlook-calendar": 300,
+    "email-refresh-google": 300,
+    "email-refresh-imap": 300,
+    "email-refresh-sweep": 300
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

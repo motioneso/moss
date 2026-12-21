@@ -18,7 +18,9 @@ fn refused(status: u16, message: &str) -> Value {
 }
 
 fn id_of(p: &Value) -> Result<&str> {
-    p["factId"].as_str().ok_or_else(|| anyhow!("Missing factId"))
+    p["factId"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Missing factId"))
 }
 
 struct Existing {
@@ -140,7 +142,11 @@ async fn pin(cx: &DataContext, p: &Value) -> Result<Value> {
             &[&id_of(p)?, &pinned],
         )
         .await?;
-    Ok(if changed == 0 { refused(404, NOT_FOUND) } else { json!({"ok": true}) })
+    Ok(if changed == 0 {
+        refused(404, NOT_FOUND)
+    } else {
+        json!({"ok": true})
+    })
 }
 
 async fn supersede(cx: &DataContext, p: &Value) -> Result<Value> {
@@ -167,12 +173,17 @@ async fn supersede(cx: &DataContext, p: &Value) -> Result<Value> {
 
 async fn set_status(cx: &DataContext, p: &Value) -> Result<Value> {
     let id = id_of(p)?;
-    let status = p["status"].as_str().ok_or_else(|| anyhow!("Missing status"))?;
+    let status = p["status"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Missing status"))?;
     let Some(found) = existing(cx, id).await? else {
         return Ok(refused(404, NOT_FOUND));
     };
     if found.group.is_some() {
-        return Ok(refused(400, "conflict-group memory must be resolved with confirm or correct"));
+        return Ok(refused(
+            400,
+            "conflict-group memory must be resolved with confirm or correct",
+        ));
     }
     if found.superseded_by.is_some() && status == "active" {
         return Ok(refused(
@@ -194,7 +205,11 @@ async fn set_status(cx: &DataContext, p: &Value) -> Result<Value> {
             &[&id, &status],
         )
         .await?;
-    let search = if matches!(status, "expired" | "rejected") { "inactive" } else { "active" };
+    let search = if matches!(status, "expired" | "rejected") {
+        "inactive"
+    } else {
+        "active"
+    };
     document_status(cx, &[id.to_owned()], search).await?;
     Ok(json!({"fact": fact(cx, id).await?}))
 }
@@ -270,7 +285,9 @@ async fn first_episode(cx: &DataContext, id: &str) -> Result<Option<String>> {
 
 async fn correct(cx: &DataContext, p: &Value) -> Result<Value> {
     let id = id_of(p)?;
-    let replacement = p["replacementText"].as_str().ok_or_else(|| anyhow!("Missing replacementText"))?;
+    let replacement = p["replacementText"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Missing replacementText"))?;
     let Some(found) = existing(cx, id).await? else {
         return Ok(refused(404, NOT_FOUND));
     };
@@ -340,12 +357,16 @@ async fn correct(cx: &DataContext, p: &Value) -> Result<Value> {
         )
         .await?
         .map(|row| row.get(0));
-    let search = [subject_name.as_deref(), Some(predicate.as_str()), Some(replacement)]
-        .into_iter()
-        .flatten()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let search = [
+        subject_name.as_deref(),
+        Some(predicate.as_str()),
+        Some(replacement),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" ");
     upsert_document(cx, "fact", &new_id, &search).await?;
     let mut replaced = vec![id.to_owned()];
     if let Some(group) = &found.group {
@@ -442,7 +463,9 @@ const TARGET: &str = "SELECT
 async fn target(cx: &DataContext, p: &Value) -> Result<Value> {
     let row = cx.db().query_opt(TARGET, &[&id_of(p)?]).await?;
     Ok(match row {
-        Some(row) => json!({"target": {"label": row.get::<_, String>(0), "version": row.get::<_, String>(1)}}),
+        Some(row) => {
+            json!({"target": {"label": row.get::<_, String>(0), "version": row.get::<_, String>(1)}})
+        }
         None => json!({"target": null}),
     })
 }
@@ -451,15 +474,20 @@ async fn target(cx: &DataContext, p: &Value) -> Result<Value> {
 /// locked while the version is re-read, so nothing changes between the check and the delete.
 async fn forget_approved(cx: &DataContext, p: &Value) -> Result<Value> {
     let id = id_of(p)?;
-    let approved = p["version"].as_str().ok_or_else(|| anyhow!("Missing version"))?;
+    let approved = p["version"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Missing version"))?;
     let Some(row) = cx.db().query_opt(TARGET, &[&id]).await? else {
         return Ok(json!({"deleted": false}));
     };
     lock_family(cx, id).await?;
-    let entities: Vec<String> = [row.get::<_, Option<String>>(3), row.get::<_, Option<String>>(4)]
-        .into_iter()
-        .flatten()
-        .collect();
+    let entities: Vec<String> = [
+        row.get::<_, Option<String>>(3),
+        row.get::<_, Option<String>>(4),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     cx.db()
         .execute(
             "SELECT 1 FROM app.memory_entities

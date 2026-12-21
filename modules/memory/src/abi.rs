@@ -13,7 +13,13 @@ extern "C" {
 }
 struct Bridge;
 impl Host for Bridge {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
         let request =
             json!({"operation":operation,"resource":resource,"parameters":parameters}).to_string();
         let mut out = [0usize; 3];
