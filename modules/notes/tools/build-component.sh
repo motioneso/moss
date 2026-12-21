@@ -10,6 +10,10 @@ notes_target=$(realpath -m -- "${CARGO_TARGET_DIR:-/tmp/moss-notes-guest-target}
 notes_cargo=$(realpath -- "${MOSS_GUEST_CARGO_HOME:-${CARGO_HOME:-$HOME/.cargo}}")
 notes_rustup=$(realpath -- "${MOSS_GUEST_RUSTUP_HOME:-${RUSTUP_HOME:-$HOME/.rustup}}")
 notes_sysroot=$(RUSTUP_HOME="$notes_rustup" rustc +1.95.0 --print sysroot)
+if [[ ! -d "$notes_sysroot/lib/rustlib/wasm32-wasip2/lib" ]]; then
+  echo 'Notes needs the wasm32-wasip2 target for Rust 1.95.0. Set MOSS_GUEST_RUSTUP_HOME (or RUSTUP_HOME) to a rustup home with that target; no target was installed.' >&2
+  exit 4
+fi
 # Apply to every dependency, not just the final crate's cargo-rustc arguments.
 printf -v notes_flags '%s\x1f' \
   --remap-path-prefix "$PWD=/moss/source" \

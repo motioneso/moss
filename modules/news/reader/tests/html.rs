@@ -15,7 +15,10 @@ const PAGE: &str = r#"<html><head><title> Example  News </title>
 
 #[test]
 fn finds_same_publisher_https_feeds_once() {
-    assert_eq!(discover_feed_urls(PAGE, "https://www.example.com/"), vec!["https://www.example.com/feed.xml"]);
+    assert_eq!(
+        discover_feed_urls(PAGE, "https://www.example.com/"),
+        vec!["https://www.example.com/feed.xml"]
+    );
 }
 
 #[test]
@@ -30,16 +33,31 @@ fn metadata_reads_title_description_and_canonical() {
     let meta = html_metadata(PAGE);
     assert_eq!(meta.title, "Example News");
     assert_eq!(meta.description, "Local reporting");
-    assert_eq!(meta.canonical_url.as_deref(), Some("https://www.example.com/"));
+    assert_eq!(
+        meta.canonical_url.as_deref(),
+        Some("https://www.example.com/")
+    );
 }
 
 #[test]
 fn relative_forms_resolve() {
     let base = Url::parse("https://example.com/a/b?x=1").unwrap();
-    assert_eq!(resolve_url("c", &base).unwrap().href, "https://example.com/a/c");
-    assert_eq!(resolve_url("../c", &base).unwrap().href, "https://example.com/c");
-    assert_eq!(resolve_url("//cdn.example.com/f", &base).unwrap().href, "https://cdn.example.com/f");
-    assert_eq!(resolve_url("?y=2", &base).unwrap().href, "https://example.com/a/b?y=2");
+    assert_eq!(
+        resolve_url("c", &base).unwrap().href,
+        "https://example.com/a/c"
+    );
+    assert_eq!(
+        resolve_url("../c", &base).unwrap().href,
+        "https://example.com/c"
+    );
+    assert_eq!(
+        resolve_url("//cdn.example.com/f", &base).unwrap().href,
+        "https://cdn.example.com/f"
+    );
+    assert_eq!(
+        resolve_url("?y=2", &base).unwrap().href,
+        "https://example.com/a/b?y=2"
+    );
     assert!(resolve_url("javascript:alert(1)", &base).is_none());
 }
 

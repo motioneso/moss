@@ -1,10 +1,21 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { getMossDatabaseUrls } from "@moss/db";
 
 if (process.env.JARVIS_GATE_RUN !== "1") throw new Error("Use verify-gate");
 for (const name of ["CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR"]) {
   if (!process.env[name]) throw new Error(`Use task-owned ${name}`);
+}
+const browser = process.env.MOSS_BROWSER_DIR;
+if (
+  !browser ||
+  !existsSync(join(browser, ".moss-pin")) ||
+  !existsSync(join(browser, "chrome-linux64/chrome"))
+) {
+  throw new Error(
+    "Set MOSS_BROWSER_DIR to an already provisioned pinned browser (with .moss-pin and chrome-linux64/chrome); see rust-spike/module-host/tools/fetch-chrome.sh"
+  );
 }
 const urls = getMossDatabaseUrls();
 function run(args: string[], extra: Record<string, string> = {}) {

@@ -134,7 +134,10 @@ impl Fixture {
         );
         let answer: Value = serde_json::from_str(&out.expect("the guest finished")).unwrap();
         match answer.get("error") {
-            Some(e) => Err((e["statusCode"].as_u64().unwrap(), e["error"].as_str().unwrap().to_owned())),
+            Some(e) => Err((
+                e["statusCode"].as_u64().unwrap(),
+                e["error"].as_str().unwrap().to_owned(),
+            )),
             None => Ok(answer["ok"].clone()),
         }
     }
@@ -318,12 +321,11 @@ fn cleanup_deletes_the_facts_no_recording_supports_and_export_reads_back() {
     assert_eq!(exported["receipts"].as_array().unwrap().len(), 1);
     assert_eq!(exported["proposals"].as_array().unwrap().len(), 1);
     assert_eq!(exported["factVersions"].as_array().unwrap().len(), 1);
-    assert_eq!(
+    assert!(
         f.count(
             "SELECT count(*) FROM app.memory_search_documents WHERE owner_user_id = $1",
             f.a
-        ) > 0,
-        true
+        ) > 0
     );
 
     let op = Uuid::new_v4().to_string();
@@ -340,7 +342,11 @@ fn cleanup_deletes_the_facts_no_recording_supports_and_export_reads_back() {
     let other = Uuid::new_v4().to_string();
     let wrong = f.call(f.a, Some(f.meetings.clone()), json!({"action":"cleanup","operationId":op,"source":{"sourceModuleId":"meetings","sourceId":other}}));
     assert_eq!(wrong.unwrap_err().0, 409);
-    let wide = f.call(f.a, Some(f.meetings.clone()), json!({"action":"cleanup","operationId":op}));
+    let wide = f.call(
+        f.a,
+        Some(f.meetings.clone()),
+        json!({"action":"cleanup","operationId":op}),
+    );
     assert_eq!(wide.unwrap_err().0, 409);
     let done = f.as_a(json!({"action":"cleanup","operationId":op,"source":source}));
     assert_eq!(done["status"], "complete");
@@ -478,7 +484,11 @@ fn old_code(args: &[String]) -> Value {
         .env("JARVIS_GATE_RUN", "1")
         .output()
         .unwrap();
-    assert!(out.status.success(), "old code failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "old code failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let text = String::from_utf8(out.stdout).unwrap();
     serde_json::from_str(text.lines().last().unwrap()).unwrap()
 }
@@ -493,12 +503,21 @@ fn rows_written_by_the_old_code_read_in_rust_and_the_reverse() {
     let wrote = old_code(&["write".into(), a.clone(), "written by the old code".into()]);
     let ts_source = wrote["sourceId"].as_str().unwrap().to_owned();
     f.meetings.set(&ts_source, "work");
-    let seen = f.as_a(json!({"action":"inspect","source":f.source(&ts_source,"shared")}))["receipt"].clone();
+    let seen = f.as_a(json!({"action":"inspect","source":f.source(&ts_source,"shared")}))
+        ["receipt"]
+        .clone();
     assert_eq!(seen["fact"]["text"], "written by the old code");
     assert_eq!(seen["state"], "applied");
     let old = old_code(&["read".into(), a.clone(), ts_source.clone()]);
-    assert_eq!(seen, old["receipt"], "Rust reads the old receipt differently");
-    assert_eq!(f.as_a(json!({"action":"export"})), old["exported"], "export differs");
+    assert_eq!(
+        seen, old["receipt"],
+        "Rust reads the old receipt differently"
+    );
+    assert_eq!(
+        f.as_a(json!({"action":"export"})),
+        old["exported"],
+        "export differs"
+    );
 
     // Rust writes; the old code reads the receipt and the export, and both match what Rust reads.
     let made = old_code(&["meeting".into(), a.clone()]);
@@ -508,8 +527,17 @@ fn rows_written_by_the_old_code_read_in_rust_and_the_reverse() {
         "source":f.source(&source_id,"shared"),"text":"written by rust"}));
     f.apply(&proposal);
     let read = old_code(&["read".into(), a, source_id.clone()]);
-    let mine = f.as_a(json!({"action":"inspect","source":f.source(&source_id,"shared")}))["receipt"].clone();
-    assert_eq!(read["receipt"], mine, "the old code reads the Rust receipt differently");
+    let mine = f.as_a(json!({"action":"inspect","source":f.source(&source_id,"shared")}))
+        ["receipt"]
+        .clone();
+    assert_eq!(
+        read["receipt"], mine,
+        "the old code reads the Rust receipt differently"
+    );
     assert_eq!(read["receipt"]["fact"]["text"], "written by rust");
-    assert_eq!(read["exported"], f.as_a(json!({"action":"export"})), "export differs");
+    assert_eq!(
+        read["exported"],
+        f.as_a(json!({"action":"export"})),
+        "export differs"
+    );
 }

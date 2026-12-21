@@ -36,7 +36,11 @@ const COLLECTIONS: &[Collection] = &[
         name: "recording_types",
         table: "meeting_recording_types",
         order: "owner_user_id",
-        columns: &[("owner_user_id", "ownerUserId", U), ("revision", "revision", P), ("types_json", "typesJson", P)],
+        columns: &[
+            ("owner_user_id", "ownerUserId", U),
+            ("revision", "revision", P),
+            ("types_json", "typesJson", P),
+        ],
     },
     Collection {
         name: "recording_metadata",
@@ -260,7 +264,10 @@ const COLLECTIONS: &[Collection] = &[
         name: "capture_start_limits",
         table: "meeting_capture_start_limits",
         order: "owner_user_id",
-        columns: &[("owner_user_id", "ownerUserId", U), ("started_at", "startedAt", TS)],
+        columns: &[
+            ("owner_user_id", "ownerUserId", U),
+            ("started_at", "startedAt", TS),
+        ],
     },
 ];
 
@@ -301,7 +308,10 @@ pub async fn collect(
 ) -> Result<Value> {
     let mut section = Map::new();
     for collection in COLLECTIONS {
-        let row = cx.db().query_one(statement(collection).as_str(), &[]).await?;
+        let row = cx
+            .db()
+            .query_one(statement(collection).as_str(), &[])
+            .await?;
         let mut items: Vec<Value> = serde_json::from_value(row.get::<_, Value>(0))?;
         if collection.name == "recording_imports" {
             for item in &mut items {
