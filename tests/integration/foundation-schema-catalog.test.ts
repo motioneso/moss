@@ -668,7 +668,8 @@ describe("MVP foundation schema catalog", () => {
         { version: "0361", name: "0361_desktop_notification_receipts.sql" },
         { version: "0362", name: "0362_desktop_notifier_devices.sql" },
         { version: "0374", name: "0374_agent_chats.sql" },
-        { version: "0375", name: "0375_agent_import.sql" }
+        { version: "0375", name: "0375_agent_import.sql" },
+        { version: "0376", name: "0376_connector_account_delete.sql" }
       ]);
     } finally {
       await client.end();

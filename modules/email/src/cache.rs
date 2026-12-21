@@ -145,6 +145,17 @@ pub fn keys(host: &impl Host, input: &Value) -> Result<Value> {
     Ok(json!({"keys":found}))
 }
 
+/// How many messages the account has cached, for the caller's own rows.
+pub fn count(host: &impl Host, input: &Value) -> Result<Value> {
+    let result = kv(
+        host,
+        "get",
+        "email.cache-write",
+        json!({"action":"count","connectorAccountId":text(input, "connectorAccountId")?}),
+    )?;
+    Ok(json!({"count":result["count"].as_i64().unwrap_or(0)}))
+}
+
 /// Deletes cached messages of one account under a key prefix, received since a time,
 /// that are not in the keep list.
 pub fn prune(host: &impl Host, input: &Value) -> Result<Value> {

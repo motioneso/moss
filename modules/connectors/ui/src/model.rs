@@ -178,3 +178,11 @@ pub fn gmail_imap_error_text(status: u16, message: &str) -> String {
     }
     message.to_string()
 }
+
+/// What a revoked row tells the person to do next, by provider.
+pub fn revoked_note(account: &Value) -> &'static str {
+    match account["providerId"].as_str() {
+        Some("google") | Some("imap-gmail") => "Moss no longer uses this connection and it cannot be turned back on. Delete it, then connect Gmail with an app password to read mail again.",
+        _ => "Moss no longer uses this connection and it cannot be turned back on. Delete it, then connect it again if you want it back.",
+    }
+}

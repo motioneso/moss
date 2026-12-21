@@ -3,12 +3,12 @@ use moss_connectors_ui::{model, views::AccountList};
 use serde_json::{json, Value};
 
 fn account(id: &str, status: &str, sync: Value, scopes: Value) -> Value {
-    json!({"id":id,"providerDisplayName":"Google","status":status,"revokedAt":null,
+    json!({"id":id,"providerId":"google","providerDisplayName":"Google","status":status,"revokedAt":null,
            "lastSyncStatus":sync,"scopes":scopes})
 }
 fn render(accounts: Vec<(Value, Value)>) -> String {
     view! {<AccountList accounts busy=Signal::derive(|| false)
-    on_switch=Callback::new(|_| {}) on_revoke=Callback::new(|_| {})/>}
+    on_switch=Callback::new(|_| {}) on_revoke=Callback::new(|_| {}) on_delete=Callback::new(|_| {})/>}
     .to_html()
 }
 
@@ -53,7 +53,11 @@ fn rows_show_switches_only_for_offered_features_and_default_on() {
     let html = render(vec![(calendar, json!(null))]);
     assert!(html.contains("Calendar for Google"));
     assert!(!html.contains("Email for Google"));
-    assert!(html.contains("Revoke"));
+    assert!(html.contains("Delete<"));
+    assert!(
+        html.contains("Revoke<"),
+        "an active row keeps Revoke: {html}"
+    );
     let off = render(vec![(
         account("c", "active", json!(null), json!(["calendar.read"])),
         json!({"calendar":false}),
@@ -65,12 +69,46 @@ fn rows_show_switches_only_for_offered_features_and_default_on() {
 }
 
 #[test]
-fn revoked_rows_have_no_revoke_button_and_locked_switches() {
+fn revoked_rows_offer_delete_and_lock_their_switches() {
     let mut a = account("r", "revoked", json!(null), json!(["email.read"]));
     a["revokedAt"] = json!("2026-01-01T00:00:00.000Z");
     let html = render(vec![(a, json!(null))]);
     assert!(!html.contains("Revoke<"));
+    assert!(
+        html.contains("Delete<"),
+        "a revoked row must offer Delete: {html}"
+    );
     assert!(html.contains("disabled"));
+    assert!(
+        html.contains("connect Gmail with an app password"),
+        "a revoked row must say what to do instead: {html}"
+    );
+}
+
+#[test]
+fn the_delete_confirmation_names_what_goes_with_counts() {
+    use moss_connectors_ui::views::removal_sentence;
+    assert_eq!(
+        removal_sentence(1240, 85),
+        "1,240 saved emails and 85 calendar events from this account will be removed, along with its saved sign-in. This cannot be undone."
+    );
+    assert!(removal_sentence(1, 1).starts_with("1 saved email and 1 calendar event from"));
+    assert!(removal_sentence(0, 0).starts_with("0 saved emails and 0 calendar events"));
+}
+
+#[test]
+fn a_revoked_non_gmail_row_does_not_talk_about_gmail() {
+    let mut a = account("r", "revoked", json!(null), json!(["email.read"]));
+    a["providerId"] = json!("imap-fastmail");
+    let html = render(vec![(a, json!(null))]);
+    assert!(!html.contains("Gmail"), "{html}");
+    assert!(html.contains("connect it again"));
+}
+
+#[test]
+fn live_rows_carry_no_revoked_note() {
+    let a = account("a", "active", json!("success"), json!(["email.read"]));
+    assert!(!render(vec![(a, json!(null))]).contains("app password"));
 }
 
 #[test]

@@ -29,6 +29,8 @@ const LIST_CAP: usize = 5000;
 /// A message is read only up to this many bytes. The preview needs far less.
 const FETCH_BYTES: usize = 128 * 1024;
 const PREVIEW_CHARS: usize = 500;
+/// A single live message read returns up to this many characters of its text.
+const BODY_CHARS: usize = 12_000;
 
 /// Signing in (connect, TLS and greeting) gives up after this long. The old server relied on
 /// imapflow's defaults (90 s to connect, 300 s idle), but a module call here ends at its 30 s
@@ -56,8 +58,9 @@ async fn fetch_bounded(
     login: &Login,
     uids: &[u32],
     validity: u64,
+    body: bool,
 ) -> std::result::Result<Value, Fail> {
-    bounded(OPERATION_LIMIT, fetch(login, uids, validity)).await
+    bounded(OPERATION_LIMIT, fetch(login, uids, validity, body)).await
 }
 
 pub trait Io: AsyncRead + AsyncWrite + Unpin + Send + Debug {}
@@ -110,7 +113,8 @@ pub async fn run(
                 .filter_map(|u| u.as_u64().and_then(|u| u32::try_from(u).ok()))
                 .collect();
             let validity = p["uidValidity"].as_u64().unwrap_or(0);
-            Ok(fetch_bounded(&login, &uids, validity)
+            let body = p["includeBody"].as_bool().unwrap_or(false);
+            Ok(fetch_bounded(&login, &uids, validity, body)
                 .await
                 .unwrap_or_else(|e| e.answer()))
         }
@@ -360,7 +364,12 @@ fn since_iso() -> String {
         .to_string()
 }
 
-async fn fetch(login: &Login, uids: &[u32], validity: u64) -> std::result::Result<Value, Fail> {
+async fn fetch(
+    login: &Login,
+    uids: &[u32],
+    validity: u64,
+    body: bool,
+) -> std::result::Result<Value, Fail> {
     if uids.is_empty() {
         return Ok(json!({"messages":[],"failed":[]}));
     }
@@ -402,7 +411,13 @@ async fn fetch(login: &Login, uids: &[u32], validity: u64) -> std::result::Resul
             if let Some(raw) = f.body() {
                 // A whole-message retry still honours the per-message byte limit.
                 let raw = &raw[..raw.len().min(FETCH_BYTES)];
-                messages.push(parse(uid, f.size.unwrap_or(0), received.as_deref(), raw));
+                messages.push(parse_with(
+                    uid,
+                    f.size.unwrap_or(0),
+                    received.as_deref(),
+                    raw,
+                    body,
+                ));
             }
         }
         let parsed: Vec<u32> = messages
@@ -480,6 +495,18 @@ pub fn looks_like_one_time_code(subject: &str, text: &str) -> bool {
 /// One parsed message as the package stores it. The preview is plain text with white space
 /// collapsed, cut to a fixed length, and absent for a sign-in code message.
 pub fn parse(uid: u32, size: u32, internal_date: Option<&str>, raw: &[u8]) -> Value {
+    parse_with(uid, size, internal_date, raw, false)
+}
+
+/// `parse`, and with `body` also the plain text cut to `BODY_CHARS` (absent for a sign-in code
+/// message), for a person's single live message read.
+pub fn parse_with(
+    uid: u32,
+    size: u32,
+    internal_date: Option<&str>,
+    raw: &[u8],
+    body: bool,
+) -> Value {
     let Some(message) = MessageParser::default().parse(raw) else {
         return json!({"uid":uid,"unreadable":true});
     };
@@ -515,7 +542,9 @@ pub fn parse(uid: u32, size: u32, internal_date: Option<&str>, raw: &[u8]) -> Va
         .iter()
         .map(|r| r.to_string())
         .collect();
+    let body_text = (body && !hidden).then(|| text.chars().take(BODY_CHARS).collect::<String>());
     json!({
+        "bodyText": body_text,
         "uid":uid,"sizeBytes":size,"sender":from,"recipients":recipients,"subject":subject,
         "receivedAt":received,"arrivedAt":internal_date,
         "snippet": if hidden || preview.is_empty() { Value::Null } else { json!(preview) },
@@ -559,8 +588,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_silent_server_ends_a_fetch_as_unreachable() {
         let (login, _listener) = silent_login().await;
-        let outer =
-            tokio::time::timeout(Duration::from_secs(3600), fetch_bounded(&login, &[1], 1)).await;
+        let outer = tokio::time::timeout(
+            Duration::from_secs(3600),
+            fetch_bounded(&login, &[1], 1, false),
+        )
+        .await;
         assert!(
             matches!(outer, Ok(Err(Fail::Unreachable))),
             "the fetch never gave up"

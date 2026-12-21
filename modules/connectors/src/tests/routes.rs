@@ -129,6 +129,56 @@ fn a_grants_put_sends_one_audit_entry_per_named_feature() {
 }
 
 #[test]
+fn deleting_a_connection_removes_it_from_the_list() {
+    let host = Fake::default();
+    call(
+        &host,
+        "POST",
+        "/accounts",
+        None,
+        json!({"providerId":"google","tokenPayload":{"refresh":"x"}}),
+    );
+    let (status, body) = call(
+        &host,
+        "GET",
+        "/accounts/:id/removal-preview",
+        Some("acct-1"),
+        Value::Null,
+    );
+    assert_eq!((status, body), (200, json!({"emails":1240,"events":85})));
+    let (status, body) = call(
+        &host,
+        "DELETE",
+        "/accounts/:id",
+        Some("acct-1"),
+        Value::Null,
+    );
+    assert_eq!((status, body["deleted"].clone()), (200, json!(true)));
+    let (_, list) = call(&host, "GET", "/accounts", None, Value::Null);
+    assert_eq!(list["accounts"], json!([]));
+}
+
+#[test]
+fn deleting_a_missing_connection_is_a_404() {
+    let host = Fake::default();
+    assert_eq!(
+        call(&host, "DELETE", "/accounts/:id", Some("nope"), Value::Null).0,
+        404
+    );
+    assert_eq!(
+        call(
+            &host,
+            "GET",
+            "/accounts/:id/removal-preview",
+            Some("nope"),
+            Value::Null
+        )
+        .0,
+        404
+    );
+}
+
+#[test]
 fn listing_calendar_only_google_account_never_schedules_email_monitor() {
     use moss_module_sdk::{Host, Result};
     use std::cell::RefCell;

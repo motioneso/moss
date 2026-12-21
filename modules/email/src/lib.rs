@@ -90,6 +90,7 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "updateCachedMessage" => cache::update(host, input),
         "listCachedMessageKeys" => cache::keys(host, input),
         "pruneCachedMessages" => cache::prune(host, input),
+        "countCachedMessages" => cache::count(host, input),
         "listThreadMessages" => providers::thread_messages(host, input),
         "listThreadsWithNewerMessages" => providers::newer_threads(host, input),
         "collectMonitorSignals" => providers::monitor_signals(host, input),

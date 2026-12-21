@@ -70,3 +70,26 @@ fn update_changes_only_named_fields_and_misses_cleanly() {
 fn unknown_operations_fail() {
     assert!(api(&Fake::default(), "sendMessage", json!({})).is_err());
 }
+#[test]
+fn count_reports_the_messages_one_account_has_cached() {
+    let host = Fake::default();
+    api(&host, "insertCachedMessage", input()).unwrap();
+    let mut second = input();
+    second["externalId"] = json!("ext-2");
+    api(&host, "insertCachedMessage", second).unwrap();
+    let reply = api(
+        &host,
+        "countCachedMessages",
+        json!({"connectorAccountId":"acct-1"}),
+    )
+    .unwrap();
+    assert_eq!(reply, json!({"count":2}));
+    let none = api(
+        &host,
+        "countCachedMessages",
+        json!({"connectorAccountId":"acct-9"}),
+    )
+    .unwrap();
+    assert_eq!(none, json!({"count":0}));
+    assert!(api(&host, "countCachedMessages", json!({})).is_err());
+}

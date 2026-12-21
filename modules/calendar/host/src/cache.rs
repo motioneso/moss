@@ -28,6 +28,7 @@ pub async fn run(cx: &DataContext, request: &Request) -> Result<Value> {
         ("set", Some("upsert")) => upsert(cx, p).await,
         ("set", Some("prune")) => prune(cx, p).await,
         ("get", Some("mirror-rows")) => mirror_rows(cx, p).await,
+        ("get", Some("count")) => count(cx, p).await,
         ("set", Some("mirror-merge")) => mirror_merge(cx, p).await,
         _ => bail!("Unknown calendar cache action"),
     }
@@ -108,6 +109,22 @@ async fn prune(cx: &DataContext, p: &Value) -> Result<Value> {
         )
         .await?;
     Ok(json!({"deleted":deleted}))
+}
+
+/// How many events the account has cached for the caller. Row-level security keeps another
+/// person's rows out of the count.
+async fn count(cx: &DataContext, p: &Value) -> Result<Value> {
+    let Ok(account) = Uuid::parse_str(text(p, "connectorAccountId")?) else {
+        return Ok(json!({"count":0}));
+    };
+    let row = cx
+        .db()
+        .query_one(
+            "SELECT count(*) FROM app.calendar_events WHERE connector_account_id = $1",
+            &[&account],
+        )
+        .await?;
+    Ok(json!({"count":row.get::<_, i64>(0)}))
 }
 
 /// The account's Outlook mirror rows whose external id starts with `prefix`, with only the

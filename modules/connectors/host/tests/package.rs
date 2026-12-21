@@ -113,7 +113,7 @@ fn package_preserves_all_eighteen_applied_sql_files_byte_for_byte() {
         &"0.1.0".parse().unwrap(),
     )
     .unwrap();
-    assert_eq!(package.manifest.database.migrations.len(), 18);
+    assert_eq!(package.manifest.database.migrations.len(), 20);
     assert!(package.files["ui/connectors_bg.wasm"].starts_with(b"\0asm"));
     assert_eq!(
         package.manifest.screens["/settings/connections"],

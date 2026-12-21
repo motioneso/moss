@@ -1,6 +1,6 @@
 //! Account routes. Every read and write goes through the host's `connectors.*` resources.
-use crate::{fastify, google_sync, grants, health, kv, mail_sync, Error, Result};
-use moss_module_sdk::Host;
+use crate::{fastify, google_sync, grants, health, kv, mail_sync, outlook, Error, Result};
+use moss_module_sdk::{Client, Host};
 use serde_json::{json, Map, Value};
 
 const NOT_FOUND: &str = "Connector account not found";
@@ -164,6 +164,52 @@ pub fn revoke(host: &impl Host, id: &str) -> Result<Value> {
     )?)?;
     keep_schedule(host, &saved["account"]);
     Ok(saved)
+}
+
+/// What deleting this account would remove, for the confirmation: its saved email and calendar
+/// event counts, asked of the Email and Calendar packages that own those copies.
+pub fn removal_preview(host: &impl Host, id: &str) -> Result<Value> {
+    if find(host, id)?.is_none() {
+        return Err(Error::new(404, NOT_FOUND));
+    }
+    let ask = |module: &str, name: &str| -> Result<i64> {
+        let reply = Client(host).api(module, name, json!({"connectorAccountId":id}))?;
+        Ok(reply["count"].as_i64().unwrap_or(0))
+    };
+    Ok(json!({
+        "emails":ask("email", "countCachedMessages")?,
+        "events":ask("calendar", "countCachedEvents")?,
+    }))
+}
+
+/// Deletes the connection, its secret and its saved copies. Its sync schedule goes first so a
+/// queued run cannot start against a missing account.
+pub fn delete(host: &impl Host, id: &str) -> Result<Value> {
+    let Some(account) = find(host, id)? else {
+        return Err(Error::new(404, NOT_FOUND));
+    };
+    if let Some(provider) = account["providerId"].as_str() {
+        if provider == "google" {
+            google_sync::cancel_schedule(host, id);
+        } else if mail_sync::is_mail_provider(provider) {
+            mail_sync::cancel_schedule(host, id);
+        } else if provider == health::OUTLOOK_PROVIDER {
+            outlook::unschedule(host, id);
+        }
+    }
+    let gone = kv(
+        host,
+        "set",
+        "connectors.account-write",
+        json!({"action":"delete","id":id}),
+    )?;
+    if gone.is_null() {
+        return Err(Error::new(404, NOT_FOUND));
+    }
+    if gone["deleted"] != true {
+        return Err(Error::new(400, "Connector account request is invalid"));
+    }
+    Ok(json!({"deleted":true,"id":id}))
 }
 
 fn stored_grants(host: &impl Host, id: &str) -> Result<Option<(Value, Vec<String>, Value)>> {

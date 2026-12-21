@@ -1,5 +1,9 @@
 # Calendar package
 
+## 0.35.3
+
+- Add the `countCachedEvents` public API so Connectors can tell a person how many saved events go with a connection they remove, without reading Calendar's tables.
+
 ## 0.35.2
 
 - Give Calendar an explicit, bounded execution budget so repeated morning briefings can reserve time blocks as the day's plan grows, instead of failing before the briefing is saved.

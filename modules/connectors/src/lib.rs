@@ -183,6 +183,10 @@ fn route(host: &impl Host, request: RouteRequest) -> Result<(u16, Value)> {
         ("GET", "/accounts") => accounts::list(host).map(|b| (200, b)),
         ("POST", "/accounts") => accounts::create(host, &request.body).map(|b| (201, b)),
         ("PATCH", "/accounts/:id") => accounts::update(host, &id, &request.body).map(|b| (200, b)),
+        ("DELETE", "/accounts/:id") => accounts::delete(host, &id).map(|b| (200, b)),
+        ("GET", "/accounts/:id/removal-preview") => {
+            accounts::removal_preview(host, &id).map(|b| (200, b))
+        }
         ("POST", "/accounts/:id/revoke") => accounts::revoke(host, &id).map(|b| (200, b)),
         ("GET", "/accounts/:id/feature-grants") => accounts::grants(host, &id).map(|b| (200, b)),
         ("PUT", "/accounts/:id/feature-grants") => {

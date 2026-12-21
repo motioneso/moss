@@ -80,6 +80,13 @@ impl Host for Fake {
         if self.failing {
             return Err(Error::new("host failure"));
         }
+        if port == "api" && operation == "call" {
+            return Ok(match p["name"].as_str() {
+                Some("countCachedMessages") => json!({"count":1240}),
+                Some("countCachedEvents") => json!({"count":85}),
+                _ => json!({"id":"row-1","now":TIME,"uuid":"id-1"}),
+            });
+        }
         if port != "kv" {
             return Ok(json!({"id":"row-1","now":TIME,"uuid":"id-1"}));
         }
@@ -119,6 +126,18 @@ impl Host for Fake {
                     );
                     state.accounts.insert(0, row.clone());
                     return Ok(row);
+                }
+                let Some(row) = state.accounts.iter_mut().find(|a| a["id"] == p["id"]) else {
+                    return Ok(Value::Null);
+                };
+                if action == "delete" {
+                    let before = state.accounts.len();
+                    state.accounts.retain(|a| a["id"] != p["id"]);
+                    return Ok(if state.accounts.len() < before {
+                        json!({"deleted":true})
+                    } else {
+                        Value::Null
+                    });
                 }
                 let Some(row) = state.accounts.iter_mut().find(|a| a["id"] == p["id"]) else {
                     return Ok(Value::Null);

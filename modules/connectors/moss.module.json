@@ -4,7 +4,7 @@
   "name": "Connectors",
   "description": "Keeps the mail and calendar connections of each account, their sign-in secrets and the Email and Calendar permissions. Gmail connects with an app password over IMAP with IDLE push, and Google sign-in stays available for Calendar and full Google access. Yahoo, Proton Bridge, iCloud and Fastmail mail also connect with an app password and use IMAP IDLE push. Outlook calendar syncing reads the Outlook web page through a dedicated browser, calendar only and read-only. Outlook mail and sign-in are not part of this package yet.",
   "publisher": "Moss",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "callLimitMs": 30000,
@@ -119,7 +119,8 @@
       "sql/0244_email_refresh.sql",
       "sql/0248_connector_email_history_id.sql",
       "sql/0331_outlook_browser_calendar.sql",
-      "sql/0332_connector_imap_gmail.sql"
+      "sql/0332_connector_imap_gmail.sql",
+      "sql/0376_connector_account_delete.sql"
     ],
     "ledger": "core-legacy",
     "access": {
@@ -167,6 +168,25 @@
       "chat": {
         "class": "write",
         "title": "Update connected account label or settings"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/:id/removal-preview",
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Count the saved emails and calendar events a connection deletion would remove",
+        "content": "own"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/accounts/:id",
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete a connected account, its sealed secret and its saved emails and calendar events"
       }
     },
     {
@@ -307,8 +327,8 @@
     }
   ],
   "requires": {
-    "email": ">=0.5.4, <1.0.0",
-    "calendar": ">=0.30.0, <1.0.0"
+    "email": ">=0.5.5, <1.0.0",
+    "calendar": ">=0.35.3, <1.0.0"
   },
   "optionalRequires": {
     "notes": ">=0.1.23, <1.0.0"
@@ -334,7 +354,7 @@
   "features": [
     {
       "id": "connectors.accounts",
-      "description": "Lists, creates, updates and revokes the signed-in person's connection accounts. Secrets are sealed on save and never returned; only a safe summary is shown. Google connects through its own guided flow, and mail providers connect with an app password. Outlook calendar connects through its own dedicated-browser requests, not through this list.",
+      "description": "Lists, creates, updates, revokes and deletes the signed-in person's connection accounts. Delete is on every connection, including a revoked one: a confirmation says how many saved emails and calendar events from that account will be removed, and deleting removes the connection, its sealed secret and those saved copies for good. Secrets are sealed on save and never returned; only a safe summary is shown. Google connects through its own guided flow, and mail providers connect with an app password. Outlook calendar connects through its own dedicated-browser requests, not through this list.",
       "errors": [
         {
           "code": "connector-account-not-found",
@@ -422,7 +442,7 @@
     },
     {
       "id": "connectors.health",
-      "description": "Settings, Connections shows each account as never synced, healthy, partly synced, failing, in error or revoked. Outlook calendar shows healthy, partial, stale, collecting, disconnected, sign-in needed, source changed or settings not found."
+      "description": "Settings, Connections shows each account as never synced, healthy, partly synced, failing, in error or revoked. A revoked row says Moss no longer uses it and offers Delete. Outlook calendar shows healthy, partial, stale, collecting, disconnected, sign-in needed, source changed or settings not found."
     },
     {
       "id": "connectors.admin-list",
@@ -734,7 +754,7 @@
       }
     },
     "gmail.searchLive": {
-      "description": "Search the user's live Gmail. Returns bounded message metadata and snippets, not full bodies.",
+      "description": "Search the user's live mail (Gmail by app password, or Google sign-in). Returns bounded message metadata and snippets, not full bodies. An app-password search covers only the newest 40 messages from the last 30 days and says so in a note. When no working mail connection exists it answers with a plain reason; repeat it and point the person to Connections, Connect Gmail (app password).",
       "risk": "read",
       "inputSchema": {
         "type": "object",
@@ -755,7 +775,7 @@
       }
     },
     "gmail.getLiveMessage": {
-      "description": "Fetch one live Gmail message by id. Returns a capped plain-text body.",
+      "description": "Fetch one live mail message by the id a search returned. Returns a capped plain-text body.",
       "risk": "read",
       "inputSchema": {
         "type": "object",

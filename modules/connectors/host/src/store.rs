@@ -180,6 +180,7 @@ async fn write(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Result
         "create" => create(cx, cipher, p).await,
         "update" => update(cx, cipher, p).await,
         "revoke" => revoke(cx, cipher, p).await,
+        "delete" => delete(cx, p).await,
         _ => bail!("Unknown connector write"),
     };
     match outcome {
@@ -229,8 +230,8 @@ pub(crate) async fn create(
 /// pass the database lookup but miss the route's text lookups and guards, so it counts as not found.
 fn canonical_id(p: &Value) -> Result<Option<Uuid>> {
     let raw = text(p, "id")?;
-    let id: Uuid = raw.parse()?;
-    Ok((id.to_string() == raw).then_some(id))
+    // Anything that is not a canonical id is no account, not a server error.
+    Ok(raw.parse::<Uuid>().ok().filter(|id| id.to_string() == raw))
 }
 
 pub(crate) async fn update(
@@ -288,6 +289,31 @@ async fn revoke(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Resul
         return Ok(Value::Null);
     }
     visible(cx, id).await
+}
+
+/// Deletes the account row and with it the sealed secret, the saved emails and calendar events
+/// (foreign keys cascade) and the refresh bookkeeping. The account's saved settings go too.
+async fn delete(cx: &DataContext, p: &Value) -> Result<Value> {
+    let Some(id) = canonical_id(p)? else {
+        return Ok(Value::Null);
+    };
+    let removed = cx
+        .db()
+        .execute("DELETE FROM app.connector_accounts WHERE id = $1", &[&id])
+        .await?;
+    if removed == 0 {
+        return Ok(Value::Null);
+    }
+    let id = id.to_string();
+    let keys = vec![
+        moss_connectors::grants::key(&id),
+        moss_connectors::health::outlook_key(&id),
+        format!("connector.{id}.monitor_status"),
+    ];
+    cx.db()
+        .execute("DELETE FROM app.preferences WHERE key = ANY($1)", &[&keys])
+        .await?;
+    Ok(json!({"deleted":true,"id":id}))
 }
 
 pub(crate) async fn preference(cx: &DataContext, key: &str) -> Result<Value> {

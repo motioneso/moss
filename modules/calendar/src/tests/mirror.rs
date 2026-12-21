@@ -217,3 +217,25 @@ fn an_older_sighting_skipped_for_a_newer_scan_still_counts_that_rows_uncertainty
     .unwrap();
     assert_eq!(late["unconfirmed"], 1);
 }
+
+#[test]
+fn count_asks_the_cache_for_one_accounts_events() {
+    struct Counts;
+    impl Host for Counts {
+        fn call(&self, port: &str, op: &str, resource: &str, p: Value) -> Result<Value> {
+            assert_eq!((port, op, resource), ("kv", "get", "calendar.cache-write"));
+            assert_eq!(p["action"], "count");
+            Ok(json!({"count": if p["connectorAccountId"] == "acct-1" { 7 } else { 0 }}))
+        }
+    }
+    let count = |input: Value| moss_calendar::cache::count(&Counts, &input);
+    assert_eq!(
+        count(json!({"connectorAccountId":"acct-1"})).unwrap(),
+        json!({"count":7})
+    );
+    assert_eq!(
+        count(json!({"connectorAccountId":"acct-2"})).unwrap(),
+        json!({"count":0})
+    );
+    assert!(count(json!({})).is_err());
+}

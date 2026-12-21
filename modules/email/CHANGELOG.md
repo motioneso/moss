@@ -1,5 +1,9 @@
 # Email package
 
+## 0.5.5
+
+- Add the `countCachedMessages` public API so Connectors can tell a person how many saved emails go with a connection they remove, without reading Email's tables.
+
 ## 0.5.4
 
 - Add `email-understand` on-arrival job and `enqueueUnderstand` public API (24-hour window, daily cap, `alertedAt` watermark).

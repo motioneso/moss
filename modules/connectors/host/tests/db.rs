@@ -501,3 +501,109 @@ fn an_existing_install_survives_the_upgrade() {
         "proof did not notice removed row-level security"
     );
 }
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn deleting_a_connection_removes_its_secret_saved_copies_and_settings() {
+    let f = Fixture::new();
+    let id: Uuid = f.create(f.a)["id"].as_str().unwrap().parse().unwrap();
+    let text = id.to_string();
+    f.call(
+        f.a,
+        "set",
+        "connectors.feature-grants",
+        json!({"accountId":text,"value":{"email":true,"calendar":true},"audit":[]}),
+    );
+    f.rt.block_on(async {
+        f.root
+            .execute(
+                "INSERT INTO app.email_messages(id,connector_account_id,owner_user_id,sender,subject,received_at,external_id)
+                 VALUES (gen_random_uuid(),$1,$2,'a@x.test','Hi',now(),'m1'),(gen_random_uuid(),$1,$2,'a@x.test','Yo',now(),'m2')",
+                &[&id, &f.a],
+            )
+            .await
+            .unwrap();
+        f.root
+            .execute(
+                "INSERT INTO app.calendar_events(id,connector_account_id,owner_user_id,title,starts_at,ends_at,external_id)
+                 VALUES (gen_random_uuid(),$1,$2,'Lunch',now(),now(),'e1')",
+                &[&id, &f.a],
+            )
+            .await
+            .unwrap();
+        // A finished refresh that touched this account must not block the delete.
+        f.root
+            .execute(
+                "WITH r AS (
+                   INSERT INTO app.connector_email_refreshes(id,owner_user_id,status,completed_at)
+                   VALUES (gen_random_uuid(),$2,'succeeded',now()) RETURNING id)
+                 INSERT INTO app.connector_email_refresh_accounts(refresh_id,owner_user_id,account_id,provider_type,status,completed_at)
+                 SELECT id,$2,$1,'imap','succeeded',now() FROM r",
+                &[&id, &f.a],
+            )
+            .await
+            .unwrap();
+    });
+    // Another person cannot delete it.
+    let refused = f.call(
+        f.b,
+        "set",
+        "connectors.account-write",
+        json!({"action":"delete","id":text}),
+    );
+    assert!(refused.is_null());
+    let left = |table: &str, column: &str| -> i64 {
+        f.rt.block_on(f.root.query_one(
+            &format!("SELECT count(*) FROM {table} WHERE {column} = $1"),
+            &[&id],
+        ))
+        .unwrap()
+        .get(0)
+    };
+    assert_eq!(left("app.connector_accounts", "id"), 1);
+    let gone = f.call(
+        f.a,
+        "set",
+        "connectors.account-write",
+        json!({"action":"delete","id":text}),
+    );
+    assert_eq!(gone["deleted"], true);
+    assert_eq!(left("app.connector_accounts", "id"), 0);
+    assert_eq!(left("app.email_messages", "connector_account_id"), 0);
+    assert_eq!(left("app.calendar_events", "connector_account_id"), 0);
+    assert_eq!(
+        left("app.connector_email_refresh_accounts", "account_id"),
+        0
+    );
+    assert!(f
+        .call(
+            f.a,
+            "get",
+            "connectors.feature-grants",
+            json!({"accountId":text})
+        )
+        .is_null());
+    assert!(f
+        .call(f.a, "get", "connectors.accounts", json!({}))
+        .as_array()
+        .unwrap()
+        .is_empty());
+    // An id that is not an id is no account, not a server error.
+    assert!(f
+        .call(
+            f.a,
+            "set",
+            "connectors.account-write",
+            json!({"action":"delete","id":"nope"})
+        )
+        .is_null());
+    // A second delete finds nothing.
+    assert!(f
+        .call(
+            f.a,
+            "set",
+            "connectors.account-write",
+            json!({"action":"delete","id":text})
+        )
+        .is_null());
+}
