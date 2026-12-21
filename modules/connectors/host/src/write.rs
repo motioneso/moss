@@ -22,7 +22,8 @@ use uuid::Uuid;
 
 /// A write must finish inside the five seconds the host gives a package call.
 const BUDGET: Duration = Duration::from_millis(4000);
-const MIME_MAX: usize = 1_000_000;
+/// Gmail's documented maximum message size (25 MB).
+const MIME_MAX: usize = 25 * 1024 * 1024;
 
 pub async fn run(
     cx: &DataContext,
@@ -229,7 +230,17 @@ async fn gmail(
     deadline: Instant,
 ) -> Result<Answer> {
     use base64::Engine;
-    let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mime(p)?);
+    let raw = if let Some(encoded) = p["mimeBase64"].as_str().filter(|s| !s.is_empty()) {
+        let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(encoded.trim_end_matches('='))
+            .map_err(|_| anyhow!("Invalid mimeBase64"))?;
+        if decoded.len() > MIME_MAX {
+            bail!("The message is too large");
+        }
+        encoded.trim_end_matches('=').to_string()
+    } else {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mime(p)?)
+    };
     let mut message = json!({"raw":raw});
     // Gmail only threads a reply when the thread id is sent with it.
     if let Some(thread) = p["threadId"].as_str().filter(|t| !t.is_empty()) {
@@ -468,7 +479,7 @@ async fn gmail_label_create(
     }))
 }
 
-const RAW_MAX: usize = 750_000;
+const RAW_MAX: usize = 25 * 1024 * 1024;
 
 async fn gmail_profile(
     cx: &DataContext,
@@ -566,10 +577,9 @@ async fn gmail_get_raw(
         if decoded.len() > RAW_MAX {
             return Ok(json!({"result":"too_large"}));
         }
-        let raw = String::from_utf8_lossy(&decoded).into_owned();
         Ok(json!({
             "result": "ok",
-            "raw": raw,
+            "rawBase64": encoded.trim_end_matches('='),
             "threadId": r.body["threadId"],
         }))
     }))

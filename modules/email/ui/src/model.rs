@@ -27,7 +27,7 @@ pub const MODES: [(&str, &str, &str); 4] = [
 pub const ASK_FIRST_ORDER: [&str; 8] = [
     "save_draft",
     "send_reply",
-    "send_email",
+    "send_new",
     "forward",
     "archive",
     "label",

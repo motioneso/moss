@@ -1167,7 +1167,12 @@ fn gmail_compose_send_new_draft_new_reply_all_and_forward_via_gmail_api() {
         }),
     );
     assert_eq!(fwd_card["title"], "Forward this email?", "{fwd_card}");
-    assert_eq!(fwd_card["fields"][2]["value"], "deck.pdf", "{fwd_card}");
+    assert_eq!(
+        fwd_card["fields"][1]["value"],
+        "Fwd: Project kickoff",
+        "{fwd_card}"
+    );
+    assert_eq!(fwd_card["fields"][3]["value"], "deck.pdf", "{fwd_card}");
     let fwd_ver = fwd_card["version"].as_str().unwrap().to_string();
     let fwd_sent = f.call(
         f.a,
