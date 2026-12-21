@@ -32,16 +32,16 @@ accepts, edits or dismisses each suggestion, and can undo any change.
 
 ### Where Moss stands today
 
-| Fact                                                                                     | Mark   | Evidence                                                                              |
-| ---------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------- |
-| The old app had user-written skills in `app.chat_skills`, invoked by slash command       | read   | `packages/chat/sql/0149_chat_skills.sql:4-15`, `apps/web/src/chat/composer.tsx:48-50` |
-| The Rust migrator still creates that table                                               | read   | `rust-spike/bundled-db/src/migrate.rs:30` lists `packages/chat/sql`                   |
-| No Rust code reads or writes `chat_skills`                                               | absent | grep of `rust-spike/` for `chat_skills`                                               |
-| The table grants only the request role, not the job role                                 | read   | `0149_chat_skills.sql:44`; roles at `rust-spike/safety-core/src/db.rs:3,29`           |
-| Account export leaves `chat_skills` out                                                  | absent | grep of `packages/settings/src/data-export-queries.ts`                                |
-| The agent CLI's own Skill tool is refused                                                | read   | `rust-spike/agents/src/policy.rs:7,82,108` (`Family::NotOffered`)                     |
-| The Rust settings spec parked the Skills pane                                            | stated | `2026-12-16-rust-settings-and-confirmations-design.md` §2.2, question 5               |
-| Ben's 2026-10-11 extensions ruling kept the rule that Moss may not change its own skills | stated | Hindsight page "Moss extensions: local overrides of built-in functions"               |
+| Fact                                                                                     | Mark   | Evidence                                                                            |
+| ---------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------- |
+| The old app had user-written skills in `app.chat_skills`, invoked by slash command       | read   | `packages/chat/sql/0149_chat_skills.sql:4-15`, `apps/web/src/chat/composer.tsx:460` |
+| The Rust migrator still creates that table                                               | read   | `rust-spike/bundled-db/src/migrate.rs:30` lists `packages/chat/sql`                 |
+| No Rust code reads or writes `chat_skills`                                               | absent | grep of `rust-spike/` for `chat_skills`                                             |
+| The table grants only the request role, not the job role                                 | read   | `0149_chat_skills.sql:44`; roles at `rust-spike/safety-core/src/db.rs:3,29`         |
+| Account export leaves `chat_skills` out                                                  | absent | grep of `packages/settings/src/data-export-queries.ts`                              |
+| The agent CLI's own Skill tool is refused                                                | read   | `rust-spike/agents/src/policy.rs:7,82,108` (`Family::NotOffered`)                   |
+| The Rust settings spec parked the Skills pane                                            | stated | `2026-12-16-rust-settings-and-confirmations-design.md` §2.2, question 5             |
+| Ben's 2026-10-11 extensions ruling kept the rule that Moss may not change its own skills | stated | Hindsight page "Moss extensions: local overrides of built-in functions"             |
 
 This spec deliberately opens one narrow door in that 2026-10-11 rule. Moss may **suggest** skill
 text. Only the person can make a suggestion live.
