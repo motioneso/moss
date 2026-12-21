@@ -448,6 +448,29 @@ pub(crate) fn decide(
     Pending("low_confidence")
 }
 
+/// Promotion policy for facts extracted from an `agent` chat thread.
+/// Agent-chat candidates are always forced to `inferred` provenance (never `volunteered`), never
+/// auto-supersede or alias existing memory, and still respect sensitivity and commitment guards.
+pub(crate) fn decide_for_agent(c: &Candidate) -> Decision {
+    use Decision::*;
+    if c.is_sensitive {
+        return Pending("sensitive");
+    }
+    if matches!(
+        c.fact.as_ref().map(|f| f.predicate.as_str()),
+        Some("owes" | "waiting_on")
+    ) {
+        return Pending("commitment_pending_537");
+    }
+    if c.kind == "supersession" || c.kind == "alias" {
+        return Pending("inferred");
+    }
+    if matches!(c.kind.as_str(), "fact" | "entity") && c.confidence >= 0.8 {
+        return Promote("agent_space_inferred");
+    }
+    Pending("low_confidence")
+}
+
 struct Pg<'a>(&'a tokio_postgres::Client);
 
 impl Pg<'_> {
@@ -614,10 +637,18 @@ impl Pg<'_> {
         Ok(())
     }
 
-    async fn create_fact(&self, episode: Uuid, subject: Uuid, c: &Candidate) -> Result<(), Error> {
+    async fn create_fact(
+        &self,
+        episode: Uuid,
+        subject: Uuid,
+        c: &Candidate,
+        agent_space_id: Option<&str>,
+    ) -> Result<(), Error> {
         let f = c.fact.as_ref().ok_or(Error::InvalidPayload)?;
         let object = f.object_text.clone().or_else(|| f.object_name.clone());
-        let provenance = if c.volunteered {
+        let provenance = if agent_space_id.is_some() {
+            "inferred"
+        } else if c.volunteered {
             "volunteered"
         } else {
             "inferred"
@@ -625,9 +656,9 @@ impl Pg<'_> {
         let row = self
             .0
             .query_one(
-                "INSERT INTO app.memory_facts(owner_user_id,subject_entity_id,predicate,object_entity_id,object_text,record_kind,confidence,provenance,importance,pinned)
-                 VALUES(app.current_actor_user_id(),$1,$2,NULL,$3,$4,$5::float8,$6,$7::float8,false) RETURNING id",
-                &[&subject, &f.predicate, &object, &c.record_kind(), &c.confidence, &provenance, &c.importance],
+                "INSERT INTO app.memory_facts(owner_user_id,subject_entity_id,predicate,object_entity_id,object_text,record_kind,confidence,provenance,importance,pinned,agent_space_id)
+                 VALUES(app.current_actor_user_id(),$1,$2,NULL,$3,$4,$5::float8,$6,$7::float8,false,$8) RETURNING id",
+                &[&subject, &f.predicate, &object, &c.record_kind(), &c.confidence, &provenance, &c.importance, &agent_space_id],
             )
             .await
             .map_err(db)?;
@@ -664,8 +695,10 @@ impl Pg<'_> {
         record: Uuid,
         command: bool,
         correction: bool,
+        agent_space_id: Option<&str>,
     ) -> Result<(), Error> {
-        let allows_supersession = correction && c.kind == "supersession" && c.action == "supersede";
+        let allows_supersession =
+            agent_space_id.is_none() && correction && c.kind == "supersession" && c.action == "supersede";
         let mut grounded = None;
         if allows_supersession {
             for id in c.supersedes_ids.as_deref().unwrap_or_default() {
@@ -676,7 +709,11 @@ impl Pg<'_> {
                 }
             }
         }
-        let decision = decide(c, command, correction, grounded.is_some());
+        let decision = if agent_space_id.is_some() {
+            decide_for_agent(c)
+        } else {
+            decide(c, command, correction, grounded.is_some())
+        };
         let Decision::Promote(reason) = decision else {
             return Ok(());
         };
@@ -694,7 +731,7 @@ impl Pg<'_> {
             let Some(subject) = self.subject(&f.subject).await? else {
                 return Ok(());
             };
-            self.create_fact(episode, subject, c).await?;
+            self.create_fact(episode, subject, c, agent_space_id).await?;
             self.mark_promoted(record, reason).await?;
         }
         Ok(())
@@ -736,6 +773,17 @@ impl HostJobs {
         Ok(())
     }
 
+    /// Public entry point for integration tests and direct execution of fact extraction on one turn.
+    pub async fn extract_facts_for_turn(
+        &self,
+        actor: Uuid,
+        thread: Uuid,
+        user: Uuid,
+        assistant: Uuid,
+    ) -> Result<(), Error> {
+        self.extract_facts_inner(actor, thread, user, assistant).await
+    }
+
     async fn extract_facts_inner(
         &self,
         actor: Uuid,
@@ -745,6 +793,44 @@ impl HostJobs {
     ) -> Result<(), Error> {
         let model = self.model_port()?;
         let cx = self.open_cx(actor).await?;
+        let thread_row = cx
+            .db()
+            .query_opt(
+                "SELECT title, surface FROM app.chat_threads WHERE id = $1 AND owner_user_id = app.current_actor_user_id()",
+                &[&thread],
+            )
+            .await
+            .map_err(db)?;
+        let Some(thread_row) = thread_row else {
+            return cx.commit().await.map_err(db);
+        };
+        let raw_title: String = thread_row.get(0);
+        let surface: String = thread_row.get(1);
+
+        // Agent threads extract facts only when their space's learn_facts switch is on.
+        let agent_space_id: Option<String> = if surface == "agent" {
+            let space_row = cx
+                .db()
+                .query_opt(
+                    "SELECT at.space_id, s.learn_facts
+                       FROM app.agent_threads at
+                       JOIN app.agent_spaces s
+                         ON s.owner_user_id = at.owner_user_id
+                        AND s.space_id = at.space_id
+                      WHERE at.thread_id = $1
+                        AND at.owner_user_id = app.current_actor_user_id()",
+                    &[&thread],
+                )
+                .await
+                .map_err(db)?;
+            match space_row {
+                Some(r) if r.get::<_, bool>(1) => Some(r.get(0)),
+                _ => return cx.commit().await.map_err(db),
+            }
+        } else {
+            None
+        };
+
         let rows = cx
             .db()
             .query(
@@ -767,17 +853,33 @@ impl HostJobs {
                 return cx.commit().await.map_err(db);
             }
             let id: Uuid = r.get(0);
-            match r.get::<_, String>(1).as_str() {
-                "user" if id == user => {
+            if agent_space_id.is_some() {
+                if user == assistant && id == assistant {
+                    read.assistant = r.get(2);
+                    read.occurred = r.get(3);
+                    have_user = true;
+                    have_assistant = true;
+                } else if id == user {
                     read.user = r.get(2);
                     have_user = true;
-                }
-                "assistant" if id == assistant => {
+                } else if id == assistant {
                     read.assistant = r.get(2);
                     read.occurred = r.get(3);
                     have_assistant = true;
                 }
-                _ => {}
+            } else {
+                match r.get::<_, String>(1).as_str() {
+                    "user" if id == user => {
+                        read.user = r.get(2);
+                        have_user = true;
+                    }
+                    "assistant" if id == assistant => {
+                        read.assistant = r.get(2);
+                        read.occurred = r.get(3);
+                        have_assistant = true;
+                    }
+                    _ => {}
+                }
             }
         }
         if !have_user || !have_assistant {
@@ -790,17 +892,10 @@ impl HostJobs {
         {
             return cx.commit().await.map_err(db);
         }
-        let title: Option<String> = cx
-            .db()
-            .query_opt("SELECT title FROM app.chat_threads WHERE id = $1 AND owner_user_id = app.current_actor_user_id()", &[&thread])
-            .await
-            .map_err(db)?
-            .map(|r| r.get(0));
-        let title = title.unwrap_or_default();
-        read.title = if pg.any_sensitive(std::slice::from_ref(&title)).await? {
+        read.title = if pg.any_sensitive(std::slice::from_ref(&raw_title)).await? {
             "[redacted]".to_owned()
         } else {
-            title
+            raw_title
         };
         let excerpt = utf16_prefix(
             &format!("User: {}\nAssistant: {}", read.user, read.assistant),
@@ -844,8 +939,16 @@ impl HostJobs {
                 )
             })
             .collect();
-        let explicit_command = pg.matches(&read.user, MEMORY_COMMAND).await?;
-        let explicit_correction = pg.matches(&read.user, CORRECTION).await?;
+        let explicit_command = if agent_space_id.is_some() {
+            false
+        } else {
+            pg.matches(&read.user, MEMORY_COMMAND).await?
+        };
+        let explicit_correction = if agent_space_id.is_some() {
+            false
+        } else {
+            pg.matches(&read.user, CORRECTION).await?
+        };
         let prompt = build_prompt(&read.user, &read.assistant, &read.title, &active);
         cx.commit().await.map_err(db)?;
 
@@ -858,6 +961,11 @@ impl HostJobs {
         let cx = self.open_cx(actor).await?;
         let pg = Pg(cx.db());
         for mut c in candidates {
+            // Sender labels in an agent chat are a guide only: every fact learned from an agent
+            // thread is forced to inferred provenance, never volunteered.
+            if agent_space_id.is_some() {
+                c.volunteered = false;
+            }
             if !c.is_sensitive {
                 c.is_sensitive = pg.any_sensitive(&c.texts()).await?;
             }
@@ -879,8 +987,15 @@ impl HostJobs {
             if status != "pending" {
                 continue;
             }
-            pg.promote(episode, &c, record, explicit_command, explicit_correction)
-                .await?;
+            pg.promote(
+                episode,
+                &c,
+                record,
+                explicit_command,
+                explicit_correction,
+                agent_space_id.as_deref(),
+            )
+            .await?;
         }
         cx.commit().await.map_err(db)
     }
@@ -1020,5 +1135,29 @@ mod tests {
         let p = build_prompt("u", "a", "T", &[]);
         assert!(p.starts_with("Extract durable memory candidates from one chat turn.\n"));
         assert!(p.contains("THREAD: T\nACTIVE MEMORY:\n(none)\n\nUSER:\nu\n\nASSISTANT:\na"));
+    }
+
+    #[test]
+    fn agent_promotion_allows_high_confidence_inferred_facts_and_blocks_supersessions_and_sensitive() {
+        use Decision::*;
+        assert_eq!(
+            decide_for_agent(&cand("fact", "prefers", false, 0.85)),
+            Promote("agent_space_inferred")
+        );
+        assert_eq!(
+            decide_for_agent(&cand("fact", "prefers", false, 0.79)),
+            Pending("low_confidence")
+        );
+        assert_eq!(
+            decide_for_agent(&cand("supersession", "prefers", false, 0.99)),
+            Pending("inferred")
+        );
+        assert_eq!(
+            decide_for_agent(&cand("fact", "owes", false, 0.99)),
+            Pending("commitment_pending_537")
+        );
+        let mut s = cand("fact", "prefers", false, 0.99);
+        s.is_sensitive = true;
+        assert_eq!(decide_for_agent(&s), Pending("sensitive"));
     }
 }

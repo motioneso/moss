@@ -485,7 +485,13 @@ async fn the_real_queries_all_run_as_the_worker_role() {
     let f = fixture().await;
     let text = f.archive_as_worker(QUERIES, f.a.id).await;
     let archive: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(archive["sections"].as_object().unwrap().len(), 25);
+    assert_eq!(archive["sections"].as_object().unwrap().len(), 26);
+    assert!(archive["sections"]["agents"]["spaces"].is_array());
+    assert!(archive["sections"]["agents"]["threads"].is_array());
+    assert!(archive["sections"]["agents"]["messageSources"].is_array());
+    assert!(archive["sections"]["agents"]["importRuns"].is_array());
+    assert!(archive["sections"]["agents"]["importedNotes"].is_array());
+    assert!(archive["sections"]["agents"]["links"].is_array());
     let again = f.archive_as_worker(QUERIES, f.a.id).await;
     assert_eq!(text.len() > 1000, again.len() > 1000);
     let _ = build_archive;
