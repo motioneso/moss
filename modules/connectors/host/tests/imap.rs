@@ -33,7 +33,9 @@ struct Fixture {
 }
 
 fn der(id: &Identity) -> Vec<u8> {
-    CertificateDer::from_pem_slice(id.cert_pem.as_bytes()).unwrap().to_vec()
+    CertificateDer::from_pem_slice(id.cert_pem.as_bytes())
+        .unwrap()
+        .to_vec()
 }
 
 fn servers(mail: &MailStandIn) -> Servers {
@@ -78,8 +80,19 @@ impl Fixture {
             (root, db, mail)
         });
         let config = MailConfig::test_only_loopback(servers(&mail), trusted).unwrap();
-        let ports = Arc::new(ConnectorsPorts::new(db, Arc::new(DenyPorts), KEY).unwrap().with_mail(config));
-        Self { rt, root, mail, ports, a, b }
+        let ports = Arc::new(
+            ConnectorsPorts::new(db, Arc::new(DenyPorts), KEY)
+                .unwrap()
+                .with_mail(config),
+        );
+        Self {
+            rt,
+            root,
+            mail,
+            ports,
+            a,
+            b,
+        }
     }
 
     fn trusting() -> Self {
@@ -89,7 +102,8 @@ impl Fixture {
     fn route(&self, actor: Uuid, method: &str, path: &str, body: Value) -> (u64, Value) {
         let request = json!({"method":method,"path":path,"params":{},"query":{},"body":body});
         let wasm = package::component(
-            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM")).unwrap(),
+            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
+                .unwrap(),
         )
         .unwrap();
         let out = Host::new(Limits::default())
@@ -108,7 +122,28 @@ impl Fixture {
     }
 
     fn connect(&self, actor: Uuid, provider: &str, password: &str) -> (u64, Value) {
-        self.route(actor, "POST", "/imap/connect", json!({"providerId":provider,"username":USER,"password":password}))
+        self.route(
+            actor,
+            "POST",
+            "/imap/connect",
+            json!({"providerId":provider,"username":USER,"password":password}),
+        )
+    }
+
+    /// Stores a working account under the retired `imap-gmail` provider, as an install made before
+    /// Gmail moved to Connect Google would hold it.
+    fn seed_stored_gmail(&self, actor: Uuid) {
+        let (status, body) = self.connect(actor, "imap-fastmail", PASSWORD);
+        assert_eq!(status, 201, "{body}");
+        // provider_id is immutable, so re-store the row under the retired provider.
+        self.rt
+            .block_on(self.root.batch_execute(&format!(
+                "INSERT INTO app.connector_accounts(id,provider_id,owner_user_id,scopes,status,encrypted_secret)
+                   SELECT gen_random_uuid(),'imap-gmail',owner_user_id,scopes,status,encrypted_secret
+                     FROM app.connector_accounts WHERE owner_user_id='{actor}' AND provider_id='imap-fastmail';
+                 DELETE FROM app.connector_accounts WHERE owner_user_id='{actor}' AND provider_id='imap-fastmail';"
+            )))
+            .unwrap();
     }
 
     fn rows(&self, owner: Uuid) -> Vec<Value> {
@@ -133,7 +168,12 @@ impl Fixture {
             .unwrap()
             .get(0);
         let cipher = connector_cipher(KEY).unwrap();
-        Value::Object(cipher.decrypt_json(&cipher.parse_envelope(&sealed).unwrap()).unwrap().value)
+        Value::Object(
+            cipher
+                .decrypt_json(&cipher.parse_envelope(&sealed).unwrap())
+                .unwrap()
+                .value,
+        )
     }
 }
 
@@ -168,13 +208,31 @@ fn a_person_connects_mail_and_the_password_is_sealed_with_the_preset_servers() {
 fn a_failed_connect_answers_like_the_old_server_and_saves_nothing() {
     let f = Fixture::trusting();
     let (s, b) = f.connect(f.a, "imap-yahoo", "wrong-password");
-    assert_eq!((s, b["error"].as_str().unwrap()), (400, "The mail server rejected the supplied username/password"));
+    assert_eq!(
+        (s, b["error"].as_str().unwrap()),
+        (
+            400,
+            "The mail server rejected the supplied username/password"
+        )
+    );
     let strict = Fixture::new(vec![]);
     let (s, b) = strict.connect(strict.a, "imap-yahoo", PASSWORD);
-    assert_eq!((s, b["error"].as_str().unwrap()), (400, "Could not establish a secure connection to the mail server"));
+    assert_eq!(
+        (s, b["error"].as_str().unwrap()),
+        (
+            400,
+            "Could not establish a secure connection to the mail server"
+        )
+    );
     f.mail.throttle_imap_login(true);
     let (s, b) = f.connect(f.a, "imap-yahoo", PASSWORD);
-    assert_eq!((s, b["error"].as_str().unwrap()), (400, "The mail server rejected the supplied username/password"));
+    assert_eq!(
+        (s, b["error"].as_str().unwrap()),
+        (
+            400,
+            "The mail server rejected the supplied username/password"
+        )
+    );
     assert!(f.rows(f.a).is_empty() && strict.rows(strict.a).is_empty());
 }
 
@@ -183,12 +241,22 @@ fn a_failed_connect_answers_like_the_old_server_and_saves_nothing() {
 fn the_test_connection_answers_each_result_and_saves_nothing() {
     let f = Fixture::trusting();
     let test = |password: &str| {
-        f.route(f.a, "POST", "/imap/test-connection", json!({"providerId":"imap-icloud","username":USER,"password":password}))
+        f.route(
+            f.a,
+            "POST",
+            "/imap/test-connection",
+            json!({"providerId":"imap-icloud","username":USER,"password":password}),
+        )
     };
     assert_eq!(test(PASSWORD), (200, json!({"result":"ok"})));
     assert_eq!(test("wrong"), (200, json!({"result":"auth_failed"})));
     let strict = Fixture::new(vec![]);
-    let (s, b) = strict.route(strict.a, "POST", "/imap/test-connection", json!({"providerId":"imap-icloud","username":USER,"password":PASSWORD}));
+    let (s, b) = strict.route(
+        strict.a,
+        "POST",
+        "/imap/test-connection",
+        json!({"providerId":"imap-icloud","username":USER,"password":PASSWORD}),
+    );
     assert_eq!((s, b), (200, json!({"result":"tls_failed"})));
     assert!(f.rows(f.a).is_empty());
 }
@@ -199,23 +267,42 @@ fn bad_requests_are_refused_before_any_mail_server_is_tried() {
     let f = Fixture::trusting();
     let go = |body: Value| f.route(f.a, "POST", "/imap/connect", body);
     let (s, b) = go(json!({"providerId":"imap-other","username":"u","password":"p"}));
-    assert_eq!((s, b["error"].as_str().unwrap()), (400, "body/providerId must be equal to one of the allowed values"));
+    assert_eq!(
+        (s, b["error"].as_str().unwrap()),
+        (
+            400,
+            "body/providerId must be equal to one of the allowed values"
+        )
+    );
     let (s, b) = go(json!({"providerId":"imap-yahoo","username":"  ","password":"p"}));
-    assert_eq!((s, b["error"].as_str().unwrap()), (400, "username must not be empty"));
+    assert_eq!(
+        (s, b["error"].as_str().unwrap()),
+        (400, "username must not be empty")
+    );
     let (s, b) = go(json!({"providerId":"imap-yahoo","username":"u"}));
-    assert_eq!((s, b["error"].as_str().unwrap()), (400, "body must have required property 'password'"));
+    assert_eq!(
+        (s, b["error"].as_str().unwrap()),
+        (400, "body must have required property 'password'")
+    );
     assert_eq!(f.mail.imap_logins_seen(), 0);
 }
 
 fn reach(f: &Fixture, victim: &str) -> Result<(), String> {
     let (_, list) = f.route(f.b, "GET", "/accounts", Value::Null);
-    if list["accounts"].as_array().unwrap().iter().any(|a| a["id"] == victim) {
+    if list["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["id"] == victim)
+    {
         return Err("another person saw the mail account".into());
     }
     // The second person connects the same provider and must not touch the first person's row.
     let (s, body) = f.connect(f.b, "imap-fastmail", PASSWORD);
     if s != 201 || body["account"]["id"] == victim {
-        return Err(format!("another person's connect reused the first person's account ({s})"));
+        return Err(format!(
+            "another person's connect reused the first person's account ({s})"
+        ));
     }
     if f.secret(victim)["username"] != USER || f.rows(f.a).len() != 1 {
         return Err("the first person's account changed".into());
@@ -227,19 +314,37 @@ fn reach(f: &Fixture, victim: &str) -> Result<(), String> {
 #[ignore = "Only through verify-gate"]
 fn a_second_person_cannot_see_or_overwrite_another_persons_mail_account() {
     let f = Fixture::trusting();
-    let victim = f.connect(f.a, "imap-fastmail", PASSWORD).1["account"]["id"].as_str().unwrap().to_string();
+    let victim = f.connect(f.a, "imap-fastmail", PASSWORD).1["account"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     reach(&f, &victim).unwrap();
-    assert_eq!(f.rows(f.b).len(), 1, "the second person has an account of their own");
-    f.rt.block_on(f.root.execute("DELETE FROM app.connector_accounts WHERE owner_user_id=$1", &[&f.b])).unwrap();
+    assert_eq!(
+        f.rows(f.b).len(),
+        1,
+        "the second person has an account of their own"
+    );
+    f.rt.block_on(f.root.execute(
+        "DELETE FROM app.connector_accounts WHERE owner_user_id=$1",
+        &[&f.b],
+    ))
+    .unwrap();
     // Remove the protection, expect the same checks to fail, then restore it.
     let table = "app.connector_accounts";
-    f.rt.block_on(f.root.batch_execute(&format!("ALTER TABLE {table} DISABLE ROW LEVEL SECURITY"))).unwrap();
+    f.rt.block_on(
+        f.root
+            .batch_execute(&format!("ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")),
+    )
+    .unwrap();
     let red = reach(&f, &victim);
     f.rt
         .block_on(f.root.batch_execute(&format!("ALTER TABLE {table} ENABLE ROW LEVEL SECURITY; ALTER TABLE {table} FORCE ROW LEVEL SECURITY")))
         .unwrap();
     println!("RED without row security: {red:?}");
-    assert!(red.is_err(), "proof did not notice removed row-level security");
+    assert!(
+        red.is_err(),
+        "proof did not notice removed row-level security"
+    );
 }
 
 fn leaks(texts: &[String]) -> Option<String> {
@@ -253,25 +358,65 @@ fn the_mail_password_never_appears_in_an_answer_or_a_plain_row() {
     let (_, connected) = f.connect(f.a, "imap-fastmail", PASSWORD);
     let id = connected["account"]["id"].as_str().unwrap().to_string();
     let mut seen = vec![connected.to_string()];
-    seen.push(f.connect(f.a, "imap-fastmail", "wrong-but-near-PASSWORD").1.to_string());
-    for (method, path) in [("GET", "/accounts"), ("GET", "/providers"), ("GET", "/admin/accounts")] {
+    seen.push(
+        f.connect(f.a, "imap-fastmail", "wrong-but-near-PASSWORD")
+            .1
+            .to_string(),
+    );
+    for (method, path) in [
+        ("GET", "/accounts"),
+        ("GET", "/providers"),
+        ("GET", "/admin/accounts"),
+    ] {
         seen.push(f.route(f.a, method, path, Value::Null).1.to_string());
     }
-    let test = f.route(f.a, "POST", "/imap/test-connection", json!({"providerId":"imap-fastmail","username":USER,"password":PASSWORD}));
+    let test = f.route(
+        f.a,
+        "POST",
+        "/imap/test-connection",
+        json!({"providerId":"imap-fastmail","username":USER,"password":PASSWORD}),
+    );
     seen.push(test.1.to_string());
     seen.extend(f.rows(f.a).iter().map(Value::to_string));
     assert_eq!(leaks(&seen), None);
-    assert_eq!(f.secret(&id)["password"], PASSWORD, "the sealed copy still opens");
+    assert_eq!(
+        f.secret(&id)["password"],
+        PASSWORD,
+        "the sealed copy still opens"
+    );
     // Without the sealing, the plain row carries the password and the same check goes red.
     let plain = json!({"kind":"imap-password","password":PASSWORD}).to_string();
-    f.rt
-        .block_on(f.root.execute(
-            "UPDATE app.connector_accounts SET encrypted_secret = $2::text::jsonb WHERE id=$1",
-            &[&id.parse::<Uuid>().unwrap(), &plain],
-        ))
-        .unwrap();
+    f.rt.block_on(f.root.execute(
+        "UPDATE app.connector_accounts SET encrypted_secret = $2::text::jsonb WHERE id=$1",
+        &[&id.parse::<Uuid>().unwrap(), &plain],
+    ))
+    .unwrap();
     let unsealed: Vec<String> = f.rows(f.a).iter().map(Value::to_string).collect();
-    assert!(leaks(&unsealed).is_some(), "the check did not notice a plain password");
+    assert!(
+        leaks(&unsealed).is_some(),
+        "the check did not notice a plain password"
+    );
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn a_direct_gmail_app_password_connect_is_refused_and_nothing_is_stored() {
+    let f = Fixture::trusting();
+    let (s, body) = f.connect(f.a, "imap-gmail", PASSWORD);
+    assert_eq!(s, 400, "only the screen hides the preset: {body}");
+    assert!(f.rows(f.a).is_empty(), "a refused connect must store nothing");
+    let (s, _) = f.route(
+        f.a,
+        "POST",
+        "/imap/test-connection",
+        json!({"providerId":"imap-gmail","username":USER,"password":PASSWORD}),
+    );
+    assert_eq!(s, 400);
+    // Other providers still connect.
+    let (s, body) = f.connect(f.a, "imap-fastmail", PASSWORD);
+    assert_eq!(s, 201, "{body}");
+    let (s, body) = f.connect(f.a, "imap-icloud", PASSWORD);
+    assert_eq!(s, 201, "{body}");
 }
 
 #[test]
@@ -285,4 +430,94 @@ fn the_test_only_mail_servers_must_be_on_this_machine() {
         smtp_security: Smtp::ImplicitTls,
     };
     assert!(MailConfig::test_only_loopback(remote, vec![]).is_err());
+}
+
+impl Fixture {
+    /// One model tool call as `actor`, through the real Wasm package and host.
+    fn tool(&self, actor: Uuid, tool: &str, parameters: Value) -> Value {
+        let wasm = package::component(
+            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
+                .unwrap(),
+        )
+        .unwrap();
+        let out = Host::new(Limits::default())
+            .unwrap()
+            .call(
+                &wasm,
+                Arc::new(package::manifest().unwrap()),
+                AccessContext::new(actor, "mail-proof"),
+                self.ports.clone(),
+                "tool",
+                &json!({"tool":tool,"parameters":parameters}).to_string(),
+            )
+            .unwrap();
+        serde_json::from_str(&out).unwrap()
+    }
+
+    fn mail(&self, from: &str, subject: &str) {
+        let raw = format!(
+            "From: {from}\r\nTo: bob@example.com\r\nSubject: {subject}\r\nMessage-ID: <{subject}@example.com>\r\nContent-Type: text/plain\r\n\r\nBody of {subject}"
+        );
+        let today = chrono::Utc::now()
+            .format("%d-%b-%Y 09:15:00 +0000")
+            .to_string();
+        self.mail.add_message_dated("INBOX", &raw, &today);
+    }
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn live_mail_search_uses_the_app_password_connection_while_google_is_revoked() {
+    let f = Fixture::trusting();
+    // An old Google connection that has since been revoked.
+    let (status, google) = f.route(
+        f.a,
+        "POST",
+        "/accounts",
+        json!({"providerId":"google","tokenPayload":{"refresh":"old"}}),
+    );
+    assert_eq!(status, 201, "{google}");
+    let google_id: Uuid = google["account"]["id"].as_str().unwrap().parse().unwrap();
+    f.rt.block_on(f.root.execute(
+        "UPDATE app.connector_accounts SET status='revoked', revoked_at=now() WHERE id=$1",
+        &[&google_id],
+    ))
+    .unwrap();
+    // With only the revoked Google connection, the tool says why, in plain words.
+    let none = f.tool(f.a, "gmail.searchLive", json!({}));
+    let said = none["data"]["error"].as_str().unwrap_or_default();
+    println!("PROOF revoked-only answer: {said}");
+    assert!(
+        said.contains("revoked") && said.contains("Connect Google"),
+        "{none}"
+    );
+    // A working app-password connection, with three messages.
+    f.seed_stored_gmail(f.a);
+    f.mail("Ann <ann@example.com>", "Lunch");
+    f.mail("Bob <bob@example.com>", "Invoice");
+    f.mail("Ann <ann@example.com>", "Re-Lunch");
+    let all = f.tool(f.a, "gmail.searchLive", json!({}));
+    let count = all["data"]["messages"].as_array().map_or(0, Vec::len);
+    println!("PROOF live search results with revoked Google + app password: {count}");
+    assert_eq!(count, 3, "{all}");
+    let ann = f.tool(f.a, "gmail.searchLive", json!({"query":"from:ann"}));
+    assert_eq!(
+        ann["data"]["messages"].as_array().map_or(0, Vec::len),
+        2,
+        "{ann}"
+    );
+    // One message can be opened by the id the search returned.
+    let id = all["data"]["messages"][0]["id"].as_str().unwrap();
+    let one = f.tool(f.a, "gmail.getLiveMessage", json!({"id":id}));
+    assert!(one["data"]["message"]["subject"].is_string(), "{one}");
+    assert!(
+        one["data"]["message"]["bodyText"]
+            .as_str()
+            .is_some_and(|b| b.starts_with("Body of")),
+        "{one}"
+    );
+    // Another person sees none of it.
+    let other = f.tool(f.b, "gmail.searchLive", json!({}));
+    assert!(other["data"]["error"].is_string(), "{other}");
+    assert!(!all.to_string().contains(PASSWORD));
 }

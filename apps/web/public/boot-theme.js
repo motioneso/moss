@@ -33,6 +33,30 @@
   root.setAttribute("data-theme", theme === "dark" ? "light" : theme);
   root.setAttribute("data-color-mode", mode);
 
+  try {
+    var rawTaskColors = localStorage.getItem("jarvis.task-colors:v1");
+    if (rawTaskColors) {
+      var parsed = JSON.parse(rawTaskColors);
+      var hex = /^#[0-9a-fA-F]{6}$/;
+      if (parsed && typeof parsed === "object") {
+        if (typeof parsed.working === "string" && hex.test(parsed.working)) {
+          root.style.setProperty("--jds-task-working", parsed.working);
+        }
+        if (typeof parsed.needsYou === "string" && hex.test(parsed.needsYou)) {
+          root.style.setProperty("--jds-task-needs-you", parsed.needsYou);
+        }
+        if (typeof parsed.ready === "string" && hex.test(parsed.ready)) {
+          root.style.setProperty("--jds-task-ready", parsed.ready);
+        }
+        if (typeof parsed.waiting === "string" && hex.test(parsed.waiting)) {
+          root.style.setProperty("--jds-task-waiting", parsed.waiting);
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed cached task colours; server appearance will overwrite.
+  }
+
   // Address bar matches the page background. The production build links the stylesheet after
   // this script, so --bg cannot be read yet; these are --paper in tokens.css (light and dark,
   // no palette changes it). A unit test keeps them in step.

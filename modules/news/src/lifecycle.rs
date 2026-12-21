@@ -51,9 +51,20 @@ const EXCLUSIONS: [Field; 4] = [
     ("created_at", "createdAt", true),
 ];
 
-fn page<H: Host + ?Sized>(host: &H, table: &str, order: &[&str], fields: &[Field]) -> Result<Value> {
+fn page<H: Host + ?Sized>(
+    host: &H,
+    table: &str,
+    order: &[&str],
+    fields: &[Field],
+) -> Result<Value> {
     let mut query = Query {
-        order: order.iter().map(|column| Order { column: (*column).into(), descending: *column == "created_at" }).collect(),
+        order: order
+            .iter()
+            .map(|column| Order {
+                column: (*column).into(),
+                descending: *column == "created_at",
+            })
+            .collect(),
         limit: Some(PAGE),
         ..Query::default()
     };
@@ -64,8 +75,17 @@ fn page<H: Host + ?Sized>(host: &H, table: &str, order: &[&str], fields: &[Field
         for row in rows {
             let mut item = Map::new();
             for (column, name, time) in fields {
-                let value = row.get(column).ok_or_else(|| Error::new("News export row is incomplete"))?;
-                item.insert((*name).into(), if *time { iso_or_null(value)? } else { value.clone() });
+                let value = row
+                    .get(column)
+                    .ok_or_else(|| Error::new("News export row is incomplete"))?;
+                item.insert(
+                    (*name).into(),
+                    if *time {
+                        iso_or_null(value)?
+                    } else {
+                        value.clone()
+                    },
+                );
             }
             out.push(Value::Object(item));
         }
@@ -84,8 +104,32 @@ fn page<H: Host + ?Sized>(host: &H, table: &str, order: &[&str], fields: &[Field
 /// The `newsPersonalization` export section. Prefs, snapshots and credentials are not exported.
 pub fn collect<H: Host + ?Sized>(host: &H) -> Result<Value> {
     let mut section = Map::new();
-    section.insert("custom_sources".into(), page(host, "app.news_custom_sources", &["created_at", "id"], &SOURCES)?);
-    section.insert("custom_topics".into(), page(host, "app.news_custom_topics", &["created_at", "id"], &TOPICS)?);
-    section.insert("source_exclusions".into(), page(host, "app.news_source_exclusions", &["created_at", "id"], &EXCLUSIONS)?);
+    section.insert(
+        "custom_sources".into(),
+        page(
+            host,
+            "app.news_custom_sources",
+            &["created_at", "id"],
+            &SOURCES,
+        )?,
+    );
+    section.insert(
+        "custom_topics".into(),
+        page(
+            host,
+            "app.news_custom_topics",
+            &["created_at", "id"],
+            &TOPICS,
+        )?,
+    );
+    section.insert(
+        "source_exclusions".into(),
+        page(
+            host,
+            "app.news_source_exclusions",
+            &["created_at", "id"],
+            &EXCLUSIONS,
+        )?,
+    );
     Ok(Value::Object(section))
 }

@@ -55,7 +55,8 @@ fn source_ok(v: &Value) -> bool {
             .is_some_and(|n| (1..=2147483645).contains(&n))
         && v["itemKey"].as_str().is_some_and(|k| {
             (1..=80).contains(&k.len())
-                && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                && k.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
         })
 }
 
@@ -63,7 +64,8 @@ fn prepare_ok(input: &Value) -> Result<()> {
     let kinds = ["apply", "change", "undo", "restore", "reconcile_side"];
     let kind = input["kind"].as_str().unwrap_or("");
     let request_id = input["requestId"].as_str().unwrap_or("");
-    if !kinds.contains(&kind) || !(1..=256).contains(&request_id.len()) || request_id.contains('\0') {
+    if !kinds.contains(&kind) || !(1..=256).contains(&request_id.len()) || request_id.contains('\0')
+    {
         return Err(Error::new(400, INPUT));
     }
     if kind == "apply" && !source_ok(&input["source"]) {
@@ -71,7 +73,11 @@ fn prepare_ok(input: &Value) -> Result<()> {
     }
     if kind != "apply" {
         let id = input["receiptId"].as_str().unwrap_or("");
-        if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        if id.len() != 64
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
             return Err(Error::new(404, UNAVAILABLE));
         }
     }
@@ -82,7 +88,8 @@ fn prepare_ok(input: &Value) -> Result<()> {
     } else if !input["text"].is_null() {
         return Err(Error::new(400, INPUT));
     }
-    if !revision_ok(&input["expectedRevision"]) || !fact_revision_ok(&input["expectedFactRevision"]) {
+    if !revision_ok(&input["expectedRevision"]) || !fact_revision_ok(&input["expectedFactRevision"])
+    {
         return Err(Error::new(409, CHANGED));
     }
     Ok(())
@@ -94,15 +101,27 @@ fn check(action: &str, p: &Value) -> Result<()> {
     match action {
         "inspect" if !source_ok(&p["source"]) => Err(Error::new(404, UNAVAILABLE)),
         "prepare" => prepare_ok(&p["input"]),
-        "apply" if !p["proposalId"].as_str().is_some_and(is_uuid) => Err(Error::new(404, UNAVAILABLE)),
+        "apply" if !p["proposalId"].as_str().is_some_and(is_uuid) => {
+            Err(Error::new(404, UNAVAILABLE))
+        }
         "transfer" | "synchronize" => {
-            let key = if action == "transfer" { "fromIds" } else { "factIds" };
+            let key = if action == "transfer" {
+                "fromIds"
+            } else {
+                "factIds"
+            };
             let ids = p[key].as_array();
             let ok = ids.is_some_and(|a| a.iter().all(|i| i.as_str().is_some_and(is_uuid)))
                 && (action == "synchronize" || p["replacementId"].as_str().is_some_and(is_uuid));
-            if ok { Ok(()) } else { Err(Error::new(409, CHANGED)) }
+            if ok {
+                Ok(())
+            } else {
+                Err(Error::new(409, CHANGED))
+            }
         }
-        "cleanup" | "assertComplete" | "retireSource" if !p["operationId"].as_str().is_some_and(is_uuid) => {
+        "cleanup" | "assertComplete" | "retireSource"
+            if !p["operationId"].as_str().is_some_and(is_uuid) =>
+        {
             Err(Error::new(409, CHANGED))
         }
         _ => Ok(()),
@@ -115,7 +134,11 @@ pub fn call(host: &impl Host, parameters: &Value) -> Result<Value> {
         return Err(Error::new(400, "Invalid memory request"));
     }
     check(action, parameters)?;
-    let operation = if matches!(action, "inspect" | "export") { "get" } else { "set" };
+    let operation = if matches!(action, "inspect" | "export") {
+        "get"
+    } else {
+        "set"
+    };
     let answer = kv(host, operation, "memory.recording", parameters.clone())?;
     if let Some(refused) = answer.get("refused") {
         return Err(Error::new(

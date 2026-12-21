@@ -46,7 +46,7 @@ mod platform {
             .route("/api/modules/local/sign", post(sign))
             .route("/api/modules/local/verify", post(verify))
             .layer(DefaultBodyLimit::max(
-                (((moss_module_host::archive::MAX_PACKAGE + 2) / 3) * 4 + 1024 * 1024) as usize,
+                (moss_module_host::archive::MAX_PACKAGE.div_ceil(3) * 4 + 1024 * 1024) as usize,
             ))
     }
     async fn sign(

@@ -52,10 +52,7 @@ async function load() {
       const connect = document.createElement("button");
       connect.className = "jds-btn jds-btn--link";
       connect.textContent = "Connect one";
-      connect.addEventListener(
-        "click",
-        () => void client.navigate("/settings?section=connections")
-      );
+      connect.addEventListener("click", () => void client.navigate("/settings/notes"));
       root.querySelector("#folder").append(connect);
     }
     state.textContent = "";
