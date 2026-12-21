@@ -1,10 +1,76 @@
 //! Approval previews for Calendar's validated chat actions.
-use crate::{events, plans, Error, Result};
+use crate::{
+    events, plans,
+    visible_events::{resolve_zone, Zone},
+    Error, Result,
+};
+use chrono::{DateTime, Duration, TimeZone, Utc};
 use moss_module_sdk::Host;
 use serde_json::{json, Value};
 
-fn format_when(start: Option<&str>, end: Option<&str>) -> String {
-    match (start.filter(|s| !s.is_empty()), end.filter(|s| !s.is_empty())) {
+fn account_zone(host: &impl Host) -> String {
+    host.call("kv", "get", "calendar.chat-context", json!({}))
+        .ok()
+        .and_then(|locale| {
+            locale["timezone"]
+                .as_str()
+                .filter(|z| z.len() <= 100)
+                .and_then(moss_zone::canonical)
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "UTC".to_string())
+}
+
+fn format_in_zone<Z: TimeZone>(
+    zone: &Z,
+    zone_name: &str,
+    start: DateTime<Utc>,
+    end: Option<DateTime<Utc>>,
+) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    let s = start.with_timezone(zone);
+    match end {
+        Some(e) => {
+            let e = e.with_timezone(zone);
+            if s.date_naive() == e.date_naive() {
+                format!(
+                    "{} – {} ({zone_name})",
+                    s.format("%Y-%m-%d %H:%M"),
+                    e.format("%H:%M")
+                )
+            } else {
+                format!(
+                    "{} – {} ({zone_name})",
+                    s.format("%Y-%m-%d %H:%M"),
+                    e.format("%Y-%m-%d %H:%M")
+                )
+            }
+        }
+        None => format!("{} ({zone_name})", s.format("%Y-%m-%d %H:%M")),
+    }
+}
+
+fn parse_utc(text: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|dt| dt.with_timezone(&Utc))
+}
+
+fn format_when(zone_name: &str, start: Option<&str>, end: Option<&str>) -> String {
+    let parsed_start = start.and_then(parse_utc);
+    let parsed_end = end.and_then(parse_utc);
+    if let (Some(s), Some(zone)) = (parsed_start, resolve_zone(zone_name)) {
+        return match &zone {
+            Zone::Named(z) => format_in_zone(z, zone_name, s, parsed_end),
+            Zone::Fixed(z) => format_in_zone(z, zone_name, s, parsed_end),
+        };
+    }
+    match (
+        start.filter(|s| !s.is_empty()),
+        end.filter(|s| !s.is_empty()),
+    ) {
         (Some(s), Some(e)) => format!("{s} – {e}"),
         (Some(s), None) => s.to_string(),
         _ => String::new(),
@@ -89,6 +155,7 @@ pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
     let mut fields = Vec::new();
     match tool {
         "calendar.deleteEvent" => {
+            let zone = account_zone(host);
             let id = parameters
                 .get("eventId")
                 .and_then(Value::as_str)
@@ -98,13 +165,14 @@ pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
             fields.push(json!({"label":"Event","value":event["title"].as_str().unwrap_or("")}));
             fields.push(json!({
                 "label":"When",
-                "value":format_when(event["startsAt"].as_str(), event["endsAt"].as_str())
+                "value":format_when(&zone, event["startsAt"].as_str(), event["endsAt"].as_str())
             }));
             if let Some(guests) = guests_told_label(&event) {
                 fields.push(json!({"label":"Guests told","value":guests}));
             }
         }
         "calendar.rescheduleEvent" => {
+            let zone = account_zone(host);
             let reference = parameters
                 .get("eventRef")
                 .and_then(Value::as_str)
@@ -114,12 +182,13 @@ pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
                 fields.push(json!({"label":"Event","value":event["title"].as_str().unwrap_or("")}));
                 fields.push(json!({
                     "label":"Before",
-                    "value":format_when(event["startsAt"].as_str(), event["endsAt"].as_str())
+                    "value":format_when(&zone, event["startsAt"].as_str(), event["endsAt"].as_str())
                 }));
             } else {
                 fields.push(json!({"label":"Event","value":reference}));
             }
             let after = format_when(
+                &zone,
                 parameters.get("newStart").and_then(Value::as_str),
                 parameters.get("newEnd").and_then(Value::as_str),
             );
@@ -152,6 +221,7 @@ pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
             }
         }
         "calendar.respondInvite" => {
+            let zone = account_zone(host);
             let reference = parameters
                 .get("eventRef")
                 .and_then(Value::as_str)
@@ -172,12 +242,13 @@ pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
             fields.push(json!({"label":"Event","value":event["title"].as_str().unwrap_or("")}));
             fields.push(json!({
                 "label":"When",
-                "value":format_when(event["startsAt"].as_str(), event["endsAt"].as_str())
+                "value":format_when(&zone, event["startsAt"].as_str(), event["endsAt"].as_str())
             }));
             fields.push(json!({"label":"Organiser","value":organizer_label(&event)}));
             fields.push(json!({"label":"Your answer","value":answer}));
         }
         "calendar.createEvent" => {
+            let zone = account_zone(host);
             let title = parameters
                 .get("title")
                 .and_then(Value::as_str)
@@ -185,23 +256,39 @@ pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
                 .filter(|s| !s.is_empty())
                 .unwrap_or("Focus time");
             fields.push(json!({"label":"Title","value":title}));
-            let when = format_when(
-                parameters.get("start").and_then(Value::as_str),
-                parameters.get("end").and_then(Value::as_str),
-            );
-            if !when.is_empty() {
-                fields.push(json!({"label":"When","value":when}));
+            let start_str = parameters.get("start").and_then(Value::as_str);
+            let end_str = parameters.get("end").and_then(Value::as_str);
+            let duration_mins = parameters
+                .get("durationMinutes")
+                .and_then(Value::as_f64)
+                .filter(|n| n.is_finite())
+                .map(|n| (n.trunc() as i64).clamp(15, 480))
+                .unwrap_or(120);
+            let when = if let Some(s_str) = start_str.filter(|s| !s.is_empty()) {
+                if let Some(s) = parse_utc(s_str) {
+                    let e = end_str
+                        .and_then(parse_utc)
+                        .unwrap_or_else(|| s + Duration::minutes(duration_mins));
+                    match resolve_zone(&zone) {
+                        Some(Zone::Named(z)) => format_in_zone(&z, &zone, s, Some(e)),
+                        Some(Zone::Fixed(z)) => format_in_zone(&z, &zone, s, Some(e)),
+                        None => format_when(&zone, Some(s_str), end_str),
+                    }
+                } else {
+                    format_when(&zone, Some(s_str), end_str)
+                }
             } else {
-                let date = parameters.get("date").and_then(Value::as_str).unwrap_or("tomorrow");
+                let date = parameters
+                    .get("date")
+                    .and_then(Value::as_str)
+                    .unwrap_or("tomorrow");
                 let part = parameters
                     .get("partOfDay")
                     .and_then(Value::as_str)
                     .unwrap_or("morning");
-                fields.push(json!({"label":"When","value":format!("{date} ({part})")}));
-            }
-            if let Some(mins) = parameters.get("durationMinutes") {
-                fields.push(json!({"label":"Minutes","value":mins.to_string()}));
-            }
+                format!("First free slot in {date} {part} ({duration_mins} min, {zone})")
+            };
+            fields.push(json!({"label":"When","value":when}));
             if let Some(loc) = parameters
                 .get("where")
                 .and_then(Value::as_str)
@@ -336,16 +423,19 @@ pub fn completed(tool: &str, mut result: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Answers only the connection check. Any provider call panics.
+    /// Answers only the connection check and saved timezone. Any provider call panics.
     struct Connected(bool);
     impl Host for Connected {
         fn call(
             &self,
             port: &str,
-            _: &str,
+            op: &str,
             module: &str,
             args: Value,
         ) -> moss_module_sdk::Result<Value> {
+            if (port, op, module) == ("kv", "get", "calendar.chat-context") {
+                return Ok(json!({"timezone": "America/Los_Angeles"}));
+            }
             assert_eq!(
                 (port, module, args["name"].as_str()),
                 ("api", "connectors", Some("checkCalendarWrite")),
@@ -397,13 +487,19 @@ mod tests {
         .unwrap();
         assert_eq!(card["title"], "Add this event?");
         assert!(card.get("target").is_none());
-        assert!(card["fields"]
-            .as_array()
-            .unwrap()
-            .contains(&json!({"label":"Title","value":"MODEL-MARKER"})));
+        let fields = card["fields"].as_array().unwrap();
+        assert!(fields.contains(&json!({"label":"Title","value":"MODEL-MARKER"})));
+        assert!(
+            fields.iter().all(|f| f["label"] != "Minutes"),
+            "duration folds into When rather than an extra Minutes row: {fields:?}"
+        );
+        assert!(fields.contains(&json!({
+            "label": "When",
+            "value": "First free slot in tomorrow morning (60 min, America/Los_Angeles)"
+        })));
     }
     #[test]
-    fn cancel_with_guests_lists_who_is_told_and_uses_cancel_title() {
+    fn cancel_with_guests_lists_who_is_told_in_account_timezone() {
         struct WithEvent;
         impl Host for WithEvent {
             fn call(
@@ -416,6 +512,9 @@ mod tests {
                 match (port, op, resource) {
                     ("api", _, "connectors") if args["name"] == "checkCalendarWrite" => {
                         Ok(json!({"ok":true}))
+                    }
+                    ("kv", "get", "calendar.chat-context") => {
+                        Ok(json!({"timezone": "America/Los_Angeles"}))
                     }
                     ("db", "query", "app.calendar_events") => Ok(json!([{
                         "id": "e1",
@@ -445,6 +544,10 @@ mod tests {
         assert_eq!(card["title"], "Cancel this event?");
         let fields = card["fields"].as_array().unwrap();
         assert!(fields.contains(&json!({"label":"Event","value":"Design review"})));
+        assert!(fields.contains(&json!({
+            "label": "When",
+            "value": "2026-11-20 07:00 – 08:00 (America/Los_Angeles)"
+        })));
         assert!(fields.contains(&json!({"label":"Guests told","value":"Alice"})));
     }
     #[test]

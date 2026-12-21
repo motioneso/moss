@@ -196,11 +196,17 @@ fn parse_guests(input: &Value) -> Result<Vec<String>> {
     Ok(out)
 }
 
-fn event_has_guests(event: &Value) -> bool {
-    event["attendeeCount"].as_u64().is_some_and(|n| n > 0)
-        || event["attendees"]
-            .as_array()
-            .is_some_and(|list| !list.is_empty())
+/// True unless the saved event proves zero guests (an explicit count of 0 with no attendees).
+/// Sending `sendUpdates=all` on a guest-less event does no harm, while omitting it when the
+/// saved count is missing leaves guests unnotified.
+fn event_may_have_guests(event: &Value) -> bool {
+    if event["attendees"]
+        .as_array()
+        .is_some_and(|list| !list.is_empty())
+    {
+        return true;
+    }
+    !matches!(event["attendeeCount"].as_u64(), Some(0))
 }
 
 fn guest_labels(event: &Value) -> Vec<String> {
@@ -682,7 +688,7 @@ pub fn delete(host: &impl Host, input: &Value) -> Result<Value> {
     if event["readOnly"] == true {
         return Ok(skipped(OUTLOOK, "skipped-error"));
     }
-    let has_guests = event_has_guests(&event);
+    let has_guests = event_may_have_guests(&event);
     let guests_told = guest_labels(&event);
     let mut delete_params = json!({"accountId": account.id, "eventId": event["externalId"]});
     if has_guests {
@@ -792,7 +798,7 @@ pub fn reschedule(host: &impl Host, input: &Value) -> Result<Value> {
             return Ok(fail("has_attendees", "This event has other attendees, so Moss will not move it. Change it in Google Calendar."));
         }
     }
-    let has_guests = event_has_guests(&event);
+    let has_guests = event_may_have_guests(&event);
     let mut patch_params = json!({
         "accountId": account.id, "eventId": event["externalId"],
     });
@@ -984,6 +990,28 @@ pub fn respond_invite(host: &impl Host, input: &Value) -> Result<Value> {
             };
             return Ok(fail("provider_error", text));
         }
+    }
+    let mirror_start = instant(&event["startsAt"]);
+    let mirror_end = instant(&event["endsAt"]);
+    if let (Some(s), Some(e)) = (mirror_start, mirror_end) {
+        let mut metadata = json!({
+            "attendeeCount": attendees.len(),
+            "attendees": attendees,
+        });
+        if live_event["organizer"].is_object() {
+            metadata["organizer"] = live_event["organizer"].clone();
+        }
+        let _ = mirror_full(
+            host,
+            &account.id,
+            external_id,
+            event["title"].as_str().unwrap_or(""),
+            s,
+            e,
+            event["location"].as_str(),
+            event["summary"].as_str(),
+            metadata,
+        );
     }
     Ok(json!({
         "ok": true,
@@ -1803,6 +1831,47 @@ mod tests {
         assert_eq!(reply["guestsTold"], json!(["Alice"]));
         let effects = h.effects.borrow();
         assert_eq!(effects[0].1["sendUpdates"], "all");
+
+        // Missing attendeeCount must also send sendUpdates=all so guests are never silently skipped.
+        let h_unknown = DeleteHost {
+            event: json!({
+                "id": "cached-unknown",
+                "connectorAccountId": "g1",
+                "externalId": "provider-id-2",
+                "title": "Unknown guests"
+            }),
+            effects: RefCell::default(),
+        };
+        let reply = delete(&h_unknown, &json!({"eventId": "cached-unknown"})).unwrap();
+        assert_eq!(reply["deleted"], true, "{reply}");
+        assert_eq!(h_unknown.effects.borrow()[0].1["sendUpdates"], "all");
+
+        // Explicit zero guests omits sendUpdates.
+        let h_zero = DeleteHost {
+            event: json!({
+                "id": "cached-zero",
+                "connectorAccountId": "g1",
+                "externalId": "provider-id-3",
+                "title": "Solo focus",
+                "attendeeCount": 0
+            }),
+            effects: RefCell::default(),
+        };
+        let reply = delete(&h_zero, &json!({"eventId": "cached-zero"})).unwrap();
+        assert_eq!(reply["deleted"], true, "{reply}");
+        assert!(h_zero.effects.borrow()[0].1.get("sendUpdates").is_none());
+    }
+
+    #[test]
+    fn reschedule_with_allow_guests_and_unknown_count_sends_updates_all() {
+        let h = host(None);
+        let mut switched = input();
+        switched["allowGuests"] = json!(true);
+        let ok = reschedule(&h, &switched).unwrap();
+        assert_eq!(ok["ok"], true, "{ok}");
+        let effects = h.effects.borrow();
+        assert_eq!(effects[0].0, "connectors.write-calendar-patch");
+        assert_eq!(effects[0].1["sendUpdates"], "all");
     }
 
     #[test]
@@ -1875,6 +1944,15 @@ mod tests {
                 {"email": "bob@example.com", "self": true, "responseStatus": "accepted"},
                 {"email": "carol@example.com", "responseStatus": "tentative"}
             ])
+        );
+        // Also mirrored the updated attendee list back into Calendar's cache.
+        let mirror = effects
+            .iter()
+            .find(|(_, p)| p["name"] == "upsertCachedEvent")
+            .expect("cache mirror updated after RSVP");
+        assert_eq!(
+            mirror.1["parameters"]["externalMetadata"]["attendees"][1]["responseStatus"],
+            "accepted"
         );
     }
 
