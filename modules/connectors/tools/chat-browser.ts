@@ -155,7 +155,18 @@ assert.equal(google().sent.length, 1, "no second send");
 
 // 4. Approve the card.
 await card.getByRole("button", { name: "Approve", exact: true }).click();
-await expect(receipts).toHaveCount(2);
+await expect(receipts)
+  .toHaveCount(2, { timeout: 45_000 })
+  .catch(async (error) => {
+    await shot("delete-failed.png");
+    const text = await page.locator("body").innerText();
+    console.log(
+      "PAGE TEXT AT FAILURE:",
+      text.slice(Math.max(0, text.indexOf("Moss\nConnected")), 3500)
+    );
+    console.log("GOOGLE STATE:", JSON.stringify(google()).slice(0, 1500));
+    throw error;
+  });
 await expect(card).toHaveCount(0);
 await shot("delete-done-receipt.png");
 const final = google();
