@@ -148,6 +148,7 @@ impl Installer {
         access: &AccessContext,
         error: anyhow::Error,
     ) -> anyhow::Error {
+        eprintln!("JS754-DEBUG card failure: {error:#}");
         let fallback = || CardBuildError {
             code: "approval_preparation_failed".into(),
             message: "Approval details could not be prepared. Try again later.".into(),
