@@ -6,7 +6,7 @@ use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use moss_shell_contract::{
-    settings::{pane_for_path, SettingsGroup},
+    settings::pane_for_path,
     NavLink, ShellView,
 };
 use wasm_bindgen::{closure::Closure, JsCast};
@@ -379,7 +379,6 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let assistant_name = shell.assistant_name.clone();
     let chat_label = format!("Chat with {assistant_name}");
     let account = shell.account.clone();
-    let menu_settings = shell.settings.clone();
     let settings_groups = shell.settings.clone();
     let notice_unread = RwSignal::new(account.unread_notifications);
     provide_context(crate::notifications::NotificationUnread(notice_unread));
@@ -537,7 +536,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                         </button>
                         <Show when=move || account_menu_open.get()>
                             <div class="jds-menu__list jds-menu__list--top" role="menu">
-                                {account_items(&menu_settings, in_app).into_iter().map(|(label, to)| view! {
+                                {account_items(in_app).into_iter().map(|(label, to)| view! {
                                     <button
                                         type="button"
                                         role="menuitem"
@@ -690,27 +689,12 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     }
 }
 
-/// The account menu. Settings shortcuts follow the panes the server listed for this person.
-fn account_items(settings: &[SettingsGroup], in_app: bool) -> Vec<(&'static str, &'static str)> {
-    let listed = |slug: &str| {
-        settings
-            .iter()
-            .any(|g| g.panes.iter().any(|p| p.slug == slug))
-    };
+/// The account menu. Settings panes (data, sharing, backups, updates) open from inside Settings.
+fn account_items(in_app: bool) -> Vec<(&'static str, &'static str)> {
     let mut items = vec![
         ("Notifications", "/notifications"),
         ("Settings", "/settings"),
     ];
-    for (slug, label, to) in [
-        ("data", "Your data", "/settings/data"),
-        ("sharing", "Sharing", "/settings/sharing"),
-        ("backups", "Backups", "/settings/backups"),
-        ("updates", "Updates", "/settings/updates"),
-    ] {
-        if listed(slug) {
-            items.push((label, to));
-        }
-    }
     if in_app {
         items.push(("Switch server", "moss-app://servers"));
     }
@@ -729,7 +713,7 @@ pub(crate) fn NotPortedYet() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::focus_of;
+    use super::{account_items, focus_of};
 
     #[test]
     fn focus_is_a_short_lowercase_word_or_nothing() {
@@ -739,5 +723,12 @@ mod tests {
         assert_eq!(focus_of("?focus="), "");
         assert_eq!(focus_of("?focus=aaaaaaaaaaaaaaaaaaaaaaaaa"), "");
         assert_eq!(focus_of(""), "");
+    }
+
+    #[test]
+    fn account_menu_holds_only_notifications_settings_and_switch_server() {
+        let labels = |app| account_items(app).into_iter().map(|i| i.0).collect::<Vec<_>>();
+        assert_eq!(labels(false), ["Notifications", "Settings"]);
+        assert_eq!(labels(true), ["Notifications", "Settings", "Switch server"]);
     }
 }
