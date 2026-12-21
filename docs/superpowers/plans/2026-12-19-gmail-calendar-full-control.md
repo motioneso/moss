@@ -400,7 +400,8 @@ Generic IMAP presets stay.
   `packages/connectors/sql/0332_connector_imap_gmail.sql`, read at `host/src/imap_idle.rs:151-165`).
   JS-727's Delete then removes it. If JS-727 has not merged, P2b stops the sync and leaves Delete
   to JS-727. Mail the app password already stored may show again once Google syncs the same
-  messages. The builder checks, and if it does, hides the revoked account's stored mail.
+  messages. The builder checks. If it does, the builder reports it and the coordinator
+  chooses whether the old copies are hidden, deleted or left alone.
 - The walkthrough text (seam 25) tells the person to turn on both APIs and to publish the app,
   and links to the setup JS-740 ships. Until JS-740 lands, P2b changes only the Gmail API line,
   which today says to skip it when an app password is in use.

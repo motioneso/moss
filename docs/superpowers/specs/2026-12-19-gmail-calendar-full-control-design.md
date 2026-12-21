@@ -349,4 +349,5 @@ Building starts on each recommended answer.
 - The stand-in proves Moss sends the right Gmail API calls. It cannot prove Gmail's own
   handling of labels or Trash.
 - Whether mail the Gmail app password already stored shows twice once Google syncs the same
-  messages. P2b checks and hides the old copies if so.
+  messages. P2b checks. If it does, the old copies are
+  hidden, deleted or left alone; that choice is open.
