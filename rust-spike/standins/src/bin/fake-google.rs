@@ -35,24 +35,52 @@ async fn main() {
     //   issue-code <code>   revoke-code <code> (the sign-in that used the code stops working)
     let google = std::sync::Arc::new(google);
     let shared = google.clone();
+    let ids: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+        Default::default();
+    // A run that names a state file gets the mailbox record rewritten there as it changes, so a
+    // separate browser script can check what the server really did to the mail.
+    if let Ok(path) = std::env::var("FAKE_GOOGLE_STATE") {
+        let (google, ids) = (google.clone(), ids.clone());
+        std::thread::spawn(move || loop {
+            let messages: Vec<serde_json::Value> = ids
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(subject, id)| {
+                    serde_json::json!({"subject": subject, "id": id, "labels": google.labels_of(id)})
+                })
+                .collect();
+            let state = serde_json::json!({
+                "sent": google.sent(),
+                "sentThreads": google.sent_thread_ids(),
+                "refusedDeletes": google.refused_deletes(),
+                "messages": messages,
+            });
+            let temp = format!("{path}.tmp");
+            if std::fs::write(&temp, state.to_string()).is_ok() {
+                let _ = std::fs::rename(&temp, &path);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        });
+    }
     std::thread::spawn(move || {
         use std::io::BufRead;
-        let mut ids: std::collections::HashMap<String, String> = Default::default();
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             let (word, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
             match word {
                 "message" => {
                     let pad = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna";
                     let raw = format!("From: Alice <alice@example.com>\r\nTo: bob@example.com\r\nSubject: {rest}\r\nMessage-ID: <{}@example.com>\r\nContent-Type: text/plain\r\n\r\n{pad} GOOGLE-BODY-MARKER-{}", rest.replace(' ', "-"), rest.replace(' ', "-"));
-                    ids.insert(rest.into(), shared.add_message(&raw, &["INBOX"]));
+                    let id = shared.add_message(&raw, &["INBOX"]);
+                    ids.lock().unwrap().insert(rest.into(), id);
                 }
                 "delete-message" => {
-                    if let Some(id) = ids.get(rest) {
+                    if let Some(id) = ids.lock().unwrap().get(rest) {
                         shared.delete_message(id);
                     }
                 }
                 "label-message" => {
-                    if let Some(id) = ids.get(rest) {
+                    if let Some(id) = ids.lock().unwrap().get(rest) {
                         shared.add_label(id, "STARRED");
                     }
                 }
