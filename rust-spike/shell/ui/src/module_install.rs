@@ -47,14 +47,12 @@ fn log_failure(step: &str, cause: &str) {
     web_sys::console::error_1(&failure_line(step, cause).into());
 }
 async fn pause(ms: i32) {
-    let promise = js_sys::Promise::new(&mut |resolve, _| {
-        match web_sys::window() {
-            Some(w) => {
-                let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
-            }
-            None => {
-                let _ = resolve.call0(&wasm_bindgen::JsValue::NULL);
-            }
+    let promise = js_sys::Promise::new(&mut |resolve, _| match web_sys::window() {
+        Some(w) => {
+            let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+        }
+        None => {
+            let _ = resolve.call0(&wasm_bindgen::JsValue::NULL);
         }
     });
     let _ = wasm_bindgen_futures::JsFuture::from(promise).await;

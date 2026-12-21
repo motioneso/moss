@@ -24,6 +24,15 @@ pub fn serialize(row: &Value) -> Value {
         "allDay":md["allDay"]==true,"attendeeCount":md["attendeeCount"].as_u64(),
         "status":md["status"].as_str(),
     });
+    if let Some(attendees) = md.get("attendees").filter(|v| v.is_array()) {
+        out["attendees"] = attendees.clone();
+    }
+    if let Some(names) = md.get("attendeeNames").filter(|v| v.is_array()) {
+        out["attendeeNames"] = names.clone();
+    }
+    if let Some(organizer) = md.get("organizer").filter(|v| v.is_object()) {
+        out["organizer"] = organizer.clone();
+    }
     for (source, target) in [
         ("id", "id"),
         ("connector_account_id", "connectorAccountId"),
@@ -84,6 +93,19 @@ pub fn get(host: &impl Host, id: &str) -> Result<Option<Value>> {
     Ok(query(host, TABLE, &q)?.first().map(serialize))
 }
 
+/// Finds a cached event by Moss id first, then by provider externalId.
+pub fn find_by_ref(host: &impl Host, reference: &str) -> Result<Option<Value>> {
+    if reference.trim().is_empty() {
+        return Ok(None);
+    }
+    if let Some(found) = get(host, reference)? {
+        return Ok(Some(found));
+    }
+    Ok(list(host)?
+        .into_iter()
+        .find(|e| e["externalId"].as_str() == Some(reference)))
+}
+
 /// Cached rows Moss created for one follow-through reference, ordered by id. A row counts
 /// only when `jarvisCreated` is true and the stored reference matches exactly.
 pub fn follow_through(host: &impl Host, target_ref: &str) -> Result<Vec<Value>> {
@@ -122,8 +144,14 @@ mod tests {
             let row = json!({"external_metadata":{"attendeeCount":count}});
             assert_eq!(serialize(&row)["attendeeCount"].as_u64(), Some(count));
         }
-        for metadata in [json!({}), json!({"attendeeCount":null}), json!({"attendeeCount":0.0}),
-            json!({"attendeeCount":1.0}), json!({"attendeeCount":-1}), json!({"attendeeCount":"0"})] {
+        for metadata in [
+            json!({}),
+            json!({"attendeeCount":null}),
+            json!({"attendeeCount":0.0}),
+            json!({"attendeeCount":1.0}),
+            json!({"attendeeCount":-1}),
+            json!({"attendeeCount":"0"}),
+        ] {
             assert!(serialize(&json!({"external_metadata":metadata}))["attendeeCount"].is_null());
         }
     }

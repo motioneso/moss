@@ -9,7 +9,7 @@ use std::path::Path;
 fn all_part4d_tools_have_install_validated_schemas_examples_and_cards() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut count = 0;
-    for module in ["meals", "calendar", "connectors", "web-research"] {
+    for module in ["meals", "calendar", "connectors", "email", "web-research"] {
         let text = std::fs::read_to_string(root.join(format!("modules/{module}/moss.module.json")))
             .unwrap();
         let manifest: Manifest = serde_json::from_str(&text).unwrap();
@@ -29,7 +29,7 @@ fn all_part4d_tools_have_install_validated_schemas_examples_and_cards() {
             count += 1;
         }
     }
-    assert_eq!(count, 46);
+    assert_eq!(count, 52);
 }
 
 #[test]
@@ -37,17 +37,23 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules");
     // Reviewed non-sending paths in this slice. New declarations must be audited here,
     // even if they describe themselves as reads. Drafts stay in the owner's mailbox;
-    // Calendar create has no attendee input, and rescheduling rejects attendee events.
+    // Calendar write actions are governed by per-person ask-first switches (with
+    // open_recipients_field on createEvent guests) and findFreeTime is read-only.
     let non_sending = [
         "calendar.createEvent",
         "calendar.dayPlanDraft",
+        "calendar.findFreeTime",
         "calendar.heartbeatWindow",
         "calendar.listLiveEvents",
         "calendar.listVisibleEvents",
         "calendar.rescheduleEvent",
+        "calendar.respondInvite",
         "connectors.startGoogleGuidance",
+        "email.archive",
         "email.draftReply",
+        "email.label",
         "email.listVisibleMessages",
+        "email.markRead",
         "gmail.getLiveMessage",
         "gmail.searchLive",
         "meals.day.edit",
@@ -97,10 +103,12 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
             let sends = ["send", "publish", "invite", "forward"]
                 .iter()
                 .any(|v| verb.starts_with(v));
-            let external_delete = name == "calendar.deleteEvent";
+            let external_delete = matches!(name.as_str(), "calendar.deleteEvent" | "email.trash");
             let risk = declaration["risk"].as_str().unwrap();
-            if ["meals", "calendar", "connectors", "web"].contains(&module) && risk != "destructive"
-                && !sends && !external_delete
+            if ["meals", "calendar", "connectors", "email", "web"].contains(&module)
+                && risk != "destructive"
+                && !sends
+                && !external_delete
             {
                 assert!(
                     non_sending.contains(&name.as_str()),
@@ -111,7 +119,13 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
                 continue;
             }
             sending += 1;
-            assert_eq!(risk, "destructive", "{name}");
+            // Sends are `outbound` (asked first, with a plain Approve); external deletes stay
+            // `destructive`. Both always reach a card unless a switch declares otherwise.
+            if external_delete {
+                assert_eq!(risk, "destructive", "{name}");
+            } else {
+                assert!(["outbound", "destructive"].contains(&risk), "{name}: {risk}");
+            }
             let tool: moss_module_host::manifest::Tool =
                 serde_json::from_value(declaration.clone()).unwrap();
             for policy in [None, Some(false), Some(true)] {

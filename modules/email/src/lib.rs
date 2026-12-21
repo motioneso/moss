@@ -8,13 +8,15 @@ use serde_json::{json, Value};
 #[cfg(target_arch = "wasm32")]
 mod abi;
 pub mod cache;
+pub mod chat;
 pub mod fastify;
+pub mod mail_actions;
 pub mod messages;
 pub mod providers;
 pub mod settings;
-pub mod understand;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod testing;
+pub mod understand;
 
 #[derive(Debug)]
 pub struct Error {
@@ -36,7 +38,12 @@ impl From<moss_module_sdk::Error> for Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
-pub(crate) fn kv(host: &impl Host, operation: &str, resource: &str, params: Value) -> Result<Value> {
+pub(crate) fn kv(
+    host: &impl Host,
+    operation: &str,
+    resource: &str,
+    params: Value,
+) -> Result<Value> {
     Ok(host.call("kv", operation, resource, params)?)
 }
 
@@ -46,9 +53,23 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
         "api" => {
             let input: Value =
                 serde_json::from_str(payload).map_err(|_| "Invalid email request")?;
-            let data = api(host, input["name"].as_str().unwrap_or(""), &input["parameters"])
-                .map_err(|e| e.message)?;
+            let data = api(
+                host,
+                input["name"].as_str().unwrap_or(""),
+                &input["parameters"],
+            )
+            .map_err(|e| e.message)?;
             serde_json::to_string(&data).map_err(|_| "Invalid email response".into())
+        }
+        "job" => {
+            let job: Value = serde_json::from_str(payload).map_err(|_| "Invalid email job")?;
+            match job["queue"].as_str() {
+                Some(understand::pass::QUEUE) => {
+                    let data = understand::pass::run_job(host).map_err(|e| e.message)?;
+                    serde_json::to_string(&data).map_err(|_| "Invalid email response".into())
+                }
+                _ => Err("Email job is unavailable".into()),
+            }
         }
         "route" => {
             let response = match serde_json::from_str::<RouteRequest>(payload) {
@@ -59,6 +80,13 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
                 Err(_) => Response::new(400, json!({"error":"Invalid email request"})),
             };
             serde_json::to_string(&response).map_err(|_| "Invalid email response".into())
+        }
+        "tool" => {
+            let input: Value =
+                serde_json::from_str(payload).map_err(|_| "Invalid email request")?;
+            let tool = input["tool"].as_str().unwrap_or("");
+            let data = chat::run(host, tool, &input).map_err(|e| e.message)?;
+            serde_json::to_string(&data).map_err(|_| "Invalid email response".into())
         }
         _ => Err("Email handler is unavailable".into()),
     }
@@ -71,18 +99,30 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "updateCachedMessage" => cache::update(host, input),
         "listCachedMessageKeys" => cache::keys(host, input),
         "pruneCachedMessages" => cache::prune(host, input),
+        "countCachedMessages" => cache::count(host, input),
         "listThreadMessages" => providers::thread_messages(host, input),
         "listThreadsWithNewerMessages" => providers::newer_threads(host, input),
         "collectMonitorSignals" => providers::monitor_signals(host, input),
         "triageMessage" => understand::pass::triage(host, input),
         "emailTriageContext" => understand::pass::context(host),
-        "listSavedMessages" => kv(host, "get", "email.thread", json!({
-            "mode":"saved","accountIds":input["accountIds"],"limit":input["limit"]})),
+        "listSavedMessages" => kv(
+            host,
+            "get",
+            "email.thread",
+            json!({
+            "mode":"saved","accountIds":input["accountIds"],"limit":input["limit"]}),
+        ),
         "understandMessages" => {
             understand::pass::run(host, input["limit"].as_i64().unwrap_or(10).clamp(1, 50))
         }
-        "replyContext" => kv(host, "get", "email.thread", json!({
-            "mode":"reply","cacheMessageId":input["cacheMessageId"]})),
+        "enqueueUnderstand" => understand::pass::enqueue_sync(host),
+        "replyContext" => kv(
+            host,
+            "get",
+            "email.thread",
+            json!({
+            "mode":"reply","cacheMessageId":input["cacheMessageId"]}),
+        ),
         "getBriefingSource" => {
             if !input.as_object().is_some_and(|o| o.is_empty()) {
                 return Err(Error::new(400, "Invalid email request"));
@@ -94,6 +134,7 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "triageFeedbackCounts" => kv(host, "get", "email.triage-feedback", json!({})),
         "listActionSuppression" => kv(host, "get", "email.suppression", input.clone()),
         "updateActionSuppression" => kv(host, "set", "email.suppression", input.clone()),
+        "prepareChatAction" => chat::prepare(host, input),
         _ => Err(Error::new(404, "Email operation not found")),
     }
 }
@@ -101,10 +142,11 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
 fn route(host: &impl Host, request: RouteRequest) -> Result<(u16, Value)> {
     let id = request.params.get("id").cloned().unwrap_or_default();
     match (request.method.as_str(), request.path.as_str()) {
-        ("POST", "/understand") => {
-            understand::pass::run(host, request.body["limit"].as_i64().unwrap_or(10).clamp(1, 50))
-                .map(|b| (200, b))
-        }
+        ("POST", "/understand") => understand::pass::run(
+            host,
+            request.body["limit"].as_i64().unwrap_or(10).clamp(1, 50),
+        )
+        .map(|b| (200, b)),
         ("GET", "/messages") => messages::list(host).map(|b| (200, b)),
         ("GET", "/messages/:id") => messages::detail(host, &id).map(|b| (200, b)),
         ("GET", "/briefing-settings") => settings::briefing(host).map(|b| (200, b)),
@@ -118,7 +160,13 @@ fn route(host: &impl Host, request: RouteRequest) -> Result<(u16, Value)> {
         ("GET", "/briefing-source") => settings::source(host).map(|b| (200, b)),
         ("PUT", "/briefing-source") => settings::put_source(host, &request.body).map(|b| (200, b)),
         ("GET", "/draft-policy") => settings::draft_policy(host).map(|b| (200, b)),
-        ("PUT", "/draft-policy") => settings::put_draft_policy(host, &request.body).map(|b| (200, b)),
+        ("PUT", "/draft-policy") => {
+            settings::put_draft_policy(host, &request.body).map(|b| (200, b))
+        }
+        ("GET", "/alert-settings") => settings::alert_settings(host).map(|b| (200, b)),
+        ("PUT", "/alert-settings") => {
+            settings::put_alert_settings(host, &request.body).map(|b| (200, b))
+        }
         _ => Err(Error::new(404, "Email route not found")),
     }
 }
