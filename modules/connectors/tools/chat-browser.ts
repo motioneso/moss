@@ -48,7 +48,7 @@ const shot = (name: string) => page.screenshot({ path: join(out, name) });
 
 // The two messages the run acts on, as the server cached them from the fake Gmail.
 const replyTarget = "Quarterly plan";
-const deleteTarget = "Lunch on Friday";
+const deleteTarget = "Invoice reminder";
 let cached: { id: string; subject: string }[] = [];
 for (let i = 0; i < 120; i++) {
   const response = await context.request.get(`${origin}/api/m/email/messages`, {
