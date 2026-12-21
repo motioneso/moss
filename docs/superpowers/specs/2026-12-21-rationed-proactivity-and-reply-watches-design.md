@@ -39,6 +39,13 @@ That spec's research note also says Duet documents no cap. The 2026-12-20 survey
 check-ins to about two a day. The newer survey is first-hand from Ben's own Duet, so it supersedes
 the note, but the ruling is Ben's and only he can change it.
 
+The spec also amends a second approved decision. The heartbeat spec says "quiet hours defer
+outward delivery, not Main persistence; no heartbeat quiet-hours exception in V1" (stated,
+`2026-10-25-moss-heartbeat.md`, "Delivery, privacy and concurrent work"). §4.3 makes every nudge
+hold its message during quiet hours instead. Options A to C carry that change. Option D keeps both
+approved decisions as they are. Open question 2 lets Ben take the cap and refuse the quiet-hours
+change, or the reverse.
+
 | Option                        | What happens to the third important item of the day                                                |
 | ----------------------------- | -------------------------------------------------------------------------------------------------- |
 | **A. Cap, overflow to brief** | It waits for the next briefing (morning or evening), listed under "Held for you". Nothing is lost. |
@@ -72,7 +79,7 @@ only bypass is an item the owner asked for (see §4.1), which is how reminders a
 | Outside chat connector      | `modules/connectors/src`                                                                                 | searched, not found | No Slack, Teams or similar connector in Rust Moss.                                                                                                                       |
 | People identities           | `modules/people/src/matching.rs:6` (`normalize_identity`)                                                | read in code        | Normalises an email or name into one identity key.                                                                                                                       |
 | Check-ins settings screen   | `modules/briefings/ui/checkins.mjs`                                                                      | read in code        | On/off, frequency, sources, muted topics, quiet hours. No scheduled-jobs list.                                                                                           |
-| App map, check-ins entry    | `packages/shared/src/app-map-core.ts:431`                                                                | read in code        | Claims a "Scheduled jobs" list with Stop buttons. The Rust screen has none. **Existing drift**, fixed in Phase 3.                                                        |
+| App map, check-ins entry    | `packages/shared/src/app-map-core.ts:433`                                                                | read in code        | Claims a "Scheduled jobs" list with Stop buttons. The Rust screen has none. **Existing drift**, fixed in Phase 3.                                                        |
 | App map, email alerts entry | `app-map-core.ts:401`                                                                                    | read in code        | Claims a "small daily and hourly limit" for email alerts. The approved design wants it; the Rust chat-alert path lacks it. **Missing build**, closed in Phase 1.         |
 
 ### 3.1 Email limits are approved but not built
@@ -80,7 +87,8 @@ only bypass is an item the owner asked for (see §4.1), which is how reminders a
 Both approved specs require email alert limits. The heartbeat spec keeps "existing email 3/day
 and hourly limits" unchanged (stated, `2026-10-25-moss-heartbeat.md`, "Durable memory, suppression
 and limits"). The email-on-arrival spec calls for "at most 1 email alert per hour" and a daily
-budget of 3 to 6 (stated, `2026-12-17-email-on-arrival-design.md`, §3 "Rate limits"). The Rust
+budget, for example 3 to 6 (stated, `2026-12-17-email-on-arrival-design.md`, §3 "Anti-nagging
+rules", the "Rate limits" bullet). Only the hourly cap is firm there. The Rust
 chat-alert path enforces neither, so the app map line is right about the intent and wrong about
 the build. Under option A the shared allowance becomes the email daily budget, and the one-an-hour
 spacing applies to every nudge (§4.2). Under option D, Phase 1 still adds the missing email limits
@@ -129,7 +137,10 @@ host call that both use.
 Profile screen: weekend days (default Saturday and Sunday) and a mode, **Same as weekdays**,
 **Hold until Monday's brief**, or **Briefings only**. During any gate, nudges are held (§4.2), not
 posted. This changes check-ins, which today post during quiet hours and only hold the push.
-Holding the message matches email alerts and Duet. See open question 2.
+Holding the message matches email alerts and Duet. See open question 2. Quiet hours default to
+22:00 to 07:00 but start off until the owner turns them on (stated, email-on-arrival spec §3).
+With quiet hours off, nudges go out as normal at any hour. The weekend choice is a separate
+switch and applies whether quiet hours are on or off.
 
 **Filter.** A candidate becomes a nudge only if it passes all three tests. The first is already
 built. The other two add fields to the model's answer and rules to the existing validator.
@@ -240,11 +251,11 @@ show the hit in Main.
 
 ## 7. App map changes per phase
 
-- **Phase 1:** `app-map-core.ts:401` and `:431` (allowance, weekend, holds; state the email limit
+- **Phase 1:** `app-map-core.ts:401` and `:433` (allowance, weekend, holds; state the email limit
   as the shared allowance once built); Profile quiet-hours entry; Briefings manifest `features` for "Held for you".
 - **Phase 2:** Briefings and Email manifest `features` describing the filter and when an item
   waits for the brief.
-- **Phase 3:** `:431` "Scheduled jobs" becomes true; new routine errors and remediations.
+- **Phase 3:** `:433` "Scheduled jobs" becomes true; new routine errors and remediations.
 - **Phase 4:** Email and Calendar manifest `features` for watches; a Settings entry listing watches.
 
 Every screen change in Phases 1, 3 and 4 needs mockups agreed with Ben before build.
