@@ -11,7 +11,7 @@ fn main() {
             path.to_str().expect("Bundle path must be UTF-8")
         )
     } else {
-        "pub fn release() -> moss_module_host::bundle::Bundle<'static> { moss_module_host::bundle::Bundle { registry: \"moss\", first_party_key: \"\", packages: &[] } }".into()
+        "pub fn release() -> moss_module_host::bundle::Bundle<'static> { moss_module_host::bundle::Bundle { registry: moss_module_host::trust::RELEASE_REGISTRY_ID, first_party_key: moss_module_host::trust::RELEASE_REGISTRY_PUBLIC_KEY, packages: &[] } }".into()
     };
     fs::write(output, source).unwrap();
 }

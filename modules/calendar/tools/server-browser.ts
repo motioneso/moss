@@ -120,12 +120,27 @@ assert.deepEqual(await sources.json(), { briefings: true, planning: false });
 await saveSetting("Look ahead", "1");
 assert.equal(await frame.getByLabel("Use for planning", { exact: true }).inputValue(), "off");
 await saveSetting("Look ahead", "0");
+// Ask me first switches: all three start on, toggling one off saves and survives reload.
+assert.equal(await frame.getByLabel("Add an event", { exact: true }).isChecked(), true);
+assert.equal(await frame.getByLabel("Change an event", { exact: true }).isChecked(), true);
+assert.equal(await frame.getByLabel("Cancel an event", { exact: true }).isChecked(), true);
+const askSaved = page.waitForResponse(
+  (r) =>
+    r.url().endsWith("/api/m/calendar/ask-first/change_event") && r.request().method() === "PUT"
+);
+await frame
+  .locator("label.jds-switch", { has: frame.getByText("Change an event", { exact: true }) })
+  .click();
+assert.equal((await askSaved).status(), 200, "ask-first save");
 await page.screenshot({ path: join(OUT!, "calendar-settings.png") });
 await page.reload();
 await lookAhead.waitFor({ timeout: 60_000 });
 assert.equal(await lookAhead.inputValue(), "0");
 assert.equal(await frame.getByLabel("Use for planning", { exact: true }).inputValue(), "off");
 assert.equal(await frame.getByLabel("Include in briefings", { exact: true }).inputValue(), "on");
+assert.equal(await frame.getByLabel("Add an event", { exact: true }).isChecked(), true);
+assert.equal(await frame.getByLabel("Change an event", { exact: true }).isChecked(), false);
+assert.equal(await frame.getByLabel("Cancel an event", { exact: true }).isChecked(), true);
 console.log(
   "PASS settings changed in the real control are saved by the server and survive a reload"
 );
