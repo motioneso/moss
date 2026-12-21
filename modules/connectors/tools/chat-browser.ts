@@ -82,10 +82,15 @@ await page.goto(
 const settings = page.frameLocator("#frame");
 const sendSwitch = settings.getByLabel("Send a reply", { exact: true });
 const deleteSwitch = settings.getByLabel("Delete", { exact: true });
-await sendSwitch.waitFor({ timeout: 60_000 });
-if (await sendSwitch.isChecked()) await sendSwitch.click();
+await sendSwitch.waitFor({ state: "attached", timeout: 60_000 });
+const toggle = (name: string) =>
+  settings
+    .locator("label.jds-switch")
+    .filter({ has: settings.getByText(name, { exact: true }) })
+    .click();
+if (await sendSwitch.isChecked()) await toggle("Send a reply");
 await expect(sendSwitch).not.toBeChecked();
-if (!(await deleteSwitch.isChecked())) await deleteSwitch.click();
+if (!(await deleteSwitch.isChecked())) await toggle("Delete");
 await expect(deleteSwitch).toBeChecked();
 await shot("email-switches.png");
 // The choice is saved, not just painted.
