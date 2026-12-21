@@ -166,12 +166,12 @@ CREATE TABLE app.chat_skill_reviews (
   (`owner_user_id = app.current_actor_user_id()`) for both roles.
 - Grants, per role (all proposed):
 
-  | Table                 | `jarvis_app_runtime`                                                                                                                                                                  | `jarvis_worker_runtime`                                                                              |
-  | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-  | `chat_skills`         | SELECT, DELETE; INSERT on every column but `description` and `body`; UPDATE only `current_version_id, enabled, archived_at, updated_at` (REVOKE the old table-wide INSERT and UPDATE) | SELECT; UPDATE only `reviewed_through`                                                               |
-  | `chat_skill_versions` | SELECT, INSERT; UPDATE only `state, decided_at, decided_via`                                                                                                                          | SELECT; INSERT with policy `origin_kind = 'moss_review' AND state = 'proposed'`; UPDATE only `state` |
-  | `chat_skill_uses`     | SELECT, INSERT                                                                                                                                                                        | SELECT                                                                                               |
-  | `chat_skill_reviews`  | SELECT                                                                                                                                                                                | SELECT, INSERT, UPDATE only `outcome, proposed_version_id, ran_at`                                   |
+  | Table                 | `jarvis_app_runtime`                                                                                                                                                                   | `jarvis_worker_runtime`                                                                              |
+  | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+  | `chat_skills`         | SELECT, INSERT, UPDATE, DELETE, unchanged while the old app runs (see below); narrowed to UPDATE only `current_version_id, enabled, archived_at, updated_at` in the PR that retires it | SELECT; UPDATE only `reviewed_through`                                                               |
+  | `chat_skill_versions` | SELECT, INSERT; UPDATE only `state, decided_at, decided_via`                                                                                                                           | SELECT; INSERT with policy `origin_kind = 'moss_review' AND state = 'proposed'`; UPDATE only `state` |
+  | `chat_skill_uses`     | SELECT, INSERT                                                                                                                                                                         | SELECT                                                                                               |
+  | `chat_skill_reviews`  | SELECT                                                                                                                                                                                 | SELECT, INSERT, UPDATE only `outcome, proposed_version_id, ran_at`                                   |
 
   No role holds DELETE on versions, uses or reviews. They go only by cascade when the owner deletes
   the skill.
@@ -181,15 +181,30 @@ CREATE TABLE app.chat_skill_reviews (
   - Allowed moves are `proposed → confirmed | dismissed | replaced`. `confirmed`, `dismissed` and
     `replaced` are final.
   - The job role may only move `proposed → replaced`.
-  - A `moss_chat` or `moss_review` insert must be `proposed`. `legacy_import` is refused outside
-    the backfill migration.
+  - A `moss_chat` or `moss_review` insert must be `proposed`. A `legacy_import` insert is refused
+    unless `current_user` is the migration owner role, so only the backfill can write one.
 - Current-version trigger on `chat_skills`:
   - `current_version_id` may point only at a `confirmed` version of the same skill.
   - It copies that version's title, when-to-use and body into `name`, `description` and `body`.
-    Neither role can write `description` or `body` any other way. `name` is set once on insert,
-    then only by this trigger.
+    Rust code never writes those three columns any other way.
   - Readers still join through `current_version_id`. The mirror only keeps the old columns
     truthful for export.
+- The old app (`packages/chat/src/skills/repository.ts`, routes at
+  `packages/chat/src/manifest.ts:778-796`, **read**) still inserts and updates `name`,
+  `description` and `body` directly (`repository.ts:37-39,78-80`). Phase 1 keeps it working:
+  - A sync trigger turns each such direct write into a new confirmed `user_direct` version,
+    `decided_via = 'screen'`, and points `current_version_id` at it. It fires only when a mirror
+    column changes while `current_version_id` does not, so it never echoes the Rust path. Those
+    writes are owner edits, since the old routes are already blocked for chat
+    (`manifest.ts:779`, **read**).
+  - Its `list` query (`repository.ts:49-57`) gains `current_version_id IS NOT NULL`, so a Moss
+    proposal with a null body never reaches its list or slash commands.
+  - Phase 1 runs the old app's skills tests to prove create and edit still work.
+  - The column-scoped grants land in the PR that retires the old app (Ben's "a PR must never
+    break prod" rule).
+- Ownership: `chat_skills` gains `UNIQUE (id, owner_user_id)`. Versions, uses and reviews point at
+  it with a composite foreign key `(skill_id, owner_user_id)`, so no row can name another owner's
+  skill even though foreign-key checks skip RLS.
 - Version numbers: an insert locks the skill row (`SELECT … FOR UPDATE`) and takes
   `max(version_no) + 1`. `UNIQUE (skill_id, version_no)` catches the rest.
 - A new suggestion marks the open proposal `replaced` in the same transaction. The partial unique
@@ -284,7 +299,7 @@ Prompt-Cache Discipline).
 4. **Draft.** One model call per skill with evidence, through `ModelPort` and the capability
    router (`rust-spike/host-jobs/src/model_jobs.rs:1-4,27`, **read**). No provider or model named.
    The prompt holds the current confirmed steps and the user-words items from §5.2, and nothing
-   else. Assistant text, tool results, mail and web content never enter it. A denied card enters
+   else. For an edited draft card, only the text the person sent goes in, never Moss's draft. Assistant text, tool results, mail and web content never enter it. A denied card enters
    as a fact ("you declined the send tool"), not as its content.
 5. **Validate, with no model** (§5.3). A failed check records the refusal outcome and writes no
    version.
@@ -354,7 +369,8 @@ raises a card itself. If JS-739 has not shipped, the line links to Settings, You
   and a link to its message, and the outside-content note when it applies.
 - Buttons: **Accept**, **Edit** (opens the Skills screen on the proposal), **Dismiss**.
 - Saving an edit is an owner act. It marks the proposal `replaced` and inserts a confirmed
-  `user_direct` version whose parent is the proposal, so history shows both.
+  `user_direct` version. Its parent is the current confirmed version, so history stays linear. The
+  proposal it started from is kept as an evidence entry `{kind: 'proposal', id}`.
 - Accept settles into "Playbook updated to v4" with **Undo**.
 - All feedback renders from the records, never from a model turn.
 
@@ -457,6 +473,7 @@ Each phase updates the map in its own PR.
 - Migration §3.2 and backfill §3.3; worker grants; export queries plus regenerated
   `rust-spike/host-jobs/src/export_sql.rs`.
 - Owner routes under `/api/me/skills`, all writes `Blocked(SelfAuthority)` for chat.
+- Old app kept working (§3.2): sync trigger, its list filter, and its existing skills tests green.
 - Screen: create, edit (new version), restore, pause, archive, delete.
 - e2e on a dev instance (Playwright): create, edit to v2, restore v1, pause, delete. Negatives I2
   (route half), I6, I8.
