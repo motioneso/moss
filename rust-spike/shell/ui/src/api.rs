@@ -358,9 +358,10 @@ pub async fn scratchpad_shortcut() -> Option<String> {
 pub async fn decide_approval(
     id: &str,
     decision: moss_shell_contract::Decision,
+    for_turn: bool,
 ) -> Result<ChatThread, String> {
     let response = Request::post(&format!("/api/chat/approvals/{id}"))
-        .json(&moss_shell_contract::DecideApproval { decision })
+        .json(&moss_shell_contract::DecideApproval { decision, for_turn })
         .map_err(|e| e.to_string())?
         .send()
         .await

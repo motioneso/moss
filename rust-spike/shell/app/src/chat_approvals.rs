@@ -38,6 +38,8 @@ pub struct Record {
     pub action: Option<Action>,
     pub expires: Instant,
     pub state: ApprovalState,
+    /// Outside content was in the chat when this card was raised.
+    pub tainted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -50,10 +52,25 @@ struct BatchSettlement {
 
 type GroupKey = (String, ApprovalKind, String, String);
 
+/// Actor, turn, module and tool a person approved "for the rest of this turn".
+type GrantKey = (String, String, String, String);
+
 #[derive(Default)]
 pub struct Book {
     records: Vec<Record>,
     settled_batches: HashMap<Uuid, BatchSettlement>,
+    /// Same-tool calls the person approved for the rest of one turn, with the record they
+    /// answered.
+    turn_grants: HashMap<GrantKey, Uuid>,
+    /// Records approved by a turn grant, keyed to the record whose answer granted it.
+    covered: HashMap<Uuid, Uuid>,
+    /// How many calls each granting record has covered. Kept after those calls age out.
+    covered_counts: HashMap<Uuid, usize>,
+}
+
+/// One wire tool fronts many unrelated app routes, so a grant on it would cover all of them.
+fn grantable(a: &Action) -> bool {
+    !(a.module == "_moss" || a.tool == "app.callAction")
 }
 
 impl Book {
@@ -63,11 +80,16 @@ impl Book {
             match self
                 .records
                 .iter()
-                .position(|r| !matches!(r.state, ApprovalState::Pending | ApprovalState::Approved))
+                .position(|r| {
+                    !matches!(r.state, ApprovalState::Pending | ApprovalState::Approved)
+                        && !self.turn_grants.values().any(|g| *g == r.id)
+                })
             {
                 Some(i) => {
                     let removed = self.records.remove(i);
                     self.settled_batches.remove(&removed.id);
+                    self.covered.remove(&removed.id);
+                    self.covered_counts.remove(&removed.id);
                 }
                 None => break,
             };
@@ -77,6 +99,75 @@ impl Book {
     pub fn clear(&mut self) {
         self.records.clear();
         self.settled_batches.clear();
+        self.turn_grants.clear();
+        self.covered.clear();
+        self.covered_counts.clear();
+    }
+
+    /// Adds a new approval request. When the person already approved this tool for the rest of
+    /// the turn, the record goes in approved and the call returns true so the caller answers the
+    /// runner. Danger, outbound-content and agent permission requests are never covered.
+    pub fn add_or_cover(&mut self, mut record: Record) -> bool {
+        let covered_by = match (&record.action, record.kind) {
+            (Some(a), ApprovalKind::Action)
+                if grantable(a)
+                    && !record.danger
+                    && !record.batch
+                    && record.content.is_none()
+                    && !record.tainted =>
+            {
+                self.turn_grants
+                    .get(&(
+                        record.actor.clone(),
+                        record.turn.clone(),
+                        a.module.clone(),
+                        a.tool.clone(),
+                    ))
+                    .copied()
+            }
+            _ => None,
+        };
+        if let Some(grant) = covered_by {
+            record.state = ApprovalState::Approved;
+            self.covered.insert(record.id, grant);
+            *self.covered_counts.entry(grant).or_default() += 1;
+        }
+        self.add(record);
+        covered_by.is_some()
+    }
+
+    /// Approves one pending action record and every later call of the same tool in this turn.
+    /// Only a plain action with no danger flag, preview content or batch can carry a grant.
+    pub fn decide_for_turn(&mut self, actor: &str, id: &str) -> Result<u64, ChatError> {
+        let record = self
+            .records
+            .iter_mut()
+            .find(|r| r.id.to_string() == id && r.actor == actor)
+            .ok_or(ChatError::NotFound)?;
+        if record.state != ApprovalState::Pending {
+            return Err(ChatError::Closed);
+        }
+        let key = match (&record.action, record.kind) {
+            (Some(a), ApprovalKind::Action)
+                if grantable(a)
+                    && !record.danger
+                    && !record.batch
+                    && record.content.is_none()
+                    && !record.tainted =>
+            {
+                (
+                    record.actor.clone(),
+                    record.turn.clone(),
+                    a.module.clone(),
+                    a.tool.clone(),
+                )
+            }
+            _ => return Err(ChatError::Closed),
+        };
+        record.state = ApprovalState::Approved;
+        let (granting, runner_id) = (record.id, record.runner_id);
+        self.turn_grants.insert(key, granting);
+        Ok(runner_id)
     }
 
     pub fn has_pending(&self) -> bool {
@@ -204,6 +295,7 @@ impl Book {
 
     /// Ends every record of a finished turn that was not used. No approval outlives its turn.
     pub fn void_turn(&mut self, turn: &str) {
+        self.turn_grants.retain(|k, _| k.1 != turn);
         for r in &mut self.records {
             if r.turn == turn && matches!(r.state, ApprovalState::Pending | ApprovalState::Approved)
             {
@@ -217,6 +309,7 @@ impl Book {
     pub fn cancel_turn(&mut self, actor: &str, turn: &str) -> Vec<u64> {
         let mut refused = Vec::new();
         let mut dropped = Vec::new();
+        self.turn_grants.retain(|k, _| !(k.0 == actor && k.1 == turn));
         self.records.retain(|r| {
             if r.turn.as_str() == turn
                 && r.actor == actor
@@ -233,6 +326,8 @@ impl Book {
         });
         for id in dropped {
             self.settled_batches.remove(&id);
+            self.covered.remove(&id);
+            self.covered_counts.remove(&id);
         }
         refused
     }
@@ -275,6 +370,10 @@ impl Book {
         let mut out = Vec::new();
 
         for r in self.records.iter().filter(|r| r.actor == actor) {
+            // Calls covered by a turn grant fold into the card the person answered.
+            if self.covered.contains_key(&r.id) {
+                continue;
+            }
             if r.state == ApprovalState::Pending {
                 if let Some(key) = group_key(r) {
                     if let Some(group) = pending_groups.get(&key) {
@@ -308,7 +407,12 @@ impl Book {
                 continue;
             }
 
-            out.push(single_view(r));
+            let mut view = single_view(r);
+            let extra = self.covered_counts.get(&r.id).copied().unwrap_or(0);
+            if extra > 0 {
+                view.title = format!("{} (+{extra} more this turn)", view.title);
+            }
+            out.push(view);
         }
 
         out
@@ -324,6 +428,13 @@ fn single_view(r: &Record) -> ApprovalView {
         title: r.title.clone(),
         fields: r.fields.clone(),
         danger: r.danger,
+        allow_for_turn: r.state == ApprovalState::Pending
+            && r.kind == ApprovalKind::Action
+            && !r.danger
+            && !r.batch
+            && r.content.is_none()
+            && !r.tainted
+            && r.action.as_ref().is_some_and(grantable),
         target: r.target.clone(),
         content: r.content.clone(),
         items: Vec::new(),
@@ -376,6 +487,7 @@ fn grouped_pending_view(group: &[&Record]) -> ApprovalView {
         title: batch_title(first, group.len()),
         fields: Vec::new(),
         danger: group.iter().any(|r| r.danger),
+        allow_for_turn: false,
         target,
         content: None,
         items,
@@ -462,6 +574,7 @@ fn settled_batch_view(
         title,
         fields: Vec::new(),
         danger: false,
+        allow_for_turn: false,
         target: String::new(),
         content: None,
         items: Vec::new(),

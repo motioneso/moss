@@ -26,8 +26,9 @@ def texts(value):
 
 
 def tool_reply(prompt):
-    if "BATCH_REJECT_ALL" not in prompt:
-        return "Batch stand-in ready. Send BATCH_REJECT_ALL."
+    mode = next((m for m in ("BATCH_REJECT_SEQ", "BATCH_REJECT_MANY", "BATCH_REJECT_ALL") if m in prompt), None)
+    if mode is None:
+        return "Batch stand-in ready. Send BATCH_REJECT_ALL, BATCH_REJECT_SEQ or BATCH_REJECT_MANY."
     config = json.loads(sys.argv[sys.argv.index("--mcp-config") + 1])["mcpServers"]["moss"]
     gateway = subprocess.Popen(
         [config["command"], *config["args"]], env={**os.environ, **config["env"]},
@@ -59,9 +60,19 @@ def tool_reply(prompt):
         listing = wait_for({2})[2]
         ids = list(dict.fromkeys(re.findall(
             r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", json.dumps(listing))))
-        for n, candidate in enumerate(ids, start=100):
-            send(n, "tools/call", {"name": "commitments_reject", "arguments": {"candidateId": candidate}})
-        done = wait_for(set(range(100, 100 + len(ids)))) if ids else {}
+        if mode == "BATCH_REJECT_MANY":
+            send(100, "tools/call", {"name": "commitments_rejectMany", "arguments": {"candidateIds": ids}})
+            done = wait_for({100}) if ids else {}
+        elif mode == "BATCH_REJECT_SEQ":
+            # One call at a time, each waiting for its answer, as a model does.
+            done = {}
+            for n, candidate in enumerate(ids, start=100):
+                send(n, "tools/call", {"name": "commitments_reject", "arguments": {"candidateId": candidate}})
+                done.update(wait_for({n}))
+        else:
+            for n, candidate in enumerate(ids, start=100):
+                send(n, "tools/call", {"name": "commitments_reject", "arguments": {"candidateId": candidate}})
+            done = wait_for(set(range(100, 100 + len(ids)))) if ids else {}
         refused = sum(1 for m in done.values() if "error" in m or m.get("result", {}).get("isError"))
         return f"Batch result: asked to reject {len(ids)} suggestions; {len(ids) - refused} done, {refused} refused."
     finally:
