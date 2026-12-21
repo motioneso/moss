@@ -3,7 +3,9 @@ use chrono::{DateTime, Utc};
 use moss_connectors::outlook_availability::issue;
 use serde_json::{json, Value};
 
-fn at(text: &str) -> DateTime<Utc> { text.parse().unwrap() }
+fn at(text: &str) -> DateTime<Utc> {
+    text.parse().unwrap()
+}
 
 fn setup(health: Value, status: &str, grants: Value) -> Value {
     json!({
@@ -19,19 +21,36 @@ fn fresh() -> Value {
 }
 
 fn check(health: Value) -> Option<&'static str> {
-    issue(&setup(health, "active", json!({"calendar":true})), at("2026-10-22T05:30:00Z"), at("2026-10-22T06:00:00Z"), at("2026-10-21T18:00:00Z"))
+    issue(
+        &setup(health, "active", json!({"calendar":true})),
+        at("2026-10-22T05:30:00Z"),
+        at("2026-10-22T06:00:00Z"),
+        at("2026-10-21T18:00:00Z"),
+    )
 }
 
 #[test]
 fn coverage_uses_the_source_zone_midnight() {
     assert_eq!(check(fresh()), None);
-    let late = issue(&setup(fresh(), "active", json!({"calendar":true})), at("2026-10-22T06:30:00Z"), at("2026-10-22T07:30:00Z"), at("2026-10-21T18:00:00Z"));
+    let late = issue(
+        &setup(fresh(), "active", json!({"calendar":true})),
+        at("2026-10-22T06:30:00Z"),
+        at("2026-10-22T07:30:00Z"),
+        at("2026-10-21T18:00:00Z"),
+    );
     assert!(late.unwrap().contains("verification"));
 }
 
 #[test]
 fn every_state_but_current_refuses() {
-    for state in ["partial", "stale", "collecting", "sign-in-needed", "source-changed", "disconnected"] {
+    for state in [
+        "partial",
+        "stale",
+        "collecting",
+        "sign-in-needed",
+        "source-changed",
+        "disconnected",
+    ] {
         let mut health = fresh();
         health["state"] = json!(state);
         assert!(check(health).is_some(), "{state}");
@@ -59,13 +78,37 @@ fn old_uncertain_or_uncovered_copies_refuse() {
 
 #[test]
 fn a_disconnected_or_switched_off_source_still_refuses() {
-    let args = (at("2026-10-22T05:30:00Z"), at("2026-10-22T06:00:00Z"), at("2026-10-21T18:00:00Z"));
-    assert!(issue(&setup(fresh(), "revoked", json!({"calendar":true})), args.0, args.1, args.2).is_some());
-    assert!(issue(&setup(fresh(), "active", json!({"calendar":false})), args.0, args.1, args.2).is_some());
+    let args = (
+        at("2026-10-22T05:30:00Z"),
+        at("2026-10-22T06:00:00Z"),
+        at("2026-10-21T18:00:00Z"),
+    );
+    assert!(issue(
+        &setup(fresh(), "revoked", json!({"calendar":true})),
+        args.0,
+        args.1,
+        args.2
+    )
+    .is_some());
+    assert!(issue(
+        &setup(fresh(), "active", json!({"calendar":false})),
+        args.0,
+        args.1,
+        args.2
+    )
+    .is_some());
 }
 
 #[test]
 fn people_without_an_outlook_source_are_not_blocked() {
     let none = json!({"accounts":[{"id":"g","providerId":"google","status":"active"}],"grants":{},"outlook":{}});
-    assert_eq!(issue(&none, at("2026-10-22T05:30:00Z"), at("2026-10-22T06:00:00Z"), at("2026-10-21T18:00:00Z")), None);
+    assert_eq!(
+        issue(
+            &none,
+            at("2026-10-22T05:30:00Z"),
+            at("2026-10-22T06:00:00Z"),
+            at("2026-10-21T18:00:00Z")
+        ),
+        None
+    );
 }

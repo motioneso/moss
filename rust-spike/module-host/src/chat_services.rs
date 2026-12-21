@@ -15,6 +15,12 @@ impl ServicePorts {
     ) -> Result<Option<bool>> {
         Ok(self.read(module, access, "action-policy")?[tool].as_bool())
     }
+    /// A missing saved choice reads as "ask": every switch starts on, for every person.
+    pub(crate) fn ask_first(&self, module: &str, access: &AccessContext, key: &str) -> Result<bool> {
+        Ok(self.read(module, access, "ask-first")?[key]
+            .as_bool()
+            .unwrap_or(true))
+    }
     pub(crate) fn approved_chat_payload(
         &self,
         module: &str,
