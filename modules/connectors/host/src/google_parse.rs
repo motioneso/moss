@@ -108,6 +108,63 @@ fn attendee_names(event: &Value) -> Vec<String> {
         .collect()
 }
 
+fn attendee_entries(event: &Value) -> Vec<Value> {
+    event["attendees"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(ATTENDEES_MAX)
+        .filter_map(|a| {
+            let email = a["email"]
+                .as_str()
+                .map(str::trim)
+                .filter(|e| !e.is_empty())?;
+            let mut obj = Map::new();
+            obj.insert("email".into(), json!(email));
+            if let Some(name) = a["displayName"]
+                .as_str()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+            {
+                obj.insert(
+                    "displayName".into(),
+                    json!(name.chars().take(ATTENDEE_CHARS).collect::<String>()),
+                );
+            }
+            if let Some(status) = a["responseStatus"].as_str() {
+                obj.insert("responseStatus".into(), json!(status));
+            }
+            if a["self"] == true {
+                obj.insert("self".into(), json!(true));
+            }
+            if a["organizer"] == true {
+                obj.insert("organizer".into(), json!(true));
+            }
+            Some(Value::Object(obj))
+        })
+        .collect()
+}
+
+fn organizer_entry(event: &Value) -> Option<Value> {
+    let email = event["organizer"]["email"]
+        .as_str()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())?;
+    let mut obj = Map::new();
+    obj.insert("email".into(), json!(email));
+    if let Some(name) = event["organizer"]["displayName"]
+        .as_str()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        obj.insert(
+            "displayName".into(),
+            json!(name.chars().take(ATTENDEE_CHARS).collect::<String>()),
+        );
+    }
+    Some(Value::Object(obj))
+}
+
 /// The cache fields of one calendar event. A cancelled event, one without an id and one
 /// without a readable start or end give None.
 pub fn calendar_event(event: &Value) -> Option<Value> {
@@ -125,6 +182,13 @@ pub fn calendar_event(event: &Value) -> Option<Value> {
         json!(event["attendees"].as_array().map_or(0, Vec::len)),
     );
     metadata.insert("attendeeNames".into(), json!(attendee_names(event)));
+    let attendees = attendee_entries(event);
+    if !attendees.is_empty() {
+        metadata.insert("attendees".into(), Value::Array(attendees));
+    }
+    if let Some(organizer) = organizer_entry(event) {
+        metadata.insert("organizer".into(), organizer);
+    }
     metadata.insert("allDay".into(), json!(all_day));
     Some(json!({
         "externalId": id,

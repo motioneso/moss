@@ -79,6 +79,8 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
             "calendar.createEvent" => provider_tools::create(host, &input.parameters),
             "calendar.deleteEvent" => provider_tools::delete(host, &input.parameters),
             "calendar.rescheduleEvent" => provider_tools::reschedule(host, &input.parameters),
+            "calendar.respondInvite" => provider_tools::respond_invite(host, &input.parameters),
+            "calendar.findFreeTime" => provider_tools::find_free_time(host, &input.parameters),
             "calendar.dayPlanDraft" => draft_tool::save(host, &input.parameters),
             _ => Err(Error::new(404, "Calendar tool is unavailable")),
         }

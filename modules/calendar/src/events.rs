@@ -24,6 +24,15 @@ pub fn serialize(row: &Value) -> Value {
         "allDay":md["allDay"]==true,"attendeeCount":md["attendeeCount"].as_u64(),
         "status":md["status"].as_str(),
     });
+    if let Some(attendees) = md.get("attendees").filter(|v| v.is_array()) {
+        out["attendees"] = attendees.clone();
+    }
+    if let Some(names) = md.get("attendeeNames").filter(|v| v.is_array()) {
+        out["attendeeNames"] = names.clone();
+    }
+    if let Some(organizer) = md.get("organizer").filter(|v| v.is_object()) {
+        out["organizer"] = organizer.clone();
+    }
     for (source, target) in [
         ("id", "id"),
         ("connector_account_id", "connectorAccountId"),
@@ -82,6 +91,19 @@ pub fn get(host: &impl Host, id: &str) -> Result<Option<Value>> {
     let mut q = Query::select(Filter::eq("id", id));
     q.limit = Some(1);
     Ok(query(host, TABLE, &q)?.first().map(serialize))
+}
+
+/// Finds a cached event by Moss id first, then by provider externalId.
+pub fn find_by_ref(host: &impl Host, reference: &str) -> Result<Option<Value>> {
+    if reference.trim().is_empty() {
+        return Ok(None);
+    }
+    if let Some(found) = get(host, reference)? {
+        return Ok(Some(found));
+    }
+    Ok(list(host)?
+        .into_iter()
+        .find(|e| e["externalId"].as_str() == Some(reference)))
 }
 
 /// Cached rows Moss created for one follow-through reference, ordered by id. A row counts

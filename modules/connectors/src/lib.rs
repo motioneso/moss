@@ -159,6 +159,8 @@ fn api(host: &impl Host, name: &str, input: &Value) -> Result<Value> {
         "createCalendarEvent" => calendar_writes::create(host, input),
         "deleteCalendarEvent" => calendar_writes::delete(host, input),
         "rescheduleCalendarEvent" => calendar_writes::reschedule(host, input),
+        "respondCalendarInvite" => calendar_writes::respond_invite(host, input),
+        "findCalendarFreeTime" => calendar_writes::find_free_time(host, input),
         "lookupCalendarEvent" => calendar_writes::lookup(host, input),
         "checkCalendarWrite" => calendar_writes::check(host),
         "connectionDiagnostics" => {

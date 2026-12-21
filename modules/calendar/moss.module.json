@@ -494,11 +494,30 @@
     },
     {
       "id": "calendar.chat-approvals",
-      "description": "Moss can read events, save day-plan intent, create focus time and move events with a verified whole-number guest count of zero. Unknown or invalid guest counts block a move; check the event in Google Calendar. Deleting an event always asks first before removing it from the linked calendar. Other writes ask when you choose to ask."
+      "description": "Moss can read events, find free time, save day-plan intent, add events with optional place, notes and guests, change or cancel events (telling guests via Google Calendar), and reply to invites. Each write action has an Ask me first switch on by default, and deleting an event shows a red confirmation card."
+    },
+    {
+      "id": "calendar.event-actions",
+      "description": "Chat tools to add events with title, time, place, notes and guests, change or cancel events with guest notifications, reply to invites by updating only your own response, and find free time on your own calendar. Scheduled day-plan time blocks keep their own setting and ignore these switches.",
+      "errors": [
+        {
+          "code": "calendar-guest-update-failed",
+          "class": "transient",
+          "description": "Updating or notifying guests on Google Calendar failed, or your Google calendar connection needs reconnecting.",
+          "remediationRef": "calendar-reconnect-google"
+        }
+      ],
+      "remediations": [
+        {
+          "id": "calendar-reconnect-google",
+          "description": "Check your Google connection and calendar permission in Settings, then try the calendar action again.",
+          "path": "/settings/connections"
+        }
+      ]
     },
     {
       "id": "calendar.ask-first",
-      "description": "Calendar settings includes an Ask me first section with switches for Add an event, Change an event and Cancel an event (all on by default). When on, Moss shows a card and waits for approval; when off, Moss runs the action and shows a done receipt in chat.",
+      "description": "Calendar settings includes an Ask me first section with switches for Add an event, Change an event, Cancel an event and Reply to an invite (all on by default). When on, Moss shows a card and waits for approval; when off, Moss runs the action and shows a done receipt in chat.",
       "errors": [
         {
           "code": "ask-first-load-failed",
@@ -677,11 +696,12 @@
       "card": "prepareChatAction"
     },
     "calendar.createEvent": {
-      "description": "Add a focus-time block to the person's own Google Calendar in the first free slot of the window, then show it in Calendar. Never double-books.",
+      "description": "Add an event or focus-time block to the person's own Google Calendar with optional place, notes and guests. Never double-books.",
       "risk": "write",
       "approvalSwitch": {
         "key": "add_event",
-        "label": "Add an event"
+        "label": "Add an event",
+        "openRecipientsField": "guests"
       },
       "inputSchema": {
         "type": "object",
@@ -701,6 +721,11 @@
             "description": "Explicit RFC3339 start; wins over date and partOfDay.",
             "maxLength": 100
           },
+          "end": {
+            "type": "string",
+            "description": "Explicit RFC3339 end; used with start.",
+            "maxLength": 100
+          },
           "durationMinutes": {
             "type": "number",
             "description": "Length in minutes.",
@@ -711,6 +736,26 @@
             "type": "string",
             "description": "Event title; defaults to Focus time.",
             "maxLength": 500
+          },
+          "where": {
+            "type": "string",
+            "description": "Optional location or meeting link.",
+            "maxLength": 500
+          },
+          "notes": {
+            "type": "string",
+            "description": "Optional event notes or description.",
+            "maxLength": 2000
+          },
+          "guests": {
+            "type": "array",
+            "description": "Optional guest email addresses; each receives an invite.",
+            "items": {
+              "type": "string",
+              "description": "Guest email address.",
+              "maxLength": 254
+            },
+            "maxItems": 50
           }
         },
         "required": [],
@@ -725,7 +770,7 @@
       "card": "prepareChatAction"
     },
     "calendar.deleteEvent": {
-      "description": "Delete one event from the person's own Google Calendar and remove it from Calendar. Outlook events are read-only.",
+      "description": "Cancel one event on the person's own Google Calendar, notifying guests if any, and remove it from Calendar. Outlook events are read-only.",
       "risk": "destructive",
       "approvalSwitch": {
         "key": "cancel_event",
@@ -760,7 +805,7 @@
       "card": "prepareChatAction"
     },
     "calendar.rescheduleEvent": {
-      "description": "Move one event without guests on the person's own Google Calendar and update it in Calendar.",
+      "description": "Change the time, title, place or notes of an event on the person's own Google Calendar, notifying guests if any.",
       "risk": "write",
       "approvalSwitch": {
         "key": "change_event",
@@ -784,6 +829,21 @@
             "description": "New end, RFC3339 instant.",
             "maxLength": 100
           },
+          "title": {
+            "type": "string",
+            "description": "Optional new event title.",
+            "maxLength": 500
+          },
+          "where": {
+            "type": "string",
+            "description": "Optional new location.",
+            "maxLength": 500
+          },
+          "notes": {
+            "type": "string",
+            "description": "Optional new notes or description.",
+            "maxLength": 2000
+          },
           "displayTitle": {
             "type": "string",
             "description": "Optional preview value.",
@@ -795,7 +855,7 @@
             "maxLength": 200
           }
         },
-        "required": ["eventRef", "newStart", "newEnd"],
+        "required": ["eventRef"],
         "examples": [
           {
             "eventRef": "00000000-0000-4000-8000-000000000004",
@@ -805,6 +865,73 @@
         ]
       },
       "card": "prepareChatAction"
+    },
+    "calendar.respondInvite": {
+      "description": "Reply to a calendar invite on the person's own Google Calendar, updating only their own response.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "reply_invite",
+        "label": "Reply to an invite"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "eventRef": {
+            "type": "string",
+            "description": "Moss or provider event id.",
+            "maxLength": 200
+          },
+          "response": {
+            "type": "string",
+            "description": "Your reply to the invite.",
+            "enum": ["accepted", "declined", "tentative"]
+          }
+        },
+        "required": ["eventRef", "response"],
+        "examples": [
+          {
+            "eventRef": "00000000-0000-4000-8000-000000000004",
+            "response": "accepted"
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "calendar.findFreeTime": {
+      "description": "Find open time slots on the person's own calendars in a requested day or time window.",
+      "risk": "read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Local date YYYY-MM-DD; defaults to tomorrow.",
+            "maxLength": 10
+          },
+          "partOfDay": {
+            "type": "string",
+            "description": "Optional part of day; omit for 09:00-17:00.",
+            "enum": ["morning", "afternoon", "evening"]
+          },
+          "start": {
+            "type": "string",
+            "description": "Explicit RFC3339 window start.",
+            "maxLength": 100
+          },
+          "end": {
+            "type": "string",
+            "description": "Explicit RFC3339 window end.",
+            "maxLength": 100
+          },
+          "durationMinutes": {
+            "type": "number",
+            "description": "Minimum slot length in minutes; defaults to 30.",
+            "minimum": 15,
+            "maximum": 480
+          }
+        },
+        "required": []
+      }
     },
     "calendar.listVisibleEvents": {
       "description": "Read the actor's upcoming events from every connected calendar, live first with a cached fallback, with conflict and travel flags.",
@@ -881,7 +1008,7 @@
       "id": "calendar.automation",
       "label": "Calendar",
       "path": "/settings/calendar",
-      "description": "Saved account lookahead, prep-task, time-block, and Ask me first choices (Add an event, Change an event, Cancel an event, all on by default). Time-block mode also saves the matching writeback permission. Auto grants standing permission, which lets scheduled briefings write time blocks to the calendar without asking. Briefings can also change the Include in briefings and Use for planning switches, and only for your own account.",
+      "description": "Saved account lookahead, prep-task, time-block, and Ask me first choices (Add an event, Change an event, Cancel an event, Reply to an invite, all on by default). Time-block mode also saves the matching writeback permission. Auto grants standing permission, which lets scheduled briefings write time blocks to the calendar without asking. Briefings can also change the Include in briefings and Use for planning switches, and only for your own account.",
       "scope": "user"
     }
   ],

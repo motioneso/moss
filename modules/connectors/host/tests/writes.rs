@@ -681,3 +681,167 @@ fn a_second_person_cannot_read_another_persons_event() {
         json!(f.a.to_string())
     );
 }
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn calendar_guest_actions_send_updates_all_and_respond_only_own_rsvp() {
+    let f = Fixture::new();
+    let account_id = f.connect_google(f.a, "code-cal-p6");
+
+    // 1. Create an event with guests -> records sendUpdates=all at GoogleStandIn.
+    let created = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "createCalendarEvent",
+            "parameters": {
+                "windowStart": "2026-03-04T09:00:00Z",
+                "windowEnd": "2026-03-04T10:00:00Z",
+                "durationMinutes": 60,
+                "title": "Design review",
+                "where": "Room 4",
+                "notes": "Bring slides",
+                "guests": ["alice@example.com"]
+            }
+        }),
+    );
+    assert_eq!(created["created"], true, "{created}");
+    let ev_id = created["googleEventId"].as_str().unwrap().to_string();
+    assert!(
+        f.google
+            .send_updates()
+            .iter()
+            .any(|s| s == &format!("POST {ev_id} all")),
+        "expected POST sendUpdates=all, got {:?}",
+        f.google.send_updates()
+    );
+
+    // Seed Calendar's cache with the created event for reschedule and cancel.
+    f.seen.events.lock().unwrap().push(json!({
+        "id": "cal-ev-1",
+        "connectorAccountId": account_id.to_string(),
+        "externalId": ev_id,
+        "title": "Design review",
+        "startsAt": "2026-03-04T09:00:00.000Z",
+        "endsAt": "2026-03-04T10:00:00.000Z",
+        "attendeeCount": 2,
+        "attendees": [
+            {"email": USER, "self": true, "responseStatus": "accepted"},
+            {"email": "alice@example.com", "responseStatus": "needsAction"}
+        ]
+    }));
+
+    // 2. Reschedule with allowGuests=true -> records PATCH sendUpdates=all.
+    let moved = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "rescheduleCalendarEvent",
+            "parameters": {
+                "eventRef": "cal-ev-1",
+                "allowGuests": true,
+                "newStart": "2026-03-04T11:00:00Z",
+                "newEnd": "2026-03-04T12:00:00Z",
+                "title": "Design review (moved)"
+            }
+        }),
+    );
+    assert_eq!(moved["ok"], true, "{moved}");
+    assert!(
+        f.google
+            .send_updates()
+            .iter()
+            .any(|s| s == &format!("PATCH {ev_id} all")),
+        "expected PATCH sendUpdates=all, got {:?}",
+        f.google.send_updates()
+    );
+
+    // 3. Cancel with guests -> records DELETE sendUpdates=all.
+    let deleted = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "deleteCalendarEvent",
+            "parameters": { "eventId": "cal-ev-1" }
+        }),
+    );
+    assert_eq!(deleted["deleted"], true, "{deleted}");
+    assert!(
+        f.google
+            .send_updates()
+            .iter()
+            .any(|s| s == &format!("DELETE {ev_id} all")),
+        "expected DELETE sendUpdates=all, got {:?}",
+        f.google.send_updates()
+    );
+
+    // 4. Respond to an invite -> changes ONLY the person's own responseStatus.
+    let invite_id = f.google.add_guest_event(
+        "Quarterly sync",
+        "2026-03-05T14:00:00Z",
+        "2026-03-05T15:00:00Z",
+        "lead@example.com",
+        "needsAction",
+        &[("carol@example.com", "tentative")],
+    );
+    f.seen.events.lock().unwrap().push(json!({
+        "id": "cal-invite-1",
+        "connectorAccountId": account_id.to_string(),
+        "externalId": invite_id,
+        "title": "Quarterly sync",
+        "startsAt": "2026-03-05T14:00:00.000Z",
+        "endsAt": "2026-03-05T15:00:00.000Z",
+        "attendeeCount": 3
+    }));
+    let rsvp = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "respondCalendarInvite",
+            "parameters": { "eventRef": "cal-invite-1", "response": "accepted" }
+        }),
+    );
+    assert_eq!(rsvp["ok"], true, "{rsvp}");
+    let updated = f
+        .google
+        .events()
+        .into_iter()
+        .find(|e| e["id"] == invite_id)
+        .expect("invite still present");
+    let attendees = updated["attendees"].as_array().unwrap();
+    assert_eq!(attendees.len(), 3);
+    assert_eq!(
+        attendees.iter().find(|a| a["email"] == USER).unwrap()["responseStatus"],
+        "accepted"
+    );
+    assert_eq!(
+        attendees
+            .iter()
+            .find(|a| a["email"] == "lead@example.com")
+            .unwrap()["responseStatus"],
+        "accepted"
+    );
+    assert_eq!(
+        attendees
+            .iter()
+            .find(|a| a["email"] == "carol@example.com")
+            .unwrap()["responseStatus"],
+        "tentative"
+    );
+
+    // 5. Find free time around the invite.
+    let free = f.call(
+        f.a,
+        "api",
+        json!({
+            "name": "findCalendarFreeTime",
+            "parameters": {
+                "windowStart": "2026-03-05T13:00:00Z",
+                "windowEnd": "2026-03-05T16:00:00Z",
+                "durationMinutes": 30
+            }
+        }),
+    );
+    assert_eq!(free["ok"], true, "{free}");
+    assert_eq!(free["freeSlots"].as_array().unwrap().len(), 2);
+}

@@ -3,63 +3,280 @@ use crate::{events, plans, Error, Result};
 use moss_module_sdk::Host;
 use serde_json::{json, Value};
 
+fn format_when(start: Option<&str>, end: Option<&str>) -> String {
+    match (start.filter(|s| !s.is_empty()), end.filter(|s| !s.is_empty())) {
+        (Some(s), Some(e)) => format!("{s} – {e}"),
+        (Some(s), None) => s.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn guests_told_label(event: &Value) -> Option<String> {
+    if let Some(attendees) = event["attendees"].as_array() {
+        let names: Vec<String> = attendees
+            .iter()
+            .filter(|a| a["self"] != true)
+            .filter_map(|a| {
+                a["displayName"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| a["email"].as_str().filter(|s| !s.trim().is_empty()))
+                    .map(|s| s.trim().to_string())
+            })
+            .collect();
+        if !names.is_empty() {
+            return Some(names.join(", "));
+        }
+    }
+    if let Some(names) = event["attendeeNames"].as_array() {
+        let list: Vec<&str> = names
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .collect();
+        if !list.is_empty() {
+            return Some(list.join(", "));
+        }
+    }
+    match event["attendeeCount"].as_u64() {
+        Some(1) => Some("1 guest".into()),
+        Some(n) if n > 1 => Some(format!("{n} guests")),
+        _ => None,
+    }
+}
+
+fn organizer_label(event: &Value) -> String {
+    let org = &event["organizer"];
+    org["displayName"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| org["email"].as_str().filter(|s| !s.trim().is_empty()))
+        .unwrap_or("Unknown")
+        .trim()
+        .to_string()
+}
+
 pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
     let tool = input["tool"].as_str().unwrap_or("");
-    let action = match tool {
-        "calendar.createEvent" => "Create event",
-        "calendar.deleteEvent" => "Delete event",
-        "calendar.rescheduleEvent" => "Move event without guests",
-        "calendar.dayPlanDraft" => "Save day-plan intent",
+    let (card_title, action) = match tool {
+        "calendar.createEvent" => (Some("Add this event?"), "Create event"),
+        "calendar.deleteEvent" => (Some("Cancel this event?"), "Cancel event"),
+        "calendar.rescheduleEvent" => (Some("Change this event?"), "Change event"),
+        "calendar.respondInvite" => (Some("Reply to this invite?"), "Reply to invite"),
+        "calendar.dayPlanDraft" => (None, "Save day-plan intent"),
         _ => return Err(Error::new(400, "Unknown Calendar action")),
     };
     // Row 1 of the decision table: no working connection refuses before any card, switch on or off.
     if matches!(
         tool,
-        "calendar.createEvent" | "calendar.deleteEvent" | "calendar.rescheduleEvent"
+        "calendar.createEvent"
+            | "calendar.deleteEvent"
+            | "calendar.rescheduleEvent"
+            | "calendar.respondInvite"
     ) {
-        let check = moss_module_sdk::Client(host).api("connectors", "checkCalendarWrite", json!({}))?;
+        let check =
+            moss_module_sdk::Client(host).api("connectors", "checkCalendarWrite", json!({}))?;
         if check["ok"] != true {
-            let message = check["message"].as_str().unwrap_or("Connect Google in Settings first.");
+            let message = check["message"]
+                .as_str()
+                .unwrap_or("Connect Google in Settings first.");
             return Err(Error::new(409, message));
         }
     }
     let parameters = input["parameters"]
         .as_object()
         .ok_or_else(|| Error::new(400, "Invalid Calendar card input"))?;
-    let mut fields = vec![json!({"label":"Action","value":action})];
-    if tool == "calendar.deleteEvent" {
-        let id = input["parameters"]["eventId"].as_str().unwrap_or("");
-        let event =
-            events::get(host, id)?.ok_or_else(|| Error::new(404, "Calendar event not found"))?;
-        fields.push(json!({"label":"Saved event","value":event["title"].as_str().unwrap_or("")}));
-        fields
-            .push(json!({"label":"Saved start","value":event["startsAt"].as_str().unwrap_or("")}));
+    let mut fields = Vec::new();
+    match tool {
+        "calendar.deleteEvent" => {
+            let id = parameters
+                .get("eventId")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let event = events::find_by_ref(host, id)?
+                .ok_or_else(|| Error::new(404, "Calendar event not found"))?;
+            fields.push(json!({"label":"Event","value":event["title"].as_str().unwrap_or("")}));
+            fields.push(json!({
+                "label":"When",
+                "value":format_when(event["startsAt"].as_str(), event["endsAt"].as_str())
+            }));
+            if let Some(guests) = guests_told_label(&event) {
+                fields.push(json!({"label":"Guests told","value":guests}));
+            }
+        }
+        "calendar.rescheduleEvent" => {
+            let reference = parameters
+                .get("eventRef")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let event = events::find_by_ref(host, reference)?;
+            if let Some(event) = event.as_ref() {
+                fields.push(json!({"label":"Event","value":event["title"].as_str().unwrap_or("")}));
+                fields.push(json!({
+                    "label":"Before",
+                    "value":format_when(event["startsAt"].as_str(), event["endsAt"].as_str())
+                }));
+            } else {
+                fields.push(json!({"label":"Event","value":reference}));
+            }
+            let after = format_when(
+                parameters.get("newStart").and_then(Value::as_str),
+                parameters.get("newEnd").and_then(Value::as_str),
+            );
+            if !after.is_empty() {
+                fields.push(json!({"label":"After","value":after}));
+            }
+            if let Some(title) = parameters
+                .get("title")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                fields.push(json!({"label":"New title","value":title.trim()}));
+            }
+            if let Some(loc) = parameters
+                .get("where")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                fields.push(json!({"label":"Where","value":loc.trim()}));
+            }
+            if let Some(notes) = parameters
+                .get("notes")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                fields.push(json!({"label":"Notes","value":notes.trim()}));
+            }
+            if let Some(guests) = event.as_ref().and_then(guests_told_label) {
+                fields.push(json!({"label":"Guests told","value":guests}));
+            }
+        }
+        "calendar.respondInvite" => {
+            let reference = parameters
+                .get("eventRef")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let answer = match parameters.get("response").and_then(Value::as_str) {
+                Some("accepted") => "Accepted",
+                Some("declined") => "Declined",
+                Some("tentative") => "Tentative",
+                _ => {
+                    return Err(Error::new(
+                        400,
+                        "response must be accepted, declined or tentative",
+                    ))
+                }
+            };
+            let event = events::find_by_ref(host, reference)?
+                .ok_or_else(|| Error::new(404, "Calendar event not found"))?;
+            fields.push(json!({"label":"Event","value":event["title"].as_str().unwrap_or("")}));
+            fields.push(json!({
+                "label":"When",
+                "value":format_when(event["startsAt"].as_str(), event["endsAt"].as_str())
+            }));
+            fields.push(json!({"label":"Organiser","value":organizer_label(&event)}));
+            fields.push(json!({"label":"Your answer","value":answer}));
+        }
+        "calendar.createEvent" => {
+            let title = parameters
+                .get("title")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Focus time");
+            fields.push(json!({"label":"Title","value":title}));
+            let when = format_when(
+                parameters.get("start").and_then(Value::as_str),
+                parameters.get("end").and_then(Value::as_str),
+            );
+            if !when.is_empty() {
+                fields.push(json!({"label":"When","value":when}));
+            } else {
+                let date = parameters.get("date").and_then(Value::as_str).unwrap_or("tomorrow");
+                let part = parameters
+                    .get("partOfDay")
+                    .and_then(Value::as_str)
+                    .unwrap_or("morning");
+                fields.push(json!({"label":"When","value":format!("{date} ({part})")}));
+            }
+            if let Some(mins) = parameters.get("durationMinutes") {
+                fields.push(json!({"label":"Minutes","value":mins.to_string()}));
+            }
+            if let Some(loc) = parameters
+                .get("where")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                fields.push(json!({"label":"Where","value":loc.trim()}));
+            }
+            if let Some(notes) = parameters
+                .get("notes")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                fields.push(json!({"label":"Notes","value":notes.trim()}));
+            }
+            if let Some(guests) = parameters.get("guests").and_then(Value::as_array) {
+                let list: Vec<&str> = guests
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if !list.is_empty() {
+                    fields.push(json!({
+                        "label":"Guests",
+                        "value":format!("{} (each gets an invite)", list.join(", "))
+                    }));
+                }
+            }
+            for key in parameters.keys() {
+                if !matches!(
+                    key.as_str(),
+                    "date"
+                        | "partOfDay"
+                        | "start"
+                        | "end"
+                        | "durationMinutes"
+                        | "title"
+                        | "where"
+                        | "notes"
+                        | "guests"
+                ) {
+                    return Err(Error::new(400, "Unknown Calendar card field"));
+                }
+            }
+        }
+        "calendar.dayPlanDraft" => {
+            fields.push(json!({"label":"Action","value":action}));
+            plans::get_by_id(
+                host,
+                parameters
+                    .get("planId")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+            )?;
+            for (key, value) in parameters {
+                let label = match key.as_str() {
+                    "planId" => "Plan ID",
+                    "expectedRevision" => "Expected revision",
+                    "eveningIntent" => "Evening intent",
+                    "additions" => "Task additions",
+                    _ => return Err(Error::new(400, "Unknown Calendar card field")),
+                };
+                fields.push(json!({
+                    "label":label,
+                    "value":value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
+                }));
+            }
+        }
+        _ => return Err(Error::new(400, "Unknown Calendar action")),
     }
-    if tool == "calendar.dayPlanDraft" {
-        plans::get_by_id(host, input["parameters"]["planId"].as_str().unwrap_or(""))?;
+    let mut out = json!({"fields": fields});
+    if let Some(title) = card_title {
+        out["title"] = json!(title);
     }
-    for (key, value) in parameters {
-        let label = match key.as_str() {
-            "date" => "Date",
-            "partOfDay" => "Part of day",
-            "start" => "Start",
-            "durationMinutes" => "Minutes",
-            "title" => "Title",
-            "eventId" => "Event ID",
-            "displayTitle" => "Requested display title",
-            "displayWhen" => "Requested display time",
-            "eventRef" => "Event reference",
-            "newStart" => "New start",
-            "newEnd" => "New end",
-            "planId" => "Plan ID",
-            "expectedRevision" => "Expected revision",
-            "eveningIntent" => "Evening intent",
-            "additions" => "Task additions",
-            _ => return Err(Error::new(400, "Unknown Calendar card field")),
-        };
-        fields.push(json!({"label":label,"value":value.as_str().map(str::to_owned).unwrap_or_else(||value.to_string())}));
-    }
-    Ok(json!({"fields":fields}))
+    Ok(out)
 }
 
 /// Keep a Done field inside the shell's byte limit, including with multibyte text.
@@ -78,9 +295,25 @@ pub fn shown(value: &Value) -> String {
 pub fn completed(tool: &str, mut result: Value) -> Value {
     if tool == "calendar.deleteEvent" {
         if result["data"]["deleted"] == true {
-            let title = result["data"]["deletedTitle"].as_str().unwrap_or("Calendar event");
-            result["data"]["changed"] =
-                json!([{"label":"Deleted calendar event","before":title,"after":"Deleted"}]);
+            let title = result["data"]["deletedTitle"]
+                .as_str()
+                .unwrap_or("Calendar event");
+            let mut rows =
+                vec![json!({"label":"Deleted calendar event","before":title,"after":"Deleted"})];
+            if let Some(guests) = result["data"]["guestsTold"]
+                .as_array()
+                .filter(|g| !g.is_empty())
+            {
+                let names: Vec<&str> = guests.iter().filter_map(Value::as_str).collect();
+                if !names.is_empty() {
+                    rows.push(json!({
+                        "label":"Guests told",
+                        "before":"Invited",
+                        "after":names.join(", ")
+                    }));
+                }
+            }
+            result["data"]["changed"] = Value::Array(rows);
         }
         return result;
     }
@@ -106,7 +339,13 @@ mod tests {
     /// Answers only the connection check. Any provider call panics.
     struct Connected(bool);
     impl Host for Connected {
-        fn call(&self, port: &str, _: &str, module: &str, args: Value) -> moss_module_sdk::Result<Value> {
+        fn call(
+            &self,
+            port: &str,
+            _: &str,
+            module: &str,
+            args: Value,
+        ) -> moss_module_sdk::Result<Value> {
             assert_eq!(
                 (port, module, args["name"].as_str()),
                 ("api", "connectors", Some("checkCalendarWrite")),
@@ -119,16 +358,24 @@ mod tests {
             })
         }
     }
-    const NoCalls: Connected = Connected(true);
+    const NO_CALLS: Connected = Connected(true);
     #[test]
     fn a_switched_tool_with_no_connection_refuses_before_any_card() {
-        for tool in ["calendar.createEvent", "calendar.deleteEvent", "calendar.rescheduleEvent"] {
+        for tool in [
+            "calendar.createEvent",
+            "calendar.deleteEvent",
+            "calendar.rescheduleEvent",
+            "calendar.respondInvite",
+        ] {
             let refused = prepare(
                 &Connected(false),
-                &json!({"tool":tool,"parameters":{"eventId":"e1","title":"x"}}),
+                &json!({"tool":tool,"parameters":{"eventId":"e1","eventRef":"e1","response":"accepted","title":"x"}}),
             )
             .unwrap_err();
-            assert_eq!(refused.message, "Connect Google in Settings first.", "{tool}");
+            assert_eq!(
+                refused.message, "Connect Google in Settings first.",
+                "{tool}"
+            );
         }
     }
     #[test]
@@ -143,13 +390,62 @@ mod tests {
     }
     #[test]
     fn requested_title_is_a_field_value_and_preparation_has_no_provider_effect() {
-        let card = prepare(&NoCalls, &json!({"tool":"calendar.createEvent","parameters":{"title":"MODEL-MARKER","durationMinutes":60}})).unwrap();
-        assert!(card.get("title").is_none());
+        let card = prepare(
+            &NO_CALLS,
+            &json!({"tool":"calendar.createEvent","parameters":{"title":"MODEL-MARKER","durationMinutes":60}}),
+        )
+        .unwrap();
+        assert_eq!(card["title"], "Add this event?");
         assert!(card.get("target").is_none());
         assert!(card["fields"]
             .as_array()
             .unwrap()
             .contains(&json!({"label":"Title","value":"MODEL-MARKER"})));
+    }
+    #[test]
+    fn cancel_with_guests_lists_who_is_told_and_uses_cancel_title() {
+        struct WithEvent;
+        impl Host for WithEvent {
+            fn call(
+                &self,
+                port: &str,
+                op: &str,
+                resource: &str,
+                args: Value,
+            ) -> moss_module_sdk::Result<Value> {
+                match (port, op, resource) {
+                    ("api", _, "connectors") if args["name"] == "checkCalendarWrite" => {
+                        Ok(json!({"ok":true}))
+                    }
+                    ("db", "query", "app.calendar_events") => Ok(json!([{
+                        "id": "e1",
+                        "connector_account_id": "g1",
+                        "owner_user_id": "u1",
+                        "title": "Design review",
+                        "starts_at": "2026-11-20T15:00:00Z",
+                        "ends_at": "2026-11-20T16:00:00Z",
+                        "external_id": "g-ev-1",
+                        "external_metadata": {
+                            "attendeeCount": 2,
+                            "attendees": [
+                                {"email": "bob@example.com", "self": true, "responseStatus": "accepted"},
+                                {"email": "alice@example.com", "displayName": "Alice", "responseStatus": "accepted"}
+                            ]
+                        }
+                    }])),
+                    _ => panic!("unexpected call {port}/{op}/{resource}: {args}"),
+                }
+            }
+        }
+        let card = prepare(
+            &WithEvent,
+            &json!({"tool":"calendar.deleteEvent","parameters":{"eventId":"e1"}}),
+        )
+        .unwrap();
+        assert_eq!(card["title"], "Cancel this event?");
+        let fields = card["fields"].as_array().unwrap();
+        assert!(fields.contains(&json!({"label":"Event","value":"Design review"})));
+        assert!(fields.contains(&json!({"label":"Guests told","value":"Alice"})));
     }
     #[test]
     fn large_day_plan_fields_fit_done_rows() {

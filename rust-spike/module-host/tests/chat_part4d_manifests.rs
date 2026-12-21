@@ -29,7 +29,7 @@ fn all_part4d_tools_have_install_validated_schemas_examples_and_cards() {
             count += 1;
         }
     }
-    assert_eq!(count, 46);
+    assert_eq!(count, 48);
 }
 
 #[test]
@@ -37,14 +37,17 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules");
     // Reviewed non-sending paths in this slice. New declarations must be audited here,
     // even if they describe themselves as reads. Drafts stay in the owner's mailbox;
-    // Calendar create has no attendee input, and rescheduling rejects attendee events.
+    // Calendar write actions are governed by per-person ask-first switches (with
+    // open_recipients_field on createEvent guests) and findFreeTime is read-only.
     let non_sending = [
         "calendar.createEvent",
         "calendar.dayPlanDraft",
+        "calendar.findFreeTime",
         "calendar.heartbeatWindow",
         "calendar.listLiveEvents",
         "calendar.listVisibleEvents",
         "calendar.rescheduleEvent",
+        "calendar.respondInvite",
         "connectors.startGoogleGuidance",
         "email.draftReply",
         "email.listVisibleMessages",

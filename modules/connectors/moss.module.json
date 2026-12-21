@@ -343,6 +343,8 @@
     "createCalendarEvent": "1.0.0",
     "deleteCalendarEvent": "1.0.0",
     "rescheduleCalendarEvent": "1.0.0",
+    "respondCalendarInvite": "1.0.0",
+    "findCalendarFreeTime": "1.0.0",
     "lookupCalendarEvent": "1.0.0",
     "checkCalendarWrite": "1.0.0",
     "prepareChatAction": "1.0.0",
