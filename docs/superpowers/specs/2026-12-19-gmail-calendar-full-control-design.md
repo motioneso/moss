@@ -330,7 +330,7 @@ Building starts on each recommended answer.
 7. **Delete: Trash or gone for good?** Recommended: Trash only. Moss never empties Trash.
 8. **What happens to an existing Gmail app-password connection?** Recommended: it keeps syncing
    mail until the person connects Google with Gmail. Then the Google account takes over mail,
-   the app-password account stops syncing, and Connections offers Delete on it (JS-727). Mail
+   the app-password account stops syncing (only once Google has granted Gmail access), and Connections offers Delete on it (JS-727). Mail
    actions need the Google account either way. The alternatives are to keep both syncing, which
    shows every message twice, or to stop the app password at once, which leaves a person
    without mail until they set up Google.
@@ -348,3 +348,5 @@ Building starts on each recommended answer.
   needs the wider `https://mail.google.com/` scope. Owner: F141.
 - The stand-in proves Moss sends the right Gmail API calls. It cannot prove Gmail's own
   handling of labels or Trash.
+- Whether mail the Gmail app password already stored shows twice once Google syncs the same
+  messages. P2b checks and hides the old copies if so.

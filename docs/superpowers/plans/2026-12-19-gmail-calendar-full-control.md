@@ -39,7 +39,7 @@ Every capability the parts assume, with where it lives today.
 | 18  | Gmail API send and draft, thread id kept; no Sent append on this path              | `modules/connectors/host/src/write.rs:196-216`. The IMAP path (`:375`, Sent append `:431`) stays for generic IMAP                                                                                       | P5         |
 | 19  | Calendar tools reach Connectors through its public API                             | `modules/connectors/src/calendar_writes.rs:2`; move refuses guests at `:612-619`, delete does not (`:510-566`)                                                                                          | P6         |
 | 20  | IMAP stand-in commands                                                             | `rust-spike/standins/src/imap.rs`. JS-731 added `MOVE`, `COPY` and special-use `LIST` (PR 4816, on hold)                                                                                                | P2         |
-| 21  | Google stand-in routes                                                             | `rust-spike/standins/src/google.rs:122-136`: Gmail list, get (`format=raw` at `:569`), send (raw kept at `:715`), drafts, history. No modify, trash or labels. JS-731 added attendees and `sendUpdates` | P2         |
+| 21  | Google stand-in routes                                                             | `rust-spike/standins/src/google.rs:122-136`: Gmail list, get (`format=raw` at `:569`), send (raw kept at `:715`), drafts, history. No modify, trash or labels. JS-731 added attendees and `sendUpdates` | P2g        |
 | 22  | Connect Google asks for Calendar only while a Gmail app password is active         | `modules/connectors/host/src/google.rs:295-300`, `:395`, `:488-492`; mail scopes stripped at `:542-546`; email grant set false at `:604-605`                                                            | P2b        |
 | 23  | The Gmail app-password preset                                                      | `modules/connectors/src/imap.rs:9`, `:49`; `modules/connectors/ui/src/model.rs:97`; `ui/src/browser.rs:138`; manifest description `moss.module.json:366`                                                | P2b        |
 | 24  | Per-account grant with `email` and `calendar` flags                                | `modules/connectors/host/src/google.rs:602-610`, read by `modules/connectors/src/live_tools.rs:47-51`                                                                                                   | P2b, P4-P6 |
@@ -105,8 +105,9 @@ P1a and P1b run one after the other in one worktree and PR if the builder's sess
 P2b, P4, P5 and P6 all touch `modules/connectors/moss.module.json`. P4 and P5 also share
 `modules/connectors/host/src/write.rs`. The later PR rebases. P6 keeps to the calendar arms of
 `write.rs` (lines 53-60 today). P1a, P2b and P3 also touch the Connectors manifest. P2b edits
-only the Connect Google and mail-connect descriptions, so it rebases on P1a. P2g and JS-731 share
-`rust-spike/standins/src/google.rs`, so P2g rebases on JS-731.
+only the Connect Google and mail-connect descriptions, so it rebases on P1a. P2, P2g and JS-731 all
+touch `rust-spike/standins/src/google.rs`. P2g owns the Gmail routes, JS-731 the Calendar ones,
+and P2g rebases on JS-731.
 
 ### P1a. Switch store, routes and cards
 
@@ -348,7 +349,7 @@ The Google stand-in is the primary one. Gmail and Calendar actions are both prov
 | SMTP             | A record of each message's envelope recipients, for tests to read                                                                                                                                                                                                                                                    | Built by JS-731. Kept for generic IMAP            |
 
 JS-731 lands its rows as built. The Gmail row is its own part, P2g, with its own task, because
-JS-731's PR 4816 is on hold. The coordinator opens that task. P4 and P5 need P2g; P6 needs P2.
+JS-731's PR 4816 is on hold. It has no task key yet. The coordinator opens one before P4 starts. P4 and P5 need P2g; P6 needs P2.
 
 **Tests:** one per row above in `rust-spike/standins/tests/{imap,smtp,google}.rs`. Each fails if
 the command or field is dropped. P2g's Gmail row adds:
@@ -386,16 +387,20 @@ Generic IMAP presets stay.
   from `PROVIDERS` (`modules/connectors/src/imap.rs:8-14`) and from the Connect screen. Keep its
   server preset (`host/src/imap.rs:16`) and password cleanup (`src/imap.rs:49`) so stored
   accounts still sync.
-- Remove `disable_google_duplicate_email_grant` (`host/src/imap.rs:173-200`). Today an
-  `imap-gmail` connect switches the Google account's email grant off, which would break row 1 for
-  every Gmail tool.
+- Remove `disable_google_duplicate_email_grant` (called at `host/src/imap.rs:173-176`, defined
+  at `:192`). Today an `imap-gmail` connect switches the Google account's email grant off, which
+  would break row 1 for every Gmail tool. Also remove its consumer loop over
+  `disabledGoogleEmailIds` (`modules/connectors/src/imap.rs:84-91`) and the matching test fixture
+  (`modules/connectors/src/tests/routes.rs:200`).
 - Existing Gmail app-password accounts follow spec Q8. They keep syncing until Google with Gmail
-  connects. Then the Google connect sets the app-password account's status to `revoked`. IMAP
+  connects. Then the Google connect sets the app-password account's status to `revoked`, and only
+  after Google has granted `gmail.modify`. A failed or calendar-only connect leaves it syncing. IMAP
   sync and IDLE already skip revoked accounts (`host/src/imap_sync.rs:136`, `:149`, `:175`,
   `:202`; `app.list_connected_imap_accounts()` in
   `packages/connectors/sql/0332_connector_imap_gmail.sql`, read at `host/src/imap_idle.rs:151-165`).
   JS-727's Delete then removes it. If JS-727 has not merged, P2b stops the sync and leaves Delete
-  to JS-727.
+  to JS-727. Mail the app password already stored may show again once Google syncs the same
+  messages. The builder checks, and if it does, hides the revoked account's stored mail.
 - The walkthrough text (seam 25) tells the person to turn on both APIs and to publish the app,
   and links to the setup JS-740 ships. Until JS-740 lands, P2b changes only the Gmail API line,
   which today says to skip it when an app password is in use.
@@ -407,10 +412,11 @@ Generic IMAP presets stay.
 | ------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
 | With an active `imap-gmail` account, Connect Google asks for `gmail.modify` and `calendar` | the calendar-only branch is still there               |
 | After that connect, the grant has email on and the app-password account no longer syncs    | both sources sync, so every message shows twice       |
+| A Google connect that fails or skips Gmail leaves the app-password account syncing         | the person is left with no mail                       |
 | The Connect screen lists no Gmail app-password preset and still lists Fastmail and iCloud  | the preset list is unchanged, or generic IMAP is gone |
 | An existing `imap-gmail` account still loads and syncs before Google connects              | dropping the preset broke stored accounts             |
 | A direct `imap-gmail` connect request is refused by the server                             | only the screen hides the preset                      |
-| A stored `imap-gmail` account no longer turns the Google email grant off                   | the duplicate-grant switch is still wired             |
+| No connect path turns the Google email grant off                                           | the duplicate-grant switch is still wired             |
 
 **Verify:** each must print `EXIT=0`.
 
