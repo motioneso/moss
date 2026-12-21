@@ -135,12 +135,14 @@ impl Fixture {
     fn seed_stored_gmail(&self, actor: Uuid) {
         let (status, body) = self.connect(actor, "imap-fastmail", PASSWORD);
         assert_eq!(status, 201, "{body}");
+        // provider_id is immutable, so re-store the row under the retired provider.
         self.rt
-            .block_on(self.root.execute(
-                "UPDATE app.connector_accounts SET provider_id='imap-gmail'
-                  WHERE owner_user_id=$1 AND provider_id='imap-fastmail'",
-                &[&actor],
-            ))
+            .block_on(self.root.batch_execute(&format!(
+                "INSERT INTO app.connector_accounts(id,provider_id,owner_user_id,scopes,status,encrypted_secret)
+                   SELECT gen_random_uuid(),'imap-gmail',owner_user_id,scopes,status,encrypted_secret
+                     FROM app.connector_accounts WHERE owner_user_id='{actor}' AND provider_id='imap-fastmail';
+                 DELETE FROM app.connector_accounts WHERE owner_user_id='{actor}' AND provider_id='imap-fastmail';"
+            )))
             .unwrap();
     }
 

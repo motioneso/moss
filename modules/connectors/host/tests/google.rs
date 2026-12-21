@@ -418,7 +418,7 @@ fn seed_gmail_imap(f: &Fixture) -> Uuid {
 
 fn account_status(f: &Fixture, id: Uuid) -> String {
     f.rt.block_on(f.root.query_one(
-        "SELECT status FROM app.connector_accounts WHERE id=$1",
+        "SELECT status::text FROM app.connector_accounts WHERE id=$1",
         &[&id],
     ))
     .unwrap()
