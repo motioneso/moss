@@ -693,3 +693,203 @@ async fn send_updates_logs_the_client_chosen_id_and_skips_refused_writes() {
     assert_eq!(refused.status().as_u16(), 403);
     assert_eq!(g.send_updates(), vec!["POST jfbchosen01 all".to_string()]);
 }
+
+// ---- Gmail label, trash and delete routes ----
+
+async fn post_json(
+    c: &reqwest::Client,
+    g: &GoogleStandIn,
+    token: &str,
+    path: &str,
+    body: Value,
+) -> (u16, Value) {
+    let r = c
+        .post(format!("{}{path}", g.base_url()))
+        .bearer_auth(token)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+fn listed_ids(list: &Value) -> Vec<String> {
+    list["messages"]
+        .as_array()
+        .map(|a| a.iter().map(|m| m["id"].as_str().unwrap().into()).collect())
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn modify_removing_inbox_drops_the_message_from_an_inbox_list() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let id = g.add_message(fixtures::MAIL_AGENDA, &["INBOX"]);
+    let path = format!("/gmail/v1/users/me/messages/{id}/modify");
+    let (status, body) = post_json(
+        &c,
+        &g,
+        &access,
+        &path,
+        json!({"addLabelIds": ["STARRED"], "removeLabelIds": ["INBOX"]}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body["labelIds"], json!(["STARRED"]));
+    let (_, list) = get(&c, &g, &access, "/gmail/v1/users/me/messages?labelIds=INBOX").await;
+    assert!(listed_ids(&list).is_empty());
+    let (_, msg) = get(&c, &g, &access, &format!("/gmail/v1/users/me/messages/{id}")).await;
+    assert_eq!(msg["labelIds"], json!(["STARRED"]));
+    let (status, _) = post_json(
+        &c,
+        &g,
+        &access,
+        "/gmail/v1/users/me/messages/nope/modify",
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 404);
+}
+
+#[tokio::test]
+async fn trash_puts_the_message_under_trash_and_it_stays_readable() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let id = g.add_message(fixtures::MAIL_AGENDA, &["INBOX", "UNREAD"]);
+    let (status, body) = post_json(
+        &c,
+        &g,
+        &access,
+        &format!("/gmail/v1/users/me/messages/{id}/trash"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body["labelIds"], json!(["UNREAD", "TRASH"]));
+    let (_, inbox) = get(&c, &g, &access, "/gmail/v1/users/me/messages?labelIds=INBOX").await;
+    assert!(listed_ids(&inbox).is_empty());
+    let (_, trash) = get(&c, &g, &access, "/gmail/v1/users/me/messages?labelIds=TRASH").await;
+    assert_eq!(listed_ids(&trash), vec![id.clone()]);
+    let (status, msg) = get(&c, &g, &access, &format!("/gmail/v1/users/me/messages/{id}")).await;
+    assert_eq!(status, 200);
+    assert_eq!(msg["id"], id.as_str());
+}
+
+#[tokio::test]
+async fn label_create_then_list_returns_the_new_label_with_an_id() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let (status, made) = post_json(
+        &c,
+        &g,
+        &access,
+        "/gmail/v1/users/me/labels",
+        json!({"name": "Receipts"}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let id = made["id"].as_str().unwrap().to_string();
+    assert!(!id.is_empty());
+    let (_, list) = get(&c, &g, &access, "/gmail/v1/users/me/labels").await;
+    let labels = list["labels"].as_array().unwrap();
+    assert!(labels
+        .iter()
+        .any(|l| l["id"] == id.as_str() && l["name"] == "Receipts"));
+    assert!(labels.iter().any(|l| l["id"] == "INBOX"));
+    // The new label id works on a message.
+    let m = g.add_message(fixtures::MAIL_AGENDA, &["INBOX"]);
+    post_json(
+        &c,
+        &g,
+        &access,
+        &format!("/gmail/v1/users/me/messages/{m}/modify"),
+        json!({"addLabelIds": [id.clone()]}),
+    )
+    .await;
+    assert!(g.labels_of(&m).unwrap().contains(&id));
+    // A duplicate name is refused.
+    let (status, _) = post_json(
+        &c,
+        &g,
+        &access,
+        "/gmail/v1/users/me/labels",
+        json!({"name": "Receipts"}),
+    )
+    .await;
+    assert_eq!(status, 409);
+}
+
+#[tokio::test]
+async fn batch_modify_with_three_ids_changes_all_three_in_one_request() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let ids: Vec<String> = (0..3)
+        .map(|_| g.add_message(fixtures::MAIL_AGENDA, &["INBOX"]))
+        .collect();
+    let (status, _) = post_json(
+        &c,
+        &g,
+        &access,
+        "/gmail/v1/users/me/messages/batchModify",
+        json!({"ids": ids, "addLabelIds": ["STARRED"], "removeLabelIds": ["INBOX"]}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    for id in &ids {
+        assert_eq!(g.labels_of(id).unwrap(), vec!["STARRED".to_string()]);
+    }
+    let (_, inbox) = get(&c, &g, &access, "/gmail/v1/users/me/messages?labelIds=INBOX").await;
+    assert!(listed_ids(&inbox).is_empty());
+    let batch_calls = g
+        .requests()
+        .iter()
+        .filter(|r| r.ends_with("/messages/batchModify"))
+        .count();
+    assert_eq!(batch_calls, 1);
+}
+
+#[tokio::test]
+async fn permanent_delete_is_refused_and_recorded() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let a = g.add_message(fixtures::MAIL_AGENDA, &["INBOX"]);
+    let b = g.add_message(fixtures::MAIL_AGENDA, &["INBOX"]);
+    let r = c
+        .delete(format!("{}/gmail/v1/users/me/messages/{a}", g.base_url()))
+        .bearer_auth(&access)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    let (status, _) = post_json(
+        &c,
+        &g,
+        &access,
+        "/gmail/v1/users/me/messages/batchDelete",
+        json!({"ids": [b.clone()]}),
+    )
+    .await;
+    assert_eq!(status, 403);
+    assert_eq!(g.refused_deletes(), vec![a.clone(), b.clone()]);
+    // Nothing was removed.
+    assert!(g.labels_of(&a).is_some() && g.labels_of(&b).is_some());
+}
+
+#[tokio::test]
+async fn a_sends_recorded_thread_id_matches_the_one_sent() {
+    let (g, c) = server().await;
+    let (access, _) = connect(&c, &g).await;
+    let thread = g.add_message(fixtures::MAIL_AGENDA, &["INBOX"]);
+    let raw = "To: alice@example.com\r\nSubject: Re: Thursday agenda\r\n\r\nOk.\r\n";
+    let (status, body) = post_json(
+        &c,
+        &g,
+        &access,
+        "/gmail/v1/users/me/messages/send",
+        json!({"raw": URL_SAFE_NO_PAD.encode(raw), "threadId": thread}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body["threadId"], thread.as_str());
+    assert_eq!(g.sent_thread_ids(), vec![thread]);
+}
