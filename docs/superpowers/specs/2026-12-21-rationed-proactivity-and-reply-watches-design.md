@@ -59,38 +59,39 @@ only bypass is an item the owner asked for (see §4.1), which is how reminders a
 
 ## 3. What exists today
 
-| Piece                       | Where                                                                                                    | Mark                | What it does now                                                                                                                                                         |
-| --------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Check-ins (heartbeat)       | `rust-spike/host-jobs/src/heartbeat.rs:1-7`, sweep cron `:26`                                            | read in code        | Reads five sources (`source_read.rs:14`), drops muted and settled items (`heartbeat.rs:85`), asks the model, validates (`heartbeat.rs:260`), posts one Main message.     |
-| Check-in allowance          | `heartbeat.rs:28` (`DAILY_ATTEMPTS = 6`), `reserve_attempt` `:549`                                       | read in code        | Limits **model calls** per local day. It is not a message cap; a call that finds nothing still spends one.                                                               |
-| Check-in dedupe             | `heartbeat_findings`, `heartbeat_allowance_charges` in `packages/chat/sql/0343_chat_heartbeat.sql:42,67` | read in code        | Finding identity per source item and episode, so the same fact is not raised twice.                                                                                      |
-| Check-in quiet hours        | beat flow `heartbeat.rs:740-900`; push `push_jobs.rs:125` (`quiet_release`)                              | read in code        | The beat ignores quiet hours and posts to Main. Only the phone push waits, as the approved heartbeat spec decided ("Delivery, privacy and concurrent work").             |
-| Email alerts                | `modules/email/host/src/alert.rs:234` (`process_alerts`), quiet hold `:112`, `alertedAt` `:420`          | read in code        | Posts one grouped Main message for important new mail. During quiet hours it holds the message itself, not just the push.                                                |
-| Email alert limit           | `alert.rs`, `modules/email/host/src/understand.rs`                                                       | searched, not found | No daily or hourly alert limit, though both approved specs require one (§3.1). The only cap (`modules/email/src/understand/pass.rs:19`, 200) limits model reads of mail. |
-| Today cards limit           | `rust-spike/usefulness-rules/src/proactive.rs:21-31`                                                     | read in code        | `dailyCardCap` 8 and per-source 3, for Today cards only.                                                                                                                 |
-| Quiet hours                 | `rust-spike/module-host/src/quiet_hours.rs:148` (default), `:346` (`window`)                             | read in code        | One canonical owner schedule, start and end time plus zone.                                                                                                              |
-| Weekend preference          | `quiet_hours.rs`, `quiet_hours_write.rs`                                                                 | searched, not found | No weekday handling anywhere in the gate.                                                                                                                                |
-| Briefings                   | `modules/briefings/src/schedule.rs:8` (default `0 7 * * *`), weekday check `:183`                        | read in code        | Morning and evening runs on the owner's cron, in the owner's zone.                                                                                                       |
-| Repeating reminders         | `packages/chat/sql/0319_chat_repeating_reminders.sql:3`; `reminder_deliver.rs:64`                        | read in code        | Fixed text, `daily`, `weekly` or `interval`. No end condition.                                                                                                           |
-| Scheduled read              | `rust-spike/host-jobs/src/scheduled_read.rs:1-11`                                                        | read in code        | One model read of one task at a set time, with a watchdog so it never goes silent.                                                                                       |
-| Scheduled agent runs        | harness design §2.4, job kind `harness.scheduled-run`                                                    | stated (draft)      | Not built. `scheduled-run` appears only in briefings test names.                                                                                                         |
-| Mail "newer in thread"      | `modules/email/src/lib.rs:105` (`listThreadsWithNewerMessages`), `host/src/threads.rs:63`                | read in code        | Public call: for each thread and last-seen message, return the newest later message.                                                                                     |
-| Calendar attendee replies   | `modules/connectors/host/src/google_parse.rs:134`                                                        | read in code        | Google events keep each attendee's `responseStatus`.                                                                                                                     |
-| Outside chat connector      | `modules/connectors/src`                                                                                 | searched, not found | No Slack, Teams or similar connector in Rust Moss.                                                                                                                       |
-| People identities           | `modules/people/src/matching.rs:6` (`normalize_identity`)                                                | read in code        | Normalises an email or name into one identity key.                                                                                                                       |
-| Check-ins settings screen   | `modules/briefings/ui/checkins.mjs`                                                                      | read in code        | On/off, frequency, sources, muted topics, quiet hours. No scheduled-jobs list.                                                                                           |
-| App map, check-ins entry    | `packages/shared/src/app-map-core.ts:433`                                                                | read in code        | Claims a "Scheduled jobs" list with Stop buttons. The Rust screen has none. **Existing drift**, fixed in Phase 3.                                                        |
-| App map, email alerts entry | `app-map-core.ts:401`                                                                                    | read in code        | Claims a "small daily and hourly limit" for email alerts. The approved design wants it; the Rust chat-alert path lacks it. **Missing build**, closed in Phase 1.         |
+| Piece                       | Where                                                                                                                  | Mark                | What it does now                                                                                                                                                                |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Check-ins (heartbeat)       | `rust-spike/host-jobs/src/heartbeat.rs:1-7`, sweep cron `:26`                                                          | read in code        | Reads five sources (`source_read.rs:14`), drops muted and settled items (`heartbeat.rs:85`), asks the model, validates (`heartbeat.rs:260`), posts one Main message.            |
+| Check-in allowance          | `heartbeat.rs:28` (`DAILY_ATTEMPTS = 6`), `reserve_attempt` `:549`                                                     | read in code        | Limits **model calls** per local day. It is not a message cap; a call that finds nothing still spends one.                                                                      |
+| Check-in dedupe             | `heartbeat_findings`, `heartbeat_allowance_charges` in `packages/chat/sql/0343_chat_heartbeat.sql:42,67`               | read in code        | Finding identity per source item and episode, so the same fact is not raised twice.                                                                                             |
+| Check-in quiet hours        | beat flow `heartbeat.rs:740-900`; push `push_jobs.rs:125` (`quiet_release`)                                            | read in code        | The beat ignores quiet hours and posts to Main. Only the phone push waits, as the approved heartbeat spec decided ("Delivery, privacy and concurrent work").                    |
+| Email alerts                | `modules/email/host/src/alert.rs:234` (`process_alerts`), quiet hold `:112`, `alertedAt` `:420`                        | read in code        | Posts one grouped Main message for important new mail. During quiet hours it holds the message itself, not just the push.                                                       |
+| Email alert limit           | `alert.rs`, `modules/email/host/src/understand.rs`                                                                     | searched, not found | The Main-chat alert path has no daily or hourly limit (§3.1). The only cap (`modules/email/src/understand/pass.rs:19`, 200) limits model reads of mail.                         |
+| Today cards limit           | `rust-spike/usefulness-rules/src/proactive.rs:21-31`, enforced `rust-spike/module-host/src/proactive_cards.rs:221-241` | read in code        | `dailyCardCap` 8, per-source 3 a day, plus a per-source hourly check. Applies to Today cards only; email alerts no longer make cards.                                           |
+| Quiet hours                 | `rust-spike/module-host/src/quiet_hours.rs:148` (default), `:346` (`window`)                                           | read in code        | One canonical owner schedule, start and end time plus zone.                                                                                                                     |
+| Weekend preference          | `quiet_hours.rs`, `quiet_hours_write.rs`                                                                               | searched, not found | No weekday handling anywhere in the gate.                                                                                                                                       |
+| Briefings                   | `modules/briefings/src/schedule.rs:8` (default `0 7 * * *`), weekday check `:183`                                      | read in code        | Morning and evening runs on the owner's cron, in the owner's zone.                                                                                                              |
+| Repeating reminders         | `packages/chat/sql/0319_chat_repeating_reminders.sql:3`; `reminder_deliver.rs:64`                                      | read in code        | Fixed text, `daily`, `weekly` or `interval`. No end condition.                                                                                                                  |
+| Scheduled read              | `rust-spike/host-jobs/src/scheduled_read.rs:1-11`                                                                      | read in code        | One model read of one task at a set time, with a watchdog so it never goes silent.                                                                                              |
+| Scheduled agent runs        | harness design §2.4, job kind `harness.scheduled-run`                                                                  | stated (draft)      | Not built. `scheduled-run` appears only in briefings test names.                                                                                                                |
+| Mail "newer in thread"      | `modules/email/src/lib.rs:105` (`listThreadsWithNewerMessages`), `host/src/threads.rs:63`                              | read in code        | Public call: for each thread and last-seen message, return the newest later message.                                                                                            |
+| Calendar attendee replies   | `modules/connectors/host/src/google_parse.rs:134`                                                                      | read in code        | Google events keep each attendee's `responseStatus`.                                                                                                                            |
+| Outside chat connector      | `modules/connectors/src`                                                                                               | searched, not found | No Slack, Teams or similar connector in Rust Moss.                                                                                                                              |
+| People identities           | `modules/people/src/matching.rs:6` (`normalize_identity`)                                                              | read in code        | Normalises an email or name into one identity key.                                                                                                                              |
+| Check-ins settings screen   | `modules/briefings/ui/checkins.mjs`                                                                                    | read in code        | On/off, frequency, sources, muted topics, quiet hours. No scheduled-jobs list.                                                                                                  |
+| App map, check-ins entry    | `modules/briefings/moss.module.json:399` (`briefings.checkin-settings`)                                                | read in code        | Describes on/off, frequency, sources and mutes. Accurate today. The `app-map-core.ts` alerts entries are TypeScript-only (`scripts/build-app-map.ts:40-43` filters by runtime). |
+| App map, email alerts entry | `modules/email/moss.module.json:284` (`email.chat-alerts`)                                                             | read in code        | Describes grouped Main messages and quiet-hours holds. Claims no limit, so it is accurate today. Rust alerts settings: `packages/shared/src/app-map-rust-settings.ts:41`.       |
 
-### 3.1 Email limits are approved but not built
+### 3.1 Email chat alerts have no limit
 
 Both approved specs require email alert limits. The heartbeat spec keeps "existing email 3/day
 and hourly limits" unchanged (stated, `2026-10-25-moss-heartbeat.md`, "Durable memory, suppression
 and limits"). The email-on-arrival spec calls for "at most 1 email alert per hour" and a daily
 budget, for example 3 to 6 (stated, `2026-12-17-email-on-arrival-design.md`, §3 "Anti-nagging
-rules", the "Rate limits" bullet). Only the hourly cap is firm there. The Rust
-chat-alert path enforces neither, so the app map line is right about the intent and wrong about
-the build. Under option A the shared allowance becomes the email daily budget, and the one-an-hour
+rules", the "Rate limits" bullet). Only the hourly cap is firm there. The daily
+and hourly limits that exist in Rust apply to Today cards (`proactive_cards.rs:221-241`). Email
+alerts now post to Main chat instead of making cards (`email.chat-alerts`), and that path enforces
+neither limit. Under option A the shared allowance becomes the email daily budget, and the one-an-hour
 spacing applies to every nudge (§4.2). Under option D, Phase 1 still adds the missing email limits
 and leaves check-ins uncapped.
 
@@ -241,8 +242,7 @@ model answers and validators, plus the shared told-ledger. Scenario suite with m
 proves zero items without an action reach Main, and that "can wait for the brief" items never
 spend the allowance. Thumbs on each nudge stay the quality signal (heartbeat ruling 5).
 
-**Phase 3. Routines.** Tables, job kind, chat creation card, Settings list with Stop. Fixes the
-app map's existing "Scheduled jobs" drift. Live proof: create "every 2 minutes, stop after 2 runs"
+**Phase 3. Routines.** Tables, job kind, chat creation card, Settings list with Stop. Live proof: create "every 2 minutes, stop after 2 runs"
 on dev and show exactly two run messages, then the routine marked ended.
 
 **Phase 4. Reply watches for mail and calendar.** Tables, the offer card after a sent question,
@@ -251,11 +251,13 @@ show the hit in Main.
 
 ## 7. App map changes per phase
 
-- **Phase 1:** `app-map-core.ts:401` and `:433` (allowance, weekend, holds; state the email limit
-  as the shared allowance once built); Profile quiet-hours entry; Briefings manifest `features` for "Held for you".
+- **Phase 1:** `briefings.checkin-settings` and `email.chat-alerts` (allowance, spacing, holds);
+  `rust-alerts` in `app-map-rust-settings.ts` (allowance, weekend); Briefings manifest `features`
+  for "Held for you".
 - **Phase 2:** Briefings and Email manifest `features` describing the filter and when an item
   waits for the brief.
-- **Phase 3:** `:433` "Scheduled jobs" becomes true; new routine errors and remediations.
+- **Phase 3:** a new Settings entry for the routines list with Stop; new routine errors and
+  remediations.
 - **Phase 4:** Email and Calendar manifest `features` for watches; a Settings entry listing watches.
 
 Every screen change in Phases 1, 3 and 4 needs mockups agreed with Ben before build.
