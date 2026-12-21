@@ -145,137 +145,34 @@
       }
     }
   },
+  "chatDefaults": {"content": "outside"},
   "routes": [
-    {
-      "method": "GET",
-      "path": "/follows",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/follows",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/follows/:id/team",
-      "signIn": true
-    },
-    {
-      "method": "DELETE",
-      "path": "/follows/:id",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/catalog",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/leagues/:competition_key/teams",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/teams/search",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/standings-preferences",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/standings-preferences",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/overview",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/standings",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/results/latest",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/sources",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/sources/espn/coverage",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/sources/preview",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/tools/run",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/sources",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/sources/:id/assignments/preview",
-      "signIn": true
-    },
-    {
-      "method": "PATCH",
-      "path": "/sources/:id/assignments",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/sources/:id/retry",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/sources/:id/rebuild/preview",
-      "signIn": true
-    },
-    {
-      "method": "PATCH",
-      "path": "/sources/:id/rebuild",
-      "signIn": true
-    },
-    {
-      "method": "DELETE",
-      "path": "/sources/:id/photos",
-      "signIn": true
-    },
-    {
-      "method": "DELETE",
-      "path": "/sources/:id",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/headlines/:headline_id/photo",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/sources/:id/icon",
-      "signIn": true
-    }
+    {"method": "GET", "path": "/follows", "signIn": true, "chat": {"class": "read", "title": "List followed sports teams and leagues", "content": "own"}},
+    {"method": "POST", "path": "/follows", "signIn": true, "chat": {"class": "write", "title": "Follow sports team or league", "content": "own"}},
+    {"method": "POST", "path": "/follows/:id/team", "signIn": true, "chat": {"class": "write", "title": "Update followed sports team", "content": "own"}},
+    {"method": "DELETE", "path": "/follows/:id", "signIn": true, "chat": {"class": "destructive", "title": "Unfollow sports team or league", "content": "own"}},
+    {"method": "GET", "path": "/catalog", "signIn": true, "chat": {"class": "read", "title": "Browse sports leagues catalog"}},
+    {"method": "GET", "path": "/leagues/:competition_key/teams", "signIn": true, "chat": {"class": "read", "title": "List teams in sports league"}},
+    {"method": "GET", "path": "/teams/search", "signIn": true, "chat": {"class": "read", "title": "Search sports teams", "outbound": true}},
+    {"method": "GET", "path": "/standings-preferences", "signIn": true, "chat": {"class": "read", "title": "Read sports standings display preferences", "content": "own"}},
+    {"method": "PUT", "path": "/standings-preferences", "signIn": true, "chat": {"class": "write", "title": "Update sports standings display preferences", "content": "own"}},
+    {"method": "GET", "path": "/overview", "signIn": true, "chat": {"class": "read", "title": "Read sports scores and schedule overview"}},
+    {"method": "GET", "path": "/standings", "signIn": true, "chat": {"class": "read", "title": "Read sports league standings"}},
+    {"method": "GET", "path": "/results/latest", "signIn": true, "chat": {"class": "read", "title": "Read latest sports results"}},
+    {"method": "GET", "path": "/sources", "signIn": true, "chat": {"class": "read", "title": "List sports news and score sources"}},
+    {"method": "PUT", "path": "/sources/espn/coverage", "signIn": true, "chat": {"class": "write", "title": "Update ESPN sports coverage settings", "content": "own"}},
+    {"method": "POST", "path": "/sources/preview", "signIn": true, "chat": {"class": "write", "title": "Preview custom sports source", "outbound": true}},
+    {"method": "POST", "path": "/tools/run", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "internal_transport"}},
+    {"method": "POST", "path": "/sources", "signIn": true, "chat": {"class": "write", "title": "Add custom sports source", "outbound": true}},
+    {"method": "POST", "path": "/sources/:id/assignments/preview", "signIn": true, "chat": {"class": "write", "title": "Preview sports source league assignments"}},
+    {"method": "PATCH", "path": "/sources/:id/assignments", "signIn": true, "chat": {"class": "write", "title": "Update sports source league assignments"}},
+    {"method": "POST", "path": "/sources/:id/retry", "signIn": true, "chat": {"class": "write", "title": "Retry sports source fetch", "outbound": true}},
+    {"method": "POST", "path": "/sources/:id/rebuild/preview", "signIn": true, "chat": {"class": "write", "title": "Preview sports source rebuild"}},
+    {"method": "PATCH", "path": "/sources/:id/rebuild", "signIn": true, "chat": {"class": "write", "title": "Rebuild sports source items"}},
+    {"method": "DELETE", "path": "/sources/:id/photos", "signIn": true, "chat": {"class": "destructive", "title": "Clear cached sports source photos"}},
+    {"method": "DELETE", "path": "/sources/:id", "signIn": true, "chat": {"class": "destructive", "title": "Remove custom sports source"}},
+    {"method": "GET", "path": "/headlines/:headline_id/photo", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "binary_stream"}},
+    {"method": "GET", "path": "/sources/:id/icon", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "binary_stream"}}
   ],
   "requires": {},
   "provides": {

@@ -25,6 +25,14 @@ CARGO_TARGET_DIR="$eguest" RUSTFLAGS="$wasm_flags" cargo +1.95.0 build --locked 
 CARGO_TARGET_DIR="$eguest" cargo +1.95.0 run --locked --offline --manifest-path modules/email/host/Cargo.toml \
   --bin email-package -- "$eguest/wasm32-unknown-unknown/release/moss_email.wasm" "$CARGO_TARGET_DIR/email.mosspkg"
 export JS378_EMAIL_PACKAGE="$CARGO_TARGET_DIR/email.mosspkg"
+export CONNECTORS_UI_DIR="$CARGO_TARGET_DIR/connectors-ui/web"
+modules/connectors/tools/build-ui.sh
+xguest="$CARGO_TARGET_DIR/connectors-guest"
+CARGO_TARGET_DIR="$xguest" RUSTFLAGS="$wasm_flags" cargo +1.95.0 build --locked --offline --release --lib \
+  --target wasm32-unknown-unknown --manifest-path modules/connectors/src/Cargo.toml
+CARGO_TARGET_DIR="$xguest" cargo +1.95.0 run --locked --offline --manifest-path modules/connectors/host/Cargo.toml \
+  --bin connectors-package -- "$xguest/wasm32-unknown-unknown/release/moss_connectors.wasm" "$CARGO_TARGET_DIR/connectors.mosspkg"
+export JS378_CONNECTORS_PACKAGE="$CARGO_TARGET_DIR/connectors.mosspkg"
 
 # Optional. With BRIEFINGS_SCREEN=1 the held-open server also serves the built app, so a browser can
 # open the settings screens.
