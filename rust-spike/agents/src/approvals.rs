@@ -431,6 +431,10 @@ mod tests {
         for open_tool in ["email.forward", "email.sendNew"] {
             let facts = build_facts(open_tool);
             let sw = facts.switch.as_ref().unwrap();
+            assert!(
+                sw.open_recipients,
+                "{open_tool} must declare openRecipients: true in manifest"
+            );
             let tainted_call = CallFacts {
                 ask_first: Some(false),
                 open_recipients: sw.open_for(&serde_json::json!({})),

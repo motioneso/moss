@@ -53,6 +53,7 @@
         "connectors.write-gmail-label-create",
         "connectors.write-gmail-profile",
         "connectors.write-gmail-get-raw",
+        "connectors.write-gmail-forward",
         "connectors.write-calendar-freebusy",
         "connectors.write-calendar-insert",
         "connectors.write-calendar-patch",

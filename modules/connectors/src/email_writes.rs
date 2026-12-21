@@ -595,60 +595,16 @@ fn own_gmail_address(
     })
 }
 
-fn base64url_encode(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
-        for i in 0..=chunk.len() {
-            out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
-        }
-    }
-    out
+struct RawMeta {
+    attachments: Vec<String>,
+    raw_hash: String,
 }
 
-fn base64_decode_any(input: &str) -> Option<Vec<u8>> {
-    let mut vals = Vec::with_capacity(input.len());
-    for b in input.bytes() {
-        let v = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' | b'-' => 62,
-            b'/' | b'_' => 63,
-            b'=' | b'\r' | b'\n' | b' ' | b'\t' => continue,
-            _ => return None,
-        };
-        vals.push(v);
-    }
-    let mut out = Vec::with_capacity(vals.len() * 3 / 4);
-    for chunk in vals.chunks(4) {
-        if chunk.len() < 2 {
-            return None;
-        }
-        let b0 = (chunk[0] << 2) | (chunk[1] >> 4);
-        out.push(b0);
-        if chunk.len() >= 3 {
-            let b1 = (chunk[1] << 4) | (chunk[2] >> 2);
-            out.push(b1);
-        }
-        if chunk.len() == 4 {
-            let b2 = (chunk[2] << 6) | chunk[3];
-            out.push(b2);
-        }
-    }
-    Some(out)
-}
-
-fn fetch_raw_message(
+fn fetch_raw_meta(
     host: &impl Host,
     account_id: &str,
     external_id: &str,
-) -> Result<std::result::Result<Vec<u8>, (&'static str, &'static str)>> {
+) -> Result<std::result::Result<RawMeta, (&'static str, &'static str)>> {
     if external_id.is_empty() {
         return Ok(Err(("email-message-not-found", GONE)));
     }
@@ -660,16 +616,21 @@ fn fetch_raw_message(
     )?;
     Ok(match reply["result"].as_str() {
         Some("ok") => {
-            if let Some(encoded) = reply["rawBase64"].as_str().filter(|s| !s.is_empty()) {
-                match base64_decode_any(encoded) {
-                    Some(bytes) if !bytes.is_empty() => Ok(bytes),
-                    _ => Err(("mail-send-failed", RAW_FAILED)),
-                }
-            } else if let Some(raw) = reply["raw"].as_str().filter(|s| !s.is_empty()) {
-                Ok(raw.as_bytes().to_vec())
-            } else {
-                Err(("mail-send-failed", RAW_FAILED))
+            let raw_hash = reply["rawHash"].as_str().unwrap_or("").trim().to_string();
+            if raw_hash.is_empty() {
+                return Ok(Err(("mail-send-failed", RAW_FAILED)));
             }
+            let attachments = reply["attachments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(clean))
+                .filter(|s| !s.is_empty())
+                .collect();
+            Ok(RawMeta {
+                attachments,
+                raw_hash,
+            })
         }
         Some("gone") => Err(("email-message-not-found", GONE)),
         Some("too_large") => Err(("mail-send-failed", RAW_TOO_LARGE)),
@@ -688,7 +649,7 @@ fn sha256_hex(parts: &[&str]) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn sha256_bytes_hex(bytes: &[u8]) -> String {
+pub fn sha256_bytes_hex(bytes: &[u8]) -> String {
     let mut hash = Sha256::new();
     hash.update(bytes);
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
@@ -725,339 +686,20 @@ fn compose_plain_mime(
     format!("{}\r\n\r\n{}", head.join("\r\n"), crlf(body))
 }
 
-/// Builds the forwarded `multipart/mixed` message as raw bytes so non-UTF-8 8-bit originals
-/// are embedded verbatim as `message/rfc822` without lossy UTF-8 conversion.
-fn compose_forward_mime_bytes(
-    to: &[String],
-    cc: &[String],
-    subject: &str,
-    note: &str,
-    raw_original: &[u8],
-) -> Vec<u8> {
-    let raw_hash = sha256_bytes_hex(raw_original);
-    let tag = &sha256_hex(&[note, &raw_hash])[..16];
-    let boundary = format!("moss-fwd-{tag}");
-    let mut head = vec![format!("To: {}", to.join(", "))];
-    if !cc.is_empty() {
-        head.push(format!("Cc: {}", cc.join(", ")));
-    }
-    head.push(format!("Subject: {}", subject_header(subject)));
-    head.push("MIME-Version: 1.0".into());
-    head.push(format!(
-        "Content-Type: multipart/mixed; boundary=\"{boundary}\""
-    ));
-    let mut out = Vec::with_capacity(raw_original.len() + note.len() + 512);
-    out.extend_from_slice(head.join("\r\n").as_bytes());
-    out.extend_from_slice(b"\r\n\r\n--");
-    out.extend_from_slice(boundary.as_bytes());
-    out.extend_from_slice(
-        b"\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n",
-    );
-    out.extend_from_slice(crlf(note).as_bytes());
-    out.extend_from_slice(b"\r\n--");
-    out.extend_from_slice(boundary.as_bytes());
-    out.extend_from_slice(
-        b"\r\nContent-Type: message/rfc822\r\nContent-Disposition: attachment; filename=\"forwarded-message.eml\"\r\n\r\n",
-    );
-    out.extend_from_slice(raw_original);
-    out.extend_from_slice(b"\r\n--");
-    out.extend_from_slice(boundary.as_bytes());
-    out.extend_from_slice(b"--\r\n");
-    out
-}
-
-fn split_headers_and_body(raw: &[u8]) -> (&[u8], &[u8]) {
-    if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-        (&raw[..pos], &raw[pos + 4..])
-    } else if let Some(pos) = raw.windows(2).position(|w| w == b"\n\n") {
-        (&raw[..pos], &raw[pos + 2..])
-    } else {
-        (raw, &[])
-    }
-}
-
-fn unfold_headers(header_bytes: &[u8]) -> Vec<(String, String)> {
-    let text = String::from_utf8_lossy(header_bytes);
-    let mut headers: Vec<(String, String)> = Vec::new();
-    for line in text.split('\n') {
-        let line = line.trim_end_matches('\r');
-        if line.starts_with([' ', '\t']) {
-            if let Some(last) = headers.last_mut() {
-                last.1.push(' ');
-                last.1.push_str(line.trim());
-            }
-        } else if let Some((k, v)) = line.split_once(':') {
-            headers.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
-        }
-    }
-    headers
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
-                out.push((h << 4) | l);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn decode_rfc2047(input: &str) -> String {
-    let mut out = String::new();
-    let mut rest = input;
-    while let Some(start) = rest.find("=?") {
-        let before = &rest[..start];
-        if !before.trim().is_empty() || out.is_empty() {
-            out.push_str(before);
-        }
-        let after_start = &rest[start + 2..];
-        let Some(end) = after_start.find("?=") else {
-            out.push_str(&rest[start..]);
-            return out;
-        };
-        let token = &after_start[..end];
-        let mut parts = token.splitn(3, '?');
-        let (_charset, enc, payload) = (parts.next(), parts.next(), parts.next());
-        let decoded = match (enc.map(|e| e.to_ascii_uppercase()).as_deref(), payload) {
-            (Some("B"), Some(p)) => base64_decode_any(p)
-                .map(|b| String::from_utf8_lossy(&b).into_owned()),
-            (Some("Q"), Some(p)) => {
-                let bytes = p.as_bytes();
-                let mut buf = Vec::with_capacity(bytes.len());
-                let mut i = 0;
-                while i < bytes.len() {
-                    if bytes[i] == b'_' {
-                        buf.push(b' ');
-                        i += 1;
-                    } else if bytes[i] == b'=' && i + 2 < bytes.len() {
-                        if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
-                            buf.push((h << 4) | l);
-                            i += 3;
-                            continue;
-                        }
-                        buf.push(bytes[i]);
-                        i += 1;
-                    } else {
-                        buf.push(bytes[i]);
-                        i += 1;
-                    }
-                }
-                Some(String::from_utf8_lossy(&buf).into_owned())
-            }
-            _ => None,
-        };
-        match decoded {
-            Some(text) => out.push_str(&text),
-            None => out.push_str(&rest[start..start + 2 + end + 2]),
-        }
-        rest = &after_start[end + 2..];
-    }
-    out.push_str(rest);
-    out
-}
-
-/// Parses `; key=val` MIME header parameters, respecting quoted strings.
-fn mime_params(header_value: &str) -> Vec<(String, String)> {
-    let mut params = Vec::new();
-    let mut segments = Vec::new();
-    let mut current = String::new();
-    let mut in_quotes = false;
-    let mut escaped = false;
-    for ch in header_value.chars() {
-        if escaped {
-            current.push(ch);
-            escaped = false;
-            continue;
-        }
-        if ch == '\\' && in_quotes {
-            escaped = true;
-            continue;
-        }
-        if ch == '"' {
-            in_quotes = !in_quotes;
-            current.push(ch);
-            continue;
-        }
-        if ch == ';' && !in_quotes {
-            segments.push(std::mem::take(&mut current));
-            continue;
-        }
-        current.push(ch);
-    }
-    segments.push(current);
-
-    for seg in segments.into_iter().skip(1) {
-        if let Some((k, v)) = seg.split_once('=') {
-            let key = k.trim().to_ascii_lowercase();
-            let raw_val = v.trim();
-            let val = if raw_val.starts_with('"') && raw_val.ends_with('"') && raw_val.len() >= 2 {
-                raw_val[1..raw_val.len() - 1].to_string()
-            } else {
-                raw_val.to_string()
-            };
-            params.push((key, val));
-        }
-    }
-    params
-}
-
-/// Resolves a MIME parameter such as `filename` or `name`, supporting RFC 5987 (`key*=`),
-/// RFC 2231 continuations (`key*0*=`, `key*1=`), and RFC 2047 encoded-words (`=?UTF-8?B?...?=`).
-fn resolve_mime_param(params: &[(String, String)], base: &str) -> Option<String> {
-    let ext_key = format!("{base}*");
-    if let Some((_, val)) = params.iter().find(|(k, _)| k == &ext_key) {
-        let stripped = val.splitn(3, '\'').nth(2).unwrap_or(val);
-        let decoded = clean(&percent_decode(stripped));
-        if !decoded.is_empty() {
-            return Some(decoded);
-        }
-    }
-    let prefix = format!("{base}*");
-    let mut sections: Vec<(usize, bool, &str)> = Vec::new();
-    for (k, v) in params {
-        if let Some(rest) = k.strip_prefix(&prefix) {
-            if rest.is_empty() {
-                continue;
-            }
-            let (num_str, encoded) = match rest.strip_suffix('*') {
-                Some(n) => (n, true),
-                None => (rest, false),
-            };
-            if let Ok(idx) = num_str.parse::<usize>() {
-                sections.push((idx, encoded, v.as_str()));
-            }
-        }
-    }
-    if !sections.is_empty() {
-        sections.sort_by_key(|(idx, _, _)| *idx);
-        let mut combined = String::new();
-        for (i, (_, encoded, val)) in sections.into_iter().enumerate() {
-            if encoded {
-                let piece = if i == 0 {
-                    val.splitn(3, '\'').nth(2).unwrap_or(val)
-                } else {
-                    val
-                };
-                combined.push_str(&percent_decode(piece));
-            } else {
-                combined.push_str(val);
-            }
-        }
-        let cleaned = clean(&decode_rfc2047(&combined));
-        if !cleaned.is_empty() {
-            return Some(cleaned);
-        }
-    }
-    if let Some((_, val)) = params.iter().find(|(k, _)| k == base) {
-        let decoded = clean(&decode_rfc2047(val));
-        if !decoded.is_empty() {
-            return Some(decoded);
-        }
-    }
-    None
-}
-
-fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return None;
-    }
-    haystack.windows(needle.len()).position(|w| w == needle)
-}
-
-/// Walks MIME part headers ONLY (never message body text) to list attachment filenames.
-/// Supports folded headers, `filename=`, `filename*=`, `filename*0*=`, `Content-Type` `name=`,
-/// and RFC 2047 encoded-words.
-fn extract_attachment_names(raw: &[u8]) -> Vec<String> {
-    fn walk(part: &[u8], depth: usize, names: &mut Vec<String>) {
-        if depth > 8 {
-            return;
-        }
-        let (header_bytes, body_bytes) = split_headers_and_body(part);
-        let headers = unfold_headers(header_bytes);
-        let content_type = headers
-            .iter()
-            .find(|(k, _)| k == "content-type")
-            .map(|(_, v)| v.as_str())
-            .unwrap_or("");
-        let content_disp = headers
-            .iter()
-            .find(|(k, _)| k == "content-disposition")
-            .map(|(_, v)| v.as_str())
-            .unwrap_or("");
-
-        let ct_lower = content_type
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
-        let ct_params = mime_params(content_type);
-        let cd_params = mime_params(content_disp);
-
-        if ct_lower.starts_with("multipart/") {
-            if let Some((_, boundary)) = ct_params.iter().find(|(k, _)| k == "boundary") {
-                if !boundary.is_empty() {
-                    let marker = format!("--{boundary}");
-                    let marker_bytes = marker.as_bytes();
-                    let mut rest = body_bytes;
-                    while let Some(pos) = find_bytes(rest, marker_bytes) {
-                        let after = &rest[pos + marker_bytes.len()..];
-                        if after.starts_with(b"--") {
-                            break;
-                        }
-                        let after = after
-                            .strip_prefix(b"\r\n")
-                            .or_else(|| after.strip_prefix(b"\n"))
-                            .unwrap_or(after);
-                        let next_pos = find_bytes(after, marker_bytes).unwrap_or(after.len());
-                        let child = &after[..next_pos];
-                        let child = child
-                            .strip_suffix(b"\r\n")
-                            .or_else(|| child.strip_suffix(b"\n"))
-                            .unwrap_or(child);
-                        walk(child, depth + 1, names);
-                        rest = &after[next_pos..];
-                    }
-                }
-            }
-            return;
-        }
-
-        let filename = resolve_mime_param(&cd_params, "filename")
-            .or_else(|| resolve_mime_param(&ct_params, "name"));
-        if let Some(name) = filename {
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-    }
-
-    let mut names = Vec::new();
-    walk(raw, 0, &mut names);
-    names
-}
-
-enum MimePayload {
-    Text(String),
-    Bytes(Vec<u8>),
+enum ComposeAction {
+    Plain {
+        mime: String,
+        thread_id: Option<String>,
+        draft: bool,
+    },
+    ForwardHost {
+        message_id: String,
+        to: Vec<String>,
+        cc: Vec<String>,
+        subject: String,
+        note: String,
+        expected_raw_hash: String,
+    },
 }
 
 struct PreparedCompose {
@@ -1066,9 +708,7 @@ struct PreparedCompose {
     fields: Vec<Value>,
     content: Option<String>,
     version: String,
-    mime: MimePayload,
-    thread_id: Option<String>,
-    draft: bool,
+    action: ComposeAction,
     mode: &'static str,
     fail_msg: &'static str,
 }
@@ -1106,9 +746,11 @@ fn build_compose(
                 fields,
                 content: Some(body.clone()),
                 version,
-                mime: MimePayload::Text(compose_plain_mime(&to, &cc, &subject, None, &[], &body)),
-                thread_id: None,
-                draft,
+                action: ComposeAction::Plain {
+                    mime: compose_plain_mime(&to, &cc, &subject, None, &[], &body),
+                    thread_id: None,
+                    draft,
+                },
                 mode: if draft { "drafted" } else { "sent" },
                 fail_msg: if draft { DRAFT_FAILED } else { SEND_NEW_FAILED },
             }))
@@ -1187,9 +829,11 @@ fn build_compose(
                 fields,
                 content: Some(body),
                 version,
-                mime: MimePayload::Text(mime),
-                thread_id: Some(saved.thread_id),
-                draft: false,
+                action: ComposeAction::Plain {
+                    mime,
+                    thread_id: Some(saved.thread_id),
+                    draft: false,
+                },
                 mode: "sent",
                 fail_msg: FAILED,
             }))
@@ -1202,12 +846,10 @@ fn build_compose(
                 Ok(msg) => msg,
                 Err(err) => return Ok(Err(err)),
             };
-            let raw_original =
-                match fetch_raw_message(host, &saved.account_id, &saved.external_id)? {
-                    Ok(raw) => raw,
-                    Err(err) => return Ok(Err(err)),
-                };
-            let attachments = extract_attachment_names(&raw_original);
+            let raw_meta = match fetch_raw_meta(host, &saved.account_id, &saved.external_id)? {
+                Ok(meta) => meta,
+                Err(err) => return Ok(Err(err)),
+            };
             let fwd_subject = if saved.subject.to_ascii_lowercase().starts_with("fwd:")
                 || saved.subject.to_ascii_lowercase().starts_with("fw:")
             {
@@ -1217,7 +859,6 @@ fn build_compose(
             };
             let to_header = to.join(", ");
             let cc_header = cc.join(", ");
-            let raw_hash = sha256_bytes_hex(&raw_original);
             let version = sha256_hex(&[
                 tool,
                 &saved.account_id,
@@ -1226,7 +867,7 @@ fn build_compose(
                 &cc_header,
                 &fwd_subject,
                 &note,
-                &raw_hash,
+                &raw_meta.raw_hash,
             ]);
             let mut fields = vec![json!({"label": "To", "value": to_header})];
             if !cc_header.is_empty() {
@@ -1244,10 +885,10 @@ fn build_compose(
             fields.push(json!({"label": "Forwarding", "value": forwarding}));
             fields.push(json!({
                 "label": "Attachments",
-                "value": if attachments.is_empty() {
+                "value": if raw_meta.attachments.is_empty() {
                     "None".to_string()
                 } else {
-                    attachments.join(", ")
+                    raw_meta.attachments.join(", ")
                 }
             }));
             let content = if note.trim().is_empty() {
@@ -1255,16 +896,20 @@ fn build_compose(
             } else {
                 Some(note.clone())
             };
-            let mime = compose_forward_mime_bytes(&to, &cc, &fwd_subject, &note, &raw_original);
             Ok(Ok(PreparedCompose {
                 account_id: saved.account_id,
                 title: "Forward this email?",
                 fields,
                 content,
                 version,
-                mime: MimePayload::Bytes(mime),
-                thread_id: None,
-                draft: false,
+                action: ComposeAction::ForwardHost {
+                    message_id: saved.external_id,
+                    to,
+                    cc,
+                    subject: fwd_subject,
+                    note,
+                    expected_raw_hash: raw_meta.raw_hash,
+                },
                 mode: "forwarded",
                 fail_msg: FORWARD_FAILED,
             }))
@@ -1318,27 +963,52 @@ pub fn run_compose(
             COMPOSE_CHANGED,
         ));
     }
-    let resource = if prepared.draft {
-        "connectors.write-gmail-draft"
-    } else {
-        "connectors.write-gmail-send"
+    let (resource, params) = match prepared.action {
+        ComposeAction::Plain {
+            mime,
+            thread_id,
+            draft,
+        } => {
+            let resource = if draft {
+                "connectors.write-gmail-draft"
+            } else {
+                "connectors.write-gmail-send"
+            };
+            let mut params = json!({
+                "accountId": prepared.account_id,
+                "mime": mime,
+            });
+            if let Some(thread) = thread_id {
+                params["threadId"] = json!(thread);
+            }
+            (resource, params)
+        }
+        ComposeAction::ForwardHost {
+            message_id,
+            to,
+            cc,
+            subject,
+            note,
+            expected_raw_hash,
+        } => (
+            "connectors.write-gmail-forward",
+            json!({
+                "accountId": prepared.account_id,
+                "messageId": message_id,
+                "to": to,
+                "cc": cc,
+                "subject": subject,
+                "note": note,
+                "expectedRawHash": expected_raw_hash,
+            }),
+        ),
     };
-    let mut params = match prepared.mime {
-        MimePayload::Text(text) => json!({
-            "accountId": prepared.account_id,
-            "mime": text,
-        }),
-        MimePayload::Bytes(bytes) => json!({
-            "accountId": prepared.account_id,
-            "mimeBase64": base64url_encode(&bytes),
-        }),
-    };
-    if let Some(thread) = prepared.thread_id {
-        params["threadId"] = json!(thread);
-    }
     let wrote = kv(host, "set", resource, params)?;
     Ok(match wrote["result"].as_str() {
         Some("ok") => outcome(true, prepared.mode, None),
+        Some("changed") => compose_err(prepared.mode, "mail-send-failed", COMPOSE_CHANGED),
+        Some("too_large") => compose_err(prepared.mode, "mail-send-failed", RAW_TOO_LARGE),
+        Some("gone") => compose_err(prepared.mode, "email-message-not-found", GONE),
         Some("inactive") => compose_err(prepared.mode, "mail-connection-missing", CONNECT),
         Some("auth_failed") => compose_err(prepared.mode, "mail-connection-missing", REFRESH),
         _ => compose_err(prepared.mode, "mail-send-failed", prepared.fail_msg),
@@ -1355,7 +1025,7 @@ mod compose_tests {
         grants: Value,
         message: Value,
         profile_email: String,
-        raw_message: Vec<u8>,
+        raw_reply: Value,
         calls: RefCell<Vec<(String, String, Value)>>,
     }
 
@@ -1386,18 +1056,12 @@ mod compose_tests {
                     "references": ["m-0@example.com"]
                 }),
                 profile_email: "bob@example.com".into(),
-                raw_message: concat!(
-                    "From: Ann <ann@example.com>\r\n",
-                    "To: Bob <bob@example.com>\r\n",
-                    "Subject: Quarterly review\r\n",
-                    "Content-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n",
-                    "--b1\r\nContent-Type: text/plain\r\n\r\nOriginal body.\r\n",
-                    "--b1\r\nContent-Type: application/pdf; name=\"report.pdf\"\r\n",
-                    "Content-Disposition: attachment; filename=\"report.pdf\"\r\n\r\nPDFBYTES\r\n",
-                    "--b1--\r\n"
-                )
-                .as_bytes()
-                .to_vec(),
+                raw_reply: json!({
+                    "result": "ok",
+                    "attachments": ["report.pdf"],
+                    "rawHash": "hash-orig-1",
+                    "threadId": "thr-42"
+                }),
                 calls: RefCell::new(Vec::new()),
             }
         }
@@ -1445,12 +1109,10 @@ mod compose_tests {
                 ("kv", "connectors.write-gmail-profile") => {
                     Ok(json!({"result": "ok", "emailAddress": self.profile_email}))
                 }
-                ("kv", "connectors.write-gmail-get-raw") => Ok(json!({
-                    "result": "ok",
-                    "rawBase64": base64url_encode(&self.raw_message),
-                    "threadId": "thr-42"
-                })),
-                ("kv", "connectors.write-gmail-send") | ("kv", "connectors.write-gmail-draft") => {
+                ("kv", "connectors.write-gmail-get-raw") => Ok(self.raw_reply.clone()),
+                ("kv", "connectors.write-gmail-send")
+                | ("kv", "connectors.write-gmail-draft")
+                | ("kv", "connectors.write-gmail-forward") => {
                     Ok(json!({"result": "ok", "id": "gm-sent-1"}))
                 }
                 _ => Err(moss_module_sdk::Error::new("unexpected call")),
@@ -1552,7 +1214,7 @@ mod compose_tests {
     }
 
     #[test]
-    fn forward_attaches_original_as_message_rfc822_and_lists_attachments_on_card() {
+    fn forward_delegates_raw_build_to_host_and_lists_attachments_on_card() {
         let h = FakeHost::google();
         let params = json!({
             "cacheMessageId": "c1",
@@ -1572,69 +1234,27 @@ mod compose_tests {
         assert_eq!(sent["data"]["ok"], true);
         let writes = h.writes();
         assert_eq!(writes.len(), 1);
-        assert_eq!(writes[0].0, "connectors.write-gmail-send");
-        assert!(writes[0].1.get("threadId").is_none());
-        let mime_bytes = base64_decode_any(writes[0].1["mimeBase64"].as_str().unwrap()).unwrap();
-        let mime = String::from_utf8(mime_bytes).unwrap();
-        assert!(mime.contains("Content-Type: multipart/mixed;"));
-        assert!(mime.contains("Content-Type: message/rfc822\r\n"));
-        assert!(mime.contains("Passing this along."));
-        assert!(mime.contains("Original body."));
-        assert!(mime.contains("filename=\"report.pdf\""));
+        assert_eq!(writes[0].0, "connectors.write-gmail-forward");
+        assert_eq!(writes[0].1["messageId"], "gm-1");
+        assert_eq!(writes[0].1["to"], json!(["elena@example.com"]));
+        assert_eq!(writes[0].1["subject"], "Fwd: Quarterly review");
+        assert_eq!(writes[0].1["note"], "Passing this along.");
+        assert_eq!(writes[0].1["expectedRawHash"], "hash-orig-1");
     }
 
     #[test]
-    fn attachment_parser_reads_only_mime_headers_and_handles_encoded_and_legacy_names() {
-        let raw = concat!(
-            "From: Ann <ann@example.com>\r\n",
-            "Subject: Files\r\n",
-            "Content-Type: multipart/mixed; boundary=\"mix\"\r\n\r\n",
-            "--mix\r\n",
-            "Content-Type: text/plain; charset=UTF-8\r\n\r\n",
-            "Spoofed text in body: filename=\"fake-invoice.pdf\"\r\n",
-            "--mix\r\n",
-            "Content-Type: application/pdf\r\n",
-            "Content-Disposition: attachment;\r\n filename*=UTF-8''r%C3%A9sum%C3%A9.pdf\r\n\r\n",
-            "PDF1\r\n",
-            "--mix\r\n",
-            "Content-Type: application/pdf; name=\"legacy-scan.pdf\"\r\n\r\n",
-            "PDF2\r\n",
-            "--mix\r\n",
-            "Content-Type: application/octet-stream\r\n",
-            "Content-Disposition: attachment; filename=\"=?UTF-8?B?cmVwb3J0LnBkZg==?=\"\r\n\r\n",
-            "PDF3\r\n",
-            "--mix--\r\n"
-        );
-        let names = extract_attachment_names(raw.as_bytes());
-        assert_eq!(
-            names,
-            vec!["résumé.pdf", "legacy-scan.pdf", "report.pdf"]
-        );
-    }
-
-    #[test]
-    fn forward_preserves_non_utf8_bytes_verbatim_without_lossy_replacement() {
+    fn forward_over_size_limit_returns_friendly_error_before_card() {
         let mut h = FakeHost::google();
-        let mut raw = b"From: Ann <ann@example.com>\r\nContent-Type: text/plain; charset=ISO-8859-1\r\n\r\nCaf".to_vec();
-        raw.push(0xE9); // Latin-1 'é'
-        raw.extend_from_slice(b" menu\r\n");
-        h.raw_message = raw.clone();
-
+        h.raw_reply = json!({"result": "too_large"});
         let params = json!({
             "cacheMessageId": "c1",
             "to": ["elena@example.com"],
-            "note": "Menu attached."
+            "note": "Big file"
         });
-        let card = prepare_compose(&h, "email.forward", &params).unwrap();
-        let ver = card["version"].as_str().unwrap();
-        let sent = run_compose(&h, "email.forward", &params, Some(ver)).unwrap();
-        assert_eq!(sent["data"]["ok"], true);
-        let mime_bytes =
-            base64_decode_any(h.writes()[0].1["mimeBase64"].as_str().unwrap()).unwrap();
-        assert!(
-            mime_bytes.windows(raw.len()).any(|w| w == raw.as_slice()),
-            "raw Latin-1 bytes must survive intact"
-        );
+        let err = prepare_compose(&h, "email.forward", &params).unwrap_err();
+        assert_eq!(err.status, 409);
+        assert_eq!(err.message, RAW_TOO_LARGE);
+        assert!(h.writes().is_empty());
     }
 
     #[test]
