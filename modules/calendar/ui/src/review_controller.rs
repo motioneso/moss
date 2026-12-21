@@ -97,8 +97,12 @@ impl Controller {
                     s.notice = Some(
                         if status == 409 {
                             match action {
-                                Action::Confirm => "The confirmation expired. Review your choices and save again.",
-                                Action::Retry => "These items can no longer be retried. Review the latest plan.",
+                                Action::Confirm => {
+                                    "The confirmation expired. Review your choices and save again."
+                                }
+                                Action::Retry => {
+                                    "These items can no longer be retried. Review the latest plan."
+                                }
                                 _ => "The saved plan changed. Choices kept; review and save again.",
                             }
                         } else {

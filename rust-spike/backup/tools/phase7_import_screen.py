@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from phase7_backup_engine import REPO, EXE, expect, fail  # noqa: E402
 from phase7_restore_new_machine import RestoreRunner, build as restore_build, wait_http  # noqa: E402
-from phase7_docker_export import Stack, command  # noqa: E402
+from phase7_docker_export import Stack, command, expect_export  # noqa: E402
 from phase7_docker_import import binary  # noqa: E402
 
 
@@ -55,7 +55,7 @@ class ScreenRunner(RestoreRunner):
                                {"container": worker, "target": "/data/vaults", "disposition": "reconstructed", "reason": "same source vault"}]}
             archive = self.scratch / "move.mossbak"
             result, words = stack.run_export(plan, archive)
-            expect(result.returncode == 0 and bool(words), "throwaway Docker source exports for the screen proof")
+            expect_export(result, words, "throwaway Docker source exports for the screen proof")
             stack.assert_fenced([app, worker, db])
             words = words.decode().split()
             damaged = self.scratch / "damaged.mossbak"
