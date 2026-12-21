@@ -21,15 +21,21 @@ fn meeting_id(parameters: &Value) -> Option<String> {
 
 /// True when the meeting exists and belongs to the signed-in person.
 pub fn available<H: Host + ?Sized>(host: &H, parameters: &Value) -> Result<Value> {
-    let Some(id) = meeting_id(parameters) else { return Ok(json!({"available": false})) };
+    let Some(id) = meeting_id(parameters) else {
+        return Ok(json!({"available": false}));
+    };
     Ok(json!({"available": Records::new(host).row(&id)?.is_some()}))
 }
 
 /// The transcript Chat may quote, plus the personal notes and their revision. A meeting with no
 /// transcript yet answers with an empty snapshot. A meeting that is not visible answers null.
 pub fn snapshot<H: Host + ?Sized>(host: &H, parameters: &Value) -> Result<Value> {
-    let Some(id) = meeting_id(parameters) else { return Ok(json!({"snapshot": null})) };
-    let Some(row) = Records::new(host).row(&id)? else { return Ok(json!({"snapshot": null})) };
+    let Some(id) = meeting_id(parameters) else {
+        return Ok(json!({"snapshot": null}));
+    };
+    let Some(row) = Records::new(host).row(&id)? else {
+        return Ok(json!({"snapshot": null}));
+    };
     let record = crate::records::Snapshot::from_row(&row)?;
     let (owner, body) = match open(host, &id)? {
         Ok((state, ledger)) => {
@@ -70,8 +76,12 @@ fn empty() -> Value {
 
 /// The exact text a citation points at, or null when the meeting, revision or range is not there.
 pub fn evidence<H: Host + ?Sized>(host: &H, parameters: &Value) -> Result<Value> {
-    let Some(id) = meeting_id(parameters) else { return Ok(json!({"evidence": null})) };
-    let Ok((_, ledger)) = open(host, &id)? else { return Ok(json!({"evidence": null})) };
+    let Some(id) = meeting_id(parameters) else {
+        return Ok(json!({"evidence": null}));
+    };
+    let Ok((_, ledger)) = open(host, &id)? else {
+        return Ok(json!({"evidence": null}));
+    };
     let number = |key: &str| parameters[key].as_i64().unwrap_or(0);
     let found = transcript::evidence(
         &ledger,
@@ -80,7 +90,9 @@ pub fn evidence<H: Host + ?Sized>(host: &H, parameters: &Value) -> Result<Value>
         number("startCharacter"),
         number("endCharacter"),
     );
-    Ok(json!({"evidence": found.map(|(segment, excerpt)| json!({"segment": segment, "excerpt": excerpt}))}))
+    Ok(
+        json!({"evidence": found.map(|(segment, excerpt)| json!({"segment": segment, "excerpt": excerpt}))}),
+    )
 }
 
 /// Asks Chat to remove the meeting's threads before the record goes. The host answers every
