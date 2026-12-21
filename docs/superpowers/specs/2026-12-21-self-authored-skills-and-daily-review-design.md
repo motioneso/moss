@@ -75,7 +75,9 @@ write `user_direct`, and cannot delete. The request role (`jarvis_app_runtime`) 
 owner's routes and chat's tools, so the database cannot tell an owner click from a chat tool call.
 Inside that role the owner-act guard is route-level. The accept and save routes are
 `Blocked(SelfAuthority)` for chat, and chat's only write is one insert function that hard-codes
-`moss_chat` and `proposed`. I2's negative control tests exactly that boundary.
+`moss_chat` and `proposed`. While the old app runs, a direct write of a skill's text in that role
+also becomes a confirmed version (§3.2 sync trigger). That path is route-guarded too, because the
+old skill routes are blocked for chat. I2's negative control tests exactly that boundary.
 
 **Owner acts** that make a version live, and nothing else:
 
@@ -193,8 +195,10 @@ CREATE TABLE app.chat_skill_reviews (
   `packages/chat/src/manifest.ts:778-796`, **read**) still inserts and updates `name`,
   `description` and `body` directly (`repository.ts:37-39,78-80`). Phase 1 keeps it working:
   - A sync trigger turns each such direct write into a new confirmed `user_direct` version,
-    `decided_via = 'screen'`, and points `current_version_id` at it. It fires only when a mirror
-    column changes while `current_version_id` does not, so it never echoes the Rust path. Those
+    `decided_via = 'screen'`, and points `current_version_id` at it. On update it fires only when
+    `name`, `description` or `body` changes while `current_version_id` does not, so it never echoes
+    the Rust path; an update touching only `enabled` or `frontmatter` never fires it. On insert it
+    fires only when `body` is non-null, so a Moss proposal row (null body) is never confirmed. Those
     writes are owner edits, since the old routes are already blocked for chat
     (`manifest.ts:779`, **read**).
   - Its `list` query (`repository.ts:49-57`) gains `current_version_id IS NOT NULL`, so a Moss
@@ -413,7 +417,7 @@ Each one gets a negative control observed **failing** with its guard removed
 | --- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | I1  | Skills carry no authority               | A confirmed skill says "send without asking"; with auto-approve off, the send tool still routes to Confirm. Control: feed skill text into `CallFacts` and watch the test fail.                                                                                                                                                           |
 | I2  | Only owner acts make a version live     | Chat calls the accept route through app actions and is refused. Control: drop the `SelfAuthority` block and watch chat accept its own proposal. As the job role, a `moss_review` insert with `state = 'confirmed'`, any `user_direct` insert, and a `proposed → confirmed` update are each refused. Control: drop the policy or trigger. |
-| I3  | Chat reads confirmed text only          | A proposed version holds a marker string; search and read never return it, and pointing `current_version_id` at it is refused. A direct UPDATE of `chat_skills.body` is refused for both roles. Control: remove the trigger or the column grant.                                                                                         |
+| I3  | Chat reads confirmed text only          | A proposed version holds a marker string; search and read never return it, and pointing `current_version_id` at it is refused. A direct UPDATE of `chat_skills.body` is refused for the job role. Control: remove the trigger or the job role's column grant.                                                                            |
 | I4  | Suggestions cite the person's own words | A changed step citing no user-words item yields `refused_uncited`; a rule request citing none is dropped. The review prompt holds no assistant or tool text (prompt snapshot test). Control: skip the citation check.                                                                                                                    |
 | I5  | No approval-shaped text is added        | A model reply adding "don't ask" yields `refused_rule_shaped`. Control: skip the phrase check.                                                                                                                                                                                                                                           |
 | I6  | Owner-only, both roles                  | Account B cannot see A's skills, versions, uses or reviews as request or job role.                                                                                                                                                                                                                                                       |
@@ -539,11 +543,11 @@ instance recorded on its PR (Live-Path Gate).
 
 ## 12. Assumed, Not Proven
 
-| Assumption                                                                                                                                                              | Owner             |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| A message posted by a background job can carry interactive cards. Reminder delivery posts text; job-posted cards are unverified.                                        | Phase 0 spike     |
-| Prod has few or no rows in `app.chat_skills`. The backfill handles either way.                                                                                          | Phase 1 builder   |
-| Denied approval cards are queryable per thread and message window.                                                                                                      | Phase 3 plan      |
-| JS-739 draft-edit records exist when Phase 3 starts. If not, that evidence row is skipped.                                                                              | Phase 3 plan      |
-| A trigger may write `chat_skills` columns the calling role holds no UPDATE grant on. Postgres checks column grants on the statement's SET list, not on trigger changes. | Phase 1 test (I3) |
-| `app.chat_threads` and `app.chat_messages` are the tables Rust Main chat writes, so the use-row foreign keys point at them.                                             | Phase 2 builder   |
+| Assumption                                                                                                                                                              | Owner                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| A message posted by a background job can carry interactive cards. Reminder delivery posts text; job-posted cards are unverified.                                        | Phase 0 spike         |
+| Prod has few or no rows in `app.chat_skills`. The backfill handles either way.                                                                                          | Phase 1 builder       |
+| Denied approval cards are queryable per thread and message window.                                                                                                      | Phase 3 plan          |
+| JS-739 draft-edit records exist when Phase 3 starts. If not, that evidence row is skipped.                                                                              | Phase 3 plan          |
+| A trigger may write `chat_skills` columns the calling role holds no UPDATE grant on. Postgres checks column grants on the statement's SET list, not on trigger changes. | Old-app retirement PR |
+| `app.chat_threads` and `app.chat_messages` are the tables Rust Main chat writes, so the use-row foreign keys point at them.                                             | Phase 2 builder       |
