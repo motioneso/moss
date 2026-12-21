@@ -55,8 +55,11 @@ EXCLUDED = {"moduleCredentials", "memorySearchDocuments", "memoryLegacyFactMigra
 for k, v in named_functions("settings/src/data-export-queries.ts").items():
     if k not in EXCLUDED:
         if k == "preferences":
+            needle = "WHERE owner_user_id = $1::uuid\n    ORDER BY key, id"
+            if needle not in v:
+                sys.exit("preferencesQuery changed shape; update internal-key exclusion patch")
             v = v.replace(
-                "WHERE owner_user_id = $1::uuid\n    ORDER BY key, id",
+                needle,
                 "WHERE owner_user_id = $1::uuid\n"
                 "      AND key NOT LIKE 'chat.active\\_job:%' ESCAPE '\\'\n"
                 "      AND key NOT LIKE 'chat.queued\\_msg:%' ESCAPE '\\'\n"

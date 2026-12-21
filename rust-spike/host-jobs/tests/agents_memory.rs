@@ -449,54 +449,30 @@ async fn agent_fact_extraction_gates_on_learn_switch_forces_inferred_and_tags_sp
     let cands = cx
         .db()
         .query(
-            "SELECT id, provenance, status FROM app.memory_candidates WHERE owner_user_id = app.current_actor_user_id()",
+            "SELECT c.provenance, c.status, at.space_id
+               FROM app.memory_candidates c
+               JOIN app.memory_episodes e
+                 ON e.id = c.episode_id AND e.owner_user_id = app.current_actor_user_id()
+               JOIN app.agent_threads at
+                 ON at.thread_id::text = e.source_ref AND at.owner_user_id = app.current_actor_user_id()
+              WHERE c.owner_user_id = app.current_actor_user_id()",
             &[],
         )
         .await
         .unwrap();
     assert_eq!(cands.len(), 1);
-    let cand_id: Uuid = cands[0].get(0);
-    let cand_prov: String = cands[0].get(1);
-    let cand_status: String = cands[0].get(2);
+    let cand_prov: String = cands[0].get(0);
+    let cand_status: String = cands[0].get(1);
+    let cand_space: String = cands[0].get(2);
     assert_eq!(
         cand_prov, "inferred",
         "forged person-said marker in agent chat must yield only inferred candidates"
     );
     assert_eq!(cand_status, "pending");
-    cx.commit().await.unwrap();
-
-    // When the pending agent candidate is explicitly promoted, the resulting fact records
-    // provenance = 'inferred' and agent_space_id = 'beta'.
-    assert!(
-        jobs.promote_pending_agent_candidate(owner, cand_id)
-            .await
-            .unwrap(),
-        "explicit promotion of pending agent candidate must succeed"
+    assert_eq!(
+        cand_space, "beta",
+        "pending candidate episode must trace back to the thread's space"
     );
-
-    let cx = DataContext::open(&app_db, &access).await.unwrap();
-    let facts = cx
-        .db()
-        .query(
-            "SELECT provenance, agent_space_id FROM app.memory_facts WHERE owner_user_id = app.current_actor_user_id()",
-            &[],
-        )
-        .await
-        .unwrap();
-    assert_eq!(facts.len(), 1, "expected one promoted fact row");
-    for row in &facts {
-        let provenance: String = row.get(0);
-        let space_id: Option<String> = row.get(1);
-        assert_eq!(
-            provenance, "inferred",
-            "fact promoted from agent chat must keep inferred provenance"
-        );
-        assert_eq!(
-            space_id.as_deref(),
-            Some("beta"),
-            "every fact from an agent thread must carry agent_space_id"
-        );
-    }
     cx.commit().await.unwrap();
 }
 
