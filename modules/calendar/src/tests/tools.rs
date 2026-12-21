@@ -703,7 +703,81 @@ mod provider {
             calls[1],
             (
                 "rescheduleCalendarEvent".to_string(),
-                json!({"eventRef":"abc","newStart":"2026-11-12T09:00:00.000Z","newEnd":"2026-11-12T11:00:00.000Z"})
+                json!({"eventRef":"abc","allowGuests":true,"newStart":"2026-11-12T09:00:00.000Z","newEnd":"2026-11-12T11:00:00.000Z"})
+            )
+        );
+    }
+
+    #[test]
+    fn create_forwards_explicit_end_where_notes_and_guests() {
+        let host = Recorder(RefCell::new(vec![]));
+        let out = run(
+            &host,
+            "calendar.createEvent",
+            json!({
+                "title": "Design review",
+                "start": "2026-11-12T14:00:00Z",
+                "end": "2026-11-12T15:30:00Z",
+                "where": "Room 3",
+                "notes": "Bring slides",
+                "guests": ["alice@example.com"]
+            }),
+        );
+        assert_eq!(out["data"]["created"], true);
+        let calls = host.0.borrow();
+        assert_eq!(calls[0].0, "createCalendarEvent");
+        assert_eq!(
+            calls[0].1,
+            json!({
+                "windowStart": "2026-11-12T14:00:00.000Z",
+                "windowEnd": "2026-11-12T15:30:00.000Z",
+                "durationMinutes": 90,
+                "title": "Design review",
+                "location": "Room 3",
+                "description": "Bring slides",
+                "guests": ["alice@example.com"]
+            })
+        );
+    }
+
+    #[test]
+    fn respond_invite_and_find_free_time_call_connectors_api() {
+        let host = Recorder(RefCell::new(vec![]));
+        let bad = run(
+            &host,
+            "calendar.respondInvite",
+            json!({"eventRef": "ev-1", "response": "maybe"}),
+        );
+        assert_eq!(bad["data"]["ok"], false);
+        assert!(host.0.borrow().is_empty());
+
+        run(
+            &host,
+            "calendar.respondInvite",
+            json!({"eventRef": "ev-1", "response": "accepted"}),
+        );
+        run(
+            &host,
+            "calendar.findFreeTime",
+            json!({"date": "2026-11-12", "durationMinutes": 45}),
+        );
+        let calls = host.0.borrow();
+        assert_eq!(
+            calls[0],
+            (
+                "respondCalendarInvite".to_string(),
+                json!({"eventRef": "ev-1", "response": "accepted"})
+            )
+        );
+        assert_eq!(
+            calls[1],
+            (
+                "findCalendarFreeTime".to_string(),
+                json!({
+                    "windowStart": "2026-11-12T09:00:00.000Z",
+                    "windowEnd": "2026-11-12T17:00:00.000Z",
+                    "durationMinutes": 45
+                })
             )
         );
     }

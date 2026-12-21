@@ -170,11 +170,20 @@ fn refused(reply: &Reply, operation: &'static str) -> Failure {
     }
 }
 
-fn calendar_url(config: &GoogleConfig, calendar: &str, tail: &str) -> Result<url::Url> {
+fn calendar_url(
+    config: &GoogleConfig,
+    calendar: &str,
+    tail: &str,
+    send_updates: Option<&str>,
+) -> Result<url::Url> {
+    let mut query = Vec::new();
+    if let Some(updates) = send_updates.filter(|u| matches!(*u, "all" | "externalOnly" | "none")) {
+        query.push(("sendUpdates", updates));
+    }
     list_url(
         config.calendar_base(),
         &format!("calendars/{}{tail}", urlencode(calendar)),
-        &[],
+        &query,
     )
 }
 
@@ -281,7 +290,12 @@ async fn insert(
     if !p["event"].is_object() {
         bail!("Missing event");
     }
-    let url = calendar_url(config, calendar_id(p), "/events")?;
+    let url = calendar_url(
+        config,
+        calendar_id(p),
+        "/events",
+        p["sendUpdates"].as_str(),
+    )?;
     let sent = write(
         cx,
         cipher,
@@ -311,11 +325,27 @@ async fn patch(
     deadline: Instant,
 ) -> Result<Answer> {
     let event = store::text(p, "eventId")?;
-    let body = json!({"start":p["start"],"end":p["end"]});
+    let mut body = serde_json::Map::new();
+    for field in [
+        "start",
+        "end",
+        "summary",
+        "location",
+        "description",
+        "attendees",
+    ] {
+        if let Some(value) = p.get(field).filter(|v| !v.is_null()) {
+            body.insert(field.into(), value.clone());
+        }
+    }
+    if body.is_empty() {
+        bail!("Empty calendar patch");
+    }
     let url = calendar_url(
         config,
         calendar_id(p),
         &format!("/events/{}", urlencode(event)),
+        p["sendUpdates"].as_str(),
     )?;
     let sent = write(
         cx,
@@ -324,7 +354,7 @@ async fn patch(
         GoogleWrite {
             method: Method::PATCH,
             url,
-            body: Some(body),
+            body: Some(Value::Object(body)),
             operation: "calendar-patch",
         },
         deadline,
@@ -349,6 +379,7 @@ async fn delete(
         config,
         calendar_id(p),
         &format!("/events/{}", urlencode(event)),
+        p["sendUpdates"].as_str(),
     )?;
     let sent = write(
         cx,
@@ -491,4 +522,20 @@ async fn file(
         .map_err(|_| Fail::Unreachable);
     let _ = session.logout().await;
     outcome
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+
+    #[test]
+    fn calendar_url_adds_send_updates_only_for_valid_values() {
+        let cfg = GoogleConfig::production();
+        let plain = calendar_url(&cfg, "primary", "/events", None).unwrap();
+        assert!(plain.query().unwrap_or("").is_empty(), "{plain}");
+        let all = calendar_url(&cfg, "primary", "/events", Some("all")).unwrap();
+        assert_eq!(all.query(), Some("sendUpdates=all"));
+        let invalid = calendar_url(&cfg, "primary", "/events", Some("bogus")).unwrap();
+        assert!(invalid.query().unwrap_or("").is_empty(), "{invalid}");
+    }
 }

@@ -134,9 +134,99 @@ fn block_id(
     end: DateTime<Utc>,
     minutes: i64,
     title: &str,
+    location: Option<&str>,
+    description: Option<&str>,
+    guests: &[String],
 ) -> String {
-    let canonical = format!("{account}|{}|{}|{minutes}|{title}", iso(start), iso(end));
+    let mut canonical = format!("{account}|{}|{}|{minutes}|{title}", iso(start), iso(end));
+    if let Some(loc) = location {
+        canonical.push('|');
+        canonical.push_str(loc);
+    }
+    if let Some(desc) = description {
+        canonical.push('|');
+        canonical.push_str(desc);
+    }
+    if !guests.is_empty() {
+        canonical.push('|');
+        canonical.push_str(&guests.join(","));
+    }
     tagged_id("jfb", &canonical)
+}
+
+fn optional_trimmed(input: &Value, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(text) = input.get(*key).and_then(Value::as_str) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn parse_guests(input: &Value) -> Result<Vec<String>> {
+    let Some(raw) = input.get("guests").filter(|v| !v.is_null()) else {
+        return Ok(vec![]);
+    };
+    let list = raw
+        .as_array()
+        .ok_or_else(|| Error::new(400, "guests must be a list of email addresses"))?;
+    if list.len() > 50 {
+        return Err(Error::new(400, "At most 50 guests can be invited at once"));
+    }
+    let mut out = Vec::new();
+    for item in list {
+        let email = item
+            .as_str()
+            .map(str::trim)
+            .filter(|e| {
+                !e.is_empty()
+                    && e.len() <= 254
+                    && !e.chars().any(char::is_whitespace)
+                    && e.split_once('@')
+                        .is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.'))
+            })
+            .ok_or_else(|| Error::new(400, "guests must be valid email addresses"))?;
+        if !out.iter().any(|seen: &String| seen.eq_ignore_ascii_case(email)) {
+            out.push(email.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// True unless the saved event proves zero guests (an explicit count of 0 with no attendees).
+/// Sending `sendUpdates=all` on a guest-less event does no harm, while omitting it when the
+/// saved count is missing leaves guests unnotified.
+fn event_may_have_guests(event: &Value) -> bool {
+    if event["attendees"]
+        .as_array()
+        .is_some_and(|list| !list.is_empty())
+    {
+        return true;
+    }
+    !matches!(event["attendeeCount"].as_u64(), Some(0))
+}
+
+fn guest_labels(event: &Value) -> Vec<String> {
+    if let Some(list) = event["attendees"].as_array() {
+        let names: Vec<String> = list
+            .iter()
+            .filter(|a| a["self"] != true)
+            .filter_map(|a| {
+                a["displayName"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| a["email"].as_str().filter(|s| !s.trim().is_empty()))
+                    .map(|s| s.trim().to_string())
+            })
+            .collect();
+        if !names.is_empty() {
+            return names;
+        }
+    }
+    vec![]
 }
 
 /// The operation identity one reserved day-plan addition carries onto the provider, matching
@@ -312,7 +402,16 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
         .map(str::trim)
         .filter(|t| !t.is_empty())
         .ok_or_else(|| Error::new(400, "title is required"))?;
+    let location = optional_trimmed(input, &["location", "where"]);
+    let description = optional_trimmed(input, &["description", "notes"]);
+    let guests = parse_guests(input)?;
     let operation = provenance_of(input)?;
+    if operation.is_some() && !guests.is_empty() {
+        return Err(Error::new(
+            400,
+            "Scheduled day-plan additions cannot include guests",
+        ));
+    }
     if operation.is_some() {
         // The TypeScript apply writer pins the block to its start and reads only the length:
         // a reserved addition never shifts, whatever window its caller passes. A busy block
@@ -392,23 +491,40 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
     let (event_id, private, mirror_metadata) = match &provenance {
         Some(p) => (apply_id(p), p.properties(), p.mirror_metadata()),
         None => (
-            block_id(&account.id, start, end, minutes, title),
+            block_id(
+                &account.id,
+                start,
+                end,
+                minutes,
+                title,
+                location.as_deref(),
+                description.as_deref(),
+                &guests,
+            ),
             json!({"jarvisCreated": "true", "jarvisTool": "createEvent"}),
             json!({}),
         ),
     };
-    let event = json!({
+    let mut event = json!({
         "id": event_id, "summary": title,
         "start": {"dateTime": iso(from), "timeZone": "UTC"},
         "end": {"dateTime": iso(to), "timeZone": "UTC"},
         "extendedProperties": {"private": private},
     });
-    let write = kv(
-        host,
-        "set",
-        "connectors.write-calendar-insert",
-        json!({"accountId":account.id,"event":event}),
-    )?;
+    if let Some(loc) = location.as_deref() {
+        event["location"] = json!(loc);
+    }
+    if let Some(desc) = description.as_deref() {
+        event["description"] = json!(desc);
+    }
+    if !guests.is_empty() {
+        event["attendees"] = Value::Array(guests.iter().map(|e| json!({"email": e})).collect());
+    }
+    let mut insert_params = json!({"accountId": account.id, "event": event});
+    if !guests.is_empty() {
+        insert_params["sendUpdates"] = json!("all");
+    }
+    let write = kv(host, "set", "connectors.write-calendar-insert", insert_params)?;
     let mut out = json!({
         "created": false, "resolvedStart": iso(from), "resolvedEnd": iso(to),
         "shifted": at != start, "conflict": if at != start { "shifted" } else { "none" },
@@ -437,20 +553,38 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
         }
         return Ok(refusal("This addition is already on your calendar.", out));
     }
-    // Only a newly created attendee-free request establishes zero; an existing event stays unknown.
+    // Only a newly created request establishes the guest count; an existing event stays unknown.
     let metadata = if write["created"] == true {
         if provenance.is_some() {
             mirror_metadata
-        } else {
+        } else if guests.is_empty() {
             json!({"attendeeCount":0})
+        } else {
+            json!({
+                "attendeeCount": guests.len(),
+                "attendees": guests.iter().map(|e| json!({"email": e, "responseStatus": "needsAction"})).collect::<Vec<_>>(),
+            })
         }
     } else {
         json!({})
     };
-    let (mirror, row) = mirror(host, &account.id, &event_id, title, from, to, metadata);
+    let (mirror, row) = mirror_full(
+        host,
+        &account.id,
+        &event_id,
+        title,
+        from,
+        to,
+        location.as_deref(),
+        description.as_deref(),
+        metadata,
+    );
     out["googleEventId"] = json!(event_id);
     out["calendarEventId"] = row;
     out["calendarMirror"] = json!(mirror);
+    if !guests.is_empty() {
+        out["guests"] = json!(guests);
+    }
     if write["created"] == false {
         out["message"] = json!("This focus block is already on your calendar.");
     } else {
@@ -480,23 +614,29 @@ fn mirrored_busy(
 
 /// Writes the event into Calendar's cache. Google already has it, so a failure here only means
 /// the next sync adds it.
-fn mirror(
+#[allow(clippy::too_many_arguments)]
+fn mirror_full(
     host: &impl Host,
     account: &str,
     external: &str,
     title: &str,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
+    location: Option<&str>,
+    summary: Option<&str>,
     metadata: Value,
 ) -> (&'static str, Value) {
-    let reply = Client(host).api(
-        "calendar",
-        "upsertCachedEvent",
-        json!({
-            "connectorAccountId": account, "externalId": external, "title": title,
-            "startsAt": iso(from), "endsAt": iso(to), "externalMetadata": metadata,
-        }),
-    );
+    let mut params = json!({
+        "connectorAccountId": account, "externalId": external, "title": title,
+        "startsAt": iso(from), "endsAt": iso(to), "externalMetadata": metadata,
+    });
+    if let Some(loc) = location {
+        params["location"] = json!(loc);
+    }
+    if let Some(desc) = summary {
+        params["summary"] = json!(desc);
+    }
+    let reply = Client(host).api("calendar", "upsertCachedEvent", params);
     match reply {
         Ok(row) => ("written", row["event"]["id"].clone()),
         Err(_) => ("skipped-error", Value::Null),
@@ -548,12 +688,13 @@ pub fn delete(host: &impl Host, input: &Value) -> Result<Value> {
     if event["readOnly"] == true {
         return Ok(skipped(OUTLOOK, "skipped-error"));
     }
-    let write = kv(
-        host,
-        "set",
-        "connectors.write-calendar-delete",
-        json!({"accountId":account.id,"eventId":event["externalId"]}),
-    )?;
+    let has_guests = event_may_have_guests(&event);
+    let guests_told = guest_labels(&event);
+    let mut delete_params = json!({"accountId": account.id, "eventId": event["externalId"]});
+    if has_guests {
+        delete_params["sendUpdates"] = json!("all");
+    }
+    let write = kv(host, "set", "connectors.write-calendar-delete", delete_params)?;
     if write["result"] != "ok" {
         let (text, why) = google_failed(&write, "Couldn't delete the event — try again.");
         let text = if why == Some("denied") {
@@ -566,31 +707,58 @@ pub fn delete(host: &impl Host, input: &Value) -> Result<Value> {
     let evicted = Client(host)
         .api("calendar", "evictCachedEvent", json!({"id":event["id"]}))
         .is_ok();
-    Ok(json!({
+    let mut out = json!({
         "deleted": true, "googleDeleted": write["deleted"],
         "cacheMirror": if evicted { "evicted" } else { "skipped-error" },
         "deletedTitle": event["title"],
-    }))
+    });
+    if !guests_told.is_empty() {
+        out["guestsTold"] = json!(guests_told);
+    }
+    Ok(out)
 }
 
 pub fn reschedule(host: &impl Host, input: &Value) -> Result<Value> {
     let fail = |reason: &str, text: &str| json!({"ok":false,"reason":reason,"message":text});
-    let (Some(reference), Some(start), Some(end)) = (
-        input["eventRef"].as_str().filter(|r| !r.is_empty()),
-        instant(&input["newStart"]),
-        instant(&input["newEnd"]),
-    ) else {
+    let Some(reference) = input["eventRef"].as_str().filter(|r| !r.is_empty()) else {
         return Ok(fail(
             "not_found",
             "eventRef, newStart and newEnd are required",
         ));
     };
-    if end <= start {
+    let has_time_input =
+        input.get("newStart").is_some_and(|v| !v.is_null()) || input.get("newEnd").is_some_and(|v| !v.is_null());
+    let new_times = if has_time_input {
+        let (Some(start), Some(end)) = (instant(&input["newStart"]), instant(&input["newEnd"])) else {
+            return Ok(fail(
+                "not_found",
+                "eventRef, newStart and newEnd are required",
+            ));
+        };
+        if end <= start {
+            return Ok(fail(
+                "provider_error",
+                "The new end must be after the new start.",
+            ));
+        }
+        Some((start, end))
+    } else {
+        None
+    };
+    let new_title = optional_trimmed(input, &["title"]);
+    let new_location = optional_trimmed(input, &["location", "where"]);
+    let new_description = optional_trimmed(input, &["description", "notes"]);
+    if new_times.is_none()
+        && new_title.is_none()
+        && new_location.is_none()
+        && new_description.is_none()
+    {
         return Ok(fail(
-            "provider_error",
-            "The new end must be after the new start.",
+            "not_found",
+            "eventRef, newStart and newEnd are required",
         ));
     }
+    let allow_guests = input["allowGuests"].as_bool().unwrap_or(false);
     let account = match target(host)? {
         Ok(account) => account,
         Err(text) => {
@@ -618,25 +786,39 @@ pub fn reschedule(host: &impl Host, input: &Value) -> Result<Value> {
     if event["readOnly"] == true {
         return Ok(fail("provider_error", OUTLOOK));
     }
-    let Some(attendee_count) = event["attendeeCount"].as_u64() else {
-        return Ok(fail(
-            "provider_error",
-            "Couldn't verify this event's guest count. Change it in Google Calendar.",
-        ));
-    };
-    if attendee_count > 0 {
-        return Ok(fail("has_attendees", "This event has other attendees, so Moss will not move it. Change it in Google Calendar."));
+    let attendee_count = event["attendeeCount"].as_u64();
+    if !allow_guests {
+        let Some(count) = attendee_count else {
+            return Ok(fail(
+                "provider_error",
+                "Couldn't verify this event's guest count. Change it in Google Calendar.",
+            ));
+        };
+        if count > 0 {
+            return Ok(fail("has_attendees", "This event has other attendees, so Moss will not move it. Change it in Google Calendar."));
+        }
     }
-    let write = kv(
-        host,
-        "set",
-        "connectors.write-calendar-patch",
-        json!({
-            "accountId": account.id, "eventId": event["externalId"],
-            "start": {"dateTime": iso(start), "timeZone": "UTC"},
-            "end": {"dateTime": iso(end), "timeZone": "UTC"},
-        }),
-    )?;
+    let has_guests = event_may_have_guests(&event);
+    let mut patch_params = json!({
+        "accountId": account.id, "eventId": event["externalId"],
+    });
+    if let Some((start, end)) = new_times {
+        patch_params["start"] = json!({"dateTime": iso(start), "timeZone": "UTC"});
+        patch_params["end"] = json!({"dateTime": iso(end), "timeZone": "UTC"});
+    }
+    if let Some(title) = new_title.as_deref() {
+        patch_params["summary"] = json!(title);
+    }
+    if let Some(loc) = new_location.as_deref() {
+        patch_params["location"] = json!(loc);
+    }
+    if let Some(desc) = new_description.as_deref() {
+        patch_params["description"] = json!(desc);
+    }
+    if has_guests {
+        patch_params["sendUpdates"] = json!("all");
+    }
+    let write = kv(host, "set", "connectors.write-calendar-patch", patch_params)?;
     match write["result"].as_str() {
         Some("ok") => {}
         Some("gone") => return Ok(fail("not_found", GONE)),
@@ -650,23 +832,293 @@ pub fn reschedule(host: &impl Host, input: &Value) -> Result<Value> {
             return Ok(fail("provider_error", text));
         }
     }
-    let title = event["title"].as_str().unwrap_or("");
-    let (_, row) = mirror(
+    let title = new_title
+        .as_deref()
+        .or_else(|| event["title"].as_str())
+        .unwrap_or("");
+    let final_start = new_times
+        .map(|(s, _)| s)
+        .or_else(|| instant(&event["startsAt"]));
+    let final_end = new_times
+        .map(|(_, e)| e)
+        .or_else(|| instant(&event["endsAt"]));
+    let mirror_loc = new_location
+        .as_deref()
+        .or_else(|| event["location"].as_str());
+    let mirror_desc = new_description
+        .as_deref()
+        .or_else(|| event["summary"].as_str());
+    let metadata = match attendee_count {
+        Some(count) => json!({"attendeeCount": count}),
+        None => json!({}),
+    };
+    let (_, row) = match (final_start, final_end) {
+        (Some(s), Some(e)) => mirror_full(
+            host,
+            &account.id,
+            event["externalId"].as_str().unwrap_or(""),
+            title,
+            s,
+            e,
+            mirror_loc,
+            mirror_desc,
+            metadata,
+        ),
+        _ => ("skipped-error", Value::Null),
+    };
+    let mut changed = Vec::new();
+    if let Some((start, end)) = new_times {
+        changed.push(json!({"label":"Event start","before":event["startsAt"].as_str().unwrap_or(""),"after":iso(start)}));
+        changed.push(json!({"label":"Event end","before":event["endsAt"].as_str().unwrap_or(""),"after":iso(end)}));
+    }
+    if let Some(t) = new_title.as_deref() {
+        changed.push(json!({"label":"Title","before":event["title"].as_str().unwrap_or(""),"after":t}));
+    }
+    if let Some(loc) = new_location.as_deref() {
+        changed.push(json!({"label":"Where","before":event["location"].as_str().unwrap_or(""),"after":loc}));
+    }
+    if let Some(desc) = new_description.as_deref() {
+        changed.push(json!({"label":"Notes","before":event["summary"].as_str().unwrap_or(""),"after":desc}));
+    }
+    Ok(json!({
+        "ok": true,
+        "calendarEventId": if row.is_null() { event["id"].clone() } else { row },
+        "changed": changed,
+    }))
+}
+
+/// Responds to a calendar invite by patching ONLY the signed-in person's own attendee entry.
+pub fn respond_invite(host: &impl Host, input: &Value) -> Result<Value> {
+    let fail = |reason: &str, text: &str| json!({"ok":false,"reason":reason,"message":text});
+    let Some(reference) = input["eventRef"].as_str().filter(|r| !r.is_empty()) else {
+        return Ok(fail("not_found", "eventRef is required"));
+    };
+    let Some(response) = input["response"]
+        .as_str()
+        .filter(|r| matches!(*r, "accepted" | "declined" | "tentative"))
+    else {
+        return Ok(fail(
+            "invalid_response",
+            "response must be accepted, declined or tentative",
+        ));
+    };
+    let account = match target(host)? {
+        Ok(account) => account,
+        Err(text) => {
+            return Ok(fail(
+                if text == NO_SCOPE {
+                    "no_scope"
+                } else {
+                    "provider_error"
+                },
+                text,
+            ))
+        }
+    };
+    let Some(event) = find(host, &account.id, reference) else {
+        let outlook = Client(host)
+            .api("calendar", "getEvent", json!({"id":reference}))
+            .ok()
+            .is_some_and(|r| r["event"]["readOnly"] == true);
+        return Ok(if outlook {
+            fail("provider_error", OUTLOOK)
+        } else {
+            fail("not_found", GONE)
+        });
+    };
+    if event["readOnly"] == true {
+        return Ok(fail("provider_error", OUTLOOK));
+    }
+    let external_id = event["externalId"].as_str().unwrap_or("");
+    let read = kv(
         host,
-        &account.id,
-        event["externalId"].as_str().unwrap_or(""),
-        title,
-        start,
-        end,
-        json!({"attendeeCount":attendee_count}),
-    );
-    Ok(
-        json!({"ok":true,"calendarEventId":if row.is_null() { event["id"].clone() } else { row },
-        "changed":[
-            {"label":"Event start","before":event["startsAt"].as_str().unwrap_or(""),"after":iso(start)},
-            {"label":"Event end","before":event["endsAt"].as_str().unwrap_or(""),"after":iso(end)}
-        ]}),
-    )
+        "get",
+        "connectors.live-calendar-get",
+        json!({"accountId": account.id, "eventId": external_id}),
+    )?;
+    match read["result"].as_str() {
+        Some("ok") => {}
+        Some("inactive") | Some("auth_failed") => {
+            return Ok(fail("provider_error", "Connect Google in Settings first."))
+        }
+        _ => {
+            return Ok(fail(
+                "provider_error",
+                "Google could not be reached. Try again shortly.",
+            ))
+        }
+    }
+    let live_event = &read["event"];
+    if live_event.is_null() || live_event["status"] == "cancelled" {
+        return Ok(fail("not_found", GONE));
+    }
+    let mut attendees = live_event["attendees"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let Some(mine) = attendees.iter_mut().find(|a| a["self"] == true) else {
+        return Ok(fail(
+            "not_invited",
+            "You are not listed as a guest on this event.",
+        ));
+    };
+    if mine["organizer"] == true {
+        return Ok(fail(
+            "is_organizer",
+            "You are the organiser of this event, so you cannot reply as a guest.",
+        ));
+    }
+    let before = mine["responseStatus"]
+        .as_str()
+        .unwrap_or("needsAction")
+        .to_string();
+    mine["responseStatus"] = json!(response);
+    let write = kv(
+        host,
+        "set",
+        "connectors.write-calendar-patch",
+        json!({
+            "accountId": account.id,
+            "eventId": external_id,
+            "attendees": attendees,
+            "sendUpdates": "all",
+        }),
+    )?;
+    match write["result"].as_str() {
+        Some("ok") => {}
+        Some("gone") => return Ok(fail("not_found", GONE)),
+        _ => {
+            let (text, why) = google_failed(&write, "Couldn't reply to the invite — try again.");
+            let text = if why == Some("denied") {
+                "You don't have permission to reply to this invite."
+            } else {
+                text
+            };
+            return Ok(fail("provider_error", text));
+        }
+    }
+    let mirror_start = instant(&event["startsAt"]);
+    let mirror_end = instant(&event["endsAt"]);
+    if let (Some(s), Some(e)) = (mirror_start, mirror_end) {
+        let mut metadata = json!({
+            "attendeeCount": attendees.len(),
+            "attendees": attendees,
+        });
+        if live_event["organizer"].is_object() {
+            metadata["organizer"] = live_event["organizer"].clone();
+        }
+        let _ = mirror_full(
+            host,
+            &account.id,
+            external_id,
+            event["title"].as_str().unwrap_or(""),
+            s,
+            e,
+            event["location"].as_str(),
+            event["summary"].as_str(),
+            metadata,
+        );
+    }
+    Ok(json!({
+        "ok": true,
+        "eventId": event["id"],
+        "title": event["title"],
+        "response": response,
+        "changed": [{"label": "Invite reply", "before": before, "after": response}],
+    }))
+}
+
+/// Finds free slots in the signed-in person's own Google Calendar (plus read-only mirrors).
+pub fn find_free_time(host: &impl Host, input: &Value) -> Result<Value> {
+    let (Some(start), Some(end)) = (instant(&input["windowStart"]), instant(&input["windowEnd"]))
+    else {
+        return Err(Error::new(400, "windowStart and windowEnd are required"));
+    };
+    if end <= start {
+        return Err(Error::new(400, "windowEnd must be after windowStart"));
+    }
+    let minutes = input["durationMinutes"]
+        .as_i64()
+        .unwrap_or(30)
+        .clamp(15, 480);
+    let account = match target(host)? {
+        Ok(account) => account,
+        Err(text) => return Ok(json!({"ok": false, "message": text, "freeSlots": []})),
+    };
+    let (min, max) = query_window(account.timezone, start, end);
+    let free = kv(
+        host,
+        "set",
+        "connectors.write-calendar-freebusy",
+        json!({"accountId": account.id, "timeMin": iso(min), "timeMax": iso(max)}),
+    )?;
+    if free["result"] != "ok" {
+        return Ok(json!({
+            "ok": false,
+            "message": "Couldn't check your calendar availability — try again.",
+            "freeSlots": [],
+        }));
+    }
+    let mut busy: Vec<(DateTime<Utc>, DateTime<Utc>)> = free["busy"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|b| Some((instant(&b["start"])?, instant(&b["end"])?)))
+        .filter(|(b, e)| !all_day(account.timezone, *b, *e))
+        .collect();
+    busy.extend(mirrored_busy(host, min, max));
+    let mut clipped: Vec<(DateTime<Utc>, DateTime<Utc>)> = busy
+        .into_iter()
+        .filter_map(|(b, e)| {
+            let lo = b.max(start);
+            let hi = e.min(end);
+            (hi > lo).then_some((lo, hi))
+        })
+        .collect();
+    clipped.sort_by_key(|(b, _)| *b);
+    let mut merged: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+    for (b, e) in clipped {
+        if let Some(last) = merged.last_mut() {
+            if b <= last.1 {
+                if e > last.1 {
+                    last.1 = e;
+                }
+                continue;
+            }
+        }
+        merged.push((b, e));
+    }
+    let min_len = Duration::minutes(minutes);
+    let mut free_slots = Vec::new();
+    let mut cursor = start;
+    for (b, e) in &merged {
+        if *b > cursor && *b - cursor >= min_len {
+            free_slots.push(json!({
+                "start": iso(cursor),
+                "end": iso(*b),
+                "minutes": (*b - cursor).num_minutes(),
+            }));
+        }
+        if *e > cursor {
+            cursor = *e;
+        }
+    }
+    if end > cursor && end - cursor >= min_len {
+        free_slots.push(json!({
+            "start": iso(cursor),
+            "end": iso(end),
+            "minutes": (end - cursor).num_minutes(),
+        }));
+    }
+    Ok(json!({
+        "ok": true,
+        "timezone": account.timezone.name(),
+        "windowStart": iso(start),
+        "windowEnd": iso(end),
+        "durationMinutes": minutes,
+        "freeSlots": free_slots,
+        "busyCount": merged.len(),
+    }))
 }
 
 /// Reads one provider event by id on the signed-in person's active Google account, exactly as
@@ -1261,5 +1713,319 @@ mod tests {
             .contains("Google could not be reached"));
         // A missing id is the only bad input that stays a plain 400.
         assert!(lookup(&ApplyHost::default(), &json!({"eventId":" "})).is_err());
+    }
+
+    #[test]
+    fn create_with_guests_sends_updates_all_and_mirrors_place_notes_and_guests() {
+        let h = ApplyHost::default();
+        let reply = create(
+            &h,
+            &json!({
+                "windowStart": "2026-11-21T09:00:00Z",
+                "windowEnd": "2026-11-21T10:00:00Z",
+                "durationMinutes": 60,
+                "title": "Design sync",
+                "where": "Room 4",
+                "notes": "Bring mockups",
+                "guests": ["alice@example.com", "carol@example.com"],
+            }),
+        )
+        .unwrap();
+        assert_eq!(reply["created"], true, "{reply}");
+        assert_eq!(
+            reply["guests"],
+            json!(["alice@example.com", "carol@example.com"])
+        );
+        let effects = h.effects.borrow();
+        let insert = effects
+            .iter()
+            .find(|(r, _)| r == "connectors.write-calendar-insert")
+            .expect("insert called");
+        assert_eq!(insert.1["sendUpdates"], "all");
+        assert_eq!(insert.1["event"]["location"], "Room 4");
+        assert_eq!(insert.1["event"]["description"], "Bring mockups");
+        assert_eq!(
+            insert.1["event"]["attendees"],
+            json!([{"email": "alice@example.com"}, {"email": "carol@example.com"}])
+        );
+    }
+
+    #[test]
+    fn provenance_create_refuses_guests() {
+        let mut input = provenance_input();
+        input["guests"] = json!(["alice@example.com"]);
+        let h = ApplyHost::default();
+        assert!(create(&h, &input).is_err());
+        assert!(h.effects.borrow().is_empty());
+    }
+
+    #[test]
+    fn reschedule_with_allow_guests_moves_guest_event_and_sends_updates_all() {
+        let mut h = host(Some(json!(2)));
+        h.event["attendees"] = json!([
+            {"email": "bob@example.com", "self": true, "responseStatus": "accepted"},
+            {"email": "alice@example.com", "displayName": "Alice", "responseStatus": "accepted"}
+        ]);
+        // Without allowGuests (day-plan apply), guest events are still refused.
+        let refused = reschedule(&h, &input()).unwrap();
+        assert_eq!(refused["reason"], "has_attendees");
+        assert!(h.effects.borrow().is_empty());
+
+        // With allowGuests (switched chat tool), it succeeds and sends sendUpdates=all.
+        let mut switched = input();
+        switched["allowGuests"] = json!(true);
+        switched["title"] = json!("Updated sync");
+        switched["where"] = json!("Zoom");
+        let ok = reschedule(&h, &switched).unwrap();
+        assert_eq!(ok["ok"], true, "{ok}");
+        let effects = h.effects.borrow();
+        assert_eq!(effects[0].0, "connectors.write-calendar-patch");
+        assert_eq!(effects[0].1["sendUpdates"], "all");
+        assert_eq!(effects[0].1["summary"], "Updated sync");
+        assert_eq!(effects[0].1["location"], "Zoom");
+    }
+
+    #[test]
+    fn delete_with_guests_sends_updates_all_and_reports_guests_told() {
+        struct DeleteHost {
+            event: Value,
+            effects: RefCell<Vec<(String, Value)>>,
+        }
+        impl Host for DeleteHost {
+            fn call(
+                &self,
+                port: &str,
+                operation: &str,
+                resource: &str,
+                params: Value,
+            ) -> moss_module_sdk::Result<Value> {
+                Ok(match (port, operation, resource) {
+                    ("kv", "get", "connectors.context-setup") => json!({
+                        "accounts":[{"id":"g1","providerId":"google","status":"active","scopes":["calendar"]}],
+                        "grants":{"g1":{"calendar":true}},"timezone":"UTC"
+                    }),
+                    ("api", "call", "calendar") if params["name"] == "getEvent" => {
+                        json!({"event": self.event})
+                    }
+                    ("kv", "set", "connectors.write-calendar-delete") => {
+                        self.effects.borrow_mut().push((resource.into(), params));
+                        json!({"result":"ok","deleted":"deleted"})
+                    }
+                    ("api", "call", "calendar") if params["name"] == "evictCachedEvent" => {
+                        json!({"removed": true})
+                    }
+                    _ => panic!("Unexpected call {port}.{operation}.{resource}: {params}"),
+                })
+            }
+        }
+        let h = DeleteHost {
+            event: json!({
+                "id": "cached",
+                "connectorAccountId": "g1",
+                "externalId": "provider-id",
+                "title": "Team review",
+                "attendeeCount": 2,
+                "attendees": [
+                    {"email": "bob@example.com", "self": true, "responseStatus": "accepted"},
+                    {"email": "alice@example.com", "displayName": "Alice", "responseStatus": "accepted"}
+                ]
+            }),
+            effects: RefCell::default(),
+        };
+        let reply = delete(&h, &json!({"eventId": "cached"})).unwrap();
+        assert_eq!(reply["deleted"], true, "{reply}");
+        assert_eq!(reply["guestsTold"], json!(["Alice"]));
+        let effects = h.effects.borrow();
+        assert_eq!(effects[0].1["sendUpdates"], "all");
+
+        // Missing attendeeCount must also send sendUpdates=all so guests are never silently skipped.
+        let h_unknown = DeleteHost {
+            event: json!({
+                "id": "cached-unknown",
+                "connectorAccountId": "g1",
+                "externalId": "provider-id-2",
+                "title": "Unknown guests"
+            }),
+            effects: RefCell::default(),
+        };
+        let reply = delete(&h_unknown, &json!({"eventId": "cached-unknown"})).unwrap();
+        assert_eq!(reply["deleted"], true, "{reply}");
+        assert_eq!(h_unknown.effects.borrow()[0].1["sendUpdates"], "all");
+
+        // Explicit zero guests omits sendUpdates.
+        let h_zero = DeleteHost {
+            event: json!({
+                "id": "cached-zero",
+                "connectorAccountId": "g1",
+                "externalId": "provider-id-3",
+                "title": "Solo focus",
+                "attendeeCount": 0
+            }),
+            effects: RefCell::default(),
+        };
+        let reply = delete(&h_zero, &json!({"eventId": "cached-zero"})).unwrap();
+        assert_eq!(reply["deleted"], true, "{reply}");
+        assert!(h_zero.effects.borrow()[0].1.get("sendUpdates").is_none());
+    }
+
+    #[test]
+    fn reschedule_with_allow_guests_and_unknown_count_sends_updates_all() {
+        let h = host(None);
+        let mut switched = input();
+        switched["allowGuests"] = json!(true);
+        let ok = reschedule(&h, &switched).unwrap();
+        assert_eq!(ok["ok"], true, "{ok}");
+        let effects = h.effects.borrow();
+        assert_eq!(effects[0].0, "connectors.write-calendar-patch");
+        assert_eq!(effects[0].1["sendUpdates"], "all");
+    }
+
+    #[test]
+    fn respond_invite_changes_only_the_persons_own_response() {
+        let h = ApplyHost {
+            cached: Some(json!({
+                "id": "cached-invite",
+                "connectorAccountId": "g1",
+                "externalId": "g-invite-1",
+                "title": "Design review",
+                "startsAt": "2026-11-21T15:00:00.000Z",
+                "endsAt": "2026-11-21T16:00:00.000Z",
+            })),
+            provider: json!({
+                "id": "g-invite-1",
+                "status": "confirmed",
+                "summary": "Design review",
+                "attendees": [
+                    {"email": "lead@example.com", "organizer": true, "responseStatus": "accepted"},
+                    {"email": "bob@example.com", "self": true, "responseStatus": "needsAction"},
+                    {"email": "carol@example.com", "responseStatus": "tentative"}
+                ]
+            }),
+            ..Default::default()
+        };
+        // Wrap ApplyHost to also handle write-calendar-patch
+        struct PatchWrap(ApplyHost);
+        impl Host for PatchWrap {
+            fn call(
+                &self,
+                port: &str,
+                operation: &str,
+                resource: &str,
+                params: Value,
+            ) -> moss_module_sdk::Result<Value> {
+                if (port, operation, resource) == ("kv", "set", "connectors.write-calendar-patch") {
+                    self.0
+                        .effects
+                        .borrow_mut()
+                        .push((resource.into(), params));
+                    return Ok(json!({"result": "ok", "eventId": "g-invite-1"}));
+                }
+                self.0.call(port, operation, resource, params)
+            }
+        }
+        let h = PatchWrap(h);
+        let reply = respond_invite(
+            &h,
+            &json!({"eventRef": "cached-invite", "response": "accepted"}),
+        )
+        .unwrap();
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(
+            reply["changed"],
+            json!([{"label": "Invite reply", "before": "needsAction", "after": "accepted"}])
+        );
+        let effects = h.0.effects.borrow();
+        let patch = effects
+            .iter()
+            .find(|(r, _)| r == "connectors.write-calendar-patch")
+            .expect("patch sent");
+        assert_eq!(patch.1["sendUpdates"], "all");
+        assert!(patch.1.get("start").is_none());
+        assert!(patch.1.get("end").is_none());
+        assert!(patch.1.get("summary").is_none());
+        assert_eq!(
+            patch.1["attendees"],
+            json!([
+                {"email": "lead@example.com", "organizer": true, "responseStatus": "accepted"},
+                {"email": "bob@example.com", "self": true, "responseStatus": "accepted"},
+                {"email": "carol@example.com", "responseStatus": "tentative"}
+            ])
+        );
+        // Also mirrored the updated attendee list back into Calendar's cache.
+        let mirror = effects
+            .iter()
+            .find(|(_, p)| p["name"] == "upsertCachedEvent")
+            .expect("cache mirror updated after RSVP");
+        assert_eq!(
+            mirror.1["parameters"]["externalMetadata"]["attendees"][1]["responseStatus"],
+            "accepted"
+        );
+    }
+
+    #[test]
+    fn respond_invite_refuses_when_caller_is_the_organiser() {
+        let h = ApplyHost {
+            cached: Some(json!({
+                "id": "cached-own",
+                "connectorAccountId": "g1",
+                "externalId": "g-own-1",
+                "title": "My meeting",
+                "startsAt": "2026-11-21T15:00:00.000Z",
+                "endsAt": "2026-11-21T16:00:00.000Z",
+            })),
+            provider: json!({
+                "id": "g-own-1",
+                "status": "confirmed",
+                "summary": "My meeting",
+                "attendees": [
+                    {"email": "bob@example.com", "self": true, "organizer": true, "responseStatus": "accepted"},
+                    {"email": "carol@example.com", "responseStatus": "needsAction"}
+                ]
+            }),
+            ..Default::default()
+        };
+        let reply = respond_invite(
+            &h,
+            &json!({"eventRef": "cached-own", "response": "declined"}),
+        )
+        .unwrap();
+        assert_eq!(reply["ok"], false, "{reply}");
+        assert_eq!(reply["reason"], "is_organizer");
+        assert!(
+            !h.effects
+                .borrow()
+                .iter()
+                .any(|(r, _)| r == "connectors.write-calendar-patch"),
+            "organiser RSVP must never patch the attendee list"
+        );
+    }
+
+    #[test]
+    fn find_free_time_returns_open_gaps_excluding_busy_blocks() {
+        let h = ApplyHost {
+            busy: json!([
+                {"start": "2026-11-21T10:00:00Z", "end": "2026-11-21T11:00:00Z"},
+                {"start": "2026-11-21T11:00:00Z", "end": "2026-11-21T11:30:00Z"}
+            ]),
+            ..Default::default()
+        };
+        let reply = find_free_time(
+            &h,
+            &json!({
+                "windowStart": "2026-11-21T09:00:00Z",
+                "windowEnd": "2026-11-21T13:00:00Z",
+                "durationMinutes": 45
+            }),
+        )
+        .unwrap();
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["busyCount"], 1);
+        assert_eq!(
+            reply["freeSlots"],
+            json!([
+                {"start": "2026-11-21T09:00:00.000Z", "end": "2026-11-21T10:00:00.000Z", "minutes": 60},
+                {"start": "2026-11-21T11:30:00.000Z", "end": "2026-11-21T13:00:00.000Z", "minutes": 90}
+            ])
+        );
     }
 }

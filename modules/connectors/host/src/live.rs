@@ -162,11 +162,72 @@ fn raw_when(side: &Value) -> Option<&str> {
     side["dateTime"].as_str().or_else(|| side["date"].as_str())
 }
 
-/// The identity one event readback carries: status, title, timing, the attendee count and the
-/// private properties our own writes recorded. Nothing else leaves the host, and non-string
-/// private values are dropped before they do. The jarvis identity keys sort ahead of any
-/// other private property, so an event carrying many of them can never push the identity
-/// out of the cap.
+fn safe_attendees(event: &Value) -> Vec<Value> {
+    const MAX: usize = 50;
+    event["attendees"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX)
+        .filter_map(|a| {
+            let email = a["email"]
+                .as_str()
+                .map(str::trim)
+                .filter(|e| !e.is_empty())?;
+            let mut obj = Map::new();
+            obj.insert("email".into(), json!(email));
+            if let Some(name) = a["displayName"]
+                .as_str()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+            {
+                obj.insert(
+                    "displayName".into(),
+                    json!(name.chars().take(80).collect::<String>()),
+                );
+            }
+            if let Some(status) = a["responseStatus"].as_str() {
+                obj.insert("responseStatus".into(), json!(status));
+            }
+            if a["self"] == true {
+                obj.insert("self".into(), json!(true));
+            }
+            if a["organizer"] == true {
+                obj.insert("organizer".into(), json!(true));
+            }
+            Some(Value::Object(obj))
+        })
+        .collect()
+}
+
+fn safe_organizer(event: &Value) -> Value {
+    let Some(email) = event["organizer"]["email"]
+        .as_str()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+    else {
+        return Value::Null;
+    };
+    let mut obj = Map::new();
+    obj.insert("email".into(), json!(email));
+    if let Some(name) = event["organizer"]["displayName"]
+        .as_str()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        obj.insert(
+            "displayName".into(),
+            json!(name.chars().take(80).collect::<String>()),
+        );
+    }
+    Value::Object(obj)
+}
+
+/// The identity one event readback carries: status, title, timing, the attendee count,
+/// safe attendee/organizer metadata, and the private properties our own writes recorded.
+/// Nothing else leaves the host, and non-string private values are dropped before they do.
+/// The jarvis identity keys sort ahead of any other private property, so an event carrying
+/// many of them can never push the identity out of the cap.
 fn lookup_event(event: &Value) -> Value {
     const PROVENANCE_MAX: usize = 32;
     const PROVENANCE_CHARS: usize = 200;
@@ -189,6 +250,8 @@ fn lookup_event(event: &Value) -> Value {
         "id": event["id"], "status": event["status"], "summary": event["summary"],
         "start": raw_when(&event["start"]), "end": raw_when(&event["end"]),
         "attendeeCount": event["attendees"].as_array().map_or(0, Vec::len),
+        "attendees": safe_attendees(event),
+        "organizer": safe_organizer(event),
         "provenance": provenance,
     })
 }
@@ -412,5 +475,27 @@ mod tests {
         let out = summary(&parsed);
         assert_eq!(out["id"], "m");
         assert!(out.get("historyId").is_none() && out.get("references").is_none());
+    }
+
+    #[test]
+    fn lookup_event_preserves_safe_attendees_and_organizer() {
+        let raw = json!({
+            "id": "ev-1",
+            "status": "confirmed",
+            "summary": "Sync",
+            "start": {"dateTime": "2026-11-20T10:00:00Z"},
+            "end": {"dateTime": "2026-11-20T11:00:00Z"},
+            "organizer": {"email": "lead@example.com", "displayName": "Lead"},
+            "attendees": [
+                {"email": "lead@example.com", "organizer": true, "responseStatus": "accepted"},
+                {"email": "bob@example.com", "self": true, "responseStatus": "needsAction", "comment": "dropped"}
+            ]
+        });
+        let out = lookup_event(&raw);
+        assert_eq!(out["attendeeCount"], 2);
+        assert_eq!(out["organizer"]["email"], "lead@example.com");
+        assert_eq!(out["attendees"].as_array().unwrap().len(), 2);
+        assert!(out["attendees"][1].get("comment").is_none());
+        assert_eq!(out["attendees"][1]["self"], true);
     }
 }

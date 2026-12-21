@@ -538,3 +538,199 @@ fn non_email_module_cannot_call_connectors_mail_write_apis() {
         .run_chat_tool(&f.a, "email", "sample.read", params())
         .is_ok());
 }
+
+#[test]
+fn calendar_cancel_with_guests_builds_a_red_card_listing_who_is_told() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let text = std::fs::read_to_string(root.join("modules/calendar/moss.module.json")).unwrap();
+    let cal: Manifest = serde_json::from_str(&text).unwrap();
+    let mut delete_tool = cal.tools["calendar.deleteEvent"].clone();
+    assert_eq!(delete_tool.risk, "destructive");
+    delete_tool.card = Some("prepare".into());
+    let f = Fixture::new(
+        with_switches(&[("calendar.deleteEvent", delete_tool)]),
+        json!({
+            "title": "Cancel this event?",
+            "fields": [
+                {"label": "Event", "value": "Design review"},
+                {"label": "When", "value": "2026-11-20 07:00 – 08:00 (America/Los_Angeles)"},
+                {"label": "Guests told", "value": "Alice"}
+            ]
+        }),
+        None,
+    );
+    let card = f
+        .host
+        .chat_tool_card(
+            &f.a,
+            MODULE,
+            "calendar.deleteEvent",
+            &json!({"eventId": "00000000-0000-4000-8000-000000000004"}),
+        )
+        .unwrap()
+        .unwrap();
+    assert!(card.danger, "cancel card Approve button must be red");
+    assert_eq!(card.title, "Cancel this event?");
+    assert!(
+        card.fields
+            .iter()
+            .any(|field| field.label == "Guests told" && field.value == "Alice"),
+        "cancel card must list who is told: {:?}",
+        card.fields
+    );
+}
+
+#[test]
+fn a_scheduled_time_block_write_ignores_the_ask_first_switches() {
+    use access_context::AccessContext;
+    use moss_module_host::{
+        lifecycle::FileLifecycle,
+        local::LocalPorts,
+        manifest::Capability,
+        registry::{Index, Source},
+        trust::{self, Publisher, RegistryIdentity},
+    };
+    use ring::signature::KeyPair;
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        sync::Arc,
+    };
+
+    // Load Calendar's real `calendar.createEvent` (switched on by default under `add_event`).
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let text = std::fs::read_to_string(root.join("modules/calendar/moss.module.json")).unwrap();
+    let cal_manifest: Manifest = serde_json::from_str(&text).unwrap();
+    let mut create_tool = cal_manifest.tools["calendar.createEvent"].clone();
+    assert_eq!(
+        create_tool.approval_switch.as_ref().unwrap().key,
+        "add_event"
+    );
+    create_tool.card = Some("prepare".into());
+
+    // Install a module representing Calendar's scheduled time-block writer (calling Connectors'
+    // `createCalendarEvent` public API) while `add_event` ask-first switch is ON.
+    let mut cal = with_switches(&[("calendar.createEvent", create_tool)]);
+    cal.optional_requires
+        .insert("connectors".into(), ">=0.1.0, <2.0.0".parse().unwrap());
+    cal.capabilities.push(Capability {
+        port: "api".into(),
+        operations: ["call".into()].into(),
+        resources: ["connectors".into()].into(),
+        allow_private: false,
+    });
+    let data = tempfile::tempdir().unwrap();
+    let a = AccessContext::new(uuid::Uuid::new_v4(), "chat-a");
+    let b = AccessContext::new(uuid::Uuid::new_v4(), "chat-b");
+    let admin = AccessContext::new(uuid::Uuid::new_v4(), "chat-admin");
+    let lifecycle = Arc::new(
+        FileLifecycle::new(
+            data.path(),
+            [a.actor_user_id(), admin.actor_user_id()].into(),
+        )
+        .unwrap(),
+    );
+    let local = Arc::new(LocalPorts::new(data.path()).unwrap());
+    let f = Fixture::open(
+        data,
+        a,
+        b,
+        admin,
+        cal,
+        card(),
+        "api",
+        Some(json!({
+            "operation": "call",
+            "resource": "connectors",
+            "parameters": {"name": "createCalendarEvent", "parameters": {}}
+        })),
+        lifecycle,
+        local,
+    );
+
+    // Install Connectors providing `createCalendarEvent`.
+    let registry = tempfile::tempdir().unwrap();
+    let keys = common::Keys::new();
+    let identity = RegistryIdentity {
+        id: "first-party".into(),
+        name: "First party".into(),
+        root_fingerprint: trust::digest(keys.root.public_key().as_ref()),
+        index_keys: BTreeMap::from([("online".into(), common::Keys::public(&keys.index))]),
+        publishers: BTreeMap::from([(
+            "first-party".into(),
+            Publisher {
+                key: common::Keys::public(&keys.root),
+                prefix: String::new(),
+                replaces: BTreeSet::new(),
+            },
+        )]),
+        lifted_revocations: BTreeSet::new(),
+    };
+    let index = Index {
+        publish_reviews: Default::default(),
+        serial: 1,
+        expires: chrono::Utc::now() + chrono::Duration::days(1),
+        signing_key: "online".into(),
+        modules: vec![],
+        revoked: vec![],
+    };
+    for (name, data, key) in [
+        ("registry.json", serde_json::to_vec(&identity).unwrap(), &keys.root),
+        ("index.json", serde_json::to_vec(&index).unwrap(), &keys.index),
+    ] {
+        std::fs::write(registry.path().join(name), &data).unwrap();
+        std::fs::write(
+            registry.path().join(format!("{name}.sig")),
+            common::Keys::sign(key, &data),
+        )
+        .unwrap();
+    }
+    let root = common::Keys::public(&keys.root);
+    let source = f
+        .host
+        .refresh(
+            &f.a,
+            Source::Folder(registry.path().into()),
+            &root,
+            &root,
+            "first-party",
+        )
+        .unwrap();
+
+    let mut connectors = common::manifest("1.0.0");
+    connectors.id = "connectors".into();
+    connectors
+        .provides
+        .insert("createCalendarEvent".into(), "1.0.0".parse().unwrap());
+    let mut files = common::files(&connectors);
+    files.insert("code/module.wasm".into(), wasm(&card(), "kv", None));
+    let bytes = moss_module_host::archive::pack(&files).unwrap();
+    let digest = trust::digest(&bytes);
+    f.host
+        .import_file(
+            &f.a,
+            &source,
+            &bytes,
+            &common::Keys::sign(&keys.root, digest.as_bytes()),
+            "first-party",
+            true,
+        )
+        .unwrap();
+
+    // `add_event` switch is ON by default: chat tool refuses to run without a card.
+    assert!(f.host.ask_first(&f.a, MODULE, "add_event").unwrap());
+    assert!(
+        f.host
+            .run_chat_tool(&f.a, MODULE, "calendar.createEvent", json!({}))
+            .is_err(),
+        "chat createEvent must require a card while add_event switch is on"
+    );
+
+    // Scheduled time-block write goes through the cross-module API (not the chat switch) and
+    // succeeds even while `add_event` is ON.
+    assert!(
+        f.host
+            .run_chat_tool(&f.a, MODULE, "sample.read", params())
+            .is_ok(),
+        "scheduled time-block write must ignore the add_event ask-first switch"
+    );
+}
