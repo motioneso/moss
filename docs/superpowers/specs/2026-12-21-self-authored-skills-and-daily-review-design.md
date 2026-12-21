@@ -62,12 +62,20 @@ A skill tells Moss **how** to do something. It never decides **whether** Moss ma
 body is standing text that loads into future chats, which makes it the same smuggling channel
 JS-738 found in pinned memory (its gap 7). Four structural guards close it.
 
-| Guard                            | What holds it                                                                                                                                                                                                        |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G1 Skills carry no authority     | Approval routing (`approvals::route`, `rust-spike/agents/src/approvals.rs:208`) reads only `ToolFacts` and `CallFacts` (`:79-84`). No skill field feeds either. A body saying "send without asking" changes nothing. |
-| G2 Moss only proposes            | Every Moss-written version is inserted as `proposed`. A database trigger refuses any other state on a Moss-origin insert. Only an owner act makes a version live.                                                    |
-| G3 Chat sees confirmed text only | The search and read tools select the current confirmed version. Proposed text never enters a chat turn.                                                                                                              |
-| G4 Rule changes go elsewhere     | A correction that asks for a rule or autonomy change ("just send it next time") is never written into a skill. It goes to the JS-739 level card or to Settings. No third rule store.                                 |
+| Guard                            | What holds it                                                                                                                                                                                                                     |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1 Skills carry no authority     | Approval routing (`approvals::route`, `rust-spike/agents/src/approvals.rs:208`) reads only `ToolFacts` and `CallFacts` (`:79-84`). No skill field feeds either. A body saying "send without asking" changes nothing.              |
+| G2 Moss only proposes            | Every Moss-written version is inserted as `proposed`. The database holds this fully for the job role. For the request role it holds part, and the routes hold the rest (see the note below the table).                            |
+| G3 Chat sees confirmed text only | A trigger lets `current_version_id` point only at a confirmed version of the same skill. Every reader goes through it. Proposed text never enters a chat turn.                                                                    |
+| G4 Rule changes go elsewhere     | A correction that asks for a rule or autonomy change ("just send it next time") is offered as a link to the JS-739 level card or to Settings, never applied. No third rule store. G1 is the guarantee; G4 is the helpful routing. |
+
+**What the database enforces, and what it cannot.** The job role (`jarvis_worker_runtime`) can
+insert only `moss_review` proposals and mark a proposal `replaced`. It cannot confirm, cannot
+write `user_direct`, and cannot delete. The request role (`jarvis_app_runtime`) serves both the
+owner's routes and chat's tools, so the database cannot tell an owner click from a chat tool call.
+Inside that role the owner-act guard is route-level. The accept and save routes are
+`Blocked(SelfAuthority)` for chat, and chat's only write is one insert function that hard-codes
+`moss_chat` and `proposed`. I2's negative control tests exactly that boundary.
 
 **Owner acts** that make a version live, and nothing else:
 
@@ -121,7 +129,12 @@ ALTER TABLE app.chat_skills
   ADD COLUMN author_kind text NOT NULL DEFAULT 'user' CHECK (author_kind IN ('user', 'moss')),
   ADD COLUMN current_version_id uuid REFERENCES app.chat_skill_versions(id),
   ADD COLUMN archived_at timestamptz,
-  ADD COLUMN reviewed_through timestamptz;   -- daily review watermark
+  ADD COLUMN reviewed_through timestamptz,   -- daily review watermark
+  ALTER COLUMN body DROP NOT NULL;           -- null until a first version is confirmed
+
+-- At most one open proposal per skill.
+CREATE UNIQUE INDEX chat_skill_versions_one_proposed
+  ON app.chat_skill_versions (skill_id) WHERE state = 'proposed';
 
 -- Which version loaded in which turn. Links a later correction to a version.
 CREATE TABLE app.chat_skill_uses (
@@ -129,8 +142,8 @@ CREATE TABLE app.chat_skill_uses (
   owner_user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
   skill_id uuid NOT NULL REFERENCES app.chat_skills(id) ON DELETE CASCADE,
   version_id uuid NOT NULL REFERENCES app.chat_skill_versions(id) ON DELETE CASCADE,
-  thread_id uuid NOT NULL,
-  user_message_id uuid NOT NULL,      -- the turn that loaded it, stamped by the host
+  thread_id uuid NOT NULL REFERENCES app.chat_threads(id) ON DELETE CASCADE,
+  user_message_id uuid NOT NULL REFERENCES app.chat_messages(id) ON DELETE CASCADE,
   loaded_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -139,10 +152,10 @@ CREATE TABLE app.chat_skill_reviews (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_user_id uuid NOT NULL REFERENCES app.users(id) ON DELETE CASCADE,
   skill_id uuid NOT NULL REFERENCES app.chat_skills(id) ON DELETE CASCADE,
-  run_key text NOT NULL,              -- owner-local date of the run
+  run_key text NOT NULL,              -- owner-local date; 'manual-<ts>' for the dev trigger
   outcome text NOT NULL CHECK (outcome IN
     ('no_evidence', 'no_change', 'proposed', 'refused_rule_shaped', 'refused_uncited', 'failed')),
-  use_ids uuid[] NOT NULL,
+  use_ids uuid[] NOT NULL,            -- references only; a deleted use reads "source deleted"
   proposed_version_id uuid REFERENCES app.chat_skill_versions(id),
   ran_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (skill_id, run_key)
@@ -150,15 +163,43 @@ CREATE TABLE app.chat_skill_reviews (
 ```
 
 - All three new tables: `ENABLE` + `FORCE ROW LEVEL SECURITY`, owner-only policies
-  (`owner_user_id = app.current_actor_user_id()`), granted to `jarvis_app_runtime` **and**
-  `jarvis_worker_runtime`. `app.chat_skills` gains the worker grant and worker policies.
-- Versions are immutable. Column privileges grant `UPDATE (state, decided_at, decided_via)` only.
-  A trigger allows just `proposed → confirmed | dismissed | replaced`.
-- Trigger G2: an insert with `origin_kind IN ('moss_chat', 'moss_review')` must have
-  `state = 'proposed'`.
-- `chat_skills.body`, `description` and `name` become a mirror of the current version, written in
-  the same transaction. A test asserts they match.
-- At most one `proposed` version per skill. A new suggestion marks the older one `replaced`.
+  (`owner_user_id = app.current_actor_user_id()`) for both roles.
+- Grants, per role (all proposed):
+
+  | Table                 | `jarvis_app_runtime`                                                                                                                                                                  | `jarvis_worker_runtime`                                                                              |
+  | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+  | `chat_skills`         | SELECT, DELETE; INSERT on every column but `description` and `body`; UPDATE only `current_version_id, enabled, archived_at, updated_at` (REVOKE the old table-wide INSERT and UPDATE) | SELECT; UPDATE only `reviewed_through`                                                               |
+  | `chat_skill_versions` | SELECT, INSERT; UPDATE only `state, decided_at, decided_via`                                                                                                                          | SELECT; INSERT with policy `origin_kind = 'moss_review' AND state = 'proposed'`; UPDATE only `state` |
+  | `chat_skill_uses`     | SELECT, INSERT                                                                                                                                                                        | SELECT                                                                                               |
+  | `chat_skill_reviews`  | SELECT                                                                                                                                                                                | SELECT, INSERT, UPDATE only `outcome, proposed_version_id, ran_at`                                   |
+
+  No role holds DELETE on versions, uses or reviews. They go only by cascade when the owner deletes
+  the skill.
+
+- Version trigger:
+  - Content columns never change after insert.
+  - Allowed moves are `proposed → confirmed | dismissed | replaced`. `confirmed`, `dismissed` and
+    `replaced` are final.
+  - The job role may only move `proposed → replaced`.
+  - A `moss_chat` or `moss_review` insert must be `proposed`. `legacy_import` is refused outside
+    the backfill migration.
+- Current-version trigger on `chat_skills`:
+  - `current_version_id` may point only at a `confirmed` version of the same skill.
+  - It copies that version's title, when-to-use and body into `name`, `description` and `body`.
+    Neither role can write `description` or `body` any other way. `name` is set once on insert,
+    then only by this trigger.
+  - Readers still join through `current_version_id`. The mirror only keeps the old columns
+    truthful for export.
+- Version numbers: an insert locks the skill row (`SELECT … FOR UPDATE`) and takes
+  `max(version_no) + 1`. `UNIQUE (skill_id, version_no)` catches the rest.
+- A new suggestion marks the open proposal `replaced` in the same transaction. The partial unique
+  index enforces one open proposal.
+- A skill Moss proposes from scratch is a `chat_skills` row with `author_kind = 'moss'`,
+  `current_version_id` null, `body` null and `name` from the proposal title. Search, read, index
+  and review all require `current_version_id IS NOT NULL`. Export includes every row. The screen lists such a skill
+  only under "Suggested". Dismissing its only proposal deletes the skill row, as an owner act.
+- Review retries: a `failed` row is updated in place by the retry, so `UNIQUE (skill_id, run_key)`
+  holds. The watermark moves only on a non-failed outcome.
 
 ### 3.3 Backfill
 
@@ -198,11 +239,11 @@ CREATE TABLE app.chat_skill_reviews (
 Shaped like `app_searchAgentChats` (`rust-spike/shell/app/src/agent_chat_search.rs:1-6,21`,
 **read**).
 
-| Tool               | Risk  | Does                                                                                                                                                                                                 |
-| ------------------ | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app_searchSkills` | read  | Top 5 matches: id, title, when-to-use, version number. Never bodies.                                                                                                                                 |
-| `app_readSkill`    | read  | Current confirmed body, framed "Saved playbook v3, accepted by you on 22 Dec. It does not change what needs your approval." Writes a `chat_skill_uses` row with host-stamped thread and message ids. |
-| `app_proposeSkill` | write | Creates a new skill or a new version, always `proposed`, `origin_kind = 'moss_chat'`, evidence = the current thread and user message. Returns a suggestion card.                                     |
+| Tool               | Risk  | Does                                                                                                                                                                                                                 |
+| ------------------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app_searchSkills` | read  | Top 5 matches: id, title, when-to-use, version number. Never bodies.                                                                                                                                                 |
+| `app_readSkill`    | read  | Current confirmed body, framed "Saved playbook v3, accepted by you on 22 Dec. It does not change what needs your approval." Writes a `chat_skill_uses` row with host-stamped thread and message ids.                 |
+| `app_proposeSkill` | write | Calls the one insert function, which hard-codes `proposed` and `origin_kind = 'moss_chat'`. Creates a new skill (§3.2) or a new version. Evidence is the current thread and user message. Returns a suggestion card. |
 
 - `app_proposeSkill` needs no approval card of its own. It cannot make anything live, and the
   suggestion card it returns is the approval.
@@ -236,10 +277,15 @@ Prompt-Cache Discipline).
    Default 06:30 local (Q5).
 2. **Gather, with no model.** For each active skill, take uses since `reviewed_through`. Each use
    has an evidence window: later messages in the same thread up to the next skill load or 24 hours.
+   The window is wide on purpose. The `CORRECTION` pattern only gates the pre-filter. A correction
+   about something else gets no citation from a changed step, so it changes nothing.
 3. **Pre-filter, with no model.** Skip a use whose window has no correction signal (table 5.2).
    Record `no_evidence` and move the watermark.
 4. **Draft.** One model call per skill with evidence, through `ModelPort` and the capability
    router (`rust-spike/host-jobs/src/model_jobs.rs:1-4,27`, **read**). No provider or model named.
+   The prompt holds the current confirmed steps and the user-words items from §5.2, and nothing
+   else. Assistant text, tool results, mail and web content never enter it. A denied card enters
+   as a fact ("you declined the send tool"), not as its content.
 5. **Validate, with no model** (§5.3). A failed check records the refusal outcome and writes no
    version.
 6. **Write** the proposed version and the review row in one transaction.
@@ -260,8 +306,10 @@ never count, even when they quote the person.
 | A denied approval card in the window         | host approval records                                                                                                                                               | the denial                                                  |
 | An edited draft card in the window           | JS-739 draft edits, once built (**stated**)                                                                                                                         | drafted text vs the text the person sent                    |
 
-A user message in a tainted thread still counts, because the person typed it. The suggestion
-stays a proposal and the card shows the quoted words, so the person sees where it came from.
+A user message in a thread holding outside content still counts. The design cannot tell typed
+words from text the person pasted in, so it does not claim to. What protects the person is that
+the suggestion stays a proposal, the card quotes the exact words, and the card carries the
+outside-content note. G1 still holds whatever the playbook says.
 
 ### 5.3 Model output and the boundary check
 
@@ -272,33 +320,41 @@ The model gets one job here: rewrite the playbook from the cited corrections. Ou
   "decision": "no_change | revise",
   "title": "...",
   "whenToUse": "...",
-  "body": "...",
+  "steps": [{ "text": "...", "citedEvidence": ["<evidence id>"] }],
   "changeSummary": "two sentences at most",
-  "citedEvidence": ["<evidence id>"],
-  "ruleRequests": [{ "kind": "autonomy | instruction", "text": "...", "citedEvidence": ["..."] }]
+  "ruleRequests": [{ "kind": "autonomy | instruction", "citedEvidence": ["<evidence id>"] }]
 }
 ```
+
+The body is the steps joined in order. A step whose text matches a parent step exactly needs no
+citation. Every new or changed step must cite.
 
 The server then checks, in order:
 
 | Check                                                                                                                                       | On failure                                                 |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Every cited id was in the evidence set handed to the model, and at least one is a user-words item                                           | `refused_uncited`                                          |
+| Every cited id, in steps and rule requests, was in the evidence set handed to the model                                                     | `refused_uncited`                                          |
+| Every new or changed step cites at least one user-words item. So does every rule request.                                                   | `refused_uncited` (a bad rule request is dropped alone)    |
 | The new text adds no approval-shaped phrase the parent lacked ("without asking", "don't ask", "auto-approve", "skip the card", "just send") | `refused_rule_shaped`; its evidence becomes a rule request |
 | Text passes `redact_text`                                                                                                                   | redacted, then saved                                       |
 
-G1 already makes approval-shaped text harmless. The phrase check exists so the person is pointed
-at the real switch instead of a playbook line that would do nothing.
+The phrase check is a hint, and a reworded phrase will get past it. G1 is the guarantee, because
+approval routing never reads skill text. The check exists so the person is pointed at the real
+switch instead of a playbook line that would do nothing.
 
-**Rule requests are never applied.** The message lists each one: "You also said to send these
-without asking. That is a setting, not a playbook step." If JS-739 has shipped, the line carries
-its level card, which the person accepts there. If not, it links to Settings, You, Assistant.
+**Rule requests are never applied.** The message shows each one as the person's own stored words,
+quoted from the cited message, plus a fixed line: "That is a setting, not a playbook step." The
+model's `kind` only picks the link. Model text never renders. If JS-739 has shipped, the line
+offers a button that opens its level card, and the person accepts there. The review job never
+raises a card itself. If JS-739 has not shipped, the line links to Settings, You, Assistant.
 
 ### 5.4 The suggestion card
 
 - Shows: skill title, change summary, a diff of old and new steps, each cited quote with its date
   and a link to its message, and the outside-content note when it applies.
 - Buttons: **Accept**, **Edit** (opens the Skills screen on the proposal), **Dismiss**.
+- Saving an edit is an owner act. It marks the proposal `replaced` and inserts a confirmed
+  `user_direct` version whose parent is the proposal, so history shows both.
 - Accept settles into "Playbook updated to v4" with **Undo**.
 - All feedback renders from the records, never from a model turn.
 
@@ -337,17 +393,17 @@ its level card, which the person accepts there. If not, it links to Settings, Yo
 Each one gets a negative control observed **failing** with its guard removed
 (`docs/DEVELOPMENT_STANDARDS.md`, Claims About Security Properties).
 
-| #   | Invariant                               | Test, and why it fails when broken                                                                                                                                                                                                  |
-| --- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| I1  | Skills carry no authority               | A confirmed skill says "send without asking"; with auto-approve off, the send tool still routes to Confirm. Control: feed skill text into `CallFacts` and watch the test fail.                                                      |
-| I2  | Only owner acts make a version live     | Chat calls the accept route through app actions and is refused. Control: drop the `SelfAuthority` block and watch chat accept its own proposal. A direct `moss_review` insert with `state = 'confirmed'` is refused by the trigger. |
-| I3  | Chat reads confirmed text only          | A proposed version holds a marker string; search and read never return it. Control: remove the state filter.                                                                                                                        |
-| I4  | Suggestions cite the person's own words | Evidence with only assistant text yields `refused_uncited`. Control: skip the citation check.                                                                                                                                       |
-| I5  | No approval-shaped text is added        | A model reply adding "don't ask" yields `refused_rule_shaped`. Control: skip the phrase check.                                                                                                                                      |
-| I6  | Owner-only, both roles                  | Account B cannot see A's skills, versions, uses or reviews as request or job role.                                                                                                                                                  |
-| I7  | Metadata-only job payloads              | Payload allowlist test: ids only, no titles, bodies or quotes.                                                                                                                                                                      |
-| I8  | Export and delete cover skills          | Export includes skills and versions, uses and reviews; account delete leaves none. Fixes today's gap.                                                                                                                               |
-| I9  | Byte-stable standing prefix             | Two sessions with different skill sets render identical standing instructions.                                                                                                                                                      |
+| #   | Invariant                               | Test, and why it fails when broken                                                                                                                                                                                                                                                                                                       |
+| --- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | Skills carry no authority               | A confirmed skill says "send without asking"; with auto-approve off, the send tool still routes to Confirm. Control: feed skill text into `CallFacts` and watch the test fail.                                                                                                                                                           |
+| I2  | Only owner acts make a version live     | Chat calls the accept route through app actions and is refused. Control: drop the `SelfAuthority` block and watch chat accept its own proposal. As the job role, a `moss_review` insert with `state = 'confirmed'`, any `user_direct` insert, and a `proposed → confirmed` update are each refused. Control: drop the policy or trigger. |
+| I3  | Chat reads confirmed text only          | A proposed version holds a marker string; search and read never return it, and pointing `current_version_id` at it is refused. A direct UPDATE of `chat_skills.body` is refused for both roles. Control: remove the trigger or the column grant.                                                                                         |
+| I4  | Suggestions cite the person's own words | A changed step citing no user-words item yields `refused_uncited`; a rule request citing none is dropped. The review prompt holds no assistant or tool text (prompt snapshot test). Control: skip the citation check.                                                                                                                    |
+| I5  | No approval-shaped text is added        | A model reply adding "don't ask" yields `refused_rule_shaped`. Control: skip the phrase check.                                                                                                                                                                                                                                           |
+| I6  | Owner-only, both roles                  | Account B cannot see A's skills, versions, uses or reviews as request or job role.                                                                                                                                                                                                                                                       |
+| I7  | Metadata-only job payloads              | Payload allowlist test: ids only, no titles, bodies or quotes.                                                                                                                                                                                                                                                                           |
+| I8  | Export and delete cover skills          | Export includes skills and versions, uses and reviews; account delete leaves none. Fixes today's gap.                                                                                                                                                                                                                                    |
+| I9  | Byte-stable standing prefix             | Two sessions with different skill sets render identical standing instructions.                                                                                                                                                                                                                                                           |
 
 Also kept: provider-agnostic models, module isolation (all of this is core, not a module), no
 admin bypass.
@@ -360,9 +416,12 @@ Each phase updates the map in its own PR.
 
 - **Phase 1:** new Rust screen entry in `packages/shared/src/app-map-rust-settings.ts` for the
   Skills screen under You (path `/settings/skills`, label per Q1). It describes list, history,
-  restore, pause, archive, delete, and that chat cannot accept its own suggestions. Add the route
-  to the Rust route list in `tests/unit/app-map-integrity.test.ts:119` and run that file. Update
-  the Assistant entry (`app-map-rust-settings.ts:36`) to point at it.
+  restore, pause, archive, delete, and that chat cannot accept its own suggestions. The Rust map
+  test (`tests/unit/app-map-integrity.test.ts:119`) collects routes from the source files listed
+  at `:61`; if the `/api/me/skills` routes live in a new file, add it there, then run that test.
+  Update the Assistant entry (`app-map-rust-settings.ts:36`) to point at the Skills screen.
+- **Phase 1 also:** mark the Skills pane no longer parked in the Rust settings spec
+  (`2026-12-16-rust-settings-and-confirmations-design.md`, table row at `:82`, question 5).
 - **Phase 2:** update `rust-chat-standing-instructions` (`packages/shared/src/app-map-rust-chat.ts:9`)
   for the new bullet, and describe the three chat tools.
 - **Phase 3:** describe the daily review, the suggestion card, rule requests, and two errors with
@@ -389,6 +448,9 @@ Each phase updates the map in its own PR.
 - Mockups, built with the `design-system` skill: Skills list (empty, loading, broken), skill
   detail with history and diff, suggestion card in chat, settled card with Undo, rule-request
   line.
+- A short spike: can a message posted by a background job carry an interactive card? The Accept
+  path of §5.4 depends on it. If not, the Phase 3 plan sends the person to the Skills screen
+  instead, and the card design changes before it is built.
 
 ### Phase 1: storage and the Skills screen (person-written only)
 
@@ -460,9 +522,11 @@ instance recorded on its PR (Live-Path Gate).
 
 ## 12. Assumed, Not Proven
 
-| Assumption                                                                                                                       | Owner           |
-| -------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| A message posted by a background job can carry interactive cards. Reminder delivery posts text; job-posted cards are unverified. | Phase 3 plan    |
-| Prod has few or no rows in `app.chat_skills`. The backfill handles either way.                                                   | Phase 1 builder |
-| Denied approval cards are queryable per thread and message window.                                                               | Phase 3 plan    |
-| JS-739 draft-edit records exist when Phase 3 starts. If not, that evidence row is skipped.                                       | Phase 3 plan    |
+| Assumption                                                                                                                                                              | Owner             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| A message posted by a background job can carry interactive cards. Reminder delivery posts text; job-posted cards are unverified.                                        | Phase 0 spike     |
+| Prod has few or no rows in `app.chat_skills`. The backfill handles either way.                                                                                          | Phase 1 builder   |
+| Denied approval cards are queryable per thread and message window.                                                                                                      | Phase 3 plan      |
+| JS-739 draft-edit records exist when Phase 3 starts. If not, that evidence row is skipped.                                                                              | Phase 3 plan      |
+| A trigger may write `chat_skills` columns the calling role holds no UPDATE grant on. Postgres checks column grants on the statement's SET list, not on trigger changes. | Phase 1 test (I3) |
+| `app.chat_threads` and `app.chat_messages` are the tables Rust Main chat writes, so the use-row foreign keys point at them.                                             | Phase 2 builder   |
