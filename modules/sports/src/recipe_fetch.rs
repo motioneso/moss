@@ -23,10 +23,17 @@ pub struct Failure {
     pub status: Option<u16>,
 }
 
-pub fn get<H: Host + ?Sized>(host: &H, recipe: &Recipe, url: &str) -> Result<std::result::Result<Answer, Failure>> {
+pub fn get<H: Host + ?Sized>(
+    host: &H,
+    recipe: &Recipe,
+    url: &str,
+) -> Result<std::result::Result<Answer, Failure>> {
     let (accept, types): (&str, &[&str]) = match recipe.kind {
         Kind::Json => ("application/json", &["application/json", "text/json"]),
-        Kind::Html => ("text/html,application/xhtml+xml", &["text/html", "application/xhtml+xml"]),
+        Kind::Html => (
+            "text/html,application/xhtml+xml",
+            &["text/html", "application/xhtml+xml"],
+        ),
     };
     read(host, url, accept, types, &recipe.fetch_hosts)
 }
@@ -54,19 +61,37 @@ pub fn read<H: Host + ?Sized>(
             "rejectOversizedResponses": true,
         }),
     );
-    let Ok(answer) = answer else { return Ok(Err(Failure { reason: "network".into(), status: None })) };
+    let Ok(answer) = answer else {
+        return Ok(Err(Failure {
+            reason: "network".into(),
+            status: None,
+        }));
+    };
     if answer["ok"].as_bool() != Some(true) {
         return Ok(Err(Failure {
             reason: answer["reason"].as_str().unwrap_or("network").to_owned(),
             status: answer["status"].as_u64().map(|s| s as u16),
         }));
     }
-    let (Some(final_url), Some(body)) = (answer["finalUrl"].as_str(), answer["body"].as_str()) else {
-        return Ok(Err(Failure { reason: "network".into(), status: None }));
+    let (Some(final_url), Some(body)) = (answer["finalUrl"].as_str(), answer["body"].as_str())
+    else {
+        return Ok(Err(Failure {
+            reason: "network".into(),
+            status: None,
+        }));
     };
-    let final_host = Url::parse(final_url).map(|u| u.hostname.to_lowercase()).unwrap_or_default();
+    let final_host = Url::parse(final_url)
+        .map(|u| u.hostname.to_lowercase())
+        .unwrap_or_default();
     if !hosts.contains(&final_host) {
-        return Ok(Err(Failure { reason: "blocked".into(), status: None }));
+        return Ok(Err(Failure {
+            reason: "blocked".into(),
+            status: None,
+        }));
     }
-    Ok(Ok(Answer { final_url: final_url.to_owned(), body: body.to_owned(), content_type: answer["contentType"].as_str().map(str::to_owned) }))
+    Ok(Ok(Answer {
+        final_url: final_url.to_owned(),
+        body: body.to_owned(),
+        content_type: answer["contentType"].as_str().map(str::to_owned),
+    }))
 }

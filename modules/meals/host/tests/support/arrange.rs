@@ -6,7 +6,11 @@ use super::*;
 const MISSING: &str = "99999999-9999-4999-8999-999999999999";
 
 fn fill(params: &Value, ids: &[String; 4]) -> Value {
-    let text = params.to_string().replace("{plan}", &ids[0]).replace("{day}", &ids[1]).replace("{meal}", &ids[3]);
+    let text = params
+        .to_string()
+        .replace("{plan}", &ids[0])
+        .replace("{day}", &ids[1])
+        .replace("{meal}", &ids[3]);
     text.parse().unwrap()
 }
 
@@ -23,20 +27,53 @@ fn installed_arrangement_tools_match_the_old_handlers_step_for_step() {
     let steps: Vec<(&str, Value)> = vec![
         ("meals.meal.get", json!({"mealId":"{meal}"})),
         ("meals.meal.get", json!({"mealId":MISSING})),
-        ("meals.meal.servings", json!({"mealId":"{meal}","servings":3})),
-        ("meals.meal.servings", json!({"mealId":"{meal}","servings":2.5})),
-        ("meals.meal.servings", json!({"mealId":"{meal}","servings":2.7})),
-        ("meals.meal.servings", json!({"mealId":"{meal}","servings":null})),
-        ("meals.meal.edit", json!({"mealId":"{meal}","action":"lock"})),
+        (
+            "meals.meal.servings",
+            json!({"mealId":"{meal}","servings":3}),
+        ),
+        (
+            "meals.meal.servings",
+            json!({"mealId":"{meal}","servings":2.5}),
+        ),
+        (
+            "meals.meal.servings",
+            json!({"mealId":"{meal}","servings":2.7}),
+        ),
+        (
+            "meals.meal.servings",
+            json!({"mealId":"{meal}","servings":null}),
+        ),
+        (
+            "meals.meal.edit",
+            json!({"mealId":"{meal}","action":"lock"}),
+        ),
         ("meals.meal.get", json!({"mealId":"{meal}"})),
-        ("meals.meal.edit", json!({"mealId":"{meal}","action":"unlock"})),
+        (
+            "meals.meal.edit",
+            json!({"mealId":"{meal}","action":"unlock"}),
+        ),
         ("meals.meal.edit", json!({"mealId":MISSING,"action":"lock"})),
-        ("meals.day.edit", json!({"action":"set_text","mealId":"{meal}","text":"Eating out"})),
+        (
+            "meals.day.edit",
+            json!({"action":"set_text","mealId":"{meal}","text":"Eating out"}),
+        ),
         ("meals.plan.get", json!({"planId":"{plan}"})),
-        ("meals.day.edit", json!({"action":"clear_text","mealId":"{meal}"})),
-        ("meals.day.edit", json!({"action":"set_cook_limit","dayId":"{day}","minutes":45})),
-        ("meals.day.edit", json!({"action":"set_cook_limit","dayId":"{day}","minutes":2})),
-        ("meals.day.edit", json!({"action":"set_cook_limit","dayId":"{day}","minutes":null})),
+        (
+            "meals.day.edit",
+            json!({"action":"clear_text","mealId":"{meal}"}),
+        ),
+        (
+            "meals.day.edit",
+            json!({"action":"set_cook_limit","dayId":"{day}","minutes":45}),
+        ),
+        (
+            "meals.day.edit",
+            json!({"action":"set_cook_limit","dayId":"{day}","minutes":2}),
+        ),
+        (
+            "meals.day.edit",
+            json!({"action":"set_cook_limit","dayId":"{day}","minutes":null}),
+        ),
         ("meals.plan.get", json!({"planId":"{plan}"})),
         ("meals.plan.delete", json!({"planId":MISSING})),
         ("meals.plan.delete", json!({"planId":"{plan}"})),
@@ -51,7 +88,10 @@ fn installed_arrangement_tools_match_the_old_handlers_step_for_step() {
         replay::mask(&mut b);
         assert_eq!(a, b, "step {n} {tool} {params}");
     }
-    println!("PASS parity: {} arrangement steps match the old handlers", steps.len());
+    println!(
+        "PASS parity: {} arrangement steps match the old handlers",
+        steps.len()
+    );
 }
 
 #[test]
@@ -60,24 +100,84 @@ fn arrangement_tools_are_private_and_keep_text_out_of_jobs_and_activity() {
     let w = World::new();
     let (a, b) = (w.f.a, w.f.b);
     for who in [a, b] {
-        run(&w, who, "meals.kitchen.save", json!({"unitsSystem":"metric"}), true);
+        run(
+            &w,
+            who,
+            "meals.kitchen.save",
+            json!({"unitsSystem":"metric"}),
+            true,
+        );
     }
     let [plan, day, _, meal] = seed_plan(&w, a, "arrange");
-    let set = run(&w, a, "meals.day.edit", json!({"action":"set_text","mealId":meal,"text":MARK}), true);
+    let set = run(
+        &w,
+        a,
+        "meals.day.edit",
+        json!({"action":"set_text","mealId":meal,"text":MARK}),
+        true,
+    );
     assert_eq!(set["status"], 200, "{set}");
-    run(&w, a, "meals.meal.edit", json!({"mealId":meal,"action":"lock"}), true);
-    run(&w, a, "meals.meal.edit", json!({"mealId":meal,"action":"unlock"}), true);
-    run(&w, a, "meals.day.edit", json!({"action":"clear_text","mealId":meal}), true);
-    let swap = run(&w, a, "meals.meal.swap", json!({"mealId":meal,"action":"request_choices"}), true);
+    run(
+        &w,
+        a,
+        "meals.meal.edit",
+        json!({"mealId":meal,"action":"lock"}),
+        true,
+    );
+    run(
+        &w,
+        a,
+        "meals.meal.edit",
+        json!({"mealId":meal,"action":"unlock"}),
+        true,
+    );
+    run(
+        &w,
+        a,
+        "meals.day.edit",
+        json!({"action":"clear_text","mealId":meal}),
+        true,
+    );
+    let swap = run(
+        &w,
+        a,
+        "meals.meal.swap",
+        json!({"mealId":meal,"action":"request_choices"}),
+        true,
+    );
     assert_eq!(swap["status"], 200, "{swap}");
-    run(&w, a, "meals.day.edit", json!({"action":"set_text","mealId":meal,"text":MARK}), true);
+    run(
+        &w,
+        a,
+        "meals.day.edit",
+        json!({"action":"set_text","mealId":meal,"text":MARK}),
+        true,
+    );
     // The second person and the admin cannot read, change or delete the first person's plan.
     for actor in [b, w.f.admin] {
         let refused = [
             run(&w, actor, "meals.meal.get", json!({"mealId":meal}), true),
-            run(&w, actor, "meals.meal.edit", json!({"mealId":meal,"action":"lock"}), true),
-            run(&w, actor, "meals.meal.swap", json!({"mealId":meal,"action":"request_choices"}), true),
-            run(&w, actor, "meals.day.edit", json!({"action":"set_cook_limit","dayId":day,"minutes":45}), true),
+            run(
+                &w,
+                actor,
+                "meals.meal.edit",
+                json!({"mealId":meal,"action":"lock"}),
+                true,
+            ),
+            run(
+                &w,
+                actor,
+                "meals.meal.swap",
+                json!({"mealId":meal,"action":"request_choices"}),
+                true,
+            ),
+            run(
+                &w,
+                actor,
+                "meals.day.edit",
+                json!({"action":"set_cook_limit","dayId":day,"minutes":45}),
+                true,
+            ),
             run(&w, actor, "meals.plan.delete", json!({"planId":plan}), true),
         ];
         for r in refused {
@@ -87,7 +187,10 @@ fn arrangement_tools_are_private_and_keep_text_out_of_jobs_and_activity() {
     }
     for table in ["app.meals_planned_meals", "app.meals_plans"] {
         assert!(rows_as(&w.f, b, &format!("SELECT 1 FROM {table}")).is_empty());
-        assert!(!rows_as(&w.f, a, &format!("SELECT 1 FROM {table}")).is_empty(), "{table} needs rows to protect");
+        assert!(
+            !rows_as(&w.f, a, &format!("SELECT 1 FROM {table}")).is_empty(),
+            "{table} needs rows to protect"
+        );
         let weaken = format!("DROP POLICY moss_legacy_select ON {table}; CREATE POLICY moss_legacy_select ON {table} FOR SELECT TO jarvis_app_runtime, jarvis_worker_runtime USING (true)");
         let restore = format!("DROP POLICY moss_legacy_select ON {table}; CREATE POLICY moss_legacy_select ON {table} FOR SELECT TO jarvis_app_runtime, jarvis_worker_runtime USING (owner_user_id=app.current_actor_user_id())");
         w.f.rt.block_on(w.f.root.batch_execute(&weaken)).unwrap();
@@ -100,11 +203,27 @@ fn arrangement_tools_are_private_and_keep_text_out_of_jobs_and_activity() {
     // The plan still stands, so the refused delete changed nothing.
     assert_eq!(rows_as(&w.f, a, "SELECT 1 FROM app.meals_plans").len(), 1);
     let kept: i64 = w.f.rt.block_on(w.f.root.query_one("SELECT count(*) FROM app.meals_planned_meals WHERE owner_user_id = $1 AND plain_text = $2", &[&a, &MARK])).unwrap().get(0);
-    assert_eq!(kept, 1, "the private text must be stored so the checks above protect something");
-    let jobs: i64 = w.f.rt.block_on(w.f.root.query_one("SELECT count(*) FROM moss_queue.jobs WHERE payload::text LIKE $1", &[&format!("%{MARK}%")])).unwrap().get(0);
+    assert_eq!(
+        kept, 1,
+        "the private text must be stored so the checks above protect something"
+    );
+    let jobs: i64 =
+        w.f.rt
+            .block_on(w.f.root.query_one(
+                "SELECT count(*) FROM moss_queue.jobs WHERE payload::text LIKE $1",
+                &[&format!("%{MARK}%")],
+            ))
+            .unwrap()
+            .get(0);
     assert_eq!(jobs, 0);
     for actor in [a, b, w.f.admin] {
-        let activity = serde_json::to_string(&w.app.services.activity("meals", &w.f.access(actor)).unwrap()).unwrap();
+        let activity = serde_json::to_string(
+            &w.app
+                .services
+                .activity("meals", &w.f.access(actor))
+                .unwrap(),
+        )
+        .unwrap();
         assert!(!activity.contains(MARK));
     }
     // Deleting the plan removes it for its owner only.

@@ -1310,9 +1310,12 @@ dependencies = [
  "portability",
  "postgres",
  "rand 0.8.8",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tar",
+ "unicode-normalization",
+ "url",
 ]
 
 [[package]]
@@ -1321,6 +1324,7 @@ version = "0.0.0"
 dependencies = [
  "moss-network",
  "portability",
+ "serde",
  "serde_json",
 ]
 
