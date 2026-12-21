@@ -17,7 +17,12 @@ fn text<'a>(headline: &'a Value, key: &str) -> &'a str {
 }
 
 fn team_keys(headline: &Value) -> Vec<&str> {
-    headline["teamKeys"].as_array().into_iter().flatten().filter_map(Value::as_str).collect()
+    headline["teamKeys"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
 }
 
 /// The link with its fragment removed and an http or https scheme, or nothing.
@@ -39,7 +44,11 @@ pub fn canonical_url(value: &str) -> Option<String> {
         return None;
     }
     let tail = if tail.is_empty() { "/" } else { tail };
-    Some(format!("{}://{}{tail}", &lower[..scheme_end - 3], host.to_ascii_lowercase()))
+    Some(format!(
+        "{}://{}{tail}",
+        &lower[..scheme_end - 3],
+        host.to_ascii_lowercase()
+    ))
 }
 
 /// Tags every ESPN headline with the key today's team list gives each club it names.
@@ -55,7 +64,11 @@ pub fn resolve_team_keys(headlines: Vec<Value>, teams: &[crate::espn::TeamRef]) 
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
-                .filter_map(|id| teams.iter().find(|t| t.source_team_id.as_deref() == Some(id)))
+                .filter_map(|id| {
+                    teams
+                        .iter()
+                        .find(|t| t.source_team_id.as_deref() == Some(id))
+                })
                 .map(|t| json!(t.team_key))
                 .collect();
             headline["teamKeys"] = Value::Array(keys);
@@ -67,12 +80,19 @@ pub fn resolve_team_keys(headlines: Vec<Value>, teams: &[crate::espn::TeamRef]) 
 /// Adds `incoming`, or widens the club tags of the story that already has its link.
 pub fn merge_scope(mut headlines: Vec<Value>, incoming: Value) -> Vec<Value> {
     let link = canonical_url(text(&incoming, "url"));
-    let found = link.as_ref().and_then(|l| headlines.iter().position(|h| canonical_url(text(h, "url")).as_ref() == Some(l)));
+    let found = link.as_ref().and_then(|l| {
+        headlines
+            .iter()
+            .position(|h| canonical_url(text(h, "url")).as_ref() == Some(l))
+    });
     let Some(index) = found else {
         headlines.push(incoming);
         return headlines;
     };
-    let mut keys: Vec<Value> = headlines[index]["teamKeys"].as_array().cloned().unwrap_or_default();
+    let mut keys: Vec<Value> = headlines[index]["teamKeys"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let before = keys.len();
     for key in incoming["teamKeys"].as_array().into_iter().flatten() {
         if !keys.contains(key) {
@@ -98,13 +118,20 @@ pub fn compose_groups(keys: &[String], by_competition: &dyn Fn(&str) -> Vec<Valu
     let mut seen: HashSet<String> = HashSet::new();
     let mut groups = vec![];
     for key in keys {
-        let Some(entry) = catalog::entry(key) else { continue };
+        let Some(entry) = catalog::entry(key) else {
+            continue;
+        };
         let headlines: Vec<Value> = by_competition(key)
             .into_iter()
             .filter(|h| canonical_url(text(h, "url")).is_some_and(|url| seen.insert(url)))
             .collect();
         if !headlines.is_empty() {
-            groups.push(Group { competition_key: key.clone(), sport_key: entry.espn_sport, label: entry.label.to_owned(), headlines });
+            groups.push(Group {
+                competition_key: key.clone(),
+                sport_key: entry.espn_sport,
+                label: entry.label.to_owned(),
+                headlines,
+            });
         }
     }
     groups
@@ -121,11 +148,20 @@ pub fn rank_top_stories(groups: &[Group], followed: &HashSet<String>) -> Vec<Val
             }
         }
     }
-    let mut rest: Vec<(i64, &Value)> = groups.iter().flat_map(|g| g.headlines.iter().enumerate().map(|(i, h)| (i as i64, h))).collect();
-    rest.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| text(b.1, "publishedAt").cmp(text(a.1, "publishedAt"))));
+    let mut rest: Vec<(i64, &Value)> = groups
+        .iter()
+        .flat_map(|g| g.headlines.iter().enumerate().map(|(i, h)| (i as i64, h)))
+        .collect();
+    rest.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| text(b.1, "publishedAt").cmp(text(a.1, "publishedAt")))
+    });
     for (_, headline) in rest {
         let competition = text(headline, "competitionKey");
-        let about_followed = !competition.is_empty() && team_keys(headline).iter().any(|k| followed.contains(&format!("{competition}:{k}")));
+        let about_followed = !competition.is_empty()
+            && team_keys(headline)
+                .iter()
+                .any(|k| followed.contains(&format!("{competition}:{k}")));
         if about_followed && urls.insert(text(headline, "url").to_owned()) {
             picked.push(headline.clone());
         }
@@ -144,7 +180,11 @@ fn weight(headline: &Value, followed: &HashSet<String>) -> i32 {
     if !text(headline, "summary").is_empty() {
         total += 1;
     }
-    if !competition.is_empty() && team_keys(headline).iter().any(|k| followed.contains(&format!("{competition}:{k}"))) {
+    if !competition.is_empty()
+        && team_keys(headline)
+            .iter()
+            .any(|k| followed.contains(&format!("{competition}:{k}")))
+    {
         total += 2;
     }
     total
@@ -168,10 +208,19 @@ pub fn select_feature<'a>(groups: &'a [Group], followed: &HashSet<String>) -> Op
 /// The story as the response carries it. The provider's club numbers stay behind.
 pub fn public(headline: &Value) -> Value {
     let mut out = Map::new();
-    for key in ["id", "sportKey", "competitionKey", "competitionLabel", "title"] {
+    for key in [
+        "id",
+        "sportKey",
+        "competitionKey",
+        "competitionLabel",
+        "title",
+    ] {
         out.insert(key.into(), headline[key].clone());
     }
-    out.insert("url".into(), json!(canonical_url(text(headline, "url")).unwrap_or_default()));
+    out.insert(
+        "url".into(),
+        json!(canonical_url(text(headline, "url")).unwrap_or_default()),
+    );
     for key in ["publishedAt", "imageUrl"] {
         out.insert(key.into(), headline[key].clone());
     }
@@ -183,13 +232,22 @@ pub fn public(headline: &Value) -> Value {
     Value::Object(out)
 }
 
-pub fn about_team<'a>(headlines: &'a [Value], team_key: &str) -> impl Iterator<Item = &'a Value> + 'a {
+pub fn about_team<'a>(
+    headlines: &'a [Value],
+    team_key: &str,
+) -> impl Iterator<Item = &'a Value> + 'a {
     let team_key = team_key.to_owned();
-    headlines.iter().filter(move |h| team_keys(h).contains(&team_key.as_str()))
+    headlines
+        .iter()
+        .filter(move |h| team_keys(h).contains(&team_key.as_str()))
 }
 
 fn safe_href(url: &str) -> &str {
-    if canonical_url(url).is_some() { url } else { "" }
+    if canonical_url(url).is_some() {
+        url
+    } else {
+        ""
+    }
 }
 
 /// Up to three stories about one club or league, newest first, each link once.

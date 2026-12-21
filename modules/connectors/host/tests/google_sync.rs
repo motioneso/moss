@@ -2,13 +2,16 @@
 //! the fake Google. Calendar, Email and the job queue are recorded stand-ins, so the proof
 //! covers what leaves the package. Run only through scripts/run-gate.sh (see tools/gate.ts).
 use access_context::AccessContext;
-use moss_connectors_host::{package, ConnectorsPorts};
 use moss_connectors_host::google::GoogleConfig;
+use moss_connectors_host::{package, ConnectorsPorts};
 use moss_module_host::runtime::{CallScope, DenyPorts, Host, Limits, Ports, Request};
 use moss_standins::google::{GoogleConfig as FakeConfig, GoogleStandIn};
 use safety_core::db::{Database, RuntimeRole};
 use serde_json::{json, Value};
-use std::{sync::{Arc, Mutex}, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio_postgres::{Client, NoTls};
 use uuid::Uuid;
 
@@ -29,8 +32,14 @@ struct Seen(Mutex<Vec<(String, String, Value)>>);
 
 impl Ports for Seen {
     fn invoke(&self, _: &CallScope, port: &str, request: &Request) -> anyhow::Result<Value> {
-        let name = request.parameters["name"].as_str().unwrap_or(&request.operation).to_string();
-        self.0.lock().unwrap().push((port.into(), name.clone(), request.parameters.clone()));
+        let name = request.parameters["name"]
+            .as_str()
+            .unwrap_or(&request.operation)
+            .to_string();
+        self.0
+            .lock()
+            .unwrap()
+            .push((port.into(), name.clone(), request.parameters.clone()));
         Ok(match (port, name.as_str()) {
             ("context", "read") => json!({"now":"2026-01-01T00:00:00.000Z"}),
             ("context", _) => json!({"id":Uuid::new_v4().to_string()}),
@@ -46,8 +55,17 @@ impl Ports for Seen {
 impl Seen {
     fn named(&self, name: &str) -> Vec<Value> {
         let all = self.0.lock().unwrap();
-        let inner = |p: &Value| if p["parameters"].is_object() { p["parameters"].clone() } else { p.clone() };
-        all.iter().filter(|c| c.1 == name).map(|c| inner(&c.2)).collect()
+        let inner = |p: &Value| {
+            if p["parameters"].is_object() {
+                p["parameters"].clone()
+            } else {
+                p.clone()
+            }
+        };
+        all.iter()
+            .filter(|c| c.1 == name)
+            .map(|c| inner(&c.2))
+            .collect()
     }
     fn text(&self) -> String {
         serde_json::to_string(&*self.0.lock().unwrap()).unwrap()
@@ -88,17 +106,42 @@ impl Fixture {
             (root, db, fake)
         });
         let seen = Arc::new(Seen::default());
-        let config = GoogleConfig::test_only_loopback(&fake.token_url()).unwrap().with_retry_delay(Duration::from_millis(5));
-        let ports = Arc::new(ConnectorsPorts::new(db, seen.clone(), KEY).unwrap().with_google(config));
+        let config = GoogleConfig::test_only_loopback(&fake.token_url())
+            .unwrap()
+            .with_retry_delay(Duration::from_millis(5));
+        let ports = Arc::new(
+            ConnectorsPorts::new(db, seen.clone(), KEY)
+                .unwrap()
+                .with_google(config),
+        );
         let _ = DenyPorts;
-        Self { rt, root, fake, ports, seen, a, b }
+        Self {
+            rt,
+            root,
+            fake,
+            ports,
+            seen,
+            a,
+            b,
+        }
     }
 
     fn call(&self, actor: Uuid, entry: &str, payload: Value) -> Value {
-        let wasm = package::component(&std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM")).unwrap()).unwrap();
+        let wasm = package::component(
+            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
+                .unwrap(),
+        )
+        .unwrap();
         let out = Host::new(Limits::default())
             .unwrap()
-            .call(&wasm, Arc::new(package::manifest().unwrap()), AccessContext::new(actor, "sync-proof"), self.ports.clone(), entry, &payload.to_string())
+            .call(
+                &wasm,
+                Arc::new(package::manifest().unwrap()),
+                AccessContext::new(actor, "sync-proof"),
+                self.ports.clone(),
+                entry,
+                &payload.to_string(),
+            )
             .unwrap();
         serde_json::from_str(&out).unwrap()
     }
@@ -112,16 +155,34 @@ impl Fixture {
     /// Connects Google for `actor` through the real route, then gives the account the scopes a real grant has.
     fn connect(&self, actor: Uuid, code: &str) -> Uuid {
         self.fake.issue_code(code);
-        let (status, body) = self.route(actor, "POST", "/google/authorize", json!({"clientId":CLIENT_ID,"clientSecret":CLIENT_SECRET}));
+        let (status, body) = self.route(
+            actor,
+            "POST",
+            "/google/authorize",
+            json!({"clientId":CLIENT_ID,"clientSecret":CLIENT_SECRET}),
+        );
         assert_eq!(status, 200, "{body}");
         let url = url::Url::parse(body["authUrl"].as_str().unwrap()).unwrap();
-        let state = url.query_pairs().find(|(k, _)| k == "state").unwrap().1.to_string();
+        let state = url
+            .query_pairs()
+            .find(|(k, _)| k == "state")
+            .unwrap()
+            .1
+            .to_string();
         let pasted = format!("http://localhost:1/?code={code}&state={state}");
-        let (status, body) = self.route(actor, "POST", "/google/complete", json!({"redirectUrl":pasted}));
+        let (status, body) = self.route(
+            actor,
+            "POST",
+            "/google/complete",
+            json!({"redirectUrl":pasted}),
+        );
         assert_eq!(status, 201, "{body}");
         let id: Uuid = body["account"]["id"].as_str().unwrap().parse().unwrap();
         self.rt
-            .block_on(self.root.execute("UPDATE app.connector_accounts SET scopes=$2 WHERE id=$1", &[&id, &vec![MODIFY.to_string(), CALENDAR.to_string()]]))
+            .block_on(self.root.execute(
+                "UPDATE app.connector_accounts SET scopes=$2 WHERE id=$1",
+                &[&id, &vec![MODIFY.to_string(), CALENDAR.to_string()]],
+            ))
             .unwrap();
         self.seen.clear();
         id
@@ -136,13 +197,21 @@ impl Fixture {
     }
 
     fn job(&self, actor: Uuid, params: Value) -> Value {
-        self.call(actor, "job", json!({"queue":"google-sync","parameters":params}))
+        self.call(
+            actor,
+            "job",
+            json!({"queue":"google-sync","parameters":params}),
+        )
     }
 
     /// The job the package queued last, as its parameters.
     fn last_queued(&self) -> Value {
         let all = self.seen.0.lock().unwrap();
-        let entry = all.iter().rev().find(|c| c.0 == "jobs" && c.1 == "enqueue-options").expect("a queued job");
+        let entry = all
+            .iter()
+            .rev()
+            .find(|c| c.0 == "jobs" && c.1 == "enqueue-options")
+            .expect("a queued job");
         entry.2["params"].clone()
     }
 
@@ -160,7 +229,10 @@ impl Fixture {
 
     fn row(&self, id: Uuid) -> Value {
         self.rt
-            .block_on(self.root.query_one("SELECT to_jsonb(a) FROM app.connector_accounts a WHERE id=$1", &[&id]))
+            .block_on(self.root.query_one(
+                "SELECT to_jsonb(a) FROM app.connector_accounts a WHERE id=$1",
+                &[&id],
+            ))
             .unwrap()
             .get(0)
     }
@@ -183,7 +255,10 @@ impl Fixture {
 }
 
 fn externals(calls: &[Value]) -> Vec<String> {
-    calls.iter().map(|c| c["externalId"].as_str().unwrap().to_string()).collect()
+    calls
+        .iter()
+        .map(|c| c["externalId"].as_str().unwrap().to_string())
+        .collect()
 }
 
 #[test]
@@ -207,15 +282,24 @@ fn a_full_walk_writes_every_event_and_message_and_keeps_secrets_out_of_everythin
     let row = f.row(id);
     assert_eq!(row["last_sync_status"], "success");
     assert_eq!(row["last_sync_counts"]["calendarUpserted"], 2);
-    assert!(row["email_history_id"].is_string(), "the Gmail position is saved after a full success");
+    assert!(
+        row["email_history_id"].is_string(),
+        "the Gmail position is saved after a full success"
+    );
     // No token, client secret or mail body text reaches anything the package sent or the account row.
     let everything = format!("{} {}", f.seen.text(), row);
     for secret in [ACCESS, REFRESH, CLIENT_SECRET] {
         assert!(!everything.contains(secret), "{secret} leaked");
     }
-    assert!(!f.seen.text().contains(BODY_TEXT), "message text beyond the snippet never travels");
+    assert!(
+        !f.seen.text().contains(BODY_TEXT),
+        "message text beyond the snippet never travels"
+    );
     for (port, _, params) in f.seen.0.lock().unwrap().iter().filter(|c| c.0 == "jobs") {
-        assert!(params.to_string().len() < 1500, "{port}: job payloads stay small");
+        assert!(
+            params.to_string().len() < 1500,
+            "{port}: job payloads stay small"
+        );
     }
 }
 
@@ -236,9 +320,15 @@ fn a_second_run_reads_only_what_changed_and_survives_a_deleted_message() {
     inserted.sort();
     let mut want = vec![keep, late];
     want.sort();
-    assert_eq!(inserted, want, "the changed and the new message are written, the deleted one is skipped");
+    assert_eq!(
+        inserted, want,
+        "the changed and the new message are written, the deleted one is skipped"
+    );
     assert_eq!(f.row(id)["last_sync_status"], "success");
-    assert!(f.fake.requests().iter().any(|r| r.contains("history")), "the second run used the saved position");
+    assert!(
+        f.fake.requests().iter().any(|r| r.contains("history")),
+        "the second run used the saved position"
+    );
 }
 
 #[test]
@@ -250,9 +340,16 @@ fn a_second_person_can_neither_start_nor_read_through_another_persons_account() 
     let before = f.fake.requests().len();
     let outcome = f.sync(f.b, id, false);
     assert_eq!(outcome["outcome"], "inactive", "{outcome}");
-    assert_eq!(f.fake.requests().len(), before, "no Google call is made for someone else's account");
+    assert_eq!(
+        f.fake.requests().len(),
+        before,
+        "no Google call is made for someone else's account"
+    );
     assert!(f.seen.named("insertCachedMessage").is_empty());
-    assert!(f.row(id)["last_sync_started_at"].is_null(), "the owner's row is untouched");
+    assert!(
+        f.row(id)["last_sync_started_at"].is_null(),
+        "the owner's row is untouched"
+    );
     // The chunk and finish calls are refused the same way when made directly as the second person.
     let mut calendar = Fixture::job_params(id, "calendar", false);
     calendar["begun"] = json!(true);
@@ -266,16 +363,29 @@ fn a_second_person_can_neither_start_nor_read_through_another_persons_account() 
         assert_eq!(f.job(f.b, params)["outcome"], "inactive", "{name}");
     }
     f.job(f.b, finishing.clone());
-    assert!(f.row(id)["last_sync_status"].is_null(), "the owner's row is untouched by a foreign finish");
-    assert_eq!(f.fake.requests().len(), before, "no Google call is made for someone else's account");
-    assert!(f.seen.named("upsertCachedEvent").is_empty() && f.seen.named("insertCachedMessage").is_empty());
+    assert!(
+        f.row(id)["last_sync_status"].is_null(),
+        "the owner's row is untouched by a foreign finish"
+    );
+    assert_eq!(
+        f.fake.requests().len(),
+        before,
+        "no Google call is made for someone else's account"
+    );
+    assert!(
+        f.seen.named("upsertCachedEvent").is_empty()
+            && f.seen.named("insertCachedMessage").is_empty()
+    );
     // With row-level security off the same calls reach the row, so the refusals above come from the protection.
     f.rt.block_on(f.root.batch_execute("ALTER TABLE app.connector_accounts NO FORCE ROW LEVEL SECURITY; ALTER TABLE app.connector_accounts DISABLE ROW LEVEL SECURITY")).unwrap();
     let open = f.job(f.b, finishing);
     let after = f.row(id);
     f.rt.block_on(f.root.batch_execute("ALTER TABLE app.connector_accounts ENABLE ROW LEVEL SECURITY; ALTER TABLE app.connector_accounts FORCE ROW LEVEL SECURITY")).unwrap();
     assert_eq!(open["outcome"], "done", "{open}");
-    assert_eq!(after["last_sync_status"], "failed", "without the protection the foreign finish lands: {after}");
+    assert_eq!(
+        after["last_sync_status"], "failed",
+        "without the protection the foreign finish lands: {after}"
+    );
 }
 
 #[test]
@@ -305,19 +415,32 @@ fn transient_refusals_are_retried_and_a_stubborn_one_is_recorded_without_google_
     f.add_event("Retried");
     f.fake.rate_limit_next(2);
     assert_eq!(f.sync(f.a, id, false)["outcome"], "done");
-    assert_eq!(f.row(id)["last_sync_status"], "success", "two refusals then success");
+    assert_eq!(
+        f.row(id)["last_sync_status"],
+        "success",
+        "two refusals then success"
+    );
     assert_eq!(f.seen.named("upsertCachedEvent").len(), 1);
     f.seen.clear();
     f.fake.rate_limit_next(50);
     f.sync(f.a, id, false);
     let row = f.row(id);
-    assert_eq!(row["last_sync_status"], "partial", "the first error was in Calendar");
+    assert_eq!(
+        row["last_sync_status"], "partial",
+        "the first error was in Calendar"
+    );
     let detail = &row["last_sync_counts"]["emailErrorDetail"];
     assert_eq!(detail["status"], 429);
     assert!(detail["operation"].is_string());
     let text = row["last_sync_counts"].to_string();
-    assert!(!text.contains("Rate Limit") && !text.contains("message"), "{text}");
-    assert!(f.seen.named("pruneCachedEvents").is_empty(), "a failed walk never prunes");
+    assert!(
+        !text.contains("Rate Limit") && !text.contains("message"),
+        "{text}"
+    );
+    assert!(
+        f.seen.named("pruneCachedEvents").is_empty(),
+        "a failed walk never prunes"
+    );
 }
 
 #[test]
@@ -329,8 +452,83 @@ fn a_revoked_sign_in_fails_the_run_and_a_second_start_is_refused_while_one_is_go
     f.fake.expire_access_token(ACCESS);
     f.sync(f.a, id, false);
     let row = f.row(id);
-    assert_eq!((row["last_sync_status"].clone(), row["last_sync_error"].clone()), (json!("failed"), json!("auth-error")));
+    assert_eq!(
+        (
+            row["last_sync_status"].clone(),
+            row["last_sync_error"].clone()
+        ),
+        (json!("failed"), json!("auth-error"))
+    );
     // A run that never finished blocks the next start for a while.
     f.rt.block_on(f.root.execute("UPDATE app.connector_accounts SET last_sync_status=NULL, last_sync_started_at=now() WHERE id=$1", &[&id])).unwrap();
     assert_eq!(f.sync(f.a, id, false)["outcome"], "busy");
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn calendar_only_google_syncs_calendar_without_duplicating_gmail_when_imap_gmail_is_active() {
+    let f = Fixture::new();
+    // Seed an active Gmail app-password account first (Ben's Path A + Path B setup).
+    let imap_id = Uuid::new_v4();
+    let sealed = moss_connectors_host::connector_cipher(KEY)
+        .unwrap()
+        .encrypt_json(
+            json!({"kind":"imap-password","providerId":"imap-gmail"})
+                .as_object()
+                .unwrap(),
+        );
+    f.rt.block_on(f.root.execute(
+        "INSERT INTO app.connector_accounts(id,provider_id,owner_user_id,scopes,status,encrypted_secret)
+         VALUES($1,'imap-gmail',$2,ARRAY['email.read'],'active',$3)",
+        &[&imap_id, &f.a, &sealed],
+    ))
+    .unwrap();
+    // Connect Google through the real Personal-mode route with Calendar scope returned.
+    f.fake
+        .set_token_scope(Some("https://www.googleapis.com/auth/calendar"));
+    f.fake.issue_code("code-cal-sync");
+    let (s, auth) = f.route(
+        f.a,
+        "POST",
+        "/google/authorize",
+        json!({"clientId":CLIENT_ID,"clientSecret":CLIENT_SECRET}),
+    );
+    assert_eq!(s, 200, "{auth}");
+    let url = url::Url::parse(auth["authUrl"].as_str().unwrap()).unwrap();
+    let state = url
+        .query_pairs()
+        .find(|(k, _)| k == "state")
+        .unwrap()
+        .1
+        .to_string();
+    let (s, done) = f.route(
+        f.a,
+        "POST",
+        "/google/complete",
+        json!({"redirectUrl": format!("http://localhost:1/?code=code-cal-sync&state={state}")}),
+    );
+    assert_eq!(s, 201, "{done}");
+    let google_id: Uuid = done["account"]["id"].as_str().unwrap().parse().unwrap();
+    // Plant both a Calendar event and a Gmail message on fake Google.
+    f.add_event("Personal Mode Standup");
+    f.fake.add_message(
+        "From: Alice <a@example.com>\r\nTo: bob@example.com\r\nSubject: Should Not Duplicate\r\n\r\nhello",
+        &["INBOX"],
+    );
+    f.seen.clear();
+    assert_eq!(f.sync(f.a, google_id, false)["outcome"], "done");
+    let row = f.row(google_id);
+    assert_eq!(row["last_sync_status"], "success", "{row}");
+    assert_eq!(row["last_sync_counts"]["calendarUpserted"], 1, "{row}");
+    assert_eq!(row["last_sync_counts"]["emailUpserted"], 0, "{row}");
+    assert_eq!(f.seen.named("upsertCachedEvent").len(), 1);
+    assert!(
+        f.seen.named("insertCachedMessage").is_empty(),
+        "calendar-only Google must not duplicate mail"
+    );
+    let requests = f.fake.requests();
+    assert!(
+        requests.iter().all(|r| !r.contains("/gmail/")),
+        "calendar-only sync must make zero Gmail API calls: {requests:?}"
+    );
 }

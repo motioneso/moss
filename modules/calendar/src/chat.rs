@@ -12,6 +12,17 @@ pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
         "calendar.dayPlanDraft" => "Save day-plan intent",
         _ => return Err(Error::new(400, "Unknown Calendar action")),
     };
+    // Row 1 of the decision table: no working connection refuses before any card, switch on or off.
+    if matches!(
+        tool,
+        "calendar.createEvent" | "calendar.deleteEvent" | "calendar.rescheduleEvent"
+    ) {
+        let check = moss_module_sdk::Client(host).api("connectors", "checkCalendarWrite", json!({}))?;
+        if check["ok"] != true {
+            let message = check["message"].as_str().unwrap_or("Connect Google in Settings first.");
+            return Err(Error::new(409, message));
+        }
+    }
     let parameters = input["parameters"]
         .as_object()
         .ok_or_else(|| Error::new(400, "Invalid Calendar card input"))?;
@@ -65,6 +76,14 @@ pub fn shown(value: &Value) -> String {
 }
 
 pub fn completed(tool: &str, mut result: Value) -> Value {
+    if tool == "calendar.deleteEvent" {
+        if result["data"]["deleted"] == true {
+            let title = result["data"]["deletedTitle"].as_str().unwrap_or("Calendar event");
+            result["data"]["changed"] =
+                json!([{"label":"Deleted calendar event","before":title,"after":"Deleted"}]);
+        }
+        return result;
+    }
     let label = match tool {
         "calendar.createEvent" => "Created calendar event",
         _ => return result,
@@ -84,11 +103,43 @@ pub fn completed(tool: &str, mut result: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    struct NoCalls;
-    impl Host for NoCalls {
-        fn call(&self, _: &str, _: &str, _: &str, _: Value) -> moss_module_sdk::Result<Value> {
-            panic!("Preparing a create preview must not call a provider")
+    /// Answers only the connection check. Any provider call panics.
+    struct Connected(bool);
+    impl Host for Connected {
+        fn call(&self, port: &str, _: &str, module: &str, args: Value) -> moss_module_sdk::Result<Value> {
+            assert_eq!(
+                (port, module, args["name"].as_str()),
+                ("api", "connectors", Some("checkCalendarWrite")),
+                "Preparing a card must not call a provider"
+            );
+            Ok(if self.0 {
+                json!({"ok":true})
+            } else {
+                json!({"ok":false,"message":"Connect Google in Settings first."})
+            })
         }
+    }
+    const NoCalls: Connected = Connected(true);
+    #[test]
+    fn a_switched_tool_with_no_connection_refuses_before_any_card() {
+        for tool in ["calendar.createEvent", "calendar.deleteEvent", "calendar.rescheduleEvent"] {
+            let refused = prepare(
+                &Connected(false),
+                &json!({"tool":tool,"parameters":{"eventId":"e1","title":"x"}}),
+            )
+            .unwrap_err();
+            assert_eq!(refused.message, "Connect Google in Settings first.", "{tool}");
+        }
+    }
+    #[test]
+    fn a_deleted_event_gets_a_done_receipt_and_a_failed_delete_does_not() {
+        let failed = json!({"data":{"deleted":false}});
+        assert_eq!(completed("calendar.deleteEvent", failed.clone()), failed);
+        let done = completed(
+            "calendar.deleteEvent",
+            json!({"data":{"deleted":true,"deletedTitle":"Standup"}}),
+        );
+        assert_eq!(done["data"]["changed"][0]["before"], "Standup");
     }
     #[test]
     fn requested_title_is_a_field_value_and_preparation_has_no_provider_effect() {

@@ -168,25 +168,25 @@ export function describedTopicsGate(reason) {
     case "model-has-no-search":
       return {
         requirement: "Your chat model has no built-in search.",
-        href: "/settings?section=assistant",
+        href: "/settings/assistant",
         linkLabel: "Pick a model under Your assistant, or ask an admin to add a Brave key"
       };
     case "native-disabled":
       return {
         requirement: "Built-in web search is switched off for this instance.",
-        href: "/settings?section=aiproviders",
+        href: "/settings/ai",
         linkLabel: "Turn it on or add a Brave key under AI providers"
       };
     case "no-key-no-native-model":
       return {
         requirement: "No web search is set up.",
-        href: "/settings?section=aiproviders",
+        href: "/settings/ai",
         linkLabel: "Add a model with built-in search or a Brave key under AI providers"
       };
     default:
       return {
         requirement: "Described topics need an AI model and web search.",
-        href: "/settings?section=aiproviders",
+        href: "/settings/ai",
         linkLabel: "Set it up in AI providers"
       };
   }
@@ -194,7 +194,7 @@ export function describedTopicsGate(reason) {
 
 export const ADD_SOURCE_GATE = {
   requirement: "Adding sources needs an AI model with structured output.",
-  href: "/settings?section=aiproviders",
+  href: "/settings/ai",
   linkLabel: "Set it up in AI providers"
 };
 

@@ -5,7 +5,7 @@ import { formatDate, formatTime, localDay } from "./locale.mjs";
 import { crest, formPips, liveDot } from "./parts.mjs";
 import { teamBarColor } from "./team-colors.mjs";
 
-export const SETTINGS_PATH = "/settings?section=modules&module=sports";
+export const SETTINGS_PATH = "/settings/sports";
 
 const resultWord = (label) => (label === "W" ? "won" : label === "L" ? "lost" : "drew");
 
