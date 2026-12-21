@@ -148,7 +148,7 @@ async fn reply(cx: &DataContext, p: &Value) -> Result<Value> {
     let raw = text(p, "cacheMessageId")?;
     let select = format!(
         "SELECT jsonb_build_object('accountId', m.connector_account_id::text, 'externalId', m.external_id,
-           'sender', m.sender, 'subject', m.subject, 'receivedAt', {r},
+           'sender', m.sender, 'recipients', to_jsonb(m.recipients), 'subject', m.subject, 'receivedAt', {r},
            'threadId', m.external_metadata->>'threadId',
            'messageId', m.external_metadata->>'messageId', 'references', m.external_metadata->'references')
          FROM app.email_messages m WHERE m.owner_user_id = app.current_actor_user_id()",

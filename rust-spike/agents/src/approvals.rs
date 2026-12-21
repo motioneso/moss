@@ -406,4 +406,67 @@ mod tests {
         assert_eq!(route(&tool(Risk::Destructive), &call), Route::Confirm);
         assert_eq!(route(&tool(Risk::Outbound), &call), Route::Confirm);
     }
+
+    #[test]
+    fn email_forward_and_send_new_with_switch_off_still_card_when_chat_holds_outside_content() {
+        let manifest_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../modules/email/moss.module.json");
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(manifest_path).unwrap()).unwrap();
+        let build_facts = |name: &str| {
+            let decl = &manifest["tools"][name];
+            let sw = &decl["approvalSwitch"];
+            ToolFacts {
+                switch: Some(SwitchFacts {
+                    key: sw["key"].as_str().unwrap().into(),
+                    open_recipients: sw["openRecipients"].as_bool().unwrap_or(false),
+                    open_recipients_field: sw["openRecipientsField"]
+                        .as_str()
+                        .map(str::to_owned),
+                }),
+                ..tool(Risk::Outbound)
+            }
+        };
+
+        for open_tool in ["email.forward", "email.sendNew"] {
+            let facts = build_facts(open_tool);
+            let sw = facts.switch.as_ref().unwrap();
+            assert!(
+                sw.open_recipients,
+                "{open_tool} must declare openRecipients: true in manifest"
+            );
+            let tainted_call = CallFacts {
+                ask_first: Some(false),
+                open_recipients: sw.open_for(&serde_json::json!({})),
+                tainted: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                route(&facts, &tainted_call),
+                Route::Confirm,
+                "{open_tool} must still card in a tainted chat even when its switch is off"
+            );
+            let clean_call = CallFacts {
+                ask_first: Some(false),
+                open_recipients: sw.open_for(&serde_json::json!({})),
+                tainted: false,
+                ..Default::default()
+            };
+            assert_eq!(route(&facts, &clean_call), Route::AutoRun, "{open_tool}");
+        }
+
+        // Reply-all has fixed recipients from the saved message, so switch off runs even when tainted.
+        let reply_all = build_facts("email.replyAll");
+        let reply_all_call = CallFacts {
+            ask_first: Some(false),
+            open_recipients: reply_all
+                .switch
+                .as_ref()
+                .unwrap()
+                .open_for(&serde_json::json!({})),
+            tainted: true,
+            ..Default::default()
+        };
+        assert_eq!(route(&reply_all, &reply_all_call), Route::AutoRun);
+    }
 }

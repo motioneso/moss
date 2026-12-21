@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 mod abi;
 pub mod cache;
 pub mod chat;
+pub mod compose;
 pub mod fastify;
 pub mod mail_actions;
 pub mod messages;

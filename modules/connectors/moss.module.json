@@ -51,6 +51,9 @@
         "connectors.write-gmail-trash",
         "connectors.write-gmail-labels-list",
         "connectors.write-gmail-label-create",
+        "connectors.write-gmail-profile",
+        "connectors.write-gmail-get-raw",
+        "connectors.write-gmail-forward",
         "connectors.write-calendar-freebusy",
         "connectors.write-calendar-insert",
         "connectors.write-calendar-patch",
@@ -354,7 +357,8 @@
     "prepareChatAction": "1.0.0",
     "draftEmailReply": "1.0.0",
     "sendEmailReply": "1.0.0",
-    "runMailAction": "1.0.0"
+    "runMailAction": "1.0.0",
+    "runComposeEmail": "1.0.0"
   },
   "icons": ["icons/connectors.svg"],
   "accounts": {

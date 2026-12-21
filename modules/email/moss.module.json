@@ -255,7 +255,7 @@
     },
     {
       "id": "email.settings",
-      "description": "Settings, Email chooses whether important mail is raised in chat and when quiet hours hold those alerts, whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and which mail actions ask first in chat (Save a draft, Send a reply, Archive, Label or move, Mark read or unread, and Delete, all on by default). Missing choices use the defaults."
+      "description": "Settings, Email chooses whether important mail is raised in chat and when quiet hours hold those alerts, whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and which mail actions ask first in chat (Save a draft, Send a reply, Send a new email, Forward, Archive, Label or move, Mark read or unread, and Delete, all on by default). Missing choices use the defaults."
     },
     {
       "id": "email.cache-api",
@@ -376,6 +376,36 @@
           "path": "/settings/connections"
         }
       ]
+    },
+    {
+      "id": "email.compose",
+      "description": "Sends new emails, saves new drafts, replies all, and forwards Gmail messages (attaching the original as message/rfc822) over the Gmail API using the person's Personal Google app connection. Every tool pins its exact approved text and uses a per-person ask-first switch.",
+      "errors": [
+        {
+          "code": "mail-send-failed",
+          "class": "transient",
+          "description": "Sending, forwarding, or saving the email in Gmail failed; try again or check the Google connection",
+          "remediationRef": "email-compose-connect-google"
+        },
+        {
+          "code": "mail-connection-missing",
+          "class": "prerequisite",
+          "description": "No active Google account with Gmail modification permission and Email enabled is connected",
+          "remediationRef": "email-compose-connect-google"
+        },
+        {
+          "code": "email-message-not-found",
+          "class": "validation",
+          "description": "The original message to reply all to or forward no longer exists in the person's cached mailbox"
+        }
+      ],
+      "remediations": [
+        {
+          "id": "email-compose-connect-google",
+          "description": "Connect Google in Connections and allow Email access to compose, reply all, and forward Gmail messages",
+          "path": "/settings/connections"
+        }
+      ]
     }
   ],
   "tools": {
@@ -410,6 +440,57 @@
       },
       "card": "prepareChatAction"
     },
+    "email.draftNew": {
+      "description": "Save a new Gmail draft to the specified recipients. Shows the full draft text and saves only the exact approved version.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "save_draft",
+        "label": "Save a draft"
+      },
+      "approvalVersion": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "array",
+            "description": "Recipient email addresses.",
+            "items": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "maxItems": 20
+          },
+          "cc": {
+            "type": "array",
+            "description": "Optional Cc email addresses.",
+            "items": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "maxItems": 20
+          },
+          "subject": {
+            "type": "string",
+            "description": "Email subject line.",
+            "maxLength": 500
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text message body to show before saving.",
+            "maxLength": 4000
+          }
+        },
+        "required": ["to", "subject", "body"],
+        "examples": [
+          {
+            "to": ["ann@example.com"],
+            "subject": "Dinner Thursday",
+            "body": "Are you free around 7pm?"
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
     "email.sendReply": {
       "description": "Send a reply to one cached email from the person's own mailbox, to the original sender on the same thread. Sends only after the person approves the exact text shown.",
       "risk": "outbound",
@@ -437,6 +518,142 @@
           {
             "cacheMessageId": "00000000-0000-4000-8000-000000000004",
             "body": "Thanks, I will be there."
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.replyAll": {
+      "description": "Reply all to one cached Gmail message on the same thread, using the original recipients minus the person's own address. Sends only the exact approved text.",
+      "risk": "outbound",
+      "approvalSwitch": {
+        "key": "send_reply",
+        "label": "Send a reply"
+      },
+      "approvalVersion": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cacheMessageId": {
+            "type": "string",
+            "description": "Cached message id from email.listVisibleMessages.",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text reply to show before sending.",
+            "maxLength": 4000
+          }
+        },
+        "required": ["cacheMessageId", "body"],
+        "examples": [
+          {
+            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
+            "body": "Sounds good to everyone."
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.sendNew": {
+      "description": "Send a new Gmail message to the specified recipients. Sends only after the person approves the exact text shown.",
+      "risk": "outbound",
+      "approvalSwitch": {
+        "key": "send_new",
+        "label": "Send a new email",
+        "openRecipients": true
+      },
+      "approvalVersion": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "array",
+            "description": "Recipient email addresses.",
+            "items": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "maxItems": 20
+          },
+          "cc": {
+            "type": "array",
+            "description": "Optional Cc email addresses.",
+            "items": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "maxItems": 20
+          },
+          "subject": {
+            "type": "string",
+            "description": "Email subject line.",
+            "maxLength": 500
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text message body to show before sending.",
+            "maxLength": 4000
+          }
+        },
+        "required": ["to", "subject", "body"],
+        "examples": [
+          {
+            "to": ["ann@example.com"],
+            "subject": "Dinner Thursday",
+            "body": "Are you free around 7pm?"
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.forward": {
+      "description": "Forward one cached Gmail message as an RFC822 attachment with an optional note. Sends only after the person approves the exact text shown.",
+      "risk": "outbound",
+      "approvalSwitch": {
+        "key": "forward",
+        "label": "Forward",
+        "openRecipients": true
+      },
+      "approvalVersion": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cacheMessageId": {
+            "type": "string",
+            "description": "Cached message id from email.listVisibleMessages.",
+            "maxLength": 200
+          },
+          "to": {
+            "type": "array",
+            "description": "Recipient email addresses.",
+            "items": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "maxItems": 20
+          },
+          "cc": {
+            "type": "array",
+            "description": "Optional Cc email addresses.",
+            "items": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "maxItems": 20
+          },
+          "note": {
+            "type": "string",
+            "description": "Optional plain-text note to include above the forwarded email.",
+            "maxLength": 4000
+          }
+        },
+        "required": ["cacheMessageId", "to"],
+        "examples": [
+          {
+            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
+            "to": ["cara@example.com"],
+            "note": "Sharing this for your records."
           }
         ]
       },
@@ -592,7 +809,7 @@
       "label": "Email",
       "path": "/settings/email",
       "scope": "user",
-      "description": "Chat alerts and quiet hours for important mail, briefings, task capture, reply suggestions, and Ask me first switches for saving drafts, sending replies, archiving, labeling or moving, marking read or unread, and deleting Gmail messages. Briefings can also change the Include in briefings switch, and only for your own account."
+      "description": "Chat alerts and quiet hours for important mail, briefings, task capture, reply suggestions, and Ask me first switches for saving drafts, sending replies, sending new emails, forwarding, archiving, labeling or moving, marking read or unread, and deleting Gmail messages. Briefings can also change the Include in briefings switch, and only for your own account."
     }
   ],
   "optionalRequires": {

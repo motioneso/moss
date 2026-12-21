@@ -2,7 +2,7 @@
 //!
 //! Email owns the tool declarations and the Ask me first switches. Every provider effect goes
 //! through Connectors' public API, so a missing Connectors package fails closed.
-use crate::{mail_actions, Error, Result};
+use crate::{compose, mail_actions, Error, Result};
 use moss_module_sdk::{Client, Host};
 use serde_json::{json, Value};
 
@@ -10,6 +10,9 @@ pub fn prepare(host: &impl Host, input: &Value) -> Result<Value> {
     let tool = input["tool"].as_str().unwrap_or("");
     if mail_actions::is_mail_action(tool) {
         return mail_actions::prepare(host, input);
+    }
+    if compose::is_compose_tool(tool) {
+        return compose::prepare(host, input);
     }
     match tool {
         "email.sendReply" | "email.draftReply" => {}
@@ -24,6 +27,9 @@ pub fn run(host: &impl Host, tool: &str, input: &Value) -> Result<Value> {
     let parameters = &input["parameters"];
     if mail_actions::is_mail_action(tool) {
         return mail_actions::run(host, tool, parameters);
+    }
+    if compose::is_compose_tool(tool) {
+        return compose::run(host, tool, input);
     }
     match tool {
         "email.draftReply" => {
