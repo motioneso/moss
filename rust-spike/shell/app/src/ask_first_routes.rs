@@ -82,15 +82,17 @@ pub(crate) async fn ensure_email_draft_policy_folded(
     }
     let is_trusted_auto = match DataContext::open(database, access).await {
         Ok(cx) => {
-            let row = cx
+            let row = match cx
                 .db()
                 .query_opt(
                     "SELECT value_json FROM app.preferences WHERE key = $1",
                     &[&DRAFT_POLICY_KEY],
                 )
                 .await
-                .ok()
-                .flatten();
+            {
+                Ok(row) => row,
+                Err(_) => return,
+            };
             let trusted = row
                 .map(|r| r.get::<_, Value>(0))
                 .is_some_and(|v| v.as_str() == Some("trusted_auto"));

@@ -501,6 +501,12 @@
       "description": "Calendar settings includes an Ask me first section with switches for Add an event, Change an event and Cancel an event (all on by default). When on, Moss shows a card and waits for approval; when off, Moss runs the action and shows a done receipt in chat.",
       "errors": [
         {
+          "code": "ask-first-load-failed",
+          "class": "transient",
+          "description": "Loading the Ask me first switches failed while the rest of Calendar settings remained available",
+          "remediationRef": "calendar-reload-ask-first"
+        },
+        {
           "code": "ask-first-save-failed",
           "class": "transient",
           "description": "Saving an Ask me first switch failed; the switch returns to its saved state",
@@ -508,6 +514,11 @@
         }
       ],
       "remediations": [
+        {
+          "id": "calendar-reload-ask-first",
+          "description": "Reload Calendar settings to try loading the Ask me first switches again",
+          "path": "/settings/calendar"
+        },
         {
           "id": "calendar-retry-ask-first",
           "description": "Check the connection and toggle the switch again in Calendar settings",

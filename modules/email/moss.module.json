@@ -316,6 +316,12 @@
       "description": "Email owns the email.draftReply and email.sendReply chat tools (calling Connectors' public mail-write API) and the Ask me first section in Email settings (Save a draft and Send a reply, both on by default). Each switch asks the person first with a card when on, or runs without a card and shows a done receipt when off.",
       "errors": [
         {
+          "code": "ask-first-load-failed",
+          "class": "transient",
+          "description": "Loading the Ask me first switches failed while the rest of Email settings remained available",
+          "remediationRef": "email-reload-ask-first"
+        },
+        {
           "code": "ask-first-save-failed",
           "class": "transient",
           "description": "Saving an Ask me first switch failed; the switch returns to its saved state",
@@ -323,6 +329,11 @@
         }
       ],
       "remediations": [
+        {
+          "id": "email-reload-ask-first",
+          "description": "Reload Email settings to try loading the Ask me first switches again",
+          "path": "/settings/email"
+        },
         {
           "id": "email-retry-ask-first",
           "description": "Check the connection and toggle the switch again in Email settings",
