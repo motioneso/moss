@@ -27,22 +27,34 @@ fn nonblank(value: &Value) -> Option<&str> {
 fn valid_metadata(m: &Value) -> bool {
     m.is_object()
         && m["version"] == 1
-        && matches!(m["category"].as_str(), Some("needs_reply" | "needs_action" | "time_sensitive_info"))
+        && matches!(
+            m["category"].as_str(),
+            Some("needs_reply" | "needs_action" | "time_sensitive_info")
+        )
         && m["sourceLabel"].is_string()
         && (m["sourceHref"].is_null() || m["sourceHref"].is_string())
         && (m["cacheMessageId"].is_null() || m["cacheMessageId"].is_string())
         && m["subjectSignature"].is_string()
         && m["computedAt"].is_string()
-        && (m["resurfaceReason"].is_null() || matches!(m["resurfaceReason"].as_str(), Some("due_tomorrow" | "relevant_context")))
+        && (m["resurfaceReason"].is_null()
+            || matches!(
+                m["resurfaceReason"].as_str(),
+                Some("due_tomorrow" | "relevant_context")
+            ))
 }
 
 fn millis(value: &Value) -> Option<i64> {
-    value.as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|t| t.timestamp_millis())
+    value
+        .as_str()
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|t| t.timestamp_millis())
 }
 
 fn primary_action(m: &Value) -> Option<Value> {
     if m["category"] == "needs_reply" {
-        return nonblank(&m["cacheMessageId"]).filter(|s| !s.is_empty()).map(|_| json!({"kind": "reply", "cacheMessageId": m["cacheMessageId"]}));
+        return nonblank(&m["cacheMessageId"])
+            .filter(|s| !s.is_empty())
+            .map(|_| json!({"kind": "reply", "cacheMessageId": m["cacheMessageId"]}));
     }
     nonblank(&m["sourceHref"]).map(|_| json!({"kind": "view", "href": m["sourceHref"]}))
 }
@@ -63,7 +75,9 @@ pub fn project_action_rows(tasks: &[Value]) -> ActionRows {
             && (t["dueAt"].is_null() || t["dueAt"].is_string())
             && (t["updatedAt"].is_null() || t["updatedAt"].is_string())
             && t["source"].is_string();
-        let Some(source_ref) = nonblank(&t["sourceRef"]).filter(|s| !s.is_empty()) else { continue };
+        let Some(source_ref) = nonblank(&t["sourceRef"]).filter(|s| !s.is_empty()) else {
+            continue;
+        };
         if !shaped || nonblank(&m["cacheMessageId"]).is_none() {
             continue;
         }
@@ -71,7 +85,9 @@ pub fn project_action_rows(tasks: &[Value]) -> ActionRows {
         if action.is_none() && m["category"] == "needs_reply" {
             continue;
         }
-        let explanation = nonblank(&t["description"]).map(|_| t["description"].clone()).unwrap_or_else(|| json!("This email may need your attention."));
+        let explanation = nonblank(&t["description"])
+            .map(|_| t["description"].clone())
+            .unwrap_or_else(|| json!("This email may need your attention."));
         rows.push((
             json!({
                 "taskId": t["id"], "title": t["title"], "explanation": explanation,
@@ -90,9 +106,20 @@ pub fn project_action_rows(tasks: &[Value]) -> ActionRows {
             .then_with(|| b.2.unwrap_or(0).cmp(&a.2.unwrap_or(0)))
             .then_with(|| a.0["taskId"].as_str().cmp(&b.0["taskId"].as_str()))
     });
-    let rows: Vec<Value> = rows.into_iter().take(SECTION_ITEM_CAP).map(|r| r.0).collect();
-    let source_refs = rows.iter().filter_map(|r| r["sourceRef"].as_str().map(str::to_owned)).collect();
-    ActionRows { rows, source_refs, invalid_metadata: invalid }
+    let rows: Vec<Value> = rows
+        .into_iter()
+        .take(SECTION_ITEM_CAP)
+        .map(|r| r.0)
+        .collect();
+    let source_refs = rows
+        .iter()
+        .filter_map(|r| r["sourceRef"].as_str().map(str::to_owned))
+        .collect();
+    ActionRows {
+        rows,
+        source_refs,
+        invalid_metadata: invalid,
+    }
 }
 
 /// The message's reference, from its own ref or its account and message ids.
@@ -100,14 +127,22 @@ pub fn email_source_ref(item: &Value) -> Option<String> {
     if let Some(r) = item["sourceRef"].as_str().filter(|s| !s.is_empty()) {
         return Some(r.to_owned());
     }
-    let account = item["connectorAccountId"].as_str().or_else(|| item["account"]["connectorAccountId"].as_str())?;
-    let message = item["id"].as_str().or_else(|| item["messageKey"].as_str())?;
+    let account = item["connectorAccountId"]
+        .as_str()
+        .or_else(|| item["account"]["connectorAccountId"].as_str())?;
+    let message = item["id"]
+        .as_str()
+        .or_else(|| item["messageKey"].as_str())?;
     Some(format!("{account}:{message}"))
 }
 
 /// Stable per message across runs: a short hash of the cleaned source reference.
 pub fn catch_up_entry_id(source_ref: &str) -> String {
-    let clean = source_ref.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let clean = source_ref
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
     let digest = Sha256::digest(clean.as_bytes());
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     format!("email-digest:{}", &hex[..16])
@@ -128,7 +163,9 @@ fn decode_entities(text: &str) -> String {
                 "lt" => Some('<'),
                 "quot" => Some('"'),
                 "nbsp" => Some(' '),
-                n if n.starts_with("#x") => u32::from_str_radix(&n[2..], 16).ok().and_then(char::from_u32),
+                n if n.starts_with("#x") => u32::from_str_radix(&n[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32),
                 n if n.starts_with('#') => n[1..].parse::<u32>().ok().and_then(char::from_u32),
                 _ => None,
             };
@@ -150,25 +187,45 @@ fn decode_entities(text: &str) -> String {
 }
 
 fn summary_of(item: &Value) -> Option<String> {
-    let text = decode_entities(item["summary"].as_str()?).split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = decode_entities(item["summary"].as_str()?)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     (!text.is_empty()).then_some(text)
 }
 
 fn sender_name(sender: &Value) -> String {
-    let raw = sender.as_str().map(|s| decode_entities(s).trim().to_owned()).unwrap_or_default();
+    let raw = sender
+        .as_str()
+        .map(|s| decode_entities(s).trim().to_owned())
+        .unwrap_or_default();
     let (name, address) = match (raw.rfind('<'), raw.ends_with('>')) {
-        (Some(open), true) => (raw[..open].trim().trim_matches('"').trim().to_owned(), raw[open + 1..raw.len() - 1].trim().to_owned()),
+        (Some(open), true) => (
+            raw[..open].trim().trim_matches('"').trim().to_owned(),
+            raw[open + 1..raw.len() - 1].trim().to_owned(),
+        ),
         _ => (String::new(), raw.clone()),
     };
     if !name.is_empty() {
         return name;
     }
-    let local = address.split('@').next().filter(|_| address.find('@').is_some_and(|a| a > 0)).unwrap_or(&address);
-    if local.is_empty() { "Unknown sender".into() } else { local.to_owned() }
+    let local = address
+        .split('@')
+        .next()
+        .filter(|_| address.find('@').is_some_and(|a| a > 0))
+        .unwrap_or(&address);
+    if local.is_empty() {
+        "Unknown sender".into()
+    } else {
+        local.to_owned()
+    }
 }
 
 fn https_href(value: &Value) -> Option<String> {
-    value.as_str().filter(|s| s.starts_with("https://") && s.len() > 8).map(str::to_owned)
+    value
+        .as_str()
+        .filter(|s| s.starts_with("https://") && s.len() > 8)
+        .map(str::to_owned)
 }
 
 fn rank(item: &Value) -> u8 {
@@ -198,14 +255,22 @@ fn entry(item: &Value) -> Option<Value> {
 
 /// Important informational mail since `since` that is not already an action row. Mail left out as
 /// newsletters, receipts or notifications is counted. Unsorted mail is neither shown nor counted.
-pub fn build_email_catch_up(items: &[Value], row_refs: &HashSet<String>, since: DateTime<Utc>, confirmed: impl Fn(&Value) -> bool) -> Option<Value> {
+pub fn build_email_catch_up(
+    items: &[Value],
+    row_refs: &HashSet<String>,
+    since: DateTime<Utc>,
+    confirmed: impl Fn(&Value) -> bool,
+) -> Option<Value> {
     let mut left_out = 0;
     let mut eligible: Vec<&Value> = vec![];
     for item in items {
         if email_source_ref(item).is_some_and(|r| row_refs.contains(&r)) {
             continue;
         }
-        let in_window = item["receivedAt"].as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).is_some_and(|t| t >= since);
+        let in_window = item["receivedAt"]
+            .as_str()
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .is_some_and(|t| t >= since);
         if !in_window || item["answered"] == true {
             continue;
         }
@@ -214,7 +279,10 @@ pub fn build_email_catch_up(items: &[Value], row_refs: &HashSet<String>, since: 
             left_out += 1;
             continue;
         }
-        if !matches!(kind, Some("fyi" | "waiting_on_someone")) || item["awaitingJudgement"] == true || summary_of(item).is_none() {
+        if !matches!(kind, Some("fyi" | "waiting_on_someone"))
+            || item["awaitingJudgement"] == true
+            || summary_of(item).is_none()
+        {
             continue;
         }
         if item["importance"] == "low" || (item["bulk"] == true && item["importance"] != "high") {
@@ -223,8 +291,18 @@ pub fn build_email_catch_up(items: &[Value], row_refs: &HashSet<String>, since: 
         }
         eligible.push(item);
     }
-    eligible.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| millis(&b["receivedAt"]).unwrap_or(0).cmp(&millis(&a["receivedAt"]).unwrap_or(0))));
-    let entries: Vec<Value> = eligible.into_iter().filter_map(entry).take(CATCH_UP_ENTRY_CAP).collect();
+    eligible.sort_by(|a, b| {
+        rank(a).cmp(&rank(b)).then_with(|| {
+            millis(&b["receivedAt"])
+                .unwrap_or(0)
+                .cmp(&millis(&a["receivedAt"]).unwrap_or(0))
+        })
+    });
+    let entries: Vec<Value> = eligible
+        .into_iter()
+        .filter_map(entry)
+        .take(CATCH_UP_ENTRY_CAP)
+        .collect();
     if entries.is_empty() {
         return None;
     }

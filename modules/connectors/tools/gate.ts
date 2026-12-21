@@ -32,7 +32,8 @@ const checks = spawnSync("modules/connectors/tools/check.sh", {
   env: process.env
 });
 if (checks.status !== 0) process.exit(checks.status ?? 1);
-const target = process.env.CARGO_TARGET_DIR ?? "/tmp/moss-connectors-host";
+const target =
+  process.env.CARGO_TARGET_DIR ?? `${process.env.MOSS_BUILD_ROOT ?? "/tmp"}/moss-connectors-host`;
 const wasm = `${target}/connectors-guest/wasm32-unknown-unknown/release/moss_connectors.wasm`;
 const env = {
   ...process.env,
