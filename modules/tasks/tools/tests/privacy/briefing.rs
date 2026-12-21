@@ -120,19 +120,42 @@ fn briefing_task_writes_change_only_the_callers_tasks() {
     let list = f.route(f.owner, "POST", "/tasks/lists", json!({"name":"Personal"}));
     f.seed_task(list["body"]["list"]["id"].as_str().unwrap());
     let task = f.task.to_string();
-    let status = |actor: Uuid| f.api(actor, "setBriefingTaskStatus", json!({"taskId":task,"status":"archived"}));
-    let status_of = |actor: Uuid| f.briefing(actor, json!({"ids":[task]}))["items"][0]["status"].clone();
+    let status = |actor: Uuid| {
+        f.api(
+            actor,
+            "setBriefingTaskStatus",
+            json!({"taskId":task,"status":"archived"}),
+        )
+    };
+    let status_of =
+        |actor: Uuid| f.briefing(actor, json!({"ids":[task]}))["items"][0]["status"].clone();
 
     assert_eq!(status(f.other), json!({"task":null}), "a second person");
     assert_eq!(status(f.admin), json!({"task":null}), "an admin");
     assert_eq!(status_of(f.owner), "todo", "the task is unchanged");
-    assert!(f.briefing(f.other, json!({"ids":[task]}))["items"].as_array().unwrap().is_empty());
+    assert!(f.briefing(f.other, json!({"ids":[task]}))["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     println!("PASS a second person and an admin cannot archive or read the owner's task");
 
-    let made = f.api(f.other, "createFollowUpTask", json!({"title":"Follow up with Sam"}));
+    let made = f.api(
+        f.other,
+        "createFollowUpTask",
+        json!({"title":"Follow up with Sam"}),
+    );
     let made_id = made["task"]["id"].as_str().unwrap().to_owned();
-    assert!(f.briefing(f.owner, json!({"ids":[made_id]}))["items"].as_array().unwrap().is_empty(), "the owner cannot see another person's new task");
-    assert_eq!(f.briefing(f.other, json!({"ids":[made_id]}))["items"][0]["title"], "Follow up with Sam");
+    assert!(
+        f.briefing(f.owner, json!({"ids":[made_id]}))["items"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "the owner cannot see another person's new task"
+    );
+    assert_eq!(
+        f.briefing(f.other, json!({"ids":[made_id]}))["items"][0]["title"],
+        "Follow up with Sam"
+    );
     println!("PASS a follow-up task belongs to the person who made it");
 
     // Control: with row security off, only the call's own-rows filter protects the task.
@@ -141,8 +164,18 @@ fn briefing_task_writes_change_only_the_callers_tasks() {
         assert_eq!(status(f.other), json!({"task":null}));
     }));
     f.sql("ALTER TABLE app.tasks ENABLE ROW LEVEL SECURITY; ALTER TABLE app.tasks FORCE ROW LEVEL SECURITY");
-    println!("CONTROL row security off, own-rows filter in place: {}", if control.is_err() { "RED, second person archived the task" } else { "GREEN, second person got not-found" });
-    assert!(control.is_ok(), "the own-rows filter alone must keep another person out");
+    println!(
+        "CONTROL row security off, own-rows filter in place: {}",
+        if control.is_err() {
+            "RED, second person archived the task"
+        } else {
+            "GREEN, second person got not-found"
+        }
+    );
+    assert!(
+        control.is_ok(),
+        "the own-rows filter alone must keep another person out"
+    );
     assert_eq!(status_of(f.owner), "todo");
 
     assert_eq!(status(f.owner)["task"]["status"], "archived");

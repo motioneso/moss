@@ -22,7 +22,12 @@ fn open(path: &Path) -> File {
 fn child(path: &Path, mode: &str) -> Command {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
-        .args(["--exact", "file_lock::tests::subprocess", "--nocapture"])
+        .args([
+            "--exact",
+            "file_lock::tests::subprocess",
+            "--nocapture",
+            "--quiet",
+        ])
         .env(CHILD_PATH, path)
         .env(CHILD_MODE, mode)
         .stdin(Stdio::null());

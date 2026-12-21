@@ -4,9 +4,11 @@
   "name": "Email",
   "description": "Keeps the cached mail messages that Connectors fills in, and the Email settings for briefings, task capture and drafted replies. It never contacts a mail service.",
   "publisher": "Moss",
-  "version": "0.5.1",
+  "version": "0.5.5",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
+  "fuelLimit": 200000000,
+  "callLimitMs": 45000,
   "capabilities": [
     {
       "port": "kv",
@@ -16,6 +18,8 @@
         "email.preferences",
         "email.source-behaviors",
         "email.draft-policy",
+        "email.alert-settings",
+        "email.chat-alert",
         "email.cache-write",
         "email.cache-keys",
         "email.understand",
@@ -26,9 +30,24 @@
       ]
     },
     {
+      "port": "context",
+      "operations": ["read", "uuid"],
+      "resources": ["call", "new"]
+    },
+    {
+      "port": "jobs",
+      "operations": ["enqueue-options"],
+      "resources": ["email-understand"]
+    },
+    {
       "port": "ai",
       "operations": ["generate"],
       "resources": ["chat", "structured"]
+    },
+    {
+      "port": "api",
+      "operations": ["call"],
+      "resources": ["connectors"]
     }
   ],
   "database": {
@@ -57,57 +76,128 @@
     {
       "method": "GET",
       "path": "/messages",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List email messages"
+      }
     },
     {
       "method": "GET",
       "path": "/messages/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email message"
+      }
     },
     {
       "method": "GET",
       "path": "/briefing-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email briefing settings",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/briefing-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email briefing settings",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/task-creation-mode",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email task creation mode",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/task-creation-mode",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email task creation mode",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/briefing-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email briefing source selection",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/briefing-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email briefing source selection",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/draft-policy",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email draft policy",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/draft-policy",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/alert-settings",
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read email alert settings",
+        "content": "own"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/alert-settings",
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update email alert settings",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/understand",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Analyze email thread"
+      }
     }
   ],
   "provides": {
@@ -115,7 +205,9 @@
     "updateCachedMessage": "1.0.0",
     "listCachedMessageKeys": "1.0.0",
     "pruneCachedMessages": "1.0.0",
+    "countCachedMessages": "1.0.0",
     "understandMessages": "1.0.0",
+    "enqueueUnderstand": "1.0.0",
     "recordTriageFeedback": "1.0.0",
     "triageFeedbackCounts": "1.0.0",
     "listActionSuppression": "1.0.0",
@@ -128,7 +220,8 @@
     "listSavedMessages": "1.0.0",
     "replyContext": "1.0.0",
     "getBriefingSource": "1.0.0",
-    "setBriefingSource": "1.0.0"
+    "setBriefingSource": "1.0.0",
+    "prepareChatAction": "1.0.0"
   },
   "icons": ["icons/email.svg"],
   "accounts": {
@@ -162,7 +255,7 @@
     },
     {
       "id": "email.settings",
-      "description": "Settings, Email chooses whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and whether the assistant may draft replies without asking. Missing choices use the defaults."
+      "description": "Settings, Email chooses whether important mail is raised in chat and when quiet hours hold those alerts, whether important mail appears in briefings, how tasks are captured from mail (off, suggest, auto for safe items, auto), whether replies are suggested or drafted, and which mail actions ask first in chat (Save a draft, Send a reply, Archive, Label or move, Mark read or unread, and Delete, all on by default). Missing choices use the defaults."
     },
     {
       "id": "email.cache-api",
@@ -170,7 +263,7 @@
     },
     {
       "id": "email.understanding",
-      "description": "Reads cached mail with the person's configured AI model and stores a short summary and signals for each message. Only the cached subject, sender and preview text are sent. Sign-in codes are skipped without a model call, and a message that keeps failing is left alone after five tries.",
+      "description": "Reads newly arrived cached mail (24-hour window, with a daily cap) with the person's configured AI model whenever a mail sync saves new messages, and stores a short summary and signals for each message. Only the cached subject, sender and preview text are sent. Sign-in codes are skipped without a model call, and a message that keeps failing is left alone after five tries.",
       "errors": [
         {
           "code": "email-ai-not-configured",
@@ -186,6 +279,10 @@
           "path": "/settings/connections"
         }
       ]
+    },
+    {
+      "id": "email.chat-alerts",
+      "description": "Raises newly understood important mail as one short message from Moss in the person's Main chat, grouped if several arrive together, with phone and desktop chat notifications and no bell item or Today card. Marks each alerted message so it is never raised twice, and holds alerts during quiet hours until quiet hours end."
     },
     {
       "id": "email.triage-feedback",
@@ -209,10 +306,282 @@
     {
       "id": "email.thread-reads",
       "description": "Connectors reads saved threads, newer replies, recent messages and saved triage for the signed-in person only, asks Email to triage one message, and reads one message's reply details for drafting. Another person's mail is never reachable, even through a share."
+    },
+    {
+      "id": "email.monitor-signals",
+      "description": "The proactive scan reads recent cached mail from accounts that allow Email and collects reply or time-sensitive signals within the installed host's bounded call budget. A single ordinary email signal stays below the card threshold."
+    },
+    {
+      "id": "email.ask-first",
+      "description": "Email owns the email.draftReply and email.sendReply chat tools (calling Connectors' public mail-write API) and the Ask me first section in Email settings (Save a draft and Send a reply, both on by default). Each switch asks the person first with a card when on, or runs without a card and shows a done receipt when off.",
+      "errors": [
+        {
+          "code": "ask-first-load-failed",
+          "class": "transient",
+          "description": "Loading the Ask me first switches failed while the rest of Email settings remained available",
+          "remediationRef": "email-reload-ask-first"
+        },
+        {
+          "code": "ask-first-save-failed",
+          "class": "transient",
+          "description": "Saving an Ask me first switch failed; the switch returns to its saved state",
+          "remediationRef": "email-retry-ask-first"
+        }
+      ],
+      "remediations": [
+        {
+          "id": "email-reload-ask-first",
+          "description": "Reload Email settings to try loading the Ask me first switches again",
+          "path": "/settings/email"
+        },
+        {
+          "id": "email-retry-ask-first",
+          "description": "Check the connection and toggle the switch again in Email settings",
+          "path": "/settings/email"
+        }
+      ]
+    },
+    {
+      "id": "email.mail-actions",
+      "description": "Archives, labels, marks read or unread, and moves Gmail messages to Trash over the Gmail API using the person's Personal Google app connection. Each action asks first by default with a per-person switch, supports batches in one card, and never permanently deletes mail.",
+      "errors": [
+        {
+          "code": "mail-label-missing",
+          "class": "transient",
+          "description": "Gmail labels could not be listed or the requested label could not be created",
+          "remediationRef": "email-connect-google"
+        },
+        {
+          "code": "mail-connection-missing",
+          "class": "prerequisite",
+          "description": "No active Google account with Gmail modification permission and Email enabled is connected",
+          "remediationRef": "email-connect-google"
+        },
+        {
+          "code": "mail-action-failed",
+          "class": "transient",
+          "description": "Updating Gmail failed or only part of a batch completed; try again for any remaining messages",
+          "remediationRef": "email-connect-google"
+        },
+        {
+          "code": "email-message-not-found",
+          "class": "validation",
+          "description": "One or more requested messages no longer exist in the person's cached mailbox"
+        }
+      ],
+      "remediations": [
+        {
+          "id": "email-connect-google",
+          "description": "Connect Google in Connections and allow Email access for Gmail mail actions",
+          "path": "/settings/connections"
+        }
+      ]
     }
   ],
-  "tools": {},
-  "jobs": {},
+  "tools": {
+    "email.draftReply": {
+      "description": "Save a reply to one cached email as a draft in the person's own mailbox. Input is the cached message id and the body only. The recipient, subject and thread come from the original message.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "save_draft",
+        "label": "Save a draft"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cacheMessageId": {
+            "type": "string",
+            "description": "Cached message id from email.listVisibleMessages.",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text reply to show before sending.",
+            "maxLength": 4000
+          }
+        },
+        "required": ["cacheMessageId", "body"],
+        "examples": [
+          {
+            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
+            "body": "Thanks, I will be there."
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.sendReply": {
+      "description": "Send a reply to one cached email from the person's own mailbox, to the original sender on the same thread. Sends only after the person approves the exact text shown.",
+      "risk": "outbound",
+      "approvalSwitch": {
+        "key": "send_reply",
+        "label": "Send a reply"
+      },
+      "approvalVersion": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cacheMessageId": {
+            "type": "string",
+            "description": "Cached message id from email.listVisibleMessages.",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text reply to show before sending.",
+            "maxLength": 4000
+          }
+        },
+        "required": ["cacheMessageId", "body"],
+        "examples": [
+          {
+            "cacheMessageId": "00000000-0000-4000-8000-000000000004",
+            "body": "Thanks, I will be there."
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.archive": {
+      "description": "Archive one or more Gmail messages by removing the Inbox label while keeping all other labels.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "archive",
+        "label": "Archive"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "description": "Cached message ids from email.listVisibleMessages.",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 50
+          }
+        },
+        "required": ["messageIds"],
+        "examples": [
+          {
+            "messageIds": ["00000000-0000-4000-8000-000000000004"]
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.label": {
+      "description": "Apply a Gmail label to one or more messages, creating the label if new, and optionally move them out of Inbox.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "label",
+        "label": "Label or move"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "description": "Cached message ids from email.listVisibleMessages.",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 50
+          },
+          "label": {
+            "type": "string",
+            "description": "Gmail label name to apply. Created after approval if it does not exist yet.",
+            "maxLength": 200
+          },
+          "removeFromInbox": {
+            "type": "boolean",
+            "description": "When true, also removes the Inbox label to move the message."
+          }
+        },
+        "required": ["messageIds", "label"],
+        "examples": [
+          {
+            "messageIds": ["00000000-0000-4000-8000-000000000004"],
+            "label": "Receipts"
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.markRead": {
+      "description": "Mark one or more Gmail messages as read or unread.",
+      "risk": "write",
+      "approvalSwitch": {
+        "key": "mark_read",
+        "label": "Mark read or unread"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "description": "Cached message ids from email.listVisibleMessages.",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 50
+          },
+          "read": {
+            "type": "boolean",
+            "description": "True to mark as read, false to mark as unread."
+          }
+        },
+        "required": ["messageIds", "read"],
+        "examples": [
+          {
+            "messageIds": ["00000000-0000-4000-8000-000000000004"],
+            "read": true
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    },
+    "email.trash": {
+      "description": "Move up to 10 Gmail messages to Trash. Never permanently deletes mail.",
+      "risk": "destructive",
+      "approvalSwitch": {
+        "key": "trash",
+        "label": "Delete"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "description": "Cached message ids from email.listVisibleMessages (at most 10 per call).",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 10
+          }
+        },
+        "required": ["messageIds"],
+        "examples": [
+          {
+            "messageIds": ["00000000-0000-4000-8000-000000000004"]
+          }
+        ]
+      },
+      "card": "prepareChatAction"
+    }
+  },
+  "jobs": {
+    "email-understand": {
+      "trigger": {
+        "kind": "choice",
+        "choices": ["sync", "continue", "quiet-release"]
+      }
+    }
+  },
   "screens": {
     "/settings/email": "ui/settings.html"
   },
@@ -223,12 +592,18 @@
       "label": "Email",
       "path": "/settings/email",
       "scope": "user",
-      "description": "Briefings, task capture and drafted replies for your mail. Briefings can also change the Include in briefings switch, and only for your own account."
+      "description": "Chat alerts and quiet hours for important mail, briefings, task capture, reply suggestions, and Ask me first switches for saving drafts, sending replies, archiving, labeling or moving, marking read or unread, and deleting Gmail messages. Briefings can also change the Include in briefings switch, and only for your own account."
     }
   ],
+  "optionalRequires": {
+    "connectors": ">=0.5.0, <1.0.0"
+  },
   "lifecycle": {
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

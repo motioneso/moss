@@ -119,7 +119,7 @@ export function medCard(state) {
       : "";
   return `<div class="wl-card">
     <div class="wl-card__hd"><span class="ic">${icons.pill()}</span><span class="t">Today's medication</span>
-      <span class="r"><button type="button" class="ghost-button wl-fs12" style="padding:4px 10px;min-height:unset;gap:5px" data-act="manage-open">${icons.sliders()}Manage</button></span></div>
+      ${m.noManage ? "" : `<span class="r"><button type="button" class="ghost-button wl-fs12" style="padding:4px 10px;min-height:unset;gap:5px" data-act="manage-open">${icons.sliders()}Manage</button></span>`}</div>
     <div class="wl-medlist">${parts.join("")}</div>${foot}</div>`;
 }
 

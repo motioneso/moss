@@ -350,8 +350,8 @@ fn phase6_catalog_and_review() {
         )
     };
     std::thread::scope(|scope| {
-        let one = scope.spawn(&execute);
-        let two = scope.spawn(&execute);
+        let one = scope.spawn(execute);
+        let two = scope.spawn(execute);
         for result in [one.join().unwrap(), two.join().unwrap()] {
             assert_eq!(result.0, 202, "{result:?}");
             assert_eq!(result.1["id"], operation);
@@ -519,7 +519,12 @@ fn phase6_catalog_and_review() {
     let original_configuration = fs::read(root.join("registry.json")).unwrap();
     let moved_registry = root.join("moved-registry");
     fs::create_dir_all(moved_registry.join("packages")).unwrap();
-    for name in ["registry.json", "registry.json.sig", "index.json", "index.json.sig"] {
+    for name in [
+        "registry.json",
+        "registry.json.sig",
+        "index.json",
+        "index.json.sig",
+    ] {
         fs::copy(registry.join(name), moved_registry.join(name)).unwrap();
     }
     let package = format!("packages/{}.mosspkg", first.digest);
