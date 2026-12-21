@@ -30,6 +30,7 @@ mod admin_devices;
 mod agent_catalog;
 mod agent_signin;
 mod agents_backend;
+mod agents_chat_routes;
 mod agents_routes;
 mod ai_settings;
 mod app_actions;

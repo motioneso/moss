@@ -269,6 +269,7 @@ impl Event<'_> {
                 Some("resume") => format!("{who} resumed importing agent history"),
                 _ => format!("{who} updated agent history import"),
             },
+            server_log::AGENTS_SEND => format!("{who} sent a message to an agent coordinator"),
             _ => format!("{who} changed a server setting"),
         }
     }

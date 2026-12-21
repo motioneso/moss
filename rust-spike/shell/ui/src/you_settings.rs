@@ -43,10 +43,35 @@ struct LocaleView {
     regions: Vec<Choice>,
 }
 
+#[derive(Deserialize, Default, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskColors {
+    #[serde(default)]
+    pub working: Option<String>,
+    #[serde(default)]
+    pub needs_you: Option<String>,
+    #[serde(default)]
+    pub ready: Option<String>,
+    #[serde(default)]
+    pub waiting: Option<String>,
+}
+
+impl TaskColors {
+    fn is_custom(&self) -> bool {
+        self.working.is_some()
+            || self.needs_you.is_some()
+            || self.ready.is_some()
+            || self.waiting.is_some()
+    }
+}
+
 #[derive(Deserialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
 struct Appearance {
     theme: String,
     mode: String,
+    #[serde(default)]
+    task_colors: TaskColors,
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -159,11 +184,51 @@ pub fn apply_appearance(theme: &str, mode: &str) {
     }
 }
 
+/// Applies user task dot colour overrides (or removes them to restore theme tokens).
+pub fn apply_task_colors(colors: &TaskColors) {
+    use wasm_bindgen::JsCast;
+    if let Some(root) = document()
+        .document_element()
+        .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let style = root.style();
+        for (var, value) in [
+            ("--jds-task-working", colors.working.as_deref()),
+            ("--jds-task-needs-you", colors.needs_you.as_deref()),
+            ("--jds-task-ready", colors.ready.as_deref()),
+            ("--jds-task-waiting", colors.waiting.as_deref()),
+        ] {
+            match value {
+                Some(hex) => {
+                    let _ = style.set_property(var, hex);
+                }
+                None => {
+                    let _ = style.remove_property(var);
+                }
+            }
+        }
+    }
+    if let Ok(Some(storage)) = window().local_storage() {
+        if colors.is_custom() {
+            let body = json!({
+                "working": colors.working,
+                "needsYou": colors.needs_you,
+                "ready": colors.ready,
+                "waiting": colors.waiting,
+            });
+            let _ = storage.set_item("jarvis.task-colors:v1", &body.to_string());
+        } else {
+            let _ = storage.remove_item("jarvis.task-colors:v1");
+        }
+    }
+}
+
 /// Reads the saved appearance and applies it. The frame calls this once at load.
 pub fn load_appearance() {
     spawn_local(async {
         if let Ok(view) = crate::api::get_json::<AppearanceView>("/api/me/appearance").await {
             apply_appearance(&view.appearance.theme, &view.appearance.mode);
+            apply_task_colors(&view.appearance.task_colors);
         }
     });
 }
@@ -531,6 +596,7 @@ pub fn AppearancePane() -> impl IntoView {
             let view = crate::api::get_json::<AppearanceView>("/api/me/appearance").await;
             if let Ok(v) = &view {
                 apply_appearance(&v.appearance.theme, &v.appearance.mode);
+                apply_task_colors(&v.appearance.task_colors);
             }
             view_state.set(Some(view));
         });
@@ -579,6 +645,76 @@ pub fn AppearancePane() -> impl IntoView {
             );
         });
     };
+    let save_task_color = move |slot: &'static str, hex: String| {
+        if store.is_busy("appearance:task-colors") {
+            return;
+        }
+        let Some(before) = view_state.get_untracked().and_then(Result::ok) else {
+            return;
+        };
+        let mut after = before.clone();
+        match slot {
+            "working" => after.appearance.task_colors.working = Some(hex.clone()),
+            "needsYou" => after.appearance.task_colors.needs_you = Some(hex.clone()),
+            "ready" => after.appearance.task_colors.ready = Some(hex.clone()),
+            _ => after.appearance.task_colors.waiting = Some(hex.clone()),
+        }
+        apply_task_colors(&after.appearance.task_colors);
+        view_state.set(Some(Ok(after)));
+        store.working("appearance:task-colors", "Saving");
+        spawn_local(async move {
+            let outcome = send(
+                Method::PUT,
+                "/api/me/appearance",
+                Some(json!({ "taskColors": { slot: hex } })),
+            )
+            .await;
+            if let Err(ActionFailure::Refused(_)) = outcome {
+                apply_task_colors(&before.appearance.task_colors);
+                view_state.set(Some(Ok(before)));
+            }
+            store.finish(
+                "appearance:task-colors",
+                outcome.map(|_| "Task colours saved".to_string()),
+                "Saved",
+                true,
+                "Appearance",
+            );
+        });
+    };
+    let reset_task_colors = move || {
+        if store.is_busy("appearance:task-colors") {
+            return;
+        }
+        let Some(before) = view_state.get_untracked().and_then(Result::ok) else {
+            return;
+        };
+        let mut after = before.clone();
+        after.appearance.task_colors = TaskColors::default();
+        apply_task_colors(&after.appearance.task_colors);
+        view_state.set(Some(Ok(after)));
+        store.working("appearance:task-colors", "Resetting");
+        spawn_local(async move {
+            let outcome = send(
+                Method::PUT,
+                "/api/me/appearance",
+                Some(json!({ "resetTaskColors": true })),
+            )
+            .await;
+            if let Err(ActionFailure::Refused(_)) = outcome {
+                apply_task_colors(&before.appearance.task_colors);
+                view_state.set(Some(Ok(before)));
+            }
+            store.finish(
+                "appearance:task-colors",
+                outcome.map(|_| "Task colours reset".to_string()),
+                "Reset",
+                true,
+                "Appearance",
+            );
+        });
+    };
+    let task_color_busy = busy(store, "appearance:task-colors");
     let reload = move |key: &'static str| {
         Callback::new(move |_| {
             store.set(key, ActionState::Idle);
@@ -661,6 +797,59 @@ pub fn AppearancePane() -> impl IntoView {
                             <StoredActionStatus key="appearance:mode"
                                 on_retry=Callback::new(move |_| save("appearance:mode", "mode", mode.get_untracked()))
                                 on_check=reload("appearance:mode") />
+                        </Row>
+                    </section>
+                    <section class="you-section" aria-labelledby="you-task-colors">
+                        <div class="you-section__head">
+                            <h2 id="you-task-colors" class="you-section__title">"Task colours"</h2>
+                            <Show when=move || current().is_some_and(|a| a.task_colors.is_custom())>
+                                <Button variant=ButtonVariant::Quiet size=ButtonSize::Small
+                                    disabled=task_color_busy
+                                    on_click=Callback::new(move |_| reset_task_colors())>
+                                    "Reset to theme defaults"
+                                </Button>
+                            </Show>
+                        </div>
+                        <Row label="Status dots">
+                            <div class="you-task-colors" role="group" aria-label="Task status dot colours">
+                                {move || {
+                                    let is_dark = shown_mode() == "dark";
+                                    let tc = current().map(|a| a.task_colors).unwrap_or_default();
+                                    let slots = [
+                                        ("working", "Working", "jds-indicator--task-working", tc.working, if is_dark { "#eab338" } else { "#d4961a" }),
+                                        ("needsYou", "Needs you", "jds-indicator--task-needs-you", tc.needs_you, if is_dark { "#e26455" } else { "#c93b2b" }),
+                                        ("ready", "Ready", "jds-indicator--task-ready", tc.ready, if is_dark { "#49b86b" } else { "#2f8f4e" }),
+                                        ("waiting", "Waiting", "jds-indicator--task-waiting", tc.waiting, if is_dark { "#8a8576" } else { "#8b8678" }),
+                                    ];
+                                    slots.into_iter().map(|(slot, label, dot_cls, saved, default_hex)| {
+                                        let current_hex = saved.unwrap_or_else(|| default_hex.to_string());
+                                        let id = format!("you-task-color-{slot}");
+                                        let label_for = id.clone();
+                                        view! {
+                                            <label class="you-task-color" for=label_for>
+                                                <input
+                                                    id=id
+                                                    type="color"
+                                                    class="you-task-color__input"
+                                                    prop:value=current_hex.clone()
+                                                    disabled=move || task_color_busy.get()
+                                                    on:change=move |e| save_task_color(slot, event_target_value(&e))
+                                                />
+                                                <span class="you-task-color__meta">
+                                                    <span class=format!("jds-indicator {dot_cls}")>
+                                                        <span class="jds-indicator__dot" aria-hidden="true"></span>
+                                                        <span class="you-task-color__label">{label}</span>
+                                                    </span>
+                                                    <span class="you-task-color__value">{current_hex}</span>
+                                                </span>
+                                            </label>
+                                        }
+                                    }).collect_view()
+                                }}
+                            </div>
+                            <StoredActionStatus key="appearance:task-colors"
+                                on_retry=Callback::new(move |_| load())
+                                on_check=reload("appearance:task-colors") />
                         </Row>
                     </section>
                 }.into_any(),

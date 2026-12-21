@@ -200,6 +200,8 @@ pub fn ChatDrawer(
     let conv_open = RwSignal::new(false);
     let conv_error = RwSignal::new(false);
     let conversations = RwSignal::new(Vec::<moss_shell_contract::ChatThreadSummary>::new());
+    let active_agent = RwSignal::new(None::<crate::agents_drawer::ActiveAgentChat>);
+    let active_agent_key = Signal::derive(move || active_agent.get().map(|a| a.key));
     let load_conversations = move || {
         spawn_local(async move {
             match api::chat_threads().await {
@@ -220,6 +222,7 @@ pub fn ChatDrawer(
     };
     // Shows the conversation the server returned and closes the list.
     let show = move |t: ChatThread| {
+        active_agent.set(None);
         send_error.set(None);
         messages.set(t.messages.clone());
         let running = t.running;
@@ -483,10 +486,20 @@ pub fn ChatDrawer(
         >
             <div class="chatd__head">
                 <div class="chatd-overlay-background">
-                    <span class="chatd__mark"><BrandMark size=16 /></span>
+                    <span class="chatd__mark">
+                        {move || if active_agent.get().is_some() {
+                            view! { <Icon svg=icons::CPU name="cpu" size=16 /> }.into_any()
+                        } else {
+                            view! { <BrandMark size=16 /> }.into_any()
+                        }}
+                    </span>
                     <div class="chatd__id">
-                        <div class="chatd__name">{name.get_value()}</div>
-                        <div class="chatd__status">{status}</div>
+                        <div class="chatd__name">
+                            {move || active_agent.get().map(|a| a.title).unwrap_or_else(|| name.get_value())}
+                        </div>
+                        <div class="chatd__status">
+                            {move || active_agent.get().map(|a| a.space_name).unwrap_or_else(status)}
+                        </div>
                     </div>
                     <Show when=move || docked.get() && !phone.get()>
                         <button
@@ -541,7 +554,7 @@ pub fn ChatDrawer(
                                         <ul class="jds-navindex__list">
                                             <li class="jds-navindex__row">
                                                 <button type="button" class="jds-navindex__item" aria-label="Main chat"
-                                                    aria-pressed=if m.current { "true" } else { "false" }
+                                                    aria-pressed=if m.current && active_agent.get().is_none() { "true" } else { "false" }
                                                     on:click={let id = m.id.clone(); move |_| choose(id.clone())}>
                                                     <span class="jds-navindex__name">
                                                         <span class="chatd-conversations__label">
@@ -576,7 +589,7 @@ pub fn ChatDrawer(
                                                     view! {
                                                         <li class="jds-navindex__row">
                                                             <button type="button" class="jds-navindex__item" aria-label=c.title.clone()
-                                                                aria-pressed=if c.current { "true" } else { "false" }
+                                                                aria-pressed=if c.current && active_agent.get().is_none() { "true" } else { "false" }
                                                                 on:click=move |_| choose(id.clone())>
                                                                 <span class="jds-navindex__name">{c.title.clone()}</span>
                                                             </button>
@@ -588,6 +601,14 @@ pub fn ChatDrawer(
                                     }.into_any()
                                 }
                             }}
+                            <crate::agents_drawer::AgentsDrawerSection
+                                open=conv_open
+                                active_key=active_agent_key
+                                on_select=Callback::new(move |chat| {
+                                    active_agent.set(Some(chat));
+                                    conv_open.set(false);
+                                })
+                            />
                         </div>
                     </Show>
                 </div>
@@ -603,6 +624,12 @@ pub fn ChatDrawer(
                 </div>
             </div>
 
+            {move || match active_agent.get() {
+                Some(agent_chat) => {
+                    let sig = Signal::derive(move || agent_chat.clone());
+                    view! { <crate::agent_chat::AgentChatView active=sig /> }.into_any()
+                }
+                None => view! {
             <div class="chatd__body-wrap">
                 <div
                     class="chatd__body"
@@ -814,6 +841,8 @@ pub fn ChatDrawer(
                     </div>
                 </div>
             </div>
+                }.into_any()
+            }}
         </aside>
         </Show>
     }

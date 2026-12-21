@@ -47,7 +47,7 @@ pub struct AgentsApi {
 }
 
 impl AgentsApi {
-    fn from_accounts(accounts: &Accounts) -> Self {
+    pub(crate) fn from_accounts(accounts: &Accounts) -> Self {
         Self {
             database: accounts.platform.app.clone(),
             backend: accounts.agents.clone(),
@@ -56,7 +56,7 @@ impl AgentsApi {
     }
 }
 
-fn json_reply(status: StatusCode, body: Value) -> Response {
+pub(crate) fn json_reply(status: StatusCode, body: Value) -> Response {
     let mut reply = (status, Json(body)).into_response();
     reply.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -65,11 +65,11 @@ fn json_reply(status: StatusCode, body: Value) -> Response {
     reply
 }
 
-fn err_reply(status: StatusCode, message: &str) -> Response {
+pub(crate) fn err_reply(status: StatusCode, message: &str) -> Response {
     json_reply(status, json!({ "error": message }))
 }
 
-fn secs(t: Option<SystemTime>) -> Value {
+pub(crate) fn secs(t: Option<SystemTime>) -> Value {
     t.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| json!(d.as_secs()))
         .unwrap_or(Value::Null)
@@ -183,7 +183,7 @@ async fn actor_is_admin(cx: &DataContext) -> Result<bool, Response> {
     Ok(row.get(0))
 }
 
-async fn require_linked_owner(
+pub(crate) async fn require_linked_owner(
     database: &Database,
     access: &AccessContext,
 ) -> Result<Uuid, Response> {

@@ -24,7 +24,7 @@ export const RUST_SETTINGS_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - Appearance",
     description:
-      "Appearance, in Settings under You, holds Theme and Colour mode. Theme shows the built-in themes Forest, Sage, Canyon, Teal and Dusk as small previews; choosing one changes the whole app at once and saves it. Colour mode is Light, Dark or Match device, which follows the computer's setting. Both are saved to the account, so they follow the person to other browsers and the desktop app the next time Moss opens there. Each change shows Saving, then settles into Saved and the time; a refused change puts the previous look back with the reason. The custom theme editor is not in the Rust app yet.",
+      "Appearance, in Settings under You, holds Theme, Colour mode and Task colours. Theme shows the built-in themes Forest, Sage, Canyon, Teal and Dusk as small previews; choosing one changes the whole app at once and saves it. Colour mode is Light, Dark or Match device, which follows the computer's setting. Task colours lets the person customise the four steady task status dot colours (Working, Needs you, Ready and Waiting) with 6-digit hex values and reset them back to theme defaults. All appearance choices are saved to the account, so they follow the person to other browsers and the desktop app the next time Moss opens there. Each change shows Saving, then settles into Saved and the time; a refused change puts the previous look back with the reason. The custom theme editor is not in the Rust app yet.",
     path: "/settings/appearance",
     scope: "user"
   },
