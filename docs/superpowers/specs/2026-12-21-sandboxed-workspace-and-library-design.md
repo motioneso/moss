@@ -173,9 +173,18 @@ indexer and the notes export skip it (proposed; nothing reserves a prefix today)
   (`network/src/web.rs:132-139`, read in code). Library files do, and the sandboxed frame carries
   no cookie, so the route cannot use the sign-in session. Instead the parent screen, signed in,
   asks the server for a view ticket. The ticket is a random value the server records against the
-  owner, item and version, and it expires after a short time set in the plan (proposed). The frame's
-  address carries the ticket, and every file request must present a live ticket for that exact
-  item and version.
+  owner, item and version, and it expires after a short time set in the plan (proposed).
+- The ticket is a path segment of the frame's base address
+  (`/library-frame/<ticket>/<file>`), so the app's relative script, style and image requests carry
+  it without help. A query string would not carry over. Every file request must present a live
+  ticket for that exact item and version.
+- A request with no session has no acting user, so owner-only RLS alone cannot find the ticket.
+  Tickets are redeemed the way sign-in sessions are: on the auth connection, which alone may read
+  the session table (`safety-core/src/auth.rs:432-440`, `:682-713`, read in code). Redeeming
+  returns only the owner, item and version. The server then reads the version's file list as that
+  owner under RLS (proposed).
+- With `no-store` on, later loads fetch again, so the parent renews the ticket while the item is
+  open and replaces the frame's address only when the old ticket was refused.
 - A ticket reads one version of one item and nothing else. Referrer-Policy `no-referrer` keeps it
   out of other sites' logs, and the server's request log records the route without the ticket
   (proposed). A missing, expired or wrong ticket gets 404, the same answer as an unknown item.
@@ -186,11 +195,12 @@ indexer and the notes export skip it (proposed; nothing reserves a prefix today)
   bare `sandbox` for pages), as the module frame does (`frame.rs:75`). The iframe attribute alone is
   not enough, because a person or a link can open the route directly in a tab, and without the
   header the agent's scripts would then run with Moss's origin and session.
-- It copies three of the module frame's other headers (`frame.rs:76-80`): no-referrer, no-store
-  and nosniff. It does **not** send `Access-Control-Allow-Origin: null`, so no other page can read
-  these files with `fetch`. `Cross-Origin-Resource-Policy` stays `cross-origin` only because the
-  frame's own opaque origin must load its scripts and images; the ticket is what guards them.
-  Phase 2 confirms that the frame still loads under these headers.
+- It copies the module frame's other headers (`frame.rs:76-80`). That includes
+  `Access-Control-Allow-Origin: null` and `Cross-Origin-Resource-Policy: cross-origin`, because the
+  frame's opaque origin must load its own module scripts, and those load in CORS mode (module
+  frames import their bridge this way, `module-host/examples/frame_check.rs:94`). Those two headers
+  let any sandboxed page read a file whose address it knows, so the ticket, not the headers, is
+  what keeps the files private. Phase 2 confirms the frame loads under these headers.
 - The server checks each file's digest against the version's file list before serving it.
 - The frame keeps `sandbox allow-scripts allow-forms` with no `allow-same-origin`, so it has no
   cookies, storage or session (read in code for module frames, `frame.rs:14`; proposed here).
@@ -240,6 +250,7 @@ CREATE TABLE app.library_versions (
   PRIMARY KEY (item_id, version)
 );
 CREATE TABLE app.library_view_tickets (
+  -- Read like sign-in sessions, on the auth connection; not an owner-only table.
   ticket_hash text PRIMARY KEY,    -- sha-256 of the ticket; the ticket itself is not stored
   owner_id    uuid NOT NULL,
   item_id     uuid NOT NULL REFERENCES app.library_items(id) ON DELETE CASCADE,
@@ -253,7 +264,8 @@ CREATE TABLE app.library_app_state (
   state       jsonb NOT NULL,
   updated_at  timestamptz NOT NULL
 );
--- All four: ENABLE + FORCE ROW LEVEL SECURITY, owner-only policies.
+-- Items, versions and app state: ENABLE + FORCE ROW LEVEL SECURITY, owner-only policies.
+-- View tickets: FORCE RLS with no runtime-app policy; only the auth role reads them.
 ```
 
 The new folder `packages/library/sql/` joins the migrator's list
@@ -387,7 +399,7 @@ Each phase ships alone and is judged before the next is planned in detail.
 
 | Phase | Builds                                                                                                                                                     | Exit proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0a    | This spec approved; Q1-Q7 answered; task issue opened                                                                                                      | Ben's approval on the pull request                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 0a    | This spec approved; Q1-Q7 answered; task issue opened                                                                                                      | Ben accepts the task in the Tasks panel                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 0b    | Mockups of section 7                                                                                                                                       | Ben's approval                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 1     | Folder contract; runner root inside the instance folder for new installs; backup coverage check; tables; `library_publish`; Library list and document view | Live: Moss writes a report in one chat, it appears in Library, survives a server restart and a backup-restore, and a second account cannot list or open it (404, as if it did not exist). Negative controls observed failing with each guard removed: publish of a link pointing outside `work/`, a link into the sign-in folder, another account's id, a secret sentinel in a file, a file name outside the allow list                                                                                                                                                                                                                                                  |
 | 2     | Pages and apps in the frame route; app state; versions and restore; PDF spike result                                                                       | Live: an app saves state, the browser is closed, state is back next day; a script in a page does not run; an app's `fetch` to any address is blocked by CSP (observed in the browser console); WebRTC, prefetch and top-level navigation attempts are tried and their result recorded; fetching a file from the frame route as another account, with no ticket, and with an expired ticket each gets 404; opening the frame route directly in a tab leaves the app without the Moss origin or session (control: remove the header `sandbox` directive and watch it gain them); an app writing in a tight loop hits the rate limit; restore of an old version keeps state |
@@ -408,6 +420,9 @@ gate).
 
 ## Assumed, not proven
 
+- The view-ticket design (4.3) holds up: the auth connection can redeem tickets as it redeems
+  sessions, and a short-lived address-borne ticket is an acceptable risk. It was added after the
+  last review round and has had no reviewer.
 - The gateway can stream a multi-megabyte publish within its socket protocol, or chunking is small.
 - A PDF can be shown inside a sandboxed, no-session frame (a bundled viewer may be needed).
 - Moving the runner root inside the instance folder breaks no existing install's agent sign-ins.
