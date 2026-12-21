@@ -31,11 +31,11 @@ All code citations are to the Rust app (`rust-spike/`) and the Rust modules (`mo
 
 ### 2.1 Connections
 
-| Connection                           | Gives                                                   | Today                                                                                                                                       | F162 role                              |
-| ------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| Personal Google app (Path B, JS-729) | Gmail API and Calendar API, `gmail.modify` + `calendar` | Merged. Provider id `google` (`modules/connectors/host/src/google.rs:21`), scopes at `:27-31`                                               | **The Gmail and Calendar connection**  |
-| Gmail app password (Path A)          | IMAP read, IDLE push, SMTP send                         | Live. Preset `imap-gmail` (`modules/connectors/src/imap.rs:9`). While active, Connect Google asks for Calendar only (`host/src/google.rs:295-300`, `:488-492`) | Dropped from onboarding (§2.4, Q8)     |
-| Generic IMAP (Fastmail, iCloud, work) | IMAP read, SMTP send                                   | Live, presets beside `imap-gmail` (`modules/connectors/src/imap.rs:8-14`)                                                                   | Kept. Today's reply and draft only (§8) |
+| Connection                                     | Gives                                                   | Today                                                                                                                                                          | F162 role                               |
+| ---------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Personal Google app (Path B, JS-729)           | Gmail API and Calendar API, `gmail.modify` + `calendar` | Merged. Provider id `google` (`modules/connectors/host/src/google.rs:21`), scopes at `:27-31`                                                                  | **The Gmail and Calendar connection**   |
+| Gmail app password (Path A)                    | IMAP read, IDLE push, SMTP send                         | Live. Preset `imap-gmail` (`modules/connectors/src/imap.rs:9`). While active, Connect Google asks for Calendar only (`host/src/google.rs:295-300`, `:488-492`) | Dropped from onboarding (§2.4, Q8)      |
+| Generic IMAP (Yahoo, Proton, iCloud, Fastmail) | IMAP read, SMTP send                                    | Live, presets beside `imap-gmail` (`modules/connectors/src/imap.rs:8-14`)                                                                                      | Kept. Today's reply and draft only (§8) |
 
 Calendar has no password route. Google CalDAV refuses Basic auth (F144 §1). Every calendar write
 in this design needs the Google app.
@@ -45,27 +45,27 @@ in this design needs the Google app.
 Exists: a chat tool does it for a Gmail account today. Partial: a tool exists but misses
 the path or the case. Missing: no tool.
 
-| Action                  | Status  | Tool today                                              | What is missing                                                                                               | Path for F162                                                                 |
-| ----------------------- | ------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Check new mail          | Partial | `email.listVisibleMessages`                             | Live read is Google-only (`modules/connectors/src/live_tools.rs:1`); the IMAP copy is the fallback            | Gmail API. JS-727 keeps the fallback for generic IMAP                          |
-| Search mail             | Partial | `gmail.searchLive`                                      | Google API only; fails on a revoked Google sign-in                                                            | Gmail API `messages.list`. JS-727 handles revoked and scope-limited accounts   |
-| Read one message        | Partial | `gmail.getLiveMessage`                                  | Google API only                                                                                               | Gmail API `messages.get`                                                      |
-| Draft a reply           | Exists  | `email.draftReply`                                      | Runs without asking (risk `write`, `chat_tools.rs:26`)                                                        | Gmail API `drafts.create` (`modules/connectors/host/src/write.rs:196-216`)    |
-| Reply                   | Exists  | `email.sendReply`                                       | Reply to sender only                                                                                          | Gmail API `messages.send` with the thread id (`write.rs:196-216`)             |
-| Reply all               | Missing |                                                         | Cc of the original                                                                                            | Gmail API `messages.send`                                                     |
-| Draft a new email       | Missing |                                                         |                                                                                                               | Gmail API `drafts.create`                                                     |
-| Send a new email        | Missing |                                                         |                                                                                                               | Gmail API `messages.send`                                                     |
-| Forward                 | Missing |                                                         | Original text and attachments                                                                                 | Gmail API `messages.send`, original read with `messages.get` `format=raw`     |
-| Archive                 | Missing |                                                         |                                                                                                               | Gmail API `messages.modify`, remove the `INBOX` label                         |
-| Label or move           | Missing |                                                         |                                                                                                               | Gmail API `messages.modify`, add a label id from `labels.list`                |
-| Mark read or unread     | Missing |                                                         |                                                                                                               | Gmail API `messages.modify`, remove or add the `UNREAD` label                 |
-| Delete                  | Missing |                                                         |                                                                                                               | Gmail API `messages.trash`                                                    |
-| Read events             | Exists  | `calendar.listVisibleEvents`, `calendar.listLiveEvents` |                                                                                                               | Calendar API                                                                  |
-| Find free time          | Partial | Used inside `calendar.createEvent` only                 | No chat tool                                                                                                  | Calendar `freeBusy` (`write.rs:53`)                                           |
-| Create an event         | Partial | `calendar.createEvent`                                  | Focus block in the first free slot only. No exact time choice beyond `start`, no place, notes or guests       | Calendar API `events.insert`                                                  |
-| Change or move an event | Partial | `calendar.rescheduleEvent`                              | Refuses events with guests (`modules/connectors/src/calendar_writes.rs:618`); no title, place or notes change | Calendar API `events.patch` with `sendUpdates`                                |
-| Cancel an event         | Partial | `calendar.deleteEvent`                                  | Deletes events with guests without telling them (no guard, no `sendUpdates`, `calendar_writes.rs:510-566`)    | Calendar API `events.delete` with `sendUpdates`                               |
-| Respond to an invite    | Missing |                                                         |                                                                                                               | Calendar API `events.patch` on the person's own attendee entry                |
+| Action                  | Status  | Tool today                                              | What is missing                                                                                               | Path for F162                                                                |
+| ----------------------- | ------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Check new mail          | Partial | `email.listVisibleMessages`                             | Live read is Google-only (`modules/connectors/src/live_tools.rs:1`); the IMAP copy is the fallback            | Gmail API. JS-727 keeps the fallback for generic IMAP                        |
+| Search mail             | Partial | `gmail.searchLive`                                      | Google API only; fails on a revoked Google sign-in                                                            | Gmail API `messages.list`. JS-727 handles revoked and scope-limited accounts |
+| Read one message        | Partial | `gmail.getLiveMessage`                                  | Google API only                                                                                               | Gmail API `messages.get`                                                     |
+| Draft a reply           | Exists  | `email.draftReply`                                      | Runs without asking (risk `write`, `chat_tools.rs:26`)                                                        | Gmail API `drafts.create` (`modules/connectors/host/src/write.rs:196-216`)   |
+| Reply                   | Exists  | `email.sendReply`                                       | Reply to sender only                                                                                          | Gmail API `messages.send` with the thread id (`write.rs:196-216`)            |
+| Reply all               | Missing |                                                         | Cc of the original                                                                                            | Gmail API `messages.send`                                                    |
+| Draft a new email       | Missing |                                                         |                                                                                                               | Gmail API `drafts.create`                                                    |
+| Send a new email        | Missing |                                                         |                                                                                                               | Gmail API `messages.send`                                                    |
+| Forward                 | Missing |                                                         | Original text and attachments                                                                                 | Gmail API `messages.send`, original read with `messages.get` `format=raw`    |
+| Archive                 | Missing |                                                         |                                                                                                               | Gmail API `messages.modify`, remove the `INBOX` label                        |
+| Label or move           | Missing |                                                         |                                                                                                               | Gmail API `messages.modify`, add a label id from `labels.list`               |
+| Mark read or unread     | Missing |                                                         |                                                                                                               | Gmail API `messages.modify`, remove or add the `UNREAD` label                |
+| Delete                  | Missing |                                                         |                                                                                                               | Gmail API `messages.trash`                                                   |
+| Read events             | Exists  | `calendar.listVisibleEvents`, `calendar.listLiveEvents` |                                                                                                               | Calendar API                                                                 |
+| Find free time          | Partial | Used inside `calendar.createEvent` only                 | No chat tool                                                                                                  | Calendar `freeBusy` (`write.rs:53`)                                          |
+| Create an event         | Partial | `calendar.createEvent`                                  | Focus block in the first free slot only. No exact time choice beyond `start`, no place, notes or guests       | Calendar API `events.insert`                                                 |
+| Change or move an event | Partial | `calendar.rescheduleEvent`                              | Refuses events with guests (`modules/connectors/src/calendar_writes.rs:618`); no title, place or notes change | Calendar API `events.patch` with `sendUpdates`                               |
+| Cancel an event         | Partial | `calendar.deleteEvent`                                  | Deletes events with guests without telling them (no guard, no `sendUpdates`, `calendar_writes.rs:510-566`)    | Calendar API `events.delete` with `sendUpdates`                              |
+| Respond to an invite    | Missing |                                                         |                                                                                                               | Calendar API `events.patch` on the person's own attendee entry               |
 
 Gmail actions use the Gmail API over the Personal Google app. One connection then covers mail and
 calendar. Today's reply and draft over IMAP and SMTP (`write.rs:375`) stay for generic IMAP
@@ -250,15 +250,15 @@ The plan builds A. Q4 lets Ben pick C before Part 3 starts.
 
 ## 5. Mail over the Gmail API
 
-| Action        | Gmail API call                                                         |
-| ------------- | ---------------------------------------------------------------------- |
-| Archive       | `messages.modify` (or `batchModify`), remove `INBOX`                   |
-| Label or move | `messages.modify`, add the label id found by name in `labels.list`     |
-| New label     | `labels.create`, only after the card names it                          |
-| Mark read     | `messages.modify`, remove `UNREAD`. Mark unread adds it back           |
-| Delete        | `messages.trash`, one call per message                                 |
-| Draft         | `drafts.create`                                                        |
-| Send, reply   | `messages.send`, with the thread id, `In-Reply-To` and `References`    |
+| Action        | Gmail API call                                                            |
+| ------------- | ------------------------------------------------------------------------- |
+| Archive       | `messages.modify` (or `batchModify`), remove `INBOX`                      |
+| Label or move | `messages.modify`, add the label id found by name in `labels.list`        |
+| New label     | `labels.create`, only after the card names it                             |
+| Mark read     | `messages.modify`, remove `UNREAD`. Mark unread adds it back              |
+| Delete        | `messages.trash`, one call per message                                    |
+| Draft         | `drafts.create`                                                           |
+| Send, reply   | `messages.send`, with the thread id, `In-Reply-To` and `References`       |
 | Forward       | `messages.get` with `format=raw`, attached as `message/rfc822`, then send |
 
 - Every call above accepts `gmail.modify`, the scope the Google app already asks for (Gmail API
@@ -299,7 +299,7 @@ The plan builds A. Q4 lets Ben pick C before Part 3 starts.
   saved permission on the Calendar settings page (Q5).
 - Outlook mail and calendar writes.
 - Gmail filters, signatures, vacation replies.
-- Mail actions on generic IMAP accounts (Fastmail, iCloud, work mail). They keep today's reply
+- Mail actions on generic IMAP accounts (Yahoo, Proton, iCloud, Fastmail). They keep today's reply
   and draft over IMAP and SMTP, with an ask-first switch. The new tools refuse them with a plain
   reason.
 - Google Drive. The same Google app can grant it later.
