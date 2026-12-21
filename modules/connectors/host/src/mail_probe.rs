@@ -27,6 +27,7 @@ use tokio_rustls::{
 pub enum Outcome {
     Ok,
     AuthFailed,
+    ImapDisabled,
     TlsFailed,
     Unreachable,
 }
@@ -36,6 +37,7 @@ impl Outcome {
         match self {
             Outcome::Ok => "ok",
             Outcome::AuthFailed => "auth_failed",
+            Outcome::ImapDisabled => "imap_disabled",
             Outcome::TlsFailed => "tls_failed",
             Outcome::Unreachable => "unreachable",
         }
@@ -70,6 +72,39 @@ pub struct Trust {
 const LIMIT: Duration = Duration::from_secs(15);
 
 pub async fn probe(servers: &Servers, trust: &Trust, username: &str, password: &str) -> Outcome {
+    let outcome = probe_servers(servers, trust, username, password).await;
+    // The host name and port are fixed provider presets; the account name and password never
+    // reach the log.
+    let port = servers.imap_port.to_string();
+    let fields = [
+        ("imap_host", servers.imap_host.as_str()),
+        ("imap_port", port.as_str()),
+        ("result", outcome.as_str()),
+    ];
+    if outcome == Outcome::Ok {
+        safety_core::diag::note("connector-signin", "mail-sign-in-checked", &fields);
+    } else {
+        safety_core::diag::fail_with(
+            "connector-signin",
+            "mail-sign-in-checked",
+            match outcome {
+                Outcome::AuthFailed => "the mail server refused the account name or password",
+                Outcome::ImapDisabled => "IMAP is turned off for this mail account",
+                Outcome::TlsFailed => "the mail server's certificate was not trusted",
+                _ => "the mail server could not be reached in time",
+            },
+            &fields,
+        );
+    }
+    outcome
+}
+
+async fn probe_servers(
+    servers: &Servers,
+    trust: &Trust,
+    username: &str,
+    password: &str,
+) -> Outcome {
     match tokio::time::timeout(LIMIT, async {
         match imap(servers, trust, username, password).await {
             Outcome::Ok => smtp(servers, trust, username, password).await,
@@ -110,7 +145,10 @@ pub(crate) fn is_tls_error(error: &(dyn StdError + 'static)) -> bool {
             return true;
         }
         // An I/O error hides the error it wraps from `source`, so look inside it.
-        if let Some(inner) = e.downcast_ref::<std::io::Error>().and_then(|io| io.get_ref()) {
+        if let Some(inner) = e
+            .downcast_ref::<std::io::Error>()
+            .and_then(|io| io.get_ref())
+        {
             if is_tls_error(inner) {
                 return true;
             }
@@ -153,6 +191,14 @@ async fn imap(servers: &Servers, trust: &Trust, username: &str, password: &str) 
     }
 }
 
+fn is_imap_disabled_message(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("imap")
+        && (lower.contains("disabled")
+            || lower.contains("not enabled")
+            || lower.contains("turned off"))
+}
+
 /// `greeted` says the server greeting has already been read.
 async fn sign_in<T>(mut client: Client<T>, greeted: bool, username: &str, password: &str) -> Outcome
 where
@@ -166,9 +212,13 @@ where
             let _ = session.logout().await;
             Outcome::Ok
         }
-        // The old server counted every refused LOGIN, including a connection limit, as a bad password.
-        Err((async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_), _)) => {
-            Outcome::AuthFailed
+        // Distinguish a disabled-IMAP refusal from a wrong password.
+        Err((async_imap::error::Error::No(msg) | async_imap::error::Error::Bad(msg), _)) => {
+            if is_imap_disabled_message(&msg) {
+                Outcome::ImapDisabled
+            } else {
+                Outcome::AuthFailed
+            }
         }
         Err((async_imap::error::Error::Validate(_), _)) => Outcome::AuthFailed,
         Err(_) => Outcome::Unreachable,
@@ -217,7 +267,10 @@ async fn smtp(servers: &Servers, trust: &Trust, username: &str, password: &str) 
         Ok(_) => Outcome::Ok,
         Err(e) if is_tls_error(&e) || e.is_tls() => Outcome::TlsFailed,
         // 530, 534, 535 and 538 are the refusals of a login.
-        Err(e) if e.status().is_some_and(|code| matches!(u16::from(code), 530 | 534 | 535 | 538)) => {
+        Err(e)
+            if e.status()
+                .is_some_and(|code| matches!(u16::from(code), 530 | 534 | 535 | 538)) =>
+        {
             Outcome::AuthFailed
         }
         Err(_) => Outcome::Unreachable,

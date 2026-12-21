@@ -645,6 +645,7 @@ describe("MVP foundation schema catalog", () => {
         { version: "0329", name: "0329_meeting_recording_uploads.sql" },
         { version: "0330", name: "0330_android_companion_linking.sql" },
         { version: "0331", name: "0331_outlook_browser_calendar.sql" },
+        { version: "0332", name: "0332_connector_imap_gmail.sql" },
         { version: "0333", name: "0333_chat_automatic_voice_inputs.sql" },
         { version: "0334", name: "0334_module_page_confirmations.sql" },
         { version: "0335", name: "0335_meeting_recording_identity.sql" },
@@ -665,7 +666,9 @@ describe("MVP foundation schema catalog", () => {
         { version: "0358", name: "0358_diagnostic_log_platform_text.sql" },
         { version: "0359", name: "0359_push_delivery_claims.sql" },
         { version: "0361", name: "0361_desktop_notification_receipts.sql" },
-        { version: "0362", name: "0362_desktop_notifier_devices.sql" }
+        { version: "0362", name: "0362_desktop_notifier_devices.sql" },
+        { version: "0374", name: "0374_agent_chats.sql" },
+        { version: "0375", name: "0375_agent_import.sql" }
       ]);
     } finally {
       await client.end();

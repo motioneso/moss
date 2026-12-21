@@ -20,6 +20,8 @@ CONTROLS = [
     ("inventory", 'if Path(name).is_absolute() or ".." in Path(name).parts \\\n'
      '                or not file.resolve().is_relative_to(staged.resolve()):',
      "test_inventory_escape_is_refused"),
+    ("mac-confine", 'if "moss-confine" in manifest["files"] or (staged / "moss-confine").exists():',
+     "test_linux_only_confine_helper_is_refused"),
 ]
 
 

@@ -228,17 +228,10 @@
       }
     }
   },
+  "chatDefaults": {"content": "outside"},
   "routes": [
-    {
-      "method": "POST",
-      "path": "/meals/tools/run",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/meals/screen/tool",
-      "signIn": true
-    }
+    {"method": "POST", "path": "/meals/tools/run", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "internal_transport"}},
+    {"method": "POST", "path": "/meals/screen/tool", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "internal_transport"}}
   ],
   "requires": {},
   "provides": {
