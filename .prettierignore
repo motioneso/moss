@@ -65,6 +65,8 @@ docs/superpowers/mockups/theme-editor-park-press/
 docs/superpowers/mockups/moss-extensions/
 # Remote access mockups: static pages, stylesheet and fonts, frozen for review.
 docs/superpowers/mockups/remote-access/
+# Rust phase 8 screens mockups: static pages, frozen for review.
+docs/superpowers/mockups/rust-phase8-screens/
 
 # Preserve the historical Meetings critique without reformatting its original review.
 docs/superpowers/mockups/meetings-minimal/critique.md
@@ -136,3 +138,15 @@ modules/sports/moss.module.json
 
 # Finance's single wire manifest keeps each declaration compact to stay under 1000 lines.
 modules/finance/moss.module.json
+
+# Meetings routes stay on one line per route to keep the manifest below 1000 lines.
+modules/meetings/moss.module.json
+
+# Moss chat like Claude Code mockups (JS-681): generated self-contained pages, frozen for review.
+docs/superpowers/specs/mockups/moss-chat-like-claude-code/
+# Rust Settings and confirmations mockups (JS-686): generated self-contained pages, frozen for review.
+docs/superpowers/specs/mockups/rust-settings/
+# Moss as the agent harness mockups (JS-720): generated self-contained pages, frozen for review.
+docs/superpowers/specs/2026-12-18-moss-as-agent-harness-design/
+# Gmail and Calendar ask-first mockups: static pages generated once, frozen for review.
+docs/superpowers/specs/gmail-calendar-ask-first-mockup/

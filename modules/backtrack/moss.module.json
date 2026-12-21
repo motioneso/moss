@@ -63,27 +63,49 @@
     {
       "method": "GET",
       "path": "/status",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Backtrack status",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/local-day",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Backtrack timeline for a day"
+      }
     },
     {
       "method": "PUT",
       "path": "/preferences",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update Backtrack preferences",
+        "content": "own"
+      }
     },
     {
       "method": "DELETE",
       "path": "/segments",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete Backtrack history segments"
+      }
     },
     {
       "method": "POST",
       "path": "/ingest",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "companion_protocol"
+      }
     }
   ],
   "requires": {
@@ -165,5 +187,11 @@
       "description": "A linked Mac sends about once a minute. Text Moss cannot take yet waits on the Mac, encrypted, up to a day. Uploads hide secrets a second time on the server.",
       "errors": []
     }
-  ]
+  ],
+  "jobRetentions": {
+    "backtrack.index": 600
+  },
+  "chatDefaults": {
+    "content": "outside"
+  }
 }

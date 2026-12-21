@@ -58,7 +58,10 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
     let p: Params = serde_json::from_value(parameters.clone())?;
     uuid(&p.meeting_id)?;
     let key = || -> Result<&str> {
-        let key = p.request_key.as_deref().ok_or_else(|| anyhow::anyhow!("Request key required"))?;
+        let key = p
+            .request_key
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("Request key required"))?;
         uuid(key)?;
         Ok(key)
     };
@@ -66,14 +69,20 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
     let meeting = p.meeting_id.as_str();
     match operation {
         "get" | "lock" => {
-            let lock = if operation == "lock" { "FOR UPDATE" } else { "FOR SHARE" };
+            let lock = if operation == "lock" {
+                "FOR UPDATE"
+            } else {
+                "FOR SHARE"
+            };
             let row = db
                 .query_opt(
                     &format!("SELECT owner_user_id::text,personal_notes,notes_revision FROM app.meeting_records WHERE id=$1::text::uuid {lock}"),
                     &[&meeting],
                 )
                 .await?;
-            let Some(row) = row else { return Ok(json!({"found": false})) };
+            let Some(row) = row else {
+                return Ok(json!({"found": false}));
+            };
             let long_source: bool = db
                 .query_one(
                     "SELECT EXISTS(SELECT 1 FROM app.meeting_recording_imports WHERE meeting_id=$1::text::uuid AND source_manifest_json IS NOT NULL)",
@@ -81,8 +90,10 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
                 )
                 .await?
                 .get(0);
-            Ok(json!({"found": true, "ownerUserId": row.get::<_, String>(0), "personalNotes": row.get::<_, String>(1),
-                "notesRevision": row.get::<_, i32>(2), "longSource": long_source}))
+            Ok(
+                json!({"found": true, "ownerUserId": row.get::<_, String>(0), "personalNotes": row.get::<_, String>(1),
+                "notesRevision": row.get::<_, i32>(2), "longSource": long_source}),
+            )
         }
         "head" => {
             let row = db
@@ -94,7 +105,9 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
             Ok(json!({"artifactJson": row.map(|r| r.get::<_, String>(0))}))
         }
         "artifact" => {
-            let version = p.version.ok_or_else(|| anyhow::anyhow!("Version required"))?;
+            let version = p
+                .version
+                .ok_or_else(|| anyhow::anyhow!("Version required"))?;
             let row = db
                 .query_opt(
                     "SELECT artifact_json FROM app.meeting_output_artifacts WHERE meeting_id=$1::text::uuid AND version=$2",
@@ -110,7 +123,9 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
                     &[&meeting],
                 )
                 .await?;
-            Ok(json!({"items": rows.iter().map(|r| json!({"version": r.get::<_, i32>(0), "bytes": r.get::<_, i32>(1)})).collect::<Vec<_>>()}))
+            Ok(
+                json!({"items": rows.iter().map(|r| json!({"version": r.get::<_, i32>(0), "bytes": r.get::<_, i32>(1)})).collect::<Vec<_>>()}),
+            )
         }
         "artifacts" => {
             let versions = p.versions.unwrap_or_default();
@@ -136,7 +151,10 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
                 "acceptedTaskId": r.get::<_, Option<String>>(5)})).collect::<Vec<_>>()}))
         }
         "candidate" => {
-            let candidate = p.candidate_id.as_deref().ok_or_else(|| anyhow::anyhow!("Candidate required"))?;
+            let candidate = p
+                .candidate_id
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("Candidate required"))?;
             uuid(candidate)?;
             let row = db
                 .query_opt(
@@ -146,16 +164,27 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
                 .await?;
             Ok(match row {
                 None => json!({"found": false}),
-                Some(r) => json!({"found": true, "id": r.get::<_, String>(0), "artifactVersion": r.get::<_, i32>(1),
+                Some(r) => {
+                    json!({"found": true, "id": r.get::<_, String>(0), "artifactVersion": r.get::<_, i32>(1),
                     "proposalJson": r.get::<_, String>(2), "possibleMatchIds": r.get::<_, Value>(3),
-                    "reviewState": r.get::<_, String>(4), "acceptedTaskId": r.get::<_, Option<String>>(5)}),
+                    "reviewState": r.get::<_, String>(4), "acceptedTaskId": r.get::<_, Option<String>>(5)})
+                }
             })
         }
         "review-set" => {
-            let candidate = p.candidate_id.as_deref().ok_or_else(|| anyhow::anyhow!("Candidate required"))?;
+            let candidate = p
+                .candidate_id
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("Candidate required"))?;
             uuid(candidate)?;
-            let state = p.review_state.as_deref().ok_or_else(|| anyhow::anyhow!("State required"))?;
-            ensure!(matches!(state, "accepted" | "dismissed"), "Invalid review state");
+            let state = p
+                .review_state
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("State required"))?;
+            ensure!(
+                matches!(state, "accepted" | "dismissed"),
+                "Invalid review state"
+            );
             let task = p.accepted_task_id.as_deref();
             if let Some(task) = task {
                 uuid(task)?;
@@ -199,10 +228,16 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
         }
         "reserve" => {
             let key = key()?;
-            let input = p.input_json.as_deref().ok_or_else(|| anyhow::anyhow!("Input required"))?;
+            let input = p
+                .input_json
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("Input required"))?;
             let kind = p.kind.as_deref();
             let ttl = p.ttl_seconds;
-            ensure!(ttl.is_none_or(|t| (1..=3600).contains(&t)), "Invalid reservation time");
+            ensure!(
+                ttl.is_none_or(|t| (1..=3600).contains(&t)),
+                "Invalid reservation time"
+            );
             db.execute(
                 "INSERT INTO app.meeting_output_requests(meeting_id,request_key,input_json,history_kind,expires_at,result_json) VALUES($1::text::uuid,$2::text::uuid,$3,$4,coalesce(clock_timestamp()+($5::text||' seconds')::interval,clock_timestamp()+interval '2 minutes'),NULL)",
                 &[&meeting, &key, &input, &kind, &ttl.map(|t| t.to_string())],
@@ -212,7 +247,10 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
         }
         "finish" => {
             let key = key()?;
-            let result = p.result_json.as_deref().ok_or_else(|| anyhow::anyhow!("Result required"))?;
+            let result = p
+                .result_json
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("Result required"))?;
             db.execute(
                 "UPDATE app.meeting_output_requests SET result_json=$3,history_result_status=$4,history_result_code=$5 WHERE meeting_id=$1::text::uuid AND request_key=$2::text::uuid AND result_json IS NULL",
                 &[&meeting, &key, &result, &p.status, &p.code],
@@ -234,10 +272,21 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
                     &[&meeting],
                 )
                 .await?;
-            Ok(json!({"version": version + 1, "candidateIds": ids.iter().map(|r| r.get::<_, String>(0)).collect::<Vec<_>>()}))
+            Ok(
+                json!({"version": version + 1, "candidateIds": ids.iter().map(|r| r.get::<_, String>(0)).collect::<Vec<_>>()}),
+            )
         }
         "save" => {
-            let (Some(id), Some(version), Some(json_text), Some(overview), Some(origin), Some(notes), Some(transcript), Some(stale)) = (
+            let (
+                Some(id),
+                Some(version),
+                Some(json_text),
+                Some(overview),
+                Some(origin),
+                Some(notes),
+                Some(transcript),
+                Some(stale),
+            ) = (
                 p.id.as_deref(),
                 p.version,
                 p.artifact_json.as_deref(),
@@ -246,11 +295,15 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
                 p.notes_revision,
                 p.transcript_revision,
                 p.stale,
-            ) else {
+            )
+            else {
                 bail!("Incomplete artifact write")
             };
             uuid(id)?;
-            ensure!((1..=MAX_VERSION).contains(&version), "Artifact version out of range");
+            ensure!(
+                (1..=MAX_VERSION).contains(&version),
+                "Artifact version out of range"
+            );
             let actions = p.actions.unwrap_or_default();
             ensure!(actions.len() <= MAX_ACTIONS, "Too many actions");
             db.execute(
@@ -268,7 +321,10 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
                     .iter()
                     .map(|r| r.get(0))
                     .collect();
-                ensure!(existing.len() + actions.len() <= MAX_CANDIDATES, "Too many candidates");
+                ensure!(
+                    existing.len() + actions.len() <= MAX_CANDIDATES,
+                    "Too many candidates"
+                );
                 let matches = serde_json::to_string(&existing)?;
                 for action in &actions {
                     db.execute(
@@ -298,8 +354,13 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
         }
         "summary-insert-manual" => {
             let key = key()?;
-            let template = p.template_id.as_deref().ok_or_else(|| anyhow::anyhow!("Template required"))?;
-            let revision = p.transcript_revision.ok_or_else(|| anyhow::anyhow!("Revision required"))?;
+            let template = p
+                .template_id
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("Template required"))?;
+            let revision = p
+                .transcript_revision
+                .ok_or_else(|| anyhow::anyhow!("Revision required"))?;
             db.execute(
                 "INSERT INTO app.meeting_stop_summaries(meeting_id,manual_entry,transcript_revision,request_key,template_id,status,due_at) VALUES($1::text::uuid,true,$2,$3::text::uuid,$4,'waiting',clock_timestamp())",
                 &[&meeting, &revision, &key, &template],
@@ -309,11 +370,24 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
         }
         "summary-insert-capture" => {
             let key = key()?;
-            let template = p.template_id.as_deref().ok_or_else(|| anyhow::anyhow!("Template required"))?;
-            let grant = p.grant_id.as_deref().ok_or_else(|| anyhow::anyhow!("Grant required"))?;
-            let due = p.due_at.as_deref().ok_or_else(|| anyhow::anyhow!("Due time required"))?;
+            let template = p
+                .template_id
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("Template required"))?;
+            let grant = p
+                .grant_id
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("Grant required"))?;
+            let due = p
+                .due_at
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("Due time required"))?;
             uuid(grant)?;
-            let status = if p.code.is_some() { "skipped" } else { "waiting" };
+            let status = if p.code.is_some() {
+                "skipped"
+            } else {
+                "waiting"
+            };
             db.execute(
                 "INSERT INTO app.meeting_stop_summaries(meeting_id,grant_id,request_key,template_id,status,code,due_at) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5,$6,$7::text::timestamptz)",
                 &[&meeting, &grant, &key, &template, &status, &p.code, &due],

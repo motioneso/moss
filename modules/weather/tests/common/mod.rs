@@ -26,12 +26,25 @@ impl Fake {
         }
     }
     pub fn serve(&self, host: &str, body: Value) {
-        self.web.borrow_mut().insert(host.into(), (200, body.to_string()));
+        self.web
+            .borrow_mut()
+            .insert(host.into(), (200, body.to_string()));
     }
     pub fn fetches(&self, host: &str) -> usize {
-        self.calls.borrow().iter().filter(|c| c.0 == "fetch" && c.2 == host).count()
+        self.calls
+            .borrow()
+            .iter()
+            .filter(|c| c.0 == "fetch" && c.2 == host)
+            .count()
     }
-    pub fn route(&self, method: &str, path: &str, query: Value, body: Value, client: Option<&str>) -> (u16, Value) {
+    pub fn route(
+        &self,
+        method: &str,
+        path: &str,
+        query: Value,
+        body: Value,
+        client: Option<&str>,
+    ) -> (u16, Value) {
         let request = RouteRequest {
             method: method.into(),
             path: path.into(),
@@ -43,22 +56,47 @@ impl Fake {
         (r.status, r.body)
     }
     pub fn tool(&self, tool: &str, parameters: Value) -> Value {
-        let out = moss_weather_module::handle(self, "tool", &json!({"tool": tool, "parameters": parameters}).to_string()).unwrap();
+        let out = moss_weather_module::handle(
+            self,
+            "tool",
+            &json!({"tool": tool, "parameters": parameters}).to_string(),
+        )
+        .unwrap();
         serde_json::from_str(&out).unwrap()
     }
 }
 
 impl Host for Fake {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
-        self.calls.borrow_mut().push((port.into(), operation.into(), resource.into(), parameters.clone()));
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
+        self.calls.borrow_mut().push((
+            port.into(),
+            operation.into(),
+            resource.into(),
+            parameters.clone(),
+        ));
         match (port, operation) {
             ("context", "read") => Ok(json!({"actorUserId": "a", "now": *self.now.borrow()})),
-            ("kv", "preference.read") => Ok(json!({"value": self.prefs.borrow().get(resource).cloned().unwrap_or(Value::Null)})),
+            ("kv", "preference.read") => Ok(
+                json!({"value": self.prefs.borrow().get(resource).cloned().unwrap_or(Value::Null)}),
+            ),
             ("kv", "preference.write") => {
-                self.prefs.borrow_mut().insert(resource.into(), parameters["value"].clone());
+                self.prefs
+                    .borrow_mut()
+                    .insert(resource.into(), parameters["value"].clone());
                 Ok(json!({"value": parameters["value"]}))
             }
-            ("kv", "get") => Ok(self.kv.borrow().get(resource).cloned().unwrap_or(Value::Null)),
+            ("kv", "get") => Ok(self
+                .kv
+                .borrow()
+                .get(resource)
+                .cloned()
+                .unwrap_or(Value::Null)),
             ("kv", "set") => {
                 self.kv.borrow_mut().insert(resource.into(), parameters);
                 Ok(json!({}))

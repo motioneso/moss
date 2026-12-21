@@ -13,10 +13,35 @@ use uuid::Uuid;
 
 pub(crate) fn preset(provider: &str) -> Option<Servers> {
     let (imap, imap_tls, smtp, smtp_port, security) = match provider {
-        "imap-yahoo" => ("imap.mail.yahoo.com:993", true, "smtp.mail.yahoo.com", 465, Smtp::ImplicitTls),
+        "imap-gmail" => (
+            "imap.gmail.com:993",
+            true,
+            "smtp.gmail.com",
+            465,
+            Smtp::ImplicitTls,
+        ),
+        "imap-yahoo" => (
+            "imap.mail.yahoo.com:993",
+            true,
+            "smtp.mail.yahoo.com",
+            465,
+            Smtp::ImplicitTls,
+        ),
         "imap-proton" => ("127.0.0.1:1143", false, "127.0.0.1", 1025, Smtp::None),
-        "imap-icloud" => ("imap.mail.me.com:993", true, "smtp.mail.me.com", 587, Smtp::Starttls),
-        "imap-fastmail" => ("imap.fastmail.com:993", true, "smtp.fastmail.com", 465, Smtp::ImplicitTls),
+        "imap-icloud" => (
+            "imap.mail.me.com:993",
+            true,
+            "smtp.mail.me.com",
+            587,
+            Smtp::Starttls,
+        ),
+        "imap-fastmail" => (
+            "imap.fastmail.com:993",
+            true,
+            "smtp.fastmail.com",
+            465,
+            Smtp::ImplicitTls,
+        ),
         _ => return None,
     };
     let (host, port) = imap.split_once(':')?;
@@ -41,6 +66,7 @@ fn security_name(security: Smtp) -> &'static str {
 /// Where the login test goes. Production uses each provider's own servers and the bundled
 /// public certificates. A test-only setting points every provider at a stand-in on this
 /// machine and trusts only the certificates it lists.
+#[derive(Clone)]
 pub struct MailConfig {
     stand_in: Option<(Servers, Trust)>,
 }
@@ -55,10 +81,21 @@ impl MailConfig {
     /// the stand-in may present, and an empty list trusts nothing.
     pub fn test_only_loopback(servers: Servers, trusted: Vec<Vec<u8>>) -> Result<Self> {
         for host in [&servers.imap_host, &servers.smtp_host] {
-            let loopback = host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
-            ensure!(loopback, "The test-only mail servers must be on this machine");
+            let loopback =
+                host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+            ensure!(
+                loopback,
+                "The test-only mail servers must be on this machine"
+            );
         }
-        Ok(Self { stand_in: Some((servers, Trust { only: Some(trusted) })) })
+        Ok(Self {
+            stand_in: Some((
+                servers,
+                Trust {
+                    only: Some(trusted),
+                },
+            )),
+        })
     }
 
     /// The test-only setting: both servers on 127.0.0.1 at the given ports, and at most one
@@ -79,7 +116,10 @@ impl MailConfig {
         };
         let trusted = match trusted_pem {
             Some(pem) => CertificateDer::pem_slice_iter(pem.as_bytes())
-                .map(|c| c.map(|c| c.to_vec()).map_err(|_| anyhow!("The test-only certificate is not PEM")))
+                .map(|c| {
+                    c.map(|c| c.to_vec())
+                        .map_err(|_| anyhow!("The test-only certificate is not PEM"))
+                })
                 .collect::<Result<Vec<_>>>()?,
             None => vec![],
         };
@@ -129,24 +169,80 @@ pub async fn run(
                 "smtpHost":real.smtp_host,"smtpPort":real.smtp_port,
                 "smtpSecurity":security_name(real.smtp_security),
             });
-            Ok(json!({"account":upsert(cx, cipher, provider, bundle).await?}))
+            let account = upsert(cx, cipher, provider, bundle).await?;
+            let disabled_google_email_ids = if provider == "imap-gmail" {
+                disable_google_duplicate_email_grant(cx).await?
+            } else {
+                Vec::new()
+            };
+            Ok(json!({
+                "account": account,
+                "disabledGoogleEmailIds": disabled_google_email_ids,
+            }))
         }
         ("connectors.imap-connect", result) => Ok(json!({"result":result})),
         _ => bail!("Unknown connectors resource"),
     }
 }
 
+/// When Gmail is connected by app password alongside an active Google OAuth account,
+/// switch off the Google account's email grant so Moss does not sync or list duplicate mail
+/// while keeping Google Calendar enabled. Returns the affected Google account IDs so the guest
+/// can also unschedule their `email-monitor`.
+async fn disable_google_duplicate_email_grant(cx: &DataContext) -> Result<Vec<String>> {
+    let rows = cx
+        .db()
+        .query(
+            "SELECT id::text FROM app.connector_accounts
+              WHERE provider_id = 'google' AND status = 'active'",
+            &[],
+        )
+        .await?;
+    let mut disabled = Vec::new();
+    for row in rows {
+        let google_id: String = row.get(0);
+        let key = moss_connectors::grants::key(&google_id);
+        let existing = store::preference(cx, &key).await?;
+        let calendar = moss_connectors::grants::is_granted(&existing, "calendar");
+        let value = json!({"email": false, "calendar": calendar});
+        cx.db()
+            .execute(
+                "INSERT INTO app.preferences(owner_user_id, key, value_json, updated_at)
+                 VALUES (app.current_actor_user_id(), $1, $2, now())
+                 ON CONFLICT (owner_user_id, key) DO UPDATE
+                   SET value_json = EXCLUDED.value_json,
+                       revision = app.preferences.revision + 1,
+                       updated_at = EXCLUDED.updated_at",
+                &[&key, &value],
+            )
+            .await?;
+        disabled.push(google_id);
+    }
+    Ok(disabled)
+}
+
 /// Updates the person's account for this provider or creates it, with the provider's default scopes.
-async fn upsert(cx: &DataContext, cipher: &JsonSecretCipher, provider: &str, bundle: Value) -> Result<Value> {
+async fn upsert(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    provider: &str,
+    bundle: Value,
+) -> Result<Value> {
     let scopes: Vec<String> = cx
         .db()
-        .query_opt("SELECT default_scopes FROM app.connector_definitions WHERE provider_id = $1", &[&provider])
+        .query_opt(
+            "SELECT default_scopes FROM app.connector_definitions WHERE provider_id = $1",
+            &[&provider],
+        )
         .await?
         .map(|row| row.get(0))
         .unwrap_or_default();
     let existing = cx
         .db()
-        .query_opt("SELECT id FROM app.connector_accounts WHERE provider_id = $1", &[&provider])
+        .query_opt(
+            "SELECT id FROM app.connector_accounts WHERE provider_id = $1",
+            &[&provider],
+        )
         .await?;
     match existing {
         Some(row) => {
@@ -158,13 +254,11 @@ async fn upsert(cx: &DataContext, cipher: &JsonSecretCipher, provider: &str, bun
             )
             .await
         }
-        None => {
-            store::create(
-                cx,
-                cipher,
-                &json!({"providerId":provider,"scopes":scopes,"status":"active","tokenPayload":bundle}),
-            )
-            .await
-        }
+        None => store::create(
+            cx,
+            cipher,
+            &json!({"providerId":provider,"scopes":scopes,"status":"active","tokenPayload":bundle}),
+        )
+        .await,
     }
 }

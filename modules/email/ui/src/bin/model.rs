@@ -11,7 +11,8 @@ fn main() {
             "form" => {
                 let settings = v["settings"].clone();
                 json!(view! {<SettingsForm settings busy=Signal::derive(|| false)
-                    on_change=Callback::new(|_| {})/>}.to_html())
+                on_change=Callback::new(|_| {})/>}
+                .to_html())
             }
             _ => json!(null),
         };

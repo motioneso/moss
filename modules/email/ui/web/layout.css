@@ -17,3 +17,8 @@ body {
 .email-settings-section h2 {
   margin: 0;
 }
+.email-quiet-hours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4, 16px);
+}
