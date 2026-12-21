@@ -103,7 +103,8 @@ accounts/<id>/work/
 - Backup covers it only if the runner root sits inside the instance folder. Phase 1 makes that true
   for new installs and adds a check that refuses to report a backup as complete when it does not
   (proposed).
-- Account export gains the `library/` and `projects/` trees (proposed; today only vault notes go).
+- Account export gains the workspace's `library/` and `projects/` trees, every published version
+  and each app's saved state (proposed; today only `.md` vault notes go, `export_vault.rs:15`).
 - Account removal deletes `accounts/<id>/` (proposed; not checked today).
 - Size: the Library screen shows space used and warns past a threshold the person sets. Nothing is
   refused (section 10, Q5).
@@ -149,6 +150,10 @@ The gateway's publish reader is a new capability, and it gets its own fence (all
 - It opens every file and folder without following links, so a link to the sign-in folder or
   anywhere else is refused, not read.
 - It reads regular files only, and the server checks the byte count and digest it receives.
+- The server accepts only plain file names (letters, digits, dot, dash, underscore), a shallow
+  folder depth and extensions from an allow list per kind. It sets each file's content type from
+  that list itself and never trusts the agent's. SVG is served only as an image, never as a page.
+  Depth and file-count ceilings sit far above real use and are numbers for the plan.
 - The tool's approval class is decided in the plan. The tool is in the Moss family, which is allowed
   unasked today (`policy.rs:393`), and publishing only copies what the agent already wrote, so the
   recommendation is unasked with the chat card as the record.
@@ -156,12 +161,24 @@ The gateway's publish reader is a new capability, and it gets its own fence (all
 The server stores each publish as a new immutable version through `VaultContext` under
 `library/<item>/<version>/`, and records it in owner-only rows (4.5). Files are written first and the row last, so a half
 publish leaves no visible version; a daily sweep removes unreferenced version folders (proposed).
-Version folders are not notes: they stay out of Notes, search, indexing and the notes export.
+Version folders are not notes. The vault reserves the `library/` prefix, and Notes, search, the
+indexer and the notes export skip it (proposed; nothing reserves a prefix today).
 
 ### 4.3 Showing an item
 
 - A new route, sibling to the module frame, serves a published version's files by item id and
-  version, never by a path from the request (proposed).
+  version (proposed). A file name in the request is only looked up in that version's file list
+  (4.5); it is never joined onto a folder path.
+- The module asset route is public because its files hold no account data
+  (`network/src/web.rs:132-139`, read in code). Library files do, and the sandboxed frame carries
+  no cookie, so the route cannot use the sign-in session. Instead the parent screen, signed in,
+  asks the server for a view ticket. The ticket is a random value the server records against the
+  owner, item and version, and it expires after a short time set in the plan (proposed). The frame's
+  address carries the ticket, and every file request must present a live ticket for that exact
+  item and version.
+- A ticket reads one version of one item and nothing else. Referrer-Policy `no-referrer` keeps it
+  out of other sites' logs, and the server's request log records the route without the ticket
+  (proposed). A missing, expired or wrong ticket gets 404, the same answer as an unknown item.
 - Its CSP is tighter than the module frame's: `default-src 'none'`, scripts and styles only from the
   version's own path, `img-src` only the version's own path and `data:`, **no `connect-src`**,
   `form-action 'none'`, `frame-ancestors 'self'`. Pages get no script source at all.
@@ -169,8 +186,12 @@ Version folders are not notes: they stay out of Notes, search, indexing and the 
   bare `sandbox` for pages), as the module frame does (`frame.rs:75`). The iframe attribute alone is
   not enough, because a person or a link can open the route directly in a tab, and without the
   header the agent's scripts would then run with Moss's origin and session.
-- It copies the module frame's other headers (`frame.rs:76-80`): no-referrer, no-store, nosniff.
-- The server checks each file's digest against the version row before serving it.
+- It copies three of the module frame's other headers (`frame.rs:76-80`): no-referrer, no-store
+  and nosniff. It does **not** send `Access-Control-Allow-Origin: null`, so no other page can read
+  these files with `fetch`. `Cross-Origin-Resource-Policy` stays `cross-origin` only because the
+  frame's own opaque origin must load its scripts and images; the ticket is what guards them.
+  Phase 2 confirms that the frame still loads under these headers.
+- The server checks each file's digest against the version's file list before serving it.
 - The frame keeps `sandbox allow-scripts allow-forms` with no `allow-same-origin`, so it has no
   cookies, storage or session (read in code for module frames, `frame.rs:14`; proposed here).
 - The parent screen talks to an app through the existing message-port bridge, with a Library
@@ -212,10 +233,18 @@ CREATE TABLE app.library_versions (
   version     int  NOT NULL,
   owner_id    uuid NOT NULL,
   bytes       bigint NOT NULL,
-  digest      text NOT NULL,       -- sha-256 of the stored file list
+  digest      text NOT NULL,       -- sha-256 of the files list below
+  files       jsonb NOT NULL,      -- [{name, bytes, sha256, content_type}]
   note        text,
   created_at  timestamptz NOT NULL,
   PRIMARY KEY (item_id, version)
+);
+CREATE TABLE app.library_view_tickets (
+  ticket_hash text PRIMARY KEY,    -- sha-256 of the ticket; the ticket itself is not stored
+  owner_id    uuid NOT NULL,
+  item_id     uuid NOT NULL REFERENCES app.library_items(id) ON DELETE CASCADE,
+  version     int  NOT NULL,
+  expires_at  timestamptz NOT NULL
 );
 CREATE TABLE app.library_app_state (
   item_id     uuid PRIMARY KEY REFERENCES app.library_items(id) ON DELETE CASCADE,
@@ -224,7 +253,7 @@ CREATE TABLE app.library_app_state (
   state       jsonb NOT NULL,
   updated_at  timestamptz NOT NULL
 );
--- All three: ENABLE + FORCE ROW LEVEL SECURITY, owner-only policies.
+-- All four: ENABLE + FORCE ROW LEVEL SECURITY, owner-only policies.
 ```
 
 The new folder `packages/library/sql/` joins the migrator's list
@@ -242,7 +271,9 @@ carry item and owner ids only.
 ### 4.7 Who may do what
 
 The harness's Look, Talk and Drive levels govern reach into agent sessions. The Library is the
-person's own data in Moss, so it follows the rule for notes until the harness rules otherwise:
+person's own data in Moss, so it follows the rule for notes until the harness rules otherwise.
+This departs on purpose from harness note 3.2, which puts "write a file" at Drive level; that line
+is about files in an agent's session, and saving an app's state writes no file.
 
 | Action                           | Needs                                                              |
 | -------------------------------- | ------------------------------------------------------------------ |
@@ -283,7 +314,8 @@ qualified. This design complements it and does not compete:
 - **W1** The server never opens a Library or workspace file by a path that came from the agent or
   the browser. Library files are read by item id and version only.
 - **W2** Library items, versions and app state are owner-only under row-level security. No admin
-  route reads another person's Library.
+  route reads another person's Library. The frame route needs a live view ticket for the exact
+  item and version.
 - **W3** A Library frame has no session and no cookies, by the `sandbox` directive in both the
   iframe and the CSP header. It has no `fetch`, XHR or WebSocket access, by CSP. Other channels
   (WebRTC, prefetch, navigation) are claimed only after Phase 2's tests show them blocked. State
@@ -353,14 +385,14 @@ Recommendation first in each.
 
 Each phase ships alone and is judged before the next is planned in detail.
 
-| Phase | Builds                                                                                                                                                     | Exit proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0a    | This spec approved; Q1-Q7 answered; task issue opened                                                                                                      | Ben's approval on the pull request                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 0b    | Mockups of section 7                                                                                                                                       | Ben's approval                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| 1     | Folder contract; runner root inside the instance folder for new installs; backup coverage check; tables; `library_publish`; Library list and document view | Live: Moss writes a report in one chat, it appears in Library, survives a server restart and a backup-restore, and a second account cannot list or open it (404, as if it did not exist). Negative controls observed failing with each guard removed: publish of a link pointing outside `work/`, a link into the sign-in folder, another account's id, a secret sentinel in a file                                                                                                                                                                   |
-| 2     | Pages and apps in the frame route; app state; versions and restore; PDF spike result                                                                       | Live: an app saves state, the browser is closed, state is back next day; a script in a page does not run; an app's `fetch` to any address is blocked by CSP (observed in the browser console); WebRTC, prefetch and top-level navigation attempts are tried and their result recorded; opening the frame route directly in a tab leaves the app without the Moss origin or session (control: remove the header `sandbox` directive and watch it gain them); an app writing in a tight loop hits the rate limit; restore of an old version keeps state |
-| 3     | App tool calls through approvals; chat card; workspace status screen                                                                                       | Live: an app's tool call raises the normal approval card and does nothing on refuse                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| 4     | Only if K2 passes and Q2 says so: unasked shell inside a no-network fence                                                                                  | A confined command cannot reach any network address (TCP, UDP, DNS), observed failing with the fence removed                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Phase | Builds                                                                                                                                                     | Exit proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0a    | This spec approved; Q1-Q7 answered; task issue opened                                                                                                      | Ben's approval on the pull request                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 0b    | Mockups of section 7                                                                                                                                       | Ben's approval                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 1     | Folder contract; runner root inside the instance folder for new installs; backup coverage check; tables; `library_publish`; Library list and document view | Live: Moss writes a report in one chat, it appears in Library, survives a server restart and a backup-restore, and a second account cannot list or open it (404, as if it did not exist). Negative controls observed failing with each guard removed: publish of a link pointing outside `work/`, a link into the sign-in folder, another account's id, a secret sentinel in a file, a file name outside the allow list                                                                                                                                                                                                                                                  |
+| 2     | Pages and apps in the frame route; app state; versions and restore; PDF spike result                                                                       | Live: an app saves state, the browser is closed, state is back next day; a script in a page does not run; an app's `fetch` to any address is blocked by CSP (observed in the browser console); WebRTC, prefetch and top-level navigation attempts are tried and their result recorded; fetching a file from the frame route as another account, with no ticket, and with an expired ticket each gets 404; opening the frame route directly in a tab leaves the app without the Moss origin or session (control: remove the header `sandbox` directive and watch it gain them); an app writing in a tight loop hits the rate limit; restore of an old version keeps state |
+| 3     | App tool calls through approvals; chat card; workspace status screen                                                                                       | Live: an app's tool call raises the normal approval card and does nothing on refuse                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 4     | Only if K2 passes and Q2 says so: unasked shell inside a no-network fence                                                                                  | A confined command cannot reach any network address (TCP, UDP, DNS), observed failing with the fence removed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 Every gate command in the plan is unpiped with an expected exit code, and DB-touching runs go through
 the `verify-gate` skill. Browser proof runs through the Rust app on a live dev instance (live-path
