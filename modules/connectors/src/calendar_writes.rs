@@ -962,6 +962,12 @@ pub fn respond_invite(host: &impl Host, input: &Value) -> Result<Value> {
             "You are not listed as a guest on this event.",
         ));
     };
+    if mine["organizer"] == true {
+        return Ok(fail(
+            "is_organizer",
+            "You are the organiser of this event, so you cannot reply as a guest.",
+        ));
+    }
     let before = mine["responseStatus"]
         .as_str()
         .unwrap_or("needsAction")
@@ -1953,6 +1959,44 @@ mod tests {
         assert_eq!(
             mirror.1["parameters"]["externalMetadata"]["attendees"][1]["responseStatus"],
             "accepted"
+        );
+    }
+
+    #[test]
+    fn respond_invite_refuses_when_caller_is_the_organiser() {
+        let h = ApplyHost {
+            cached: Some(json!({
+                "id": "cached-own",
+                "connectorAccountId": "g1",
+                "externalId": "g-own-1",
+                "title": "My meeting",
+                "startsAt": "2026-11-21T15:00:00.000Z",
+                "endsAt": "2026-11-21T16:00:00.000Z",
+            })),
+            provider: json!({
+                "id": "g-own-1",
+                "status": "confirmed",
+                "summary": "My meeting",
+                "attendees": [
+                    {"email": "bob@example.com", "self": true, "organizer": true, "responseStatus": "accepted"},
+                    {"email": "carol@example.com", "responseStatus": "needsAction"}
+                ]
+            }),
+            ..Default::default()
+        };
+        let reply = respond_invite(
+            &h,
+            &json!({"eventRef": "cached-own", "response": "declined"}),
+        )
+        .unwrap();
+        assert_eq!(reply["ok"], false, "{reply}");
+        assert_eq!(reply["reason"], "is_organizer");
+        assert!(
+            !h.effects
+                .borrow()
+                .iter()
+                .any(|(r, _)| r == "connectors.write-calendar-patch"),
+            "organiser RSVP must never patch the attendee list"
         );
     }
 

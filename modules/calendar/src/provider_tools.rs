@@ -115,13 +115,16 @@ pub fn resolve_window(input: &Value, now: DateTime<Utc>, saved_zone: &str) -> Re
                 return Err(invalid("end must be after start"));
             }
             let span = (end - start).num_minutes();
-            if span < 1 {
-                return Err(invalid("end must be after start"));
+            if span < MIN_DURATION {
+                return Err(invalid("Event must be at least 15 minutes long"));
+            }
+            if span > MAX_DURATION {
+                return Err(invalid("Event cannot be longer than 480 minutes"));
             }
             return Ok(Window {
                 start,
                 end,
-                duration_minutes: span.clamp(MIN_DURATION, MAX_DURATION),
+                duration_minutes: span,
                 title,
             });
         }
