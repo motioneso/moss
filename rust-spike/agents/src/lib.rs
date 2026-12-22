@@ -11,6 +11,7 @@ pub mod driver;
 pub mod gateway;
 pub mod hello;
 pub mod ipc;
+pub mod local_sockets;
 pub mod policy;
 pub mod redact;
 pub mod runner;

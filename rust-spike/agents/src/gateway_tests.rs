@@ -153,6 +153,25 @@ async fn loopback_gateway_serves_a_list_only_after_the_right_lease() {
         "a wrong lease opened the gateway"
     );
 
+    // Another session's lease opens only that session's gateway.
+    let other = GatewayHost::start_on(
+        "bob",
+        dir.path(),
+        Arc::new(ProbeHost(current_time())),
+        deny(),
+        plain_facts(),
+        true,
+    )
+    .unwrap();
+    let theirs = std::fs::read_to_string(&other.lease_file).unwrap();
+    assert_ne!(theirs, lease);
+    assert!(hello_is_refused(&address, &json!({"op":"hello","lease":theirs}).to_string()).await);
+
+    // No password, and a right one buried past the size bound, are both refused.
+    assert!(hello_is_refused(&address, "{\"op\":\"list\",\"id\":1}").await);
+    let padded = format!("{}{}", " ".repeat(600), json!({"op":"hello","lease":lease}));
+    assert!(hello_is_refused(&address, &padded).await);
+
     let right = crate::ipc::Stream::connect(&address).await.unwrap();
     let (read, mut write) = tokio::io::split(right);
     write
@@ -170,6 +189,17 @@ async fn loopback_gateway_serves_a_list_only_after_the_right_lease() {
     let listed: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
     assert_eq!(listed["id"], 5);
     assert_eq!(listed["tools"][0]["name"], "current_time");
+}
+
+/// True when the gateway closes the connection without accepting the opening line.
+async fn hello_is_refused(address: &str, line: &str) -> bool {
+    let stream = crate::ipc::Stream::connect(address).await.unwrap();
+    let (read, mut write) = tokio::io::split(stream);
+    write
+        .write_all(format!("{line}\n").as_bytes())
+        .await
+        .unwrap();
+    !matches!(BufReader::new(read).lines().next_line().await, Ok(Some(_)))
 }
 
 fn probe_tool(risk: crate::approvals::Risk) -> ToolDef {

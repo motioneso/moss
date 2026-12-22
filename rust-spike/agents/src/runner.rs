@@ -416,6 +416,7 @@ impl Runner {
                 read,
                 write,
                 launcher: launcher.clone(),
+                open_local_sockets: false,
             }
         });
 
@@ -478,15 +479,23 @@ impl Runner {
             })
         });
         let account_tools = Arc::new(TurnTools::new(account, definitions, self.tools.clone()));
-        let socket_dir = self
-            .socket_dir(account, &f.run)
-            .map_err(RunnerError::Folders)?;
-        let gateway = GatewayHost::start(
+        // An agent without local sockets reaches Moss over loopback, proving itself with the
+        // lease that only its own account folder holds.
+        let loopback = crate::ipc::loopback()
+            || (self.cfg.confine_bin.is_some() && crate::local_sockets::supported());
+        let gateway_dir = if loopback {
+            f.run.clone()
+        } else {
+            self.socket_dir(account, &f.run)
+                .map_err(RunnerError::Folders)?
+        };
+        let gateway = GatewayHost::start_on(
             account,
-            &socket_dir,
+            &gateway_dir,
             account_tools.clone(),
             confirm,
             self.facts.clone(),
+            loopback,
         )
         .map_err(RunnerError::Folders)?;
         let tools = ToolServer {
