@@ -177,7 +177,7 @@ pub fn AiSettings() -> impl IntoView {
             <p role="status" aria-live="polite">{move ||status.get()}</p>
             {move ||error.get().map(|e|view!{<p role="alert">{e}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|reload.run(()))>"Retry"</Button>})}
             <Show when=move ||settings.get().is_some_and(|s|s.local_sockets_open)>
-                <div role="note"><PlanNote>"One person's agent may be able to reach another person's sign-in on this server."</PlanNote></div>
+                <div role="note" class="ai-settings-warning"><PlanNote>"One person's agent may be able to reach another person's sign-in on this server."</PlanNote></div>
             </Show>
             <div class="ai-settings-grid">
                 <div>

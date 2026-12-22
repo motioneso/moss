@@ -221,6 +221,9 @@ moss-goals-today {
 }
 
 /* P1 AI settings: shared primitives carry the visual treatment. */
+.ai-settings-warning {
+  margin-block: var(--space-3);
+}
 .ai-settings-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
