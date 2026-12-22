@@ -202,6 +202,7 @@ fn chat_can_read_the_ask_first_switches_but_never_change_them_or_the_draft_tier(
     use axum::http::Method;
     let catalog = build_shipping_catalog().expect("shipping catalog must validate cleanly");
     for path in [
+        "/api/me/ask-before",
         "/api/me/ask-first/connectors",
         "/api/m/email/ask-first",
         "/api/m/calendar/ask-first",
@@ -212,6 +213,8 @@ fn chat_can_read_the_ask_first_switches_but_never_change_them_or_the_draft_tier(
         assert_eq!(entry.class, RouteChatClass::Read, "{path}");
     }
     for path in [
+        "/api/me/ask-before/delete",
+        "/api/me/ask-before/send",
         "/api/me/ask-first/connectors/send_reply",
         "/api/m/email/ask-first/send_reply",
         "/api/m/calendar/ask-first/add_event",

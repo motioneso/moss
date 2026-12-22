@@ -1,4 +1,4 @@
-//! The "Ask me first" switch routes.
+//! The "Ask me first" switch routes, and the two "ask before" switches for deletes and sends.
 //!
 //! Each person's switches live in the module host's per-person store. The same handlers answer
 //! under `/api/me/ask-first/...` and under `/api/m/{module}/ask-first...`, because a module's
@@ -12,6 +12,7 @@ use axum::{
     routing::get,
     Extension, Router,
 };
+use moss_module_host::chat_tools::AskKind;
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -29,6 +30,8 @@ pub struct Routes {
 
 pub fn routes(state: Arc<Routes>) -> Router {
     Router::new()
+        .route("/api/me/ask-before", get(before))
+        .route("/api/me/ask-before/{kind}", axum::routing::put(set_before))
         .route("/api/me/ask-first/{module}", get(list))
         .route("/api/me/ask-first/{module}/{key}", axum::routing::put(save))
         .route("/api/m/{module}/ask-first", get(list))
@@ -110,6 +113,57 @@ pub(crate) async fn ensure_email_draft_policy_folded(
         inst.fold_email_draft_policy_once(&acc, trusted)
     })
     .await;
+}
+
+/// The two switches that cover every delete and every send.
+async fn before(
+    State(state): State<Arc<Routes>>,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
+    let Some(installer) = installer(&state) else {
+        return unavailable();
+    };
+    match tokio::task::spawn_blocking(move || installer.ask_before(&access)).await {
+        Ok(ask) => json_reply(200, &json!(ask)),
+        Err(_) => unavailable(),
+    }
+}
+
+async fn set_before(
+    State(state): State<Arc<Routes>>,
+    Extension(access): Extension<AccessContext>,
+    Path(kind): Path<String>,
+    body: Bytes,
+) -> Response {
+    let kind = match kind.as_str() {
+        "delete" => AskKind::Delete,
+        "send" => AskKind::Send,
+        _ => {
+            return json_reply(
+                404,
+                &json!({"error":"not_found","message":"No such switch."}),
+            )
+        }
+    };
+    let Some(ask) = parse_ask(&body) else {
+        return json_reply(
+            400,
+            &json!({"error":"invalid_body","message":"Send {\"ask\": true} or {\"ask\": false}."}),
+        );
+    };
+    let Some(installer) = installer(&state) else {
+        return unavailable();
+    };
+    let saved = tokio::task::spawn_blocking(move || {
+        installer
+            .set_ask_before(&access, kind, ask)
+            .map(|()| installer.ask_before(&access))
+    })
+    .await;
+    match saved {
+        Ok(Ok(ask)) => json_reply(200, &json!(ask)),
+        _ => unavailable(),
+    }
 }
 
 async fn list(

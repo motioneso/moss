@@ -1,4 +1,5 @@
 //! Server-side chat entry points. Turn/record matching belongs to the server, not this crate.
+pub use crate::chat_services::{AskBefore, AskKind};
 use crate::{
     chat_schema,
     manifest::{ApprovalSwitch, Manifest, Tool},
@@ -48,6 +49,9 @@ pub struct ChatToolDef {
     /// The tool's ask-first switch, when it declares one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval_switch: Option<ApprovalSwitch>,
+    /// The person saved "always ask" for this tool.
+    #[serde(default)]
+    pub ask_policy: bool,
 }
 /// How a caller vouches for a chat tool call that skips the plain-run path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +60,8 @@ pub enum ChatApproval {
     Card(Option<String>),
     /// The shell found the tool's switch off. The host checks the switch again itself.
     SwitchOff,
+    /// The shell found the person's delete or send switch off. The host reads it itself.
+    AskOff,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -244,6 +250,7 @@ impl Installer {
                 let Some(schema) = &tool.input_schema else {
                     continue;
                 };
+                let policy = services.chat_policy(id, access, name)?;
                 let mut value = serde_json::to_value(ChatToolDef {
                     module: id.clone(),
                     tool: name.clone(),
@@ -251,8 +258,9 @@ impl Installer {
                     description: tool.description.clone(),
                     input_schema: schema.clone(),
                     risk: tool.risk.clone(),
-                    rule: chat_tool_rule(tool, services.chat_policy(id, access, name)?),
+                    rule: chat_tool_rule(tool, policy),
                     approval_switch: tool.approval_switch.clone(),
+                    ask_policy: policy == Some(true),
                 })?;
                 services.sanitize_chat(manifest, access, &mut value)?;
                 let def: ChatToolDef = serde_json::from_value(value)?;
@@ -315,6 +323,25 @@ impl Installer {
     ) -> Result<Value> {
         self.run_chat(access, module, name, params, Some(ChatApproval::SwitchOff))
     }
+    /// Runs a delete or send with no card, when the person has turned that question off.
+    pub fn run_ask_off_chat_tool(
+        &self,
+        access: &AccessContext,
+        module: &str,
+        name: &str,
+        params: Value,
+    ) -> Result<Value> {
+        self.run_chat(access, module, name, params, Some(ChatApproval::AskOff))
+    }
+    /// The person's two "ask before" switches. Both are on if the store cannot be reached.
+    pub fn ask_before(&self, access: &AccessContext) -> AskBefore {
+        self.chat_services()
+            .map(|services| services.ask_before(access))
+            .unwrap_or_default()
+    }
+    pub fn set_ask_before(&self, access: &AccessContext, kind: AskKind, ask: bool) -> Result<()> {
+        self.chat_services()?.set_ask_before(access, kind, ask)
+    }
     /// Trusted caller must first match an approved server record to the open turn and exact params.
     pub fn run_approved_chat_tool(
         &self,
@@ -347,7 +374,8 @@ impl Installer {
         let _disk = self.disk_lock(false)?;
         let (manifest, tool) = self.chat_manifest(module, name, &params)?;
         let services = self.chat_services()?;
-        let rule = chat_tool_rule(&tool, services.chat_policy(module, access, name)?);
+        let policy = services.chat_policy(module, access, name)?;
+        let rule = chat_tool_rule(&tool, policy);
         let payload = match (rule, approved) {
             (ChatToolRule::Card { .. }, None) => {
                 anyhow::bail!("This chat tool needs an approval card")
@@ -369,19 +397,21 @@ impl Installer {
                     !services.ask_first(module, access, &switch.key)?,
                     "This chat tool needs an approval card"
                 );
-                let version = if tool.approval_version {
-                    Some(self.prepared_version(&manifest, &tool, access, module, name, &params)?)
-                } else {
-                    None
-                };
-                services.approved_chat_payload(
-                    module,
-                    access,
-                    name,
-                    &params,
-                    tool.approval_version,
-                    version.as_deref(),
-                )?
+                self.unasked_payload(&manifest, &tool, access, module, name, &params)?
+            }
+            (_, Some(ChatApproval::AskOff)) => {
+                // A tool with its own switch or the person's saved "always ask" keeps asking.
+                ensure!(
+                    tool.approval_switch.is_none() && policy != Some(true),
+                    "This chat tool needs an approval card"
+                );
+                let kind = AskKind::of_risk(&tool.risk)
+                    .context("This chat tool is not a delete or a send")?;
+                ensure!(
+                    !services.ask_before(access).asks(kind),
+                    "This chat tool needs an approval card"
+                );
+                self.unasked_payload(&manifest, &tool, access, module, name, &params)?
             }
             _ => json!({"tool":name,"parameters":params}),
         };
@@ -402,6 +432,31 @@ impl Installer {
             .map_err(|_| anyhow::anyhow!("Invalid chat tool reply"))?;
         services.sanitize_chat(&manifest, access, &mut value)?;
         Ok(value)
+    }
+    /// The payload of a call that runs with no card. A version-checked tool gets the version
+    /// its card would have shown.
+    fn unasked_payload(
+        &self,
+        manifest: &Manifest,
+        tool: &Tool,
+        access: &AccessContext,
+        module: &str,
+        name: &str,
+        params: &Value,
+    ) -> Result<Value> {
+        let version = if tool.approval_version {
+            Some(self.prepared_version(manifest, tool, access, module, name, params)?)
+        } else {
+            None
+        };
+        self.chat_services()?.approved_chat_payload(
+            module,
+            access,
+            name,
+            params,
+            tool.approval_version,
+            version.as_deref(),
+        )
     }
     /// The version the card builder would show for these exact inputs.
     fn prepared_version(

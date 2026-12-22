@@ -3,9 +3,10 @@
 mod common;
 #[path = "chat_tools/fixture.rs"]
 mod fixture;
+use access_context::AccessContext;
 use fixture::*;
 use moss_module_host::{
-    chat_tools::{chat_tool_rule, ChatToolRule},
+    chat_tools::{chat_tool_rule, AskBefore, AskKind, ChatToolRule},
     manifest::{ApprovalSwitch, Manifest, Tool},
 };
 use serde_json::{json, Value};
@@ -733,4 +734,94 @@ fn a_scheduled_time_block_write_ignores_the_ask_first_switches() {
             .is_ok(),
         "scheduled time-block write must ignore the add_event ask-first switch"
     );
+}
+
+fn ask_before_fixture() -> Fixture {
+    let mut extra = vec![("sample.pinerase", tool("destructive", true))];
+    extra.push(("sample.drop", switched("destructive", false, "drop", "Drop")));
+    Fixture::new(with_switches(&extra), card(), None)
+}
+
+fn ask_off(f: &Fixture, who: &AccessContext, tool: &str) -> bool {
+    f.host
+        .run_ask_off_chat_tool(who, MODULE, tool, params())
+        .is_ok()
+}
+
+#[test]
+fn both_ask_before_switches_start_on_and_each_person_has_their_own() {
+    let f = ask_before_fixture();
+    assert_eq!(f.host.ask_before(&f.a), AskBefore::default());
+    f.host
+        .set_ask_before(&f.a, AskKind::Delete, false)
+        .unwrap();
+    let off = AskBefore {
+        delete: false,
+        send: true,
+    };
+    assert_eq!(f.host.ask_before(&f.a), off);
+    assert_eq!(f.host.ask_before(&f.b), AskBefore::default());
+    assert!(!ask_off(&f, &f.b, "sample.erase"));
+}
+
+#[test]
+fn an_unreadable_ask_before_choice_reads_as_on() {
+    let f = ask_before_fixture();
+    f.host
+        .set_ask_before(&f.a, AskKind::Delete, false)
+        .unwrap();
+    let saved = find(f._data.path(), "ask-before.json").expect("saved switches");
+    std::fs::write(saved, b"not json").unwrap();
+    assert_eq!(f.host.ask_before(&f.a), AskBefore::default());
+    assert!(!ask_off(&f, &f.a, "sample.erase"));
+}
+
+fn find(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()? {
+        let path = entry.ok()?.path();
+        if path.is_dir() {
+            if let Some(found) = find(&path, name) {
+                return Some(found);
+            }
+        } else if path.ends_with(name) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_delete_or_send_runs_without_a_card_only_while_its_own_switch_is_off() {
+    let f = ask_before_fixture();
+    for tool in ["sample.erase", "sample.pinerase", "sample.send"] {
+        assert!(!ask_off(&f, &f.a, tool), "{tool} ran with its switch on");
+    }
+    f.host
+        .set_ask_before(&f.a, AskKind::Delete, false)
+        .unwrap();
+    assert!(ask_off(&f, &f.a, "sample.erase"));
+    assert!(!ask_off(&f, &f.a, "sample.send"));
+    // A version-checked delete carries the version the host read at the start of the call.
+    let out = f
+        .host
+        .run_ask_off_chat_tool(&f.a, MODULE, "sample.pinerase", params())
+        .unwrap();
+    assert_eq!(out["approvalVersion"], "row-v1");
+    f.host.set_ask_before(&f.a, AskKind::Send, false).unwrap();
+    assert!(ask_off(&f, &f.a, "sample.send"));
+}
+
+#[test]
+fn the_ask_off_door_refuses_other_tools_switched_tools_and_a_saved_always_ask() {
+    let f = ask_before_fixture();
+    for kind in [AskKind::Delete, AskKind::Send] {
+        f.host.set_ask_before(&f.a, kind, false).unwrap();
+    }
+    assert!(!ask_off(&f, &f.a, "sample.write"));
+    assert!(!ask_off(&f, &f.a, "sample.pin"));
+    assert!(!ask_off(&f, &f.a, "sample.drop"));
+    f.services
+        .set_action_policy(&f.a, MODULE, &[("sample.erase".to_owned(), true)].into())
+        .unwrap();
+    assert!(!ask_off(&f, &f.a, "sample.erase"));
 }

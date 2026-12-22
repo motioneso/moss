@@ -3,7 +3,7 @@
 //! OpenCode ships as a native program with the protocol server built in, so this is a plain ACP
 //! client. The same client would drive any other ACP agent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -21,6 +21,8 @@ pub struct AcpSession {
     /// Real tool names announced by `tool_call` updates, keyed by tool call id. Permission asks
     /// are matched to these, never to their model-written titles.
     announced: HashMap<String, String>,
+    /// Tool call ids the agent reported as deleting.
+    deletes: HashSet<String>,
 }
 
 impl AcpSession {
@@ -103,6 +105,7 @@ impl AcpSession {
             session_id,
             model,
             announced: HashMap::new(),
+            deletes: HashSet::new(),
         })
     }
 
@@ -139,6 +142,11 @@ impl AcpSession {
                 Inbound::Response { .. } => {}
                 Inbound::Notification { method, params } if method == "session/update" => {
                     let u = &params["update"];
+                    if u["kind"] == "delete" {
+                        if let Some(id) = u["toolCallId"].as_str() {
+                            self.deletes.insert(id.into());
+                        }
+                    }
                     match u["sessionUpdate"].as_str() {
                         Some("agent_message_chunk") => {
                             if let Some(t) = u["content"]["text"].as_str() {
@@ -212,8 +220,10 @@ impl AcpSession {
                 paths.push(p.into());
             }
         }
+        let deletes = call["kind"] == "delete" || self.deletes.contains(&call_id);
         let ask = PermissionAsk {
             tool_name,
+            deletes,
             tool_call_id: call_id,
             title: call["title"].as_str().unwrap_or_default().into(),
             raw_input: input,

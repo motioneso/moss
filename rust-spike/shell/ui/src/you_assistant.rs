@@ -35,6 +35,24 @@ struct YoloOwn {
     enabled: bool,
 }
 
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+struct AskBefore {
+    delete: bool,
+    send: bool,
+}
+
+/// What the auto-approve dialog says. It promises a question only for a switch known to be on.
+fn auto_approve_warning(ask: Option<AskBefore>) -> &'static str {
+    match ask.map(|a| (a.delete, a.send)) {
+        Some((true, true)) => {
+            "Moss runs changes without asking. Deleting and sending outside still ask."
+        }
+        Some((true, false)) => "Moss runs changes without asking. Deleting still asks.",
+        Some((false, true)) => "Moss runs changes without asking. Sending outside still asks.",
+        _ => "Moss runs changes without asking.",
+    }
+}
+
 /// Clears a refusal once the person edits the field it answered.
 fn clear_refusal(store: ActionStore, key: &'static str) {
     if matches!(
@@ -56,6 +74,7 @@ pub fn AssistantPane() -> impl IntoView {
     let told_open = RwSignal::new(false);
     let yolo = RwSignal::new(None::<Yolo>);
     let confirm = RwSignal::new(false);
+    let ask = RwSignal::new(None::<AskBefore>);
     let error = RwSignal::new(None::<String>);
 
     let show = move |view: Assistant| {
@@ -98,9 +117,18 @@ pub fn AssistantPane() -> impl IntoView {
             }
         });
     };
+    let load_ask = move || {
+        spawn_local(async move {
+            match crate::api::get_json::<AskBefore>("/api/me/ask-before").await {
+                Ok(view) => ask.set(Some(view)),
+                Err(message) => error.set(Some(message)),
+            }
+        });
+    };
     load();
     load_told();
     load_yolo();
+    load_ask();
 
     // One field per save. The reply is the saved whole; only the saved field takes it.
     let save = move |key: &'static str, path: &'static str, body: Value, done: &'static str| {
@@ -184,6 +212,42 @@ pub fn AssistantPane() -> impl IntoView {
             });
             store.finish("assistant:yolo", outcome, "Saved", true, "Assistant");
         });
+    };
+
+    let set_ask = move |key: &'static str, path: &'static str, next: bool| {
+        if store.is_busy(key) {
+            return;
+        }
+        store.working(key, "Saving");
+        spawn_local(async move {
+            let outcome = send(Method::PUT, path, Some(json!({ "ask": next }))).await;
+            let outcome = outcome.and_then(|v| {
+                let view = serde_json::from_value::<AskBefore>(v)
+                    .map_err(|_| ActionFailure::Unconfirmed)?;
+                ask.set(Some(view));
+                Ok(if next { "Asking first" } else { "Not asking" }.to_string())
+            });
+            store.finish(key, outcome, "Saved", true, "Assistant");
+        });
+    };
+    // One row per switch: its store key, route and the value it reads.
+    let ask_row = move |label: &'static str,
+                        key: &'static str,
+                        path: &'static str,
+                        read: fn(AskBefore) -> bool| {
+        let on = Signal::derive(move || ask.get().map_or(true, read));
+        view! {
+            <Row label=label>
+                <Switch aria_label=label checked=on disabled=busy(store, key)
+                    on_change=Callback::new(move |next: bool| set_ask(key, path, next)) />
+                <StoredActionStatus key=key
+                    on_retry=Callback::new(move |_| set_ask(key, path, !on.get_untracked()))
+                    on_check=Callback::new(move |_| {
+                        store.set(key, ActionState::Idle);
+                        load_ask();
+                    }) />
+            </Row>
+        }
     };
 
     let name_busy = busy(store, "assistant:name");
@@ -270,11 +334,11 @@ pub fn AssistantPane() -> impl IntoView {
                         on_check=check />
                 </Row>
             </section>
-            <Show when=move || yolo.get().is_some_and(|v| v.own.allowed)>
-                <section class="you-section" aria-labelledby="you-approvals">
-                    <div class="you-section__head">
-                        <h2 id="you-approvals" class="you-section__title">"Approvals"</h2>
-                    </div>
+            <section class="you-section" aria-labelledby="you-approvals">
+                <div class="you-section__head">
+                    <h2 id="you-approvals" class="you-section__title">"Approvals"</h2>
+                </div>
+                <Show when=move || yolo.get().is_some_and(|v| v.own.allowed)>
                     <Row label="Auto-approve actions">
                         <Switch aria_label="Auto-approve actions"
                             checked=Signal::derive(move || yolo.get().is_some_and(|v| v.own.enabled))
@@ -294,14 +358,20 @@ pub fn AssistantPane() -> impl IntoView {
                                 load_yolo();
                             }) />
                     </Row>
-                </section>
-            </Show>
+                </Show>
+                <Show when=move || ask.get().is_some()>
+                    {ask_row("Ask before deleting", "assistant:ask-delete",
+                        "/api/me/ask-before/delete", |a| a.delete)}
+                    {ask_row("Ask before sending", "assistant:ask-send",
+                        "/api/me/ask-before/send", |a| a.send)}
+                </Show>
+            </section>
             <Show when=move || confirm.get()>
                 <Dialog title="Turn on auto-approve?" on_close=Callback::new(move |_| confirm.set(false))>
                     <div class="jds-dialog__head">
                         <h2 class="jds-dialog__title">"Turn on auto-approve?"</h2>
                         <p class="jds-dialog__desc">
-                            "Moss runs changes without asking. Deleting and sending outside still ask."
+                            {move || auto_approve_warning(ask.get())}
                         </p>
                     </div>
                     <div class="jds-dialog__foot">
@@ -645,5 +715,21 @@ pub fn AlertsPane() -> impl IntoView {
                 {digest_rows}
             </section>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_dialog_promises_only_the_questions_that_are_on() {
+        let says = |delete, send| auto_approve_warning(Some(AskBefore { delete, send }));
+        assert!(says(true, true).ends_with("Deleting and sending outside still ask."));
+        assert!(says(true, false).ends_with("Deleting still asks."));
+        assert!(says(false, true).ends_with("Sending outside still asks."));
+        for quiet in [says(false, false), auto_approve_warning(None)] {
+            assert_eq!(quiet, "Moss runs changes without asking.");
+        }
     }
 }
