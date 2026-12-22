@@ -1049,11 +1049,7 @@ impl Inner {
                                         .iter()
                                         .find(|d| d.name == wire_name)
                                         .map_or(wire_name, |d| d.description.as_str());
-                                    Some(crate::chat_completed::unasked(
-                                        call_id,
-                                        &text,
-                                        description,
-                                    ))
+                                    crate::chat_completed::unasked(call_id, &text, description)
                                 } else {
                                     crate::chat_completed::from_reply(call_id, &text)
                                 };

@@ -618,7 +618,7 @@
     },
     {
       "id": "memory.forget_approval",
-      "description": "Deleting a memory through chat always asks first. The approval card shows the memory in words, never IDs, and is good for one use. If the memory changed after the card was shown, the deletion is refused and a new request is needed. Rejecting the card tells Moss the person declined.",
+      "description": "Deleting a memory through chat asks first, unless you turned off Ask before deleting. The approval card shows the memory in words, never IDs, and is good for one use. If the memory changed after the card was shown, the deletion is refused and a new request is needed. Rejecting the card tells Moss the person declined.",
       "errors": [
         {
           "code": "memory-changed-since-approval",
@@ -703,7 +703,7 @@
     },
     {
       "id": "memory.chat-tools",
-      "description": "Moss can recall saved facts and remember a source-backed fact. Remembering runs without a card unless you have chosen to approve it; completed changes show the saved fact. Forgetting always asks with a danger card showing the saved memory and refuses if it changed. Oversized approval cards are refused; long completed values are marked as truncated."
+      "description": "Moss can recall saved facts and remember a source-backed fact. Remembering runs without a card unless you have chosen to approve it; completed changes show the saved fact. Forgetting asks with a danger card showing the saved memory, unless you turned off Ask before deleting, and refuses if the memory changed. Oversized approval cards are refused; long completed values are marked as truncated."
     }
   ],
   "tools": {

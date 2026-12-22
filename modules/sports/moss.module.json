@@ -361,7 +361,7 @@
     },
     {
       "id": "sports.source_tools",
-      "description": "Nine chat tools manage added sources. Listing, previewing a new source, previewing new coverage and previewing a recipe rebuild only read. Confirming a source, new coverage or a rebuilt recipe, retrying a source and removing a source each ask the person first. Removing asks before it deletes. The approval card is built from the saved source, the saved follows and the stored preview, never from the model's text, and the approval is tied to that card: if the source, a follow or the preview changed since, the tool refuses and asks again. A confirm uses its preview once and a preview lasts ten minutes. A tool refusal carries the same wording the routes give.",
+      "description": "Nine chat tools manage added sources. Listing, previewing a new source, previewing new coverage and previewing a recipe rebuild only read. Confirming a source, new coverage or a rebuilt recipe, retrying a source and removing a source each ask the person first. Removing does not ask a person who has turned off Ask before deleting. Removing asks before it deletes. The approval card is built from the saved source, the saved follows and the stored preview, never from the model's text, and the approval is tied to that card: if the source, a follow or the preview changed since, the tool refuses and asks again. A confirm uses its preview once and a preview lasts ten minutes. A tool refusal carries the same wording the routes give.",
       "errors": [
         {
           "code": "sports_source_approval_stale",
