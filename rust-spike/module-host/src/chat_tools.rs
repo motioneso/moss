@@ -48,6 +48,9 @@ pub struct ChatToolDef {
     /// The tool's ask-first switch, when it declares one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval_switch: Option<ApprovalSwitch>,
+    /// The person saved "always ask" for this tool.
+    #[serde(default)]
+    pub ask_policy: bool,
 }
 /// How a caller vouches for a chat tool call that skips the plain-run path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,6 +247,7 @@ impl Installer {
                 let Some(schema) = &tool.input_schema else {
                     continue;
                 };
+                let policy = services.chat_policy(id, access, name)?;
                 let mut value = serde_json::to_value(ChatToolDef {
                     module: id.clone(),
                     tool: name.clone(),
@@ -251,8 +255,9 @@ impl Installer {
                     description: tool.description.clone(),
                     input_schema: schema.clone(),
                     risk: tool.risk.clone(),
-                    rule: chat_tool_rule(tool, services.chat_policy(id, access, name)?),
+                    rule: chat_tool_rule(tool, policy),
                     approval_switch: tool.approval_switch.clone(),
+                    ask_policy: policy == Some(true),
                 })?;
                 services.sanitize_chat(manifest, access, &mut value)?;
                 let def: ChatToolDef = serde_json::from_value(value)?;

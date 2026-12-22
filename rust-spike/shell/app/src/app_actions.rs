@@ -140,19 +140,27 @@ pub fn tool_defs() -> Vec<ToolDef> {
 }
 
 pub fn facts_for_entry(entry: &CatalogEntry) -> ToolFacts {
+    // A delete or send asks by its class, which the person's switch decides. With the switch
+    // off it runs like any other change. `confirm_under_yolo` keeps asking whatever it says.
+    let changes = |risk, confirm_under_yolo| ToolFacts {
+        risk,
+        is_external: false,
+        execution_auto: true,
+        confirm_under_yolo,
+        switch: None,
+        family: Some(Some(FamilyFacts {
+            default_tier: Tier::TrustedAuto,
+            allowed_tiers: vec![Tier::TrustedAuto, Tier::AlwaysConfirm],
+            stored_tier: None,
+        })),
+    };
     if entry.outbound {
-        return ToolFacts {
-            risk: Risk::Outbound,
-            is_external: true,
-            execution_auto: false,
-            confirm_under_yolo: true,
-            switch: None,
-            family: Some(Some(FamilyFacts {
-                default_tier: Tier::AlwaysConfirm,
-                allowed_tiers: vec![Tier::AlwaysConfirm],
-                stored_tier: None,
-            })),
-        };
+        // A route that both deletes and sends is not covered by the send switch alone.
+        let also_more = matches!(
+            entry.class,
+            RouteChatClass::Destructive | RouteChatClass::Blocked
+        );
+        return changes(Risk::Outbound, also_more);
     }
     match entry.class {
         RouteChatClass::Read => ToolFacts {
@@ -167,19 +175,9 @@ pub fn facts_for_entry(entry: &CatalogEntry) -> ToolFacts {
                 stored_tier: None,
             })),
         },
-        RouteChatClass::Write => ToolFacts {
-            risk: Risk::Write,
-            is_external: false,
-            execution_auto: true,
-            confirm_under_yolo: false,
-            switch: None,
-            family: Some(Some(FamilyFacts {
-                default_tier: Tier::TrustedAuto,
-                allowed_tiers: vec![Tier::TrustedAuto, Tier::AlwaysConfirm],
-                stored_tier: None,
-            })),
-        },
-        RouteChatClass::Destructive | RouteChatClass::Blocked => ToolFacts {
+        RouteChatClass::Write => changes(Risk::Write, false),
+        RouteChatClass::Destructive => changes(Risk::Destructive, false),
+        RouteChatClass::Blocked => ToolFacts {
             risk: Risk::Destructive,
             is_external: false,
             execution_auto: false,

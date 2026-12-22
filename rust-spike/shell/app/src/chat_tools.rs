@@ -4,7 +4,10 @@ use moss_agents::{
     approvals::{FamilyFacts, Risk, SwitchFacts, Tier, ToolFacts},
     gateway::ToolDef,
 };
-use moss_module_host::chat_tools::{CardBuildError, ChatToolRule};
+use moss_module_host::{
+    chat_tools::{CardBuildError, ChatToolRule},
+    manifest::ApprovalSwitch,
+};
 use safety_core::{access::AccessContext, db::DataContext};
 use std::sync::Arc;
 
@@ -115,6 +118,41 @@ pub fn source_with_app_actions_and_model(
         runtime: tokio::runtime::Handle::current(),
     })
 }
+/// The approval facts of one module chat tool. `ask_policy` is the person's own saved
+/// "always ask" for this tool.
+pub(crate) fn module_tool_facts(
+    risk: Risk,
+    rule: &ChatToolRule,
+    approval_switch: Option<ApprovalSwitch>,
+    ask_policy: bool,
+) -> ToolFacts {
+    // A delete or send asks because of its class, which the person's switch decides. Its card
+    // rule must not also read as a reason of its own.
+    let class_asks =
+        approval_switch.is_none() && matches!(risk, Risk::Destructive | Risk::Outbound);
+    let pinned_to_ask = if class_asks {
+        ask_policy
+    } else {
+        matches!(rule, ChatToolRule::Card { pinned: false })
+    };
+    ToolFacts {
+        risk,
+        is_external: false,
+        execution_auto: class_asks || !matches!(rule, ChatToolRule::Card { .. }),
+        confirm_under_yolo: false,
+        switch: approval_switch.map(|s| SwitchFacts {
+            key: s.key,
+            open_recipients: s.open_recipients,
+            open_recipients_field: s.open_recipients_field,
+        }),
+        family: Some(Some(FamilyFacts {
+            default_tier: Tier::TrustedAuto,
+            allowed_tiers: vec![Tier::TrustedAuto, Tier::AlwaysConfirm],
+            stored_tier: pinned_to_ask.then_some(Tier::AlwaysConfirm),
+        })),
+    }
+}
+
 impl ChatTools for InstalledTools {
     fn list(&self) -> Result<Vec<ToolDef>, String> {
         // An opt-in debug fixture for the live runner kill gate, never a release input.
@@ -168,28 +206,13 @@ impl ChatTools for InstalledTools {
                     "outbound" => Risk::Outbound,
                     _ => return Err("Unexpected chat tool risk".into()),
                 };
+                let facts = module_tool_facts(risk, &def.rule, def.approval_switch, def.ask_policy);
                 tools.push(ToolDef {
                     name: def.wire_name,
                     module: Some(def.module),
                     description: def.description,
                     input_schema: def.input_schema,
-                    facts: ToolFacts {
-                        risk,
-                        is_external: false,
-                        execution_auto: !matches!(def.rule, ChatToolRule::Card { .. }),
-                        confirm_under_yolo: false,
-                        switch: def.approval_switch.map(|s| SwitchFacts {
-                            key: s.key,
-                            open_recipients: s.open_recipients,
-                            open_recipients_field: s.open_recipients_field,
-                        }),
-                        family: Some(Some(FamilyFacts {
-                            default_tier: Tier::TrustedAuto,
-                            allowed_tiers: vec![Tier::TrustedAuto, Tier::AlwaysConfirm],
-                            stored_tier: matches!(def.rule, ChatToolRule::Card { pinned: false })
-                                .then_some(Tier::AlwaysConfirm),
-                        })),
-                    },
+                    facts,
                 });
             }
         }

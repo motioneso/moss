@@ -408,8 +408,9 @@ pub fn receipt_for_app_write(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::route_catalog_shell::build_shipping_catalog;
-    use moss_agents::approvals::{route, Route};
+    use crate::{chat_tools::module_tool_facts, route_catalog_shell::build_shipping_catalog};
+    use moss_agents::approvals::{route, Risk, Route, ToolFacts};
+    use moss_module_host::chat_tools::ChatToolRule;
     use std::sync::{OnceLock, RwLock};
 
     #[test]
@@ -637,5 +638,113 @@ mod tests {
             prov.is_tainted(thread),
             "searching agent chats must mark the conversation as holding outside content"
         );
+    }
+
+    fn entry(class: RouteChatClass, outbound: bool) -> CatalogEntry {
+        CatalogEntry {
+            owner: crate::route_catalog::RouteOwner::Core,
+            method: axum::http::Method::DELETE,
+            pattern: "/api/test/thing".to_owned(),
+            class,
+            title: None,
+            blocked_because: None,
+            content: RouteContentOrigin::Own,
+            consent: moss_module_host::manifest::RouteConsentGate::None,
+            outbound,
+            covered_by: None,
+            admin_only: false,
+        }
+    }
+
+    fn with_switches_off(facts: &ToolFacts, ask_policy: bool) -> Route {
+        route(
+            facts,
+            &CallFacts {
+                yolo: true,
+                confirm_override: ask_policy,
+                ask_delete: Some(false),
+                ask_send: Some(false),
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn the_apps_own_delete_and_send_follow_the_switches() {
+        let call = CallFacts {
+            per_call_resolved: true,
+            yolo: true,
+            ..Default::default()
+        };
+        for (class, outbound) in [
+            (RouteChatClass::Destructive, false),
+            (RouteChatClass::Read, true),
+            (RouteChatClass::Write, true),
+        ] {
+            let facts = facts_for_entry(&entry(class, outbound));
+            assert_eq!(route(&facts, &call), Route::YoloConfirm);
+            assert_eq!(with_switches_off(&facts, false), Route::YoloRun);
+        }
+        // Actions Moss cannot identify, and blocked routes, ask whatever the switches say.
+        for facts in [
+            facts_for_entry(&entry(RouteChatClass::Blocked, false)),
+            crate::app_actions::tool_defs().remove(2).facts,
+        ] {
+            assert_eq!(with_switches_off(&facts, false), Route::YoloConfirm);
+        }
+    }
+
+    #[test]
+    fn a_module_delete_or_send_follows_the_switch_and_the_persons_own_ask() {
+        for (risk, pinned) in [
+            (Risk::Destructive, false),
+            (Risk::Destructive, true),
+            (Risk::Outbound, false),
+        ] {
+            let rule = ChatToolRule::Card { pinned };
+            let facts = module_tool_facts(risk, &rule, None, false);
+            let defs = [ToolDef {
+                name: "notes_delete".into(),
+                module: Some("notes".into()),
+                description: String::new(),
+                input_schema: serde_json::json!({}),
+                facts,
+            }];
+            let provenance = MemoryProvenance::clean();
+            let resolved = resolve_turn_call(
+                &defs,
+                provenance.as_ref(),
+                Uuid::new_v4(),
+                None,
+                None,
+                None,
+                "notes_delete",
+                &serde_json::json!({}),
+                &|_, _| true,
+            )
+            .unwrap();
+            assert!(!resolved.call_facts.confirm_override);
+            assert_eq!(
+                with_switches_off(&resolved.tool_facts, false),
+                Route::YoloRun
+            );
+            let asked = module_tool_facts(risk, &rule, None, true);
+            assert_eq!(with_switches_off(&asked, true), Route::YoloConfirm);
+        }
+    }
+
+    #[test]
+    fn outside_attachments_leave_deletes_and_sends_to_the_switches() {
+        let mut defs = [Risk::Destructive, Risk::Outbound].map(|risk| ToolDef {
+            name: "thing".into(),
+            module: Some("notes".into()),
+            description: String::new(),
+            input_schema: serde_json::json!({}),
+            facts: module_tool_facts(risk, &ChatToolRule::Card { pinned: false }, None, false),
+        });
+        moss_chat_attachments::require_write_approval(&mut defs);
+        for def in &defs {
+            assert_eq!(with_switches_off(&def.facts, false), Route::YoloRun);
+        }
     }
 }
