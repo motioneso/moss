@@ -4,6 +4,8 @@ use moss_platform_contracts::{Actor, Error};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod router;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Capability {
