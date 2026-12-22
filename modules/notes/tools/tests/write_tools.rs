@@ -316,10 +316,16 @@ fn shipped_manifest_offers_four_tools_and_the_read_only_build_offers_none_of_the
     assert_eq!(shipped.tools["notes.edit"].risk, "write");
     assert_eq!(shipped.tools["notes.delete"].risk, "destructive");
     for name in ["notes.create", "notes.edit", "notes.delete"] {
-        assert!(shipped.tools[name].approval_version, "{name} binds approval to the shown version");
+        assert!(
+            shipped.tools[name].approval_version,
+            "{name} binds approval to the shown version"
+        );
     }
     assert!(shipped.jobs.contains_key("notes.sync"));
-    assert!(shipped.routes.iter().any(|r| r.method == "POST" && r.path == "/notes/sync" && r.sign_in));
+    assert!(shipped
+        .routes
+        .iter()
+        .any(|r| r.method == "POST" && r.path == "/notes/sync" && r.sign_in));
     f.host.validate(&f.wasm, &Arc::new(shipped)).unwrap();
     let read_only = moss_notes_checks::read_only_manifest().unwrap();
     assert_eq!(read_only.tools.len(), 1);

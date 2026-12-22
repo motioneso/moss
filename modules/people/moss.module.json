@@ -196,112 +196,200 @@
     {
       "method": "POST",
       "path": "/people/index/refresh",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Refresh people directory index"
+      }
     },
     {
       "method": "GET",
       "path": "/people",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List people in your directory"
+      }
     },
     {
       "method": "GET",
       "path": "/people/resolve",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Resolve person by name or handle"
+      }
     },
     {
       "method": "GET",
       "path": "/people/match-candidates",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List people identity match candidates"
+      }
     },
     {
       "method": "GET",
       "path": "/people/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read person profile"
+      }
     },
     {
       "method": "GET",
       "path": "/people/:id/links",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read person linked records"
+      }
     },
     {
       "method": "PATCH",
       "path": "/people/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update person details"
+      }
     },
     {
       "method": "POST",
       "path": "/people",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Add person to directory"
+      }
     },
     {
       "method": "POST",
       "path": "/people/:id/archive",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Archive person from directory"
+      }
     },
     {
       "method": "POST",
       "path": "/people/:id/merge",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Merge duplicate person profiles"
+      }
     },
     {
       "method": "POST",
       "path": "/people/:id/split-identity",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Split merged person identity"
+      }
     },
     {
       "method": "POST",
       "path": "/people/notes/refresh",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Refresh people links from notes"
+      }
     },
     {
       "method": "GET",
       "path": "/people/notes-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read people notes folder settings",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/people/notes-settings",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
     },
     {
       "method": "GET",
       "path": "/people/note-folders",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List people note folders"
+      }
     },
     {
       "method": "GET",
       "path": "/people/note-suggestions",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List people note suggestions"
+      }
     },
     {
       "method": "PUT",
       "path": "/people/note-suggestions",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update people note suggestions"
+      }
     },
     {
       "method": "POST",
       "path": "/people/match-candidates/:id/accept",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Accept person match candidate"
+      }
     },
     {
       "method": "POST",
       "path": "/people/match-candidates/:id/reject",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Reject person match candidate"
+      }
     },
     {
       "method": "POST",
       "path": "/people/match-candidates/:id/suppress",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Suppress person match candidate"
+      }
     },
     {
       "method": "GET",
       "path": "/people/notes-directories",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     }
   ],
   "lifecycle": {
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

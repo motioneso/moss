@@ -132,10 +132,7 @@ test("the empty states say what is wrong and offer the way out", () => {
   assert.match(page({ ...base, degraded: true }), /News is unavailable/);
   const quiet = page(base);
   assert.match(quiet, /Nothing on the wire/);
-  assert.match(
-    quiet,
-    /data-nav="\/settings\?section=modules&amp;module=news"|data-nav="\/settings\?section=modules&module=news"/
-  );
+  assert.match(quiet, /data-nav="\/settings\/news"/);
   const filtered = page({ ...base, activeTopics: ["us"] }, { filter: "us" });
   assert.match(filtered, /No stories for U\.S\./);
   assert.match(filtered, /Show all stories/);
