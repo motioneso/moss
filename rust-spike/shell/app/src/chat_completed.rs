@@ -35,9 +35,38 @@ pub fn from_reply(id: &str, reply: &str) -> Option<CompletedWrite> {
     })
 }
 
+/// The record of a module delete or send that ran with no card. A tool that returns no changed
+/// rows is named by the first sentence of its description.
+pub fn unasked(id: &str, reply: &str, description: &str) -> CompletedWrite {
+    from_reply(id, reply).unwrap_or_else(|| CompletedWrite {
+        id: id.into(),
+        changed: vec![ChangedField {
+            label: description
+                .split(". ")
+                .next()
+                .unwrap_or(description)
+                .trim_end_matches('.')
+                .to_owned(),
+            before: String::new(),
+            after: "Done".to_owned(),
+        }],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_unasked_delete_is_recorded_even_with_no_changed_rows() {
+        let done = unasked(
+            "t:1",
+            r#"{"deleted":true}"#,
+            "Delete one saved memory. More.",
+        );
+        assert_eq!(done.changed[0].label, "Delete one saved memory");
+        assert_eq!(done.changed[0].after, "Done");
+    }
+
     #[test]
     fn done_uses_only_complete_labelled_changes() {
         let done = from_reply(

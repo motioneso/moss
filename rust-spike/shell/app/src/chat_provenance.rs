@@ -709,9 +709,37 @@ mod tests {
             .collect();
         let (removals, others): (Vec<_>, Vec<_>) =
             lifted.iter().partition(|r| r.starts_with("DELETE "));
-        assert!(removals
-            .iter()
-            .any(|r| r.as_str() == "DELETE /api/m/tasks/tasks/lists/{list_id}"));
+        // A new removal route must be added here before the switch covers it unnoticed.
+        assert_eq!(
+            removals,
+            [
+                "DELETE /api/me/sessions/others",
+                "DELETE /api/me/sessions/{id}",
+                "DELETE /api/me/heartbeat/mutes/{id}",
+                "DELETE /api/m/briefings/heartbeat/mutes/{id}",
+                "DELETE /api/modules/registries/{id}",
+                "DELETE /api/m/meetings/devices/{id}",
+                "DELETE /api/admin/users/{id}",
+                "DELETE /api/admin/devices/{id}",
+                "DELETE /api/integrations/{id}",
+                "DELETE /api/m/backtrack/segments",
+                "DELETE /api/m/connectors/accounts/{id}",
+                "DELETE /api/m/meetings/records/{id}",
+                "DELETE /api/m/memory/graph/facts/{id}",
+                "DELETE /api/m/memory/graph/entities/{id}",
+                "DELETE /api/m/news/prefs/{id}",
+                "DELETE /api/m/news/source-exclusions/{id}",
+                "DELETE /api/m/news/topics/{id}",
+                "DELETE /api/m/news/sources/{id}",
+                "DELETE /api/m/scratchpad/account/data",
+                "DELETE /api/m/sports/follows/{id}",
+                "DELETE /api/m/sports/sources/{id}/photos",
+                "DELETE /api/m/sports/sources/{id}",
+                "DELETE /api/m/tasks/tasks/{id}/tags/{tag_id}",
+                "DELETE /api/m/tasks/tasks/lists/{list_id}/tags/{tag_id}",
+                "DELETE /api/m/tasks/tasks/lists/{list_id}",
+            ]
+        );
         assert_eq!(others, ["POST /api/m/finance/finance/targets/remove"]);
     }
 

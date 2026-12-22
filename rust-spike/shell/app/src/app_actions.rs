@@ -142,7 +142,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
 /// The destructive routes "Ask before deleting" covers. Any other one, such as changing a role
 /// or restoring a backup, always asks.
 fn is_delete(entry: &CatalogEntry) -> bool {
-    entry.method == axum::http::Method::DELETE
+    // Forgetting the legacy network record reads as a change to network access, so it asks.
+    (entry.method == axum::http::Method::DELETE && entry.pattern != "/api/network/legacy")
         || entry.pattern == "/api/m/finance/finance/targets/remove"
 }
 

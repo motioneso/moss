@@ -1042,10 +1042,22 @@ impl Inner {
                                     }
                                 }
                             } else if turn.plain_writes.contains(wire_name) || lift != Lift::None {
-                                if let Some(done) = crate::chat_completed::from_reply(
-                                    m["call_id"].as_str().unwrap_or_default(),
-                                    &text,
-                                ) {
+                                let call_id = m["call_id"].as_str().unwrap_or_default();
+                                let done = if lift == Lift::AskOff {
+                                    let description = turn
+                                        .defs
+                                        .iter()
+                                        .find(|d| d.name == wire_name)
+                                        .map_or(wire_name, |d| d.description.as_str());
+                                    Some(crate::chat_completed::unasked(
+                                        call_id,
+                                        &text,
+                                        description,
+                                    ))
+                                } else {
+                                    crate::chat_completed::from_reply(call_id, &text)
+                                };
+                                if let Some(done) = done {
                                     let mut st = self.state.lock().expect("chat lock");
                                     st.completed.push(done);
                                     if st.completed.len() > 200 {

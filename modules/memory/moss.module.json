@@ -817,7 +817,7 @@
       }
     },
     "memory.forget": {
-      "description": "Delete one saved memory fact for the active actor. Always asks first, showing the memory in words.",
+      "description": "Delete one saved memory fact for the active actor. Asks first, showing the memory in words, unless the person has turned off Ask before deleting.",
       "risk": "destructive",
       "approvalVersion": true,
       "card": "prepareChatAction",
