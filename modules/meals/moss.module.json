@@ -288,7 +288,7 @@
     },
     {
       "id": "meals.chat-household",
-      "description": "Add or change household members through Moss, including their targets, meals of the day, never-serve list and preferences. Removing a member needs approval each time. Each person sees only their own household.",
+      "description": "Add or change household members through Moss, including their targets, meals of the day, never-serve list and preferences. Removing a member needs approval each time unless you turned off Ask before deleting. Each person sees only their own household.",
       "errors": [
         {
           "code": "member_not_found",

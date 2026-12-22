@@ -94,6 +94,8 @@ mod tests {
             r#"{"removed":false}"#,
             r#"{"data":{"removed":false}}"#,
             r#"{"data":{"deleted":false}}"#,
+            r#"{"ok":false}"#,
+            r#"{"removed":0}"#,
         ] {
             assert!(
                 unasked("t:1", reply, "Delete a thing.").is_none(),
