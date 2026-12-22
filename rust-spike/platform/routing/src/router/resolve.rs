@@ -488,19 +488,18 @@ pub fn resolve_v2(
     }
 
     // A backup stands in only while its primary has nothing left to offer. An unsure
-    // primary still counts as present, so missing readings never open the backup.
-    if !limits.explicit_route() {
-        let present: Vec<RouteId> = survivors.iter().map(|c| c.route.id).collect();
-        survivors.retain(|c| {
-            let needed = c.route.backs_up.is_none_or(|p| !present.contains(&p));
-            if !needed {
-                if let Some(o) = outcomes.iter_mut().find(|o| o.1.id == c.binding.id) {
-                    o.2 = Some(Rejection::BackupNotNeeded);
-                }
+    // primary still counts as present, so missing readings never open the backup. A pin
+    // keeps this rule, and a primary outside the pin is already gone.
+    let present: Vec<RouteId> = survivors.iter().map(|c| c.route.id).collect();
+    survivors.retain(|c| {
+        let needed = c.route.backs_up.is_none_or(|p| !present.contains(&p));
+        if !needed {
+            if let Some(o) = outcomes.iter_mut().find(|o| o.1.id == c.binding.id) {
+                o.2 = Some(Rejection::BackupNotNeeded);
             }
-            needed
-        });
-    }
+        }
+        needed
+    });
 
     let mut rejected = Rejected::new();
     for reason in outcomes.iter().filter_map(|o| o.2) {

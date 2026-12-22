@@ -521,6 +521,24 @@ fn a_pinned_space_refuses_rather_than_use_another_provider() {
 }
 
 #[test]
+fn a_provider_pin_keeps_the_backup_rule() {
+    let mut backup = route(2);
+    backup.backs_up = Some(rid(1));
+    let mut c = catalog(vec![route(1), backup]);
+    c.policies = vec![policy(space(None), pin_provider("p1"))];
+    c.routes[1].provider = "p1".into();
+
+    // The backup has room and the primary has no reading. The pin must not open the backup.
+    let t = TelemetrySnapshot {
+        readings: vec![reading(2, vec![window(10.0, 50.0)])],
+        ..Default::default()
+    };
+    let got = run(&request(), &c, &t).unwrap();
+    assert_eq!(got.chosen.route, rid(1));
+    assert_eq!(got.rejected.get(&Rejection::BackupNotNeeded), Some(&1));
+}
+
+#[test]
 fn every_pin_is_strict_and_the_space_pin_outranks_task_pins() {
     let everywhere = PolicyScope::Everywhere {
         task_type: Some(TaskType::Chat),
