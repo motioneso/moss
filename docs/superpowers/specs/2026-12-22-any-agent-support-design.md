@@ -63,7 +63,7 @@ All `agents/` and `shell/` paths in this spec sit under `rust-spike/`.
 
 ### 3.1 Sign-in methods reported by installed agents (ran)
 
-Each agent ran offline, with an empty home and no access to real sign-ins. No sign-in was started. A test script sent the same opening messages Moss sends. "Moss today" sends today's abilities. "Proposed" also says that Moss supports terminal sign-in.
+Each agent ran offline, with an empty home and no access to real sign-ins. No sign-in was started. A test script sent the same opening messages Moss sends. "Moss today" sends today's abilities. "Proposed" also says that Moss supports terminal sign-in, form prompts and link prompts, so a difference can come from any of the three.
 
 | Agent (version)         | Moss today                                                 | Proposed                                           | Opening a chat with no sign-in                             |
 | ----------------------- | ---------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------- |
@@ -107,10 +107,10 @@ Each agent ran offline, with an empty home and no access to real sign-ins. No si
 - Of the 25 with downloads, 18 publish every checksum, 5 publish none (`cortex-code`, `corust-agent`, `cursor`, `devin`, `junie`) and 2 publish some (`stakpak`, `vtcode`).
 - Start arguments vary. 20 use `acp`, 9 use `--acp`, 9 use none, and the rest use their own.
 - 18 are proprietary and 10 have no source link.
-- The registry changed 73 times in the week from 15 December.
+- The registry repository took 73 commits from 15 to 22 December (GitHub commit list, `agentclientprotocol/registry`).
 - Every listed agent must offer agent-run or terminal sign-in.
 
-Six of the 46 answered in our runs. The design covers the others because they follow the same protocol, and each one stays marked "Not tested" until it is run.
+Six of the 46 answered in our runs, and Antigravity crashed at start. OpenClaw is not in the registry. The design covers the others because they follow the same protocol, and each one stays marked "Not tested" until it is run.
 
 ## 4. Design
 
@@ -123,14 +123,16 @@ Everything in this section is **proposed** unless marked otherwise.
 - Start arguments come from the registry entry. No agent-specific code is needed to start a new one.
 - Two tables in the AI package, in new migrations:
 
-| Table            | Holds                                              | Row rules                                  |
-| ---------------- | -------------------------------------------------- | ------------------------------------------ |
-| `ai_agents`      | Installed agents and own commands, no secrets      | Active accounts read, administrators write |
-| `ai_agent_users` | One person's state for one agent, last test result | Owner only                                 |
+| Table            | Holds                                                                                                                          | Row rules                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| `ai_agents`      | Installed agents and own commands, names of secret settings but never their values                                             | Active accounts read, administrators write |
+| `ai_agent_users` | One person's state for one agent, last test result, what they agreed to, and their own secret settings sealed with AES-256-GCM | Owner only                                 |
 
 - `ai_provider_configs` rows for a new agent use provider kind `custom`, which already exists. A new migration widens the 0246 check to allow an agent id there. The 0246 file is not edited.
 - Moss reads and keeps the `initialize` answer. It holds sign-in methods, abilities and version.
 - Moss always sets the model the person picked. When none is picked, the person picks before the first chat, so an agent never falls through to its maker's default unseen.
+- Some agents report no model list, or fail before they reach one, as goose did. Moss then shows "Uses the agent's own setting" in place of the picker, and the person sets the model in the sign-in window.
+- OpenCode keeps today's relay after it moves to the `Acp` kind. No other `Acp` agent uses the relay.
 
 ### 4.2 Sign-in from any device
 
@@ -182,23 +184,33 @@ Moss tells agents it supports terminal sign-in and link prompts. It then offers 
 
 What is true, and how far:
 
-| Statement                                                                   | Basis                                                                                                                      |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Other accounts' agents cannot read these files on Linux with the sandbox on | **ran** (§3.3)                                                                                                             |
-| The same holds on macOS and Windows                                         | **No.** There is no sandbox there (**read**, `confine.rs`)                                                                 |
-| Moss encrypts these files on disk                                           | **No.** The vendor's program writes them in its own format                                                                 |
-| Backups contain them                                                        | Yes. The backup copies the runner folder (**read**, `backup/src/lib.rs:31-54`, `launcher/src/service.rs:479`)              |
-| Backups are encrypted                                                       | Yes, AES-256-GCM. The data key is sealed by the instance master key (**read**, `backup/src/archive.rs:5-10`, `:65-75`)     |
-| Removing an account removes them                                            | **No.** Account removal is not built in Rust Moss (**read**, `safety-core/src/admin.rs:422`)                               |
-| The agent can read its own sign-in, and so can any shell command it runs    | Yes, by design of these tools                                                                                              |
-| A person's sign-in stays inside its folder                                  | **Not proven.** An agent may use the operating system's keyring, which belongs to the server's user and not to one account |
+| Statement                                                                                           | Basis                                                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Another account's agent is refused when it reads these files directly, on Linux with the sandbox on | **ran** (§3.3)                                                                                                                                                                          |
+| Another account's agent has no way at all to reach them                                             | **No, not today.** Local sockets are open, and a program started through the service manager would run outside the sandbox (§3.3). Phase 1 is meant to close this, and its test decides |
+| The direct read is refused on macOS and Windows too                                                 | **No.** There is no sandbox there (**read**, `confine.rs`)                                                                                                                              |
+| Moss encrypts these files on disk                                                                   | **No.** The vendor's program writes them in its own format                                                                                                                              |
+| Backups contain them                                                                                | Yes. The backup copies the runner folder (**read**, `backup/src/lib.rs:31-54`, `shell/launcher/src/service.rs:479`)                                                                     |
+| Backups are encrypted                                                                               | Yes, AES-256-GCM. The data key is sealed by the instance master key (**read**, `backup/src/archive.rs:5-10`, `:65-75`)                                                                  |
+| Removing an account removes them                                                                    | **No.** Account removal is not built in Rust Moss (**read**, `safety-core/src/admin.rs:422`)                                                                                            |
+| The agent can read its own sign-in, and so can any shell command it runs                            | Yes, by design of these tools                                                                                                                                                           |
+| A person's sign-in stays inside its folder                                                          | **Not proven.** An agent may use the operating system's keyring, which belongs to the server's user and not to one account                                                              |
 
 - **This conflicts with a hard rule.** `CLAUDE.md` says AI secrets are AES-256-GCM at rest, and `agent_catalog.rs:2` says unsupported agents stay unavailable for this reason. Ben must decide (question 1).
 - **Recommended:** allow the vendor's own files as a named exception. Codex already works this way. The agent has to read the plain file while it runs, so sealing helps only against someone who copies the disk while Moss is off.
 - **Alternative:** Moss keeps a sealed copy and unpacks it into memory for each run. A crash can lose a refreshed token and force a new sign-in.
-- Moss never reads, logs or displays these files. Generic agents' error output is not logged. Its last lines show only to the person running the agent.
-- Sign out asks the agent to log out when it can, then deletes that agent's home. Removing an agent does this for every account, after a warning.
-- `runner/programs` and `runner/runtimes` are left out of backups, because they can be downloaded again.
+- Generic agents' error output is not logged. Its last lines show only to the person running the agent.
+- Sign out asks the agent to log out when it can, then deletes that agent's home. Older backups still hold the files, so the sign-out screen also says to end the session on the maker's site.
+- Removing an agent does this for every account, after a warning.
+
+**Tokens in replies.** An agent, or a command it runs, can print its own token. The token would then reach the screen, the saved chat and later prompts.
+
+- Today Moss reads Codex's file and removes those exact values from everything Codex sends (**read**, `transport.rs:59-67`, `:133-140`). New agents have no such cover.
+- **Proposed:** Moss does the same for every agent. It reads the small text files in that agent's home, takes every long value from them, keeps the values in memory only, and removes them from output. It reads the files again when they change.
+- File tools that ask are refused inside the agent's home, as today (`policy.rs:205`).
+- **Still exposed:** a token that a command encodes or splits, a token kept in a keyring or a database file, and a token the agent sends out over the network itself. The removal lowers the risk and does not end it.
+
+**Backups.** `runner/programs` and `runner/runtimes` are left out of backups, because they can be downloaded again.
 
 ### 4.5 Node and uv
 
@@ -209,13 +221,13 @@ What is true, and how far:
 
 ### 4.6 Sandbox and network
 
-| Topic          | Default                                                                                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Internet       | Open for every agent, as today. A new agent needs no host list                                                             |
-| Home network   | Open, as today. The install screen says the agent can use the network                                                      |
-| Local sockets  | Closed in phase 1. The agent sees only Moss's own tool socket. This also protects today's three agents                     |
-| Known hosts    | Only the sign-in link list and the relay assume them. The link list becomes a warning. The relay is not used by new agents |
-| macOS, Windows | No sandbox. The install screen warns once                                                                                  |
+| Topic          | Default                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Internet       | Open for every agent, as today. A new agent needs no host list                                                                       |
+| Home network   | Open, as today. The install screen says the agent can use the network                                                                |
+| Local sockets  | Closed in phase 1. The agent sees only Moss's own tool socket. This also protects today's three agents                               |
+| Known hosts    | Only the sign-in link list and the relay assume them. The link list becomes a warning. Only OpenCode and shared Claude use the relay |
+| macOS, Windows | No sandbox. The install screen warns once                                                                                            |
 
 - Closing local sockets needs a private file view for each agent, or newer kernel support. Phase 1 tests which one works on supported Linux versions.
 - A server where neither works still runs agents, and Settings shows the weaker state.
@@ -226,12 +238,13 @@ What is true, and how far:
 - Moss's own tools stay safe with any agent, because Moss's tool gateway decides each call. It does not rely on the agent to ask.
 - For the agent's own tools, Moss reads the official `name` field and then the older places.
 
-| Agent's own request      | Today          | Proposed                                        |
-| ------------------------ | -------------- | ----------------------------------------------- |
-| Known tool               | Policy table   | Same                                            |
-| Unknown or missing name  | Denied, silent | **Ask**, showing title, type, files and command |
-| Touches a blocked folder | Denied         | Same                                            |
-| Runs a command           | Ask            | Same                                            |
+| Agent's own request      | Today            | Proposed                                                                               |
+| ------------------------ | ---------------- | -------------------------------------------------------------------------------------- |
+| Known tool               | Policy table     | Same for Claude, Codex and OpenCode                                                    |
+| Any tool of a new agent  | OpenCode's table | **Ask**, except Moss's own tools. OpenCode's name table never applies to another agent |
+| Unknown or missing name  | Denied, silent   | **Ask**, showing title, type, files and command                                        |
+| Touches a blocked folder | Denied           | Same                                                                                   |
+| Runs a command           | Ask              | Same                                                                                   |
 
 - A permission request is a courtesy in the protocol. An agent can act without asking. The sandbox is the real limit, and the install screen says "This agent may act without asking".
 - Today any tool whose name starts with `moss_` is allowed (`policy.rs:119`). For new agents, only the exact names Moss handed over count as Moss tools. Any other `moss_` name asks.
@@ -255,34 +268,38 @@ What is true, and how far:
 
 ### 4.9 Your own command
 
-- An administrator adds a name, program, arguments, environment and extra readable folders. Values marked secret are sealed.
+- An administrator adds a name, program, arguments, settings (environment values) and extra readable folders. Members cannot add one, because the program runs on the shared server.
+- **Secret settings belong to each person.** The administrator gives only the name. Each person enters their own value when they switch the agent on, and it is sealed in `ai_agent_users`. A shared value would be readable by every member, because the program runs as their agent.
+- **A readable folder may not be, contain or sit inside Moss's data or key folders.** Moss resolves links before it checks, at save and again at start. This is a hard block, because it would open other accounts' files.
 - The program runs with a member's account data when that member uses it. An administrator could use this to see private data, which breaks the "no admin private-data bypass" rule.
-- **Therefore each person switches on an own-command agent for themselves**, on a screen that shows the exact command. Changing the command switches it off for everyone until they agree again.
+- **Therefore each person switches on an own-command agent for themselves**, on a screen that shows the program, arguments, setting names, values that are not secret, and folders. Changing any of them switches it off for everyone until they agree again. Moss compares all of them at every start.
+- Settings that change how programs load (`PATH`, `LD_*`, `NODE_OPTIONS`, proxy, certificates) carry a warning on both screens.
 - Registry installs come from the maker and need no such step. An administrator who controls the server computer can always replace files on it. This rule covers what Moss's screens allow.
 
 ### 4.10 Sharing with other accounts
 
 - An installed agent is available to every active account. Each person signs in with their own subscription.
-- An API-key entry can be shared through the relay, as today. The member never receives the key.
+- An OpenAI-style entry can be shared through the relay, as today. The member never receives the key.
+- The relay refuses every other key type for OpenCode today. It accepts only `/v1/chat/completions` on an `openai-compatible` entry (**read**, `runner_relay.rs:264-270`, `:301-305`). Phase 5 adds the Anthropic and Google paths and the `ollama` kind together with those entries.
 - Moss does not share a new agent's subscription. That would hand over the owner's sign-in files. Codex keeps its existing exception.
 
 ### 4.11 Privacy class
 
 - Every agent sign-in and every own command counts as **Cloud** for the router. What the agent says about itself does not change that.
-- Only an address that Moss verifies can count as local.
+- Only an address on the Moss computer that the relay verifies can count as local. That means OpenCode through the relay, as the router spec requires (line 62).
 
 ## 5. Phases
 
 Mockups for a phase's screens are approved before that phase starts. Each phase updates `app-map-rust-ai.ts`, `app-map-rust-agents.ts` and the release note.
 
-| Phase                         | Contents                                                                                                                                  | Verification                                                                                                                                                                                                                                    |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Safe generic launch**    | `Acp` kind, launch record, tables, per-agent homes, whole-folder reads, closed local sockets, unknown tools ask, `initialize` answer kept | goose, Muse, OpenCode and Gemini all reach the chat step through the real client. The §3.3 table is rerun, and each new refusal is also seen failing with the protection off. Claude, Codex and OpenCode chats still work without a new sign-in |
-| **2. Sign-in window**         | Terminal sign-in, first test, member sign-in, sign out                                                                                    | A new account signs in to goose and Gemini from a phone on a live dev server, sends a message and uses the clock tool. A search of logs, database and backups finds no planted fake token                                                       |
-| **3. Registry installs**      | Registry browser, checksums, archive types, Node and uv, update, remove                                                                   | Install one agent of each type from a clean server. A changed file is caught. An archive with an outside path is refused. A script in a package cannot read an account folder                                                                   |
-| **4. Easier phone sign-in**   | Codes, links, pasted address                                                                                                              | Codex by code and one `localhost` agent by pasted address, both from a phone. Wrong host, port, path and a second use are refused                                                                                                               |
-| **5. Own command, any model** | Own commands with personal consent, Anthropic and Google keys, Ollama for chat, home-network addresses                                    | One hand-written ACP program, one Anthropic key and one Ollama on a second computer each hold a chat with a tool call. A changed command does not run for a member until they agree                                                             |
-| **6. macOS and Windows**      | Installs on both, keyring behaviour, sandbox options                                                                                      | Two accounts sign in to the same agent on each system. The test records whether they see each other's sign-in                                                                                                                                   |
+| Phase                         | Contents                                                                                                                                    | Verification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Safe generic launch**    | `Acp` kind, launch record, tables, per-agent homes, whole-folder reads, closed local sockets, unknown tools ask, `initialize` answer kept   | goose, Muse, OpenCode and Gemini all reach the chat step through the real client. The §3.3 table is rerun, and each new refusal is also seen failing with the protection off. Claude, Codex and OpenCode chats still work without a new sign-in                                                                                                                                                                                                                                                                                                                 |
+| **2. Sign-in window**         | Terminal sign-in, first test, member sign-in, sign out, tokens removed from output                                                          | A new account signs in to goose and Gemini from a phone on a live dev server, sends a message and uses the clock tool. goose, Gemini and a copy of Node are placed on that server by hand, because installs arrive in phase 3. A planted fake token that the agent prints is missing from the reply and the saved chat, and shows up when the removal is switched off. A search of logs, database, job payloads and exports finds no planted token. The raw backup file does not show it, and the opened backup holds it only under that account's agent folder |
+| **3. Registry installs**      | Registry browser, checksums, archive types, Node and uv, update, remove                                                                     | Install one agent of each type from a clean server. A changed file is caught. An archive with an outside path is refused. A script in a package cannot read an account folder                                                                                                                                                                                                                                                                                                                                                                                   |
+| **4. Easier phone sign-in**   | Codes, links, pasted address                                                                                                                | Muse by code and one `localhost` agent by pasted address, both from a phone. Wrong host, port, path and a second use are refused                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| **5. Own command, any model** | Own commands with personal consent, Anthropic and Google keys, Ollama for chat, home-network addresses, relay support for the new key types | One hand-written ACP program, one Anthropic key and one Ollama on a second computer each hold a chat with a tool call. A second account uses the shared Anthropic key without receiving it. A changed command, setting or folder does not run for a member until they agree. A folder inside Moss's data, or a link to one, is refused                                                                                                                                                                                                                          |
+| **6. macOS and Windows**      | Installs on both, keyring behaviour, sandbox options                                                                                        | Two accounts sign in to the same agent on each system. The test records whether they see each other's sign-in                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 Stop points:
 
@@ -298,7 +315,7 @@ These parts of `2026-12-21-moss-model-router-design.md` name fixed agent kinds. 
 
 | Place                              | Fixed today                                            | Change                                                                                        |
 | ---------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| §3 privacy rule (line 62)          | `claude-acp`, `codex-acp`, `antigravity-acp` are Cloud | Every agent route is Cloud unless Moss verifies the model address                             |
+| §3 privacy rule (line 62)          | `claude-acp`, `codex-acp`, `antigravity-acp` are Cloud | Every agent route is Cloud, except OpenCode through the relay to an address Moss verifies     |
 | §4 eligibility (line 118)          | Subscription types listed by vendor                    | Any agent sign-in is eligible for chat and spawned agents. Background use needs a direct call |
 | §4.4 effort (line 198)             | Claude, Codex and OpenCode flags                       | ACP agents use the effort option they report. None reported means none sent                   |
 | §4.4 `SpawnRoutingPlan` (line 201) | `agent_kind`                                           | `agent_id`                                                                                    |
@@ -333,7 +350,8 @@ Drafts are in the mockups folder. Each uses shipped design-system parts.
 ## 8. Not proven
 
 - No agent was signed in, and no real chat was held with any new agent.
-- 40 of the 46 registry agents were not run.
+- 39 of the 46 registry agents were not run, and one (Antigravity) crashed at start.
+- Removing tokens from the output of agents other than Codex has not been built or tried.
 - Antigravity's sign-in methods are unknown.
 - Pasting an address back has not been tried with any agent.
 - Anthropic, Google, Azure, Bedrock and Vertex models through OpenCode have not been tried.
@@ -343,11 +361,11 @@ Drafts are in the mockups folder. Each uses shipped design-system parts.
 
 ## 9. Questions for Ben
 
-1. **Can Moss let an agent keep its sign-in file the way its maker writes it, without extra encryption?** Moss has a rule that AI secrets are always encrypted on disk, and most agents can't follow it. Other accounts still can't read the file on Linux, and backups stay encrypted. _Recommended: yes, as a written exception to the rule._ The other choice is to lock the file whenever the agent is not running, which can force people to sign in again after a crash.
+1. **Can Moss let an agent keep its sign-in file the way its maker writes it, without extra encryption?** Moss has a rule that AI secrets are always encrypted on disk, and most agents can't follow it. On Linux another person's agent is refused when it opens the file, but there is a likely way around that today, and phase 1 has to close it. An agent could also print its own token into a chat. Moss would remove the ones it can recognise, but not every one. Backups stay encrypted. _Recommended: yes, as a written exception to the rule that starts only when phase 1 has passed its tests._ The other choice is to lock the file whenever the agent is not running, which can force people to sign in again after a crash.
 2. **Can Moss keep installing agents on Mac and Windows, where nothing walls one person's agent off from another's?** _Recommended: yes, with a clear warning, since most of those computers have one user._
 3. **Can everyone on a server sign in to an agent, instead of only administrators?** Administrators would still choose which agents are installed. _Recommended: yes._
-4. **When someone adds their own command, should each person have to switch it on for themselves?** Without that, an administrator could add a program that reads other people's chats. _Recommended: yes._
-5. **When an agent has no published checksum, is a warning and a yes enough?** Five of the 46 agents publish none, including Cursor and Devin. _Recommended: yes._
+4. **When an administrator adds their own command, should each person have to switch it on for themselves?** Only administrators can add one, because it runs on the shared server. Without the switch, an administrator could add a program that reads other people's chats. _Recommended: yes._
+5. **When an agent has no published checksum, is a warning and a yes enough?** Five of the 46 agents publish none, including Cursor and Devin. A checksum that is published and does not match would stop the install, which is an exception to "warn, never refuse". _Recommended: yes to both._
 6. **Can Moss connect to a model over an unencrypted address?** This is how Ollama on another computer at home usually works. _Recommended: yes, with a warning._
 7. **Does a model on another computer in your home count as private, or as cloud?** The router plan only trusts models on the Moss computer itself. _Recommended: treat it as its own "home network" choice that you switch on, and treat it as cloud until then._
 8. **Can Moss download uv, the Python runner, as well as Node?** You already said yes to Node. Two agents need uv. _Recommended: yes, only when someone picks one of them._
