@@ -65,8 +65,10 @@ artifact** go to `POST /api/action`.
 | -------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | New task             | `task-add`                                          | Adds a To do task and starts no agent. Title up to 300 characters, brief up to 4,000                                        |
 | Read a task          | `task-show`                                         | Returns the brief, state, hold, and notes                                                                                   |
-| Send back            | `task-reject`                                       | Text up to 4,000 characters                                                                                                 |
-| Comment, note, edit  | `task-comment`, `task-note`, `task-edit`            | Comment and edit take 4,000 characters. A note is cut at 1,000 without a word and loses its line breaks                     |
+| Send back            | `task-reject`                                       | Ready tasks only. The coordinator gets up to 4,000 characters                                                               |
+| Comment              | `task-comment`                                      | Ready tasks only, and fails when no coordinator is running. The coordinator gets up to 4,000 characters                     |
+| Edit                 | `task-edit`                                         | Replaces the brief, up to 4,000 characters                                                                                  |
+| Note                 | `task-note`                                         | Any task. Cut at 1,000 characters with no warning, and line breaks are lost                                                 |
 | Hold, release        | `task-hold`                                         | `on: false` releases                                                                                                        |
 | Reorder              | `task-move`                                         | To do tasks only                                                                                                            |
 | Close, resume        | `close`, `task-resume`                              | Take a chat key, not a task key. `<task id>/worker` works for a task with no agent. `close` can fail inside a success reply |
@@ -84,6 +86,9 @@ only while its chat is being shown, by the window or by a connected client such 
 request waits at the agent's terminal, and Moss can't answer it. This covers Claude agents only. Moss
 watches at most 40 chats, and rotates through them when there are more (**read in code**,
 `rust-spike/agent-backend/src/herdr/mod.rs`). An agent's own questions become cards either way.
+
+The copy of a comment or send-back text kept on the task is also cut at 1,000 characters, label
+included (**stated**).
 
 A permission card also closes for good when its chat goes unwatched for about 15 seconds. The request
 then stays at the terminal (**stated**).
@@ -133,7 +138,7 @@ Each case reads the result back through a second call. The service's own "ok" ne
 | Case                        | Steps                                                                              | Read back                                            |
 | --------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | New task                    | `task-add`                                                                         | `task-show` returns the title and brief              |
-| Edit, comment, note         | Each once on the new task                                                          | `task-show` shows each text                          |
+| Edit, note                  | Each once on the new task                                                          | `task-show` shows each text                          |
 | Hold and release            | `task-hold` on, then off                                                           | `task-show` hold flag changes twice                  |
 | Reorder                     | Add a second task, `task-move` it to first                                         | Order in the space's task list                       |
 | Start a stopped coordinator | `send` while the scratch coordinator is not running                                | Coordinator is live and the message is in its chat   |
@@ -142,8 +147,9 @@ Each case reads the result back through a second call. The service's own "ok" ne
 | Stop                        | `stop` while the agent works                                                       | Agent is no longer working                           |
 | Answer a question           | Ask the coordinator to ask a two-choice question, then `answer`                    | Question clears and the chat shows the choice        |
 | Answer a permission request | Watch the chat for 15 seconds, trigger a harmless permission request, then deny it | The command did not run                              |
+| Comment                     | `task-comment` on the second finished task, coordinator running                    | `task-show` shows the text, task still Ready         |
 | Accept                      | Existing `accept` probe call on the first finished task                            | Task leaves Ready and reads Done or Merging          |
-| Send back                   | `task-reject` on the second finished task                                          | Task leaves Ready                                    |
+| Send back                   | `task-reject` with text on the same task                                           | Task leaves Ready and `task-show` shows the text     |
 | Resume                      | `task-resume` on the third finished task. Resume refuses while an agent still runs | Its agent is live                                    |
 | Proof, artifact, image      | `evidence`, recipe read, image read, `artifact-say`                                | Valid recipe, image bytes, reply in the agent's chat |
 | Autopilot                   | `mode` on, then back to its first value                                            | Space's autopilot value changes twice                |
@@ -227,6 +233,16 @@ Every version 1 method and contract test stays as it is.
 The service labels permission cards and questions alike. A question carries `other: true` and a
 permission card doesn't, so the adapter sets `AskKind` from that (**stated**). An unclear one is a
 `Permission`.
+
+The adapter maps answers to the service's `answer` fields (**stated**):
+
+| Answer                      | Fields sent                                                           |
+| --------------------------- | --------------------------------------------------------------------- |
+| `Allow`, `ApprovePlan`      | `choice: 0`. The service refuses it when the request was cut short    |
+| `Deny`                      | `choice: 1`                                                           |
+| `KeepPlanning(text)`        | `choice: 1` and `note`                                                |
+| `Answers` with one question | `choices` for `Picked`, `other` for `Typed`                           |
+| `Answers` with several      | `answers`, one text each. `Picked` positions become the choice labels |
 
 The service's evidence reply also holds folder paths and agent command lines (**stated**). The seam
 drops them. The proof's version comes from the overview's artifact list.
@@ -368,7 +384,8 @@ request. So does Phase 5. Phases 0 and 1 change no product screen, so they need 
 - **Files:** `rust-spike/agent-backend/src/lib.rs`, `fake.rs`, `contract.rs`, `herdr/actions.rs`,
   `herdr/mod.rs`, `herdr/snapshot.rs` (pending requests, artifact `v` and `machine`, space `mode`
   and `status`), `bin/moss-herdr-probe.rs`, and `rust-spike/shell/app/src/agents_chat_routes.rs`,
-  whose send and accept replies must handle `Uncertain` before the server compiles.
+  whose send and accept replies are the only matches outside this crate that list every
+  error, so they must handle `Uncertain` before the server compiles.
 - **Tests:** version 1 contract tests pass unchanged. The version 2 contract suite passes on the fake
   and on the Herdr adapter with recorded replies.
 - **Controls:** a reply cut off after the request gives `Uncertain` and one request on the wire. An
@@ -422,8 +439,8 @@ request. So does Phase 5. Phases 0 and 1 change no product screen, so they need 
 
 - **Files:** the Phase 3 modules and `agent_chat.rs`.
 - **Controls:** reorder is refused for a task that is not To do. Autopilot is refused for a space on
-  another machine, with a plain reason. A note over 1,000 characters is
-  refused, not cut. No route in B1 can delete.
+  another machine, with a plain reason. A note over 1,000 characters is refused,
+  not cut. Comment and send back are offered on Ready tasks only. No route in B1 can delete.
 - **Live proof:** each control once on scratch tasks, read back with `herdr-task show`.
 
 ### Phase 7: Gate B1
@@ -461,7 +478,7 @@ space, never the production port and never a real space. B1 needs no database ch
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | B1 adds writes while any signed-in session of the linked account can still use them         | Known and unchanged until Phase B2. B2 should follow B1 directly. Delete waits for it                              |
 | With the window closed, a permission request in an unwatched chat can't be answered in Moss | Phase 5 watches waiting and working agents first. Past 40, or after a restart, the card points to the Herdr window |
-| A stolen session could approve an agent's permission request                                | Follows from the row above. See O1                                                                                 |
+| A stolen session could approve an agent's permission request                                | Follows from any signed-in session being able to write. See O1                                                     |
 | A compromised Moss server can read Herdr's token and act as Ben                             | Unchanged until Phase E separates the accounts                                                                     |
 | Artifact and chat text may hold planted instructions                                        | The new read routes are declared as outside content (§5.2). A person still sees the text as written                |
 | Redaction misses a secret in live text                                                      | Accepted limit. The filter only knows patterns, and only the linked account sees the text                          |
