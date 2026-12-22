@@ -1,14 +1,12 @@
 # Agent-authored custom connectors with surrogate-token vault
 
-- **Status:** Draft for Ben's approval. No product code written. No implementation starts until Ben
-  approves this spec (Phase 0a), resolves the open questions (§9), and approves the screen mockups
-  (Phase 0b).
+- **Status:** Questions settled by Ben on 2026-12-21 (§9). No product code written. No implementation
+  starts until Ben accepts this updated spec (Phase 0a) and approves the screen mockups (Phase 0b).
 - **Task:** JS-734
 - **Date:** 2026-12-21
-- **Scope:** Rust Moss (`rust-spike/`), owning-package Postgres SQL (`packages/integrations/sql/` if
-  unified per §9 Q1, or a new owning package's `sql/` directory, plus `packages/memory/sql/` for
-  the `source_kind` constraints), shared app-map metadata (`packages/shared/` and
-  `modules/connectors/moss.module.json` if linked from Connections)
+- **Scope:** Rust Moss (`rust-spike/`), owning-package Postgres SQL (`packages/integrations/sql/`,
+  plus `packages/memory/sql/` for the `source_kind` constraints), shared app-map metadata (`packages/shared/` and
+  `modules/connectors/moss.module.json` for the link from Connections)
 - **Builds on:** Internal Muse capabilities research note (2026-12-20, kept outside this public
   repo; custom-connector goals summarized in §1),
   [Integration scan and action-based asking](2026-10-29-integration-scan-and-action-asking.md)
@@ -95,7 +93,7 @@ durably:
      Home Assistant lights/thermostat/locking) run without asking when untainted; **Guarded change**
      (unlocking/disarming/barriers), **Sends something out**, **Deletes something**, and **Unknown**
      ask first (with per-action owner overrides per §1.2 and §3.1, fingerprint-bound per §2.5, never
-     lowering Deletes or Unknown). Each asking approval mints a **single-use** `ActionGrant` bound to
+     lowering Deletes or Unknown). The owner can also set their own permission rules (§4.5). Each asking approval mints a **single-use** `ActionGrant` bound to
      the exact `(method, path)` or `(mcp_tool, deciding_args)`.
    - **YOLO parity & per-call policy resolution:** Because `custom_connector_call` is a single
      multi-action tool, static registration-time `ToolFacts` cannot keep `Deletes something` or
@@ -108,9 +106,9 @@ durably:
      (with `call_facts.confirm_override = true` for owner `Ask first` overrides, preserving
      `YoloConfirm`); `Deletes something` and `Unknown` → `Risk::Destructive` (always asking, even
      under YOLO + taint, via `YoloConfirm` at `approvals.rs:227-238`). Unpinned
-     `custom_connector_exec` scripts likewise set `confirm_under_yolo = true`. (Whether
-     custom-connector `Sends something out` should also set `confirm_under_yolo = true` is
-     explicitly raised in §9 Q7.)
+     `custom_connector_exec` scripts likewise set `confirm_under_yolo = true`. Custom-connector
+     `Sends something out` does not set it, because the 2026-10-29 rules leave YOLO unchanged
+     (`2026-10-29-integration-scan-and-action-asking.md:68`).
    - **No unasked script execution with open network:** Because Linux Landlock ABI V3 confines files
      only (`rust-spike/agents/src/confine.rs:134`), Landlock ABI V4 TCP rules match ports only (not
      IPs or UDP), and `Bash` always asks (`rust-spike/agents/src/policy.rs:75,394`),
@@ -183,10 +181,9 @@ A custom connector has two halves separated by a hard host boundary:
 
 ### 4.1 Data Model (Postgres, `FORCE ROW LEVEL SECURITY`, `owner-only`)
 
-New SQL files live in the owning package's `sql/` folder — `packages/integrations/sql/` (next to
-`0207_integration_connections.sql`) if unified per §9 Q1, or a new owning package's `sql/` folder
-if kept separate — never in `infra/postgres/migrations/` (per `CLAUDE.md`) and never editing applied
-migrations. The `source_kind` constraint updates live in `packages/memory/sql/` (§4.4):
+New SQL files live in `packages/integrations/sql/` (next to `0207_integration_connections.sql`),
+because custom connectors and existing integrations share one store (§9, Q1). They never go in
+`infra/postgres/migrations/` (per `CLAUDE.md`) and never edit applied migrations. The `source_kind` constraint updates live in `packages/memory/sql/` (§4.4):
 
 1. **`app.custom_connectors`**
    - `id uuid primary key`, `owner_user_id uuid not null`, `slug text not null`
@@ -207,6 +204,7 @@ migrations. The `source_kind` constraint updates live in `packages/memory/sql/` 
      (per-user, per-connection, per-action fingerprint marks following
      `2026-10-29-integration-scan-and-action-asking.md` §1.2 at `:67`, §2.5 at `:166`, and §3.1 at
      `:187-194`),
+     `owner_permission_rules jsonb not null default '{}'` (the owner's service-wide rule, §4.5),
      `approved_script_hashes jsonb not null default '{}'` (owner-pinned `{ script_path -> sha256 }`
      for `custom_connector_exec`), `last_used_at`, `last_error_code`, `created_at`, `updated_at`.
 2. **`app.custom_connector_setup_sessions`**
@@ -218,7 +216,7 @@ migrations. The `source_kind` constraint updates live in `packages/memory/sql/` 
 3. **`app.custom_connector_events`** (owner-only activity log)
    - `FORCE ROW LEVEL SECURITY` (`owner_user_id = app.current_actor_user_id()`).
    - Holds fixed event codes (`connected`, `rotated`, `reauth_required`, `disabled`, `deleted`,
-     `host_blocked`, `secret_echo_blocked`), `connector_id`, and timestamp — never secrets, headers,
+     `host_blocked`, `secret_echo_blocked`, `permission_rule_changed`), `connector_id`, and timestamp — never secrets, headers,
      or request/response bodies. Kept separate from `app.admin_audit_events` (which is admin-readable
      per migration `0059`) so admins cannot see which private services a member connected.
 
@@ -228,7 +226,7 @@ Every sealed route (`/settings/custom-connectors/setup/{id}`, `/api/connectors/s
 `/api/connectors/oauth/*`) is authenticated by the owner's `Secure HttpOnly` session cookie,
 enforced by `owner-only` RLS, and explicitly **blocked** from `app.callAction` and from any agent
 browser tool (matching `2026-12-20-guided-google-setup-and-browser-handoff-design.md` §7.1). See §6
-and §9 Q1 for how this relates to the existing `/settings/connections` screen.
+for how this relates to the existing `/settings/connections` screen.
 
 1. **Proposal:** The agent researches the API or MCP service and calls `custom_connector_propose_setup`.
    The host validates host/scheme syntax, rejects cloud metadata ranges unconditionally, creates a
@@ -253,7 +251,8 @@ and §9 Q1 for how this relates to the existing `/settings/connections` screen.
    - Host generates PKCE `code_verifier` (sealed in the setup session) and `S256` challenge and
      `state` nonce, and opens the authorization URL in the **owner's own browser** (never an agent
      browser).
-   - Callback (or loopback paste-back fallback, see §9 Q3) verifies `state` and signed-in owner,
+   - Callback (or loopback paste-back when Moss has no reachable HTTPS address or the provider requires a
+     localhost redirect) verifies `state` and signed-in owner,
      exchanges the code at `token_endpoint`, seals tokens in `app.custom_connectors`, and marks the
      connector `active`.
    - Runtime refreshes run transparently inside the broker under a per-`(owner, connector_id)` lock
@@ -283,11 +282,11 @@ into a shared crate (e.g. `rust-spike/connector-broker/`):
   `moss_surr_<base64url>` in memory, bound to `(owner_user_id, connector_id, grant_scope, idle_ttl)`
   and revoked immediately on subprocess exit, turn end, or connector disable/rotate/delete:
 
-| Grant type        | When minted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | What it permits                                                                                                                                                                              | Lifetime & uses                               |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| **`ReadOnly`**    | Automatic on any read call                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | HTTP `GET`/`HEAD`/`OPTIONS`, MCP discovery (`initialize`, `notifications/initialized`, `tools/list`, `resources/list`, `prompts/list`), and operations currently sorted `Looks something up` | Single call or helper run (idle TTL 5m)       |
-| **`ActionGrant`** | Resolved per call via `ToolHost::resolve` (`gateway.rs:34-50`, `is_external = true`): auto-minted when untainted and sorted `Changes something` (unless owner set `Ask first`), or when untainted and owner set `Run without asking` on `Guarded change` / `Sends something out` (§3.1), or under YOLO for `Changes something`, `Guarded change`, and `TrustedAuto`-eligible `Sends something out`; otherwise minted **only** after an approved Moss card (`Deletes something` and `Unknown` map per call to `Risk::Destructive` and always ask, even under YOLO + taint; owner `Ask first` sets `confirm_override = true`) | Exact `(method, normalized_path)` for REST or exact `(mcp_tool, deciding_args)` for MCP; cannot target another path or tool                                                                  | **Single use** (`remaining_uses = 1`, TTL 2m) |
-| **`ScriptGrant`** | Minted for `custom_connector_exec` after owner approval card (or when namespace-isolated and `script_sha256` is owner-pinned)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Bound to `(connector_id, script_sha256, approved_operations)` — read operations plus only the exact mutating actions approved on the card (or auto-run actions when untainted and pinned)    | Revoked immediately on subprocess exit        |
+| Grant type        | When minted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | What it permits                                                                                                                                                                              | Lifetime & uses                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| **`ReadOnly`**    | Automatic on any read call                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | HTTP `GET`/`HEAD`/`OPTIONS`, MCP discovery (`initialize`, `notifications/initialized`, `tools/list`, `resources/list`, `prompts/list`), and operations currently sorted `Looks something up` | Single call or helper run (idle TTL 5m)       |
+| **`ActionGrant`** | Resolved per call via `ToolHost::resolve` (`gateway.rs:34-50`, `is_external = true`): auto-minted when untainted and sorted `Changes something` (unless owner set `Ask first`), or when untainted and the owner set `Run without asking` on `Guarded change` / `Sends something out` (§3.1) or a service-wide rule (§4.5), or under YOLO for `Changes something`, `Guarded change`, and `TrustedAuto`-eligible `Sends something out`; otherwise minted **only** after an approved Moss card (`Deletes something` and `Unknown` map per call to `Risk::Destructive` and always ask, even under YOLO + taint; owner `Ask first` sets `confirm_override = true`) | Exact `(method, normalized_path)` for REST or exact `(mcp_tool, deciding_args)` for MCP; cannot target another path or tool                                                                  | **Single use** (`remaining_uses = 1`, TTL 2m) |
+| **`ScriptGrant`** | Minted for `custom_connector_exec` after owner approval card (or when namespace-isolated and `script_sha256` is owner-pinned)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Bound to `(connector_id, script_sha256, approved_operations)` — read operations plus only the exact mutating actions approved on the card (or auto-run actions when untainted and pinned)    | Revoked immediately on subprocess exit        |
 
 - **Credential swap & action-kind enforcement:**
   - Broker validates token (constant-time), checks that an inherited-`socketpair` grant arrives only
@@ -317,11 +316,14 @@ into a shared crate (e.g. `rust-spike/connector-broker/`):
   - Response headers filtered to a strict allowlist (`content-type`, `retry-after`, `x-ratelimit-*`,
     `mcp-session-id`, `etag`, `link`). Upstream `set-cookie`, `www-authenticate`, `authorization`,
     and custom reflection headers are dropped.
-  - **Streaming & size handling (per Ben's Ruling 4, `2026-10-29` line 13 "No caps that block
-    features. Warn instead."):** Responses stream incrementally (supporting SSE for MCP and paged
-    or streamed reads for large APIs) and attach a warning when payloads grow large rather than
-    hard-blocking features. Whether to add a high memory-safety ceiling is raised explicitly for
-    Ben's ruling in §9 Q8.
+  - **Streaming & size handling (ruled 2026-12-21, §9 Q8):** Responses stream incrementally
+    (supporting SSE for MCP and paged or streamed reads for large APIs).
+    - Moss warns when one response passes **2 MiB**, and writes that response to an `.md` or data
+      file attached to the chat. The agent reads the file in parts.
+    - Moss holds at most **16 MiB** of one read in memory. Anything larger must stream to the file.
+    - The attached file has no size limit, and neither do Moss's own replies.
+    - The echo detector below runs on each chunk **before** it reaches the file. On detection Moss
+      deletes the partial file and refuses the response (**proposed**).
   - Value-aware echo detector combines `credentials.rs::sanitize_with` (`:435`) and
     `runner_relay.rs::echoes` (`:399`): checks raw secret, base64, URL-encoded, Basic `user:pass`,
     and JSON `\u00XX`-decoded forms across buffered bodies and sliding-window SSE/stream chunks. On
@@ -330,8 +332,11 @@ into a shared crate (e.g. `rust-spike/connector-broker/`):
 
 ### 4.4 Agent-Authored `CONNECTOR.md`, Helper Scripts & Cross-Conversation Reuse
 
-- **Storage:** Per-owner folder `connectors/<slug>/` managed server-side through `VaultContext`
-  and exposed inside the account's confined workspace (`AccountFolders::work/connectors/<slug>/`):
+- **Storage:** Each account has a private connector vault at `connectors/<slug>/`, outside any synced
+  Notes or Obsidian folder. Notes sync must never read or copy it, and no chosen notes folder may
+  contain it (**proposed**). The owner can search and read it on `/settings/custom-connectors`
+  (Phase 5b). It is managed
+  server-side through `VaultContext` and exposed inside the account's confined workspace (`AccountFolders::work/connectors/<slug>/`):
   - `CONNECTOR.md` — structured frontmatter (`slug`, `name`, `kind`, `hosts`, `auth_kind`,
     `capabilities`) plus required sections: _Auth & Broker Usage_, _Operations_, _Limits & Quotas_,
     _Recovery & Troubleshooting_.
@@ -372,7 +377,8 @@ into a shared crate (e.g. `rust-spike/connector-broker/`):
       approved, any encoded-token replay by the agent stays bounded to the approved operations shown
       on the card and the run's lifetime (Known Limit 3).
   - Stdout/stderr are scrubbed for `moss_surr_*` tokens and active patterns before returning to the
-    agent or chat, and stream/warn on large output (§9 Q8).
+    agent or chat. Large output follows the same 2 MiB warning, attached file, and 16 MiB memory
+    limit as responses (§4.3).
 - **Searchable across conversations:**
   - A new migration in `packages/memory/sql/` widens both `memory_chunks_source_kind_check` (last
     set by `packages/memory/sql/0281_memory_screen_source_kind.sql:16-19`) and
@@ -386,9 +392,42 @@ into a shared crate (e.g. `rust-spike/connector-broker/`):
 - **Agent tools (registered through `moss-tool-gateway`, owner-scoped):**
   - `custom_connector_list` / `custom_connector_search` / `custom_connector_read` (Read)
   - `custom_connector_propose_setup` (creates setup link and sealed-page card; never activates)
+  - `custom_connector_propose_rule` (raises a card for Ask first or the service-wide rule,
+    §4.5; never saves one)
   - `custom_connector_save_doc` / `custom_connector_save_script` (Write to `connectors/<slug>/`)
   - `custom_connector_call` (host-executed structured HTTP/MCP request through broker) and
     `custom_connector_exec` (confined helper execution described above).
+
+### 4.5 Owner Permission Rules
+
+The 2026-10-29 action rules are the default. The owner can change what asks and when (ruled
+2026-12-21, §9 Q7). Everything about how the rules work below is **proposed**.
+
+| Rule                                          | Effect                                                        | How the owner sets it                                                   |
+| --------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Ask first, on one action or the whole service | Actions that would run now ask                                | Custom Connectors settings, or by asking in chat and approving the card |
+| Run without asking, on one action             | One `Guarded change` or `Sends something out` action runs     | Custom Connectors settings (2026-10-29 §3.1)                            |
+| Never ask on this service again               | Asking actions on that connector run, within the limits below | Approval card **and** the owner's password, both required               |
+
+- **Starting a rule in chat:** The owner can ask in chat. `custom_connector_propose_rule` then raises
+  the card. It can propose only Ask first and the service-wide rule.
+  Only the owner's approval saves a rule. Moss can never approve the card or fill in the
+  password.
+- **Password entry:**
+  - The host draws the password field. The password never enters chat text, model input, tool
+    arguments, logs, or job payloads.
+  - The host checks the signed-in owner's own password. Sign-in already has the check
+    (`verify_password` in `rust-spike/portability/src/password.rs:42`, called from
+    `rust-spike/safety-core/src/auth.rs`, **read in code** 2026-12-22). A re-check for a signed-in
+    owner is **searched, not found** there and must be built.
+  - A wrong or missing password changes nothing, and repeated wrong attempts are limited.
+- **Route:** The route that saves the rule is blocked from `app.callAction` and from agent browser
+  tools, like the sealed setup routes (§4.2).
+- **Reach:** The rule covers one connector and one owner. Deleting the connector deletes the rule.
+- **Narrowing:** Turning the rule off, or adding Ask first, needs no password. Ask first on one
+  action beats the wide rule.
+- **Limits kept until Ben rules otherwise (§9, Not settled):** `Deletes something` and `Unknown`
+  still ask, and a tainted chat still asks where it asks today.
 
 ---
 
@@ -410,6 +449,8 @@ have a test observed **failing** when the guard is removed.
 | Secret or surrogate leaks into `argv`, chat, logs, `CONNECTOR.md`, embeddings, or data export                  | Env-only surrogate injection; `safety-core/redact.rs`, `chat_steps.rs`, and `agents/redact.rs` scrub `moss_surr_*` and active tokens; fixed-phrase logs; `rust-spike/host-jobs/src/export_sql.rs` omits `encrypted_credential`; `keystore::custody::find_plaintext` scan                                                                                              | End-to-end sentinel run scans `/proc/<pid>/cmdline` (or launched argv), logs, Postgres chat/memory rows, workspace files, and data export archive (following `rust-spike/host-jobs/tests/export.rs:468`); zero occurrences                                                                                                                                                                                                                               |
 | Cross-user or admin access                                                                                     | `FORCE ROW LEVEL SECURITY` (`owner-only`) on all three tables (including `custom_connector_events`); broker re-opens `DataContext` per request; `VaultContext` per actor                                                                                                                                                                                              | User B and Admin query/seal/invoke User A's connector, setup session, and event log; all return 404/403 or empty                                                                                                                                                                                                                                                                                                                                         |
 | Prompt injection triggers unapproved REST/MCP action, bypasses YOLO `DELETE` card, or widens an approved write | Broker marks thread `OutsideSource::ConnectedService`; `ToolHost::resolve` maps per-call `Deletes something` / `Unknown` to `Risk::Destructive` and owner `Ask first` to `confirm_override = true`; `ReadOnly` rejects mutations & unapproved MCP `tools/call`; `ActionGrant` binds to exact `(method, path)` or `(mcp_tool, deciding_args)` and `remaining_uses = 1` | (1) Tainted `ReadOnly` grant attempts REST `DELETE` or MCP `tools/call` for a mutating/unknown tool → `403`. (2) Under YOLO + taint, `custom_connector_call` with `DELETE /api/items/1` returns `YoloConfirm` and shows a card (observed returning `YoloRun` unasked when per-call `ToolHost::resolve` mapping is removed). (3) Owner approves `DELETE /api/items/1`; caller/script tries `DELETE /api/items/2` or replays `DELETE /api/items/1` → `403` |
+| Agent gives itself "never ask on this service again"                                                           | The wide rule needs a host-drawn card plus the owner's password; its save route is blocked from `app.callAction` and agent browser tools; no agent tool can write `owner_permission_rules` (`custom_connector_propose_rule` only raises the card)                                                                                                                     | Agent calls the save route through `app.callAction` and through a tool; the owner approves with a wrong password and with none. All four are refused and the next `Sends something out` still asks (observed running unasked when the password check is removed). A sentinel password never appears in chat rows, logs, tool arguments, or job payloads                                                                                                  |
+| Secret echo or cross-user read through a spilled response file                                                 | Echo detector runs on each chunk before it is written; partial file deleted on detection; file written through `VaultContext` for its owner only                                                                                                                                                                                                                      | Stand-in upstream returns a 20 MiB body with the sentinel past the 16 MiB mark and across a chunk boundary; response refused, no file left, and a recording file writer never received the whole sentinel (observed receiving it when the check runs after the write). User B cannot open User A's file                                                                                                                                                  |
 
 ### Known Limits (Stated Honestly)
 
@@ -441,7 +482,8 @@ have a test observed **failing** when the guard is removed.
    mitigate this.
 5. **Stdio MCP servers:** A local stdio MCP binary that opens its own outbound TLS socket cannot
    receive a surrogate token unless it supports a configurable base URL pointing at Moss's broker.
-   Arbitrary stdio MCP binaries are therefore **not** covered by the surrogate-token claim (§9 Q5).
+   Arbitrary stdio MCP binaries are therefore **not** covered by the surrogate-token claim and
+   are out of scope for v1 (§9, Q5).
 
 ---
 
@@ -460,8 +502,7 @@ must update the app map in the **same PR** (per `CLAUDE.md` and `AGENTS.md:20-22
   - Agent-authored custom connectors (and unified MCP integrations) are a **core Rust host surface**
     at `/settings/custom-connectors` and sealed `/settings/custom-connectors/setup/{id}` (so they
     stay available even if the `connectors` module is disabled, and never collide with
-    `/settings/connections`). If §9 Q1 chooses to also link or tab them from `/settings/connections`,
-    the PR that adds that link must update `modules/connectors/moss.module.json`'s `settings` and
+    `/settings/connections`). `/settings/connections` links to this screen. The PR that adds the link must update `modules/connectors/moss.module.json`'s `settings` and
     `features` metadata in the same PR.
 - **Phase 3 PR (Sealed setup page & Custom Connectors settings pane):**
   - Add `rust-custom-connectors` (`/settings/custom-connectors`, scope `user`) and
@@ -469,6 +510,8 @@ must update the app map in the **same PR** (per `CLAUDE.md` and `AGENTS.md:20-22
     `packages/shared/src/app-map-rust-settings.ts` (and `RUST_APP_SCREENS` via `app-map-core.ts`).
   - Add both routes to the expected Rust route list in `tests/unit/app-map-integrity.test.ts`
     (`"builds a separate Rust map"`), and run `pnpm vitest run tests/unit/app-map-integrity.test.ts`.
+  - Describe the owner's permission rules and the password step in the `rust-custom-connectors`
+    feature.
   - Declare feature `rust-custom-connectors`, error codes (`custom_connector_needs_reauth`,
     `custom_connector_host_blocked`, `custom_connector_approval_required`,
     `custom_connector_setup_expired`, `custom_connector_secret_echo_blocked`), and their
@@ -479,22 +522,22 @@ must update the app map in the **same PR** (per `CLAUDE.md` and `AGENTS.md:20-22
   - Add `custom_connector_dcr_failed` error & fallback remediation to `app-map-core.ts`.
 - **Phase 5b PR (Searchable `CONNECTOR.md` & MCP unification):**
   - Update `rust-custom-connectors` feature description to cover cross-conversation search,
-    confined helper scripts, and MCP broker routing.
+    confined helper scripts, MCP broker routing, and the owner's vault search and file view.
 
 ---
 
 ## 7. Phased Build & Verification Plan
 
-| Phase                                                              | Deliverables                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Verification Gate                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **0a. Spec Approval**                                              | Ben approves this spec and settles the open questions (§9); open GitHub tracking issue(s) on project 2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Approved spec committed in `docs/superpowers/specs/`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| **0b. UI Design Gate**                                             | Front-end design discussion with Ben producing agreed mockups using `@moss/ui` / `jds-*` primitives (including empty, loading, LAN-warning, and `needs_reauth` states) for the sealed setup page, `/settings/custom-connectors`, and chat cards.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Agreed mockups committed in `docs/superpowers/specs/` before any product code.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| **1. Schema, Sealed Store & Egress Engine**                        | Owning-package SQL (`packages/integrations/sql/` if unified) for `app.custom_connectors`, `app.custom_connector_setup_sessions`, and `app.custom_connector_events` (`FORCE RLS`, `owner-only`); `SecretCipher::connectors` persistence; shared safe-egress engine (`rust-spike/connector-broker/`) supporting DNS pinning, `Policy::none()`, 3-hop redirect cap, custom ports, explicit opt-in LAN hosts, and unconditional metadata-IP blocks; extend `rust-spike/tools/check-safety-rules.sh` (folder scan and Rule 3 narrow `expose_secret` allowlist).                                                                                                                                                                                                                                                                                                                                       | Unit + Postgres RLS tests (owner vs other user vs admin across all 3 tables); negative-control SSRF, DNS-rebinding, redirect, and DB-plaintext tests observed failing with guards removed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| **2. Surrogate Broker & Redaction**                                | Surrogate broker (inherited anonymous `socketpair` FD transport for namespace-confined helpers plus loopback Axum listener; `moss_surr_*` env-only grants, 2026-10-29 action-kind resolver wired through `ToolHost::resolve` + YOLO + single-use `ActionGrant` enforcement, header allowlist, streaming + value-aware/SSE echo scrubbing, `OutsideSource::ConnectedService` tainting); extend `safety-core/src/redact.rs`, `agents/src/redact.rs`, and `chat_steps.rs` for `moss_surr_*` and active-token scrubbing.                                                                                                                                                                                                                                                                                                                                                                             | End-to-end sentinel leak suite across broker, logs, chat steps, streamed text, argv, MCP `tools/call` gating, YOLO + taint `DELETE` card negative control, and single-use write-target mismatch — every guard verified by negative control.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| **3. Sealed UI & `/settings/custom-connectors`**                   | Owner-only sealed setup page (API key, Bearer, Basic, host-allowlist & LAN confirmation, Save & Test), `/settings/custom-connectors` management UI (view, edit hosts, per-action overrides, pinned script hashes, rotate, disable, delete, owner-only activity log), chat-block on all sealed/management routes, `rust-spike/host-jobs/src/export_sql.rs` metadata-only export (`hasCredential`), and App Map updates in the same PR.                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Live-path UI proof on a real dev instance (owner signup → propose → sealed entry → verified masked/cleared DOM → broker call → rotate/delete → `tests/export.rs`-style export scan); `app-map-integrity.test.ts`, `check:design-tokens`, `check:ui-classes`.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| **4. OAuth 2.0 (PKCE + DCR) & Refresh**                            | Host-side RFC 9728 / 8414 discovery and RFC 7591 DCR via SSRF-guarded egress; owner-browser auth flow with callback + loopback paste-back fallback; locked transparent token refresh (`credential_lock` pattern); `needs_reauth` detection and sealed recovery; App Map update for `custom_connector_dcr_failed`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Local OAuth 2.0 + DCR stand-in server proving discovery, DCR, PKCE, token exchange, concurrent refresh, and `invalid_grant` → `needs_reauth` recovery with zero token leakage.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| **5a. Legacy Integrations Re-Encryption**                          | _(Required if §9 Q1 unifies with `app.integration_connections`.)_ Idempotent **Rust startup** migration (not SQL, because it requires both ciphers) re-sealing existing rows from `SecretCipher::integrations` (`JARVIS_INTEGRATIONS_SECRET_KEY`) to `SecretCipher::connectors` (`connector-key` in keystore custody): (1) installs with zero legacy rows are a clean no-op regardless of env; (2) non-prod installs with legacy rows sealed under the dev default (`safety-core/src/secret.rs:150`) open with the dev-default keyring and re-seal; (3) prod installs with `JARVIS_INTEGRATIONS_SECRET_KEY` open and re-seal; (4) any row whose legacy key is missing/unopenable transitions to `status = 'needs_reauth'` (never crashing startup or dropping metadata). Retiring `JARVIS_INTEGRATIONS_SECRET_KEY` updates dev and prod deployment configs in the **same PR** (per `CLAUDE.md`). | Fixture tests covering all 4 migration cases (empty install, non-prod dev-default key, prod valid key, missing/wrong key → `needs_reauth`) without breaking startup.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| **5b. `CONNECTOR.md`, Confined Scripts, Search & MCP Unification** | `packages/memory/sql/` migration widening `source_kind` CHECK on both `app.memory_chunks` (`0281:16-19`) and `app.memory_file_index` (`0106:10-13`) to admit `'custom_connector'`; `VaultContext` storage at `connectors/<slug>/` bridged into agent `work/connectors/`; `custom_connector_*` tools (`propose_setup`, `list`, `search`, `read`, `save_doc`, `save_script`, `call`, `exec` in sibling `moss-confine` with `env_clear()` and `CLONE_NEWUSER`/`CLONE_NEWNET`/`CLONE_NEWNS` + inherited `socketpair` FD bridge or mandatory approval card); metadata-only job indexing `CONNECTOR.md`; route `rust-spike/integrations/host/` MCP discovery & calls through the shared broker (preserving Ben's 2026-10-29 action-based asking); App Map update.                                                                                                                                      | Live-path proof against one REST API stand-in and one OAuth/DCR Streamable HTTP MCP stand-in (including a Home Assistant-style `Changes something` non-asking action): Conversation 1 authors `CONNECTOR.md` + script → owner seals creds → read + auto/approved actions succeed → fresh Conversation 2 discovers & reuses connector; negative-control tests for confined-script env/fs escape, sibling `/proc/<pid>/environ` and `/proc/<pid>/fd` read refusal, child-process (`curl`) broker access inside netns, netns TCP (other-port & same-port-remote) + UDP block, inherited-FD token replay refusal, and unpinned script refusal; zero sentinels in workspace, embeddings, chat DB, logs, or argv. |
+| Phase                                                              | Deliverables                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Verification Gate                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **0a. Spec Approval**                                              | Ben settled the questions on 2026-12-21 (§9). Remaining: Ben accepts this updated spec; open GitHub tracking issue(s) on project 2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Approved spec committed in `docs/superpowers/specs/`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **0b. UI Design Gate**                                             | Front-end design discussion with Ben producing agreed mockups using `@moss/ui` / `jds-*` primitives (including empty, loading, LAN-warning, and `needs_reauth` states) for the sealed setup page, `/settings/custom-connectors`, permission rules, the "never ask again" card with its password field, connector vault search and file view, attached large responses, and chat cards.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Agreed mockups committed in `docs/superpowers/specs/` before any product code.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **1. Schema, Sealed Store & Egress Engine**                        | SQL in `packages/integrations/sql/` for `app.custom_connectors`, `app.custom_connector_setup_sessions`, and `app.custom_connector_events` (`FORCE RLS`, `owner-only`); `SecretCipher::connectors` persistence; shared safe-egress engine (`rust-spike/connector-broker/`) supporting DNS pinning, `Policy::none()`, 3-hop redirect cap, custom ports, explicit opt-in LAN hosts, and unconditional metadata-IP blocks; extend `rust-spike/tools/check-safety-rules.sh` (folder scan and Rule 3 narrow `expose_secret` allowlist).                                                                                                                                                                                                                                                                                                                                                                                         | Unit + Postgres RLS tests (owner vs other user vs admin across all 3 tables); negative-control SSRF, DNS-rebinding, redirect, and DB-plaintext tests observed failing with guards removed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **2. Surrogate Broker & Redaction**                                | Surrogate broker (inherited anonymous `socketpair` FD transport for namespace-confined helpers plus loopback Axum listener; `moss_surr_*` env-only grants, 2026-10-29 action-kind resolver wired through `ToolHost::resolve` + YOLO + single-use `ActionGrant` enforcement, header allowlist, streaming + value-aware/SSE echo scrubbing, 2 MiB warning with an attached file, 16 MiB in-memory limit per read, `owner_permission_rules` lookup, `OutsideSource::ConnectedService` tainting); extend `safety-core/src/redact.rs`, `agents/src/redact.rs`, and `chat_steps.rs` for `moss_surr_*` and active-token scrubbing.                                                                                                                                                                                                                                                                                               | End-to-end sentinel leak suite across broker, logs, chat steps, streamed text, argv, MCP `tools/call` gating, YOLO + taint `DELETE` card negative control, single-use write-target mismatch, and a large-response test (3 MiB warns and attaches; 20 MiB attaches in full while memory held for the read stays under 16 MiB) — every guard verified by negative control.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| **3. Sealed UI & `/settings/custom-connectors`**                   | Owner-only sealed setup page (API key, Bearer, Basic, host-allowlist & LAN confirmation, Save & Test), `/settings/custom-connectors` management UI (view, edit hosts, per-action overrides, service-wide permission rules, `custom_connector_propose_rule` and the "never ask again" card with password check (§4.5), pinned script hashes, rotate, disable, delete, owner-only activity log), chat-block on all sealed/management routes, `rust-spike/host-jobs/src/export_sql.rs` metadata-only export (`hasCredential`), and App Map updates in the same PR.                                                                                                                                                                                                                                                                                                                                                           | Live-path UI proof on a real dev instance (owner signup → propose → sealed entry → verified masked/cleared DOM → broker call → "never ask again" refused on a wrong password and saved on the right one → rotate/delete → `tests/export.rs`-style export scan); `app-map-integrity.test.ts`, `check:design-tokens`, `check:ui-classes`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| **4. OAuth 2.0 (PKCE + DCR) & Refresh**                            | Host-side RFC 9728 / 8414 discovery and RFC 7591 DCR via SSRF-guarded egress; owner-browser auth flow with callback + loopback paste-back fallback; locked transparent token refresh (`credential_lock` pattern); `needs_reauth` detection and sealed recovery; App Map update for `custom_connector_dcr_failed`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Local OAuth 2.0 + DCR stand-in server proving discovery, DCR, PKCE, token exchange, concurrent refresh, and `invalid_grant` → `needs_reauth` recovery with zero token leakage.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **5a. Legacy Integrations Re-Encryption**                          | _(Required: custom connectors share one store with `app.integration_connections`, §9 Q1.)_ Idempotent **Rust startup** migration (not SQL, because it requires both ciphers) re-sealing existing rows from `SecretCipher::integrations` (`JARVIS_INTEGRATIONS_SECRET_KEY`) to `SecretCipher::connectors` (`connector-key` in keystore custody): (1) installs with zero legacy rows are a clean no-op regardless of env; (2) non-prod installs with legacy rows sealed under the dev default (`safety-core/src/secret.rs:150`) open with the dev-default keyring and re-seal; (3) prod installs with `JARVIS_INTEGRATIONS_SECRET_KEY` open and re-seal; (4) any row whose legacy key is missing/unopenable transitions to `status = 'needs_reauth'` (never crashing startup or dropping metadata). Retiring `JARVIS_INTEGRATIONS_SECRET_KEY` updates dev and prod deployment configs in the **same PR** (per `CLAUDE.md`). | Fixture tests covering all 4 migration cases (empty install, non-prod dev-default key, prod valid key, missing/wrong key → `needs_reauth`) without breaking startup.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **5b. `CONNECTOR.md`, Confined Scripts, Search & MCP Unification** | `packages/memory/sql/` migration widening `source_kind` CHECK on both `app.memory_chunks` (`0281:16-19`) and `app.memory_file_index` (`0106:10-13`) to admit `'custom_connector'`; `VaultContext` storage at `connectors/<slug>/` bridged into agent `work/connectors/`; owner search and read-only file view of the vault on `/settings/custom-connectors`; `custom_connector_*` tools (`propose_setup`, `list`, `search`, `read`, `save_doc`, `save_script`, `call`, `exec` in sibling `moss-confine` with `env_clear()` and `CLONE_NEWUSER`/`CLONE_NEWNET`/`CLONE_NEWNS` + inherited `socketpair` FD bridge or mandatory approval card); metadata-only job indexing `CONNECTOR.md`; route `rust-spike/integrations/host/` MCP discovery & calls through the shared broker (preserving Ben's 2026-10-29 action-based asking); App Map update.                                                                           | Live-path proof against one REST API stand-in and one OAuth/DCR Streamable HTTP MCP stand-in (including a Home Assistant-style `Changes something` non-asking action): Conversation 1 authors `CONNECTOR.md` + script → owner seals creds → read + auto/approved actions succeed → fresh Conversation 2 discovers & reuses connector; negative-control tests for confined-script env/fs escape, sibling `/proc/<pid>/environ` and `/proc/<pid>/fd` read refusal, child-process (`curl`) broker access inside netns, netns TCP (other-port & same-port-remote) + UDP block, inherited-FD token replay refusal, unpinned script refusal, and notes sync never picking up `connectors/`; the owner searches and opens `CONNECTOR.md` in Settings while User B and an admin find nothing; `app-map-integrity.test.ts`, `check:design-tokens`, `check:ui-classes`; zero sentinels in workspace, embeddings, chat DB, logs, or argv. |
 
 ---
 
@@ -515,53 +558,51 @@ must update the app map in the **same PR** (per `CLAUDE.md` and `AGENTS.md:20-22
 
 ---
 
-## 9. Open Questions for Ben
+## 9. Decisions (resolved 2026-12-21)
 
-1. **Unify with `rust-spike/integrations/` (`app.integration_connections`) and UI placement beside `/settings/connections`?**
-   _Recommendation:_ **Yes — unify** behind one store (under `packages/integrations/sql/`) and one
-   surrogate broker (with Phase 5a Rust startup re-encryption from `SecretCipher::integrations` to
-   `SecretCipher::connectors`). Expose it as a core host screen at `/settings/custom-connectors`
-   (separate from the `connectors` Wasm module's `/settings/connections` for Gmail/Calendar/Outlook,
-   with a cross-link from `/settings/connections` updated in `modules/connectors/moss.module.json`).
-2. **Allow opt-in plain `http://` and custom ports for LAN/self-hosted services (e.g. Home Assistant `:8123`)?**
-   _Recommendation:_ **Yes** — require HTTPS on public internet hosts, allow custom ports and
-   opt-in `http://` only for owner-confirmed private/LAN hosts with an explicit warning badge on
-   the sealed page, and unconditionally block cloud metadata ranges (`169.254.0.0/16`, `fe80::/10`,
-   `fd00:ec2::254`).
-3. **OAuth redirect URI strategy on LAN/tailnet installs?**
-   _Recommendation:_ Use Moss's own HTTPS callback (`/api/connectors/oauth/callback`) when the
-   server has a reachable HTTPS origin, and support loopback paste-back (matching
-   `modules/connectors/host/src/google.rs`) as fallback when providers require localhost redirects.
-4. **Helper-script execution boundary & network isolation?**
-   _Recommendation:_ Prefer host-executed `custom_connector_call` for single API/MCP requests; run
-   multi-step scripts via `custom_connector_exec` in a sibling `moss-confine` sandbox with
-   `env_clear()`, and on Linux use isolated namespaces (`CLONE_NEWUSER`, `CLONE_NEWNET`,
-   `CLONE_NEWNS`) bridged to the host broker over an inherited anonymous `socketpair` FD (so child
-   processes like `curl` work cleanly with zero host socket path, falling back to a mandatory
-   approval card with a direct-network warning whenever namespace isolation is unavailable).
-5. **Stdio MCP servers?**
-   _Recommendation:_ **Out of scope for v1** (REST APIs + Streamable HTTP MCP only), because local
-   stdio binaries making direct outbound TLS calls cannot be isolated with HTTP surrogate tokens.
-6. **Where `CONNECTOR.md` and scripts live on disk?**
-   _Recommendation:_ Canonical per-account vault (`connectors/<slug>/`, bridged into the agent's
-   confined workspace) rather than the user's synced personal Notes/Obsidian folder, keeping
-   executable helper scripts out of synced note trees while still indexing `CONNECTOR.md` for
-   search and displaying it in `/settings/custom-connectors`.
-7. **REST custom-connector asking default & YOLO outbound sends vs your 2026-10-29 integration rulings?**
-   _Recommendation:_ Apply your **2026-10-29 action-based asking rulings**
-   (`2026-10-29-integration-scan-and-action-asking.md:10-14,64`) uniformly to both MCP and REST
-   custom connectors (`Looks something up` and `Changes something` run without asking when untainted
-   so Home Assistant never regresses; `Guarded change`, `Sends something out`, `Deletes something`,
-   and `Unknown` ask with single-use exact-target broker grants). Resolve `custom_connector_call`
-   per call via `ToolHost::resolve` (`gateway.rs:34-50`, `is_external = true`) mapping `Deletes
-something` and `Unknown` to `Risk::Destructive` (`approvals.rs:171-176,227-238`) so YOLO skips
-   asking for `Guarded change` and `TrustedAuto`-eligible `Sends something out` while `Deletes
-something` and `Unknown` still show a `YoloConfirm` card even when tainted. Alternatives: (a)
-   set `confirm_under_yolo = true` so `Sends something out` still asks under YOLO like built-in
-   outbound tools (`approvals.rs:178-181`), or (b) keep stricter ask-on-every-POST/PUT/PATCH for
-   agent-authored REST connectors while preserving 2026-10-29 sorting for MCP connections.
-8. **Response & script-output safety limits (vs Ruling 4 "No caps that block features. Warn instead.")?**
-   _Recommendation:_ Stream/page responses and warn on large payloads instead of blocking features;
-   confirm whether you want an explicit high memory-safety ceiling (for example, warning at 2 MiB
-   and capping buffered non-streaming responses or script stdout/stderr at 16 MiB to protect server
-   RAM) or pure streaming with warnings only.
+Ben settled all eight questions on 2026-12-21:
+
+1. **Q1 — One store and one screen:** Custom connectors and existing integrations **share one store
+   and one broker**. Both appear at `/settings/custom-connectors`, linked from
+   `/settings/connections`.
+2. **Q2 — LAN services:** Plain `http://` and custom ports are **allowed for LAN and private hosts**
+   when the owner opts in, with a warning badge. Internet hosts need HTTPS. Cloud metadata addresses
+   stay blocked.
+3. **Q3 — OAuth sign-in:** Moss uses its **own HTTPS callback** when reachable. Localhost
+   paste-back is the fallback, including for providers that require a localhost redirect.
+4. **Q4 — Helper scripts:** Single calls run on the Moss host. Multi-step scripts run in a **locked
+   Linux sandbox** whose only network path goes through Moss. Without the sandbox, Moss shows a
+   warning and an approval card.
+5. **Q5 — Local stdio MCP servers:** **Out of scope for v1.** V1 covers REST APIs and HTTP MCP.
+6. **Q6 — File location:** `CONNECTOR.md` and scripts live in each account's **private connector
+   vault**, outside synced Notes and Obsidian folders. The owner can search and read it in Settings.
+7. **Q7 — Asking:**
+   - The **2026-10-29 rules** apply, and the owner can define their own permission rules on top.
+   - "Never ask on this service again" needs an **approval card and the owner's password**.
+8. **Q8 — Large responses:** Large inbound output goes to an **attached `.md` or data file**. Moss
+   warns at 2 MiB and holds at most 16 MiB of one read in memory. The attached file and
+   Moss's own replies have no size limit.
+
+These follow from the decisions above and are this spec's choices, not separate rulings:
+
+- A response moves to an attached file at the same 2 MiB point where Moss warns.
+- Script output follows the same size rules as responses.
+- Only the service-wide rule needs the password. Per-action marks keep the 2026-10-29 behavior.
+- Narrowing a rule needs no password.
+- A pinned script still asks again after any edit (§4.4).
+
+### Not settled by the record
+
+- **Deletes under "never ask again".** The new rule reads as covering everything on a service. The
+  2026-10-29 rules say `Deletes something` and `Unknown` always ask. This spec keeps them asking
+  until Ben rules.
+- **Tainted chats under "never ask again".** Every connector reply marks the chat as holding outside
+  content, so later changes in that chat still ask when YOLO is off. The record does not say whether
+  the wide rule should lift that.
+- **Sends that run without a card.** The cutover plan's Q7 ruling confirms anything that sends
+  information. This spec lets a connector send run with no card under YOLO, a per-action mark, or the
+  wide rule. The record does not say which wins when Main Moss does the sending.
+- **Accounts with no password.** The record does not name another way to confirm the owner. Until
+  ruled, those accounts cannot turn the wide rule on.
+- **Attached files.** The record does not say where they are kept, for how long, or how much disk
+  they may use.
