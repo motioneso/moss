@@ -14,15 +14,15 @@ How claims are marked: **read** in the code, **ran** here, **docs**, or **propos
 
 A person turns on computer use in a chat. Moss can then work on the real computer the way that person could.
 
-| Question                | Answer                                                                                                |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- |
-| What does it cover?     | Files, commands, seeing the screen, and using the mouse and keyboard                                  |
-| Which machine?          | The computer that runs Moss first. The person's own computer, through the Moss app, in the last phase |
-| Is it on?               | Off by default at three steps: the server, the person, the chat                                       |
-| Who turns it on?        | The server owner allows it and picks people. Each of those people then turns it on for a chat         |
-| What does it expose?    | Everything the operating-system user running Moss can reach, including other accounts (§5)            |
-| What asks?              | Commands, deletes and screen control ask. Looking doesn't (§6)                                        |
-| What about the sandbox? | It stays as it is around every agent, in every chat (§3)                                              |
+| Question                | Answer                                                                                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| What does it cover?     | Files, commands, seeing the screen, and using the mouse and keyboard                                                                      |
+| Which machine?          | The computer that runs Moss first. The person's own computer, through the Moss app, in the last phase                                     |
+| Is it on?               | Off by default at three steps: the server, the person, the chat. A person's own computer has its own switch instead of the first two (§7) |
+| Who turns it on?        | The server owner allows it and picks people. Each of those people then turns it on for a chat                                             |
+| What does it expose?    | Everything the operating-system user running Moss can reach, including other accounts (§5)                                                |
+| What asks?              | Commands, deletes and screen control ask. Looking doesn't (§6)                                                                            |
+| What about the sandbox? | It stays as it is around every agent, in every chat (§3)                                                                                  |
 
 Out of scope: the separate desktop, scheduled or background use, and more than one server at a time.
 
@@ -66,18 +66,18 @@ Paths in this table start at `rust-spike/`.
 The agent stays in its sandbox. Moss gains a set of computer tools and runs them itself.
 
 1. The agent calls a computer tool, the same way it calls the calendar.
-2. The gateway checks that computer use is on for this server, this person and this chat. It checks on every call, because hiding the tool from the list is not enough.
+2. The gateway checks the switches for that computer. For the one running Moss these are the server, the person and the chat (§4). For a person's own computer they are the switch in its app and the chat (§7). It checks on every call, because hiding the tool from the list is not enough.
 3. The gateway applies the ask rules in §6.
 4. A small Moss helper program, outside the sandbox, does the step and returns the result.
 
-| Tool            | Does                                                               | Kind                          |
-| --------------- | ------------------------------------------------------------------ | ----------------------------- |
-| Look            | Takes a picture of the screen                                      | Read                          |
-| Read file, list | Reads a file or lists a folder                                     | Read                          |
-| Change file     | Creates a file, edits part of one, or moves one to a free name     | Change                        |
-| Delete file     | Deletes, empties or replaces a file, or moves another file onto it | Delete                        |
-| Run command     | Runs one command and returns its output                            | Unknown. It could do anything |
-| Click and type  | Moves the mouse, clicks, scrolls, types, presses keys              | Unknown. It could do anything |
+| Tool            | Does                                                                                                                    | Kind                          |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Look            | Takes a picture of the screen                                                                                           | Read                          |
+| Read file, list | Reads a file or lists a folder                                                                                          | Read                          |
+| Change file     | Creates a file, edits part of one while keeping at least half of its text, or moves one to a free name                  | Change                        |
+| Delete file     | Deletes, empties or replaces a file, makes an edit that keeps less than half of its text, or moves another file onto it | Delete                        |
+| Run command     | Runs one command and returns its output                                                                                 | Unknown. It could do anything |
+| Click and type  | Moves the mouse, clicks, scrolls, types, presses keys                                                                   | Unknown. It could do anything |
 
 **Why not lift the sandbox for that chat?** An account has one agent process, and its sandbox is fixed at start. Lifting it would open every chat of that account. Moss would also lose sight of each step, because an agent can act without asking.
 
@@ -123,7 +123,7 @@ Screen use needs an agent that passes a tool's picture to its model. No agent ha
 - Turning a step off stops running work at once.
 - Computer use never runs in a scheduled job, a proactive check or a meeting summary.
 - Moss's app tools can't change steps 1 to 3. They join the routes that chat can't reach. §5.3 gives the limit of that.
-- Every account sees on its Assistant page that computer use is on and who may use it. Each time a person is allowed, Moss also posts one chat message to every account that names them. Turning on step 1 alone exposes nothing yet, so it sends nothing.
+- Every account sees on its Assistant page that computer use is on and who may use it. Each time a person is allowed, Moss also posts one chat message to every account that names them. Allowed people stay on the list while step 1 is off. Turning step 1 back on gives them access again, so its warning names them and the same message goes out. With nobody on the list it exposes nothing yet and sends nothing.
 
 **Stop** is in the chat, on every device. It cancels the step, stops the helper's group and turns step 3 off. It does not undo anything (§5.4).
 
@@ -149,7 +149,7 @@ An allowed person's chat can reach whatever the operating-system user running Mo
 
 - Pictures, file contents and command output go to whichever model the chat uses. A cloud model means that they leave the computer.
 - Moss can't remove a password from a picture. Its cleaning of saved replies works by the shape of a secret, and only on text (**read**, `shell/app/src/chat_steps.rs:449-489`).
-- Moss saves the list of steps in the chat and does not save pictures. The agent's own program may keep them in its account folder, which backups copy. Phase 2 checks this for each agent.
+- Moss saves the list of steps in the chat and does not save pictures. The live view and the picture on a click card are held in memory and dropped when the card is answered or the view closes. The agent's own program may keep them in its account folder, which backups copy. Phase 2 checks this for each agent.
 
 ### 5.3 The approvals themselves
 
@@ -190,11 +190,19 @@ Ben approves the wording. It is added by the phase that ships the feature, once 
 | Click and type                                                       | Asks once per reply, or for each step | Same                                      |
 
 - **Commands.** Moss can't tell whether a command deletes or sends, so it is an action Moss can't identify. The card shows the full command and scrolls.
-- **Card text.** Today's cards cut a field at 500 characters, hide long words such as many paths, and join lines into one (**read**, `chat_approvals.rs:695`, `agents/src/redact.rs:4-40`). Command, path and file-content fields skip all three. A command over 20,000 characters is refused, because nobody can judge it. The card is saved with the chat, so a password typed in a command is saved too.
+- **Card text.** Today's cards cut a field at 500 characters, hide long words such as many paths, and join lines into one (**read**, `chat_approvals.rs:695`, `agents/src/redact.rs:4-40`). Command, path and file-content fields skip all three. A command over 20,000 characters is refused, because nobody can judge it. Longer file content shows its first 20,000 characters, says how much is left out and opens in full. Control characters and characters that change text direction are shown as visible codes, so a command can't look different from what runs. The card's text is saved with the chat, so a password typed in a command is saved too. Its picture is not (§5.2).
 - **Click and type.** The first step in a reply shows the picture, marks the target and offers "Approve for this reply" and "Approve this step". A person would otherwise answer dozens of cards for one form.
 - "Approve for this reply" is a new kind of permission. It covers clicks and typing only, ends with the reply, and holds even though the chat has read outside content. Today's version never does (§2.1).
 - The card says "Moss can't tell when a click deletes or sends." After "Approve for this reply", a later click in that reply can delete or send with no question. "Ask before deleting" and "Ask before sending" don't see inside a click.
-- **Reading keys.** This is a prompt for known places. A command can read or change the same file, so it is not a wall.
+- **Well-known places.** Phase 1 ships this list and tests each entry. The check uses the real path after following links, on the same open file that is then read or changed, and on both ends of a move.
+
+| Kind                 | At least                                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Startup and services | Shell startup files, desktop autostart, the user's service files, scheduled jobs, Git settings and hooks    |
+| Keys                 | SSH and GPG folders, password stores, browser profiles, cloud and code-host sign-ins, agent sign-in folders |
+| Moss's own           | Its data folder, settings, recovery key, database and program files                                         |
+
+- The list is a prompt and can't be complete. A command can read or change the same file, and several small edits can empty one, so it is not a wall.
 - Everything the tools return marks the chat as holding outside content. The app needs a new source name for it.
 - Cards last 10 minutes, as today, and can be answered from the phone.
 
@@ -226,12 +234,12 @@ Phones are not covered. Their systems don't let one app control others in this w
 
 Each phase needs its mockups approved first. Each one updates the app map (`app-map-rust-server.ts`, `-ai.ts`, `-agents.ts`, `-settings.ts`, `-chat.ts`, and `-notifications.ts` in phase 1), the release note and the live proof on its pull request.
 
-| Phase                            | Contents                                                                          | Verification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Files and commands**, Linux | Three-step switch, helper, file and command tools, cards, notice, Stop            | On a live dev server a person turns it on, reads a file, changes one, deletes one and runs a command, from a desktop and a phone. Each file and command row of §6 that asks is seen asking, and seen running with its check removed. Each row that runs is seen running. With auto-approve on, emptying, replacing and moving onto a file each ask. A two-line command with a long path shows in full, on two lines. A call from a chat with computer use off is refused, also when the agent names the tool directly. A sandboxed agent can't reach the helper. A detached program ends on Stop. A second account gets the message when a person is allowed, not before. Chat's app tools can't change a switch |
-| **2. Screen**, Linux             | Look, click and type, "Approve for this reply", live view, picture test per agent | The §2.2 screen rows are rerun with sockets closed, and the last one is now refused. The click and type row of §6 is seen asking, and the permission ends with the reply. Claude, Codex and OpenCode each read a word from a real picture. A form is filled in on a real X11 desktop and on Wayland. A search of logs, database, job payloads and exports finds no picture. What each agent keeps on disk is written down                                                                                                                                                                                                                                                                                        |
-| **3. macOS and Windows servers** | Permissions, screens for a missing permission, the "off is not a wall" text       | Phase 1 and 2 checks on each system. Stop is tested with a detached program                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **4. Your own computer**         | Helper in the Moss app, turning on, on-screen notice, Stop                        | A member who isn't allowed on the server uses their own computer. The server can't turn it on. With the app's switch off, a step sent by the server is refused                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Phase                            | Contents                                                                          | Verification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Files and commands**, Linux | Three-step switch, helper, file and command tools, cards, notice, Stop            | On a live dev server a person turns it on, reads a file, changes one, deletes one and runs a command, from a desktop and a phone. Each file and command row of §6 that asks is seen asking, and seen running with its check removed. Each row that runs is seen running. With auto-approve on, emptying, replacing and moving onto a file each ask. A two-line command with a long path shows in full, on two lines. A call from a chat with computer use off is refused, also when the agent names the tool directly. A sandboxed agent can't reach the helper. A detached program ends on Stop. A second account gets the message when a person is allowed, and again when the server switch goes back on with that person still allowed. An edit that keeps less than half of a file asks. Every entry in the well-known places list asks, also through a link and as either end of a move. A command with hidden direction characters shows them. Chat's app tools can't change a switch |
+| **2. Screen**, Linux             | Look, click and type, "Approve for this reply", live view, picture test per agent | The §2.2 screen rows are rerun with sockets closed, and the last one is now refused. The click and type row of §6 is seen asking, and the permission ends with the reply. Claude, Codex and OpenCode each read a word from a real picture. A form is filled in on a real X11 desktop and on Wayland. After a click card with a picture is approved, a search of the saved chat, logs, database, job payloads and exports finds no picture. What each agent keeps on disk is written down                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **3. macOS and Windows servers** | Permissions, screens for a missing permission, the "off is not a wall" text       | Phase 1 and 2 checks on each system. Stop is tested with a detached program                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **4. Your own computer**         | Helper in the Moss app, turning on, on-screen notice, Stop                        | A member who isn't allowed on the server uses their own computer. The server can't turn it on. With the app's switch off, a step sent by the server is refused. Stop, on that computer and in the chat, ends a detached program on each system                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 Stop points:
 
@@ -269,22 +277,22 @@ When each person gets their own operating-system account on the server (`2026-12
 
 Drafts are in the mockups folder, and `index.html` there lists them. Each page works at desktop and phone width. The new "Computer use" page sits under This server in Settings.
 
-| #   | Screen                                                         | Phase | Draft file                                                                 |
-| --- | -------------------------------------------------------------- | ----- | -------------------------------------------------------------------------- |
-| 1   | Server switch: off, on with people                             | 1     | `01-server--off.html`, `01-server--on.html`                                |
-| 2   | Server with no desktop, and one that can't close sockets       | 1     | `01-server--no-screen.html`, `01-server--no-wall.html`                     |
-| 3   | Turn-on warning, and allowing a member                         | 1     | `02-turn-on.html`, `02-allow-person.html`                                  |
-| 4   | Assistant page: allowed person, everyone else                  | 1     | `03-assistant--allowed.html`, `03-assistant--member.html`                  |
-| 5   | Message to everyone when a person is allowed                   | 1     | `03-notice.html`                                                           |
-| 6   | Chat: off and on                                               | 1     | `04-chat--off.html`, `04-chat--on.html`                                    |
-| 7   | Cards: command, file change, delete, reading keys              | 1     | `05-command.html`, `05-change-file.html`, `05-delete.html`, `05-keys.html` |
-| 8   | Card: click and type                                           | 2     | `06-click.html`                                                            |
-| 9   | Moss at work, with the live view                               | 2     | `07-working.html`                                                          |
-| 10  | Stopped part way                                               | 1     | `08-stopped.html`                                                          |
-| 11  | Can’t use the screen: in use, locked, model can’t see pictures | 2     | `09-busy.html`, `09-locked.html`, `09-no-pictures.html`                    |
-| 12  | Mac server: off, permission missing                            | 3     | `01-server--mac.html`, `01-server--permission.html`                        |
-| 13  | Choose which computer                                          | 4     | `10-choose-computer.html`                                                  |
-| 14  | Moss app: turning it on, and the notice while in use           | 4     | `11-own-computer.html`, `11-own-computer--in-use.html`                     |
+| #   | Screen                                                                       | Phase | Draft file                                                                 |
+| --- | ---------------------------------------------------------------------------- | ----- | -------------------------------------------------------------------------- |
+| 1   | Server switch: off, on with people                                           | 1     | `01-server--off.html`, `01-server--on.html`                                |
+| 2   | Server with no desktop, and one that can't close sockets                     | 1     | `01-server--no-screen.html`, `01-server--no-wall.html`                     |
+| 3   | Turn-on warning, the same with people already allowed, and allowing a member | 1     | `02-turn-on.html`, `02-turn-on--again.html`, `02-allow-person.html`        |
+| 4   | Assistant page: allowed person, everyone else                                | 1     | `03-assistant--allowed.html`, `03-assistant--member.html`                  |
+| 5   | Message to everyone when a person is allowed                                 | 1     | `03-notice.html`                                                           |
+| 6   | Chat: off and on                                                             | 1     | `04-chat--off.html`, `04-chat--on.html`                                    |
+| 7   | Cards: command, file change, delete, reading keys                            | 1     | `05-command.html`, `05-change-file.html`, `05-delete.html`, `05-keys.html` |
+| 8   | Card: click and type                                                         | 2     | `06-click.html`                                                            |
+| 9   | Moss at work, with the live view                                             | 2     | `07-working.html`                                                          |
+| 10  | Stopped part way                                                             | 1     | `08-stopped.html`                                                          |
+| 11  | Can’t use the screen: in use, locked, model can’t see pictures               | 2     | `09-busy.html`, `09-locked.html`, `09-no-pictures.html`                    |
+| 12  | Mac server: off, permission missing                                          | 3     | `01-server--mac.html`, `01-server--permission.html`                        |
+| 13  | Choose which computer                                                        | 4     | `10-choose-computer.html`                                                  |
+| 14  | Moss app: turning it on, and the notice while in use                         | 4     | `11-own-computer.html`, `11-own-computer--in-use.html`                     |
 
 - Shipped parts are used throughout: the settings rows, switch, dialog, chat drawer, approval card and steps.
 - New parts are the strip above the message box, the "Computer use: off" button beside the model name, the screen picture and live view, the warning block, the computer picker, and the notice on the computer in use. A build adds them to `@moss/ui`.
