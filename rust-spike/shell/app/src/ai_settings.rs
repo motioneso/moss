@@ -135,7 +135,7 @@ pub(crate) async fn view(settings: &Settings, access: &AccessContext) -> anyhow:
             .await
             .is_some_and(|choice| choice.ready);
     Ok(
-        json!({"chatReady":chat_ready,"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2),"authMethod":r.get::<_,String>(3)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2),"needsActivation":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin,"credentialStorageReady":settings.cipher.is_some(),"overrideEnabled":override_enabled,"localSocketsOpen":!moss_agents::confine::status().local_sockets_closed}),
+        json!({"chatReady":chat_ready,"providers":providers.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"address":r.get::<_,Option<String>>(2),"authMethod":r.get::<_,String>(3)})).collect::<Vec<_>>(),"models":models.iter().map(|r|json!({"id":r.get::<_,Uuid>(0),"name":r.get::<_,String>(1),"provider":r.get::<_,String>(2),"needsActivation":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"selectedModelId":selected,"canAddProvider":admin,"credentialStorageReady":settings.cipher.is_some(),"overrideEnabled":override_enabled,"localSocketsOpen":!moss_agents::confine::local_sockets_closed(settings.runner.as_deref())}),
     )
 }
 async fn read(

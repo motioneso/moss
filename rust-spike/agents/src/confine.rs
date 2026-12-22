@@ -97,6 +97,25 @@ pub struct ConfinementStatus {
 }
 
 /// What this OS gives. On Linux it asks the kernel, so an old kernel reports false.
+const SOCKETS_FILE: &str = "runner.sockets";
+
+/// Records in the runner folder whether the agents it starts have local sockets closed.
+pub fn record_local_sockets(root: &std::path::Path, closed: bool) -> std::io::Result<()> {
+    std::fs::write(
+        root.join(SOCKETS_FILE),
+        if closed { "closed" } else { "open" },
+    )
+}
+
+/// Whether agents have local sockets closed. The runner's record decides where there is a runner,
+/// and a missing record counts as open.
+pub fn local_sockets_closed(runner_root: Option<&std::path::Path>) -> bool {
+    match runner_root {
+        Some(root) => std::fs::read_to_string(root.join(SOCKETS_FILE)).is_ok_and(|s| s == "closed"),
+        None => status().local_sockets_closed,
+    }
+}
+
 pub fn status() -> ConfinementStatus {
     #[cfg(target_os = "linux")]
     {
@@ -219,5 +238,24 @@ pub mod linux {
             RulesetStatus::FullyEnforced | RulesetStatus::PartiallyEnforced => Ok(()),
             RulesetStatus::NotEnforced => Err("the kernel did not enforce the rules".into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod socket_record_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_runner_that_recorded_closed_counts_as_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Some(dir.path());
+        assert!(!local_sockets_closed(root), "no record");
+        record_local_sockets(dir.path(), true).unwrap();
+        assert!(local_sockets_closed(root));
+        record_local_sockets(dir.path(), false).unwrap();
+        assert!(
+            !local_sockets_closed(root),
+            "the runner started without a launcher"
+        );
     }
 }

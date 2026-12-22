@@ -273,9 +273,9 @@ Moss has two protections today:
 - **Method: a system call filter.** After the file rules, the launcher stops the agent from creating any local socket. This covers sockets with and without a file path. The supported kernel cannot do this with file rules, and Ubuntu 24.04 refuses the unprivileged private file view.
 - Connected pairs that lead nowhere else still work, so a program can talk to its own child. An agent's tool that opens its own local socket (some build tools do) now fails.
 - The filter also refuses `io_uring`, which can open sockets without the filtered calls, and ends a program that makes 32-bit calls. No open socket passes from Moss to the agent beyond standard input, output and error.
-- **Moss's tool channel** therefore runs over loopback TCP. Any local program can reach the port, so the server answers only the session's random password, read from a file only that account can open. The password never appears in command arguments, logs or prompts.
+- **Moss's tool channel** therefore runs over loopback TCP. Any local program can reach the port, so the server answers only the session's random password, read from a file only that account can open. Moss never puts the password in command arguments, logs or prompts. The agent can read it. It opens only that session's own tools, and Moss removes a whole copy from the agent's output, but not one that is split or re-encoded.
 - **macOS and Windows warning:** "Moss can't keep one person's agent away from another person's sign-in on this computer."
-- A server that cannot filter system calls still runs agents, and Settings warns that one person's agent may be able to reach another person's sign-in.
+- A server that cannot filter system calls, or whose chat runner has no launcher, still runs agents, and Settings warns that one person's agent may be able to reach another person's sign-in.
 
 ### 4.7 Tools and permission for an untested agent
 

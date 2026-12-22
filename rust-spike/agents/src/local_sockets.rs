@@ -22,7 +22,8 @@ pub fn supported() -> bool {
 /// Filters the calling thread and everything it starts, for good. Also closes every inherited
 /// descriptor above standard error, so no socket opened by someone else comes along.
 ///
-/// Returns `Ok(false)` where [`supported`] is false and nothing was changed.
+/// Returns `Ok(false)` where [`supported`] is false. No filter is installed there, and descriptors
+/// are closed only if the kernel can.
 pub fn close() -> Result<bool, String> {
     imp::close()
 }
@@ -145,6 +146,7 @@ mod imp {
 
     pub fn close() -> Result<bool, String> {
         if !supported() {
+            let _ = close_inherited();
             return Ok(false);
         }
         close_inherited()?;
