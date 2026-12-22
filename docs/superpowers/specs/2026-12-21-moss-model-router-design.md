@@ -275,10 +275,11 @@ These follow from the decisions above and are this spec's choices, not separate 
 - A space pin beats an everywhere task-type pin (§4.2, Step 3).
 - Per-space overrides sit in each space's settings inside `/agents`. The space header shows a privacy badge only when access is limited.
 - A space override may tighten a privacy bound and never loosen it (§3, invariant 1).
+- Codex logins need new work before Q3 holds for them. Phase 2c is this spec's proposal for it (§6).
 - A review in a pinned space runs on the pinned provider, because the pin allows no other.
 
 ### Not settled by the record
 
-- **Antigravity logins.** Q3 covers every login subscription, but the Rust app has no Antigravity agent at all today (`runner_config.rs:366`, `:517`). The record does not say whether to add one. Until it exists, Moss cannot use that login in chat or in the background.
+- **Antigravity logins.** Q3 covers every login subscription, but the Rust app has no Antigravity agent at all today (`runner_config.rs:366`, `:517`). The 2026-12-21 answers do not say whether to add one. Until it exists, Moss cannot use that login in chat or in the background.
 - **The `Enclave` class itself.** The ruling removes the check. It does not say whether the middle class should stay once a strict provider pin exists.
 - **Two accounts at one provider.** The record does not say whether a pin may move between a subscription and an API key for the same provider. Until ruled, a pin that names one route stays on that route.
