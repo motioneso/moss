@@ -1117,4 +1117,95 @@ pub const QUERIES: &[(&str, &str)] = &[
     WHERE owner_user_id = $1::uuid
     ORDER BY space_id, note_id"#,
     ),
+    (
+        "aiRoutingPolicies",
+        r#"SELECT
+      id::text AS id,
+      owner_user_id::text AS "ownerUserId",
+      space_id AS "spaceId",
+      task_type AS "taskType",
+      max_privacy AS "maxPrivacy",
+      min_effort AS "minEffort",
+      pin_provider AS "pinProvider",
+      pin_route_source AS "pinRouteSource",
+      pin_route_id::text AS "pinRouteId",
+      pin_logical_model_id AS "pinLogicalModelId",
+      pin_effort AS "pinEffort",
+      updated_at AS "updatedAt"
+    FROM app.ai_routing_policies
+    WHERE owner_user_id = $1::uuid
+    ORDER BY space_id, task_type, id"#,
+    ),
+    (
+        "aiDecisionReceipts",
+        r#"SELECT
+      decision_id::text AS "decisionId",
+      parent_decision_id::text AS "parentDecisionId",
+      retry_reason AS "retryReason",
+      owner_user_id::text AS "ownerUserId",
+      space_id AS "spaceId",
+      task_type AS "taskType",
+      invocation_mode AS "invocationMode",
+      policy_version AS "policyVersion",
+      effective_privacy_class AS "effectivePrivacyClass",
+      chosen_route_source AS "chosenRouteSource",
+      chosen_route_id::text AS "chosenRouteId",
+      chosen_logical_model_id AS "chosenLogicalModelId",
+      chosen_provider_model_id AS "chosenProviderModelId",
+      chosen_effort AS "chosenEffort",
+      shadow_choice_json AS "shadowChoiceJson",
+      ab_experiment_id::text AS "abExperimentId",
+      ab_arm AS "abArm",
+      usage_snapshot_json AS "usageSnapshotJson",
+      candidates_json AS "candidatesJson",
+      rejected_counts_json AS "rejectedCountsJson",
+      created_at AS "createdAt"
+    FROM app.ai_decision_receipts
+    WHERE owner_user_id = $1::uuid
+    ORDER BY created_at, decision_id"#,
+    ),
+    (
+        "aiSpendLedger",
+        r#"SELECT
+      id::text AS id,
+      owner_user_id::text AS "ownerUserId",
+      decision_id::text AS "decisionId",
+      route_source AS "routeSource",
+      route_id::text AS "routeId",
+      logical_model_id AS "logicalModelId",
+      tokens_in_fresh AS "tokensInFresh",
+      tokens_in_cached AS "tokensInCached",
+      tokens_out AS "tokensOut",
+      tokens_reasoning AS "tokensReasoning",
+      estimated_usd::text AS "estimatedUsd",
+      source,
+      external_call_id AS "externalCallId",
+      occurred_at AS "occurredAt"
+    FROM app.ai_spend_ledger
+    WHERE owner_user_id = $1::uuid
+    ORDER BY occurred_at, id"#,
+    ),
+    (
+        "aiTaskOutcomes",
+        r#"SELECT
+      id::text AS id,
+      owner_user_id::text AS "ownerUserId",
+      decision_id::text AS "decisionId",
+      logical_model_id AS "logicalModelId",
+      route_source AS "routeSource",
+      route_id::text AS "routeId",
+      task_type AS "taskType",
+      effort,
+      outcome,
+      failure_code AS "failureCode",
+      duration_ms AS "durationMs",
+      review_rounds AS "reviewRounds",
+      gate_passed AS "gatePassed",
+      tokens,
+      user_signal AS "userSignal",
+      created_at AS "createdAt"
+    FROM app.ai_task_outcomes
+    WHERE owner_user_id = $1::uuid
+    ORDER BY created_at, id"#,
+    ),
 ];

@@ -432,6 +432,10 @@ pub async fn build_archive_with(
                 ("providers", take("aiProviderConfigs")),
                 ("models", take("aiConfiguredModels")),
                 ("assistantActionRequests", take("aiAssistantActionRequests")),
+                ("routingPolicies", take("aiRoutingPolicies")),
+                ("decisionReceipts", take("aiDecisionReceipts")),
+                ("spendLedger", take("aiSpendLedger")),
+                ("taskOutcomes", take("aiTaskOutcomes")),
             ]),
         ),
         (

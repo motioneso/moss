@@ -185,7 +185,16 @@ describe("AI provider foundation", () => {
       "app.moss_action_audit_log",
       "app.moss_error_log",
       "app.moss_model_activity_log",
-      "app.moss_activity_detail"
+      "app.moss_activity_detail",
+      "app.ai_logical_models",
+      "app.ai_instance_routing_defaults",
+      "app.ai_router_experiments",
+      "app.ai_route_allowances",
+      "app.ai_spend_ledger",
+      "app.ai_route_spend_totals",
+      "app.ai_routing_policies",
+      "app.ai_decision_receipts",
+      "app.ai_task_outcomes"
     ]);
     expect(manifest?.settings?.[0]).toMatchObject({
       id: "ai.user-settings",
