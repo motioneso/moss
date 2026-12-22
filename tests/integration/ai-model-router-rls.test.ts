@@ -205,14 +205,14 @@ describe("0378_ai_model_router", () => {
 
     for (const table of ownerOnlyTables) {
       const own = await asActor(app, memberB, `SELECT 1 FROM app.${table}`);
-      expect(own.rowCount, `${table} owner`).toBe(1);
+      expect.soft(own.rowCount, `${table} owner`).toBe(1);
       for (const [client, role] of [
         [app, "app"],
         [worker, "worker"]
       ] as const) {
         for (const other of [memberC, adminA, adminD]) {
           const seen = await asActor(client, other, `SELECT 1 FROM app.${table}`);
-          expect(seen.rowCount, `${table} ${role} ${other}`).toBe(0);
+          expect.soft(seen.rowCount, `${table} ${role} ${other}`).toBe(0);
         }
       }
     }

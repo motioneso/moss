@@ -47,6 +47,14 @@ async fn connect_root() -> Client {
     root
 }
 
+/// Export section, the field holding the mark, and the mark's prefix.
+const ROUTER_MARKS: [(&str, &str, &str); 4] = [
+    ("routingPolicies", "spaceId", "POLICY"),
+    ("decisionReceipts", "taskType", "RECEIPT"),
+    ("spendLedger", "externalCallId", "SPEND"),
+    ("taskOutcomes", "taskType", "OUTCOME"),
+];
+
 async fn plant(root: &Client, who: &Person) {
     let id = who.id;
     let t = &who.tag;
@@ -92,6 +100,36 @@ async fn plant(root: &Client, who: &Person) {
     root.execute(
         "INSERT INTO app.better_auth_sessions(expires_at,token,user_id) VALUES(now()+interval '1 day',$1,$2)",
         &[&format!("SESSTOKEN-{t}"), &id],
+    )
+    .await
+    .unwrap();
+    // Model router records, each carrying this person's mark.
+    let (decision, route) = (Uuid::new_v4(), Uuid::new_v4());
+    root.execute(
+        "INSERT INTO app.ai_routing_policies(owner_user_id,space_id,max_privacy) VALUES($1,$2,'cloud')",
+        &[&id, &format!("POLICY-{t}-MARK")],
+    )
+    .await
+    .unwrap();
+    root.execute(
+        "INSERT INTO app.ai_decision_receipts(decision_id,owner_user_id,task_type,invocation_mode,policy_version,\
+         effective_privacy_class,chosen_route_source,chosen_route_id,chosen_provider_model_id) \
+         VALUES($1,$2,$3,'interactive',1,'cloud','agent_user',$4,'m')",
+        &[&decision, &id, &format!("RECEIPT-{t}-MARK"), &route],
+    )
+    .await
+    .unwrap();
+    root.execute(
+        "INSERT INTO app.ai_spend_ledger(owner_user_id,route_source,route_id,estimated_usd,source,external_call_id) \
+         VALUES($1,'agent_user',$2,1,'agent_runner',$3)",
+        &[&id, &route, &format!("SPEND-{t}-MARK")],
+    )
+    .await
+    .unwrap();
+    root.execute(
+        "INSERT INTO app.ai_task_outcomes(owner_user_id,decision_id,route_source,route_id,task_type,outcome) \
+         VALUES($1,$2,'agent_user',$3,$4,'ok')",
+        &[&id, &decision, &route, &format!("OUTCOME-{t}-MARK")],
     )
     .await
     .unwrap();
@@ -314,6 +352,13 @@ async fn build_writes_the_owners_archive_and_nothing_of_anyone_else_or_any_secre
         archive["sections"]["ai_metadata"]["providers"][0]["displayName"],
         format!("PROVIDER-{tag}-MARK")
     );
+    for (section, field, mark) in ROUTER_MARKS {
+        assert_eq!(
+            archive["sections"]["ai_metadata"][section][0][field],
+            format!("{mark}-{tag}-MARK"),
+            "{section}"
+        );
+    }
     assert_eq!(
         archive["sections"]["module_kv"][0]["value"],
         format!("KV-{tag}-MARK")
@@ -423,6 +468,30 @@ async fn the_isolation_and_secret_checks_fail_when_a_guard_is_removed() {
         text.contains(&b_task),
         "control: without both guards the second person's task must appear"
     );
+
+    // Each router query needs its owner filter whenever row security is not in force.
+    for (query, mark) in [
+        ("aiRoutingPolicies", "POLICY"),
+        ("aiDecisionReceipts", "RECEIPT"),
+        ("aiSpendLedger", "SPEND"),
+        ("aiTaskOutcomes", "OUTCOME"),
+    ] {
+        let theirs = format!("{mark}-{}-MARK", f.b.tag);
+        let broken = without_owner_filter(query);
+        let text = f.archive_as_worker(&borrowed(&broken), f.a.id).await;
+        assert!(!text.contains(&theirs), "row security should hide {query}");
+        let text = build_archive_with(
+            &borrowed(&broken),
+            &f.root,
+            &auth,
+            f.a.id,
+            Utc::now(),
+            &OwnedNotes::unavailable(),
+        )
+        .await
+        .unwrap();
+        assert!(text.contains(&theirs), "control: {query} must leak");
+    }
 
     // Another person's vault read into this person's archive shows up in the decoded bytes.
     let lent = {
