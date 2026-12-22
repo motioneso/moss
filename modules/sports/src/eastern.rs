@@ -8,21 +8,33 @@ const HOUR_MS: i64 = 3_600_000;
 
 fn nth_sunday(year: i32, month: u32, nth: u32) -> NaiveDate {
     let first = NaiveDate::from_ymd_opt(year, month, 1).expect("valid month");
-    let to_sunday = (7 + Weekday::Sun.num_days_from_monday() as i64 - first.weekday().num_days_from_monday() as i64) % 7;
+    let to_sunday = (7 + Weekday::Sun.num_days_from_monday() as i64
+        - first.weekday().num_days_from_monday() as i64)
+        % 7;
     first + Duration::days(to_sunday + 7 * (nth as i64 - 1))
 }
 
 fn utc_ms(day: NaiveDate, hour: i64) -> i64 {
-    Utc.from_utc_datetime(&day.and_hms_opt(0, 0, 0).expect("midnight")).timestamp_millis() + hour * HOUR_MS
+    Utc.from_utc_datetime(&day.and_hms_opt(0, 0, 0).expect("midnight"))
+        .timestamp_millis()
+        + hour * HOUR_MS
 }
 
 /// Hours Eastern is behind UTC at this instant, 4 in daylight time and 5 otherwise.
 pub fn offset_hours(now_ms: i64) -> i64 {
-    let year = Utc.timestamp_millis_opt(now_ms).single().map(|t| t.year()).unwrap_or(1970);
+    let year = Utc
+        .timestamp_millis_opt(now_ms)
+        .single()
+        .map(|t| t.year())
+        .unwrap_or(1970);
     // 02:00 EST is 07:00 UTC. 02:00 EDT is 06:00 UTC.
     let starts = utc_ms(nth_sunday(year, 3, 2), 7);
     let ends = utc_ms(nth_sunday(year, 11, 1), 6);
-    if now_ms >= starts && now_ms < ends { 4 } else { 5 }
+    if now_ms >= starts && now_ms < ends {
+        4
+    } else {
+        5
+    }
 }
 
 /// The Eastern calendar day of an instant, as YYYY-MM-DD.

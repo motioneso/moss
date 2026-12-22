@@ -109,7 +109,8 @@ export const aiModuleManifest = {
       // #3065: a server-resolved read can require confirmation without becoming a write.
       "sql/0289_ai_read_action_approval.sql",
       "sql/0296_ai_action_origin_and_timeout.sql",
-      "sql/0298_ai_action_outcome_delivery.sql"
+      "sql/0298_ai_action_outcome_delivery.sql",
+      "sql/0378_ai_model_router.sql"
     ],
     migrationDirectories: ["packages/ai/sql"],
     ownedTables: [
@@ -119,7 +120,16 @@ export const aiModuleManifest = {
       "app.moss_action_audit_log",
       "app.moss_error_log",
       "app.moss_model_activity_log",
-      "app.moss_activity_detail"
+      "app.moss_activity_detail",
+      "app.ai_logical_models",
+      "app.ai_instance_routing_defaults",
+      "app.ai_router_experiments",
+      "app.ai_route_allowances",
+      "app.ai_spend_ledger",
+      "app.ai_route_spend_totals",
+      "app.ai_routing_policies",
+      "app.ai_decision_receipts",
+      "app.ai_task_outcomes"
     ]
   },
   settings: [
