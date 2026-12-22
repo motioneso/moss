@@ -452,9 +452,7 @@ mod tests {
                 switch: Some(SwitchFacts {
                     key: sw["key"].as_str().unwrap().into(),
                     open_recipients: sw["openRecipients"].as_bool().unwrap_or(false),
-                    open_recipients_field: sw["openRecipientsField"]
-                        .as_str()
-                        .map(str::to_owned),
+                    open_recipients_field: sw["openRecipientsField"].as_str().map(str::to_owned),
                 }),
                 ..tool(Risk::Outbound)
             }
@@ -520,7 +518,10 @@ mod tests {
         };
         // An outside tool with no approval group, then one whose group allows automatic running.
         assert_eq!(route(&outside(None), &yolo), Route::YoloConfirm);
-        assert_eq!(route(&outside(auto_group.clone()), &yolo), Route::YoloConfirm);
+        assert_eq!(
+            route(&outside(auto_group.clone()), &yolo),
+            Route::YoloConfirm
+        );
         // A send already sorted as safe still asks with auto-approve off.
         let sorted = CallFacts {
             sorted_safe: true,
@@ -541,14 +542,29 @@ mod tests {
             route(&tool(risk), &call)
         };
         for on in [None, Some(true)] {
-            assert_eq!(ask(Risk::Destructive, on, Some(false), true), Route::YoloConfirm);
-            assert_eq!(ask(Risk::Outbound, Some(false), on, true), Route::YoloConfirm);
+            assert_eq!(
+                ask(Risk::Destructive, on, Some(false), true),
+                Route::YoloConfirm
+            );
+            assert_eq!(
+                ask(Risk::Outbound, Some(false), on, true),
+                Route::YoloConfirm
+            );
         }
-        assert_eq!(ask(Risk::Destructive, Some(false), None, true), Route::YoloRun);
+        assert_eq!(
+            ask(Risk::Destructive, Some(false), None, true),
+            Route::YoloRun
+        );
         assert_eq!(ask(Risk::Outbound, None, Some(false), true), Route::YoloRun);
         // Auto-approve off: the rules for a change apply.
-        assert_eq!(ask(Risk::Destructive, Some(false), None, false), Route::AutoRun);
-        assert_eq!(ask(Risk::Outbound, None, Some(false), false), Route::AutoRun);
+        assert_eq!(
+            ask(Risk::Destructive, Some(false), None, false),
+            Route::AutoRun
+        );
+        assert_eq!(
+            ask(Risk::Outbound, None, Some(false), false),
+            Route::AutoRun
+        );
     }
 
     #[test]

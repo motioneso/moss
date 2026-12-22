@@ -6,7 +6,89 @@ use crate::{
 use access_context::AccessContext;
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
+/// The host's own folder beside the module folders. No module id can start with `_`.
+const OWN_DIR: &str = "_moss";
+const ASK_BEFORE: &str = "host/ask-before.json";
+
+/// The two changes a person can have Moss ask about first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskKind {
+    Delete,
+    Send,
+}
+impl AskKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Delete => "delete",
+            Self::Send => "send",
+        }
+    }
+    /// The switch that covers a module tool of this risk.
+    pub(crate) fn of_risk(risk: &str) -> Option<Self> {
+        match risk {
+            "destructive" => Some(Self::Delete),
+            "outbound" => Some(Self::Send),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct AskBefore {
+    pub delete: bool,
+    pub send: bool,
+}
+impl Default for AskBefore {
+    fn default() -> Self {
+        Self {
+            delete: true,
+            send: true,
+        }
+    }
+}
+impl AskBefore {
+    pub fn asks(self, kind: AskKind) -> bool {
+        match kind {
+            AskKind::Delete => self.delete,
+            AskKind::Send => self.send,
+        }
+    }
+}
+
 impl ServicePorts {
+    fn own_store(&self, access: &AccessContext) -> Result<vault::VaultContext> {
+        let dir = self.files.create_subdir(OWN_DIR)?;
+        let store = vault::VaultContext::for_module_files(&dir, access)?;
+        store.create_dir("host")?;
+        Ok(store)
+    }
+    fn saved_asks(&self, access: &AccessContext) -> Result<Value> {
+        match self.own_store(access)?.read(ASK_BEFORE) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(vault::VaultError::NotFound(_)) => Ok(Value::Null),
+            Err(error) => Err(error.into()),
+        }
+    }
+    /// A switch is off only when the person saved it off. Missing or unreadable reads as on.
+    pub fn ask_before(&self, access: &AccessContext) -> AskBefore {
+        let saved = self.saved_asks(access).unwrap_or(Value::Null);
+        let on = |kind: AskKind| saved[kind.name()].as_bool().unwrap_or(true);
+        AskBefore {
+            delete: on(AskKind::Delete),
+            send: on(AskKind::Send),
+        }
+    }
+    pub fn set_ask_before(&self, access: &AccessContext, kind: AskKind, ask: bool) -> Result<()> {
+        let _guard = self.serial_lock()?;
+        let mut next = self.ask_before(access);
+        match kind {
+            AskKind::Delete => next.delete = ask,
+            AskKind::Send => next.send = ask,
+        }
+        self.own_store(access)?
+            .write(ASK_BEFORE, &serde_json::to_vec(&next)?)?;
+        Ok(())
+    }
     pub(crate) fn chat_policy(
         &self,
         module: &str,

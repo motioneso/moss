@@ -4,6 +4,7 @@
 //! Rust talks to it directly. Command and file-change approvals arrive as server requests and
 //! are answered with `accept` or `decline`. Codex keeps its own OS sandbox underneath.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -18,6 +19,8 @@ pub struct CodexSession {
     approver: Approver,
     thread_id: String,
     pub model: String,
+    /// Files removed by each `fileChange` item, by item id.
+    deletes: HashMap<String, Vec<String>>,
 }
 
 /// A TOML string literal. JSON string escapes are valid TOML basic-string escapes.
@@ -88,6 +91,7 @@ impl CodexSession {
             approver,
             thread_id,
             model,
+            deletes: HashMap::new(),
         })
     }
 
@@ -123,6 +127,12 @@ impl CodexSession {
                         text_out.push_str(d);
                     }
                     "item/started" => {
+                        let removed = deleted_paths(&params["item"]);
+                        if let Some(id) = params["item"]["id"].as_str() {
+                            if !removed.is_empty() {
+                                self.deletes.insert(id.into(), removed);
+                            }
+                        }
                         if let Some(name) = tool_name_of(&params["item"]) {
                             events(AgentEvent::ToolStarted {
                                 id: params["item"]["id"].as_str().unwrap_or_default().into(),
@@ -187,6 +197,9 @@ impl CodexSession {
     }
 
     async fn answer(&mut self, id: Value, method: &str, params: &Value) -> Result<(), AgentError> {
+        let removed = self
+            .deletes
+            .get(params["itemId"].as_str().unwrap_or_default());
         let (tool, input) = match method {
             "item/commandExecution/requestApproval" => {
                 ("Bash", json!({"command": params["command"]}))
@@ -207,11 +220,18 @@ impl CodexSession {
                     .await;
             }
         };
+        let paths = crate::policy::paths_in(&input);
+        // Added after the paths are read, so naming the files never changes the folder rules.
+        let mut input = input;
+        if let Some(removed) = removed {
+            input["deletes"] = json!(removed);
+        }
         let ask = PermissionAsk {
             tool_name: Some(tool.into()),
             tool_call_id: params["itemId"].as_str().unwrap_or_default().into(),
             title: params["reason"].as_str().unwrap_or(tool).into(),
-            paths: crate::policy::paths_in(&input),
+            deletes: removed.is_some(),
+            paths,
             raw_input: input,
         };
         let decision = match (self.approver)(ask).await {
@@ -228,6 +248,17 @@ impl CodexSession {
     pub async fn shutdown(self) {
         self.rpc.lines.shutdown().await
     }
+}
+
+/// The files a `fileChange` item removes.
+fn deleted_paths(item: &Value) -> Vec<String> {
+    item["changes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|change| change["kind"]["type"] == "delete")
+        .filter_map(|change| change["path"].as_str().map(str::to_string))
+        .collect()
 }
 
 fn tool_name_of(item: &Value) -> Option<String> {

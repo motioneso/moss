@@ -70,6 +70,8 @@ pub struct PermissionAsk {
     pub title: String,
     pub raw_input: Value,
     pub paths: Vec<String>,
+    /// The agent's own protocol reports this call as deleting something.
+    pub deletes: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
