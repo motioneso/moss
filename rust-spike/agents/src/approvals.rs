@@ -101,6 +101,12 @@ pub struct CallFacts {
     /// For a switched tool: this call sends to an address Moss chose.
     #[serde(default)]
     pub open_recipients: bool,
+    /// The person's "Ask before deleting" switch. Missing reads as on.
+    #[serde(default)]
+    pub ask_delete: Option<bool>,
+    /// The person's "Ask before sending" switch. Missing reads as on.
+    #[serde(default)]
+    pub ask_send: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -224,13 +230,39 @@ pub fn route(tool: &ToolFacts, call: &CallFacts) -> Route {
             SwitchedDecision::Run => Route::AutoRun,
         };
     }
+    // Deletes and sends ask, under YOLO too, while the person's switch is on. A tool marked
+    // `confirm_under_yolo` has its own reason to ask, which no switch lifts.
+    let ask = match tool.risk {
+        Risk::Destructive => Some(call.ask_delete),
+        Risk::Outbound => Some(call.ask_send),
+        _ => None,
+    };
+    let Some(ask) = ask else {
+        return route_change(tool, call);
+    };
+    if ask.unwrap_or(true) || tool.confirm_under_yolo {
+        return if call.yolo {
+            Route::YoloConfirm
+        } else {
+            Route::Confirm
+        };
+    }
+    // Switch off: the call is treated like any other change.
+    let change = ToolFacts {
+        risk: Risk::Write,
+        ..tool.clone()
+    };
+    route_change(&change, call)
+}
+
+/// The rules for a call no switch decides.
+fn route_change(tool: &ToolFacts, call: &CallFacts) -> Route {
     let yolo = tool.risk != Risk::Read && call.yolo;
     let yolo_runs =
         yolo && !call.confirm_override && family_allows_auto_run(tool, call.per_call_resolved);
     if yolo {
         // Ben's 2026-10-11 ruling (#3417) & F116 §3.4: YOLO beats the outside-content mark for
-        // writes, while destructive actions, outbound sends, and explicit confirmation overrides
-        // still ask (`YoloConfirm`).
+        // writes, while explicit confirmation overrides still ask (`YoloConfirm`).
         return if yolo_runs {
             Route::YoloRun
         } else {
@@ -468,5 +500,86 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(route(&reply_all, &reply_all_call), Route::AutoRun);
+    }
+
+    #[test]
+    fn a_send_asks_however_it_is_classed() {
+        let outside = |family: Option<Option<FamilyFacts>>| ToolFacts {
+            is_external: true,
+            family,
+            ..tool(Risk::Outbound)
+        };
+        let auto_group = Some(Some(FamilyFacts {
+            default_tier: Tier::TrustedAuto,
+            allowed_tiers: vec![Tier::TrustedAuto],
+            stored_tier: None,
+        }));
+        let yolo = CallFacts {
+            yolo: true,
+            ..Default::default()
+        };
+        // An outside tool with no approval group, then one whose group allows automatic running.
+        assert_eq!(route(&outside(None), &yolo), Route::YoloConfirm);
+        assert_eq!(route(&outside(auto_group.clone()), &yolo), Route::YoloConfirm);
+        // A send already sorted as safe still asks with auto-approve off.
+        let sorted = CallFacts {
+            sorted_safe: true,
+            ..Default::default()
+        };
+        assert_eq!(route(&outside(auto_group), &sorted), Route::Confirm);
+    }
+
+    #[test]
+    fn each_switch_off_lifts_only_its_own_kind() {
+        let ask = |risk, ask_delete, ask_send, yolo| {
+            let call = CallFacts {
+                ask_delete,
+                ask_send,
+                yolo,
+                ..Default::default()
+            };
+            route(&tool(risk), &call)
+        };
+        for on in [None, Some(true)] {
+            assert_eq!(ask(Risk::Destructive, on, Some(false), true), Route::YoloConfirm);
+            assert_eq!(ask(Risk::Outbound, Some(false), on, true), Route::YoloConfirm);
+        }
+        assert_eq!(ask(Risk::Destructive, Some(false), None, true), Route::YoloRun);
+        assert_eq!(ask(Risk::Outbound, None, Some(false), true), Route::YoloRun);
+        // Auto-approve off: the rules for a change apply.
+        assert_eq!(ask(Risk::Destructive, Some(false), None, false), Route::AutoRun);
+        assert_eq!(ask(Risk::Outbound, None, Some(false), false), Route::AutoRun);
+    }
+
+    #[test]
+    fn a_switch_off_keeps_every_other_reason_to_ask() {
+        let off = CallFacts {
+            ask_delete: Some(false),
+            ask_send: Some(false),
+            ..Default::default()
+        };
+        for risk in [Risk::Destructive, Risk::Outbound] {
+            let tainted = CallFacts {
+                tainted: true,
+                ..off.clone()
+            };
+            assert_eq!(route(&tool(risk), &tainted), Route::Confirm);
+            let asked = CallFacts {
+                yolo: true,
+                confirm_override: true,
+                ..off.clone()
+            };
+            assert_eq!(route(&tool(risk), &asked), Route::YoloConfirm);
+            let marked = ToolFacts {
+                confirm_under_yolo: true,
+                ..tool(risk)
+            };
+            let yolo = CallFacts {
+                yolo: true,
+                ..off.clone()
+            };
+            assert_eq!(route(&marked, &yolo), Route::YoloConfirm);
+            assert_eq!(route(&marked, &off), Route::Confirm);
+        }
     }
 }
