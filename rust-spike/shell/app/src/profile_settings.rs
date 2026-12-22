@@ -371,10 +371,7 @@ pub fn patch_task_colors(current: &Value, patch: &Map<String, Value>) -> Result<
             }
             Value::String(s) => {
                 let hex = valid_hex_color(s).ok_or_else(|| {
-                    ApiError::http(
-                        400,
-                        "Task colours must be 6-digit hex codes like #2f8f4e",
-                    )
+                    ApiError::http(400, "Task colours must be 6-digit hex codes like #2f8f4e")
                 })?;
                 next.insert(key.clone(), Value::String(hex));
             }
@@ -660,8 +657,8 @@ mod tests {
         assert_eq!(merged["working"], "#d4961a");
         assert!(merged["needsYou"].is_null());
 
-        let cleared = patch_task_colors(&merged, json!({ "working": null }).as_object().unwrap())
-            .unwrap();
+        let cleared =
+            patch_task_colors(&merged, json!({ "working": null }).as_object().unwrap()).unwrap();
         assert_eq!(cleared["ready"], "#2f8f4e");
         assert!(cleared["working"].is_null());
 

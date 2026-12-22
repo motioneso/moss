@@ -4,6 +4,9 @@ use crate::runner::plain_facts;
 use crate::turn_tools::TurnTools;
 use tokio::time::{timeout, Duration};
 
+type Waiters =
+    std::sync::Arc<std::sync::Mutex<Vec<(String, tokio::sync::oneshot::Sender<Answer>)>>>;
+
 fn deny() -> Confirm {
     Arc::new(|_, _| Box::pin(async { Ok(Answer::Deny) }))
 }
@@ -279,11 +282,10 @@ async fn preparation_failure_reaches_the_model_without_execution_or_a_false_deni
 
 #[tokio::test]
 async fn concurrent_calls_reach_confirm_together_without_head_of_line_blocking() {
-    use std::sync::{Arc as StdArc, Mutex as StdMutex};
+    use std::sync::Arc as StdArc;
     let dir = tempfile::tempdir().unwrap();
     let host = StdArc::new(ProbeHost(probe_tool(crate::approvals::Risk::Write)));
-    let waiters: StdArc<StdMutex<Vec<(String, tokio::sync::oneshot::Sender<Answer>)>>> =
-        StdArc::default();
+    let waiters: Waiters = StdArc::default();
     let notify = StdArc::new(tokio::sync::Notify::new());
     let waiters_cb = waiters.clone();
     let notify_cb = notify.clone();

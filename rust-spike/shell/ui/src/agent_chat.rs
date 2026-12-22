@@ -70,7 +70,7 @@ fn program_label(program: &str) -> String {
         "codex" => "Codex".into(),
         "opencode" => "OpenCode".into(),
         "gemini" | "agy" => "Gemini".into(),
-        other if other.is_empty() => String::new(),
+        "" => String::new(),
         _ => program.to_string(),
     }
 }
@@ -107,9 +107,7 @@ async fn send_agent_message(key: &str, text: &str) -> Result<(), String> {
 }
 
 #[component]
-pub fn AgentChatView(
-    #[prop(into)] active: Signal<ActiveAgentChat>,
-) -> impl IntoView {
+pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl IntoView {
     let data = RwSignal::new(None::<AgentChatViewData>);
     let load_error = RwSignal::new(None::<String>);
     let send_error = RwSignal::new(None::<String>);

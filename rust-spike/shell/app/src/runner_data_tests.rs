@@ -1378,7 +1378,10 @@ mod socket {
             },
             store.clone(),
         );
-        assert!(Limits::default().turn.is_none(), "default has no hard time cap");
+        assert!(
+            Limits::default().turn.is_none(),
+            "default has no hard time cap"
+        );
         data.send_message(&SendMessage {
             text: "Match November receipts to card payments".into(),
             ..Default::default()
@@ -1476,7 +1479,10 @@ mod socket {
         assert_eq!(saved_job.state, JobState::Stopped);
         assert_eq!(saved_job.status_text.as_deref(), Some("Stopped"));
         assert!(
-            !store.notices().iter().any(|(_, _, kind)| kind == "finished"),
+            !store
+                .notices()
+                .iter()
+                .any(|(_, _, kind)| kind == "finished"),
             "stopping a job must not emit a finished notification"
         );
         task.join().unwrap();
@@ -1513,7 +1519,14 @@ mod socket {
                 .is_some()
         });
         assert_eq!(
-            warned.active_job.as_ref().unwrap().warning.as_ref().unwrap().kind,
+            warned
+                .active_job
+                .as_ref()
+                .unwrap()
+                .warning
+                .as_ref()
+                .unwrap()
+                .kind,
             JobWarningKind::Costly
         );
 
@@ -1599,7 +1612,10 @@ mod socket {
 
             // Turn 3 (steered continuation): receives steering instruction and completes.
             let mut r3 = Runner::accept(&listener);
-            assert!(r3.chat["text"].as_str().unwrap().contains("Change course to Tuesday"));
+            assert!(r3.chat["text"]
+                .as_str()
+                .unwrap()
+                .contains("Change course to Tuesday"));
             r3.send(json!({"event":"done","text":"Steered to Tuesday"}));
         });
 
@@ -1662,13 +1678,20 @@ mod socket {
             })
             .unwrap();
         assert!(
-            steered.running || steered.messages.iter().any(|m| m.text == "Steered to Tuesday"),
+            steered.running
+                || steered
+                    .messages
+                    .iter()
+                    .any(|m| m.text == "Steered to Tuesday"),
             "steer must either still be running turn 3 or already show its reply"
         );
         let final_thread = wait_for(&data, "steered reply", |t| {
             !t.running && t.messages.iter().any(|m| m.text == "Steered to Tuesday")
         });
-        assert!(final_thread.messages.iter().any(|m| m.text == "Steered to Tuesday"));
+        assert!(final_thread
+            .messages
+            .iter()
+            .any(|m| m.text == "Steered to Tuesday"));
         task.join().unwrap();
     }
 
@@ -1700,7 +1723,10 @@ mod socket {
             assert_eq!(queued.queued.len(), 1);
             let stopped = data.stop_chat_turn(ME).unwrap();
             assert!(!stopped.running);
-            assert!(stopped.queued.is_empty(), "Stop must drop pending queued messages");
+            assert!(
+                stopped.queued.is_empty(),
+                "Stop must drop pending queued messages"
+            );
             task.join().unwrap();
         }
 
@@ -1809,7 +1835,10 @@ mod socket {
             fn open_side_chat(&self) -> Result<crate::chat_saved::View, String> {
                 self.inner.open_side_chat()
             }
-            fn select(&self, thread: uuid::Uuid) -> Result<Option<crate::chat_saved::View>, String> {
+            fn select(
+                &self,
+                thread: uuid::Uuid,
+            ) -> Result<Option<crate::chat_saved::View>, String> {
                 self.inner.select(thread)
             }
             fn load_queued_message(
@@ -1920,13 +1949,21 @@ mod socket {
             fn open_side_chat(&self) -> Result<crate::chat_saved::View, String> {
                 self.inner.open_side_chat()
             }
-            fn select(&self, thread: uuid::Uuid) -> Result<Option<crate::chat_saved::View>, String> {
+            fn select(
+                &self,
+                thread: uuid::Uuid,
+            ) -> Result<Option<crate::chat_saved::View>, String> {
                 self.inner.select(thread)
             }
-            fn enqueue_queued_message(&self, text: &str) -> Result<(uuid::Uuid, uuid::Uuid), String> {
+            fn enqueue_queued_message(
+                &self,
+                text: &str,
+            ) -> Result<(uuid::Uuid, uuid::Uuid), String> {
                 self.inner.enqueue_queued_message(text)
             }
-            fn list_queued_messages(&self) -> Result<Vec<moss_shell_contract::QueuedMessage>, String> {
+            fn list_queued_messages(
+                &self,
+            ) -> Result<Vec<moss_shell_contract::QueuedMessage>, String> {
                 self.inner.list_queued_messages()
             }
             fn load_queued_message(
@@ -1966,7 +2003,9 @@ mod socket {
             entered_tx: Mutex::new(Some(entered_tx)),
             release_rx: Mutex::new(release_rx),
         });
-        let (_, msg_id) = store.enqueue_queued_message("Queued during race check").unwrap();
+        let (_, msg_id) = store
+            .enqueue_queued_message("Queued during race check")
+            .unwrap();
         let data = Arc::new(RunnerShellData::with_store(
             rig.root.clone(),
             ME.into(),
@@ -2058,7 +2097,10 @@ mod socket {
             fn open_side_chat(&self) -> Result<crate::chat_saved::View, String> {
                 self.inner.open_side_chat()
             }
-            fn select(&self, thread: uuid::Uuid) -> Result<Option<crate::chat_saved::View>, String> {
+            fn select(
+                &self,
+                thread: uuid::Uuid,
+            ) -> Result<Option<crate::chat_saved::View>, String> {
                 self.inner.select(thread)
             }
             fn load_queued_message(
@@ -2100,7 +2142,10 @@ mod socket {
         assert_eq!(outcome, Start::Unclaimed);
         assert_eq!(store.queued.lock().unwrap().len(), 1);
         assert_eq!(data.chat_thread().queued.len(), 1);
-        assert_eq!(data.chat_thread().queued[0].text, "Do not lose this message");
+        assert_eq!(
+            data.chat_thread().queued[0].text,
+            "Do not lose this message"
+        );
     }
 }
 

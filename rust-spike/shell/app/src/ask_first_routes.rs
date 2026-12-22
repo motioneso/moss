@@ -109,10 +109,8 @@ pub(crate) async fn ensure_email_draft_policy_folded(
     };
     let inst = installer.clone();
     let acc = access.clone();
-    let _ = tokio::task::spawn_blocking(move || {
-        inst.fold_email_draft_policy_once(&acc, trusted)
-    })
-    .await;
+    let _ =
+        tokio::task::spawn_blocking(move || inst.fold_email_draft_policy_once(&acc, trusted)).await;
 }
 
 /// The two switches that cover every delete and every send.
@@ -207,10 +205,9 @@ async fn save(
     if module == "email" {
         ensure_email_draft_policy_folded(&state.database, &installer, &access).await;
     }
-    let saved = tokio::task::spawn_blocking(move || {
-        installer.set_ask_first(&access, &module, &key, ask)
-    })
-    .await;
+    let saved =
+        tokio::task::spawn_blocking(move || installer.set_ask_first(&access, &module, &key, ask))
+            .await;
     match saved {
         Ok(Ok(())) => json_reply(200, &json!({"ask": ask})),
         Ok(Err(_)) => json_reply(

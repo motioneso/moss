@@ -215,7 +215,10 @@ async fn assert_agent_receives_standing_instructions(kind: AgentKind, script: &s
 
     // Turn 2b: changed instructions (a new assistant name and the person's own lines) reach the
     // same session on the next turn, once.
-    let renamed = format!("{}\n\nThe person's own instructions:\nCall me Captain.", standing.replace("You are Moss,", "You are Juniper,"));
+    let renamed = format!(
+        "{}\n\nThe person's own instructions:\nCall me Captain.",
+        standing.replace("You are Moss,", "You are Juniper,")
+    );
     for (message, expect_block) in [("Rename check", true), ("Again", false)] {
         let turn = runner
             .chat_with_bridge(
@@ -234,14 +237,19 @@ async fn assert_agent_receives_standing_instructions(kind: AgentKind, script: &s
         if expect_block {
             assert!(
                 turn.text.contains("<moss-instructions>")
-                    && turn.text.contains("You are Juniper, Ben's personal assistant.")
+                    && turn
+                        .text
+                        .contains("You are Juniper, Ben's personal assistant.")
                     && turn.text.contains("Call me Captain.")
                     && turn.text.ends_with(message),
                 "{kind:?}: changed instructions must reach the next turn: {}",
                 turn.text
             );
         } else {
-            assert_eq!(turn.text, message, "{kind:?}: unchanged instructions repeated");
+            assert_eq!(
+                turn.text, message,
+                "{kind:?}: unchanged instructions repeated"
+            );
         }
     }
 

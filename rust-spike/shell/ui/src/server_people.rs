@@ -9,8 +9,8 @@ use gloo_net::http::Method;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use moss_module_ui::{
-    ActionState, ActionStore, Button, ButtonSize, ButtonVariant, Dialog, Field, FormLabel, Masthead,
-    StoredActionStatus, Switch,
+    ActionState, ActionStore, Button, ButtonSize, ButtonVariant, Dialog, Field, FormLabel,
+    Masthead, StoredActionStatus, Switch,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -104,7 +104,13 @@ fn run(store: ActionStore, change: Change, place: &'static str, reload: Callback
     spawn_local(async move {
         let outcome = send(change.method, &change.path, change.body).await;
         let ok = outcome.is_ok();
-        store.finish(&change.key, outcome.map(|_| change.done), "Changed", true, place);
+        store.finish(
+            &change.key,
+            outcome.map(|_| change.done),
+            "Changed",
+            true,
+            place,
+        );
         if ok {
             reload.run(());
         }
@@ -120,7 +126,12 @@ fn seen(stamp: Option<&str>) -> String {
         return "Never seen".into();
     }
     let options = js_sys::Object::new();
-    for (key, value) in [("month", "short"), ("day", "numeric"), ("hour", "numeric"), ("minute", "2-digit")] {
+    for (key, value) in [
+        ("month", "short"),
+        ("day", "numeric"),
+        ("hour", "numeric"),
+        ("minute", "2-digit"),
+    ] {
         let _ = js_sys::Reflect::set(&options, &key.into(), &value.into());
     }
     let text: String = date.to_locale_string("default", &options).into();
@@ -202,7 +213,9 @@ pub fn PeoplePane() -> impl IntoView {
     });
     let load_signup = move || {
         spawn_local(async move {
-            if let Ok(view) = crate::api::get_json::<RegistrationView>("/api/admin/registration").await {
+            if let Ok(view) =
+                crate::api::get_json::<RegistrationView>("/api/admin/registration").await
+            {
                 signup.set(Some(view.registration));
             }
         });
@@ -217,14 +230,29 @@ pub fn PeoplePane() -> impl IntoView {
         }
         store.working(SIGNUP, "Saving");
         spawn_local(async move {
-            let outcome = send(Method::PUT, "/api/admin/registration", Some(json!({ "enabled": on }))).await;
+            let outcome = send(
+                Method::PUT,
+                "/api/admin/registration",
+                Some(json!({ "enabled": on })),
+            )
+            .await;
             if let Ok(view) = outcome.as_ref() {
                 if let Ok(v) = serde_json::from_value::<RegistrationView>(view.clone()) {
                     signup.set(Some(v.registration));
                 }
             }
-            let done = if on { "Sign-ups allowed" } else { "Sign-ups stopped" };
-            store.finish(SIGNUP, outcome.map(|_| done.to_string()), "Saved", true, "People");
+            let done = if on {
+                "Sign-ups allowed"
+            } else {
+                "Sign-ups stopped"
+            };
+            store.finish(
+                SIGNUP,
+                outcome.map(|_| done.to_string()),
+                "Saved",
+                true,
+                "People",
+            );
         });
     };
     let change = |p: &Person, action: &str, working: &'static str, done: String| Change {
@@ -244,7 +272,11 @@ pub fn PeoplePane() -> impl IntoView {
         // The server refuses changes to the owner and to yourself, so those rows offer none.
         let locked = p.is_you || p.is_bootstrap_owner;
         let disabled = row_busy(store, key.clone());
-        let name = if p.is_you { format!("{} (you)", p.name) } else { p.name.clone() };
+        let name = if p.is_you {
+            format!("{} (you)", p.name)
+        } else {
+            p.name.clone()
+        };
         let actions = (!locked).then(|| {
             let promote = change(&p, "promote", "Saving", format!("{} is an admin", p.name));
             let demote = Ask {
@@ -310,14 +342,27 @@ pub fn PeoplePane() -> impl IntoView {
     // Approve and reject both move the row out of this list, so they report on the section.
     let pending_row = move |p: Person| {
         let disabled = row_busy(store, WAITING.to_string());
-        let section = |mut c: Change| { c.key = WAITING.into(); c };
-        let approve = section(change(&p, "approve", "Approving", format!("{} approved. They can sign in now.", p.name)));
+        let section = |mut c: Change| {
+            c.key = WAITING.into();
+            c
+        };
+        let approve = section(change(
+            &p,
+            "approve",
+            "Approving",
+            format!("{} approved. They can sign in now.", p.name),
+        ));
         let reject = Ask {
             title: format!("Reject {}?", p.name),
             desc: "Their sign-up is deleted. They can sign up again.".into(),
             button: "Reject",
             typed: Some(p.name.clone()),
-            change: section(change(&p, "reject", "Rejecting", format!("{} was rejected", p.name))),
+            change: section(change(
+                &p,
+                "reject",
+                "Rejecting",
+                format!("{} was rejected", p.name),
+            )),
         };
         view! {
             <li class="you-item">
@@ -398,7 +443,11 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
     let devices = RwSignal::new(None::<Result<Vec<Device>, String>>);
     let ask = RwSignal::new(None::<Ask>);
     // Admins see and remove every device; members reach only their own through the owner routes.
-    let base = if is_admin { "/api/admin/devices" } else { "/api/m/meetings/devices" };
+    let base = if is_admin {
+        "/api/admin/devices"
+    } else {
+        "/api/m/meetings/devices"
+    };
 
     let load = Callback::new(move |_| {
         spawn_local(async move {

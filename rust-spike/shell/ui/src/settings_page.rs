@@ -134,7 +134,9 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         Some("whatsnew") => view! { <crate::you_activity::WhatsNewPane /> }.into_any(),
         Some("log") => view! { <crate::you_activity::ServerLogPane /> }.into_any(),
         Some("people") => view! { <crate::server_people::PeoplePane /> }.into_any(),
-        Some("devices") => view! { <crate::server_people::DevicesPane is_admin=admin /> }.into_any(),
+        Some("devices") => {
+            view! { <crate::server_people::DevicesPane is_admin=admin /> }.into_any()
+        }
         Some("ai") => view! { <crate::ai_settings::AiSettings /> }.into_any(),
         Some("updates") => view! { <crate::server_updates::UpdatesPane /> }.into_any(),
         Some("modules") => match path.trim_end_matches('/') {

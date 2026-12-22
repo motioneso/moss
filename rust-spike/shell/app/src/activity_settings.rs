@@ -123,7 +123,10 @@ pub async fn read_activity(
 
 // ----- Server log -----
 
-async fn server_log_list(State(p): Shared, Extension(access): Extension<AccessContext>) -> Response {
+async fn server_log_list(
+    State(p): Shared,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
     answer(read_server_log(&p.app, &access).await)
 }
 
@@ -195,7 +198,9 @@ fn short(metadata: &Value, key: &str) -> Option<String> {
     let text = metadata.get(key)?.as_str()?.trim();
     let plain = !text.is_empty()
         && text.chars().count() <= 60
-        && text.chars().all(|c| c.is_alphanumeric() || " .-_+()".contains(c));
+        && text
+            .chars()
+            .all(|c| c.is_alphanumeric() || " .-_+()".contains(c));
     plain.then(|| text.to_owned())
 }
 
@@ -364,7 +369,7 @@ pub fn parse_release_notes(text: &str) -> Value {
             None => groups.push((day, vec![item])),
         }
     }
-    groups.sort_by(|a, b| b.0.cmp(&a.0));
+    groups.sort_by_key(|g| std::cmp::Reverse(g.0));
     Value::Array(
         groups
             .into_iter()
@@ -415,7 +420,10 @@ mod tests {
             .map(|g| g["items"].as_array().unwrap().len())
             .sum();
         let entries = WHATS_NEW.lines().filter(|l| l.starts_with("- **")).count();
-        assert_eq!(items, entries, "every entry lands under a date and category");
+        assert_eq!(
+            items, entries,
+            "every entry lands under a date and category"
+        );
         let dates: Vec<&str> = groups.iter().map(|g| g["date"].as_str().unwrap()).collect();
         let mut sorted = dates.clone();
         sorted.sort_by(|a, b| b.cmp(a));
@@ -430,18 +438,30 @@ mod tests {
 
     #[test]
     fn activity_labels_come_from_a_fixed_list() {
-        assert_eq!(activity_label("chat", "chat", Some("chat.answer")), "Chat answer");
+        assert_eq!(
+            activity_label("chat", "chat", Some("chat.answer")),
+            "Chat answer"
+        );
         assert_eq!(
             activity_label("embedding", "x", Some("structured.summarization")),
             "Summary"
         );
-        assert_eq!(activity_label("embedding", "x", Some("structured.task")), "Module task");
-        assert_eq!(activity_label("transcription", "transcribe", None), "Transcription");
+        assert_eq!(
+            activity_label("embedding", "x", Some("structured.task")),
+            "Module task"
+        );
+        assert_eq!(
+            activity_label("transcription", "transcribe", None),
+            "Transcription"
+        );
         assert_eq!(
             activity_label("embedding", "embed document", None),
             "Indexed for search"
         );
-        assert_eq!(activity_label("embedding", "embed query", None), "Search lookup");
+        assert_eq!(
+            activity_label("embedding", "embed query", None),
+            "Search lookup"
+        );
         assert_eq!(activity_label("other", "free text", None), "Model call");
     }
 
@@ -472,26 +492,47 @@ mod tests {
 
     #[test]
     fn server_log_sentences_never_echo_free_text() {
-        assert_eq!(said("user.sign_in", Some("Alex"), None, json!({})), "Alex signed in");
+        assert_eq!(
+            said("user.sign_in", Some("Alex"), None, json!({})),
+            "Alex signed in"
+        );
         assert_eq!(
             said("user.promote", Some("Alex"), Some("Sam"), json!({})),
             "Alex made Sam an administrator"
         );
         assert_eq!(
-            said("module.install", Some("Alex"), None, json!({"name": "Finance", "version": "1.2.0"})),
+            said(
+                "module.install",
+                Some("Alex"),
+                None,
+                json!({"name": "Finance", "version": "1.2.0"})
+            ),
             "Alex installed Finance 1.2.0"
         );
         assert_eq!(
             said("server.updated", None, None, json!({"to": "0.9.4"})),
             "Moss updated to 0.9.4"
         );
-        assert_eq!(said("user.sign_in", Some(""), None, json!({})), "Someone signed in");
         assert_eq!(
-            said("user.reject", Some("Alex"), None, json!({ "status": "pending" })),
+            said("user.sign_in", Some(""), None, json!({})),
+            "Someone signed in"
+        );
+        assert_eq!(
+            said(
+                "user.reject",
+                Some("Alex"),
+                None,
+                json!({ "status": "pending" })
+            ),
             "Alex turned down a sign-up"
         );
         assert_eq!(
-            said("device.remove", Some("Alex"), None, json!({ "ownerId": "x" })),
+            said(
+                "device.remove",
+                Some("Alex"),
+                None,
+                json!({ "ownerId": "x" })
+            ),
             "Alex removed a linked device"
         );
         // Metadata that is not a plain short identifier is dropped, not shown.

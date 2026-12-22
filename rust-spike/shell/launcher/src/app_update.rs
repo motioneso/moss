@@ -36,7 +36,9 @@ pub fn message(code: &str) -> &'static str {
         "app_update_failed_rolled_back" => "Update failed. Your previous version is running.",
         "app_update_recovery_needed" => "Moss needs your help to finish the update.",
         "app_update_verify_failed" => "This update is not signed by Moss.",
-        "app_update_no_network" => "Moss can't reach the internet. Check the connection and try again.",
+        "app_update_no_network" => {
+            "Moss can't reach the internet. Check the connection and try again."
+        }
         "app_update_feed_unavailable" => {
             "The update server isn't answering right now. Try again later."
         }
@@ -177,9 +179,8 @@ impl Updates {
         let saved = self.saved_check();
         let failed = saved["failed"].as_bool().unwrap_or(false);
         // Only the plain message leaves here, never the stored code or any raw text.
-        let error = failed.then(|| {
-            message(saved["error"].as_str().unwrap_or("app_update_check_failed"))
-        });
+        let error =
+            failed.then(|| message(saved["error"].as_str().unwrap_or("app_update_check_failed")));
         json!({
             "version": self.current(),
             "checkedAt": saved["checkedAt"],
@@ -227,7 +228,10 @@ impl Updates {
             "this install has no update settings",
         ))?;
         let plan = self.plan(&config).map_err(|_| {
-            refuse("app_update_plan_unwritable", "the update plan could not be written")
+            refuse(
+                "app_update_plan_unwritable",
+                "the update plan could not be written",
+            )
         })?;
         let mut child = crate::runtime::quiet_command(self.updater())
             .args(["check"])
@@ -237,7 +241,10 @@ impl Updates {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|_| {
-                refuse("app_update_helper_missing", "the updater program could not be started")
+                refuse(
+                    "app_update_helper_missing",
+                    "the updater program could not be started",
+                )
             })?;
         let started = Instant::now();
         let status = loop {
@@ -274,7 +281,10 @@ impl Updates {
         serde_json::from_str::<Value>(stdout.trim())
             .ok()
             .and_then(|v| v["version"].as_str().map(str::to_owned))
-            .ok_or(refuse("app_update_bad_reply", "the updater reply named no version"))
+            .ok_or(refuse(
+                "app_update_bad_reply",
+                "the updater reply named no version",
+            ))
     }
 
     fn journals(&self) -> Vec<PathBuf> {
@@ -307,7 +317,10 @@ impl Updates {
             "this install has no update settings",
         ))?;
         let plan = self.plan(&config).map_err(|_| {
-            refuse("app_update_plan_unwritable", "the update plan could not be written")
+            refuse(
+                "app_update_plan_unwritable",
+                "the update plan could not be written",
+            )
         })?;
         let before = self.journals();
         let mut child = crate::runtime::quiet_command(self.updater())
@@ -318,7 +331,10 @@ impl Updates {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|_| {
-                refuse("app_update_helper_missing", "the updater program could not be started")
+                refuse(
+                    "app_update_helper_missing",
+                    "the updater program could not be started",
+                )
             })?;
         let mut shown = 0usize;
         progress(0);
@@ -390,7 +406,10 @@ mod tests {
             code_from("app_update_feed_skip:503: Keep"),
             "app_update_feed_unavailable"
         );
-        assert_eq!(code_from("app_update_no_network: Keep"), "app_update_no_network");
+        assert_eq!(
+            code_from("app_update_no_network: Keep"),
+            "app_update_no_network"
+        );
     }
 
     #[test]
@@ -410,9 +429,16 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for code in codes {
             let text = message(code);
-            assert_ne!(text, message("anything else"), "{code} falls to the vague default");
+            assert_ne!(
+                text,
+                message("anything else"),
+                "{code} falls to the vague default"
+            );
             assert!(seen.insert(text), "{code} repeats another reason");
-            assert!(!text.contains(['/', '\\']) && !text.contains("http"), "{code}");
+            assert!(
+                !text.contains(['/', '\\']) && !text.contains("http"),
+                "{code}"
+            );
         }
     }
 
@@ -431,7 +457,10 @@ mod tests {
         assert_eq!(row["checkError"], message("app_update_no_network"));
         updates.save_check(Some("7.2.0"), None);
         let row = updates.version_row();
-        assert_eq!((row["latest"].as_str(), row["failed"].as_bool()), (Some("7.2.0"), Some(false)));
+        assert_eq!(
+            (row["latest"].as_str(), row["failed"].as_bool()),
+            (Some("7.2.0"), Some(false))
+        );
         assert!(row["checkError"].is_null());
         std::fs::remove_dir_all(root).unwrap();
     }

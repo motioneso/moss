@@ -334,9 +334,19 @@ async fn settings(
 /// a move cut short by a restart leaves the old folder in use.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FolderMove {
-    Moving { done: u64, total: u64 },
-    Done { moved: u64, folder: PathBuf, at: i64 },
-    Failed { code: &'static str, at: i64 },
+    Moving {
+        done: u64,
+        total: u64,
+    },
+    Done {
+        moved: u64,
+        folder: PathBuf,
+        at: i64,
+    },
+    Failed {
+        code: &'static str,
+        at: i64,
+    },
 }
 impl FolderMove {
     fn json(&self) -> Value {
@@ -634,9 +644,19 @@ mod tests {
         }
         .json();
         assert_eq!(failed["state"], "failed");
-        assert_eq!(failed["message"], "A copied backup did not match the original.");
-        let moving = FolderMove::Moving { done: 12, total: 40 }.json();
-        assert_eq!((moving["done"].as_u64(), moving["total"].as_u64()), (Some(12), Some(40)));
+        assert_eq!(
+            failed["message"],
+            "A copied backup did not match the original."
+        );
+        let moving = FolderMove::Moving {
+            done: 12,
+            total: 40,
+        }
+        .json();
+        assert_eq!(
+            (moving["done"].as_u64(), moving["total"].as_u64()),
+            (Some(12), Some(40))
+        );
     }
     #[test]
     fn a_recorded_cause_survives_saving_and_reading_the_settings() {

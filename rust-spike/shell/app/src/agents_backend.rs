@@ -124,11 +124,9 @@ impl AgentBackendHolder {
             }
         };
 
-        let first = tokio::time::timeout(
-            STARTUP_CONNECT_WAIT,
-            self.connector.connect(OwnerId(owner)),
-        )
-        .await;
+        let first =
+            tokio::time::timeout(STARTUP_CONNECT_WAIT, self.connector.connect(OwnerId(owner)))
+                .await;
         if let Ok(Ok(backend)) = first {
             self.set(backend).await;
             safety_core::diag::step("agents", "connected_at_startup");
@@ -172,12 +170,7 @@ impl AgentBackendHolder {
     /// Spawns the background watcher that subscribes to backend change notices, watches every
     /// coordinator and open-task chat (rotating when over the 40-key service limit), and
     /// enqueues `agents.keep-chat` at most once every two seconds per chat.
-    pub fn start_chat_keeper(
-        &self,
-        database: Database,
-        queue: Arc<Queue>,
-        stop: Arc<AtomicBool>,
-    ) {
+    pub fn start_chat_keeper(&self, database: Database, queue: Arc<Queue>, stop: Arc<AtomicBool>) {
         let holder = self.clone();
         let mut gen_rx = self.generation.subscribe();
         tokio::spawn(async move {
@@ -193,15 +186,7 @@ impl AgentBackendHolder {
                     tokio::time::sleep(STOP_POLL_INTERVAL).await;
                     continue;
                 };
-                run_keeper_session(
-                    backend,
-                    owner,
-                    &database,
-                    &queue,
-                    &mut gen_rx,
-                    &stop,
-                )
-                .await;
+                run_keeper_session(backend, owner, &database, &queue, &mut gen_rx, &stop).await;
             }
         });
     }
@@ -255,7 +240,7 @@ impl ChatThrottle {
             .filter(|k| {
                 self.last_enqueued
                     .get(*k)
-                    .map_or(true, |last| now.saturating_duration_since(*last) >= self.window)
+                    .is_none_or(|last| now.saturating_duration_since(*last) >= self.window)
             })
             .cloned()
             .collect();
@@ -341,12 +326,7 @@ fn rotated_slice(keys: &[ChatKey], offset: usize) -> Vec<ChatKey> {
     out
 }
 
-async fn ensure_and_enqueue_keep(
-    database: &Database,
-    queue: &Queue,
-    owner: Uuid,
-    meta: &ChatMeta,
-) {
+async fn ensure_and_enqueue_keep(database: &Database, queue: &Queue, owner: Uuid, meta: &ChatMeta) {
     let access = AccessContext::new(owner, "agents:keep-watcher");
     let Ok(cx) = DataContext::open(database, &access).await else {
         return;
@@ -401,7 +381,7 @@ async fn run_keeper_session(
                         let now = Instant::now();
                         if !meta_map.contains_key(&key.0)
                             && last_unknown_sync
-                                .map_or(true, |t| now.saturating_duration_since(t) >= CHAT_KEEP_THROTTLE)
+                                .is_none_or(|t| now.saturating_duration_since(t) >= CHAT_KEEP_THROTTLE)
                         {
                             last_unknown_sync = Some(now);
                             let (wk, mm) = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;

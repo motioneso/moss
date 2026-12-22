@@ -243,18 +243,31 @@ pub fn tool_admits_outside_content(
     }
 }
 
+/// What stays the same for every call in one turn.
+pub struct TurnScope<'a> {
+    pub defs: &'a [ToolDef],
+    pub provenance: &'a dyn ProvenancePort,
+    pub thread: Uuid,
+    pub app_caller: Option<&'a AppActionCaller>,
+    pub actor: Option<&'a AccessContext>,
+    pub runtime: Option<&'a tokio::runtime::Handle>,
+}
+
 /// Resolves live `(ToolFacts, CallFacts)` (and any deterministic preflight refusal) for one call.
 pub fn resolve_turn_call(
-    defs: &[ToolDef],
-    provenance: &dyn ProvenancePort,
-    thread: Uuid,
-    app_caller: Option<&AppActionCaller>,
-    actor: Option<&AccessContext>,
-    runtime: Option<&tokio::runtime::Handle>,
+    scope: TurnScope<'_>,
     wire_name: &str,
     arguments: &Value,
     ask_first: &dyn Fn(&str, &str) -> bool,
 ) -> Option<ResolvedToolCall> {
+    let TurnScope {
+        defs,
+        provenance,
+        thread,
+        app_caller,
+        actor,
+        runtime,
+    } = scope;
     let def = defs.iter().find(|d| d.name == wire_name)?;
     let yolo = provenance.yolo_active();
     let tainted = provenance.is_tainted(thread);
@@ -500,12 +513,14 @@ mod tests {
 
         // 1. Clean thread, YOLO off -> write auto-runs; destructive asks; blocked refuses immediately.
         let r_clean = resolve_turn_call(
-            &defs,
-            &*prov,
-            thread,
-            Some(&caller),
-            None,
-            None,
+            TurnScope {
+                defs: &defs,
+                provenance: &*prov,
+                thread,
+                app_caller: Some(&caller),
+                actor: None,
+                runtime: None,
+            },
             CALL_ACTION_WIRE,
             &write_args,
             &|_, _| true,
@@ -518,12 +533,14 @@ mod tests {
         );
 
         let r_destr = resolve_turn_call(
-            &defs,
-            &*prov,
-            thread,
-            Some(&caller),
-            None,
-            None,
+            TurnScope {
+                defs: &defs,
+                provenance: &*prov,
+                thread,
+                app_caller: Some(&caller),
+                actor: None,
+                runtime: None,
+            },
             CALL_ACTION_WIRE,
             &destructive_args,
             &|_, _| true,
@@ -535,12 +552,14 @@ mod tests {
         );
 
         let r_blocked = resolve_turn_call(
-            &defs,
-            &*prov,
-            thread,
-            Some(&caller),
-            None,
-            None,
+            TurnScope {
+                defs: &defs,
+                provenance: &*prov,
+                thread,
+                app_caller: Some(&caller),
+                actor: None,
+                runtime: None,
+            },
             CALL_ACTION_WIRE,
             &blocked_args,
             &|_, _| true,
@@ -551,12 +570,14 @@ mod tests {
         // 2. Outside content enters mid-turn -> write now asks when YOLO is off.
         prov.mark_outside(thread, OutsideSource::Web);
         let r_tainted = resolve_turn_call(
-            &defs,
-            &*prov,
-            thread,
-            Some(&caller),
-            None,
-            None,
+            TurnScope {
+                defs: &defs,
+                provenance: &*prov,
+                thread,
+                app_caller: Some(&caller),
+                actor: None,
+                runtime: None,
+            },
             CALL_ACTION_WIRE,
             &write_args,
             &|_, _| true,
@@ -570,12 +591,14 @@ mod tests {
         // 3. YOLO switched on -> tainted write runs (`YoloRun`), while destructive still asks (`YoloConfirm`).
         prov.set_yolo(true);
         let r_yolo_write = resolve_turn_call(
-            &defs,
-            &*prov,
-            thread,
-            Some(&caller),
-            None,
-            None,
+            TurnScope {
+                defs: &defs,
+                provenance: &*prov,
+                thread,
+                app_caller: Some(&caller),
+                actor: None,
+                runtime: None,
+            },
             CALL_ACTION_WIRE,
             &write_args,
             &|_, _| true,
@@ -586,12 +609,14 @@ mod tests {
             Route::YoloRun
         );
         let r_yolo_destr = resolve_turn_call(
-            &defs,
-            &*prov,
-            thread,
-            Some(&caller),
-            None,
-            None,
+            TurnScope {
+                defs: &defs,
+                provenance: &*prov,
+                thread,
+                app_caller: Some(&caller),
+                actor: None,
+                runtime: None,
+            },
             CALL_ACTION_WIRE,
             &destructive_args,
             &|_, _| true,
@@ -618,12 +643,14 @@ mod tests {
         let defs = vec![crate::agent_chat_search::tool_def()];
         assert!(!prov.is_tainted(thread));
         let resolved = resolve_turn_call(
-            &defs,
-            &prov,
-            thread,
-            None,
-            None,
-            None,
+            TurnScope {
+                defs: &defs,
+                provenance: &prov,
+                thread,
+                app_caller: None,
+                actor: None,
+                runtime: None,
+            },
             crate::agent_chat_search::SEARCH_AGENT_CHATS_WIRE,
             &serde_json::json!({ "question": "what did we decide?" }),
             &|_, _| true,
@@ -772,12 +799,14 @@ mod tests {
             }];
             let provenance = MemoryProvenance::clean();
             let resolved = resolve_turn_call(
-                &defs,
-                provenance.as_ref(),
-                Uuid::new_v4(),
-                None,
-                None,
-                None,
+                TurnScope {
+                    defs: &defs,
+                    provenance: provenance.as_ref(),
+                    thread: Uuid::new_v4(),
+                    app_caller: None,
+                    actor: None,
+                    runtime: None,
+                },
                 "notes_delete",
                 &serde_json::json!({}),
                 &|_, _| true,

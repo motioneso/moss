@@ -68,6 +68,8 @@ static HOST_JOBS: std::sync::OnceLock<Arc<moss_platform_jobs::Queue>> = std::syn
 /// summary can be made before queueing one.
 static SUMMARY_MODEL: std::sync::OnceLock<Arc<dyn moss_host_jobs::model_jobs::ModelPort>> =
     std::sync::OnceLock::new();
+mod ask_first_routes;
+mod assistant_settings;
 mod chat_archive;
 mod chat_voice;
 mod codex_login;
@@ -75,7 +77,6 @@ mod codex_login_io;
 mod codex_shared;
 mod codex_verify;
 mod digest_mail;
-mod ask_first_routes;
 mod heartbeat_reads;
 mod heartbeat_routes;
 mod module_admin;
@@ -104,9 +105,8 @@ mod module_updates;
 mod modules;
 mod proactive_feedback;
 mod proactive_scan;
-mod assistant_settings;
-mod profile_settings;
 mod proactive_sources;
+mod profile_settings;
 mod route_catalog;
 mod route_catalog_shell;
 mod runner_config;
@@ -556,7 +556,11 @@ fn main() {
         let Some(instance) = std::env::args().nth(2) else {
             std::process::exit(2);
         };
-        std::process::exit(if updates::installer(instance.into()) { 0 } else { 1 });
+        std::process::exit(if updates::installer(instance.into()) {
+            0
+        } else {
+            1
+        });
     }
     if std::env::args().nth(1).as_deref() == Some("migrate-keys") {
         if let Err(error) = migrate_keys(std::env::args().skip(2).collect()) {

@@ -35,9 +35,18 @@ fn params() -> Value {
 fn base() -> Fixture {
     Fixture::new(
         with_switches(&[
-            ("sample.draft", switched("write", false, "save_draft", "Save a draft")),
-            ("sample.reply", switched("outbound", true, "send_reply", "Send a reply")),
-            ("sample.replyall", switched("outbound", true, "send_reply", "Send a reply")),
+            (
+                "sample.draft",
+                switched("write", false, "save_draft", "Save a draft"),
+            ),
+            (
+                "sample.reply",
+                switched("outbound", true, "send_reply", "Send a reply"),
+            ),
+            (
+                "sample.replyall",
+                switched("outbound", true, "send_reply", "Send a reply"),
+            ),
         ]),
         card(),
         None,
@@ -60,7 +69,9 @@ fn a_key_with_no_saved_choice_reads_as_ask() {
 #[test]
 fn two_tools_sharing_a_key_flip_together() {
     let f = base();
-    f.host.set_ask_first(&f.a, MODULE, "send_reply", false).unwrap();
+    f.host
+        .set_ask_first(&f.a, MODULE, "send_reply", false)
+        .unwrap();
     let rows = f.services.ask_first_switches(&f.a, MODULE).unwrap();
     // One row for two tools, and it is off.
     assert_eq!(rows.iter().filter(|r| r.key == "send_reply").count(), 1);
@@ -114,7 +125,9 @@ fn set_ask_first_on_an_undeclared_key_errors() {
 #[test]
 fn one_persons_choice_does_not_change_anothers() {
     let f = base();
-    f.host.set_ask_first(&f.a, MODULE, "save_draft", false).unwrap();
+    f.host
+        .set_ask_first(&f.a, MODULE, "save_draft", false)
+        .unwrap();
     assert!(!f.host.ask_first(&f.a, MODULE, "save_draft").unwrap());
     assert!(f.host.ask_first(&f.b, MODULE, "save_draft").unwrap());
 }
@@ -161,7 +174,9 @@ fn the_host_refuses_switch_off_when_the_stored_switch_is_on() {
         );
     }
     // Another person turning theirs off does not lift mine.
-    f.host.set_ask_first(&f.b, MODULE, "save_draft", false).unwrap();
+    f.host
+        .set_ask_first(&f.b, MODULE, "save_draft", false)
+        .unwrap();
     assert!(f
         .host
         .run_switch_off_chat_tool(&f.a, MODULE, "sample.draft", params())
@@ -171,7 +186,9 @@ fn the_host_refuses_switch_off_when_the_stored_switch_is_on() {
         .host
         .run_switch_off_chat_tool(&f.a, MODULE, "sample.write", params())
         .is_err());
-    f.host.set_ask_first(&f.a, MODULE, "save_draft", false).unwrap();
+    f.host
+        .set_ask_first(&f.a, MODULE, "save_draft", false)
+        .unwrap();
     assert!(f
         .host
         .run_switch_off_chat_tool(&f.a, MODULE, "sample.draft", params())
@@ -181,15 +198,12 @@ fn the_host_refuses_switch_off_when_the_stored_switch_is_on() {
 #[test]
 fn a_switch_off_exact_text_run_ignores_a_version_in_the_tool_input() {
     let f = base();
-    f.host.set_ask_first(&f.a, MODULE, "send_reply", false).unwrap();
+    f.host
+        .set_ask_first(&f.a, MODULE, "send_reply", false)
+        .unwrap();
     let out = f
         .host
-        .run_switch_off_chat_tool(
-            &f.a,
-            MODULE,
-            "sample.reply",
-            params(),
-        )
+        .run_switch_off_chat_tool(&f.a, MODULE, "sample.reply", params())
         .unwrap();
     // The inputs carry no version (the closed schema refuses one), so the run succeeds only
     // because the host minted the version from its own prepare step (the fixture card's).
@@ -209,8 +223,14 @@ fn a_switch_off_exact_text_run_ignores_a_version_in_the_tool_input() {
 fn a_card_shows_the_modules_title_and_only_destructive_is_red() {
     let f = Fixture::new(
         with_switches(&[
-            ("sample.reply", switched("outbound", true, "send_reply", "Send a reply")),
-            ("sample.trash", switched("destructive", true, "trash", "Delete")),
+            (
+                "sample.reply",
+                switched("outbound", true, "send_reply", "Send a reply"),
+            ),
+            (
+                "sample.trash",
+                switched("destructive", true, "trash", "Delete"),
+            ),
         ]),
         json!({"title":"Send this reply?","target":"x","fields":[{"label":"To","value":"a@b"}],"version":"v1"}),
         None,
@@ -281,8 +301,16 @@ fn a_send_reply_switch_turned_off_in_connectors_is_copied_once_to_email() {
         revoked: vec![],
     };
     for (name, data, key) in [
-        ("registry.json", serde_json::to_vec(&identity).unwrap(), &keys.root),
-        ("index.json", serde_json::to_vec(&index).unwrap(), &keys.index),
+        (
+            "registry.json",
+            serde_json::to_vec(&identity).unwrap(),
+            &keys.root,
+        ),
+        (
+            "index.json",
+            serde_json::to_vec(&index).unwrap(),
+            &keys.index,
+        ),
     ] {
         std::fs::write(registry.path().join(name), &data).unwrap();
         std::fs::write(
@@ -445,8 +473,16 @@ fn non_email_module_cannot_call_connectors_mail_write_apis() {
         revoked: vec![],
     };
     for (name, data, key) in [
-        ("registry.json", serde_json::to_vec(&identity).unwrap(), &keys.root),
-        ("index.json", serde_json::to_vec(&index).unwrap(), &keys.index),
+        (
+            "registry.json",
+            serde_json::to_vec(&identity).unwrap(),
+            &keys.root,
+        ),
+        (
+            "index.json",
+            serde_json::to_vec(&index).unwrap(),
+            &keys.index,
+        ),
     ] {
         std::fs::write(registry.path().join(name), &data).unwrap();
         std::fs::write(
@@ -675,8 +711,16 @@ fn a_scheduled_time_block_write_ignores_the_ask_first_switches() {
         revoked: vec![],
     };
     for (name, data, key) in [
-        ("registry.json", serde_json::to_vec(&identity).unwrap(), &keys.root),
-        ("index.json", serde_json::to_vec(&index).unwrap(), &keys.index),
+        (
+            "registry.json",
+            serde_json::to_vec(&identity).unwrap(),
+            &keys.root,
+        ),
+        (
+            "index.json",
+            serde_json::to_vec(&index).unwrap(),
+            &keys.index,
+        ),
     ] {
         std::fs::write(registry.path().join(name), &data).unwrap();
         std::fs::write(
@@ -738,7 +782,10 @@ fn a_scheduled_time_block_write_ignores_the_ask_first_switches() {
 
 fn ask_before_fixture() -> Fixture {
     let mut extra = vec![("sample.pinerase", tool("destructive", true))];
-    extra.push(("sample.drop", switched("destructive", false, "drop", "Drop")));
+    extra.push((
+        "sample.drop",
+        switched("destructive", false, "drop", "Drop"),
+    ));
     Fixture::new(with_switches(&extra), card(), None)
 }
 
@@ -752,9 +799,7 @@ fn ask_off(f: &Fixture, who: &AccessContext, tool: &str) -> bool {
 fn both_ask_before_switches_start_on_and_each_person_has_their_own() {
     let f = ask_before_fixture();
     assert_eq!(f.host.ask_before(&f.a), AskBefore::default());
-    f.host
-        .set_ask_before(&f.a, AskKind::Delete, false)
-        .unwrap();
+    f.host.set_ask_before(&f.a, AskKind::Delete, false).unwrap();
     let off = AskBefore {
         delete: false,
         send: true,
@@ -767,9 +812,7 @@ fn both_ask_before_switches_start_on_and_each_person_has_their_own() {
 #[test]
 fn an_unreadable_ask_before_choice_reads_as_on() {
     let f = ask_before_fixture();
-    f.host
-        .set_ask_before(&f.a, AskKind::Delete, false)
-        .unwrap();
+    f.host.set_ask_before(&f.a, AskKind::Delete, false).unwrap();
     let saved = find(f._data.path(), "ask-before.json").expect("saved switches");
     std::fs::write(saved, b"not json").unwrap();
     assert_eq!(f.host.ask_before(&f.a), AskBefore::default());
@@ -796,9 +839,7 @@ fn a_delete_or_send_runs_without_a_card_only_while_its_own_switch_is_off() {
     for tool in ["sample.erase", "sample.pinerase", "sample.send"] {
         assert!(!ask_off(&f, &f.a, tool), "{tool} ran with its switch on");
     }
-    f.host
-        .set_ask_before(&f.a, AskKind::Delete, false)
-        .unwrap();
+    f.host.set_ask_before(&f.a, AskKind::Delete, false).unwrap();
     assert!(ask_off(&f, &f.a, "sample.erase"));
     assert!(!ask_off(&f, &f.a, "sample.send"));
     // A version-checked delete carries the version the host read at the start of the call.

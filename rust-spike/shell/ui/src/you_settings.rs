@@ -95,7 +95,11 @@ struct SessionList {
 }
 
 /// Sends one change. A refusal carries the server's reason; a lost reply is unconfirmed.
-pub(crate) async fn send(method: Method, path: &str, body: Option<Value>) -> Result<Value, ActionFailure> {
+pub(crate) async fn send(
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Value, ActionFailure> {
     send_within(method, path, body, TIMEOUT_MS).await
 }
 

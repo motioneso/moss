@@ -1199,10 +1199,11 @@ impl ChatStore for Memory {
         Ok(1)
     }
     fn notify_job_event(&self, thread: Uuid, turn_id: &str, notice_kind: &str) {
-        self.notices
-            .lock()
-            .expect("memory notices")
-            .push((thread, turn_id.to_owned(), notice_kind.to_owned()));
+        self.notices.lock().expect("memory notices").push((
+            thread,
+            turn_id.to_owned(),
+            notice_kind.to_owned(),
+        ));
     }
     fn enqueue_queued_message(&self, text: &str) -> Result<(Uuid, Uuid), String> {
         let id = Uuid::new_v4();
@@ -1319,7 +1320,12 @@ mod recall_tests {
             .map(|i| format!("fact {i} with enough padding to take real room in the block"))
             .collect();
         let passages: Vec<(String, String)> = (0..7)
-            .map(|i| ("2026-12-01".to_owned(), format!("{i} {}", "word ".repeat(500))))
+            .map(|i| {
+                (
+                    "2026-12-01".to_owned(),
+                    format!("{i} {}", "word ".repeat(500)),
+                )
+            })
             .collect();
         let recall = assemble_recall(&passages, &facts);
         assert!(chat_replay::estimate_tokens(&recall.text) <= chat_replay::SEED_BUDGET_TOKENS);
@@ -1363,9 +1369,12 @@ mod recall_tests {
             .await
             .unwrap();
             // The thread trigger may already have made a clean row.
-            root.execute("DELETE FROM app.chat_conversation_provenance WHERE thread_id=$1", &[&thread])
-                .await
-                .unwrap();
+            root.execute(
+                "DELETE FROM app.chat_conversation_provenance WHERE thread_id=$1",
+                &[&thread],
+            )
+            .await
+            .unwrap();
             if has_row {
                 if tainted {
                     root.execute(
@@ -1419,8 +1428,14 @@ mod recall_tests {
         found.sort();
         let facts = store::active_facts(cx.db()).await.unwrap();
         cx.commit().await.unwrap();
-        let expect = [("mine-clean".to_owned(), false), ("mine-no-provenance".to_owned(), true)];
-        assert_eq!(found, expect, "known-marked and foreign chats stay out; unknown ones are flagged");
+        let expect = [
+            ("mine-clean".to_owned(), false),
+            ("mine-no-provenance".to_owned(), true),
+        ];
+        assert_eq!(
+            found, expect,
+            "known-marked and foreign chats stay out; unknown ones are flagged"
+        );
         assert_eq!(facts, ["my-fact"]);
 
         // Row security already hides other people's rows. As the table owner it does not, so
@@ -1439,8 +1454,15 @@ mod recall_tests {
             .collect();
         bare.sort();
         let bare_facts = store::active_facts(&root).await.unwrap();
-        assert_eq!(bare, expect, "the owner filter alone keeps foreign chats out");
-        assert_eq!(bare_facts, ["my-fact"], "the owner filter alone keeps foreign facts out");
+        assert_eq!(
+            bare, expect,
+            "the owner filter alone keeps foreign chats out"
+        );
+        assert_eq!(
+            bare_facts,
+            ["my-fact"],
+            "the owner filter alone keeps foreign facts out"
+        );
     }
 }
 
@@ -1622,7 +1644,10 @@ mod follow_up_tests {
                 .into_iter()
                 .map(|r| r.get(0))
                 .collect();
-            assert!(leaked_keys.is_empty(), "RLS must hide owner's active job marker: {leaked_keys:?}");
+            assert!(
+                leaked_keys.is_empty(),
+                "RLS must hide owner's active job marker: {leaked_keys:?}"
+            );
             cx.commit().await.unwrap();
         }
 
@@ -1665,22 +1690,37 @@ mod follow_up_tests {
         // owner's queued messages via unfiltered SQL under FORCE RLS.
         {
             let cx = DataContext::open(&db, &other_access).await.unwrap();
-            assert!(store::list_queued_messages(cx.db(), thread).await.unwrap().is_empty());
-            assert!(store::load_queued_message(cx.db(), q1).await.unwrap().is_none());
+            assert!(store::list_queued_messages(cx.db(), thread)
+                .await
+                .unwrap()
+                .is_empty());
+            assert!(store::load_queued_message(cx.db(), q1)
+                .await
+                .unwrap()
+                .is_none());
             assert!(!store::dismiss_queued_message(cx.db(), q1).await.unwrap());
-            assert!(store::promote_queued_message(cx.db(), q1, "turn-hijack").await.unwrap().is_none());
+            assert!(store::promote_queued_message(cx.db(), q1, "turn-hijack")
+                .await
+                .unwrap()
+                .is_none());
             let leaked_queued: Vec<String> = cx
                 .db()
                 .query(
                     "SELECT key FROM app.preferences WHERE key IN ($1, $2)",
-                    &[&format!("chat.queued_msg:{q1}"), &format!("chat.queued_msg:{q2}")],
+                    &[
+                        &format!("chat.queued_msg:{q1}"),
+                        &format!("chat.queued_msg:{q2}"),
+                    ],
                 )
                 .await
                 .unwrap()
                 .into_iter()
                 .map(|r| r.get(0))
                 .collect();
-            assert!(leaked_queued.is_empty(), "RLS must hide owner's queued messages: {leaked_queued:?}");
+            assert!(
+                leaked_queued.is_empty(),
+                "RLS must hide owner's queued messages: {leaked_queued:?}"
+            );
             cx.commit().await.unwrap();
         }
 
@@ -1690,7 +1730,9 @@ mod follow_up_tests {
             assert_eq!(listed.len(), 2);
             // Queued messages must NOT appear in sent messages().
             let shown = store::messages(cx.db(), thread).await.unwrap();
-            assert!(!shown.iter().any(|m| m.body == "First queued" || m.body == "Second queued"));
+            assert!(!shown
+                .iter()
+                .any(|m| m.body == "First queued" || m.body == "Second queued"));
             // Dismiss q2.
             assert!(store::dismiss_queued_message(cx.db(), q2).await.unwrap());
             let listed = store::list_queued_messages(cx.db(), thread).await.unwrap();
@@ -1710,7 +1752,10 @@ mod follow_up_tests {
         }
 
         let _ = root
-            .execute("DELETE FROM app.users WHERE id IN ($1, $2)", &[&owner, &other])
+            .execute(
+                "DELETE FROM app.users WHERE id IN ($1, $2)",
+                &[&owner, &other],
+            )
             .await;
     }
 }

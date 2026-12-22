@@ -496,7 +496,12 @@ impl Inner {
             }
         }
         let (messages, last_assistant_turn_id, queued, unavailable) = match self.store.view() {
-            Ok(view) => (view.messages, view.last_assistant_turn_id, view.queued, false),
+            Ok(view) => (
+                view.messages,
+                view.last_assistant_turn_id,
+                view.queued,
+                false,
+            ),
             Err(e) => {
                 eprintln!("moss-server: chat history unavailable: {e}");
                 (Vec::new(), None, Vec::new(), true)
@@ -587,7 +592,8 @@ impl Inner {
             .map_err(|_| ChatError::Closed)?;
         }
         if let Some((module, tool)) = rejected {
-            self.tools.record_switched(&module, &tool, "rejected", "denied");
+            self.tools
+                .record_switched(&module, &tool, "rejected", "denied");
         }
         Ok(self.thread())
     }
@@ -598,11 +604,8 @@ impl Inner {
             let mut st = self.state.lock().expect("chat lock");
             let writer = st.turn.as_ref().ok_or(ChatError::Closed)?.writer.clone();
             let runner_id = st.book.decide_for_turn(actor, id)?;
-            send_line(
-                &writer,
-                &json!({"op":"answer","id":runner_id,"allow":true}),
-            )
-            .map_err(|_| ChatError::Closed)?;
+            send_line(&writer, &json!({"op":"answer","id":runner_id,"allow":true}))
+                .map_err(|_| ChatError::Closed)?;
         }
         Ok(self.thread())
     }
@@ -633,7 +636,8 @@ impl Inner {
             }
         }
         for (module, tool) in declined {
-            self.tools.record_switched(&module, &tool, "rejected", "denied");
+            self.tools
+                .record_switched(&module, &tool, "rejected", "denied");
         }
         Ok(self.thread())
     }
@@ -832,7 +836,9 @@ impl Inner {
                 let st = self.state.lock().expect("chat lock");
                 (
                     st.book.has_pending(),
-                    st.turn.as_ref().is_some_and(|open| open.in_flight_tools > 0),
+                    st.turn
+                        .as_ref()
+                        .is_some_and(|open| open.in_flight_tools > 0),
                 )
             };
             // Time spent waiting on the person or a running tool is not the runner going quiet.
@@ -933,12 +939,14 @@ impl Inner {
                     let resolve_id = m["resolve_id"].as_str().unwrap_or_default();
                     let name = m["name"].as_str().unwrap_or_default();
                     let resolved = crate::chat_provenance::resolve_turn_call(
-                        &turn.defs,
-                        &*self.provenance,
-                        turn_thread,
-                        self.app_actions.as_ref().map(|(c, _, _)| c),
-                        self.app_actions.as_ref().map(|(_, a, _)| a),
-                        self.app_actions.as_ref().map(|(_, _, r)| r),
+                        crate::chat_provenance::TurnScope {
+                            defs: &turn.defs,
+                            provenance: &*self.provenance,
+                            thread: turn_thread,
+                            app_caller: self.app_actions.as_ref().map(|(c, _, _)| c),
+                            actor: self.app_actions.as_ref().map(|(_, a, _)| a),
+                            runtime: self.app_actions.as_ref().map(|(_, _, r)| r),
+                        },
                         name,
                         &m["arguments"],
                         &|wire, key| switch_is_on(&*self.tools, &turn, wire, key),
@@ -966,12 +974,14 @@ impl Inner {
                         None
                     };
                     let resolved = crate::chat_provenance::resolve_turn_call(
-                        &turn.defs,
-                        &*self.provenance,
-                        turn_thread,
-                        self.app_actions.as_ref().map(|(c, _, _)| c),
-                        self.app_actions.as_ref().map(|(_, a, _)| a),
-                        self.app_actions.as_ref().map(|(_, _, r)| r),
+                        crate::chat_provenance::TurnScope {
+                            defs: &turn.defs,
+                            provenance: &*self.provenance,
+                            thread: turn_thread,
+                            app_caller: self.app_actions.as_ref().map(|(c, _, _)| c),
+                            actor: self.app_actions.as_ref().map(|(_, a, _)| a),
+                            runtime: self.app_actions.as_ref().map(|(_, _, r)| r),
+                        },
                         wire_name,
                         &m["arguments"],
                         &|wire, key| switch_is_on(&*self.tools, &turn, wire, key),
@@ -1681,7 +1691,11 @@ impl ShellData for RunnerShellData {
                 let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
                     break;
                 };
-                let (next, wait) = self.inner.turn_done.wait_timeout(st, rem).expect("chat lock");
+                let (next, wait) = self
+                    .inner
+                    .turn_done
+                    .wait_timeout(st, rem)
+                    .expect("chat lock");
                 st = next;
                 if wait.timed_out() {
                     break;
@@ -1748,7 +1762,7 @@ fn switch_is_on(
 ) -> bool {
     turn.offered
         .get(wire)
-        .map_or(true, |module| tools.ask_first(module, key))
+        .is_none_or(|module| tools.ask_first(module, key))
 }
 
 /// Adds the person's delete and send switches to a resolved call, so the runner and the shell
