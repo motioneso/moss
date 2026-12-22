@@ -90,8 +90,8 @@ watches at most 40 chats, and rotates through them when there are more (**read i
 The copy of a comment or send-back text kept on the task is also cut at 1,000 characters, label
 included (**stated**).
 
-A permission card also closes for good when its chat goes unwatched for about 15 seconds. The request
-then stays at the terminal (**stated**).
+A permission or plan card also closes for good when its chat goes unwatched for about 15 seconds. The
+request then stays at the terminal (**stated**).
 
 The service also reaches the window for tab actions, forks, and changes to window-made spaces. B1
 calls none of them.
@@ -107,7 +107,7 @@ B0 is Phase 0. It runs alone and decides what the later phases may include.
 ```bash
 cargo run --manifest-path rust-spike/agent-backend/Cargo.toml --bin moss-herdr-probe -- \
   headless --space <scratch-space-id> --accept-task <ref> --reject-task <ref> --resume-task <ref> \
-  --artifact <scratch-artifact-id> --json > headless.json 2> headless.log; echo "EXIT=$?"
+  --artifact <scratch-artifact-id> --linked-windows-closed --json > headless.json 2> headless.log; echo "EXIT=$?"
 ```
 
 | Exit | Meaning                                                                                     |
@@ -126,6 +126,7 @@ cargo run --manifest-path rust-spike/agent-backend/Cargo.toml --bin moss-herdr-p
   closed is **assumed**, so the builder proves it with the window open and then closed.
 - **Linked machines:** That command sees one machine only. The operator closes the window on every
   linked machine and passes `--linked-windows-closed`. The report records it as the operator's word.
+  The probe refuses to run without the flag when the service has a linked machine.
 - **Service doing the work:** `GET /api/health` must report `jobs: true` (**stated**). Otherwise the
   window would be the one starting queued tasks.
 - **Setup by the operator:** a scratch space, two finished scratch tasks, a third finished one whose
@@ -149,7 +150,7 @@ Each case reads the result back through a second call. The service's own "ok" ne
 | Answer a permission request | Watch the chat for 15 seconds, trigger a harmless permission request, then deny it | The command did not run                              |
 | Comment                     | `task-comment` on the second finished task, coordinator running                    | `task-show` shows the text, task still Ready         |
 | Accept                      | Existing `accept` probe call on the first finished task                            | Task leaves Ready and reads Done or Merging          |
-| Send back                   | `task-reject` with text on the same task                                           | Task leaves Ready and `task-show` shows the text     |
+| Send back                   | `task-reject` with text on the second finished task                                | Task leaves Ready and `task-show` shows the text     |
 | Resume                      | `task-resume` on the third finished task. Resume refuses while an agent still runs | Its agent is live                                    |
 | Proof, artifact, image      | `evidence`, recipe read, image read, `artifact-say`                                | Valid recipe, image bytes, reply in the agent's chat |
 | Autopilot                   | `mode` on, then back to its first value                                            | Space's autopilot value changes twice                |
@@ -244,6 +245,9 @@ The adapter maps answers to the service's `answer` fields (**stated**):
 | `Answers` with one question | `choices` for `Picked`, `other` for `Typed`                           |
 | `Answers` with several      | `answers`, one text each. `Picked` positions become the choice labels |
 
+The service reads `choice: 1` on a one-question card as the second option (**stated**). The adapter
+therefore refuses an answer whose type doesn't fit the request's `AskKind`, before anything is sent.
+
 The service's evidence reply also holds folder paths and agent command lines (**stated**). The seam
 drops them. The proof's version comes from the overview's artifact list.
 
@@ -320,13 +324,17 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
 - Moss watches the chats of waiting and working agents first, so their requests become cards. A chat
   with an open card is never rotated out. When more than 40 are working, some requests stay at the
   terminal.
-- A Moss restart or lost connection longer than about 15 seconds closes open permission cards. Those
-  requests stay at the terminal.
+- A Moss restart or lost connection longer than about 15 seconds closes open permission and plan
+  cards. Those requests stay at the terminal.
 - An agent that waits with no card shows "Waiting in its terminal. Answer it in the Herdr window."
 - Moss sends only a choice that was offered. It refuses any other number and any "always allow".
-- Secret requests and start-screen prompts are not shown as answerable. The card says to use the
-  Herdr window.
-- A request that is too long for the service to accept says the same.
+- Secret requests are not shown as answerable. The card says to use the Herdr window.
+- An agent program's own start screen never reaches the pending list, so Moss shows no card for it
+  (**stated**).
+- The service marks a request it cut short only with a sentence in the request's text (**stated**). It
+  refuses **Approve** on that request, and the card then says to use the Herdr window. **Reject** works.
+- The service cuts a note or typed answer at 4,000 characters with no warning (**stated**). Moss
+  refuses a longer one and keeps the text in the box.
 - A request already answered elsewhere disappears, and a late click gets a plain "Already answered."
 
 ### 5.6 What the screen says
@@ -359,16 +367,16 @@ B1 adds no model prompt.
 
 Each phase is one builder, one pull request, and one live proof.
 
-| Phase | Builds                                   | Needs         | Can run beside |
-| ----- | ---------------------------------------- | ------------- | -------------- |
-| 0     | Headless probe (Step B0)                 | This spec     | JS-743         |
-| 1     | Backend seam version 2                   | Phase 0 gate  | M1, M2, M3     |
-| 2     | Live updates                             | 1, M3         | 3, 4           |
-| 3     | New task, send back, task detail         | 1, M1         | 2, 4           |
-| 4     | Artifact and proof viewer                | 1, M3         | 2, 3           |
-| 5     | Answer a request                         | 2, 3, O1 (§9) | 4              |
-| 6     | Remaining task controls, stop, autopilot | 5, M2         | 4              |
-| 7     | Gate B1 run                              | 2 to 6        | None           |
+| Phase | Builds                                   | Needs            | Can run beside |
+| ----- | ---------------------------------------- | ---------------- | -------------- |
+| 0     | Headless probe (Step B0)                 | This spec        | JS-743         |
+| 1     | Backend seam version 2                   | Phase 0 gate     | M1, M2, M3     |
+| 2     | Live updates                             | 1, M3            | 3, 4           |
+| 3     | New task, send back, task detail         | 1, M1            | 2              |
+| 4     | Artifact and proof viewer                | 1, 3, M3         | 2              |
+| 5     | Answer a request                         | 2, 3, 4, O1 (§9) | None           |
+| 6     | Remaining task controls, stop, autopilot | 5, M2            | None           |
+| 7     | Gate B1 run                              | 2 to 6           | None           |
 
 Phases 2, 3, 4, and 6 each update `packages/shared/src/app-map-rust-agents.ts` in the same pull
 request. So does Phase 5. Phases 0 and 1 change no product screen, so they need no app map change.
@@ -386,11 +394,20 @@ request. So does Phase 5. Phases 0 and 1 change no product screen, so they need 
   and `status`), `bin/moss-herdr-probe.rs`, and `rust-spike/shell/app/src/agents_chat_routes.rs`,
   whose send and accept replies are the only matches outside this crate that list every
   error, so they must handle `Uncertain` before the server compiles.
-- **Tests:** version 1 contract tests pass unchanged. The version 2 contract suite passes on the fake
+- **Test files that build a `Space` and need the new fields:** `rust-spike/agent-backend/tests/contract_fake.rs`,
+  the test modules in `agents_routes.rs` and `agents_chat_routes.rs` in `rust-spike/shell/app/src/`, and
+  `agents.rs` and `agents_memory.rs` in `rust-spike/host-jobs/tests/`.
+- **Extra check:** this command compiles the background-job tests without a database. It expects `EXIT=0`.
+
+  ```bash
+  cargo test --manifest-path rust-spike/host-jobs/Cargo.toml --no-run > hostjobs.log 2>&1; echo "EXIT=$?"
+  ```
+
+- **Tests:** version 1 contract tests pass with no change except the new `Space` fields. The version 2 contract suite passes on the fake
   and on the Herdr adapter with recorded replies.
 - **Controls:** a reply cut off after the request gives `Uncertain` and one request on the wire. An
   `ok:false` reply with no `error` text gives `Refused`. An answer that was not offered never
-  reaches the service. Each is observed failing with its check removed.
+  reaches the service. `Deny` sent to a question is refused. Each is observed failing with its check removed.
 - **Live proof:** the Phase 0 probe re-run with every case going through the new methods, exit `0`.
 
 ### Phase 2: live updates
@@ -417,7 +434,7 @@ request. So does Phase 5. Phases 0 and 1 change no product screen, so they need 
 ### Phase 4: artifact and proof viewer
 
 - **Files:** a new artifact and evidence route module in `rust-spike/shell/app/src/`, and a new viewer
-  module in `rust-spike/shell/ui/src/`.
+  module in `rust-spike/shell/ui/src/`. The **Proof** button goes on the board card that Phase 3 split out.
 - **Controls:** a recipe holding script tags draws them as plain text. A `javascript:` link does not
   open. An SVG renamed to `.png` is refused. A file name holding `../` is refused. Each is observed
   failing with its guard removed.
@@ -428,8 +445,8 @@ request. So does Phase 5. Phases 0 and 1 change no product screen, so they need 
 
 - **Files:** a new asks route module in `rust-spike/shell/app/src/`, the watch order in its
   `agents_backend.rs`, and `agent_chat.rs` and the board card in `rust-spike/shell/ui/src/`.
-- **Controls:** an unoffered choice, a missing answer, a secret request, and a second answer are each
-  refused. A chat with an open card stays watched through a rotation. Another account gets `403`.
+- **Controls:** an unoffered choice, a missing answer, an answer over 4,000 characters, a secret
+  request, and a second answer are each refused. A chat with an open card stays watched through a rotation. Another account gets `403`.
   `app.callAction` cannot answer. Each is observed failing with its guard removed.
 - **Live proof:** a scratch agent asks to run a harmless command. **Reject** in Moss stops it. A second
   request with **Approve** runs it, unless O1 moves **Approve** to B2. With 41 working
