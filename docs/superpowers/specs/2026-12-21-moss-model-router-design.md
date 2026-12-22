@@ -229,6 +229,8 @@ Per `CLAUDE.md` and `docs/DEVELOPMENT_STANDARDS.md`, **every** product PR that c
   - Update `rust-ai-model-choice` when route eligibility, automatic background use of login subscriptions, fail-closed privacy and pinned-provider refusal errors and remediations, and safety-cap blocking take effect on live server paths.
 - **Phase 2b — `packages/shared/src/app-map-rust-agents.ts` (`RUST_AGENTS_SCREENS`):**
   - Update `rust-agents` when per-space routing policies (`PUT /api/agents/spaces/{id}`), privacy refusals on spawned tasks, and authoritative outcome recording land on agent routes/backend.
+- **Phase 2c — `packages/shared/src/app-map-rust-ai.ts`:**
+  - Update `rust-ai-model-choice` when Codex logins start running background briefings and summaries.
 - **Phase 3 — `packages/shared/src/app-map-rust-ai.ts`, `app-map-rust-agents.ts`, `app-map-core.ts`, and `tests/unit/app-map-integrity.test.ts`:**
   - Update both files for the full UI surfaces (multi-provider route cards, trial vs safety cap controls, everywhere defaults and per-space overrides, task-type pins, shadow/active switches, blind A/B bake-offs, rolling report cards, and space privacy badges). If any new Rust page route is introduced (instead of staying inside `/settings/ai` and `/agents`), declare it in `RUST_APP_SCREENS` and add it to the expected Rust route list in `tests/unit/app-map-integrity.test.ts` ("builds a separate Rust map"). Every phase PR touching app-map files rebuilds `dist/app-map.json` and runs `tests/unit/app-map-integrity.test.ts`.
 
@@ -280,4 +282,3 @@ These follow from the decisions above and are this spec's choices, not separate 
 - **Antigravity logins.** Q3 covers every login subscription, but the Rust app has no Antigravity agent at all today (`runner_config.rs:366`, `:517`). The record does not say whether to add one. Until it exists, Moss cannot use that login in chat or in the background.
 - **The `Enclave` class itself.** The ruling removes the check. It does not say whether the middle class should stay once a strict provider pin exists.
 - **Two accounts at one provider.** The record does not say whether a pin may move between a subscription and an API key for the same provider. Until ruled, a pin that names one route stays on that route.
-- **Cross-provider review in a pinned space.** The record does not say whether a review may leave the pinned provider. Until ruled, it stays on that provider (above).

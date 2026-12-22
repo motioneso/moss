@@ -180,7 +180,7 @@ Stage 1 intentionally allowed any signed-in session of the linked account to giv
   - Axum extractor `RequireAccessLevel(Talk)` wraps every mutating `/api/agents/*` route (`send`, `accept`, `task_add`, `task_mutate` — now unlocking destructive `delete` — `stop`, `answer_ask`, `artifact_reply`, `autopilot`).
   - Unapproved sessions receive `403 { code: "device_approval_required", level: "look" }` and display the **Look only** tag (hidden once approved, per mockup ruling).
   - Every `Talk` action writes a fixed-sentence owner activity-log row (`what`, `session/task`, `device_id`, `when` — never message text, **proposed**).
-- **Talk scope (ruled 2026-12-21, §9 Q6):** An approved device messages coordinators and creates tasks with no repeated password or passkey prompt. Only raw terminals and approval/security-mode changes need that extra check (`Drive`). `Drive` ships in Phase E, so Phase B adds no route that changes an agent's approval or security mode (**proposed**). `autopilot` only switches a space's coordinator check-ins. `answer_ask` answers the one open ask, and a choice that changes later asking ("always allow") is refused at Talk.
+- **Talk scope (ruled 2026-12-21, §9 Q6):** An approved device messages coordinators and creates tasks with no repeated password or passkey prompt. Only raw terminals and approval/security-mode changes need that extra check (`Drive`). `Drive` ships in Phase E, so Phase B adds no route that changes an agent's approval or security mode (**proposed**). `autopilot` switches a space's coordinator check-ins (**stated**, proven in Step B0). `answer_ask` answers the one open ask, and a choice that changes later asking ("always allow") is refused at Talk.
 - **UI:** `/settings/devices` under **You** (already registered as `rust-devices` in `tests/unit/app-map-integrity.test.ts:158`) gains pending device approvals, device list, rename, and instant revoke.
 - **Honest security boundary (marked):** Even with `Talk` enforcement, until Phase E separates the Moss server OS account from Ben's login account, a **compromised Moss server process** can still read herdr's token file (**read in code**, `HerdrConfig::from_herdr_defaults` in `rust-spike/agent-backend/src/herdr/mod.rs:48-61`; token location **stated** from external fork). Phase B2 defends against stolen cookies/sessions and untrusted browsers; Phase E defends against server compromise.
 
@@ -192,6 +192,7 @@ Stage 1 intentionally allowed any signed-in session of the linked account to giv
   3. All new `/api/agents/*` routes are registered in `route_catalog_shell.rs`, app map integrity passes, and zero `herdr-app` calls occur during any Phase B1 action.
 - **Gate B2 (Talk Security — closes Stage 1 Orders exception):**
   1. An unapproved browser session can read chats/boards (`Look`) and is refused `403` on `send`, `accept`, `task-add`, and `delete`; approving the device from an already-approved session immediately unlocks `Talk`, and revoking re-locks it on the next request. Observed failing with the `Talk` guard removed.
+  2. An approved device answers one open ask, and an "always allow" answer from the same device is refused (observed accepted with the check removed).
 
 ---
 
@@ -469,6 +470,7 @@ These follow from the decisions above and are this plan's choices, not separate 
 - Trust covers coordinator chats only. Worker chats, search hits, and artifacts still count as outside content (§4.2).
 - A message to a coordinator counts as coordination, not as sending information out.
 - The server decides which chats are coordinators'.
+- An "always allow" answer changes later asking, so it needs Drive and is refused at Talk (§3.2).
 
 ### Not settled by the record
 
