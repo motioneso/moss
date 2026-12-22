@@ -794,6 +794,49 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_module_deletes_ask_until_their_switch_is_off() {
+        for (manifest, name) in [
+            (
+                include_str!("../../../../modules/tasks/moss.module.json"),
+                "tasks.deleteList",
+            ),
+            (
+                include_str!("../../../../modules/notes/moss.module.json"),
+                "notes.delete",
+            ),
+        ] {
+            let manifest: moss_module_host::manifest::Manifest =
+                serde_json::from_str(manifest).unwrap();
+            let tool = &manifest.tools[name];
+            assert_eq!(tool.risk, "destructive", "{name}");
+            let rule = moss_module_host::chat_tools::chat_tool_rule(tool, None);
+            let facts = module_tool_facts(
+                Risk::Destructive,
+                &rule,
+                tool.approval_switch.clone(),
+                false,
+            );
+            // The two switches differ, so only the delete switch can explain the result.
+            let auto_approve = |ask_delete: bool| CallFacts {
+                yolo: true,
+                ask_delete: Some(ask_delete),
+                ask_send: Some(!ask_delete),
+                ..Default::default()
+            };
+            assert_eq!(
+                route(&facts, &auto_approve(true)),
+                Route::YoloConfirm,
+                "{name}"
+            );
+            assert_eq!(
+                route(&facts, &auto_approve(false)),
+                Route::YoloRun,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn outside_attachments_leave_deletes_and_sends_to_the_switches() {
         let mut defs = [Risk::Destructive, Risk::Outbound].map(|risk| ToolDef {
             name: "thing".into(),
