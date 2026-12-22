@@ -246,6 +246,63 @@ mod socket {
         task.join().unwrap();
     }
 
+    struct DeleteSwitch(bool);
+    impl ChatTools for DeleteSwitch {
+        fn list(&self) -> Result<Vec<ToolDef>, String> {
+            Ok(vec![read()])
+        }
+        fn run(&self, _: &str, _: &str, _: Value) -> Result<String, String> {
+            Ok("read".into())
+        }
+        fn ask_before(&self) -> moss_module_host::chat_tools::AskBefore {
+            moss_module_host::chat_tools::AskBefore {
+                delete: self.0,
+                send: false,
+            }
+        }
+    }
+
+    #[test]
+    fn a_reported_delete_is_answered_by_the_switch_only_when_nothing_else_asked() {
+        // (ask before deleting, only the delete report asked, answered with no card)
+        for (ask_delete, delete_only, answered) in [
+            (false, true, true),
+            (true, true, false),
+            (false, false, false),
+        ] {
+            let rig = Rig::new();
+            let listener = rig.listener.try_clone().unwrap();
+            let task = std::thread::spawn(move || {
+                let mut runner = Runner::accept(&listener);
+                let mut card = ask(4);
+                card["card"]["delete_only"] = json!(delete_only);
+                runner.send(card);
+                let id = format!("{}:1", runner.chat["turn_id"].as_str().unwrap());
+                runner.send(
+                    json!({"event":"tool_call","call_id":id,"name":"scratchpad_read","arguments":{}}),
+                );
+                let first = runner.next().unwrap();
+                runner.send(json!({"event":"done","text":"done"}));
+                first
+            });
+            let data = RunnerShellData::with_limits(
+                rig.root.clone(),
+                ME.into(),
+                Arc::new(DeleteSwitch(ask_delete)),
+                Limits::default(),
+            );
+            let message: SendMessage =
+                serde_json::from_value(json!({"text":"remove the draft"})).unwrap();
+            data.send_message(&message).unwrap();
+            let first = task.join().unwrap();
+            if answered {
+                assert_eq!(first, json!({"op":"answer","id":4,"allow":true}));
+            } else {
+                assert_eq!(first["op"], "tool_result", "{ask_delete} {delete_only}");
+            }
+        }
+    }
+
     struct ActionTools(Arc<AtomicUsize>);
     impl ChatTools for ActionTools {
         fn list(&self) -> Result<Vec<ToolDef>, String> {
@@ -2045,4 +2102,80 @@ mod socket {
         assert_eq!(data.chat_thread().queued.len(), 1);
         assert_eq!(data.chat_thread().queued[0].text, "Do not lose this message");
     }
+}
+
+#[test]
+fn a_module_delete_with_its_switch_off_goes_through_the_hosts_ask_off_door() {
+    use moss_agents::approvals::{route, CallFacts, Risk, Route};
+    use moss_agents::gateway::ResolvedToolCall;
+
+    struct Deletes {
+        ask_delete: bool,
+    }
+    impl ChatTools for Deletes {
+        fn list(&self) -> Result<Vec<ToolDef>, String> {
+            Ok(vec![read()])
+        }
+        fn run(&self, _: &str, _: &str, _: Value) -> Result<String, String> {
+            Ok("plain door".into())
+        }
+        fn run_ask_off(&self, _: &str, _: &str, _: Value) -> Result<String, String> {
+            Ok("ask-off door".into())
+        }
+        fn ask_before(&self) -> moss_module_host::chat_tools::AskBefore {
+            moss_module_host::chat_tools::AskBefore {
+                delete: self.ask_delete,
+                send: true,
+            }
+        }
+    }
+
+    let rule = moss_module_host::chat_tools::ChatToolRule::Card { pinned: false };
+    let facts = crate::chat_tools::module_tool_facts(Risk::Destructive, &rule, None, false);
+    let resolve = |tools: &Deletes, yolo: bool| {
+        with_ask_before(
+            tools,
+            ResolvedToolCall {
+                tool_facts: facts.clone(),
+                call_facts: CallFacts {
+                    yolo,
+                    ..Default::default()
+                },
+                refusal: None,
+            },
+        )
+    };
+
+    for yolo in [false, true] {
+        let on = resolve(&Deletes { ask_delete: true }, yolo);
+        let asked = route(&on.tool_facts, &on.call_facts);
+        assert!(matches!(asked, Route::Confirm | Route::YoloConfirm));
+        assert_eq!(lift_for(Some("tasks"), Some(&on), Some(asked)), Lift::None);
+    }
+
+    let tools = Deletes { ask_delete: false };
+    for yolo in [false, true] {
+        let off = resolve(&tools, yolo);
+        let routed = route(&off.tool_facts, &off.call_facts);
+        let lift = lift_for(Some("scratchpad"), Some(&off), Some(routed));
+        assert_eq!(lift, Lift::AskOff);
+    }
+    let off = resolve(&tools, true);
+    let routed = route(&off.tool_facts, &off.call_facts);
+    let lift = lift_for(Some("scratchpad"), Some(&off), Some(routed));
+    assert_eq!(
+        lift_for(
+            Some(crate::app_actions::APP_MODULE_ID),
+            Some(&off),
+            Some(routed)
+        ),
+        Lift::None
+    );
+
+    let mut turn = ToolTurn::new(vec![read()], uuid::Uuid::new_v4().to_string()).unwrap();
+    let event = json!({"call_id":format!("{}:1", turn.id),"name":"scratchpad_read","arguments":{}});
+    assert_eq!(
+        turn.dispatch_checked(&event, &tools, false, lift, |_, _, _| None),
+        Ok("ask-off door".into())
+    );
 }

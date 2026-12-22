@@ -81,6 +81,10 @@ pub struct ApprovalCard {
     pub tool: String,
     pub title: String,
     pub input: Value,
+    /// The reported delete is the only reason for this card, so the person's delete switch may
+    /// answer it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub delete_only: bool,
 }
 
 pub type ApprovalFuture = std::pin::Pin<Box<dyn std::future::Future<Output = Confirmation> + Send>>;
@@ -470,6 +474,7 @@ impl Runner {
                             title: tool.clone(),
                             tool,
                             input,
+                            delete_only: false,
                         })
                         .await
                     }
@@ -696,16 +701,24 @@ fn approver(cwd: PathBuf, home: PathBuf, slot: Slot) -> Approver {
             },
         );
         let person = slot.lock().unwrap().clone();
+
+        // A reported delete asks even where the table allows the change. Moss's own tools
+        // raise their own card.
+        let delete_only = ask.deletes
+            && decision == policy::Decision::Allow
+            && ask.tool_name.as_deref().map(policy::family) != Some(policy::Family::Moss);
+
         Box::pin(async move {
             match decision {
-                policy::Decision::Allow => Answer::Allow,
+                policy::Decision::Allow if !delete_only => Answer::Allow,
                 policy::Decision::Deny { .. } => Answer::Deny,
-                policy::Decision::Ask => match person {
+                policy::Decision::Allow | policy::Decision::Ask => match person {
                     Some(person) => person(ApprovalCard {
                         source: ApprovalSource::Agent,
                         tool: ask.tool_name.unwrap_or_else(|| "unknown".into()),
                         title: ask.title,
                         input: ask.raw_input,
+                        delete_only,
                     })
                     .await
                     .unwrap_or(Answer::Deny),
@@ -967,6 +980,7 @@ mod tests {
             title: "Read".into(),
             raw_input: serde_json::json!({"file_path": "/home/p/.codex/auth.json"}),
             paths: vec!["/home/p/.codex/auth.json".into()],
+            deletes: false,
         };
         assert_eq!(approve(ask).await, Answer::Deny);
     }

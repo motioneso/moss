@@ -140,6 +140,7 @@ fn action_card_and_receipt_use_server_title_danger_warnings_taint_notice_and_red
         write_entry,
         &json!({"body": {"unit": "metric", "note": leak_token}}),
         r#"{"ok":true,"status":200,"body":{"saved":true}}"#,
+        false,
     )
     .expect("write receipt");
     assert_eq!(receipt.id, "turn-1:2");
@@ -149,14 +150,16 @@ fn action_card_and_receipt_use_server_title_danger_warnings_taint_notice_and_red
         "turn-1:3",
         destr_entry,
         &json!({}),
-        r#"{"ok":true,"status":200}"#
+        r#"{"ok":true,"status":200}"#,
+        false,
     )
     .is_none());
     assert!(receipt_for_app_write(
         "turn-1:4",
         write_entry,
         &json!({}),
-        r#"{"ok":false,"status":400}"#
+        r#"{"ok":false,"status":400}"#,
+        false,
     )
     .is_none());
 }

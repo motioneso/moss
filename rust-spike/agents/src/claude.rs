@@ -280,6 +280,7 @@ impl ClaudeSession {
                 title: req["tool_name"].as_str().unwrap_or_default().into(),
                 paths: crate::policy::paths_in(&input),
                 raw_input: input.clone(),
+                deletes: false,
             };
             match (self.approver)(ask).await {
                 Answer::Allow => json!({"behavior": "allow", "updatedInput": input}),

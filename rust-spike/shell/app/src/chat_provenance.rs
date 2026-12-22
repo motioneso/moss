@@ -360,14 +360,17 @@ pub fn resolve_turn_call(
     }
 }
 
-/// Builds a completed-change receipt (`DoneRow`) when `app_callAction` completes a plain `Write`.
+/// Builds a completed-change receipt (`DoneRow`) when `app_callAction` completes a plain `Write`,
+/// or a delete or send that ran with no card.
 pub fn receipt_for_app_write(
     call_id: &str,
     entry: &CatalogEntry,
     arguments: &Value,
     reply_text: &str,
+    ran_unasked: bool,
 ) -> Option<CompletedWrite> {
-    if entry.class != RouteChatClass::Write {
+    let plain = entry.class == RouteChatClass::Write;
+    if !plain && (!ran_unasked || entry.class == RouteChatClass::Read) {
         return None;
     }
     let parsed: Value = serde_json::from_str(reply_text).ok()?;
@@ -396,7 +399,7 @@ pub fn receipt_for_app_write(
         changed.push(ChangedField {
             label: title,
             before: String::new(),
-            after: "Saved".to_owned(),
+            after: if plain { "Saved" } else { "Done" }.to_owned(),
         });
     }
     Some(CompletedWrite {
@@ -408,8 +411,9 @@ pub fn receipt_for_app_write(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::route_catalog_shell::build_shipping_catalog;
-    use moss_agents::approvals::{route, Route};
+    use crate::{chat_tools::module_tool_facts, route_catalog_shell::build_shipping_catalog};
+    use moss_agents::approvals::{route, Risk, Route, ToolFacts};
+    use moss_module_host::chat_tools::ChatToolRule;
     use std::sync::{OnceLock, RwLock};
 
     #[test]
@@ -637,5 +641,213 @@ mod tests {
             prov.is_tainted(thread),
             "searching agent chats must mark the conversation as holding outside content"
         );
+    }
+
+    fn entry(class: RouteChatClass, outbound: bool) -> CatalogEntry {
+        CatalogEntry {
+            owner: crate::route_catalog::RouteOwner::Core,
+            method: axum::http::Method::DELETE,
+            pattern: "/api/test/thing".to_owned(),
+            class,
+            title: None,
+            blocked_because: None,
+            content: RouteContentOrigin::Own,
+            consent: moss_module_host::manifest::RouteConsentGate::None,
+            outbound,
+            covered_by: None,
+            admin_only: false,
+        }
+    }
+
+    fn with_switches_off(facts: &ToolFacts, ask_policy: bool) -> Route {
+        route(
+            facts,
+            &CallFacts {
+                yolo: true,
+                confirm_override: ask_policy,
+                ask_delete: Some(false),
+                ask_send: Some(false),
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn the_apps_own_delete_and_send_follow_the_switches() {
+        let call = CallFacts {
+            per_call_resolved: true,
+            yolo: true,
+            ..Default::default()
+        };
+        for (class, outbound) in [
+            (RouteChatClass::Destructive, false),
+            (RouteChatClass::Read, true),
+            (RouteChatClass::Write, true),
+        ] {
+            let facts = facts_for_entry(&entry(class, outbound));
+            assert_eq!(route(&facts, &call), Route::YoloConfirm);
+            assert_eq!(with_switches_off(&facts, false), Route::YoloRun);
+        }
+        // Actions Moss cannot identify, and blocked routes, ask whatever the switches say.
+        for facts in [
+            facts_for_entry(&entry(RouteChatClass::Blocked, false)),
+            crate::app_actions::tool_defs().remove(2).facts,
+        ] {
+            assert_eq!(with_switches_off(&facts, false), Route::YoloConfirm);
+        }
+    }
+
+    #[test]
+    fn the_delete_switch_lifts_only_deletes_in_the_shipped_routes() {
+        let catalog = build_shipping_catalog().unwrap();
+        let lifted: Vec<String> = catalog
+            .entries()
+            .iter()
+            .filter(|e| e.class == RouteChatClass::Destructive)
+            .filter(|e| with_switches_off(&facts_for_entry(e), false) == Route::YoloRun)
+            .map(|e| format!("{} {}", e.method, e.pattern))
+            .collect();
+        let (removals, others): (Vec<_>, Vec<_>) =
+            lifted.iter().partition(|r| r.starts_with("DELETE "));
+        // A new removal route must be added here before the switch covers it unnoticed.
+        assert_eq!(
+            removals,
+            [
+                "DELETE /api/me/sessions/others",
+                "DELETE /api/me/sessions/{id}",
+                "DELETE /api/me/heartbeat/mutes/{id}",
+                "DELETE /api/m/briefings/heartbeat/mutes/{id}",
+                "DELETE /api/modules/registries/{id}",
+                "DELETE /api/m/meetings/devices/{id}",
+                "DELETE /api/admin/users/{id}",
+                "DELETE /api/admin/devices/{id}",
+                "DELETE /api/integrations/{id}",
+                "DELETE /api/m/backtrack/segments",
+                "DELETE /api/m/connectors/accounts/{id}",
+                "DELETE /api/m/meetings/records/{id}",
+                "DELETE /api/m/memory/graph/facts/{id}",
+                "DELETE /api/m/memory/graph/entities/{id}",
+                "DELETE /api/m/news/prefs/{id}",
+                "DELETE /api/m/news/source-exclusions/{id}",
+                "DELETE /api/m/news/topics/{id}",
+                "DELETE /api/m/news/sources/{id}",
+                "DELETE /api/m/scratchpad/account/data",
+                "DELETE /api/m/sports/follows/{id}",
+                "DELETE /api/m/sports/sources/{id}/photos",
+                "DELETE /api/m/sports/sources/{id}",
+                "DELETE /api/m/tasks/tasks/{id}/tags/{tag_id}",
+                "DELETE /api/m/tasks/tasks/lists/{list_id}/tags/{tag_id}",
+                "DELETE /api/m/tasks/tasks/lists/{list_id}",
+            ]
+        );
+        assert_eq!(others, ["POST /api/m/finance/finance/targets/remove"]);
+    }
+
+    #[test]
+    fn a_delete_that_ran_with_no_card_leaves_a_receipt() {
+        let delete = entry(RouteChatClass::Destructive, false);
+        let receipt = |ran_unasked| {
+            receipt_for_app_write("call", &delete, &Value::Null, r#"{"ok":true}"#, ran_unasked)
+        };
+        assert_eq!(receipt(true).unwrap().changed[0].after, "Done");
+        // An approved card is already the record of a delete that asked.
+        assert!(receipt(false).is_none());
+    }
+
+    #[test]
+    fn a_module_delete_or_send_follows_the_switch_and_the_persons_own_ask() {
+        for (risk, pinned) in [
+            (Risk::Destructive, false),
+            (Risk::Destructive, true),
+            (Risk::Outbound, false),
+        ] {
+            let rule = ChatToolRule::Card { pinned };
+            let facts = module_tool_facts(risk, &rule, None, false);
+            let defs = [ToolDef {
+                name: "notes_delete".into(),
+                module: Some("notes".into()),
+                description: String::new(),
+                input_schema: serde_json::json!({}),
+                facts,
+            }];
+            let provenance = MemoryProvenance::clean();
+            let resolved = resolve_turn_call(
+                &defs,
+                provenance.as_ref(),
+                Uuid::new_v4(),
+                None,
+                None,
+                None,
+                "notes_delete",
+                &serde_json::json!({}),
+                &|_, _| true,
+            )
+            .unwrap();
+            assert!(!resolved.call_facts.confirm_override);
+            assert_eq!(
+                with_switches_off(&resolved.tool_facts, false),
+                Route::YoloRun
+            );
+            let asked = module_tool_facts(risk, &rule, None, true);
+            assert_eq!(with_switches_off(&asked, true), Route::YoloConfirm);
+        }
+    }
+
+    #[test]
+    fn the_shipped_module_deletes_ask_until_their_switch_is_off() {
+        for (manifest, name) in [
+            (
+                include_str!("../../../../modules/tasks/moss.module.json"),
+                "tasks.deleteList",
+            ),
+            (
+                include_str!("../../../../modules/notes/moss.module.json"),
+                "notes.delete",
+            ),
+        ] {
+            let manifest: moss_module_host::manifest::Manifest =
+                serde_json::from_str(manifest).unwrap();
+            let tool = &manifest.tools[name];
+            assert_eq!(tool.risk, "destructive", "{name}");
+            let rule = moss_module_host::chat_tools::chat_tool_rule(tool, None);
+            let facts = module_tool_facts(
+                Risk::Destructive,
+                &rule,
+                tool.approval_switch.clone(),
+                false,
+            );
+            // The two switches differ, so only the delete switch can explain the result.
+            let auto_approve = |ask_delete: bool| CallFacts {
+                yolo: true,
+                ask_delete: Some(ask_delete),
+                ask_send: Some(!ask_delete),
+                ..Default::default()
+            };
+            assert_eq!(
+                route(&facts, &auto_approve(true)),
+                Route::YoloConfirm,
+                "{name}"
+            );
+            assert_eq!(
+                route(&facts, &auto_approve(false)),
+                Route::YoloRun,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn outside_attachments_leave_deletes_and_sends_to_the_switches() {
+        let mut defs = [Risk::Destructive, Risk::Outbound].map(|risk| ToolDef {
+            name: "thing".into(),
+            module: Some("notes".into()),
+            description: String::new(),
+            input_schema: serde_json::json!({}),
+            facts: module_tool_facts(risk, &ChatToolRule::Card { pinned: false }, None, false),
+        });
+        moss_chat_attachments::require_write_approval(&mut defs);
+        for def in &defs {
+            assert_eq!(with_switches_off(&def.facts, false), Route::YoloRun);
+        }
     }
 }

@@ -171,7 +171,7 @@
     },
     {
       "id": "tasks.package-actions",
-      "description": "Moss can read tasks, lists, tags, activity and summaries, and create or change tasks, lists, tags and subtasks. Ordinary changes run without a card unless you have chosen to approve them. Deleting lists or tags asks first. Cards show the proposed values; completed changes show before and after values. Chat cannot clear nullable task fields yet. Oversized approval cards are refused; completed text that exceeds the display limit is marked as truncated."
+      "description": "Moss can read tasks, lists, tags, activity and summaries, and create or change tasks, lists, tags and subtasks. Ordinary changes run without a card unless you have chosen to approve them. Deleting lists or tags asks first unless you turned off Ask before deleting. Cards show the proposed values; completed changes show before and after values. Chat cannot clear nullable task fields yet. Oversized approval cards are refused; completed text that exceeds the display limit is marked as truncated."
     },
     {
       "id": "tasks.package-queue",

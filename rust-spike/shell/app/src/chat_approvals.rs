@@ -667,6 +667,7 @@ pub fn permission_fields(tool: &str, input: &Value) -> Vec<CardField> {
     for (label, keys) in [
         ("Command", &["command", "cmd"][..]),
         ("Path", &["path", "file_path", "filePath"][..]),
+        ("Deletes", &["deletes"][..]),
     ] {
         for key in keys {
             if let Some(text) = text_of(&input[*key]) {

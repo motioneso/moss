@@ -174,7 +174,7 @@
     },
     {
       "id": "backtrack.delete_history",
-      "description": "Delete stored Backtrack history through the delete route or in chat. Approval names either all history or the selected time range and says deletion is permanent. It works with no Mac linked, even when storage is off. A later upload from inside a deleted time is discarded.",
+      "description": "Delete stored Backtrack history through the delete route or in chat. Unless you turned off Ask before deleting, chat asks first, and the approval names either all history or the selected time range and says deletion is permanent. It works with no Mac linked, even when storage is off. A later upload from inside a deleted time is discarded.",
       "errors": []
     },
     {

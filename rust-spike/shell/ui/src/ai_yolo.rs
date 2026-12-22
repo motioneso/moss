@@ -166,7 +166,7 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
                     </div>
                     <Show when=move || confirm_instance.get()>
                         <div class="catalog-row" role="region" aria-label="Confirm instance auto-approve">
-                            <p class="jds-caption">"Turn on auto-approve actions for this instance? This also turns on auto-approve for your admin account so writes run without asking even after reading outside content. Destructive actions and outside sends still ask."</p>
+                            <p class="jds-caption">"Turn on auto-approve actions for this instance? This also turns on auto-approve for your admin account so writes run without asking even after reading outside content. Each person is still asked before deleting and sending outside, unless they turn that off under You / Assistant."</p>
                             <div class="catalog-actions">
                                 <Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_| confirm_instance.set(false))>"Cancel"</Button>
                                 <Button variant=ButtonVariant::Danger disabled=pending on_click=Callback::new(move |_| apply_instance.run(true))>"Turn on"</Button>

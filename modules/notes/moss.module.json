@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "notes",
   "name": "Notes",
-  "description": "Choose your notes folder, search your indexed notes, and create, edit or delete notes with your approval.",
+  "description": "Choose your notes folder, search your indexed notes, and create, edit or delete notes with your approval. A delete needs none if you turned off Ask before deleting.",
   "publisher": "Moss",
   "version": "0.1.26",
   "requiresMoss": ">=0.1.0, <1.0.0",
@@ -249,7 +249,7 @@
     },
     {
       "id": "notes.chat-tools",
-      "description": "Moss can search indexed notes and create, edit or permanently delete linked Markdown notes. Every change asks first with a card for the shown note version. Deletion shows a danger button and has no trash or undo. A changed note needs a new request. Oversized approval cards are refused; use your note editor for longer changes."
+      "description": "Moss can search indexed notes and create, edit or permanently delete linked Markdown notes. Every change asks first with a card for the shown note version, except that a delete runs without one for a person who has turned off Ask before deleting. Deletion shows a danger button and has no trash or undo. A changed note needs a new request. Oversized approval cards are refused; use your note editor for longer changes."
     }
   ],
   "screens": {
@@ -390,7 +390,7 @@
       }
     },
     "notes.delete": {
-      "description": "Delete a Markdown note from the linked notes source immediately and permanently. There is no trash or restore. Always asks first.",
+      "description": "Delete a Markdown note from the linked notes source immediately and permanently. There is no trash or restore. Asks first unless the person has turned off Ask before deleting.",
       "risk": "destructive",
       "approvalVersion": true,
       "card": "prepareChatAction",
