@@ -39,7 +39,8 @@ ALTER TABLE app.ai_provider_configs
   ADD COLUMN trial_cap_usd numeric CHECK (trial_cap_usd >= 0 AND trial_cap_usd < 'Infinity'),
   ADD COLUMN safety_cap_usd numeric CHECK (safety_cap_usd >= 0 AND safety_cap_usd < 'Infinity'),
   ADD COLUMN priority integer NOT NULL DEFAULT 0,
-  ADD COLUMN backs_up_route_id uuid REFERENCES app.ai_provider_configs(id) ON DELETE SET NULL;
+  ADD COLUMN backs_up_route_id uuid REFERENCES app.ai_provider_configs(id) ON DELETE SET NULL
+    CHECK (backs_up_route_id <> id);
 
 ALTER TABLE app.ai_configured_models
   ADD COLUMN logical_model_id text REFERENCES app.ai_logical_models(id) ON DELETE SET NULL,
@@ -63,7 +64,8 @@ BEGIN
     IF endpoint_changed AND NEW.privacy_class IS NOT DISTINCT FROM OLD.privacy_class THEN
       NEW.privacy_class := NULL;
     END IF;
-    IF NEW.auth_method IS DISTINCT FROM OLD.auth_method
+    IF (NEW.auth_method IS DISTINCT FROM OLD.auth_method
+        OR NEW.provider_kind IS DISTINCT FROM OLD.provider_kind)
        AND NEW.route_kind IS NOT DISTINCT FROM OLD.route_kind THEN
       NEW.route_kind := NULL;
     END IF;
@@ -425,6 +427,8 @@ CREATE TABLE app.ai_decision_receipts (
   chosen_logical_model_id text,
   chosen_provider_model_id text NOT NULL,
   chosen_effort text CHECK (chosen_effort IN ('low', 'medium', 'high', 'xhigh', 'max')),
+  effort_clamped boolean NOT NULL DEFAULT false,
+  diversity_skipped boolean NOT NULL DEFAULT false,
   shadow_choice_json jsonb CHECK (octet_length(shadow_choice_json::text) <= 8192),
   ab_experiment_id uuid,
   ab_arm text CHECK (ab_arm IN ('a', 'b')),

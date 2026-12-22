@@ -1,7 +1,6 @@
 //! The record of one decision and where it is kept. It holds ids, enums and counts only.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use moss_platform_contracts::{Actor, Error};
 use serde::Serialize;
 use uuid::Uuid;
@@ -48,7 +47,7 @@ pub struct DecisionReceipt {
     pub rejected: Rejected,
     pub shadow_choice: Option<Choice>,
     pub experiment: Option<Experiment>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: UnixSecs,
 }
 
 /// Join point: implementations read and write inside the actor's data context.
@@ -70,7 +69,7 @@ pub async fn decide<S: RoutingTelemetryStore + ?Sized>(
     actor: Actor,
     request: &RoutingRequest,
     catalog: &RoutingCatalog,
-    now: DateTime<Utc>,
+    now: UnixSecs,
 ) -> Result<DecisionReceipt, DecideError> {
     let telemetry = store.snapshot(actor).await.map_err(DecideError::Store)?;
     let receipt = resolve_v2(request, catalog, &telemetry, now).map_err(DecideError::Routing)?;

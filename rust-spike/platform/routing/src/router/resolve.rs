@@ -3,7 +3,6 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use super::availability::{availability, summarize, Availability};
@@ -291,7 +290,7 @@ fn consider<'a>(
     limits: &Constraints,
     catalog: &'a RoutingCatalog,
     telemetry: &TelemetrySnapshot,
-    now: DateTime<Utc>,
+    now: UnixSecs,
     route: &'a PaymentRoute,
     binding: &'a RouteModelBinding,
 ) -> Result<Candidate<'a>, Rejection> {
@@ -469,7 +468,7 @@ pub fn resolve_v2(
     request: &RoutingRequest,
     catalog: &RoutingCatalog,
     telemetry: &TelemetrySnapshot,
-    now: DateTime<Utc>,
+    now: UnixSecs,
 ) -> Result<DecisionReceipt, RoutingError> {
     let limits = constraints(request, catalog);
 
@@ -522,14 +521,14 @@ pub fn resolve_v2(
     }
     survivors.sort_by(Candidate::compare);
 
-    let mut usage: Vec<_> = survivors
+    let mut seen = std::collections::BTreeSet::new();
+    let usage: Vec<_> = survivors
         .iter()
         .map(|c| c.route.id)
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
+        .filter(|id| seen.insert(*id))
+        .take(CANDIDATES_KEPT * 2)
         .map(|id| (id, summarize(telemetry.reading(id), now)))
         .collect();
-    usage.truncate(CANDIDATES_KEPT * 2);
 
     let top = &survivors[0];
     let retry = request.retry.as_ref();

@@ -1,9 +1,8 @@
 //! One reading of every allowance window on a route.
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::types::{PaymentRoute, RouteReading, Window, WindowKind};
+use super::types::{PaymentRoute, RouteReading, UnixSecs, Window, WindowKind};
 
 pub const NEAR_CAP_PCT: f64 = 90.0;
 
@@ -29,7 +28,7 @@ pub struct UsageSummary {
     pub stale_secs: Option<i64>,
 }
 
-fn window_status(w: &Window, hold_back: Option<f64>, now: DateTime<Utc>) -> Availability {
+fn window_status(w: &Window, hold_back: Option<f64>, now: UnixSecs) -> Availability {
     let reset_passed = w.reset_at.is_some_and(|at| at <= now);
     if reset_passed {
         // Spent credits do not come back. A rolled-over window needs a fresh reading.
@@ -46,7 +45,7 @@ fn window_status(w: &Window, hold_back: Option<f64>, now: DateTime<Utc>) -> Avai
     if used >= 100.0 {
         return Availability::Exhausted;
     }
-    if (now - w.observed_at).num_seconds() > i64::from(w.stale_after_secs) {
+    if now.saturating_sub(w.observed_at) > i64::from(w.stale_after_secs) {
         return Availability::NoData;
     }
     if hold_back.is_some_and(|kept| used >= 100.0 - kept) {
@@ -62,7 +61,7 @@ fn window_status(w: &Window, hold_back: Option<f64>, now: DateTime<Utc>) -> Avai
 pub fn availability(
     route: &PaymentRoute,
     reading: Option<&RouteReading>,
-    now: DateTime<Utc>,
+    now: UnixSecs,
 ) -> Availability {
     if route.expires_at.is_some_and(|at| at <= now) {
         return Availability::Expired;
@@ -91,7 +90,7 @@ pub fn availability(
 }
 
 /// The compact figures a receipt keeps for a route.
-pub fn summarize(reading: Option<&RouteReading>, now: DateTime<Utc>) -> UsageSummary {
+pub fn summarize(reading: Option<&RouteReading>, now: UnixSecs) -> UsageSummary {
     let tightest = reading.and_then(|r| {
         r.windows
             .iter()
@@ -115,6 +114,6 @@ pub fn summarize(reading: Option<&RouteReading>, now: DateTime<Utc>) -> UsageSum
         used_pct: tightest.and_then(|w| w.used_pct),
         reserve_pct,
         tightest_window: tightest.map(|w| w.kind),
-        stale_secs: tightest.map(|w| (now - w.observed_at).num_seconds().max(0)),
+        stale_secs: tightest.map(|w| now.saturating_sub(w.observed_at).max(0)),
     }
 }

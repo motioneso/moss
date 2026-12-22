@@ -1153,6 +1153,8 @@ pub const QUERIES: &[(&str, &str)] = &[
       chosen_logical_model_id AS "chosenLogicalModelId",
       chosen_provider_model_id AS "chosenProviderModelId",
       chosen_effort AS "chosenEffort",
+      effort_clamped AS "effortClamped",
+      diversity_skipped AS "diversitySkipped",
       shadow_choice_json AS "shadowChoiceJson",
       ab_experiment_id::text AS "abExperimentId",
       ab_arm AS "abArm",

@@ -4,11 +4,13 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{Capability, Tier};
+
+/// Seconds since the Unix epoch. A plain number keeps this crate free of a date library.
+pub type UnixSecs = i64;
 
 /// Ordered strictest first, so `min` of several bounds is the effective bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -128,7 +130,6 @@ pub struct PaymentRoute {
     pub kind: RouteKind,
     pub privacy_class: PrivacyClass,
     /// The route's client reaches its vendor on its own, so Moss cannot confine it.
-    #[serde(default)]
     pub self_connecting: bool,
     pub active: bool,
     pub eligibility: Vec<CallClass>,
@@ -143,7 +144,7 @@ pub struct PaymentRoute {
     #[serde(default)]
     pub priority: i32,
     pub backs_up: Option<RouteId>,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<UnixSecs>,
     /// Percent of each window kept back from the router.
     pub hold_back_pct: Option<f64>,
 }
@@ -324,8 +325,8 @@ pub struct Window {
     pub kind: WindowKind,
     pub used_pct: Option<f64>,
     pub elapsed_pct: Option<f64>,
-    pub reset_at: Option<DateTime<Utc>>,
-    pub observed_at: DateTime<Utc>,
+    pub reset_at: Option<UnixSecs>,
+    pub observed_at: UnixSecs,
     pub stale_after_secs: u32,
 }
 

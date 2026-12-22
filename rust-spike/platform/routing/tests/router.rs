@@ -4,14 +4,13 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, TimeZone, Utc};
 use moss_platform_contracts::{Actor, Error};
 use moss_platform_routing::router::*;
 use moss_platform_routing::{Capability, Tier};
 use uuid::Uuid;
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2030, 1, 15, 12, 0, 0).unwrap()
+fn now() -> UnixSecs {
+    1_894_708_800
 }
 
 fn rid(n: u128) -> RouteId {
@@ -122,7 +121,7 @@ fn window(used: f64, elapsed: f64) -> Window {
         kind: WindowKind::Weekly,
         used_pct: Some(used),
         elapsed_pct: Some(elapsed),
-        reset_at: Some(now() + Duration::days(2)),
+        reset_at: Some(now() + 2 * 86_400),
         observed_at: now(),
         stale_after_secs: 600,
     }
@@ -248,7 +247,7 @@ fn spent_routes_are_never_picked() {
 #[test]
 fn a_full_window_stays_full_until_it_resets() {
     let mut old = window(100.0, 50.0);
-    old.observed_at = now() - Duration::days(1);
+    old.observed_at = now() - 86_400;
     let t = TelemetrySnapshot {
         readings: vec![reading(1, vec![old])],
         ..Default::default()
@@ -265,7 +264,7 @@ fn no_data_is_not_abundance_and_does_not_open_backups() {
     let c = catalog(vec![primary.clone(), backup.clone()]);
 
     let mut stale = window(1.0, 99.0);
-    stale.observed_at = now() - Duration::hours(1);
+    stale.observed_at = now() - 3_600;
     let mut errored = reading(1, vec![window(1.0, 99.0)]);
     errored.1.errored = true;
     for readings in [vec![], vec![reading(1, vec![stale])], vec![errored]] {

@@ -162,6 +162,20 @@ describe("0378_ai_model_router", () => {
     expect((await labelOf(disguised)).privacy_class).toBe("cloud");
     expect(await labelOf(login)).toEqual({ route_kind: "subscription", privacy_class: "cloud" });
 
+    // A local model repointed at a paid service stops counting as free.
+    const switched = randomUUID();
+    await addProvider(switched, adminA, "ollama", "http://127.0.0.1:11434");
+    await bootstrap.query(
+      "UPDATE app.ai_provider_configs SET provider_kind = 'openai-compatible' WHERE id = $1",
+      [switched]
+    );
+    expect(await labelOf(switched)).toEqual({ route_kind: "api_key", privacy_class: "cloud" });
+    await expect(
+      bootstrap.query("UPDATE app.ai_provider_configs SET backs_up_route_id = id WHERE id = $1", [
+        switched
+      ])
+    ).rejects.toThrow(/check constraint/);
+
     await bootstrap.query("UPDATE app.ai_provider_configs SET base_url = $2 WHERE id = $1", [
       loopback,
       "http://models.example.test"
