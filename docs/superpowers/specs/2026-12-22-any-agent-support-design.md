@@ -365,7 +365,7 @@ Drafts are in the mockups folder. Each uses shipped design-system parts.
 
 - No agent was signed in, and no real chat was held with any new agent.
 - 39 of the 46 registry agents were not run, and one (Antigravity) crashed at start.
-- Removing tokens from the output of agents other than Codex has not been built or tried.
+- Removing a new agent's exact tokens from its output has not been built or tried. Today's cleaning by shape was read in the code and not tested here.
 - Antigravity's sign-in methods are unknown.
 - Pasting an address back has not been tried with any agent.
 - Anthropic, Google, Azure, Bedrock and Vertex models through OpenCode have not been tried.
