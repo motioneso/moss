@@ -204,7 +204,9 @@ const FORBIDDEN_PREFIXES: [&str; 4] = ["/proc", "/sys", "/dev", "/run"];
 
 fn in_forbidden_zone(abs: &Path, home: Option<&Path>) -> bool {
     if let Some(h) = home {
-        if !h.as_os_str().is_empty() && is_under(&resolve(Path::new("/"), &h.to_string_lossy()), abs) {
+        if !h.as_os_str().is_empty()
+            && is_under(&resolve(Path::new("/"), &h.to_string_lossy()), abs)
+        {
             return true;
         }
     }
@@ -212,7 +214,10 @@ fn in_forbidden_zone(abs: &Path, home: Option<&Path>) -> bool {
 }
 
 fn is_secret_shaped(abs: &Path) -> bool {
-    let base = abs.file_name().map(|b| b.to_string_lossy().to_string()).unwrap_or_default();
+    let base = abs
+        .file_name()
+        .map(|b| b.to_string_lossy().to_string())
+        .unwrap_or_default();
     base == ".env"
         || base.starts_with(".env.")
         || base.ends_with(".pem")
@@ -306,9 +311,14 @@ pub fn is_private_web_address(address: &str) -> bool {
             || host == "::"
             || host.starts_with("fc")
             || host.starts_with("fd")
-            || ["fe8", "fe9", "fea", "feb"].iter().any(|p| host.starts_with(p));
+            || ["fe8", "fe9", "fea", "feb"]
+                .iter()
+                .any(|p| host.starts_with(p));
     }
-    if ["127.", "10.", "0.", "192.168.", "169.254."].iter().any(|p| host.starts_with(p)) {
+    if ["127.", "10.", "0.", "192.168.", "169.254."]
+        .iter()
+        .any(|p| host.starts_with(p))
+    {
         return true;
     }
     if let Some(rest) = host.strip_prefix("172.") {
@@ -324,11 +334,18 @@ pub fn is_private_web_address(address: &str) -> bool {
 /// The WHATWG URL hostname, for the forms agents send. Anything unparseable is `None`.
 fn host_of(address: &str) -> Option<String> {
     let (scheme, rest) = address.split_once("://")?;
-    if scheme.is_empty() || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)) {
+    if scheme.is_empty()
+        || !scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    {
         return None;
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host_port = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+    let host_port = authority
+        .rsplit_once('@')
+        .map(|(_, h)| h)
+        .unwrap_or(authority);
     let host = if host_port.starts_with('[') {
         let end = host_port.find(']')?;
         &host_port[..=end]
@@ -413,22 +430,49 @@ mod tests {
 
     #[test]
     fn reads_inside_allow_and_forbidden_zone_refuses() {
-        assert_eq!(decide(Some("Read"), json!({"file_path": "notes.md"})), Decision::Allow);
-        assert_eq!(decide(Some("Read"), json!({"file_path": ".env"})), Decision::Ask);
-        assert_eq!(decide(Some("Read"), json!({"file_path": "/etc/hosts"})), Decision::Ask);
+        assert_eq!(
+            decide(Some("Read"), json!({"file_path": "notes.md"})),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide(Some("Read"), json!({"file_path": ".env"})),
+            Decision::Ask
+        );
+        assert_eq!(
+            decide(Some("Read"), json!({"file_path": "/etc/hosts"})),
+            Decision::Ask
+        );
         let forbidden = Decision::Deny {
             reason: DenyReason::ForbiddenZone,
         };
-        assert_eq!(decide(Some("Read"), json!({"file_path": "/proc/self/environ"})), forbidden);
-        assert_eq!(decide(Some("Read"), json!({"file_path": "~/.codex/auth.json"})), forbidden);
-        assert_eq!(decide(Some("Read"), json!({"file_path": "../../acct/home/x"})), forbidden);
-        assert_eq!(decide(Some("Read"), json!({"file_path": "~other/x"})), forbidden);
+        assert_eq!(
+            decide(Some("Read"), json!({"file_path": "/proc/self/environ"})),
+            forbidden
+        );
+        assert_eq!(
+            decide(Some("Read"), json!({"file_path": "~/.codex/auth.json"})),
+            forbidden
+        );
+        assert_eq!(
+            decide(Some("Read"), json!({"file_path": "../../acct/home/x"})),
+            forbidden
+        );
+        assert_eq!(
+            decide(Some("Read"), json!({"file_path": "~other/x"})),
+            forbidden
+        );
     }
 
     #[test]
     fn shell_always_asks_and_moss_tools_pass_to_the_gateway() {
-        assert_eq!(decide(Some("Bash"), json!({"command": "ls"})), Decision::Ask);
-        assert_eq!(decide(Some("bash"), json!({"command": "ls"})), Decision::Ask);
+        assert_eq!(
+            decide(Some("Bash"), json!({"command": "ls"})),
+            Decision::Ask
+        );
+        assert_eq!(
+            decide(Some("bash"), json!({"command": "ls"})),
+            Decision::Ask
+        );
         assert_eq!(decide(Some("mcp__moss__today"), json!({})), Decision::Allow);
     }
 

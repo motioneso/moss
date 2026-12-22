@@ -24,7 +24,9 @@ impl Host for Fake {
                 json!({"saved": true})
             }
             ("ai", "generate", "structured") => {
-                self.prompts.borrow_mut().push(p["prompt"].as_str().unwrap_or("").to_string());
+                self.prompts
+                    .borrow_mut()
+                    .push(p["prompt"].as_str().unwrap_or("").to_string());
                 json!({"text": self.judgement})
             }
             ("api", "call", "notes") => match p["name"].as_str().unwrap_or("") {
@@ -60,19 +62,38 @@ fn input(messages: Vec<Value>) -> Value {
 
 #[test]
 fn note_worthy_mail_is_appended_through_notes_and_the_cursor_advances() {
-    let host = fake(r#"{"decision":"note","target":{"kind":"default"},"entry":"Review the budget by Friday","reason":"Asks for action"}"#);
-    let out = capture(&host, &input(vec![mail("Budget", "2026-03-01T07:00:00.000Z")])).unwrap();
+    let host = fake(
+        r#"{"decision":"note","target":{"kind":"default"},"entry":"Review the budget by Friday","reason":"Asks for action"}"#,
+    );
+    let out = capture(
+        &host,
+        &input(vec![mail("Budget", "2026-03-01T07:00:00.000Z")]),
+    )
+    .unwrap();
     assert_eq!(out, json!({"processed": 1, "stoppedAt": null}));
     let appends = host.appends.borrow();
     assert_eq!(appends.len(), 1);
     assert_eq!(appends[0]["path"], "default");
-    assert!(appends[0]["entry"].as_str().unwrap().contains("Review the budget by Friday"));
-    assert!(appends[0]["entry"].as_str().unwrap().contains("<!-- work-mail:"));
+    assert!(appends[0]["entry"]
+        .as_str()
+        .unwrap()
+        .contains("Review the budget by Friday"));
+    assert!(appends[0]["entry"]
+        .as_str()
+        .unwrap()
+        .contains("<!-- work-mail:"));
     // The stored cursor holds hashed markers only, never mail text.
     let cursor = host.cursor.borrow().to_string();
-    assert!(!cursor.contains(SENTINEL) && !cursor.contains("Budget"), "{cursor}");
+    assert!(
+        !cursor.contains(SENTINEL) && !cursor.contains("Budget"),
+        "{cursor}"
+    );
     // A second run over the same mail does nothing.
-    let out = capture(&host, &input(vec![mail("Budget", "2026-03-01T07:00:00.000Z")])).unwrap();
+    let out = capture(
+        &host,
+        &input(vec![mail("Budget", "2026-03-01T07:00:00.000Z")]),
+    )
+    .unwrap();
     assert_eq!(out["processed"], 0);
     assert_eq!(host.appends.borrow().len(), 1);
 }
@@ -107,13 +128,17 @@ fn a_judgement_that_copies_the_body_or_names_a_path_is_refused() {
     assert!(validate_judgement(&copied, &body, &[]).is_err());
     let path = json!({"decision":"note","target":{"kind":"candidate","index":3},"entry":"Short note","reason":"r"});
     assert!(validate_judgement(&path, "body", &[]).is_err());
-    let ok = json!({"decision":"note","target":{"kind":"default"},"entry":"Short note","reason":"r"});
+    let ok =
+        json!({"decision":"note","target":{"kind":"default"},"entry":"Short note","reason":"r"});
     assert!(validate_judgement(&ok, "body", &[]).unwrap().is_some());
 }
 
 #[test]
 fn a_stale_cursor_shape_starts_fresh() {
-    let cursor = parse_cursor(&json!({"salt": "short", "seen": []}), "a".repeat(43).as_str());
+    let cursor = parse_cursor(
+        &json!({"salt": "short", "seen": []}),
+        "a".repeat(43).as_str(),
+    );
     assert!(cursor.marker.is_none());
     assert_eq!(cursor.salt.len(), 43);
 }

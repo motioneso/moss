@@ -172,7 +172,9 @@ impl Ledger {
                 Err(Rejected)
             };
         }
-        let previous = history.and_then(|h| h.last()).map(|i| &self.revisions[*i].segment);
+        let previous = history
+            .and_then(|h| h.last())
+            .map(|i| &self.revisions[*i].segment);
         if previous.is_some_and(|p| segment.revision < p.revision) {
             return Err(Rejected);
         }
@@ -254,7 +256,14 @@ pub fn snapshot(
     max_segments: i64,
     max_characters: i64,
 ) -> Result<Snapshot, Rejected> {
-    snapshot_within(ledger, transcript_revision, cutoff_ms, max_segments, max_characters, (MAX_SEGMENTS, MAX_CHARACTERS))
+    snapshot_within(
+        ledger,
+        transcript_revision,
+        cutoff_ms,
+        max_segments,
+        max_characters,
+        (MAX_SEGMENTS, MAX_CHARACTERS),
+    )
 }
 
 /// Same as `snapshot`, with a higher ceiling for long recordings, which summaries read in pieces.
@@ -281,7 +290,10 @@ pub fn snapshot_within(
         latest.insert(&r.segment.segment_id, &r.segment);
         cursor = r.cursor;
     }
-    let mut eligible: Vec<&Segment> = latest.into_values().filter(|s| s.end_ms <= cutoff_ms).collect();
+    let mut eligible: Vec<&Segment> = latest
+        .into_values()
+        .filter(|s| s.end_ms <= cutoff_ms)
+        .collect();
     eligible.sort_by(|a, b| {
         a.start_ms
             .cmp(&b.start_ms)
