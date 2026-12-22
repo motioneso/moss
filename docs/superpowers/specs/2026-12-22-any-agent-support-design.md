@@ -233,7 +233,7 @@ What is true, and how far:
 | Touches a blocked folder | Denied         | Same                                            |
 | Runs a command           | Ask            | Same                                            |
 
-- A permission request is a courtesy in the protocol. An agent can act without asking. The sandbox is the real limit, and the first-use screen says "This agent may act without asking".
+- A permission request is a courtesy in the protocol. An agent can act without asking. The sandbox is the real limit, and the install screen says "This agent may act without asking".
 - Today any tool whose name starts with `moss_` is allowed (`policy.rs:119`). For new agents, only the exact names Moss handed over count as Moss tools. Any other `moss_` name asks.
 - **First test.** After sign-in Moss starts the agent, sends one message and has it call Moss's clock tool. The agent is then marked "Works", "Chat only" or "Not working", with version and date. No result blocks use. The mark returns to "Not tested" after an update.
 
