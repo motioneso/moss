@@ -1,7 +1,7 @@
 //! P1 AI connection and model settings.
 use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonType, ButtonVariant, Field, FormLabel, Masthead};
+use moss_module_ui::{Button, ButtonType, ButtonVariant, Field, FormLabel, Masthead, PlanNote};
 use serde::Deserialize;
 use serde_json::{json, Value};
 #[derive(Clone, Deserialize)]
@@ -29,6 +29,7 @@ struct Settings {
     can_add_provider: bool,
     credential_storage_ready: bool,
     override_enabled: bool,
+    local_sockets_open: bool,
 }
 async fn write(path: &str, method: &str, body: Value) -> Result<Settings, String> {
     let request = if method == "PUT" {
@@ -175,6 +176,9 @@ pub fn AiSettings() -> impl IntoView {
             <Masthead title="Connect your AI" compact=true eyebrow=if setup {"Step 2 of 3 / AI"}else{"Settings / AI"}/>
             <p role="status" aria-live="polite">{move ||status.get()}</p>
             {move ||error.get().map(|e|view!{<p role="alert">{e}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|reload.run(()))>"Retry"</Button>})}
+            <Show when=move ||settings.get().is_some_and(|s|s.local_sockets_open)>
+                <div role="note"><PlanNote>"One person's agent may be able to reach another person's sign-in on this server."</PlanNote></div>
+            </Show>
             <div class="ai-settings-grid">
                 <div>
                     <crate::agent_signin::AgentConnections on_connected=reload/>

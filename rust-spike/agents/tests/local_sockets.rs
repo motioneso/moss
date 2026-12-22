@@ -190,11 +190,8 @@ fn probe_child() {
             };
             assert_ne!(page, libc::MAP_FAILED);
             unsafe {
-                page.cast::<[u32; 3]>().write([
-                    libc::AF_UNIX as u32,
-                    libc::SOCK_STREAM as u32,
-                    0,
-                ])
+                page.cast::<[u32; 3]>()
+                    .write([libc::AF_UNIX as u32, libc::SOCK_STREAM as u32, 0])
             };
             let fd = int80(102, 1, page as u64);
             row(
@@ -329,7 +326,11 @@ fn no_way_to_a_local_socket_is_left_and_each_refusal_is_the_filters_own() {
     println!("filter off: {open_rows:#?}");
 
     for name in ["path", "nopath", "datagram"] {
-        assert_eq!(closed_rows[name], refused(libc::EPERM), "{name}: {closed:?}");
+        assert_eq!(
+            closed_rows[name],
+            refused(libc::EPERM),
+            "{name}: {closed:?}"
+        );
         assert_eq!(open_rows[name], "reached", "{name}: {open:?}");
     }
     assert_eq!(closed_rows["io_uring"], refused(libc::ENOSYS));
@@ -365,7 +366,11 @@ fn calls_through_the_32_bit_table_end_the_program() {
             continue;
         }
         let closed = probe(mode, false, &outside);
-        assert_eq!(closed.status.signal(), Some(libc::SIGSYS), "{mode}: {closed:?}");
+        assert_eq!(
+            closed.status.signal(),
+            Some(libc::SIGSYS),
+            "{mode}: {closed:?}"
+        );
         println!("{mode}: filter off reached, filter on ended by SIGSYS");
     }
 }
@@ -397,13 +402,17 @@ async fn the_moss_tool_server_works_over_loopback_inside_the_closure() {
         let run = tempfile::tempdir().unwrap();
         let confirm: Confirm = Arc::new(|_, _| Box::pin(async { Ok(Answer::Deny) }));
         let facts: CallFactsFn = Arc::new(CallFacts::default);
-        let gateway =
-            GatewayHost::start_on("alice", run.path(), Arc::new(Clock), confirm, facts, loopback)
-                .unwrap();
-        let (launcher, args) = confinement(false, &[run.path()]).wrap(
-            Path::new(env!("CARGO_BIN_EXE_moss-tool-gateway")),
-            &[],
-        );
+        let gateway = GatewayHost::start_on(
+            "alice",
+            run.path(),
+            Arc::new(Clock),
+            confirm,
+            facts,
+            loopback,
+        )
+        .unwrap();
+        let (launcher, args) = confinement(false, &[run.path()])
+            .wrap(Path::new(env!("CARGO_BIN_EXE_moss-tool-gateway")), &[]);
         let lease = std::fs::read_to_string(&gateway.lease_file).unwrap();
         assert!(args.iter().all(|a| !a.contains(&lease)));
         let mut command = tokio::process::Command::new(launcher);
@@ -424,13 +433,11 @@ async fn the_moss_tool_server_works_over_loopback_inside_the_closure() {
             .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n")
             .await;
         drop(stdin);
-        let out = tokio::time::timeout(
-            std::time::Duration::from_secs(20),
-            child.wait_with_output(),
-        )
-        .await
-        .unwrap()
-        .unwrap();
+        let out =
+            tokio::time::timeout(std::time::Duration::from_secs(20), child.wait_with_output())
+                .await
+                .unwrap()
+                .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         if loopback {

@@ -270,10 +270,12 @@ Moss has two protections today:
 | Known hosts    | Only the sign-in link list and the relay assume them. The link list becomes a warning. Only OpenCode and shared Claude use the relay |
 | macOS, Windows | No sandbox. Installs are allowed, and every install shows a warning (ruling 2)                                                       |
 
-- Closing local sockets needs a private file view for each agent, or newer kernel support. Phase 1 tests which one works on supported Linux versions.
-- Linux also has sockets with no file path. A private file view does not close those, so phase 1 closes and tests both kinds.
+- **Method: a system call filter.** After the file rules, the launcher stops the agent from creating any local socket. This covers sockets with and without a file path. The supported kernel cannot do this with file rules, and Ubuntu 24.04 refuses the unprivileged private file view.
+- Connected pairs that lead nowhere else still work, so a program can talk to its own child. An agent's tool that opens its own local socket (some build tools do) now fails.
+- The filter also refuses `io_uring`, which can open sockets without the filtered calls, and ends a program that makes 32-bit calls. No open socket passes from Moss to the agent beyond standard input, output and error.
+- **Moss's tool channel** therefore runs over loopback TCP. Any local program can reach the port, so the server answers only the session's random password, read from a file only that account can open. The password never appears in command arguments, logs or prompts.
 - **macOS and Windows warning:** "Moss can't keep one person's agent away from another person's sign-in on this computer."
-- A server where neither works still runs agents, and Settings warns that one person's agent may be able to reach another person's sign-in.
+- A server that cannot filter system calls still runs agents, and Settings warns that one person's agent may be able to reach another person's sign-in.
 
 ### 4.7 Tools and permission for an untested agent
 
