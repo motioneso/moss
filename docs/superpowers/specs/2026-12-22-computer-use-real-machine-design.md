@@ -123,7 +123,7 @@ Screen use needs an agent that passes a tool's picture to its model. No agent ha
 - Turning a step off stops running work at once.
 - Computer use never runs in a scheduled job, a proactive check or a meeting summary.
 - Moss's app tools can't change steps 1 to 3. They join the routes that chat can't reach. §5.3 gives the limit of that.
-- Every account sees on its Assistant page that computer use is on and who may use it. Each time a person is allowed, Moss also posts one chat message to every account that names them. Allowed people stay on the list while step 1 is off, and the page still shows them with Remove. Turning step 1 back on gives them access again, so its warning names them and the same message goes out. With nobody on the list it exposes nothing yet and sends nothing.
+- Every account sees on its Assistant page that computer use is on and who may use it. Each time a person is allowed, Moss also posts one chat message to every account that names them. Allowed people stay on the list while step 1 is off, and the page still shows them with Remove. People can be allowed only while step 1 is on, so nobody else is shown. Turning step 1 back on gives them access again, so its warning names them and the same message goes out. With nobody on the list it exposes nothing yet and sends nothing.
 
 **Stop** is in the chat, on every device. It cancels the step, stops the helper's group and turns step 3 off. It does not undo anything (§5.4). A step that was running may already have happened, and the chat says so.
 
