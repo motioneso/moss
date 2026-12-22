@@ -258,4 +258,24 @@ When each person gets their own operating-system account on the server (`2026-12
 
 ## 11. Screens
 
-Drafts are in the mockups folder.
+Drafts are in the mockups folder, and `index.html` there lists them. Each page works at desktop and phone width. The new "Computer use" page sits under This server in Settings.
+
+| #   | Screen                                                         | Phase | Draft file                                                                 |
+| --- | -------------------------------------------------------------- | ----- | -------------------------------------------------------------------------- |
+| 1   | Server switch: off, on with people                             | 1     | `01-server--off.html`, `01-server--on.html`                                |
+| 2   | Server with no desktop                                         | 1     | `01-server--no-screen.html`                                                |
+| 3   | Turn-on warning, and allowing a member                         | 1     | `02-turn-on.html`, `02-allow-person.html`                                  |
+| 4   | Assistant page: allowed person, everyone else                  | 1     | `03-assistant--allowed.html`, `03-assistant--member.html`                  |
+| 5   | Message to everyone when it is turned on                       | 1     | `03-notice.html`                                                           |
+| 6   | Chat: off and on                                               | 1     | `04-chat--off.html`, `04-chat--on.html`                                    |
+| 7   | Cards: command, file change, delete, reading keys              | 1     | `05-command.html`, `05-change-file.html`, `05-delete.html`, `05-keys.html` |
+| 8   | Card: click and type                                           | 2     | `06-click.html`                                                            |
+| 9   | Moss at work, with the live view                               | 2     | `07-working.html`                                                          |
+| 10  | Stopped part way                                               | 1     | `08-stopped.html`                                                          |
+| 11  | Can’t use the screen: in use, locked, model can’t see pictures | 2     | `09-busy.html`, `09-locked.html`, `09-no-pictures.html`                    |
+| 12  | Mac server: off, permission missing                            | 3     | `01-server--mac.html`, `01-server--permission.html`                        |
+| 13  | Choose which computer                                          | 4     | `10-choose-computer.html`                                                  |
+| 14  | Moss app: turning it on, and the notice while in use           | 4     | `11-own-computer.html`, `11-own-computer--in-use.html`                     |
+
+- Shipped parts are used throughout: the settings rows, switch, dialog, chat drawer, approval card and steps.
+- New parts are the strip above the message box that says computer use is on, the "Computer use: off" button beside the model name, and the screen picture. A build adds them to `@moss/ui`.
