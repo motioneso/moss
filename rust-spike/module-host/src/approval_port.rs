@@ -165,7 +165,9 @@ pub fn invoke(store: &dyn Approvals, scope: &CallScope, r: &Request) -> Result<V
         "get" => {
             only_keys(&r.parameters, &["id"])?;
             let id = uuid_of(&r.parameters, "id")?;
-            Ok(store.get(access, module, resource, &id.to_string())?.reply())
+            Ok(store
+                .get(access, module, resource, &id.to_string())?
+                .reply())
         }
         "confirm" => {
             only_keys(&r.parameters, &["id"])?;
@@ -242,13 +244,7 @@ impl Approvals for PostgresApprovals {
                          (id, owner_user_id, module_id, resource, status, input_summary) \
                          VALUES ($1,$2,$3,$4,'pending',$5) RETURNING {SELECT_COLUMNS}"
                     ),
-                    &[
-                        &id,
-                        &cx.actor_user_id(),
-                        &module,
-                        &resource,
-                        input_summary,
-                    ],
+                    &[&id, &cx.actor_user_id(), &module, &resource, input_summary],
                 )
                 .await
                 .map_err(|_| anyhow::anyhow!("The approval could not be saved"))?;

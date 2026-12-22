@@ -27,7 +27,7 @@ fn add_term(terms: &mut Vec<String>, value: Option<&Value>) {
     };
     let term = text.trim().to_lowercase();
     let len = crate::js_len(&term);
-    if len < MIN_TERM || len > MAX_TERM || terms.contains(&term) {
+    if !(MIN_TERM..=MAX_TERM).contains(&len) || terms.contains(&term) {
         return;
     }
     terms.push(term);
@@ -41,7 +41,7 @@ fn reason_terms(reason: Option<&str>) -> Vec<String> {
         .split(|c: char| !c.is_alphanumeric())
     {
         let len = crate::js_len(raw);
-        if len < MIN_TERM || len > MAX_TERM || filler(raw) || words.iter().any(|w| w == raw) {
+        if !(MIN_TERM..=MAX_TERM).contains(&len) || filler(raw) || words.iter().any(|w| w == raw) {
             continue;
         }
         words.push(raw.to_owned());

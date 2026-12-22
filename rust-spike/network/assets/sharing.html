@@ -1,87 +1,89 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sharing · Moss</title>
-    <link rel="stylesheet" href="/app.css" />
-    <link rel="stylesheet" href="/sharing.css" />
-    <script src="/boot-theme.js"></script>
-    <script src="/access.js" defer></script>
-  </head>
-  <body>
-    <main class="sharing-page">
-      <section class="sharing-panel" aria-labelledby="auth-title">
-        <div>
-          <p class="jds-eyebrow">Moss · Settings / Sharing</p>
-          <h1 id="auth-title">Sharing</h1>
+<!-- A Settings pane. The Settings page loads it into its pane and runs its scripts. -->
+<div
+  class="sharing-page"
+  data-pane-styles="/sharing.css"
+  data-pane-scripts="/status.js /access.js"
+>
+  <section class="sharing-panel" aria-labelledby="auth-title">
+    <div>
+      <p class="jds-eyebrow">This server</p>
+      <h1 id="auth-title">Sharing</h1>
+    </div>
+    <form class="sharing-settings" id="sharing">
+      <div class="sharing-row">
+        <strong>Share on your network</strong>
+        <p>Phones and other computers can reach Moss</p>
+        <label class="jds-switch"
+          ><input
+            type="checkbox"
+            id="sharing-enabled"
+            aria-label="Share on your network"
+            disabled /><span class="jds-switch__track"
+            ><span class="jds-switch__thumb"></span></span
+        ></label>
+        <p id="sharing-status" aria-live="polite"></p>
+      </div>
+      <div class="sharing-row">
+        <strong>Detailed logging</strong>
+        <p>Moss writes every step and failure to its log</p>
+        <label class="jds-switch"
+          ><input
+            type="checkbox"
+            id="detailed-logging"
+            aria-label="Detailed logging"
+            disabled /><span class="jds-switch__track"
+            ><span class="jds-switch__thumb"></span></span
+        ></label>
+        <p id="logging-status" aria-live="polite"></p>
+      </div>
+      <div class="sharing-row">
+        <strong>Address</strong>
+        <p id="address">None</p>
+        <span class="jds-badge jds-badge--neutral" id="address-state">Off</span>
+      </div>
+      <div id="paused-sharing" hidden>
+        <button class="jds-btn jds-btn--primary" id="resume-sharing" type="button">
+          Resume
+        </button>
+      </div>
+      <div id="blocked-sharing" hidden>
+        <p>Turn sharing off, then on again to fix the firewall rule.</p>
+      </div>
+      <div id="legacy-sharing" hidden>
+        <p>Remove the old Moss rule in your firewall settings, then clear it here.</p>
+        <button class="jds-btn jds-btn--primary" id="clear-legacy" type="button">
+          I removed the old rule
+        </button>
+      </div>
+      <div class="sharing-row">
+        <strong>Firewall</strong>
+        <p id="firewall">Not asked yet</p>
+      </div>
+      <ul id="origins"></ul>
+      <p>Certificate fingerprint (SHA-256): <span id="fingerprint"></span></p>
+      <a href="/api/network/certificate" download="moss-certificate.cer"
+        >Download public certificate</a
+      >
+    </form>
+    <dialog class="jds-dialog" aria-labelledby="share-title" id="confirm">
+      <div class="jds-dialog__head">
+        <div class="jds-dialog__heading">
+          <div class="jds-dialog__title" id="share-title">Share Moss on your network?</div>
         </div>
-        <form class="sharing-settings" id="sharing">
-          <div class="sharing-row">
-            <strong>Share on your network</strong>
-            <p>Phones and other computers can reach Moss</p>
-            <label class="jds-switch"
-              ><input
-                type="checkbox"
-                id="sharing-enabled"
-                aria-label="Share on your network"
-                disabled /><span class="jds-switch__track"
-                ><span class="jds-switch__thumb"></span></span
-            ></label>
-          </div>
-          <div class="sharing-row">
-            <strong>Address</strong>
-            <p id="address">None</p>
-            <span class="jds-badge jds-badge--neutral" id="address-state">Off</span>
-          </div>
-          <div id="paused-sharing" hidden>
-            <button class="jds-btn jds-btn--primary" id="resume-sharing" type="button">
-              Resume
-            </button>
-          </div>
-          <div id="blocked-sharing" hidden>
-            <p>Turn sharing off, then on again to fix the firewall rule.</p>
-          </div>
-          <div id="legacy-sharing" hidden>
-            <p>Remove the old Moss rule in your firewall settings, then clear it here.</p>
-            <button class="jds-btn jds-btn--primary" id="clear-legacy" type="button">
-              I removed the old rule
-            </button>
-          </div>
-          <div class="sharing-row">
-            <strong>Firewall</strong>
-            <p id="firewall">Not asked yet</p>
-          </div>
-          <ul id="origins"></ul>
-          <p>Certificate fingerprint (SHA-256): <span id="fingerprint"></span></p>
-          <a href="/api/network/certificate" download="moss-certificate.cer"
-            >Download public certificate</a
-          >
-        </form>
-        <dialog class="jds-dialog" aria-labelledby="share-title" id="confirm">
-          <div class="jds-dialog__head">
-            <div class="jds-dialog__heading">
-              <div class="jds-dialog__title" id="share-title">Share Moss on your network?</div>
-            </div>
-          </div>
-          <div class="jds-dialog__body">
-            Your computer will ask to let Moss through its firewall.
-          </div>
-          <div class="jds-dialog__foot">
-            <button class="jds-btn jds-btn--quiet" id="cancel" type="button">Cancel</button
-            ><button class="jds-btn jds-btn--primary" id="turn-on" type="button">Turn on</button>
-          </div>
-        </dialog>
-        <p id="status" role="status" aria-live="polite">Loading sharing settings…</p>
-        <div id="retry" hidden>
-          <button class="jds-btn jds-btn--primary" id="try-again" type="button">Try again</button
-          ><button class="jds-btn jds-btn--quiet" id="open-firewall-settings" type="button">
-            Open firewall settings
-          </button>
-        </div>
-        <a href="/settings/backups">Backups</a><a href="/today">Back to Today</a
-        ><button class="jds-btn" id="sign-out" type="button">Sign out</button>
-      </section>
-    </main>
-  </body>
-</html>
+      </div>
+      <div class="jds-dialog__body">
+        Your computer will ask to let Moss through its firewall.
+      </div>
+      <div class="jds-dialog__foot">
+        <button class="jds-btn jds-btn--quiet" id="cancel" type="button">Cancel</button
+        ><button class="jds-btn jds-btn--primary" id="turn-on" type="button">Turn on</button>
+      </div>
+    </dialog>
+    <p id="status" role="status" aria-live="polite">Loading sharing settings…</p>
+    <div id="retry" hidden>
+      <button class="jds-btn jds-btn--quiet" id="open-firewall-settings" type="button">
+        Open firewall settings
+      </button>
+    </div>
+  </section>
+</div>
