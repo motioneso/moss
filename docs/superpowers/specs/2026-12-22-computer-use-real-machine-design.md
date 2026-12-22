@@ -2,7 +2,7 @@
 
 - **Task:** JS-767. Design only.
 - **Date:** 2026-12-22
-- **Status:** Draft. §10 holds the open questions for Ben.
+- **Status:** Ben answered every question on 2026-12-22 (§10). No phase is built.
 - **Ruling behind it:** Ben, 2026-12-22. "Moss should have an option for computer use." Asked which kind, Ben chose the real machine.
 - **Builds on:** `2026-12-22-any-agent-support-design.md` (called the any-agent spec here). Its sandbox stays the default and this spec changes nothing in it.
 - **Not this:** `2026-10-23-moss-computer-persistent-desktop.md` designs a separate desktop for Moss. Ben did not choose it.
@@ -169,9 +169,9 @@ These stay: changed files, sent messages, scheduled jobs, new services, and prog
 
 ### 5.5 Rules in `CLAUDE.md` that need an exception
 
-Ben approves the wording. It is added by the phase that ships the feature, once its checks pass.
+Ben approved these three exceptions on 2026-12-22. They are added by the phase that ships the feature, once its checks pass.
 
-| Rule                                  | Conflict                                             | Proposed exception                                                                                                                                                                                                                                      |
+| Rule                                  | Conflict                                             | Exception                                                                                                                                                                                                                                               |
 | ------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No admin private-data bypass          | An allowed person can read other accounts' data      | "Computer use, when the server owner has turned it on, reaches whatever the operating-system user running Moss can reach, including other accounts' data. It is off by default."                                                                        |
 | Secrets never escape                  | A picture, file or command output can hold a secret  | "Computer use results may contain secrets. They go to the chat's model and the person's screen. Text that a reply, step or card quotes is saved and exported with the chat. Moss keeps pictures and raw results out of logs, job payloads and exports." |
@@ -261,17 +261,19 @@ When each person gets their own operating-system account on the server (`2026-12
 - Wayland, macOS and Windows.
 - Running the helper in the Moss app.
 
-## 10. Open questions for Ben
+## 10. Ben's answers
 
-| #   | Question                                                                                             | Recommended                                                 |
-| --- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| 1   | Does computer use include the screen, mouse and keyboard, or only files and commands?                | Include them, after files and commands                      |
-| 2   | Which computer comes first?                                                                          | The one running Moss. Each person's own computer comes last |
-| 3   | May the server owner allow other people on the server's computer?                                    | Yes, one person at a time, with the warning                 |
-| 4   | How often do clicks and typing ask? Later clicks in the same reply could delete or send unasked      | Once per reply                                              |
-| 5   | Do commands always ask, even with auto-approve on and both ask switches off?                         | Yes. It matches the any-agent spec                          |
-| 6   | Are the three exceptions in §5.5 approved as worded?                                                 | Yes                                                         |
-| 7   | With auto-approve on, do file changes run without asking? One could set up a command that runs later | Yes, except known startup, service and key files            |
+Ben answered on 2026-12-22 and took the recommended choice each time.
+
+| #   | Question                                                                                             | Answer                                                           |
+| --- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 1   | Does computer use include the screen, mouse and keyboard, or only files and commands?                | It includes them, after files and commands (§8)                  |
+| 2   | Which computer comes first?                                                                          | The one running Moss. Each person's own computer comes last (§8) |
+| 3   | May the server owner allow other people on the server's computer?                                    | Yes, one person at a time, with the warning (§4)                 |
+| 4   | How often do clicks and typing ask? Later clicks in the same reply could delete or send unasked      | Once per reply (§6)                                              |
+| 5   | Do commands always ask, even with auto-approve on and both ask switches off?                         | Yes (§6)                                                         |
+| 6   | Are the three exceptions in §5.5 approved as worded?                                                 | Yes, all three                                                   |
+| 7   | With auto-approve on, do file changes run without asking? One could set up a command that runs later | Yes, except known startup, service and key files, which ask (§6) |
 
 ## 11. Screens
 
