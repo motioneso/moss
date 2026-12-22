@@ -233,6 +233,15 @@ impl HerdrService {
         }
     }
 
+    /// The last snapshot and chat frames as served, for the probe.
+    pub fn raw_snapshot(&self) -> Option<Value> {
+        self.shared.lock().unwrap().snapshot.clone()
+    }
+
+    pub fn raw_chat(&self, key: &str) -> Option<Value> {
+        self.shared.lock().unwrap().chats.get(key).cloned()
+    }
+
     /// Background keys the last `watch` could not fit under the service's limit.
     pub fn dropped(&self) -> Vec<ChatKey> {
         self.want.lock().unwrap().dropped.clone()

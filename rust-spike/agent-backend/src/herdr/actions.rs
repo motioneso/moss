@@ -32,6 +32,11 @@ fn dechunk(mut b: &[u8]) -> Vec<u8> {
 }
 
 impl HttpActions {
+    /// A plain GET of one of the service's own paths.
+    pub async fn get(&self, path: &str) -> Result<(u16, Vec<u8>), BackendError> {
+        self.call("GET", path, None).await
+    }
+
     async fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Vec<u8>), BackendError> {
         let mut s = tokio::net::TcpStream::connect(("127.0.0.1", self.port))
             .await

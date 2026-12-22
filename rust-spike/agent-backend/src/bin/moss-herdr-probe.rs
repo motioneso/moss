@@ -1,5 +1,8 @@
 //! Read-only probe for the herdr service adapter. `send` and `accept` exist for the live proof only
-//! and refuse anything outside the space named with --space.
+//! and refuse anything outside the space named with --space. `headless` checks which task actions
+//! work with no Herdr window.
+
+mod headless;
 
 use moss_agent_backend::herdr::{HerdrConfig, HerdrService};
 use moss_agent_backend::*;
@@ -242,7 +245,8 @@ async fn main() {
                 println!("{{\"ok\":true}}");
                 Ok(true)
             }
-            _ => Err("usage: moss-herdr-probe overview|chat <key>|parity|stability [n] [wait]|send <key> <text> --space <id>|accept <ref> --space <id>".into()),
+"headless" => headless::main(&args).await,
+            _ => Err("usage: moss-herdr-probe overview|chat <key>|parity|stability [n] [wait]|send <key> <text> --space <id>|accept <ref> --space <id>|headless --space <id> ...".into()),
         }
     }
     .await;
