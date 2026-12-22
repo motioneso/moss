@@ -189,7 +189,7 @@ Stage 1 intentionally allowed any signed-in session of the linked account to giv
 - **Gate B1 (Headless Parity — enables closing Herdr window):**
   1. Step B0 probe exits `0` with the Herdr desktop window closed, verifying every Phase B1 action.
   2. With the Herdr desktop window closed (only `herdr-core` + local service running), Ben creates a task, messages a coordinator, observes live streaming updates (< 2s latency via SSE), reviews a proof artifact with images, and clicks **Accept** end-to-end inside Moss.
-  3. All new `/api/agents/*` routes are registered in `route_catalog_shell.rs`, app map integrity passes, and zero `herdr-app` calls occur during any Phase B1 action.
+  3. All new `/api/agents/*` routes are registered in `route_catalog_shell.rs`, app map integrity passes, and zero `herdr-app` calls occur during any Phase B1 action (the probe's own `herdr-app status` window check is exempt).
 - **Gate B2 (Talk Security — closes Stage 1 Orders exception):**
   1. An unapproved browser session can read chats/boards (`Look`) and is refused `403` on `send`, `accept`, `task-add`, and `delete`; approving the device from an already-approved session immediately unlocks `Talk`, and revoking re-locks it on the next request. Observed failing with the `Talk` guard removed.
   2. An approved device answers one open ask, and an "always allow" answer from the same device is refused (observed accepted with the check removed).

@@ -448,8 +448,8 @@ this service again" on. The owner can turn that asking off in settings.
 - **Reach:** The rule covers one connector and one owner. Deleting the connector deletes the rule.
 - **Narrowing:** Turning the rule off, or adding Ask first, needs no password. Ask first on one
   action beats the wide rule.
-- **Limits kept until Ben rules otherwise (§9, Not settled):** `Unknown` always asks, and a tainted
-  chat still asks while YOLO is off.
+- **Limits kept:** `Unknown` always asks, as in the 2026-10-29 rules. A tainted chat still asks while
+  YOLO is off, until Ben rules otherwise (§9, Not settled).
 
 ---
 

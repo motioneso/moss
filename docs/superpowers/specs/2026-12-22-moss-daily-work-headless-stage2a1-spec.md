@@ -42,40 +42,48 @@ local service keep running underneath.
 | A trusted coordinator passing on a planted instruction with no card is an accepted risk                                            | Nothing to build. The risk begins in Phase C                                                                                  |
 | Suggested tasks and one voice are built early                                                                                      | JS-743 lands before or beside this work. Its **Add** button moves to `task_add` in Phase 3                                    |
 
-A message, comment, or answer to one of Ben's own agents counts as coordination (cutover plan §9).
-It does not count as a send.
+A message to a coordinator counts as coordination and not as a send (cutover plan §9). This spec
+applies the same reading to comments and answers to Ben's own agents (**proposed**).
 
 ## 3. What exists today
 
-| Piece         | Today                                                                                                            | Gap                                                                                             |
-| ------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Backend seam  | `SEAM_VERSION = 1` with 7 methods, in `rust-spike/agent-backend/src/lib.rs` (**read in code**)                   | No task changes, stop, answers, or artifact reads                                               |
-| Action client | `rust-spike/agent-backend/src/herdr/actions.rs` posts to `/api/action` with no timeout (**read in code**)        | A lost reply and a failed connection both read as `Down`. A `{ok:false}` reply reads as success |
-| Change feed   | A broadcast channel of 256 inside the server (**read in code**)                                                  | No event stream route to the browser (**searched, not found**). The drawer polls                |
-| Artifacts     | The overview lists id, title, space, time, author (**read in code**)                                             | No version and no machine, and both are needed to open one (**stated**)                         |
-| Agents pages  | Space page with Tasks, Chats, and Artifacts tabs, Accept on Ready tasks (**read in code**)                       | No other task controls and no artifact page                                                     |
-| Access        | `require_linked_owner` refuses other accounts, in `rust-spike/shell/app/src/agents_routes.rs` (**read in code**) | Any signed-in session of the linked account can write until Phase B2                            |
+| Piece         | Today                                                                                                            | Gap                                                                                                                                                     |
+| ------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend seam  | `SEAM_VERSION = 1` with 7 methods, in `rust-spike/agent-backend/src/lib.rs` (**read in code**)                   | No task changes, stop, answers, or artifact reads                                                                                                       |
+| Action client | `rust-spike/agent-backend/src/herdr/actions.rs` posts to `/api/action` with no timeout (**read in code**)        | A lost reply and a failed connection both read as `Down`. A `{ok:false}` reply with no `error` text reads as success. The whole reply is held in memory |
+| Change feed   | A broadcast channel of 256 inside the server (**read in code**)                                                  | No event stream route to the browser (**searched, not found**). The drawer polls                                                                        |
+| Artifacts     | The overview lists id, title, space, time, author (**read in code**)                                             | No version and no machine, and both are needed to open one (**stated**)                                                                                 |
+| Agents pages  | Space page with Tasks, Chats, and Artifacts tabs, Accept on Ready tasks (**read in code**)                       | No other task controls and no artifact page                                                                                                             |
+| Access        | `require_linked_owner` refuses other accounts, in `rust-spike/shell/app/src/agents_routes.rs` (**read in code**) | Any signed-in session of the linked account can write until Phase B2                                                                                    |
 
 ### 3.1 Service actions B1 uses
 
-All rows are **stated** until Step B0 proves them. All but the last go to `POST /api/action`.
+All rows are **stated** until Step B0 proves them. All but **Pending requests** and **Open an
+artifact** go to `POST /api/action`.
 
-| Moss control         | Service call                                        | Detail that shapes the build                                                                     |
-| -------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| New task             | `task-add`                                          | Adds a To do task and starts no agent. Title up to 300 characters, brief up to 4,000             |
-| Read a task          | `task-show`                                         | Returns the brief, state, hold, and notes                                                        |
-| Send back            | `task-reject`                                       | Text up to 4,000 characters                                                                      |
-| Comment, note, edit  | `task-comment`, `task-note`, `task-edit`            | Text up to 4,000 characters                                                                      |
-| Hold, release        | `task-hold`                                         | `on: false` releases                                                                             |
-| Reorder              | `task-move`                                         | To do tasks only                                                                                 |
-| Close, resume        | `close`, `task-resume`                              | Take the task's chat key, not its task key. `close` can fail inside a success reply              |
-| Proof                | `evidence`                                          | Read only                                                                                        |
-| Message              | `send`                                              | Starts a coordinator that isn't running. Waits in the service's memory while the agent is asking |
-| Stop                 | `stop`                                              | Interrupts the agent. Reports failure as `ok:false` with no reason                               |
-| Answer               | `answer`                                            | Permission cards offer allow or deny. This route has no "always allow"                           |
-| Autopilot            | `mode`                                              | Refuses a space on another machine                                                               |
-| Reply to an artifact | `artifact-say`                                      | Goes to the agent that keeps the artifact                                                        |
-| Open an artifact     | `GET /api/artifacts/{id}/recipe` and `/file/{path}` | A plain read, not an action. Needs the version, and the machine when it is remote                |
+| Moss control         | Service call                                        | Detail that shapes the build                                                                                                |
+| -------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| New task             | `task-add`                                          | Adds a To do task and starts no agent. Title up to 300 characters, brief up to 4,000                                        |
+| Read a task          | `task-show`                                         | Returns the brief, state, hold, and notes                                                                                   |
+| Send back            | `task-reject`                                       | Text up to 4,000 characters                                                                                                 |
+| Comment, note, edit  | `task-comment`, `task-note`, `task-edit`            | Text up to 4,000 characters                                                                                                 |
+| Hold, release        | `task-hold`                                         | `on: false` releases                                                                                                        |
+| Reorder              | `task-move`                                         | To do tasks only                                                                                                            |
+| Close, resume        | `close`, `task-resume`                              | Take a chat key, not a task key. `<task id>/worker` works for a task with no agent. `close` can fail inside a success reply |
+| Proof                | `evidence`                                          | Read only                                                                                                                   |
+| Message              | `send`                                              | Starts a coordinator that isn't running. Waits in the service's memory while the agent is asking                            |
+| Stop                 | `stop`                                              | Interrupts the agent. Reports failure as `ok:false` with no reason                                                          |
+| Answer               | `answer`                                            | Permission cards offer allow or deny. This route has no "always allow"                                                      |
+| Pending requests     | `needs` in the service's snapshot                   | The Rust snapshot reader ignores this list today (**read in code**, `rust-spike/agent-backend/src/herdr/snapshot.rs`)       |
+| Autopilot            | `mode`                                              | Refuses a space on another machine                                                                                          |
+| Reply to an artifact | `artifact-say`                                      | Goes to the agent that keeps the artifact                                                                                   |
+| Open an artifact     | `GET /api/artifacts/{id}/recipe` and `/file/{path}` | A plain read, not an action. Needs the version (`v` in the snapshot), and the `machine` when it is remote                   |
+
+**Permission requests need a watched chat (stated).** An agent's permission request becomes a card
+only while its chat is being shown, by the window or by a connected client such as Moss. Otherwise the
+request waits at the agent's terminal, and Moss can't answer it. This covers Claude agents only. Moss
+watches at most 40 chats, and rotates through them when there are more (**read in code**,
+`rust-spike/agent-backend/src/herdr/mod.rs`). An agent's own questions become cards either way.
 
 The service also reaches the window for tab actions, forks, and changes to window-made spaces. B1
 calls none of them.
@@ -90,7 +98,7 @@ B0 is Phase 0. It runs alone and decides what the later phases may include.
 
 ```bash
 cargo run --manifest-path rust-spike/agent-backend/Cargo.toml --bin moss-herdr-probe -- \
-  headless --space <scratch-space-id> --finished-task <scratch-ref> \
+  headless --space <scratch-space-id> --accept-task <scratch-ref> --reject-task <scratch-ref> \
   --artifact <scratch-artifact-id> --json > headless.json 2> headless.log; echo "EXIT=$?"
 ```
 
@@ -108,33 +116,37 @@ cargo run --manifest-path rust-spike/agent-backend/Cargo.toml --bin moss-herdr-p
 - **Window closed:** The probe runs `herdr-app status` on the service's machine before the first case
   and after the last. It never closes the window itself. That this command fails when the window is
   closed is **assumed**, so the builder proves it with the window open and then closed.
+- **Linked machines:** That command sees one machine only. The probe runs it on every linked machine
+  too, and refuses to run if any window is open or any machine can't be checked.
 - **Service doing the work:** `GET /api/health` must report `jobs: true` (**stated**). Otherwise the
   window would be the one starting queued tasks.
-- **Setup by the operator:** a scratch space, one finished scratch task, one published scratch
+- **Setup by the operator:** a scratch space, two finished scratch tasks, one published scratch
   artifact with an image, and a low-cost model for the scratch coordinator.
 
 ### 4.3 Cases
 
 Each case reads the result back through a second call. The service's own "ok" never counts as proof.
 
-| Case                        | Steps                                                           | Read back                                            |
-| --------------------------- | --------------------------------------------------------------- | ---------------------------------------------------- |
-| New task                    | `task-add`                                                      | `task-show` returns the title and brief              |
-| Edit, comment, note         | Each once on the new task                                       | `task-show` shows each text                          |
-| Hold and release            | `task-hold` on, then off                                        | `task-show` hold flag changes twice                  |
-| Reorder                     | Add a second task, `task-move` it to first                      | Order in the space's task list                       |
-| Start a stopped coordinator | `send` while the scratch coordinator is not running             | Coordinator is live and the message is in its chat   |
-| A task starts and works     | Ask the coordinator to start the new task                       | Task reaches Working                                 |
-| Stop                        | `stop` while the agent works                                    | Agent is no longer working                           |
-| Held message                | `send` with `hold` while the agent works                        | Message appears after the turn ends                  |
-| Answer a question           | Ask the coordinator to ask a two-choice question, then `answer` | Question clears and the chat shows the choice        |
-| Answer a permission request | Trigger a harmless permission request, then deny it             | The command did not run                              |
-| Send back, resume           | `task-reject` and `task-resume` on the finished task            | Task leaves Ready, then its agent is live            |
-| Proof, artifact, image      | `evidence`, recipe read, image read, `artifact-say`             | Valid recipe, image bytes, reply in the agent's chat |
-| Autopilot                   | `mode` on, then back to its first value                         | Space's autopilot value changes twice                |
-| Close                       | `close` on both probe tasks                                     | Both read Done                                       |
+| Case                        | Steps                                                                               | Read back                                            |
+| --------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| New task                    | `task-add`                                                                          | `task-show` returns the title and brief              |
+| Edit, comment, note         | Each once on the new task                                                           | `task-show` shows each text                          |
+| Hold and release            | `task-hold` on, then off                                                            | `task-show` hold flag changes twice                  |
+| Reorder                     | Add a second task, `task-move` it to first                                          | Order in the space's task list                       |
+| Start a stopped coordinator | `send` while the scratch coordinator is not running                                 | Coordinator is live and the message is in its chat   |
+| A task starts and works     | Ask the coordinator to start the new task                                           | Task reaches Working                                 |
+| Stop                        | `stop` while the agent works                                                        | Agent is no longer working                           |
+| Held message                | `send` with `hold` while the agent works                                            | Message appears after the turn ends                  |
+| Answer a question           | Ask the coordinator to ask a two-choice question, then `answer`                     | Question clears and the chat shows the choice        |
+| Answer a permission request | Watch the chat for 15 seconds, trigger a harmless permission request, then deny it  | The command did not run                              |
+| Accept                      | Existing `accept` probe call on the first finished task                             | Task leaves Ready and reads Done or Merging          |
+| Send back                   | `task-reject` on the second finished task                                           | Task leaves Ready                                    |
+| Resume                      | End that task's agent, then `task-resume`. Resume refuses while an agent still runs | Its agent is live                                    |
+| Proof, artifact, image      | `evidence`, recipe read, image read, `artifact-say`                                 | Valid recipe, image bytes, reply in the agent's chat |
+| Autopilot                   | `mode` on, then back to its first value                                             | Space's autopilot value changes twice                |
+| Close                       | `close` on both probe tasks                                                         | Both read Done                                       |
 
-`accept` keeps its existing probe subcommand and is run in the same session.
+The operator ends the agent for the resume case with `hc`, because B1 has no control that ends one.
 
 ### 4.4 Report
 
@@ -147,11 +159,12 @@ One JSON object holds the service version, the window check at start and end, an
 | --------------------------------------------------- | ----------------------------------------------------------- |
 | Run with the Herdr window open                      | Exit `2`, no case runs                                      |
 | Name a task from another space                      | Exit `2`, nothing changes in that task                      |
-| Fake service replies `{ok:false}`                   | The case fails. Observed passing with the check removed     |
+| Fake service replies `{ok:false}` with no `error`   | The case fails. Observed passing with the check removed     |
 | Fake service says ok but the read back is unchanged | The case fails. Observed passing with the read back removed |
 
 ### 4.6 Kill gate
 
+- Before a failure counts, the builder rules out a setup cause, such as an unwatched chat.
 - The coordinator reports the result to Ben. Ben decides whether the line continues.
 - An action that fails is removed from B1 and moves to Phase E. Its control is not built.
 - **The line stops** if starting a stopped coordinator, answering, or opening a proof fails. A day
@@ -190,6 +203,14 @@ Every version 1 method and contract test stays as it is.
 - A reply holding `ok:false` is `Refused`, with a plain reason when the service gives none.
 - Moss never repeats a write after `Uncertain`. The screen says the result is unknown and refreshes.
 
+| Type           | Shape                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| `NewTask`      | `title: String`, `brief: String`                                                          |
+| `SendOptions`  | `hold: bool`, wait for the current turn to end                                            |
+| `Ask`          | `id`, `chat: ChatKey`, `task: Option<String>`, `at`, `kind`, `text`, `folder`, `choices`  |
+| `AskAnswer`    | `Allow`, `Deny`, or `Choices(Vec<usize>)` as positions in the choices the service offered |
+| `ArtifactFile` | Checked image type and a byte stream                                                      |
+
 The optional routing plan for `task_add` waits for Phase D.
 
 ### 5.2 Routes
@@ -202,6 +223,7 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
 | `GET /api/agents/tasks/{task_ref}`                         | 3     | read, outside content       |
 | `POST /api/agents/spaces/{id}/tasks`                       | 3     | blocked, self authority     |
 | `POST /api/agents/tasks/{task_ref}/send-back`              | 3     | blocked, self authority     |
+| `GET /api/agents/tasks/{task_ref}/evidence`                | 4     | read, outside content       |
 | `GET /api/agents/artifacts/{id}/versions/{v}`              | 4     | read, outside content       |
 | `GET /api/agents/artifacts/{id}/versions/{v}/files/{name}` | 4     | blocked, internal transport |
 | `POST /api/agents/artifacts/{id}/versions/{v}/reply`       | 4     | blocked, self authority     |
@@ -211,6 +233,8 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
 | `POST /api/agents/tasks/{task_ref}/change`                 | 6     | blocked, self authority     |
 | `PUT /api/agents/spaces/{id}/autopilot`                    | 6     | blocked, self authority     |
 
+- Each phase registers its routes in `rust-spike/shell/app/src/shell_routes.rs` and
+  `rust-spike/shell/app/src/route_catalog_shell.rs`.
 - Every route calls `require_linked_owner`.
 - Every write route checks its target against the live overview before it calls the backend.
 - "Blocked, self authority" keeps Main Moss from calling a route through `app.callAction`. That is
@@ -227,7 +251,7 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
   and does not rule them out.
 - Unfinished text is never stored. Postgres keeps settled messages only.
 - The stream reads the shared change feed. It never calls `watch()`, because that call replaces the
-  server's whole watch list (**read in code**).
+  server's background watch list (**read in code**).
 - When the feed reports missed changes, the stream sends one full refresh.
 - When the browser loses the stream, it reconnects, refreshes, and polls until the stream is back.
 - When the service is down, the screen shows stored messages and a plain "Herdr isn't reachable" line.
@@ -243,7 +267,8 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
 - Links open only for `http` and `https`.
 - Pictures come through Moss's own route. It accepts one file name with no path separator, checks
   the bytes, and serves PNG, JPEG, GIF, and WebP. It refuses SVG.
-- Pictures stream through with no size limit.
+- Pictures stream through with no size limit. This needs a new streaming read, because today's client
+  holds the whole reply in memory.
 - An older artifact with no recipe shows "Open this one in the Herdr window."
 - Choice, form, and button blocks send one reply to the agent that keeps the artifact. They never
   run anything in Moss.
@@ -253,6 +278,9 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
 - The approved mockups answer a request in the coordinator's chat. **Answer** on a Needs you card
   opens that chat at the request. Drawer task rows stay read only.
 - The card shows who asks, the command or question, the folder, and the choices the service offered.
+- Moss keeps the chats of working and waiting Claude agents watched first, so their requests become
+  cards. When more than 40 are working, some requests stay at the terminal.
+- An agent that waits with no card shows "Waiting in its terminal. Answer it in the Herdr window."
 - Moss sends only a choice that was offered. It refuses any other number and any "always allow".
 - Secret requests and start-screen prompts are not shown as answerable. The card says to use the
   Herdr window.
@@ -311,17 +339,19 @@ request. So does Phase 5. Phases 0 and 1 change no product screen, so they need 
 
 ### Phase 1: backend seam version 2
 
-- **Files:** `rust-spike/agent-backend/src/lib.rs`, `fake.rs`, `contract.rs`, `herdr/actions.rs`, `herdr/mod.rs`.
+- **Files:** `rust-spike/agent-backend/src/lib.rs`, `fake.rs`, `contract.rs`, `herdr/actions.rs`,
+  `herdr/mod.rs`, `herdr/snapshot.rs` (pending requests, artifact `v` and `machine`).
 - **Tests:** version 1 contract tests pass unchanged. The version 2 contract suite passes on the fake
   and on the Herdr adapter with recorded replies.
 - **Controls:** a reply cut off after the request gives `Uncertain` and one request on the wire. An
-  `ok:false` reply gives `Refused`. An answer that was not offered never reaches the service. Each is
-  observed failing with its check removed.
+  `ok:false` reply with no `error` text gives `Refused`. An answer that was not offered never
+  reaches the service. Each is observed failing with its check removed.
 - **Live proof:** the Phase 0 probe re-run through the new methods, exit `0`.
 
 ### Phase 2: live updates
 
-- **Files:** a new events module beside `agents_routes.rs`, `agents_drawer.rs`, `agent_chat.rs`.
+- **Files:** a new events module beside `rust-spike/shell/app/src/agents_routes.rs`, and `agents_drawer.rs`
+  and `agent_chat.rs` in `rust-spike/shell/ui/src/`.
 - **Controls:** another account gets `403`. A planted fake key in unfinished text arrives masked, and
   arrives whole with the redaction removed. No unfinished text is in Postgres. A burst of 1,000
   changes ends with the same screen as a fresh load.
@@ -330,7 +360,8 @@ request. So does Phase 5. Phases 0 and 1 change no product screen, so they need 
 
 ### Phase 3: new task, send back, task detail
 
-- **Files:** a new task-actions route module, `agents_pages.rs` split into sibling files.
+- **Files:** a new task-actions route module in `rust-spike/shell/app/src/`.
+  `rust-spike/shell/ui/src/agents_pages.rs` split into sibling files.
 - **Also:** once JS-743 has shipped, its **Add** button calls `task_add` instead of messaging the coordinator.
 - **Controls:** another account gets `403`. A task key from outside the live overview is refused.
   `app.callAction` cannot reach either write. Each is observed failing with its guard removed.
@@ -339,7 +370,8 @@ request. So does Phase 5. Phases 0 and 1 change no product screen, so they need 
 
 ### Phase 4: artifact and proof viewer
 
-- **Files:** a new artifact route module and a new viewer module in `rust-spike/shell/ui/src/`.
+- **Files:** a new artifact and evidence route module in `rust-spike/shell/app/src/`, and a new viewer
+  module in `rust-spike/shell/ui/src/`.
 - **Controls:** a recipe holding script tags draws them as plain text. A `javascript:` link does not
   open. An SVG renamed to `.png` is refused. A file name holding `../` is refused. Each is observed
   failing with its guard removed.
@@ -348,11 +380,13 @@ request. So does Phase 5. Phases 0 and 1 change no product screen, so they need 
 
 ### Phase 5: answer a request
 
-- **Files:** a new asks route module, `agent_chat.rs`, the board card.
+- **Files:** a new asks route module in `rust-spike/shell/app/src/`, the watch order in its
+  `agents_backend.rs`, and `agent_chat.rs` and the board card in `rust-spike/shell/ui/src/`.
 - **Controls:** an unoffered choice, a secret request, and a second answer are each refused. Another
   account gets `403`. `app.callAction` cannot answer. Each is observed failing with its guard removed.
 - **Live proof:** a scratch agent asks to run a harmless command. **Reject** in Moss stops it. A second
-  request with **Approve** runs it.
+  request with **Approve** runs it, unless O1 moves **Approve** to B2. With
+  41 working chats on the fake backend, waiting and working chats are watched before idle ones.
 
 ### Phase 6: remaining controls
 
@@ -392,23 +426,24 @@ space, never the production port and never a real space. B1 needs no database ch
 
 ## 8. Risks and honest limits
 
-| Risk                                                                                | Position                                                                                            |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| B1 adds writes while any signed-in session of the linked account can still use them | Known and unchanged until Phase B2. B2 should follow B1 directly. Delete waits for it               |
-| A stolen session could approve an agent's permission request                        | Follows from the row above. See O1                                                                  |
-| A compromised Moss server can read Herdr's token and act as Ben                     | Unchanged until Phase E separates the accounts                                                      |
-| Artifact and chat text may hold planted instructions                                | The new read routes are declared as outside content (§5.2). A person still sees the text as written |
-| Redaction misses a secret in live text                                              | Accepted limit. The filter only knows patterns, and only the linked account sees the text           |
-| The service's action list changes in an update                                      | The probe re-runs on each service version before Gate B1 counts                                     |
-| Agents' own deletes and sends inside Herdr follow each agent's own permission mode  | Not covered here. Still open in the cutover plan (§9)                                               |
+| Risk                                                                                        | Position                                                                                            |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| B1 adds writes while any signed-in session of the linked account can still use them         | Known and unchanged until Phase B2. B2 should follow B1 directly. Delete waits for it               |
+| With the window closed, a permission request in an unwatched chat can't be answered in Moss | Phase 5 watches working agents first. Past 40, the card points to the Herdr window                  |
+| A stolen session could approve an agent's permission request                                | Follows from the row above. See O1                                                                  |
+| A compromised Moss server can read Herdr's token and act as Ben                             | Unchanged until Phase E separates the accounts                                                      |
+| Artifact and chat text may hold planted instructions                                        | The new read routes are declared as outside content (§5.2). A person still sees the text as written |
+| Redaction misses a secret in live text                                                      | Accepted limit. The filter only knows patterns, and only the linked account sees the text           |
+| The service's action list changes in an update                                              | The probe re-runs on each service version before Gate B1 counts                                     |
+| Agents' own deletes and sends inside Herdr follow each agent's own permission mode          | Not covered here. Still open in the cutover plan (§9)                                               |
 
 ## 9. Open questions
 
-| #   | Question                                                                                         | Recommendation                                                                                                                      | Blocks            |
-| --- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| O1  | May any signed-in session of the linked account approve an agent's permission request before B2? | Yes. The same session can already tell a coordinator what to run. The alternative is to answer questions only and add Approve in B2 | Phase 5           |
-| O2  | Are the three mockup additions (§6) right?                                                       | Draw them together and show Ben once                                                                                                | Phases 2, 3, 4, 6 |
-| O3  | Which scratch space, scratch tasks, and low-cost model does the probe use?                       | Coordinator names them                                                                                                              | Phase 0           |
+| #   | Question                                                                                         | Recommendation                                                                                                                                                                                                                                                                                    | Blocks            |
+| --- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| O1  | May any signed-in session of the linked account approve an agent's permission request before B2? | Yes, with B2 built right after. This grants more than sending does today, because a message can't pass an agent's permission prompt and **Approve** can. Without it, every approval needs the Herdr window until B2. The narrower choice is questions and **Reject** in B1, and **Approve** in B2 | Phase 5           |
+| O2  | Are the three mockup additions (§6) right?                                                       | Draw them together and show Ben once                                                                                                                                                                                                                                                              | Phases 2, 3, 4, 6 |
+| O3  | Which scratch space, scratch tasks, and low-cost model does the probe use?                       | Coordinator names them                                                                                                                                                                                                                                                                            | Phase 0           |
 
 ## 10. Not proven
 
