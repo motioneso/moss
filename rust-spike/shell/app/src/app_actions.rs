@@ -139,6 +139,13 @@ pub fn tool_defs() -> Vec<ToolDef> {
     ]
 }
 
+/// The destructive routes "Ask before deleting" covers. Any other one, such as changing a role
+/// or restoring a backup, always asks.
+fn is_delete(entry: &CatalogEntry) -> bool {
+    entry.method == axum::http::Method::DELETE
+        || entry.pattern == "/api/m/finance/finance/targets/remove"
+}
+
 pub fn facts_for_entry(entry: &CatalogEntry) -> ToolFacts {
     // A delete or send asks by its class, which the person's switch decides. With the switch
     // off it runs like any other change. `confirm_under_yolo` keeps asking whatever it says.
@@ -176,7 +183,7 @@ pub fn facts_for_entry(entry: &CatalogEntry) -> ToolFacts {
             })),
         },
         RouteChatClass::Write => changes(Risk::Write, false),
-        RouteChatClass::Destructive => changes(Risk::Destructive, false),
+        RouteChatClass::Destructive => changes(Risk::Destructive, !is_delete(entry)),
         RouteChatClass::Blocked => ToolFacts {
             risk: Risk::Destructive,
             is_external: false,

@@ -76,6 +76,26 @@ for line in sys.stdin:
         send({"id": req_id, "result": {"stopReason": "end_turn"}})
 "#;
 
+/// Claude has no delete tool. It deletes with a command. The reply is the decision Moss sent back.
+const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
+import json, os, sys
+
+def send(value):
+    print(json.dumps(value), flush=True)
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    if msg.get("type") == "control_request":
+        send({"type": "control_response", "response": {
+            "subtype": "success", "request_id": msg["request_id"], "response": {}}})
+    elif msg.get("type") == "user":
+        send({"type": "control_request", "request_id": "ask-1", "request": {
+            "subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "call-1",
+            "input": {"command": "rm " + os.getcwd() + "/a.txt"}}})
+        answer = json.loads(sys.stdin.readline())["response"]["response"]["behavior"]
+        send({"type": "result", "is_error": False, "result": answer})
+"#;
+
 /// Runs one turn and denies every card. Returns the agent's decision and the cards.
 async fn turn(kind: AgentKind, script: &str, message: &str) -> (String, Vec<ApprovalCard>) {
     let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
@@ -145,4 +165,13 @@ async fn a_reported_delete_asks_inside_the_work_folder() {
         assert_eq!(cards.len(), 1, "{kind:?}");
         assert!(!cards[0].delete_only, "{kind:?}");
     }
+}
+
+#[tokio::test]
+async fn a_claude_delete_command_asks_whatever_the_delete_switch_says() {
+    let (decision, cards) = turn(AgentKind::Claude, FAKE_CLAUDE, "delete inside").await;
+    assert_eq!(decision, "deny");
+    assert_eq!(cards.len(), 1);
+    // Only a delete-only card is answered for a person whose switch is off.
+    assert!(!cards[0].delete_only);
 }

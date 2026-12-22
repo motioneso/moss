@@ -1027,6 +1027,13 @@ impl Inner {
                                     entry,
                                     &m["arguments"],
                                     &text,
+                                    matches!(
+                                        routed,
+                                        Some(
+                                            moss_agents::approvals::Route::AutoRun
+                                                | moss_agents::approvals::Route::YoloRun
+                                        )
+                                    ),
                                 ) {
                                     let mut st = self.state.lock().expect("chat lock");
                                     st.completed.push(done);

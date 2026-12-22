@@ -360,14 +360,17 @@ pub fn resolve_turn_call(
     }
 }
 
-/// Builds a completed-change receipt (`DoneRow`) when `app_callAction` completes a plain `Write`.
+/// Builds a completed-change receipt (`DoneRow`) when `app_callAction` completes a plain `Write`,
+/// or a delete or send that ran with no card.
 pub fn receipt_for_app_write(
     call_id: &str,
     entry: &CatalogEntry,
     arguments: &Value,
     reply_text: &str,
+    ran_unasked: bool,
 ) -> Option<CompletedWrite> {
-    if entry.class != RouteChatClass::Write {
+    let plain = entry.class == RouteChatClass::Write;
+    if !plain && (!ran_unasked || entry.class == RouteChatClass::Read) {
         return None;
     }
     let parsed: Value = serde_json::from_str(reply_text).ok()?;
@@ -396,7 +399,7 @@ pub fn receipt_for_app_write(
         changed.push(ChangedField {
             label: title,
             before: String::new(),
-            after: "Saved".to_owned(),
+            after: if plain { "Saved" } else { "Done" }.to_owned(),
         });
     }
     Some(CompletedWrite {
@@ -692,6 +695,35 @@ mod tests {
         ] {
             assert_eq!(with_switches_off(&facts, false), Route::YoloConfirm);
         }
+    }
+
+    #[test]
+    fn the_delete_switch_lifts_only_deletes_in_the_shipped_routes() {
+        let catalog = build_shipping_catalog().unwrap();
+        let lifted: Vec<String> = catalog
+            .entries()
+            .iter()
+            .filter(|e| e.class == RouteChatClass::Destructive)
+            .filter(|e| with_switches_off(&facts_for_entry(e), false) == Route::YoloRun)
+            .map(|e| format!("{} {}", e.method, e.pattern))
+            .collect();
+        let (removals, others): (Vec<_>, Vec<_>) =
+            lifted.iter().partition(|r| r.starts_with("DELETE "));
+        assert!(removals
+            .iter()
+            .any(|r| r.as_str() == "DELETE /api/m/tasks/tasks/lists/{list_id}"));
+        assert_eq!(others, ["POST /api/m/finance/finance/targets/remove"]);
+    }
+
+    #[test]
+    fn a_delete_that_ran_with_no_card_leaves_a_receipt() {
+        let delete = entry(RouteChatClass::Destructive, false);
+        let receipt = |ran_unasked| {
+            receipt_for_app_write("call", &delete, &Value::Null, r#"{"ok":true}"#, ran_unasked)
+        };
+        assert_eq!(receipt(true).unwrap().changed[0].after, "Done");
+        // An approved card is already the record of a delete that asked.
+        assert!(receipt(false).is_none());
     }
 
     #[test]
