@@ -539,6 +539,20 @@ fn a_provider_pin_keeps_the_backup_rule() {
 }
 
 #[test]
+fn a_pin_on_the_backup_route_opens_it() {
+    let mut backup = route(2);
+    backup.backs_up = Some(rid(1));
+    let mut c = catalog(vec![route(1), backup]);
+    let mut pin = pin_provider("p1");
+    pin.route = Some(rid(2));
+    c.policies = vec![policy(space(None), pin)];
+    c.routes[1].provider = "p1".into();
+
+    // The primary sits outside the pin, so it cannot hold the backup shut.
+    assert_eq!(chosen(&c, &Default::default()), 2);
+}
+
+#[test]
 fn every_pin_is_strict_and_the_space_pin_outranks_task_pins() {
     let everywhere = PolicyScope::Everywhere {
         task_type: Some(TaskType::Chat),
