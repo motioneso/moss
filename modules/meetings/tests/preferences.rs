@@ -23,7 +23,10 @@ fn reading_shows_defaults_without_saving_any() {
         json!({"transcriptVocabulary":[],"transcriptLanguage":null,"rememberedSource":null,
                "defaultCaptureMode":"computer-audio","summarizeOnStop":true,"summaryTemplateId":"general"})
     );
-    assert!(f.prefs.borrow().is_empty(), "a read created a preference row");
+    assert!(
+        f.prefs.borrow().is_empty(),
+        "a read created a preference row"
+    );
     assert!(!f.calls.borrow().iter().any(|c| c.starts_with("kv.set")));
 }
 
@@ -34,9 +37,19 @@ fn a_save_writes_only_the_keys_it_was_given() {
     assert_eq!(status, 200);
     assert_eq!(body["summarizeOnStop"], false);
     let saved = f.prefs.borrow()[A].clone();
-    assert_eq!(saved.keys().collect::<Vec<_>>(), vec!["meetings.summarize-on-stop"]);
+    assert_eq!(
+        saved.keys().collect::<Vec<_>>(),
+        vec!["meetings.summarize-on-stop"]
+    );
     assert_eq!(get(&f)["summarizeOnStop"], false);
-    assert_eq!(f.calls.borrow().iter().filter(|c| c.starts_with("kv.lock")).count(), 1);
+    assert_eq!(
+        f.calls
+            .borrow()
+            .iter()
+            .filter(|c| c.starts_with("kv.lock"))
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -48,7 +61,7 @@ fn language_vocabulary_and_style_round_trip() {
                "summaryTemplateId":"interview","defaultCaptureMode":"microphone-only"}),
     );
     assert_eq!(status, 200);
-    assert_eq!(body["transcriptVocabulary"], json!(["Moss","Rust"]));
+    assert_eq!(body["transcriptVocabulary"], json!(["Moss", "Rust"]));
     assert_eq!(body["transcriptLanguage"], "en");
     let now = get(&f);
     assert_eq!(now["summaryTemplateId"], "interview");
@@ -59,14 +72,24 @@ fn language_vocabulary_and_style_round_trip() {
 fn bad_input_is_refused_with_the_old_codes_and_saves_nothing() {
     let f = Fake::new();
     // Vocabulary needs a language.
-    assert_eq!(put(&f, json!({"transcriptVocabulary":["Moss"]})), (400, json!({"code":"meeting_vocabulary_invalid"})));
     assert_eq!(
-        put(&f, json!({"transcriptLanguage":"en","transcriptVocabulary":["bad\u{0007}term"]})),
+        put(&f, json!({"transcriptVocabulary":["Moss"]})),
+        (400, json!({"code":"meeting_vocabulary_invalid"}))
+    );
+    assert_eq!(
+        put(
+            &f,
+            json!({"transcriptLanguage":"en","transcriptVocabulary":["bad\u{0007}term"]})
+        ),
         (400, json!({"code":"meeting_vocabulary_invalid"}))
     );
     let too_many: Vec<String> = (0..21).map(|n| format!("t{n}")).collect();
     assert_eq!(
-        put(&f, json!({"transcriptLanguage":"en","transcriptVocabulary":too_many})).1,
+        put(
+            &f,
+            json!({"transcriptLanguage":"en","transcriptVocabulary":too_many})
+        )
+        .1,
         json!({"code":"meeting_vocabulary_invalid"})
     );
     assert_eq!(put(&f, json!({"rememberedSource":{"deviceId":DEVICE,"microphoneId":"mic","mode":"selected-app"}})).0, 400);
@@ -85,7 +108,10 @@ fn a_remembered_source_saves_and_clears() {
     assert_eq!(status, 200);
     assert_eq!(body["rememberedSource"], source);
     let (status, body) = put(&f, json!({"rememberedSource":null}));
-    assert_eq!((status, body["rememberedSource"].clone()), (200, Value::Null));
+    assert_eq!(
+        (status, body["rememberedSource"].clone()),
+        (200, Value::Null)
+    );
 }
 
 #[test]
