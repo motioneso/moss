@@ -28,21 +28,38 @@ fn setup() -> (Fake, String) {
 }
 
 fn list(fake: &Fake, id: &str) -> Value {
-    fake.route("GET", "/definitions/:id/runs", &[("id", id)], json!({})).1
+    fake.route("GET", "/definitions/:id/runs", &[("id", id)], json!({}))
+        .1
 }
 
 fn read(fake: &Fake, id: &str, run: &str) -> Value {
-    fake.route("GET", "/definitions/:id/runs/:run_id", &[("id", id), ("run_id", run)], json!({})).1["run"].clone()
+    fake.route(
+        "GET",
+        "/definitions/:id/runs/:run_id",
+        &[("id", id), ("run_id", run)],
+        json!({}),
+    )
+    .1["run"]
+        .clone()
 }
 
 fn item_ids(run: &Value) -> Vec<String> {
-    run["feedbackItems"].as_array().unwrap().iter().map(|i| i["feedbackItemId"].as_str().unwrap().to_owned()).collect()
+    run["feedbackItems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["feedbackItemId"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 fn catch_up_ids(run: &Value) -> Vec<String> {
     run["structuredPayload"]["catchUp"]["entries"]
         .as_array()
-        .map(|e| e.iter().map(|x| x["id"].as_str().unwrap().to_owned()).collect())
+        .map(|e| {
+            e.iter()
+                .map(|x| x["id"].as_str().unwrap().to_owned())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -75,7 +92,10 @@ fn another_accounts_dismissals_never_hide_my_items() {
     assert_eq!(runs["runs"].as_array().unwrap().len(), 2);
     assert_eq!(item_ids(&runs["runs"][0]), all);
     assert_eq!(catch_up_ids(&runs["runs"][0]), vec!["catch-1", "catch-2"]);
-    assert_eq!(catch_up_ids(&read(&fake, &id, RUN)), vec!["catch-1", "catch-2"]);
+    assert_eq!(
+        catch_up_ids(&read(&fake, &id, RUN)),
+        vec!["catch-1", "catch-2"]
+    );
 }
 
 #[test]
@@ -83,7 +103,12 @@ fn a_dismissed_run_leaves_the_list_but_opens_by_id() {
     let (fake, id) = setup();
     fake.rate(A, "briefing_run", "dismiss", RUN);
     let runs = list(&fake, &id);
-    let ids: Vec<_> = runs["runs"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+    let ids: Vec<_> = runs["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, vec![OTHER_RUN]);
     assert_eq!(read(&fake, &id, RUN)["id"], RUN);
     fake.unrate(A, "briefing_run", "dismiss", RUN);

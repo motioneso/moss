@@ -133,3 +133,43 @@ pub fn ReadFailure(
         <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|on_retry.run(()))>"Try again"</Button>
     </div>}
 }
+
+#[component]
+pub fn AskFirstSection(
+    switches: Vec<model::AskFirstSwitch>,
+    disabled: Signal<bool>,
+    #[prop(default = false)] load_failed: bool,
+    #[prop(default = false)] save_failed: bool,
+    on_toggle: Callback<(String, bool)>,
+) -> impl IntoView {
+    view! {
+        <section class="calendar-settings-section" aria-label="Ask me first">
+            <h2>"Ask me first"</h2>
+            {load_failed.then(|| view! {
+                <p class="jds-hint jds-hint--error" role="alert">
+                    "Could not load your ask-first switches. Reload the page to try again."
+                </p>
+            })}
+            {switches.into_iter().map(|item| {
+                let key = item.key.clone();
+                view! {
+                    <label class="jds-switch">
+                        <input
+                            type="checkbox"
+                            checked=item.ask
+                            prop:checked=item.ask
+                            disabled=move || disabled.get()
+                            on:change=move |event| on_toggle.run((key.clone(), event_target_checked(&event)))/>
+                        <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
+                        <span class="jds-switch__label">{item.label}</span>
+                    </label>
+                }
+            }).collect_view()}
+            {save_failed.then(|| view! {
+                <p class="jds-hint jds-hint--error" role="alert">
+                    "Could not save your ask-first choice. Returned to your saved setting. Try again."
+                </p>
+            })}
+        </section>
+    }
+}

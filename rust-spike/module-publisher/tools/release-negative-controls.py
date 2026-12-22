@@ -14,17 +14,17 @@ host = Path("rust-spike/module-host")
 bundle = host / "src/bundle.rs"
 controls = [
     (host / "src/archive.rs", "trust::digest(bytes) == expected", "true", host, "phase6_offline_bundle", "bundled_bytes_need_the_compiled_digest_and_signature"),
-    (bundle, "trust::verify(first_party_key, entry.digest.as_bytes(), entry.signature)?;", "", host, "phase6_offline_bundle", "bundled_bytes_need_the_compiled_digest_and_signature"),
+    (bundle, "trust::verify(first_party_key, entry.digest.as_bytes(), entry.signature)?;\n        let trust =", "let trust =", host, "phase6_offline_bundle", "bundled_bytes_need_the_compiled_digest_and_signature"),
     (bundle, "!state.installed.contains_key(entry.id) && !state.retained.contains_key(entry.id)", "true", host, "phase6_offline_bundle", "bootstrap_cannot_replace_an_install_or_bypass_an_observed_registry"),
     (bundle, 'state.registries.is_empty(),\n            "Use the registry after its first refresh"', 'true,\n            "Use the registry after its first refresh"', host, "phase6_offline_bundle", "bootstrap_cannot_replace_an_install_or_bypass_an_observed_registry"),
-    (bundle, "self.admin(access)?;", "", host, "phase6_offline_bundle", "bootstrap_requires_an_admin_the_named_module_and_its_dependencies"),
-    (bundle, "package.manifest.id == entry.id && !entry.id.contains('.')", "true", host, "phase6_offline_bundle", "bootstrap_requires_an_admin_the_named_module_and_its_dependencies"),
+    (bundle, "self.admin(access)?;\n        let package = Package::read(bytes, entry.digest, &self.moss)?;", "let package = Package::read(bytes, entry.digest, &self.moss)?;", host, "phase6_offline_bundle", "bootstrap_requires_an_admin_the_named_module_and_its_dependencies"),
+    (bundle, 'package.manifest.id == entry.id && !entry.id.contains(\'.\'),\n            "Wrong bundled module"\n        );\n        trust::verify(first_party_key, entry.digest.as_bytes(), entry.signature)?;\n        let trust =', 'true,\n            "Wrong bundled module"\n        );\n        trust::verify(first_party_key, entry.digest.as_bytes(), entry.signature)?;\n        let trust =', host, "phase6_offline_bundle", "bootstrap_requires_an_admin_the_named_module_and_its_dependencies"),
     (bundle, 'state\n                    .installed\n                    .get(id)\n                    .is_some_and(|m| range.matches(&m.manifest.version))', "true", host, "phase6_offline_bundle", "bootstrap_requires_an_admin_the_named_module_and_its_dependencies"),
     (base / "src/release.rs", 'std::env::var("MOSS_RUST_REGISTRY_APPROVED_REPORT").ok().as_deref()==Some(approved_digest.as_str())', "true", base, "phase6_release", "production_release_requires_the_exact_human_review_report"),
     (bundle, "package.manifest.id == item.package.id && !item.package.id.contains('.')", "true", host, "phase6_offline_bundle", "optional::optional_bytes_are_validated_before_caching"),
     (bundle, 'trust::verify(\n                self.first_party_key,\n                item.package.digest.as_bytes(),\n                item.package.signature,\n            )?;', "", host, "phase6_offline_bundle", "optional::optional_bytes_are_validated_before_caching"),
     (bundle, 'crate::sql::check(&package, &installer.inventory)?;', "", host, "phase6_offline_bundle", "optional::optional_bytes_are_validated_before_caching"),
-    (bundle, 'installer.host.validate(wasm, &package.manifest)?;', "", host, "phase6_offline_bundle", "optional::optional_bytes_are_validated_before_caching"),
+    (bundle, 'Some(wasm) => installer.host.validate(wasm, &checks[at].manifest),', 'Some(_) => Ok(()),', host, "phase6_offline_bundle", "optional::optional_bytes_are_validated_before_caching"),
     (base / "src/release.rs", 'candidates.contains_key(id)', "true", base, "phase6_release", "release_retains_previous_history_renews_expiry_and_refuses_dropped_modules"),
 ]
 logs = Path(os.environ.get("RELEASE_PROOF_DIR") or tempfile.mkdtemp(prefix="moss-release-negative-"))
