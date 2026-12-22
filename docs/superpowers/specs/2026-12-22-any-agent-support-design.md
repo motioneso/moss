@@ -438,7 +438,7 @@ Drafts are in the mockups folder. Each uses shipped design-system parts. The rul
 - Antigravity's sign-in methods are unknown.
 - Pasting an address back has not been tried with any agent.
 - Anthropic, Google, Azure, Bedrock and Vertex models through OpenCode have not been tried.
-- Closing local sockets on Linux has not been tried.
+- Closing local sockets on Linux has been tried only on Ubuntu 24.04, x86-64.
 - Keyring use by any agent, on any system, has not been checked.
 - Nothing was run on macOS or Windows.
 - Which agents report a delete as a delete has not been checked.
