@@ -5,7 +5,7 @@ use moss_agents::{
     gateway::ToolDef,
 };
 use moss_module_host::{
-    chat_tools::{CardBuildError, ChatToolRule},
+    chat_tools::{AskBefore, CardBuildError, ChatToolRule},
     manifest::ApprovalSwitch,
 };
 use safety_core::{access::AccessContext, db::DataContext};
@@ -60,6 +60,15 @@ pub trait ChatTools: Send + Sync {
         _: serde_json::Value,
     ) -> Result<String, String> {
         Err("Switched tools are unavailable".into())
+    }
+    /// The person's delete and send switches. Anything unknown asks.
+    fn ask_before(&self) -> AskBefore {
+        AskBefore::default()
+    }
+    /// Runs a module delete or send the shell found lifted by those switches. The module host
+    /// re-reads them itself and refuses unless the matching one is off.
+    fn run_ask_off(&self, _: &str, _: &str, _: serde_json::Value) -> Result<String, String> {
+        Err("Deletes and sends are unavailable".into())
     }
     /// Leaves one owner-only action-log row for a switched tool: `auto` when the switch was
     /// off, `confirmed` or `rejected` after a card. Never holds message text.
@@ -346,6 +355,37 @@ impl ChatTools for InstalledTools {
             .ok_or("Module host unavailable")?;
         app.installer
             .run_switch_off_chat_tool(&self.access, module, tool, arguments)
+            .map(|v| v.to_string())
+            .map_err(|error| {
+                error
+                    .downcast_ref::<CardBuildError>()
+                    .map(|error| error.message.clone())
+                    .unwrap_or_else(|| "The action could not run. Ask Moss again.".into())
+            })
+    }
+    fn ask_before(&self) -> AskBefore {
+        self.modules
+            .lock()
+            .ok()
+            .and_then(|m| m.as_ref().map(|m| m.application.clone()))
+            .map(|app| app.installer.ask_before(&self.access))
+            .unwrap_or_default()
+    }
+    fn run_ask_off(
+        &self,
+        module: &str,
+        tool: &str,
+        arguments: serde_json::Value,
+    ) -> Result<String, String> {
+        let app = self
+            .modules
+            .lock()
+            .map_err(|_| "Module host is busy")?
+            .as_ref()
+            .map(|m| m.application.clone())
+            .ok_or("Module host unavailable")?;
+        app.installer
+            .run_ask_off_chat_tool(&self.access, module, tool, arguments)
             .map(|v| v.to_string())
             .map_err(|error| {
                 error

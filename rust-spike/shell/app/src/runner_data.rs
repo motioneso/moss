@@ -942,7 +942,8 @@ impl Inner {
                         name,
                         &m["arguments"],
                         &|wire, key| switch_is_on(&*self.tools, &turn, wire, key),
-                    );
+                    )
+                    .map(|call| with_ask_before(&*self.tools, call));
                     if let Err(e) = send_line(
                         &writer,
                         &json!({"op": "tool_resolved", "resolve_id": resolve_id, "resolved": resolved}),
@@ -974,7 +975,8 @@ impl Inner {
                         wire_name,
                         &m["arguments"],
                         &|wire, key| switch_is_on(&*self.tools, &turn, wire, key),
-                    );
+                    )
+                    .map(|call| with_ask_before(&*self.tools, call));
                     let routed = resolved.as_ref().and_then(|r| {
                         r.refusal
                             .is_none()
@@ -987,15 +989,16 @@ impl Inner {
                                 | moss_agents::approvals::Route::YoloConfirm
                         )
                     );
-                    // A switched tool the person turned off runs through the host's own
-                    // switch-off door, which checks the switch again.
-                    let switch_off = resolved.as_ref().is_some_and(|r| r.tool_facts.switch.is_some())
-                        && routed == Some(moss_agents::approvals::Route::AutoRun);
+                    let lift = lift_for(
+                        turn.offered.get(wire_name).map(String::as_str),
+                        resolved.as_ref(),
+                        routed,
+                    );
                     let (ok, text) = match turn.dispatch_checked(
                         &m,
                         &*self.tools,
                         server_requires_approval,
-                        switch_off,
+                        lift,
                         |module, tool, parameters| {
                             self.state.lock().expect("chat lock").book.consume(
                                 &self.account,
@@ -1031,7 +1034,7 @@ impl Inner {
                                         st.completed.remove(0);
                                     }
                                 }
-                            } else if turn.plain_writes.contains(wire_name) || switch_off {
+                            } else if turn.plain_writes.contains(wire_name) || lift != Lift::None {
                                 if let Some(done) = crate::chat_completed::from_reply(
                                     m["call_id"].as_str().unwrap_or_default(),
                                     &text,
@@ -1113,6 +1116,20 @@ impl Inner {
         };
         let tool = m["card"]["tool"].as_str().unwrap_or("unknown");
         let parameters = &m["card"]["input"];
+        // A delete the agent reported for its own files, where nothing but the report asked.
+        // The person's delete switch answers that one.
+        if m["card"]["source"] == "agent"
+            && m["card"]["delete_only"] == true
+            && !self.tools.ask_before().delete
+        {
+            if let Some(open) = self.state.lock().expect("chat lock").turn.as_ref() {
+                let _ = send_line(
+                    &open.writer,
+                    &json!({"op":"answer","id":runner_id,"allow":true}),
+                );
+            }
+            return Ok(());
+        }
         let tainted = self.provenance.is_tainted(turn_thread);
         let (kind, title, target, fields, content, danger, batch, action) =
             match m["card"]["source"].as_str() {
@@ -1719,6 +1736,56 @@ fn switch_is_on(
         .map_or(true, |module| tools.ask_first(module, key))
 }
 
+/// Adds the person's delete and send switches to a resolved call, so the runner and the shell
+/// route on the same facts.
+fn with_ask_before(
+    tools: &dyn crate::chat_tools::ChatTools,
+    mut call: moss_agents::gateway::ResolvedToolCall,
+) -> moss_agents::gateway::ResolvedToolCall {
+    let ask = tools.ask_before();
+    call.call_facts.ask_delete = Some(ask.delete);
+    call.call_facts.ask_send = Some(ask.send);
+    call
+}
+
+/// Which of the person's switches let a call run with no card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Lift {
+    None,
+    /// The tool's own switch.
+    Switch,
+    /// Ask before deleting, or ask before sending.
+    AskOff,
+}
+
+/// The door the module host opens for a call that routed to run with no card. Both doors check
+/// the switch again. The app's own actions need neither.
+fn lift_for(
+    module: Option<&str>,
+    resolved: Option<&moss_agents::gateway::ResolvedToolCall>,
+    routed: Option<moss_agents::approvals::Route>,
+) -> Lift {
+    use moss_agents::approvals::{Risk, Route};
+    let (Some(module), Some(call), Some(routed)) = (module, resolved, routed) else {
+        return Lift::None;
+    };
+    if call.tool_facts.switch.is_some() {
+        return if routed == Route::AutoRun {
+            Lift::Switch
+        } else {
+            Lift::None
+        };
+    }
+    if module != crate::app_actions::APP_MODULE_ID
+        && matches!(call.tool_facts.risk, Risk::Destructive | Risk::Outbound)
+        && matches!(routed, Route::AutoRun | Route::YoloRun)
+    {
+        Lift::AskOff
+    } else {
+        Lift::None
+    }
+}
+
 /// The socket owns this snapshot for exactly one turn. Only definitions sent in its chat op
 /// can select a module; the runner never supplies a module id or an actor.
 struct ToolTurn {
@@ -1759,14 +1826,14 @@ impl ToolTurn {
         event: &Value,
         tools: &dyn crate::chat_tools::ChatTools,
     ) -> Result<String, String> {
-        self.dispatch_checked(event, tools, false, false, |_, _, _| None)
+        self.dispatch_checked(event, tools, false, Lift::None, |_, _, _| None)
     }
     fn dispatch_checked(
         &mut self,
         event: &Value,
         tools: &dyn crate::chat_tools::ChatTools,
         requires_approval: bool,
-        switch_off: bool,
+        lift: Lift,
         approved: impl FnOnce(&str, &str, &Value) -> Option<chat_approvals::Action>,
     ) -> Result<String, String> {
         let id = event["call_id"].as_str().unwrap_or_default();
@@ -1796,7 +1863,9 @@ impl ToolTurn {
             result
         } else if requires_approval {
             Err("This action requires an approved card before it can run.".into())
-        } else if switch_off {
+        } else if lift == Lift::AskOff {
+            tools.run_ask_off(module, &tool, parameters)
+        } else if lift == Lift::Switch {
             let result = tools.run_switch_off(module, &tool, parameters);
             tools.record_switched(
                 module,

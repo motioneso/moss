@@ -307,10 +307,11 @@ pub fn check_always_blocked(method: &Method, pattern: &str) -> Option<BlockedRea
     {
         return Some(BlockedReason::SelfAuthority);
     }
-    // Moss may read the "Ask me first" switches but never turn one off. The email draft tier
-    // folded into "Save a draft", so it is held to the same floor.
+    // Moss may read the "Ask me first" and "ask before" switches but never turn one off. The
+    // email draft tier folded into "Save a draft", so it is held to the same floor.
     if *method == Method::PUT
         && (pattern.starts_with("/api/me/ask-first/")
+            || pattern.starts_with("/api/me/ask-before/")
             || (pattern.starts_with("/api/m/") && pattern.contains("/ask-first/"))
             || pattern == "/api/m/email/draft-policy")
     {
@@ -826,6 +827,7 @@ mod tests {
     #[test]
     fn ask_first_switches_and_the_email_draft_tier_are_held_by_the_floor() {
         for path in [
+            "/api/me/ask-before/{kind}",
             "/api/me/ask-first/{module}/{key}",
             "/api/m/{module}/ask-first/{key}",
             "/api/m/email/draft-policy",
@@ -845,6 +847,10 @@ mod tests {
         // Reading them stays open to chat.
         assert_eq!(
             check_always_blocked(&Method::GET, "/api/me/ask-first/{module}"),
+            None
+        );
+        assert_eq!(
+            check_always_blocked(&Method::GET, "/api/me/ask-before"),
             None
         );
     }
