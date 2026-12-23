@@ -1,14 +1,21 @@
 /* global document */
 import { moduleClient } from "./guest-bridge.mjs";
 import { h, button } from "./dom.mjs";
-import { note } from "./settings-ui.mjs";
+import { loading } from "./settings-ui.mjs";
 import { settingsApi } from "./settings-api.mjs";
+import { createImages } from "./images.mjs";
+import { emptyState } from "./parts.mjs";
+import { sportsApi } from "./api.mjs";
 import { mountFollows } from "./follows.mjs";
 import { mountSources } from "./sources.mjs";
 import { mountStandingsSettings } from "./standings-settings.mjs";
 
 /** Shared lists the three sections read. Rosters load for every league that has a followed team. */
-export function mountSettings({ root, api }) {
+export function mountSettings({ root, api, picture }) {
+  const images = createImages(
+    { picture },
+    { onFail: (img) => img.dispatchEvent(new Event("error")) }
+  );
   const store = {
     competitions: [],
     competitionsByKey: new Map(),
@@ -25,20 +32,7 @@ export function mountSettings({ root, api }) {
 
   const status = h("div", {});
   const body = h("div", {});
-  root.replaceChildren(
-    h(
-      "div",
-      { class: "pane__head" },
-      h("h1", { class: "pane__title" }, "Sports"),
-      h(
-        "p",
-        { class: "pane__desc" },
-        "Choose what you follow, where your sports news comes from, and which standings you can browse."
-      )
-    ),
-    status,
-    body
-  );
+  root.replaceChildren(status, body);
 
   async function loadRosters() {
     const keys = new Set(
@@ -65,18 +59,19 @@ export function mountSettings({ root, api }) {
 
   function paintStatus() {
     status.replaceChildren();
-    if (failed) {
+    if (failed)
       status.append(
-        note(
-          "Could not load sports follows. Try again. ",
-          button("Retry", { variant: "secondary", size: "sm", onClick: load })
-        )
+        emptyState({
+          title: "Sports settings didn't load",
+          action: button("Try again", { variant: "secondary", onClick: load })
+        })
       );
-    }
+    else if (!sections) status.append(loading("Loading Sports settings"));
   }
 
   async function load() {
     failed = false;
+    paintStatus();
     try {
       const [catalog, follows] = await Promise.all([api.catalog(), api.follows()]);
       store.competitions = catalog.competitions ?? [];
@@ -85,15 +80,15 @@ export function mountSettings({ root, api }) {
     } catch {
       failed = true;
     }
-    paintStatus();
-    if (failed) return;
+    if (failed) return paintStatus();
     if (!sections) {
       sections = {
-        follows: mountFollows({ api, store }),
+        follows: mountFollows({ api, store, onPaint: (el) => images.hydrate(el) }),
         sources: mountSources({ api, store }),
         standings: mountStandingsSettings({ api, store })
       };
       body.append(sections.follows.el, sections.sources.el, sections.standings.el);
+      paintStatus();
     } else {
       repaintAll();
       sections.standings.repaint();
@@ -107,5 +102,10 @@ export function mountSettings({ root, api }) {
 }
 
 if (typeof document !== "undefined" && document.getElementById("root")) {
-  mountSettings({ root: document.getElementById("root"), api: settingsApi(moduleClient()) });
+  const client = moduleClient();
+  mountSettings({
+    root: document.getElementById("root"),
+    api: settingsApi(client),
+    picture: sportsApi(client).picture
+  });
 }

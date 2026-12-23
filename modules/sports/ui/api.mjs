@@ -1,3 +1,5 @@
+const OWN_PHOTO = "headline:";
+
 /** Calls the Sports routes and turns every failure into an error with a status. */
 export function sportsApi(client) {
   async function call(method, path, body) {
@@ -22,6 +24,21 @@ export function sportsApi(client) {
     overview: () => call("GET", "/overview"),
     standings: (competitionKey) =>
       call("GET", `/standings?competitionKey=${encodeURIComponent(competitionKey)}`),
+    // A story photo, badge or logo by address, or an added source's own photo by `headline:<id>`.
+    picture: async (key) => {
+      const own = key.startsWith(OWN_PHOTO) ? key.slice(OWN_PHOTO.length) : null;
+      const body = await call(
+        "GET",
+        own === null
+          ? `/pictures?url=${encodeURIComponent(key)}`
+          : `/headlines/${encodeURIComponent(own)}/photo`
+      );
+      const dataUrl =
+        own === null ? body?.dataUrl : `data:${body?.contentType};base64,${body?.bodyBase64}`;
+      if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/"))
+        throw new Error("Sports picture is unavailable");
+      return dataUrl;
+    },
     results: () => call("GET", "/results/latest"),
     catalog: () => call("GET", "/catalog"),
     follows: () => call("GET", "/follows"),

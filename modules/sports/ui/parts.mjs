@@ -10,65 +10,79 @@ export function initials(name, shortName) {
   return letters.toUpperCase();
 }
 
-/** A team or league mark. Falls back to an initials swatch when the image is missing or fails to load. */
+/** ESPN's badge at the size shown, because the originals are 500 pixels wide. */
+export function badgeUrl(url) {
+  const match = /^https:\/\/a\.espncdn\.com(\/i\/(?:teamlogos|leaguelogos)\/[\w./-]+)$/.exec(url);
+  return match ? `https://a.espncdn.com/combiner/i?img=${match[1]}&w=96&h=96` : url;
+}
+
+/** A picture that loads through the module's own route. See images.mjs. */
+export const picture = (key, attrs) => h("img", { "data-img": key, alt: "", ...attrs });
+
+/** A team or league mark. Falls back to initials when the image is missing or fails to load. */
 export function crest({ name, shortName, crestUrl, size = "sm" }) {
-  const cls = `sp-crest sp-crest--${size}`;
-  const swatch = () => h("span", { class: `${cls} sp-crest--swatch` }, initials(name, shortName));
-  if (!crestUrl) return swatch();
-  const img = h("img", { class: "sp-crest__img", src: crestUrl, alt: "", width: 44, height: 44 });
+  const cls = `jds-crest jds-crest--${size}`;
+  const letters = () =>
+    h("span", { class: `${cls} jds-crest--letters` }, initials(name, shortName));
+  if (!crestUrl) return letters();
+  const img = picture(badgeUrl(crestUrl), { class: "jds-crest__img" });
   const wrap = h("span", { class: cls }, img);
-  img.addEventListener("error", () => wrap.replaceWith(swatch()));
+  img.addEventListener("error", () => wrap.replaceWith(letters()));
   return wrap;
 }
 
-export const liveDot = () => h("span", { class: "sp-livedot", "aria-hidden": "true" });
+export const liveDot = () => h("span", { class: "jds-livedot", "aria-hidden": "true" });
 
-/** W/D/L form pips. Wins are green, draws steel, losses neutral, never red. */
+const FORM_WORD = { W: "Won", D: "Drew", L: "Lost" };
+
+/** The last few results, oldest first. */
 export function formPips(form, detail, locale) {
   if (!form || form.length === 0) return null;
   return h(
-    "span",
-    { class: "sp-formrow", "aria-label": "recent form" },
-    form.map((result, index) => formPip(result, detail?.[index], locale))
+    "ol",
+    { class: "jds-formpips", "aria-label": "Recent form" },
+    form.map((result, index) => {
+      const game = detail?.[index];
+      const label = game
+        ? `${FORM_WORD[result]} ${game.score} ${game.homeAway === "home" ? "vs" : "at"} ${game.opponentName}, ${formatDate(game.playedAt, locale, { month: "short", day: "numeric" })}`
+        : FORM_WORD[result];
+      return h(
+        "li",
+        { class: `jds-formpip jds-formpip--${result.toLowerCase()}`, title: label },
+        h("span", { "aria-hidden": "true" }, result),
+        h("span", { class: "jds-sr-only" }, label)
+      );
+    })
   );
 }
 
-function formPip(result, detail, locale) {
-  const cls = `sp-formpip sp-formpip--${result.toLowerCase()}`;
-  if (!detail) return h("span", { class: cls }, result);
-  const verb = result === "W" ? "Won" : result === "D" ? "Drew" : "Lost";
-  const prep = detail.homeAway === "home" ? "vs" : "at";
-  const played = formatDate(detail.playedAt, locale, {
-    weekday: "short",
-    month: "short",
-    day: "numeric"
-  });
-  const label = `${verb} ${detail.score} ${prep} ${detail.opponentName}, ${played}`;
+/** An empty or failed state in the shared shape. `action` is a button or link. */
+export function emptyState({ title, sub, action }) {
   return h(
-    "span",
-    { class: `${cls} sp-formpip--pop`, tabindex: "0", role: "note", "aria-label": label },
-    result,
-    h(
-      "span",
-      { class: "sp-formpop", "aria-hidden": "true" },
-      h(
-        "span",
-        { class: "sp-formpop__top" },
-        h("span", { class: "sp-formpop__verb" }, verb),
-        h("span", { class: "sp-formpop__score" }, detail.score)
-      ),
-      h("span", { class: "sp-formpop__opp" }, `${prep} ${detail.opponentName}`),
-      h("span", { class: "sp-formpop__date" }, played)
-    )
+    "div",
+    { class: "jds-empty", role: "status" },
+    h("span", { class: "jds-empty__mark" }, trophyIcon()),
+    h("h2", { class: "jds-empty__title" }, title),
+    sub ? h("p", { class: "jds-empty__sub" }, sub) : null,
+    action ? h("div", { class: "jds-empty__actions" }, action) : null
   );
 }
+
+/** A section title with an optional control at its right end. */
+export const sectionHead = (title, end) =>
+  h(
+    "div",
+    { class: "jds-section-head jds-section-head--rule jds-section-head--center" },
+    h("h2", { class: "jds-section-head__title" }, title),
+    end ? h("div", { class: "jds-section-head__meta" }, end) : null
+  );
 
 export const trophyIcon = () =>
   svg(
     {
       viewBox: "0 0 24 24",
-      width: 15,
-      height: 15,
+      width: 22,
+      height: 22,
       fill: "none",
       stroke: "currentColor",
       "stroke-width": 2,

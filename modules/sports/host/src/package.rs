@@ -47,10 +47,26 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
             include_bytes!("../../ui/index.html").as_slice(),
         ),
         (
+            "images.mjs",
+            include_bytes!("../../ui/images.mjs").as_slice(),
+        ),
+        (
+            "settings-link.mjs",
+            include_bytes!("../../ui/settings-link.mjs").as_slice(),
+        ),
+        (
+            "stories.mjs",
+            include_bytes!("../../ui/stories.mjs").as_slice(),
+        ),
+        (
+            "story-parts.mjs",
+            include_bytes!("../../ui/story-parts.mjs").as_slice(),
+        ),
+        ("teams.mjs", include_bytes!("../../ui/teams.mjs").as_slice()),
+        (
             "locale.mjs",
             include_bytes!("../../ui/locale.mjs").as_slice(),
         ),
-        ("news.mjs", include_bytes!("../../ui/news.mjs").as_slice()),
         ("page.mjs", include_bytes!("../../ui/page.mjs").as_slice()),
         ("parts.mjs", include_bytes!("../../ui/parts.mjs").as_slice()),
         (
@@ -62,24 +78,8 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
             include_bytes!("../../ui/ranking.mjs").as_slice(),
         ),
         (
-            "rotation.mjs",
-            include_bytes!("../../ui/rotation.mjs").as_slice(),
-        ),
-        (
             "sports.css",
             include_bytes!("../../ui/sports.css").as_slice(),
-        ),
-        (
-            "sports-ticker.css",
-            include_bytes!("../../ui/sports-ticker.css").as_slice(),
-        ),
-        (
-            "sports-broadsheet.css",
-            include_bytes!("../../ui/sports-broadsheet.css").as_slice(),
-        ),
-        (
-            "sports-news.css",
-            include_bytes!("../../ui/sports-news.css").as_slice(),
         ),
         (
             "follows.mjs",
@@ -102,20 +102,8 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
             include_bytes!("../../ui/settings.mjs").as_slice(),
         ),
         (
-            "settings.css",
-            include_bytes!("../../ui/settings.css").as_slice(),
-        ),
-        (
             "settings.html",
             include_bytes!("../../ui/settings.html").as_slice(),
-        ),
-        (
-            "settings-follows.css",
-            include_bytes!("../../ui/settings-follows.css").as_slice(),
-        ),
-        (
-            "settings-sources.css",
-            include_bytes!("../../ui/settings-sources.css").as_slice(),
         ),
         (
             "source-add.mjs",
@@ -142,10 +130,6 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
             include_bytes!("../../ui/team-colors.mjs").as_slice(),
         ),
         (
-            "ticker.mjs",
-            include_bytes!("../../ui/ticker.mjs").as_slice(),
-        ),
-        (
             "today-app.mjs",
             include_bytes!("../../ui/today-app.mjs").as_slice(),
         ),
@@ -153,7 +137,6 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
             "today-desk.mjs",
             include_bytes!("../../ui/today-desk.mjs").as_slice(),
         ),
-        ("today.css", include_bytes!("../../ui/today.css").as_slice()),
         (
             "today.html",
             include_bytes!("../../ui/today.html").as_slice(),

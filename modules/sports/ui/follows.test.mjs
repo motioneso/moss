@@ -29,8 +29,8 @@ async function searchWith(answer) {
 
 test("a partial search with no matches says more leagues are still loading", async () => {
   const text = await searchWith(partialAnswer);
-  assert.match(text, /still covering more leagues/i);
-  assert.doesNotMatch(text, /No teams or leagues match/);
+  assert.match(text, /some leagues are still loading/i);
+  assert.doesNotMatch(text, /^No matches\.$/);
 });
 
 test("a partial search with matches keeps the results and adds the notice", async () => {
@@ -38,10 +38,10 @@ test("a partial search with matches keeps the results and adds the notice", asyn
     ...partialAnswer,
     teams: [{ competitionKey: "x", key: "zzz", name: "Zed Town", shortName: "Zed" }]
   });
-  assert.match(text, /Still covering more leagues…/);
+  assert.match(text, /Some leagues are still loading\./);
 });
 
 test("a complete search with no matches says so plainly", async () => {
   const text = await searchWith({ teams: [], partial: false, degraded: false });
-  assert.match(text, /No teams or leagues match your search/);
+  assert.match(text, /No matches\./);
 });

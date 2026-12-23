@@ -1,5 +1,5 @@
 import { h } from "./dom.mjs";
-import { check } from "./settings-ui.mjs";
+import { check, hint } from "./settings-ui.mjs";
 import { SPORT_OPTIONS, followDisplayLabel, targetKey } from "./settings-logic.mjs";
 
 function group({ label, emptyLabel, options, selected, onToggle, disabled, idPrefix }) {
@@ -7,28 +7,28 @@ function group({ label, emptyLabel, options, selected, onToggle, disabled, idPre
     options.length > 0
       ? h(
           "ul",
-          { class: "sp-src__assign-list" },
+          { class: "sp-checks" },
           options.map((option) => {
             const key = targetKey(option.target);
             return h(
               "li",
-              { class: "sp-src__assign-item" },
+              {},
               check({
                 id: `${idPrefix}-${key}`,
                 label: option.label,
                 checked: selected.has(key),
                 disabled,
-                className: "sp-src__check",
+
                 onChange: () => onToggle(option.target)
               }).el
             );
           })
         )
-      : h("p", { class: "sp-src__hint sp-src__hint--tight" }, emptyLabel);
+      : hint(emptyLabel);
   return h(
     "fieldset",
-    { class: "sp-src__assign-group" },
-    h("legend", { class: "sp-src__assign-legend" }, label),
+    { class: "sp-coverage__group" },
+    h("legend", { class: "jds-label" }, label),
     body
   );
 }
@@ -43,7 +43,7 @@ export function assignmentPicker({ store, selected, onToggle, disabled, idPrefix
   const common = { selected, onToggle, disabled };
   return h(
     "div",
-    { class: "sp-src__assign-groups" },
+    { class: "sp-coverage" },
     group({
       label: "Sports",
       options: SPORT_OPTIONS.map(({ key, label }) => ({
@@ -55,14 +55,14 @@ export function assignmentPicker({ store, selected, onToggle, disabled, idPrefix
     }),
     group({
       label: "Leagues",
-      emptyLabel: "No followed leagues yet.",
+      emptyLabel: "None followed.",
       options: options(store.follows.filter((f) => f.teamKey === null)),
       idPrefix: `${idPrefix}-league`,
       ...common
     }),
     group({
       label: "Teams",
-      emptyLabel: "No followed teams yet.",
+      emptyLabel: "None followed.",
       options: options(store.follows.filter((f) => f.teamKey !== null)),
       idPrefix: `${idPrefix}-team`,
       ...common
@@ -70,13 +70,10 @@ export function assignmentPicker({ store, selected, onToggle, disabled, idPrefix
   );
 }
 
-/** The coverage list shown on a source row and on a preview card. */
-export function coverageList(ariaLabel, entries) {
-  return h(
+/** The coverage list shown on a preview. */
+export const coverageList = (ariaLabel, entries) =>
+  h(
     "ul",
-    { class: "sp-src__assignments", "aria-label": ariaLabel },
-    entries.map((label) =>
-      h("li", {}, h("span", { class: "sp-src__assignment-identity" }, h("span", {}, label)))
-    )
+    { class: "jds-chiprow sp-covered", "aria-label": ariaLabel },
+    entries.map((label) => h("li", { class: "jds-badge jds-badge--outline" }, label))
   );
-}
