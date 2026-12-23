@@ -13,6 +13,7 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
     let page = |index: PathBuf| get(move |uri: Uri| app_page(uri, index.clone()));
     let router = Router::new()
         .route("/notifications", get(move |uri: Uri| app_page(uri, notifications_page.clone())))
+        .route("/briefing", page(index.clone()))
         .route("/agents", page(index.clone()))
         .route("/agents/space/{space}", page(index.clone()))
         .route("/api/agents/link", get(agents_routes::get_link).post(agents_routes::post_link))
