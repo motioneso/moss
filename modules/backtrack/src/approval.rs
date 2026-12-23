@@ -13,7 +13,8 @@ pub const CHAT_CLASSES: [(&str, &str, &str); 4] = [
     ("POST", "/ingest", "blocked"),
 ];
 
-const EFFECT_ALL: &str = "Permanently delete this screen history and its searchable copies. This cannot be undone.";
+const EFFECT_ALL: &str =
+    "Permanently delete this screen history and its searchable copies. This cannot be undone.";
 const EFFECT_RANGE: &str = "Permanently delete this screen history and its searchable copies, up to the earlier of the selected end or the time this action runs. This cannot be undone.";
 
 fn field(label: &str, value: &str) -> Value {
@@ -21,7 +22,10 @@ fn field(label: &str, value: &str) -> Value {
 }
 
 fn version(value: &Value) -> String {
-    Sha256::digest(value.to_string().as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(value.to_string().as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn object(text: Option<&str>) -> Option<Map<String, Value>> {
@@ -32,7 +36,12 @@ fn object(text: Option<&str>) -> Option<Map<String, Value>> {
 }
 
 /// The card for `route`, or `None` when the request is not one chat may offer for approval.
-pub fn prepare(route: &str, params: Option<&str>, query: Option<&str>, body: Option<&str>) -> Option<Value> {
+pub fn prepare(
+    route: &str,
+    params: Option<&str>,
+    query: Option<&str>,
+    body: Option<&str>,
+) -> Option<Value> {
     if route != "deleteSegments" {
         return None;
     }

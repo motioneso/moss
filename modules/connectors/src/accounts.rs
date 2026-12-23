@@ -1,6 +1,6 @@
 //! Account routes. Every read and write goes through the host's `connectors.*` resources.
-use crate::{fastify, google_sync, grants, health, kv, mail_sync, Error, Result};
-use moss_module_sdk::Host;
+use crate::{fastify, google_sync, grants, health, kv, mail_sync, outlook, Error, Result};
+use moss_module_sdk::{Client, Host};
 use serde_json::{json, Map, Value};
 
 const NOT_FOUND: &str = "Connector account not found";
@@ -20,7 +20,8 @@ pub fn list(host: &impl Host) -> Result<Value> {
 
 /// Mail accounts that are not revoked have a sync schedule, and revoked ones have none.
 fn keep_schedule(host: &impl Host, account: &Value) {
-    let (Some(id), Some(provider)) = (account["id"].as_str(), account["providerId"].as_str()) else {
+    let (Some(id), Some(provider)) = (account["id"].as_str(), account["providerId"].as_str())
+    else {
         return;
     };
     let google = provider == "google";
@@ -29,7 +30,25 @@ fn keep_schedule(host: &impl Host, account: &Value) {
     }
     match (google, account["status"] == "revoked") {
         (true, true) => google_sync::cancel_schedule(host, id),
-        (true, false) => google_sync::reconcile_schedule(host, id),
+        (true, false) => {
+            let scopes: Vec<String> = account["scopes"]
+                .as_array()
+                .map(|s| {
+                    s.iter()
+                        .filter_map(|s| s.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let stored = kv(
+                host,
+                "get",
+                "connectors.feature-grants",
+                json!({"accountId":id}),
+            )
+            .unwrap_or(Value::Null);
+            let email_on = grants::effective(&scopes, &stored)["email"] == true;
+            google_sync::reconcile_enabled_schedule(host, id, email_on);
+        }
         (false, true) => mail_sync::cancel_schedule(host, id),
         (false, false) => mail_sync::reconcile_schedule(host, id),
     }
@@ -147,20 +166,76 @@ pub fn revoke(host: &impl Host, id: &str) -> Result<Value> {
     Ok(saved)
 }
 
-fn stored_grants(host: &impl Host, id: &str) -> Result<Option<(Vec<String>, Value)>> {
+/// What deleting this account would remove, for the confirmation: its saved email and calendar
+/// event counts, asked of the Email and Calendar packages that own those copies.
+pub fn removal_preview(host: &impl Host, id: &str) -> Result<Value> {
+    if find(host, id)?.is_none() {
+        return Err(Error::new(404, NOT_FOUND));
+    }
+    let ask = |module: &str, name: &str| -> Result<i64> {
+        let reply = Client(host).api(module, name, json!({"connectorAccountId":id}))?;
+        Ok(reply["count"].as_i64().unwrap_or(0))
+    };
+    Ok(json!({
+        "emails":ask("email", "countCachedMessages")?,
+        "events":ask("calendar", "countCachedEvents")?,
+    }))
+}
+
+/// Deletes the connection, its secret and its saved copies. Its sync schedule goes first so a
+/// queued run cannot start against a missing account.
+pub fn delete(host: &impl Host, id: &str) -> Result<Value> {
+    let Some(account) = find(host, id)? else {
+        return Err(Error::new(404, NOT_FOUND));
+    };
+    if let Some(provider) = account["providerId"].as_str() {
+        if provider == "google" {
+            google_sync::cancel_schedule(host, id);
+        } else if mail_sync::is_mail_provider(provider) {
+            mail_sync::cancel_schedule(host, id);
+        } else if provider == health::OUTLOOK_PROVIDER {
+            outlook::unschedule(host, id);
+        }
+    }
+    let gone = kv(
+        host,
+        "set",
+        "connectors.account-write",
+        json!({"action":"delete","id":id}),
+    )?;
+    if gone.is_null() {
+        return Err(Error::new(404, NOT_FOUND));
+    }
+    if gone["deleted"] != true {
+        return Err(Error::new(400, "Connector account request is invalid"));
+    }
+    Ok(json!({"deleted":true,"id":id}))
+}
+
+fn stored_grants(host: &impl Host, id: &str) -> Result<Option<(Value, Vec<String>, Value)>> {
     let Some(account) = find(host, id)? else {
         return Ok(None);
     };
     let scopes = account["scopes"]
         .as_array()
-        .map(|scopes| scopes.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+        .map(|scopes| {
+            scopes
+                .iter()
+                .filter_map(|s| s.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
-    let stored = kv(host, "get", "connectors.feature-grants", json!({"accountId":id}))?;
-    Ok(Some((scopes, stored)))
+    let stored = kv(
+        host,
+        "get",
+        "connectors.feature-grants",
+        json!({"accountId":id}),
+    )?;
+    Ok(Some((account, scopes, stored)))
 }
 
 pub fn grants(host: &impl Host, id: &str) -> Result<Value> {
-    let (scopes, stored) = stored_grants(host, id)?.ok_or_else(|| Error::new(404, NOT_FOUND))?;
+    let (_, scopes, stored) = stored_grants(host, id)?.ok_or_else(|| Error::new(404, NOT_FOUND))?;
     Ok(grants::effective(&scopes, &stored))
 }
 
@@ -174,7 +249,8 @@ pub fn put_grants(host: &impl Host, id: &str, body: &Value) -> Result<Value> {
         };
         changes.push(value);
     }
-    let (scopes, stored) = stored_grants(host, id)?.ok_or_else(|| Error::new(404, NOT_FOUND))?;
+    let (account, scopes, stored) =
+        stored_grants(host, id)?.ok_or_else(|| Error::new(404, NOT_FOUND))?;
     let next = grants::merged(&stored, changes[0], changes[1]);
     let audit: Vec<Value> = [("email", changes[0]), ("calendar", changes[1])]
         .into_iter()
@@ -189,7 +265,11 @@ pub fn put_grants(host: &impl Host, id: &str, body: &Value) -> Result<Value> {
     if saved.is_null() {
         return Err(Error::new(404, NOT_FOUND));
     }
-    Ok(grants::effective(&scopes, &next))
+    let effective = grants::effective(&scopes, &next);
+    if account["providerId"] == "google" && account["status"] != "revoked" && changes[0].is_some() {
+        crate::monitors::reconcile_features(host, id, effective["email"] == true, true);
+    }
+    Ok(effective)
 }
 
 pub fn admin_list(host: &impl Host) -> Result<Value> {
@@ -204,7 +284,12 @@ pub fn admin_list(host: &impl Host) -> Result<Value> {
 
 pub fn diagnostics(host: &impl Host, limit: i64) -> Result<Value> {
     let limit = limit.clamp(1, 10);
-    let read = kv(host, "get", "connectors.diagnostics", json!({"limit":limit + 1}))?;
+    let read = kv(
+        host,
+        "get",
+        "connectors.diagnostics",
+        json!({"limit":limit + 1}),
+    )?;
     let rows = read["rows"].as_array().cloned().unwrap_or_default();
     Ok(health::section(&rows, &read["outlook"], limit))
 }

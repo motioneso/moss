@@ -286,3 +286,65 @@ pub fn duration(minutes: i64) -> String {
         format!("{hours} hr {rest} min")
     }
 }
+
+/// Display order for Calendar's "Ask me first" switches (spec §4).
+/// Any additional switch declared by the manifest follows in API order.
+pub const ASK_FIRST_ORDER: [&str; 4] = [
+    "add_event",
+    "change_event",
+    "cancel_event",
+    "reply_invite",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskFirstSwitch {
+    pub key: String,
+    pub label: String,
+    #[serde(default = "default_ask")]
+    pub ask: bool,
+}
+
+fn default_ask() -> bool {
+    true
+}
+
+/// Parses and orders the `/ask-first` response, deduplicating by key and defaulting missing
+/// `ask` fields to `true`.
+pub fn parse_ask_first(raw: &serde_json::Value) -> Vec<AskFirstSwitch> {
+    let mut parsed: Vec<AskFirstSwitch> = Vec::new();
+    let Some(items) = raw.as_array() else {
+        return parsed;
+    };
+    for item in items {
+        let Some(key) = item["key"].as_str() else {
+            continue;
+        };
+        let Some(label) = item["label"].as_str() else {
+            continue;
+        };
+        if parsed.iter().any(|existing| existing.key == key) {
+            continue;
+        }
+        parsed.push(AskFirstSwitch {
+            key: key.to_owned(),
+            label: label.to_owned(),
+            ask: item["ask"].as_bool().unwrap_or(true),
+        });
+    }
+    parsed.sort_by_key(|item| {
+        ASK_FIRST_ORDER
+            .iter()
+            .position(|k| *k == item.key)
+            .unwrap_or(usize::MAX)
+    });
+    parsed
+}
+
+/// The request that saves one "Ask me first" switch.
+pub fn ask_first_save_request(key: &str, ask: bool) -> (&'static str, String, serde_json::Value) {
+    (
+        "PUT",
+        format!("/ask-first/{key}"),
+        serde_json::json!({"ask": ask}),
+    )
+}
