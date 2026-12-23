@@ -16,7 +16,9 @@ async function bridge(statuses: number[]) {
   const pause = vi.fn((resume: () => void) => resume());
   const connect = vm.runInNewContext(`${source}\nconnectModuleFrame`, {
     URL,
-    setTimeout: pause
+    // The 400 ms timer only reveals the frame; the shorter ones are waits between tries.
+    setTimeout: (run: () => void, ms: number) => (ms === 400 ? 0 : pause(run)),
+    clearTimeout() {}
   });
   let listener: (event: unknown) => void = () => {};
   const replies: Array<{ ok: boolean; result?: unknown; status?: number }> = [];
