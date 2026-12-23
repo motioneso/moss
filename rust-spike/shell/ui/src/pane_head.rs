@@ -1,7 +1,7 @@
 //! The title row every settings pane opens with, so they all share one size and position.
 
 use leptos::prelude::*;
-use moss_module_ui::{Button, ButtonVariant, EmptyState};
+use moss_module_ui::{Button, ButtonVariant};
 
 use crate::frame::{Icon, Navigate};
 use crate::icons;
@@ -55,23 +55,52 @@ pub fn PaneHead(
 /// The module pages under Settings / Modules lead back to the module list.
 pub const MODULES: (&str, &str) = ("/settings/modules", "Modules");
 
-/// A settings page or section that could not load, with a way to load it again.
+fn reload_page() {
+    let _ = window().location().reload();
+}
+
+/// A page that could not load, with a way to load it again. `detail` is the server's own reason.
 #[component]
-pub fn LoadFailed(#[prop(into)] message: String) -> impl IntoView {
+pub fn LoadFailed(
+    #[prop(into)] message: String,
+    #[prop(optional, into)] detail: Option<String>,
+) -> impl IntoView {
     let title = message.trim_end_matches('.').to_string();
     view! {
-        <div role="alert">
-            <EmptyState title=title>
+        <div class="jds-empty" role="alert">
+            <div class="jds-empty__title">{title}</div>
+            {detail.map(|text| view! { <div class="jds-empty__sub">{text}</div> })}
+            <div class="jds-empty__actions">
                 <Button
                     variant=ButtonVariant::Secondary
-                    on_click=Callback::new(move |_| {
-                        let _ = window().location().reload();
-                    })
+                    on_click=Callback::new(move |_| reload_page())
                 >
                     "Try again"
                 </Button>
-            </EmptyState>
+            </div>
         </div>
+    }
+}
+
+/// One failure line inside a section, with "Try again" at its end.
+#[component]
+pub fn RetryLine(
+    #[prop(into)] message: String,
+    on_retry: Callback<()>,
+    #[prop(optional, into)] disabled: Signal<bool>,
+) -> impl IntoView {
+    view! {
+        <p class="jds-hint jds-hint--error" role="alert">
+            {format!("{message} ")}
+            <button
+                type="button"
+                class="jds-btn jds-btn--link"
+                disabled=disabled
+                on:click=move |_| on_retry.run(())
+            >
+                "Try again"
+            </button>
+        </p>
     }
 }
 
@@ -89,18 +118,10 @@ pub fn SectionWait(what: &'static str, #[prop(into)] failed: Signal<bool>) -> im
             when=move || failed.get()
             fallback=move || view! { <p class="jds-load" role="status">{format!("Loading {what}")}</p> }
         >
-            <p class="jds-hint jds-hint--error" role="alert">
-                {format!("{capital} could not be loaded. ")}
-                <button
-                    type="button"
-                    class="jds-btn jds-btn--link"
-                    on:click=move |_| {
-                        let _ = window().location().reload();
-                    }
-                >
-                    "Try again"
-                </button>
-            </p>
+            <RetryLine
+                message=format!("{capital} could not be loaded.")
+                on_retry=Callback::new(move |_| reload_page())
+            />
         </Show>
     }
 }

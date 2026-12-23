@@ -15,7 +15,7 @@ use moss_module_ui::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::pane_head::{LoadFailed, PaneHead};
+use crate::pane_head::{LoadFailed, PaneHead, SectionWait};
 use crate::you_settings::{busy, send, Row};
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -391,7 +391,7 @@ pub fn PeoplePane() -> impl IntoView {
                             <h2 id="people-waiting" class="jds-setting-section__title">"Waiting for approval"</h2>
                         </div>
                         {if waiting.is_empty() {
-                            view! { <p class="jds-caption">"No one is waiting."</p> }.into_any()
+                            view! { <p class="jds-hint">"No one is waiting"</p> }.into_any()
                         } else {
                             view! { <ul class="jds-rows">{waiting.into_iter().map(pending_row).collect_view()}</ul> }.into_any()
                         }}
@@ -485,9 +485,9 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
                 </div>
                 {move || match devices.get() {
                     None => view! { <p class="jds-load" role="status">"Loading devices"</p> }.into_any(),
-                    Some(Err(_)) => view! { <LoadFailed message="Devices could not be loaded" /> }.into_any(),
+                    Some(Err(_)) => view! { <SectionWait what="devices" failed=true /> }.into_any(),
                     Some(Ok(list)) if list.is_empty() => view! {
-                        <p class="jds-caption">"No devices linked."</p>
+                        <p class="jds-hint">"No devices linked"</p>
                     }.into_any(),
                     Some(Ok(list)) => view! {
                         <ul class="jds-rows">{list.into_iter().map(row).collect_view()}</ul>

@@ -224,7 +224,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
                     else{view!{<span class="jds-badge jds-badge--neutral">{if agent.can_manage {"Not available here"} else {"Ask an administrator"}}</span>}.into_any()}}</span>
                 </li>}
             }).collect_view())}</ul>
-            {move ||if flow.get().is_none(){error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p><Button variant=ButtonVariant::Secondary size=ButtonSize::Small on_click=Callback::new(move |_|refresh.run(()))>"Try again"</Button>})}else{None}}
+            {move ||if flow.get().is_none(){error.get().map(|e|view!{<crate::pane_head::RetryLine message=e on_retry=Callback::new(move |_|refresh.run(()))/>})}else{None}}
         </section>
         <Show when=move ||flow.get().is_some()>
             <Dialog title=move_title(name) on_close=close>
@@ -238,7 +238,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
                         </Show>
                         <p class="jds-load" role="status">{move ||if pending.get(){"Finishing sign-in"}else{"Waiting for sign-in"}}</p>
                     }><p role="status">"Connected. Choose a model, then check chat."</p></Show>
-                    {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{let agent=active_agent.get_untracked();close.run(());if let Some(agent)=agent{act.run(agent);}})>"Try again"</Button>})}
+                    {move ||error.get().map(|e|view!{<crate::pane_head::RetryLine message=e on_retry=Callback::new(move |_|{let agent=active_agent.get_untracked();close.run(());if let Some(agent)=agent{act.run(agent);}})/>})}
                 </div>
                 <div class="jds-dialog__foot">
                     <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_|close.run(()))>{move ||if flow.get().is_some_and(|v|v.status=="ready"){"Done"}else{"Cancel"}}</Button>

@@ -6,7 +6,7 @@ use moss_module_ui::{Button, ButtonSize, ButtonVariant, EmptyState, Segmented};
 use serde::Deserialize;
 
 use crate::dates::moment;
-use crate::pane_head::{LoadFailed, PaneHead};
+use crate::pane_head::{LoadFailed, PaneHead, SectionWait};
 
 /// Release-note dates shown before "Show older".
 const RECENT_GROUPS: usize = 4;
@@ -111,9 +111,9 @@ pub fn ActivityPane() -> impl IntoView {
             </div>
             {move || match calls.get() {
                 None => view! { <p class="jds-load" role="status">"Loading activity"</p> }.into_any(),
-                Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
+                Some(Err(_)) => view! { <SectionWait what="activity" failed=true /> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
-                    <EmptyState title="No model calls yet" />
+                    <p class="jds-hint">"No model calls yet"</p>
                 }.into_any(),
                 Some(Ok(list)) => view! {
                     <ul class="jds-rows">
@@ -152,7 +152,7 @@ pub fn WhatsNewPane() -> impl IntoView {
         <PaneHead title="What's new" />
         {move || match notes.get() {
             None => view! { <p class="jds-load" role="status">"Loading release notes"</p> }.into_any(),
-            Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
+            Some(Err(_)) => view! { <LoadFailed message="Release notes could not be loaded" /> }.into_any(),
             Some(Ok(notes)) if notes.groups.is_empty() => view! {
                 <EmptyState title="No release notes yet" />
             }.into_any(),
@@ -222,9 +222,9 @@ pub fn ServerLogPane() -> impl IntoView {
             </div>
             {move || match events.get() {
                 None => view! { <p class="jds-load" role="status">"Loading the server log"</p> }.into_any(),
-                Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
+                Some(Err(_)) => view! { <SectionWait what="the server log" failed=true /> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
-                    <EmptyState title="Nothing logged yet" />
+                    <p class="jds-hint">"Nothing logged yet"</p>
                 }.into_any(),
                 Some(Ok(list)) => view! {
                     <ul class="jds-rows">

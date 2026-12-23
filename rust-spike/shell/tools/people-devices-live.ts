@@ -539,7 +539,7 @@ try {
   await confirm(admin, "Reject", "Rita Reed", "people-reject-dialog");
   await says(waiting, "Rita Reed was rejected", "reject reports on the section");
   check((await userId("rita@example.test")) === undefined, "the rejected sign-up is deleted");
-  await waiting.locator(".jds-caption", { hasText: "No one is waiting." }).waitFor();
+  await waiting.locator(".jds-hint", { hasText: "No one is waiting" }).waitFor();
   await shot(pane, "people-admin-rejected");
   check((await signInApi(jamie, "jamie@example.test")).status() === 200, "approved Jamie signs in");
   check((await jamie.get("/api/me", { headers })).status() === 200, "approved Jamie reaches Moss");

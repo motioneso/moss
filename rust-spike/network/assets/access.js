@@ -236,7 +236,16 @@ if (sharing) {
       paint(result);
       say("");
     })
-    .catch((error) => say(error.message));
+    .catch(() => {
+      sharing.hidden = true;
+      sayAlert("Sharing settings could not be loaded. ");
+      const again = document.createElement("button");
+      again.type = "button";
+      again.className = "jds-btn jds-btn--link";
+      again.textContent = "Try again";
+      again.addEventListener("click", () => location.reload());
+      status.append(again);
+    });
   resume.addEventListener("click", () => put(true));
   document.getElementById("clear-legacy").addEventListener("click", async () => {
     try {

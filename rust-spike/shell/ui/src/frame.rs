@@ -204,7 +204,7 @@ pub fn App() -> impl IntoView {
             None => view! { <div class="loading-screen" aria-busy="true"></div> }.into_any(),
             Some(Err(error)) => view! {
                 <main class="auth-screen">
-                    <crate::pane_head::LoadFailed message=error />
+                    <crate::pane_head::LoadFailed message="Moss could not be loaded" detail=error />
                 </main>
             }.into_any(),
             Some(Ok(view)) => view! {

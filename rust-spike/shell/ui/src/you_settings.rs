@@ -566,7 +566,7 @@ fn Sessions() -> impl IntoView {
                 on_check=Callback::new(move |_| { store.set("sessions:others", ActionState::Idle); load(); }) />
             {move || match sessions.get() {
                 None => view! { <p class="jds-load" role="status">"Loading devices"</p> }.into_any(),
-                Some(Err(_)) => view! { <LoadFailed message="Devices could not be loaded" /> }.into_any(),
+                Some(Err(_)) => view! { <SectionWait what="devices" failed=true /> }.into_any(),
                 Some(Ok(list)) => view! {
                     <ul class="jds-rows jds-rows--inline">
                         {list.into_iter().map(|s| {

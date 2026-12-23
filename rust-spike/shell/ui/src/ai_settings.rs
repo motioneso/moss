@@ -177,7 +177,7 @@ pub fn AiSettings() -> impl IntoView {
                 {setup.then(||view!{<span class="jds-caption">"Step 2 of 3"</span>})}
             </PaneHead>
             <p role="status" aria-live="polite" class="jds-hint ai-settings__status">{move ||status.get()}</p>
-            {move ||error.get().map(|e|view!{<div class="catalog-notice"><p class="jds-hint jds-hint--error" role="alert">{e}</p><Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=pending on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></div>})}
+            {move ||error.get().map(|e|view!{<crate::pane_head::RetryLine message=e disabled=pending on_retry=Callback::new(move |_|reload.run(()))/>})}
             <crate::agent_signin::AgentConnections on_connected=reload/>
             <section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"Use an API key"</h2></div>
                 <ul class="jds-rows">{move ||settings.get().map(|v|view!{
