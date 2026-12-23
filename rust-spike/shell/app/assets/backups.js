@@ -33,15 +33,26 @@ const retryable = (code) =>
   code === "app_backup_unavailable" ||
   code === "app_backup_failed" ||
   code === "app_backup_busy";
+const hourText = (hour) => MossStatus.clock(new Date(2026, 0, 1, hour));
 const scheduleText = (hour) =>
-  hour === null ? "Daily backups off" : `Backups run daily at ${String(hour).padStart(2, "0")}:00`;
-const date = (seconds) => {
+  hour === null ? "Daily backups off" : `Backups run daily at ${hourText(hour)}`;
+for (const option of byId("schedule").options) {
+  if (option.value !== "off") option.textContent = `Daily at ${hourText(Number(option.value))}`;
+}
+// "Today 14:05", "Yesterday 09:30" or "Mon, Dec 21, 09:30", as every other settings page writes it.
+const date = (seconds, inSentence = false) => {
   const when = new Date(seconds * 1000);
-  const part = (options) => when.toLocaleDateString("en-GB", options);
-  const year = when.getFullYear() === new Date().getFullYear() ? "" : ` ${when.getFullYear()}`;
-  const clock = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const day = `${part({ weekday: "short" })} ${when.getDate()} ${part({ month: "short" })}${year}`;
-  return `${day}, ${clock}`;
+  const time = MossStatus.clock(when);
+  const daysAgo = (days) => new Date(Date.now() - days * 86400000).toDateString();
+  const near = ["Today", "Yesterday"].find((_, days) => when.toDateString() === daysAgo(days));
+  if (near) return `${inSentence ? near.toLowerCase() : near} ${time}`;
+  const sameYear = when.getFullYear() === new Date().getFullYear();
+  const day = when.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? { weekday: "short" } : { year: "numeric" })
+  });
+  return `${day}, ${time}`;
 };
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -102,7 +113,7 @@ function operation(value) {
   byId("progress").hidden = value.step === "done";
   byId("done").hidden = value.step !== "done";
   if (value.step === "done") {
-    byId("restored").textContent = `Restored ${date(value.createdAt)}.`;
+    byId("restored").textContent = `Restored ${date(value.createdAt, true)}.`;
     say("");
     return;
   }
@@ -183,9 +194,9 @@ function paint(result) {
           "Restore",
           () => {
             selected = backup;
-            byId("restore-title").textContent = `Restore ${date(backup.createdAt)}?`;
+            byId("restore-title").textContent = `Restore ${date(backup.createdAt, true)}?`;
             byId("restore-warning").textContent =
-              `Changes made after ${date(backup.createdAt)} are lost.`;
+              `Changes made after ${date(backup.createdAt, true)} are lost.`;
             byId("words").value = "";
             dialog.showModal();
           },

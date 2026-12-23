@@ -15,11 +15,14 @@
     unknown:
       '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'
   };
-  // "11:02" in local time, matching the Leptos status line.
+  // "14:05" or "2:05 PM" in local time, on the clock the person chose in Settings.
   const clock = (at) => {
-    const when = new Date(at);
-    const two = (n) => String(n).padStart(2, "0");
-    return `${two(when.getHours())}:${two(when.getMinutes())}`;
+    const twelve = document.documentElement.getAttribute("data-clock") === "12";
+    return new Date(at).toLocaleTimeString("en-US", {
+      hour: twelve ? "numeric" : "2-digit",
+      minute: "2-digit",
+      hourCycle: twelve ? "h12" : "h23"
+    });
   };
 
   function icon(kind) {
@@ -124,5 +127,5 @@
     }
   }
 
-  window.MossStatus = { line, run, unconfirmed };
+  window.MossStatus = { line, run, unconfirmed, clock };
 })();

@@ -42,7 +42,7 @@ pub fn clock(at: i64, zone: Tz, twelve: bool) -> String {
     DateTime::<Utc>::from_timestamp_millis(at)
         .map(|d| {
             d.with_timezone(&zone)
-                .format(if twelve { "%-I:%M%P" } else { "%H:%M" })
+                .format(if twelve { "%-I:%M %p" } else { "%H:%M" })
                 .to_string()
         })
         .unwrap_or_default()
