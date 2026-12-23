@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "connectors",
-  "name": "Connectors",
+  "name": "Connections",
   "description": "Connects your mail and calendar accounts and controls what Moss may do with them.",
   "publisher": "Moss",
   "version": "0.7.7",
@@ -390,7 +390,7 @@
       "remediations": [
         {
           "id": "connectors-check-package",
-          "description": "Check that Connectors is enabled",
+          "description": "Check that Connections is enabled",
           "path": "/settings/modules"
         }
       ]
@@ -653,7 +653,7 @@
       "remediations": [
         {
           "id": "connectors-check-package",
-          "description": "Check that Connectors is enabled",
+          "description": "Check that Connections is enabled",
           "path": "/settings/modules"
         }
       ]
