@@ -1,5 +1,13 @@
 # Email package
 
+## 0.5.7
+
+- Email settings use the shared settings rows: labels on the left, controls on the right.
+
+## 0.5.6
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.5.5
 
 - Add the `countCachedMessages` public API so Connectors can tell a person how many saved emails go with a connection they remove, without reading Email's tables.

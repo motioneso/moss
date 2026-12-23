@@ -49,13 +49,12 @@ fn shows_every_email_label_ask_first_section_and_removes_legacy_draft_toggle() {
         "Ask me first",
         "Save a draft",
         "Send a reply",
-        "Never create tasks from email.",
-        "Stage suggestions for your review (default).",
-        "Auto-add bills and hard deadlines; stage the rest.",
-        "Auto-add anything your assistant is confident about.",
     ] {
         assert!(html.contains(text), "missing {text}: {html}");
     }
+    // Only the chosen task mode is described.
+    assert!(html.contains("Stage suggestions for your review"), "{html}");
+    assert!(!html.contains("Never create tasks from email."), "{html}");
     assert!(
         !html.contains("Let your assistant draft email replies without asking"),
         "legacy draft toggle should be removed: {html}"

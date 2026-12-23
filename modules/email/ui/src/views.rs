@@ -1,23 +1,51 @@
 //! Markup for the settings form. Pure rendering, so tests can render it on the server.
 use crate::model::{self, AskFirstSwitch};
 use leptos::prelude::*;
-use moss_module_ui::{Field, FormLabel};
 use serde_json::{json, Value};
 
 #[component]
+fn Section(#[prop(into)] title: String, children: Children) -> impl IntoView {
+    view! {
+        <section class="jds-setting-section" aria-label=title.clone()>
+            <h2 class="jds-setting-section__title">{title.clone()}</h2>
+            {children()}
+        </section>
+    }
+}
+
+/// One setting: the label on the left, its switch on the right. The whole row toggles.
+#[component]
 fn Switch(
-    label: String,
+    #[prop(into)] label: String,
     checked: bool,
     busy: Signal<bool>,
     on_toggle: Callback<bool>,
 ) -> impl IntoView {
     view! {
-        <label class="jds-switch">
-            <input type="checkbox" checked=checked prop:checked=checked disabled=move || busy.get()
-                on:change=move |event| on_toggle.run(event_target_checked(&event))/>
-            <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
-            <span class="jds-switch__label">{label}</span>
+        <label class="jds-setting">
+            <span class="jds-setting__label">{label}</span>
+            <span class="jds-setting__control jds-switch">
+                <input type="checkbox" checked=checked prop:checked=checked disabled=move || busy.get()
+                    on:change=move |event| on_toggle.run(event_target_checked(&event))/>
+                <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
+            </span>
         </label>
+    }
+}
+
+#[component]
+fn Time(
+    id: &'static str,
+    label: &'static str,
+    value: String,
+    disabled: Signal<bool>,
+    on_change: Callback<Value>,
+) -> impl IntoView {
+    view! {
+        <label class="jds-label" for=id>{label}</label>
+        <input id=id type="time" class="jds-input email-time" value=value.clone() prop:value=value
+            disabled=move || disabled.get()
+            on:change=move |event| on_change.run(json!(event_target_value(&event)))/>
     }
 }
 
@@ -30,8 +58,7 @@ pub fn AskFirstSection(
     on_toggle: Callback<(String, bool)>,
 ) -> impl IntoView {
     view! {
-        <section class="email-settings-section" aria-label="Ask me first">
-            <h2>"Ask me first"</h2>
+        <Section title="Ask me first">
             {load_failed.then(|| view! {
                 <p class="jds-hint jds-hint--error" role="alert">
                     "Could not load your ask-first switches. Reload the page to try again."
@@ -52,7 +79,7 @@ pub fn AskFirstSection(
                     "Could not save your ask-first choice. Returned to your saved setting. Try again."
                 </p>
             })}
-        </section>
+        </Section>
     }
 }
 
@@ -67,8 +94,13 @@ pub fn SettingsForm(
     #[prop(default = Callback::new(|_| {}))] on_ask_first_change: Callback<(String, bool)>,
 ) -> impl IntoView {
     let flag = |key: &str| settings[key].as_bool().unwrap_or(false);
+    let in_briefings = flag("enabled");
+    let tasks_in_briefings = flag("createTasks");
+    let suggest_replies = flag("suggestReplies");
+    let draft_replies = flag("draftReplies");
+    let auto_send = flag("autoSend");
     let alerts_enabled = settings["alertsEnabled"].as_bool().unwrap_or(true);
-    let qh_enabled = settings["quietHoursEnabled"].as_bool().unwrap_or(false);
+    let qh_enabled = flag("quietHoursEnabled");
     let qh_start = settings["quietHoursStart"]
         .as_str()
         .unwrap_or("22:00")
@@ -89,60 +121,55 @@ pub fn SettingsForm(
             }
         })
         .collect_view();
-    let hint = model::MODES
+    let mode_detail = model::MODES
         .iter()
-        .map(|(_, _, text)| *text)
-        .collect::<Vec<_>>()
-        .join(" ");
+        .find(|(value, _, _)| *value == mode)
+        .map(|(_, _, text)| *text);
+    let times_off = Signal::derive(move || busy.get() || !qh_enabled);
     view! {
-        <section class="email-settings-section" aria-label="Alerts">
-            <h2>"Alerts"</h2>
-            <Switch label="Raise important email in chat".into() checked=alerts_enabled busy
+        <Section title="Alerts">
+            <Switch label="Raise important email in chat" checked=alerts_enabled busy
                 on_toggle=toggle("alertsEnabled")/>
-            <Switch label="Quiet hours".into() checked=qh_enabled busy
+            <Switch label="Quiet hours" checked=qh_enabled busy
                 on_toggle=toggle("quietHoursEnabled")/>
-            <div class="email-quiet-hours">
-                <Field><FormLabel control_id="email-quiet-start">"Start"</FormLabel>
-                    <input id="email-quiet-start" type="time" class="jds-input"
-                        value=qh_start.clone() prop:value=qh_start
-                        disabled=move || busy.get() || !qh_enabled
-                        on:change=move |event| on_change.run(("quietHoursStart".into(), json!(event_target_value(&event))))/>
-                </Field>
-                <Field><FormLabel control_id="email-quiet-end">"End"</FormLabel>
-                    <input id="email-quiet-end" type="time" class="jds-input"
-                        value=qh_end.clone() prop:value=qh_end
-                        disabled=move || busy.get() || !qh_enabled
-                        on:change=move |event| on_change.run(("quietHoursEnd".into(), json!(event_target_value(&event))))/>
-                </Field>
+            <div class="jds-setting jds-setting--stack">
+                <span class="jds-setting__label">"Quiet between"</span>
+                <span class="jds-setting__control">
+                    <Time id="email-quiet-start" label="Start" value=qh_start disabled=times_off
+                        on_change=Callback::new(move |value| on_change.run(("quietHoursStart".into(), value)))/>
+                    <Time id="email-quiet-end" label="End" value=qh_end disabled=times_off
+                        on_change=Callback::new(move |value| on_change.run(("quietHoursEnd".into(), value)))/>
+                </span>
             </div>
-        </section>
-        <section class="email-settings-section" aria-label="Briefings">
-            <h2>"Briefings"</h2>
-            <Switch label="Include important email in briefings".into() checked=flag("enabled") busy
+        </Section>
+        <Section title="Briefings">
+            <Switch label="Include important email in briefings" checked=in_briefings busy
                 on_toggle=toggle("enabled")/>
-        </section>
-        <section class="email-settings-section" aria-label="Tasks">
-            <h2>"Tasks"</h2>
-            <Field><FormLabel control_id="email-task-mode">"Task creation"</FormLabel>
-                <p class="jds-hint" id="email-task-mode-help">{hint}</p>
-                <span class="jds-selectwrap"><select id="email-task-mode" class="jds-select"
-                    aria-describedby="email-task-mode-help" disabled=move || busy.get()
-                    on:change=move |event| on_change.run(("mode".into(), json!(event_target_value(&event))))>
-                    {options}
-                </select></span>
-            </Field>
-            <Switch label="Suggest tasks in briefings".into() checked=flag("createTasks") busy
+            <Switch label="Suggest tasks in briefings" checked=tasks_in_briefings busy
                 on_toggle=toggle("createTasks")/>
-        </section>
-        <section class="email-settings-section" aria-label="Replies">
-            <h2>"Replies"</h2>
-            <Switch label="Suggest replies".into() checked=flag("suggestReplies") busy
+        </Section>
+        <Section title="Tasks">
+            <div class="jds-setting jds-setting--stack">
+                <label class="jds-setting__label" for="email-task-mode">"Task creation"
+                    <span class="jds-setting__detail" id="email-task-mode-help">{mode_detail}</span>
+                </label>
+                <span class="jds-setting__control"><span class="jds-selectwrap">
+                    <select id="email-task-mode" class="jds-select"
+                        aria-describedby="email-task-mode-help" disabled=move || busy.get()
+                        on:change=move |event| on_change.run(("mode".into(), json!(event_target_value(&event))))>
+                        {options}
+                    </select>
+                </span></span>
+            </div>
+        </Section>
+        <Section title="Replies">
+            <Switch label="Suggest replies" checked=suggest_replies busy
                 on_toggle=toggle("suggestReplies")/>
-            <Switch label="Draft replies".into() checked=flag("draftReplies") busy
+            <Switch label="Draft replies" checked=draft_replies busy
                 on_toggle=toggle("draftReplies")/>
-            <Switch label="Suggest sending replies".into() checked=flag("autoSend") busy
+            <Switch label="Suggest sending replies" checked=auto_send busy
                 on_toggle=toggle("autoSend")/>
-        </section>
+        </Section>
         <AskFirstSection
             switches=ask_first
             busy

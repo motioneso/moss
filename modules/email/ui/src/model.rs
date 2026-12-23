@@ -5,11 +5,7 @@ use serde_json::{json, Value};
 /// Task creation choices as (value, label, description).
 pub const MODES: [(&str, &str, &str); 4] = [
     ("off", "Off", "Never create tasks from email."),
-    (
-        "suggest",
-        "Suggest",
-        "Stage suggestions for your review (default).",
-    ),
+    ("suggest", "Suggest", "Stage suggestions for your review."),
     (
         "auto_safe",
         "Auto for safe items",

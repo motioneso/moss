@@ -3,7 +3,7 @@ use crate::{
     views::SettingsForm,
 };
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{EmptyState, Masthead};
+use moss_module_ui::EmptyState;
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -103,10 +103,9 @@ pub fn EmailSettings() -> impl IntoView {
         });
     });
     view! {
-        <main class="email-settings">
-            <Masthead title="Email" compact=true lede="How your assistant uses your email."/>
+        <main class="jds-page jds-page--settings">
             {move || (settings.get().is_none() && !load_failed.get()).then(|| view! {
-                <p role="status">"Loading email settings…"</p>
+                <p class="jds-hint" role="status">"Loading email settings…"</p>
             })}
             {move || load_failed.get().then(|| view! {
                 <div role="alert"><EmptyState title="Could not load email settings."
