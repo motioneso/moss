@@ -1,6 +1,6 @@
 # Moss professional restyle
 
-Status: draft, waiting for approval of the two rough screens
+Status: approved for overnight build, 2026-12-23. The two rough screens are published early and work does not wait on them.
 Surface: the Rust server's screens, desktop and phone
 Basis: Park Press (`docs/design-system.md`), with Today as the standard
 
