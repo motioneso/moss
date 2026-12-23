@@ -213,7 +213,7 @@ export function budgetView(s) {
       : "";
   const rail = `<aside class="fnm-rail">${needsYou(status, groups)}<section class="fnm-block fnm-block--tight">${sectionHead("Balances")}${balances(status)}</section></aside>`;
   const phoneTop = needsYou(status, groups);
-  return `${heroHtml(s)}${stale}${notes(status)}${s.message ? `<p role="status" class="jds-hint">${esc(s.message)}</p>` : ""}<div class="fnm-page"><div class="fnm-block"><div class="fnm-phone-only">${phoneTop}</div><div class="fnm-block fnm-desktop-only" data-lines="desktop">${body(desktopGroup)}</div><div class="fnm-block fnm-phone-only" data-lines="phone">${body(phoneGroup)}</div>${empty}${dirty ? `<p class="jds-hint">${button("Discard typed amounts", { act: "discard-drafts" })}</p>` : ""}</div><div class="fnm-desktop-only">${rail}</div></div><details class="fnm-phone-only jds-disclosure"><summary>Budget accounts</summary>${balances(status)}</details>`;
+  return `${heroHtml(s)}${stale}${notes(status)}${s.message ? `<p role="status" class="jds-hint">${esc(s.message)}</p>` : ""}<div class="fnm-page"><div class="fnm-block"><div class="fnm-phone-only">${phoneTop}</div><div class="fnm-block fnm-desktop-only" data-lines="desktop">${body(desktopGroup)}</div><div class="fnm-block fnm-phone-only" data-lines="phone">${body(phoneGroup)}</div>${empty}${dirty ? `<p class="jds-hint">${button("Discard typed amounts", { act: "discard-drafts" })}</p>` : ""}</div><div class="fnm-desktop-only">${rail}</div></div><details class="fnm-phone-only jds-details"><summary>Budget accounts</summary>${balances(status)}</details>`;
 }
 
 export { shiftMonth };

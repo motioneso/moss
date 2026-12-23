@@ -263,6 +263,13 @@
   display: flex;
   gap: var(--space-2);
 }
+/* A quiet button has no edge of its own, so its words line up with the content edge. */
+:is(.mls-line__tools, .mls-head-actions) > .jds-btn--quiet.jds-btn--sm:last-child {
+  margin-right: calc(-1 * var(--btn-sm-inset));
+}
+.mls-line:last-child {
+  border-bottom: 0;
+}
 .mls-line--tools {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
@@ -493,6 +500,9 @@ a.mls-meal__title:hover {
   .mls-line {
     column-gap: var(--space-3);
     align-items: start;
+  }
+  .mls-line:has(> .jds-check) > .mls-line__tools {
+    margin-top: calc((1lh - 44px) / 2);
   }
   .mls-line > .jds-check {
     margin-top: calc((1lh - 20px) / 2);

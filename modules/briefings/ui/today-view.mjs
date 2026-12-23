@@ -131,7 +131,7 @@ export function sectionHtml(
     ? `<ul class="jds-rows">${rows.map((r) => rowHtml(r, busy !== "", locale)).join("")}</ul>`
     : catchUp
       ? ""
-      : `<p class="jds-hint">You're caught up</p>`;
+      : `<p class="jds-hint">No suggestions right now</p>`;
   const meta = rows.length ? `${waiting} ${waiting === 1 ? "needs" : "need"} you` : "";
   return `<section class="needs-you" aria-label="Needs you">${sectionHead("Needs you", meta)}${failure}${body}</section>${catchUp}`;
 }

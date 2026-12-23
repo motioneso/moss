@@ -36,9 +36,6 @@
 .memory-facts dd {
   margin: var(--space-1) 0 0;
 }
-.memory-more {
-  margin-inline-end: auto;
-}
 .memory-endpoint {
   max-width: 34rem;
   padding-block: var(--space-4);

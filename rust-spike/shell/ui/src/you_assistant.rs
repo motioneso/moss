@@ -325,6 +325,7 @@ pub fn AssistantPane() -> impl IntoView {
                 </div>
                 <Row label="What Moss is told">
                     <DisclosureToggle expanded=Signal::from(told_open) controls="you-told"
+                        class="jds-btn jds-btn--quiet jds-btn--sm"
                         on_click=Callback::new(move |_| told_open.update(|open| *open = !*open))>
                         {move || if told_open.get() { "Hide" } else { "Show" }}
                     </DisclosureToggle>

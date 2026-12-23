@@ -7,7 +7,7 @@ export function evidenceHtml(evidence, artifact) {
   return `<div class="meetings-section">${evidence
     .map((ref) => {
       if (ref.kind === "personal-note")
-        return `<details class="jds-disclosure"><summary>From your notes</summary><p class="meetings-transcript-text">${esc(artifact.inputs.personalNotes.slice(ref.startCharacter, ref.endCharacter))}</p></details>`;
+        return `<details class="jds-details"><summary>From your notes</summary><p class="meetings-transcript-text">${esc(artifact.inputs.personalNotes.slice(ref.startCharacter, ref.endCharacter))}</p></details>`;
       const seg = artifact.inputs.transcript?.segments.find(
         (s) => s.segmentId === ref.segmentId && s.revision === ref.segmentRevision
       );
@@ -82,7 +82,7 @@ export function editorHtml(artifact, headVersion, ed) {
 ${field("output-overview", "Overview", textarea("output-overview", c.overview, { rows: 5, max: 4000, disabled: locked, model: "ov" }))}
 ${listFields("decisions", "decisions", "Decision")}${listFields("actions", "actions", "Suggested action")}${listFields("openQuestions", "question", "Open question")}
 <div class="meetings-actions meetings-actions--end">${btn("Discard", "edit-discard", { variant: "quiet", disabled: busy })}${btn("Close", "edit-close", { variant: "secondary" })}${btn(ed.op?.status === "retry" ? "Try again" : "Save", "edit-save", { disabled: busy || !ed.dirty || stale })}</div>
-${stale ? `<p role="status" class="jds-hint">A newer version exists. Edit that one instead.</p><details class="jds-disclosure"><summary>Your edits</summary>${field("kept-summary-edits", "Your edits", textarea("kept-summary-edits", [c.overview, ...c.decisions.map((d) => d.text), ...c.openQuestions, ...c.actions.map((a) => a.text)].join("\n\n"), { rows: 8, readonly: true, model: "kept" }))}</details>` : ""}
+${stale ? `<p role="status" class="jds-hint">A newer version exists. Edit that one instead.</p><details class="jds-details"><summary>Your edits</summary>${field("kept-summary-edits", "Your edits", textarea("kept-summary-edits", [c.overview, ...c.decisions.map((d) => d.text), ...c.openQuestions, ...c.actions.map((a) => a.text)].join("\n\n"), { rows: 8, readonly: true, model: "kept" }))}</details>` : ""}
 ${ed.op ? `<p role="status" class="jds-hint">${esc(ed.op.message)}</p>` : ""}
 </div>`;
 }
@@ -135,7 +135,7 @@ export function vaultHtml(version, vault) {
 <div class="meetings-actions">${btn(vault.op?.status === "retry" ? "Try again" : receipt ? "Save again" : "Save to notes", "vault-save", { disabled: busy || conflict })}</div>
 ${vault.op ? `<p role="status" class="jds-hint">${esc(vault.op.message)}</p>` : receipt ? `<p role="status" class="jds-hint">${exportStatus(receipt)}</p>` : ""}
 ${vault.receipts.state === "failed" ? `<p role="status" class="jds-hint">Earlier saves could not be checked.</p>` : ""}
-${receipt?.noteReference ? `<details class="jds-disclosure"><summary>Where it was saved</summary><p class="jds-hint">${esc(receipt.noteReference)}</p></details>` : ""}
+${receipt?.noteReference ? `<details class="jds-details"><summary>Where it was saved</summary><p class="jds-hint">${esc(receipt.noteReference)}</p></details>` : ""}
 </section>`;
 }
 

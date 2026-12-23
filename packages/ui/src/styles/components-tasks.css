@@ -193,6 +193,9 @@
   border: 0;
   border-bottom: 1px solid var(--border-subtle);
 }
+.tk-task:last-child {
+  border-bottom: 0;
+}
 .tk-task:hover .tk-task__title,
 .tk-task:focus-within .tk-task__title {
   color: var(--accent-fg);

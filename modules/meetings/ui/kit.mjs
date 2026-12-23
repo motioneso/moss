@@ -29,7 +29,7 @@ export function sectionHead(title, action = "") {
 
 /** A page title with the way back in front of it and its actions at the end. */
 export function pageHead(title, { back, action = "", end = "", disabled = false } = {}) {
-  return `<header class="meetings-head"><button type="button" class="jds-iconbtn meetings-head__back" aria-label="${back}" data-act="back"${disabled ? " disabled" : ""}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><div class="meetings-head__main">${title}</div>${action ? `<div class="meetings-head__action">${action}</div>` : ""}${end}</header>`;
+  return `<header class="meetings-head"><button type="button" class="jds-iconbtn meetings-head__back" aria-label="${back}" data-act="back"${disabled ? " disabled" : ""}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7 7-7-7 7-7"/></svg></button><div class="meetings-head__main">${title}</div>${action ? `<div class="meetings-head__action">${action}</div>` : ""}${end}</header>`;
 }
 
 export function field(id, label, control, extra = "") {

@@ -813,6 +813,13 @@
   vertical-align: middle;
   color: var(--text);
 }
+/* A small button in a cell does not make its row taller than the others. */
+.jds-table tbody tr {
+  height: 49px;
+}
+.jds-table tbody td:has(.jds-btn--sm) {
+  padding-block: var(--space-2);
+}
 .jds-table tbody tr:last-child td {
   border-bottom: none;
 }

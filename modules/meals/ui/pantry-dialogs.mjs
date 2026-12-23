@@ -24,7 +24,8 @@ export function itemDialog(item, form, busy) {
   const body = `<div class="mls-form">${field("f-name", "Item", input("f-name", form.name, { extra: 'maxlength="80" placeholder="Basmati rice"' }))}<div class="mls-form-grid">${field("f-amount", "Amount", input("f-amount", form.amount, { extra: 'inputmode="decimal" placeholder="Optional"' }))}${field("f-unit", "Unit", input("f-unit", form.unit, { extra: 'maxlength="24" placeholder="lb, can, bag"' }))}</div>${problem(form.problem)}</div>`;
   const remove = item
     ? btn("Remove", "remove-item", {
-        variant: "danger",
+        variant: "quiet",
+        start: true,
         disabled: busy,
         data: `data-item="${esc(item.itemId)}"`
       })
@@ -70,6 +71,6 @@ export function staplesDialog(staples, name, busy, failed) {
     id: "mls-staples",
     title: "Staples",
     body: `<div class="mls-stack">${list}${add}${problem(failed)}</div>`,
-    footer: btn("Done", "dialog-close")
+    footer: btn("Done", "dialog-close", { variant: "secondary" })
   });
 }

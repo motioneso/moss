@@ -217,7 +217,7 @@ export function detail(fact, mode, { busy = false, error = "" } = {}) {
       error
     });
   }
-  const more = `<div class="jds-menu jds-menu--chip memory-more"><button type="button" class="jds-btn jds-btn--quiet" data-menu-trigger aria-haspopup="menu" aria-expanded="false">More</button><div class="jds-menu__list jds-menu__list--top" role="menu" aria-label="More" hidden>${menuItem(
+  const more = `<div class="jds-menu jds-menu--chip jds-dialog__foot-start"><button type="button" class="jds-btn jds-btn--quiet" data-menu-trigger aria-haspopup="menu" aria-expanded="false">More</button><div class="jds-menu__list jds-menu__list--top" role="menu" aria-label="More" hidden>${menuItem(
     fact.pinned ? "Unpin" : "Pin",
     "pin"
   )}${menuItem(

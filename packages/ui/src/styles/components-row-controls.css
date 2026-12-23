@@ -13,7 +13,7 @@
 
 /* Disclosure toggle: a text button that expands and collapses a region. The screen sets the type,
    the marker and the spacing. */
-.jds-disclosure {
+.jds-disclosure:where(:not(.jds-btn)) {
   appearance: none;
   border: 0;
   background: none;
@@ -74,12 +74,12 @@
   }
 
   .jds-rowbtn,
-  .jds-disclosure {
+  .jds-disclosure:where(:not(.jds-btn)) {
     position: relative;
   }
 
   .jds-rowbtn::after,
-  .jds-disclosure::after {
+  .jds-disclosure:where(:not(.jds-btn))::after {
     content: "";
     position: absolute;
     inset-inline: 0;

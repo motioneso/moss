@@ -904,6 +904,9 @@
 .jds-navindex__row {
   border-bottom: 1px solid var(--border);
 }
+.jds-navindex__row:last-child {
+  border-bottom: 0;
+}
 .jds-navindex__item {
   display: flex;
   align-items: baseline;

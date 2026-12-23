@@ -174,7 +174,7 @@ export function chartView(days, chart) {
     <div class="wl-plotfoot"><div class="wl-legend">${EMOTIONS.map((e) => `<span><span class="wl-dot" style="${emoVars(e.core)}"></span>${coreLabel(e.core)}</span>`).join("")}</div>
       <select class="jds-select" aria-label="Inspect a day" data-field="inspect"><option value="">Choose a day</option>${options}</select></div>
     ${pinned ? `<p class="wl-dayline" role="status">${esc(dayDescription(pinned))}</p>` : ""}
-    <details class="wl-values jds-disclosure" data-details${chart.detailsOpen ? " open" : ""}><summary>Daily values</summary><table><thead><tr><th scope="col">Day</th><th scope="col">Mood</th><th scope="col">Doses taken</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+    <details class="wl-values jds-details" data-details${chart.detailsOpen ? " open" : ""}><summary>Daily values</summary><table><thead><tr><th scope="col">Day</th><th scope="col">Mood</th><th scope="col">Doses taken</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
 /** Puts the tooltip beside its day, clamped to the chart, after the markup is in place. */

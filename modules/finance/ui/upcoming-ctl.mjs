@@ -114,7 +114,7 @@ export function createUpcoming({ api, root, render }) {
       return write(
         "/finance/bills/stop",
         { id: d.planId, endDate: value("endDate") },
-        "Bill stopped."
+        "Bill stopped"
       );
     }
     const o = occurrenceBy(s.data, d.key);
@@ -139,7 +139,7 @@ export function createUpcoming({ api, root, render }) {
       return write(
         "/finance/bills/decide",
         { planId: o.planId, dueDate: o.dueDate, state: "matched", transactionId: id },
-        "Bill matched."
+        "Bill matched"
       );
     }
   }
@@ -219,9 +219,9 @@ export function createUpcoming({ api, root, render }) {
         if (!o) return true;
         const base = { planId: o.planId, dueDate: o.dueDate };
         if (act === "bill-skip")
-          void write("/finance/bills/decide", { ...base, state: "skipped" }, "Occurrence skipped.");
-        else if (act === "bill-undo") void write("/finance/bills/clear", base, "Review undone.");
-        else void write("/finance/bills/adjust-reset", base, "One-off change reset.");
+          void write("/finance/bills/decide", { ...base, state: "skipped" }, "Bill skipped");
+        else if (act === "bill-undo") void write("/finance/bills/clear", base, "Undone");
+        else void write("/finance/bills/adjust-reset", base, "Change undone");
         return true;
       }
       case "sug-add":
@@ -245,7 +245,7 @@ export function createUpcoming({ api, root, render }) {
               cadence,
               amountCents: sug.amountCents
             })
-            .then(() => ((s.busy = false), load("Suggestion dismissed.")))
+            .then(() => ((s.busy = false), load("Suggestion dismissed")))
             .catch(
               () => (
                 (s.busy = false),
@@ -277,7 +277,7 @@ export function createUpcoming({ api, root, render }) {
       case "dialog-record": {
         const d = s.dialog;
         const o = occurrenceBy(s.data, d.key);
-        if (o) void write("/finance/bills/entry-record", entryBody(o, d), "Bill entry recorded.");
+        if (o) void write("/finance/bills/entry-record", entryBody(o, d), "Bill recorded");
         return true;
       }
       case "dialog-close":

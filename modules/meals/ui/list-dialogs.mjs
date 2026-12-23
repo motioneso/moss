@@ -61,7 +61,7 @@ export function editDialog(line, form, busy) {
     id: "mls-edit",
     title: `Edit ${esc(line.name)}`,
     body: `${sources ? `<div class="jds-dialog__desc">${esc(sources)}</div>` : ""}<div class="mls-form">${field("f-name", "Item", input("f-name", form.name, { extra: 'maxlength="80"' }))}<div class="mls-form-grid"><div class="jds-field"><label class="jds-label" for="f-amount">${line.manual ? "Amount" : "Amount to buy"}</label>${input("f-amount", form.amount)}${hint}</div>${field("f-section", "Section", select("f-section", SECTION_OPTIONS, form.section))}</div>${problem(form.problem)}</div>`,
-    footer: `${line.manual ? btn("Remove", "remove-line", { variant: "danger", disabled: busy, data: `data-line="${esc(line.lineId)}"` }) : ""}${cancel}${btn("Save", "save-edit", { disabled: busy })}`
+    footer: `${line.manual ? btn("Remove", "remove-line", { variant: "quiet", start: true, disabled: busy, data: `data-line="${esc(line.lineId)}"` }) : ""}${cancel}${btn("Save", "save-edit", { disabled: busy })}`
   });
 }
 

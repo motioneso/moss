@@ -29,6 +29,7 @@
 .jds-select {
   font-family: var(--font-sans);
   font-size: var(--text-md);
+  font-weight: var(--weight-regular);
   color: var(--text);
   background: var(--surface);
   border: var(--border-w) solid var(--border-strong);

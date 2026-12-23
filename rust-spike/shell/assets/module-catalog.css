@@ -264,3 +264,6 @@
   text-align: center;
   user-select: all;
 }
+.catalog-preferences {
+  margin-bottom: var(--space-5);
+}

@@ -273,17 +273,20 @@ export function mountFollows({ api, store, onPaint = () => {} }) {
   }
 
   function renderBrowse() {
-    const toggleBtn = button([chevron(browseOpen), "Browse leagues"], {
-      variant: "quiet",
-      size: "sm",
-      class: "sp-browse",
-      "aria-expanded": String(browseOpen),
-      "aria-controls": "sp-browse-panel",
-      onClick: () => {
-        browseOpen = !browseOpen;
-        paintResults();
+    const toggleBtn = button(
+      ["Browse leagues", h("span", { class: "jds-details__arrow", "aria-hidden": "true" })],
+      {
+        variant: "quiet",
+        size: "sm",
+        class: "sp-browse",
+        "aria-expanded": String(browseOpen),
+        "aria-controls": "sp-browse-panel",
+        onClick: () => {
+          browseOpen = !browseOpen;
+          paintResults();
+        }
       }
-    });
+    );
     if (!browseOpen) return [toggleBtn];
     return [
       toggleBtn,

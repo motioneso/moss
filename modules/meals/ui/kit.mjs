@@ -9,8 +9,15 @@ const tick =
   '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5 9-10"/></svg>';
 
 export function btn(label, act, opts = {}) {
-  const { variant = "primary", sm = false, disabled = false, data = "", id = "" } = opts;
-  return `<button type="button" class="jds-btn jds-btn--${variant}${sm ? " jds-btn--sm" : ""}" data-act="${act}"${id ? ` id="${id}"` : ""}${data ? ` ${data}` : ""}${disabled ? " disabled" : ""}>${label}</button>`;
+  const {
+    variant = "primary",
+    sm = false,
+    disabled = false,
+    data = "",
+    id = "",
+    start = false
+  } = opts;
+  return `<button type="button" class="jds-btn jds-btn--${variant}${sm ? " jds-btn--sm" : ""}${start ? " jds-dialog__foot-start" : ""}" data-act="${act}"${id ? ` id="${id}"` : ""}${data ? ` ${data}` : ""}${disabled ? " disabled" : ""}>${label}</button>`;
 }
 
 export const caption = (text, attrs = "") => `<p class="jds-caption"${attrs}>${text}</p>`;

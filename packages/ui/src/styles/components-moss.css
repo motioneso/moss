@@ -81,15 +81,15 @@ dialog.jds-dialog::backdrop {
   background: var(--scrim);
 }
 /* A long dialog keeps its title and buttons in view. Only the middle scrolls. */
-dialog.jds-dialog[open]:has(> .jds-dialog__body) {
+.jds-dialog:is([open], :not(dialog)):has(> .jds-dialog__body) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
-dialog.jds-dialog[open] > :is(.jds-dialog__head, .jds-dialog__foot) {
+.jds-dialog > :is(.jds-dialog__head, .jds-dialog__foot) {
   flex-shrink: 0;
 }
-dialog.jds-dialog[open] > .jds-dialog__body {
+.jds-dialog > .jds-dialog__body {
   min-height: 0;
   overflow-y: auto;
 }
@@ -186,6 +186,16 @@ dialog.jds-dialog[open] > .jds-dialog__body {
   justify-content: flex-end;
   gap: var(--space-3);
   padding: var(--space-5) var(--space-6);
+}
+
+/* An action that is neither cancel nor confirm, such as Remove, sits at the start of the foot. */
+.jds-dialog__foot > .jds-dialog__foot-start {
+  margin-inline-end: auto;
+}
+@media (min-width: 721px) {
+  .jds-dialog__foot > .jds-dialog__foot-start:is(.jds-btn--quiet, :has(> .jds-btn--quiet)) {
+    margin-inline-start: calc(-1 * var(--space-4));
+  }
 }
 
 /* #1059 — owner-gated CLI-provider terminal modal. Widened past the 460px default dialog

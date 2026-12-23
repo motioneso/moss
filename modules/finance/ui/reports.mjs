@@ -25,7 +25,7 @@ const select = (name, options, value, label) =>
   `<label class="jds-field"><span class="jds-sr-only">${esc(label)}</span><select class="jds-select" data-rpt="${name}" aria-label="${esc(label)}">${options.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(value) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 
 function disclosure(id, title, open, inner) {
-  return `<div class="fnm-disclosure"><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm fnm-disclosure-head" data-act="rpt-toggle" data-id="${id}" aria-expanded="${open}"><span class="fnm-disclosure-marker" aria-hidden="true"></span>${esc(title)}</button>${open ? inner : ""}</div>`;
+  return `<div class="fnm-disclosure"><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm fnm-disclosure-head" data-act="rpt-toggle" data-id="${id}" aria-expanded="${open}">${esc(title)}<span class="jds-details__arrow" aria-hidden="true"></span></button>${open ? inner : ""}</div>`;
 }
 
 function trend(points, label) {

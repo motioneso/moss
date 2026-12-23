@@ -39,9 +39,9 @@ test("a row with no live status shows no triage buttons", () => {
   assert.doesNotMatch(html, /data-act=/);
 });
 
-test("nothing to show hides the section, a run with no rows says caught up", () => {
+test("nothing to show hides the section, a run with no rows says so", () => {
   assert.equal(sectionHtml(ready([], "none")), "");
-  assert.match(sectionHtml(ready([], "rows")), /caught up/);
+  assert.match(sectionHtml(ready([], "rows")), /No suggestions right now/);
 });
 
 test("a failed save shows the error and keeps the buttons", () => {
@@ -70,7 +70,7 @@ test("catch-up shows five emails, a Show more button, and the left-out line", ()
   assert.match(html, /Show 1 more/);
   assert.match(html, /Left out 3 newsletters/);
   assert.match(html, /aria-label="Dismiss email from Sender 0"/);
-  assert.doesNotMatch(html, /caught up/);
+  assert.doesNotMatch(html, /No suggestions right now/);
 });
 
 test("a handled email shows its state and Undo, and an error shows its text", () => {

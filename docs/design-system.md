@@ -246,6 +246,8 @@ Screens differ in content. They share one frame.
 - A form is at most 480px wide and has no box around it, unless it opens under a row in a list.
 - Its buttons start at the left edge, primary first and a quiet Cancel after it.
 - Controls at the right end of a setting row keep the dialog order, quiet Cancel first and primary last.
+- The last row of a list or of a setting group has no line under it.
+- A list that can show more ends with a small secondary button inside `.jds-more`.
 
 ### Dialogs
 
@@ -259,7 +261,8 @@ Screens differ in content. They share one frame.
 - On a phone the foot buttons share the width equally.
 - Modules use the browser's native `<dialog>` with the same classes.
 - A long dialog keeps its head and foot in view and only the body scrolls.
-- A line that opens to more uses `.jds-disclosure` on its `<details>`. Its arrow turns over while open.
+- A line that opens to more uses `.jds-details` on its `<details>`. A button that does the same ends with a `.jds-details__arrow` span. The arrow turns over while open.
+- An action that is neither cancel nor confirm, such as Remove, is a quiet button at the start of the foot with `.jds-dialog__foot-start`.
 - Permissions are listed one plain line each. A line opens to the exact names behind it, and grants that read the same share a line.
 
 ### Themes in modules

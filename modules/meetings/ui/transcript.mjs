@@ -1,5 +1,5 @@
 import { accessDenied, esc, lineLabel, transcriptTime } from "./format.mjs";
-import { btn, empty, hint, input, note, sectionHead } from "./kit.mjs";
+import { btn, empty, hint, input, load as loading, note, sectionHead } from "./kit.mjs";
 
 /** Transcript pane: timeline, search, and the referenced-line lookup. */
 export function transcriptPane({ api, draw }, ws) {
@@ -104,7 +104,7 @@ export function transcriptPane({ api, draw }, ws) {
           ? `${snap.segments.length} transcript lines available, through ${transcriptTime(snap.throughMs ?? 0)}.`
           : ""
       }</p>${!snap.segments.length && t.search === null ? empty("No transcript yet") : ""}`;
-    } else if (t.phase === "loading") body = load("Loading transcript");
+    } else if (t.phase === "loading") body = loading("Loading transcript");
     else if (t.phase === "failed")
       body = empty(
         "The transcript could not be loaded",
@@ -119,7 +119,7 @@ ${
     : ""
 }
 ${asked && t.evidenceState === "failed" ? hint("That line has changed or was removed.", ' role="status"') : ""}
-${t.evidenceState === "loading" ? load("Loading the line") : ""}
+${t.evidenceState === "loading" ? loading("Loading the line") : ""}
 ${exact && !selected && !denied ? `<article id="meeting-reference-${esc(ws.id)}" tabindex="-1"><span class="jds-hint">Earlier text at ${transcriptTime(exact.startMs)}</span><p class="meetings-transcript-text"><mark class="jds-highlight">${esc(t.evidenceData.excerpt)}</mark></p></article>` : ""}
 ${body}
 </section>`;
