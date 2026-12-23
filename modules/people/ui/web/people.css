@@ -1,4 +1,9 @@
 /* Layout only; shared classes carry the look. */
+
+/* The frame follows the body's height, so the body must be free to shrink. */
+body {
+  min-height: 0;
+}
 .people-path {
   overflow-wrap: anywhere;
 }
