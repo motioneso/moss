@@ -180,6 +180,77 @@ Page is bone paper, cards are warm white, one living accent (forest) plus decora
 - Sidebar: pale, `--nav-w` 194px (168px at 1180px and below), collapsible to an icon rail.
 - Phone: chat stays a drawer over the page.
 
+## Page contract (every screen)
+
+Screens differ in content. They share one frame.
+
+### Frame
+
+| Part         | Rule                                                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Page title   | The top bar shows it once. The page does not repeat it                                                                          |
+| Settings cog | Beside the title when the module has settings. No other settings link exists in the page                                        |
+| Page root    | `.jds-page`. `--page-gutter` 32px (16px on a phone), `--page-top` 24px (16px on a phone), `--page-max` 1320px, starting at left |
+| Settings     | `.jds-page--settings` inside the settings frame. The frame draws the title and, on a sub page, a link back to its parent        |
+| Module frame | The module screen fills the area below the top bar and scrolls inside itself                                                    |
+| Narrow frame | A narrow frame on a desktop keeps pointer-sized controls. Only touch devices get the 44px sizes                                 |
+
+### Page types
+
+| Type           | Opens with                                                                     | Screens                                                                    |
+| -------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Home           | `.jds-masthead--field.jds-masthead--compact` whose headline states a live fact | Tasks, Finance, Meals, Wellness. Today keeps its full hero                 |
+| Working screen | One `.jds-toolbar` row: view control left, main action right                   | Calendar, Meetings, Notifications, Agents, News, Sports, Backtrack, Memory |
+| Settings       | The settings index and one pane title                                          | Shell settings and module settings                                         |
+
+`jds-btn--field` is the gold button for a dark band. Do not use it anywhere else.
+
+### Shared pieces
+
+| Piece             | Class                                              | Use                                                                                              |
+| ----------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Toolbar           | `.jds-toolbar`, `__end`                            | One row above the content. Filters go in one Filter menu, active filters show as removable chips |
+| Tabs              | `.jds-tabbar`, `__actions`                         | Switches views. Scrolls sideways on a phone                                                      |
+| Segmented control | `.jds-segmented`                                   | Switches a mode of one view, such as Day, Week and Month                                         |
+| Stepper           | `.jds-stepper`                                     | Moves through days, weeks or months                                                              |
+| Section head      | `.jds-section-head`                                | Archivo 20 / 700, actions at the right end. No numbers outside Today                             |
+| Rows              | `.jds-rows`, `__main`, `__title`, `__actions`      | A list of records. `--inline` keeps the detail on the title's line                               |
+| Setting section   | `.jds-setting-section`, `__head`, `__title`        | A titled group of settings with an optional action in the head                                   |
+| Setting row       | `.jds-setting`, `__label`, `__detail`, `__control` | Label left, control right. `--stack` puts a wide field below its label on a phone                |
+| Form              | `.jds-form`, `.jds-field`                          | A grid of labelled fields                                                                        |
+| Inset             | `.jds-inset`                                       | A quiet panel inside a section, for a form or a detail that opens in place                       |
+| Popover           | `.jds-popover`, `__panel`                          | A small panel tied to its button. `__panel--menu` for a list of choices                          |
+| Loading           | `.jds-load`                                        | "Loading tasks". No dots after it, and no spinner in the middle of a page                        |
+| Prose             | `.jds-prose`                                       | Written text such as a briefing                                                                  |
+| Stories           | `.jds-story-*` in `components-stories.css`         | The front page shared by News and Sports: lead, cards, short lines, sources                      |
+| Sports            | `components-sports-module.css`                     | Score bar, team card, standings, crest                                                           |
+| Today             | `components-today.css`                             | Main column, rail and day plan rows for the Rust Today page                                      |
+
+### Words and states
+
+| State             | Rule                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Empty page        | `.jds-empty`: one title without a full stop, one short line, one action                                                   |
+| Empty section     | One `.jds-hint` line, in settings and in Today blocks                                                                     |
+| Failed load       | The empty-page shape, titled "Meetings could not be loaded", with a "Try again" button. Shell settings use `LoadFailed`   |
+| Failed action     | One plain sentence in `.jds-hint--error` beside the control. Never an error code, web address or internal name on its own |
+| Date and time     | "Today 14:05", "Yesterday 09:30", "Mon, Dec 21", in the reader's own locale. No zone names                                |
+| Explanatory lines | None. Keep a line only when the person needs it to choose, or when it reports a fault                                     |
+
+### Dialogs
+
+- Head, body, foot. The close button sits inside `.jds-dialog__heading`, after the title.
+- The foot starts with a quiet Cancel and ends with the primary or danger button.
+- A confirmation has no close button in its head. Escape and the backdrop still close it.
+- Details of a record open in a centred dialog and never replace the page.
+- Modules use the browser's native `<dialog>` with the same classes.
+
+### Themes in modules
+
+- The app passes the theme and mode in the module frame's address and pushes later changes.
+- A module page sets no theme of its own.
+- A module writes layout rules only. Colour, size and weight come from the shared sheets.
+
 ## Page anatomy (Today is the standard)
 
 | Part                  | Shipped as                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -331,8 +402,8 @@ returnFocusRef, dismissOnEscape, backdropRef})`; attach its returned onKeyDown t
 ## Empty and loading states
 
 - Don't render a section that has nothing useful to say (no "No plan yet" panels).
-- Inline, inside a section: one quiet sentence, `role="status"`. Today uses `.cmd-empty` and
-  `.agenda-clear` ("Gathering your morning briefing...").
+- Inline, inside a section: one quiet sentence, `role="status"`. The React Today uses
+  `.cmd-empty` and `.agenda-clear`. The Rust app uses `.jds-hint`.
 - Whole page or panel: `<EmptyState>` (`.jds-empty`) with title, optional description, and buttons
   passed as `actions` (centred, 8px apart, 20px under the text).
   Buttons passed as children land in the same slot, after any `actions`; new code should pass
@@ -351,9 +422,9 @@ returnFocusRef, dismissOnEscape, backdropRef})`; attach its returned onKeyDown t
 - A module's settings are reached by the cog icon in the page header, which the shell draws next to
   the module title when the module declares a settings page. A module never adds its own text
   Settings link.
-- News and Sports styling (`packages/news/src/web/styles/`, `packages/sports/src/web/styles/`,
-  `components-news.css`, `components-sports-*.css`) is known debt, not precedent. Both will be
-  redesigned to match Today.
+- The News and Sports modules use the shared story layout. The older React styling
+  (`packages/news/src/web/styles/`, `packages/sports/src/web/styles/`, `components-news.css`,
+  `components-sports-*.css` apart from `components-sports-module.css`) is not precedent.
 - A new module needs agreed mockups naming the primitives each screen uses before it is built.
   See `docs/DEVELOPMENT_STANDARDS.md`.
 
