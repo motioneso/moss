@@ -436,11 +436,8 @@ returnFocusRef, dismissOnEscape, backdropRef})`; attach its returned onKeyDown t
 
 ## Don'ts
 
-- No coloured left edge on a row or card, at rest or on hover.
-
-- No curved accent left border on cards or panels. Straight markers are fine: ones that carry
-  meaning (task priority, calendar event colour, the row hover marker) and the 2px gold rule on
-  pull and practical notes.
+- No coloured left edge on a card, panel or row, at rest or on hover. Task priority is a dot and a
+  calendar event uses its fill. The 2px gold rule on pull and practical notes is the one exception.
 - No text below 11px.
 - No text colour under 4.5:1 (3:1 for large text) on any surface it sits on, in any theme or mode.
 - No monospace outside real code.
