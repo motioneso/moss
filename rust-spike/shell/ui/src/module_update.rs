@@ -39,7 +39,7 @@ pub fn ModuleUpdate() -> impl IntoView {
                     remember(&saved.id);
                     operation.set(Some(saved));
                 }
-                Err(_) => error.set(Some("This update is no longer available.".into())),
+                Err(_) => error.set(Some("This update is no longer available".into())),
             }
             pending.set(false);
         });
@@ -120,9 +120,9 @@ pub fn ModuleUpdate() -> impl IntoView {
             if let Some(saved)=operation.get_untracked(){poll(saved.id,operation,error,alive);}else if let Some(id)=module_catalog::query("operation"){poll(id,operation,error,alive);}else{review.run(());}
         })>"Try again"</Button></EmptyState>})}
         {move ||match operation.get() {
-            None=>view!{<p class="jds-load" role="status">"Comparing versions"</p>}.into_any(),
+            None=>view!{{error.with(Option::is_none).then(||view!{<p class="jds-load" role="status">"Comparing versions"</p>})}}.into_any(),
             Some(saved)=> {
-                let Some(package)=saved.review else {return view!{<EmptyState title="This update is not available"/>}.into_any();};
+                let Some(package)=saved.review else {return view!{<EmptyState title="This update is not available"><a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></EmptyState>}.into_any();};
                 let source=if package.source_name.is_empty(){package.source.clone()}else{package.source_name.clone()};
                 let meta=format!("{} · {} → {}",source,package.previous_version.clone().unwrap_or_default(),package.version);
                 if saved.stage==Stage::Reviewed {

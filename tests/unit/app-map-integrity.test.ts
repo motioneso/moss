@@ -27,7 +27,7 @@ describe("app-map integrity and truthfulness", () => {
     },
     "core.modules.update_failed": {
       file: "module_update.rs",
-      evidence: ["Update failed", "This update is no longer available."],
+      evidence: ["Update failed", "This update is no longer available"],
       remediationRef: "core.modules.update_choice_refused",
       screenId: "rust-sign-in"
     }

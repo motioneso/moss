@@ -98,8 +98,8 @@ pub fn RequestPage() -> impl IntoView {
         {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}
         {move ||match module.get(){
             None=>view!{<p class="jds-load" role="status">"Loading module"</p>}.into_any(),
-            Some(Err(_))=>view!{<EmptyState title="This module is not available"/>}.into_any(),
-            Some(Ok(None))=>view!{<EmptyState title="This module is not available"/>}.into_any(),
+            Some(Err(_))=>view!{<EmptyState title="This module is not available"><a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></EmptyState>}.into_any(),
+            Some(Ok(None))=>view!{<EmptyState title="This module is not available"><a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></EmptyState>}.into_any(),
             Some(Ok(Some(m)))=>{
                 let name=m.name.clone();
                 view!{<p class="jds-caption">{format!("{} · {}",crate::module_catalog::maker(&m.publisher,&m.source_name),m.version)}</p><p>{m.description}</p>

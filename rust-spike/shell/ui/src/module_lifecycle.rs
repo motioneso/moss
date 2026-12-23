@@ -146,7 +146,7 @@ pub fn ModuleLifecycleScreen(restore: bool) -> impl IntoView {
                 }.into_any();
             }
             if !loaded.get(){return view!{<p class="jds-load" role="status">{if restore{"Loading snapshots"}else{"Checking module"}}</p>}.into_any();}
-            let Some(m)=module.get() else {return view!{<EmptyState title="This module is not available"/>}.into_any();};
+            let Some(m)=module.get() else {return view!{<EmptyState title="This module is not available"><a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></EmptyState>}.into_any();};
             let name=m.name.clone();
             let meta=format!("{} · {}{}All accounts",crate::module_catalog::maker("",&m.source_name),m.installed_version.clone().unwrap_or_default(),if m.installed_version.is_some(){" · "}else{""});
             view!{<Dialog title=format!("{} {}",if restore{"Restore"}else{"Remove"},name) on_close=cancel>

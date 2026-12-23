@@ -160,7 +160,7 @@ pub fn ModuleInstall() -> impl IntoView {
             }
             if let Err(cause) = &allowed {
                 log_failure("admin check", cause);
-                error.set(Some("This package could not be checked. Try again.".into()));
+                error.set(Some("This package could not be checked".into()));
                 pending.set(false);
                 return;
             }
@@ -180,7 +180,7 @@ pub fn ModuleInstall() -> impl IntoView {
                 }
                 Err(cause) => {
                     log_failure("package review", &cause);
-                    error.set(Some("This package could not be checked. Try again.".into()));
+                    error.set(Some("This package could not be checked".into()));
                 }
             }
             pending.set(false);
@@ -224,7 +224,7 @@ pub fn ModuleInstall() -> impl IntoView {
                     operation.set(Some(next));
                     poll(id, operation, error, alive);
                 }
-                Err(_) => error.set(Some("Install could not be started. Check again.".into())),
+                Err(_) => error.set(Some("Install could not be started".into())),
             }
             pending.set(false);
         });
@@ -240,9 +240,9 @@ pub fn ModuleInstall() -> impl IntoView {
                 if let Some(saved)=operation.get_untracked() {poll(saved.id,operation,error,alive);} else if let Some(id)=module_catalog::query("operation") {poll(id,operation,error,alive);} else {review.run(());}
             })>"Try again"</Button></EmptyState>})}
             {move || match operation.get() {
-                None => view!{<p class="jds-load" role="status" aria-busy=move ||pending.get()>{if reading_status {"Loading install status"}else{"Checking this package"}}</p>}.into_any(),
+                None => view!{{error.with(Option::is_none).then(||view!{<p class="jds-load" role="status" aria-busy=move ||pending.get()>{if reading_status {"Loading install status"}else{"Checking this package"}}</p>})}}.into_any(),
                 Some(saved) => {
-                    let Some(package)=saved.review.clone() else {return view!{<EmptyState title="No install running"/>}.into_any();};
+                    let Some(package)=saved.review.clone() else {return view!{<EmptyState title="No install running"><a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></EmptyState>}.into_any();};
                     let meta=format!("{} · {}",crate::module_catalog::maker(&package.publisher,if package.source_name.is_empty(){&package.source}else{&package.source_name}),package.version);
                     if saved.stage==Stage::Reviewed {
                         let name=package.name.clone();
