@@ -825,13 +825,9 @@
   padding-right: 0;
 }
 
-/* The open row, when the table drives a detail panel. Marked with an accent edge rather than only a
-   fill, so it stays distinguishable from the row the pointer happens to be over. */
+/* The open row, when the table drives a detail panel. The accent fill keeps it apart from hover. */
 .jds-table tbody tr[aria-selected="true"] td {
-  background: var(--surface-2);
-}
-.jds-table tbody tr[aria-selected="true"] td:first-child {
-  box-shadow: inset 2px 0 0 var(--accent-fg);
+  background: var(--accent-soft);
 }
 
 /* Numeric column. Digits only line up if they are the same width, and a score column read down
