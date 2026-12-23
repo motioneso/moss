@@ -240,7 +240,12 @@ try {
     await page.goto(`${origin}/today`);
     if (width === 390)
       await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-    await page.getByRole("link", { name: "Modules", exact: true }).click();
+    await page.getByRole("button", { name: /^Account menu/ }).click();
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Settings", exact: true })
+      .getByRole("link", { name: "Modules", exact: true })
+      .click();
     await expect(page.getByRole("heading", { name: "Modules", exact: true })).toBeVisible({
       timeout: 60_000
     });
