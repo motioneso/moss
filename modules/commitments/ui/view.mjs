@@ -87,7 +87,7 @@ export function sectionHtml({
   if (phase === "loading")
     return `${open}<div class="jds-load" role="status">Loading commitments</div></section>`;
   if (phase === "error")
-    return `${open}<div class="jds-empty" role="alert" data-error-code="commitments_today_unavailable"><div class="jds-empty__title">Your commitments could not be loaded</div><div class="jds-empty__actions"><button type="button" class="jds-btn jds-btn--secondary" data-act="retry">Try again</button></div></div></section>`;
+    return `${open}<p class="jds-hint jds-hint--error" role="alert" data-error-code="commitments_today_unavailable">Your commitments could not be loaded. <button type="button" class="jds-btn jds-btn--link" data-act="retry">Try again</button></p></section>`;
   const failure = error
     ? `<div class="commitments-feedback" role="alert" data-error-code="commitments_today_unavailable"><p class="jds-hint jds-hint--error">${esc(error)}</p><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="retry">Reload suggestions</button></div>`
     : "";

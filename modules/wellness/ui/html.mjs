@@ -74,6 +74,10 @@ export const loading = (text) => `<div class="jds-load" role="status">${esc(text
 export const problem = (title, act) =>
   `<div class="jds-empty" role="alert"><div class="jds-empty__title">${esc(title)}</div><div class="jds-empty__actions">${button("Try again", { act })}</div></div>`;
 
+/** One section that did not load, while the rest of the page did. */
+export const failed = (text, act) =>
+  `<p class="jds-hint jds-hint--error" role="alert">${esc(text)}. ${button("Try again", { act, variant: "link", size: "md" })}</p>`;
+
 /** One line above content that is still on screen but could not be refreshed. */
 export const notice = (text, act) =>
   `<p class="wl-notice" role="status"><span>${esc(text)}</span>${button("Try again", { act, variant: "quiet" })}</p>`;

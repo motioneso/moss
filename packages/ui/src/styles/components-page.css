@@ -397,7 +397,8 @@ input[type="file"].jds-input::file-selector-button {
   padding-top: var(--space-4);
   border-top: 1px solid var(--accent-rule);
 }
-.jds-setting-section + .jds-setting-section {
+.jds-setting-section + .jds-setting-section,
+.jds-hint:not(:empty) + .jds-setting-section {
   margin-top: var(--space-7);
 }
 .jds-setting-section__title {

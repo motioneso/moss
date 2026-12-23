@@ -4,7 +4,8 @@ import {
   failureLine,
   openModuleFrame,
   pageTheme,
-  readScreen
+  readScreen,
+  sectionTitle
 } from "/module-shared/host-bridge.mjs";
 
 const active = new Map();
@@ -82,7 +83,7 @@ async function mount(slot) {
       if (!slot.isConnected) return;
       const line = failureLine(`${slot.dataset.sectionName} could not be loaded.`, load);
       line.dataset.errorCode = `${moduleId}_today_unavailable`;
-      slot.replaceChildren(line);
+      slot.replaceChildren(sectionTitle(slot.dataset.sectionName), line);
     }
   }
   await load();

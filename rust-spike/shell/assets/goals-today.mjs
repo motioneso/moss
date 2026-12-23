@@ -3,7 +3,8 @@ import {
   failureLine,
   openModuleFrame,
   pageTheme,
-  readScreen
+  readScreen,
+  sectionTitle
 } from "/module-shared/host-bridge.mjs";
 
 // Only the shell owns the signed-in requests. The package owns the Goals markup.
@@ -63,6 +64,7 @@ class GoalsToday extends HTMLElement {
     } catch {
       if (signal.aborted) return;
       this.replaceChildren(
+        sectionTitle("Long-term goals"),
         failureLine("Goals could not be loaded.", () => {
           this.replaceChildren();
           void this.open(signal);

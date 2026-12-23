@@ -1,6 +1,6 @@
 // The mood and medication chart.
 import { EMOTIONS, coreLabel, emoVars, localDay, localDayOffset, moodIndex } from "./core.mjs";
-import { esc, icons, loading, notice, problem, sectionHead, signed } from "./html.mjs";
+import { esc, failed, icons, loading, notice, sectionHead, signed } from "./html.mjs";
 
 const LEFT = 48;
 const RIGHT = 0;
@@ -195,7 +195,7 @@ export function trendsView(state, days) {
   const has = Boolean(t.checkins && t.adherence);
   const status = !has
     ? t.error
-      ? problem("Trends could not be loaded", "trends-retry")
+      ? failed("Trends could not be loaded", "trends-retry")
       : loading("Loading trends")
     : t.error
       ? notice("Trends could not be refreshed", "trends-retry")

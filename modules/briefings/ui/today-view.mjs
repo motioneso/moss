@@ -123,7 +123,7 @@ export function sectionHtml(
     return `<section aria-label="Needs you" aria-busy="true">${sectionHead("Needs you")}<div class="jds-load" role="status">Checking what needs you</div></section>`;
   }
   if (phase === "error") {
-    return `<section aria-label="Needs you">${sectionHead("Needs you")}<div class="jds-empty" role="alert"><div class="jds-empty__title">What needs you could not be loaded</div><div class="jds-empty__actions"><button type="button" class="jds-btn jds-btn--secondary" data-act="retry">Try again</button></div></div></section>`;
+    return `<section aria-label="Needs you">${sectionHead("Needs you")}<p class="jds-hint jds-hint--error" role="alert">What needs you could not be loaded. <button type="button" class="jds-btn jds-btn--link" data-act="retry">Try again</button></p></section>`;
   }
   if (rows.length === 0 && catchUp && !error) return catchUp;
   const failure = error ? `<p class="jds-hint jds-hint--error" role="alert">${esc(error)}</p>` : "";

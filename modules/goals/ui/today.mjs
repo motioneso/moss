@@ -25,7 +25,7 @@ async function load() {
     if (!Array.isArray(goals)) throw new Error();
     root.innerHTML = goalsHtml(goals);
   } catch {
-    root.innerHTML = `<section>${headHtml}<div class="jds-empty" role="alert"><div class="jds-empty__title">Your goals could not be loaded</div><div class="jds-empty__actions"><button type="button" class="jds-btn jds-btn--secondary">Try again</button></div></div></section>`;
+    root.innerHTML = `<section>${headHtml}<p class="jds-hint jds-hint--error" role="alert">Your goals could not be loaded. <button type="button" class="jds-btn jds-btn--link">Try again</button></p></section>`;
     root.querySelector("button").addEventListener("click", () => void load());
   }
   resize();

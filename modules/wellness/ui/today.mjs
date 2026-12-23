@@ -10,7 +10,7 @@ import {
   stamp,
   localDay
 } from "./core.mjs";
-import { button, esc, icons, loading, notice, problem, sectionHead, signed } from "./html.mjs";
+import { button, esc, failed, icons, loading, notice, sectionHead, signed } from "./html.mjs";
 
 export const PRN_REASONS = ["Pain", "Anxiety", "Nausea", "Headache", "Trouble sleeping"];
 
@@ -101,7 +101,7 @@ export function medCard(state) {
     parts.push(
       m.schedule
         ? notice("The schedule could not be refreshed", "schedule-retry")
-        : problem("Medication could not be loaded", "schedule-retry")
+        : failed("Medication could not be loaded", "schedule-retry")
     );
   }
   if (m.schedule) {
@@ -131,7 +131,7 @@ export function moodCard(state) {
     return wrap(
       "",
       state.checkinsError
-        ? problem("Check-ins could not be loaded", "checkins-retry")
+        ? failed("Check-ins could not be loaded", "checkins-retry")
         : loading("Loading check-ins")
     );
   }

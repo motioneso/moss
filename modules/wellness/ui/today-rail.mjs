@@ -4,7 +4,7 @@
 import { moduleClient } from "./guest-bridge.mjs";
 import { wellnessApi } from "./api.mjs";
 import { medCard } from "./today.mjs";
-import { button, dialogHtml, notice, repaintDialog, sectionHead } from "./html.mjs";
+import { button, dialogHtml, failed, repaintDialog, sectionHead } from "./html.mjs";
 import {
   checkinModalHtml,
   newCheckinState,
@@ -55,7 +55,7 @@ function paintRail() {
   $("root").innerHTML =
     `<section class="wl-rail" aria-label="Wellness">${sectionHead("Wellness", "")}${
       state.loadFailed
-        ? notice("Wellness could not be loaded", "rail-retry")
+        ? failed("Wellness could not be loaded", "rail-retry")
         : `<ul class="jds-rows jds-rows--inline">${railRow("Medication", countLine(), button("Log", { act: "meds-open", extra: ' aria-label="Log medication"' }))}${railRow("Mood", "", button("Check in", { act: "checkin-open" }))}</ul>`
     }</section>`;
   tick();

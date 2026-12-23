@@ -4,7 +4,7 @@ use crate::{
     today_model::{self as plan, Item},
 };
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonSize, ButtonVariant, DisclosureToggle, SectionHead};
+use moss_module_ui::{Button, ButtonSize, DisclosureToggle, SectionHead};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -171,7 +171,7 @@ pub fn Today() -> impl IntoView {
             </SectionHead>
             {move||open_failed.get().then(||view! {<p class="jds-hint jds-hint--error" role="alert">"Task blocks could not be opened. Try again."</p>})}
             <Show when=move||state.get().is_some() fallback=move|| {
-                if failed.get() {view! {<div class="jds-empty" role="alert" data-error-code="calendar_today_unavailable"><div class="jds-empty__title">"Your day could not be loaded"</div><div class="jds-empty__actions"><Button variant=ButtonVariant::Secondary disabled=busy on_click=Callback::new(move |_|refresh.run(()))>"Try again"</Button></div></div>}.into_any()}
+                if failed.get() {view! {<p class="jds-hint jds-hint--error" role="alert" data-error-code="calendar_today_unavailable">"Your day could not be loaded. "<button type="button" class="jds-btn jds-btn--link" disabled=busy on:click=move |_|refresh.run(())>"Try again"</button></p>}.into_any()}
                 else {view! {<div class="jds-load" role="status">"Loading your day"</div>}.into_any()}
             }><LoadedToday state=state busy=busy refresh=refresh /></Show>
         </section>
@@ -199,7 +199,7 @@ fn LoadedToday(
         }
     });
     view! {
-        {move||notice.get().map(|text|view! {<div class="today-day__notice" data-error-code="calendar_today_unavailable"><p class="jds-hint jds-hint--error" role="alert">{text}</p><Button size=ButtonSize::Small variant=ButtonVariant::Quiet disabled=busy on_click=Callback::new(move |_|refresh.run(()))>"Try again"</Button></div>})}
+        {move||notice.get().map(|text|view! {<p class="today-day__notice jds-hint jds-hint--error" role="alert" data-error-code="calendar_today_unavailable">{text}" "<button type="button" class="jds-btn jds-btn--link" disabled=busy on:click=move |_|refresh.run(())>"Try again"</button></p>})}
         {move||if !snapshot.get().items().is_empty() {
             view! {<Schedule snapshot=snapshot.get() />}.into_any()
         } else if notice.get().is_none() {

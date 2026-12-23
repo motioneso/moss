@@ -306,6 +306,17 @@ export function failureLine(message, retry) {
   return line;
 }
 
+// The heading of a section that did not load. It keeps the section's place on the page.
+export function sectionTitle(text) {
+  const head = document.createElement("div");
+  head.className = "jds-section-head jds-section-head--rule";
+  const title = document.createElement("h2");
+  title.className = "jds-section-head__title";
+  title.textContent = text;
+  head.append(title);
+  return head;
+}
+
 export function openModuleFrame(frame, moduleId, verifiedSrc, callbacks) {
   const hostWindow = callbacks.hostWindow ?? globalThis.window;
   const url = new URL(verifiedSrc, hostWindow.location.href);

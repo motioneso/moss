@@ -9,7 +9,7 @@ import {
   moodIndex,
   stamp
 } from "./core.mjs";
-import { button, esc, icons, loading, notice, problem, sectionHead, signed } from "./html.mjs";
+import { button, esc, failed, icons, loading, notice, sectionHead, signed } from "./html.mjs";
 
 export function historyRows(history, filter) {
   let rows = history.slice().sort((a, b) => (stamp(b) < stamp(a) ? -1 : 1));
@@ -60,7 +60,7 @@ export function historyView(state) {
     return wrap(
       "",
       h.error
-        ? problem("Check-in history could not be loaded", "history-retry")
+        ? failed("Check-in history could not be loaded", "history-retry")
         : loading("Loading check-in history")
     );
   }
