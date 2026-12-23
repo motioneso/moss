@@ -4,14 +4,14 @@ Counts, exit codes and pass/fail only. Same hand-run swap path as F105 and F108.
 
 ## Updates
 
-| Item           | Swap 1                         | Swap 2                                           |
-| -------------- | ------------------------------ | ------------------------------------------------ |
-| Built from     | `f387e8d80` (JS-678, JS-680)   | `2bd2256ff` (adds JS-683 and the app fix below)  |
-| Package SHA-256 | `602397e63c06...c74d6`        | `a7e2705a705730...aa78`                          |
-| Install files  | 2,068 match, 0 unlisted/missing | 2,068 match, 0 unlisted/missing                 |
-| Server program | same hash as built             | same hash as built                               |
-| Down time      | about 6 s (09:50:15 to :21)    | about 3 s (10:30:17 to :20)                      |
-| Program backup | 2,234 of 2,234 entries         | 2,235 of 2,235 entries                           |
+| Item            | Swap 1                          | Swap 2                                          |
+| --------------- | ------------------------------- | ----------------------------------------------- |
+| Built from      | `f387e8d80` (JS-678, JS-680)    | `2bd2256ff` (adds JS-683 and the app fix below) |
+| Package SHA-256 | `602397e63c06...c74d6`          | `a7e2705a705730...aa78`                         |
+| Install files   | 2,068 match, 0 unlisted/missing | 2,068 match, 0 unlisted/missing                 |
+| Server program  | same hash as built              | same hash as built                              |
+| Down time       | about 6 s (09:50:15 to :21)     | about 3 s (10:30:17 to :20)                     |
+| Program backup  | 2,234 of 2,234 entries          | 2,235 of 2,235 entries                          |
 
 Backups were registered with `backup-made`. Build used `-j 2`, output under the task work folder.
 
@@ -24,10 +24,10 @@ was refused.
 
 ## Data checks
 
-| Snapshot pair | Tables | Rows before / after   | Identical | Row count changed          | Content changed, same count |
-| ------------- | -----: | --------------------- | --------: | -------------------------- | --------------------------- |
-| Swap 1        | 376    | 4,667,986 / 4,667,991 | 369       | chat messages 2506 to 2507; job queue 52 to 56 | 5 |
-| Swap 2        | 376    | 4,667,999 / 4,667,998 | 372       | job queue 59 to 58         | 3 (notifier devices, monitor state, schedules) |
+| Snapshot pair | Tables | Rows before / after   | Identical | Row count changed                              | Content changed, same count                    |
+| ------------- | -----: | --------------------- | --------: | ---------------------------------------------- | ---------------------------------------------- |
+| Swap 1        |    376 | 4,667,986 / 4,667,991 |       369 | chat messages 2506 to 2507; job queue 52 to 56 | 5                                              |
+| Swap 2        |    376 | 4,667,999 / 4,667,998 |       372 | job queue 59 to 58                             | 3 (notifier devices, monitor state, schedules) |
 
 All changes are live use by the running server (a chat message, queue churn, sessions). Installed
 modules: 16 before and after, none changed. Folder digests (vault 1,812, notes 5,440, modules 100
@@ -64,6 +64,7 @@ command, the `default` folder and its one installed-servers registry entry remov
 server was untouched.
 
 ## Not proven
+
 - The fixed app opening the live server by hand-click: the owner has not opened it yet.
 - The launch and This computer paths themselves are not tested, only the choice they call.
 - Backup folder move: needs the owner to press Change folder in Settings, Backups.

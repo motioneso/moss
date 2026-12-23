@@ -1,9 +1,5 @@
 <!-- A Settings pane. The Settings page loads it into its pane and runs its scripts. -->
-<div
-  class="sharing-page"
-  data-pane-styles="/sharing.css"
-  data-pane-scripts="/status.js /access.js"
->
+<div class="sharing-page" data-pane-styles="/sharing.css" data-pane-scripts="/status.js /access.js">
   <section class="sharing-panel" aria-labelledby="auth-title">
     <div>
       <p class="jds-eyebrow">This server</p>
@@ -18,8 +14,7 @@
             type="checkbox"
             id="sharing-enabled"
             aria-label="Share on your network"
-            disabled /><span class="jds-switch__track"
-            ><span class="jds-switch__thumb"></span></span
+            disabled /><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span
         ></label>
         <p id="sharing-status" aria-live="polite"></p>
       </div>
@@ -31,8 +26,7 @@
             type="checkbox"
             id="detailed-logging"
             aria-label="Detailed logging"
-            disabled /><span class="jds-switch__track"
-            ><span class="jds-switch__thumb"></span></span
+            disabled /><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span
         ></label>
         <p id="logging-status" aria-live="polite"></p>
       </div>
@@ -42,9 +36,7 @@
         <span class="jds-badge jds-badge--neutral" id="address-state">Off</span>
       </div>
       <div id="paused-sharing" hidden>
-        <button class="jds-btn jds-btn--primary" id="resume-sharing" type="button">
-          Resume
-        </button>
+        <button class="jds-btn jds-btn--primary" id="resume-sharing" type="button">Resume</button>
       </div>
       <div id="blocked-sharing" hidden>
         <p>Turn sharing off, then on again to fix the firewall rule.</p>
@@ -71,9 +63,7 @@
           <div class="jds-dialog__title" id="share-title">Share Moss on your network?</div>
         </div>
       </div>
-      <div class="jds-dialog__body">
-        Your computer will ask to let Moss through its firewall.
-      </div>
+      <div class="jds-dialog__body">Your computer will ask to let Moss through its firewall.</div>
       <div class="jds-dialog__foot">
         <button class="jds-btn jds-btn--quiet" id="cancel" type="button">Cancel</button
         ><button class="jds-btn jds-btn--primary" id="turn-on" type="button">Turn on</button>
