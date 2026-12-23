@@ -98,7 +98,6 @@ fn the_screen_ships_with_every_file_it_loads() {
     let page = String::from_utf8(files["ui/index.html"].clone()).unwrap();
     for linked in [
         "./wellness.css",
-        "./wellness-history.css",
         "./wellness-checkin.css",
         "./app.mjs",
     ] {

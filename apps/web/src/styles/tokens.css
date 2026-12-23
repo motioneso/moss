@@ -858,3 +858,16 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Page frame shared by every screen. */
+:root {
+  --page-gutter: 32px;
+  --page-top: 24px;
+  --page-max: 1320px;
+}
+@media (max-width: 720px) {
+  :root {
+    --page-gutter: 16px;
+    --page-top: 16px;
+  }
+}

@@ -25,7 +25,7 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
             include_bytes!("../../CHANGELOG.md").to_vec(),
         ),
     ]);
-    let ui: [(&str, &[u8]); 27] = [
+    let ui: [(&str, &[u8]); 24] = [
         ("index.html", include_bytes!("../../ui/index.html")),
         ("app.mjs", include_bytes!("../../ui/app.mjs")),
         ("api.mjs", include_bytes!("../../ui/api.mjs")),
@@ -43,24 +43,15 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
         ("meds-view.mjs", include_bytes!("../../ui/meds-view.mjs")),
         ("wellness.css", include_bytes!("../../ui/wellness.css")),
         (
-            "wellness-history.css",
-            include_bytes!("../../ui/wellness-history.css"),
-        ),
-        (
             "wellness-checkin.css",
             include_bytes!("../../ui/wellness-checkin.css"),
         ),
         ("settings.html", include_bytes!("../../ui/settings.html")),
         ("settings.mjs", include_bytes!("../../ui/settings.mjs")),
-        ("settings.css", include_bytes!("../../ui/settings.css")),
         ("dom.mjs", include_bytes!("../../ui/dom.mjs")),
         ("insights.mjs", include_bytes!("../../ui/insights.mjs")),
         ("notes.mjs", include_bytes!("../../ui/notes.mjs")),
         ("export.mjs", include_bytes!("../../ui/export.mjs")),
-        (
-            "wellness-extra.css",
-            include_bytes!("../../ui/wellness-extra.css"),
-        ),
         (
             "guest-bridge.mjs",
             include_bytes!("../../ui/guest-bridge.mjs"),

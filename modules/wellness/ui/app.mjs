@@ -2,11 +2,11 @@
 import { moduleClient } from "./guest-bridge.mjs";
 import { wellnessApi } from "./api.mjs";
 import { localDayOffset, computeStreak, recentMoodAverage, checkinWindowSince } from "./core.mjs";
-import { sectionHead } from "./html.mjs";
-import { heroShell, heroStats, errorLine } from "./hero.mjs";
+import { problem, repaintDialog } from "./html.mjs";
+import { heroShell, heroStats, heroText, errorLine } from "./hero.mjs";
 import { todaySection, todaysCheckins } from "./today.mjs";
 import { historyRows, historyView } from "./history.mjs";
-import { buildDays, trendsView, placeTooltip } from "./trends.mjs";
+import { buildDays, trendsView, placeTooltip, setChartWidth } from "./trends.mjs";
 import {
   checkinModalHtml,
   newCheckinState,
@@ -67,11 +67,11 @@ const state = {
   modal: null
 };
 
-root.innerHTML = `<div class="wl-wrap">${heroShell()}<div id="wl-errline"></div>
-  <section class="wl-sec" id="wl-today">${sectionHead("01", "Today")}<div id="wl-today-body"></div></section>
-  <section class="wl-sec" id="wl-insights"></section>
-  <div id="wl-trends"></div><div id="wl-history"></div>
-  <section class="wl-sec" id="wl-notes"></section></div><div id="wl-modal"></div>`;
+root.innerHTML = `${heroShell()}<div class="jds-page wl-page"><div id="wl-errline"></div>
+  <div id="wl-today-body"></div>
+  <div id="wl-trends"></div>
+  <section id="wl-insights" aria-label="Patterns" hidden></section>
+  <div class="wl-pair wl-pair--wide"><div id="wl-history"></div><section id="wl-notes" aria-label="For your next session"></section></div></div><div id="wl-modal"></div>`;
 const $ = (id) => document.getElementById(id);
 const tick = () => client.resize?.(document.documentElement.scrollHeight);
 
@@ -82,10 +82,14 @@ function paintHero() {
   const avg = state.checkins
     ? recentMoodAverage(state.checkins, state.today, state.timeZone)
     : null;
+  const { title, lede } = heroText(state);
+  $("wl-herotitle").textContent = title;
+  $("wl-herolede").textContent = lede;
   $("wl-herostats").innerHTML = heroStats(state, avg, state.streak);
   $("wl-errline").innerHTML = errorLine(state);
 }
 const paintToday = () => {
+  paintHero();
   $("wl-today-body").innerHTML = todaySection(state);
 };
 const paintHistory = () => {
@@ -109,16 +113,13 @@ function trendDays() {
 function paintTrends() {
   if (!state.today) return;
   const host = $("wl-trends");
-  const plot = host.querySelector(".wl-chart__plot");
-  const left = plot?.scrollLeft ?? 0;
-  const focusedSelect = document.activeElement?.matches?.("[data-field=inspect]");
+  const focused = document.activeElement?.matches?.("[data-field=inspect]");
   const days = trendDays();
+  setChartWidth(host.clientWidth);
   host.innerHTML = trendsView(state, days);
-  const again = host.querySelector(".wl-chart__plot");
-  if (again) again.scrollLeft = left;
   const active = state.chart.pinned ?? state.chart.hover;
   if (active != null && days[active]) placeTooltip(host, active, days.length, days);
-  if (focusedSelect) host.querySelector("[data-field=inspect]")?.focus();
+  if (focused) host.querySelector("[data-field=inspect]")?.focus();
 }
 
 function paintModal() {
@@ -127,9 +128,10 @@ function paintModal() {
     host.innerHTML = "";
     return;
   }
-  host.innerHTML =
-    state.modal.kind === "checkin" ? checkinModalHtml(state.modal.m) : medsModalHtml(state.modal.m);
-  host.querySelector(".jds-dialog")?.focus();
+  repaintDialog(
+    host,
+    state.modal.kind === "checkin" ? checkinModalHtml(state.modal.m) : medsModalHtml(state.modal.m)
+  );
 }
 
 /* ---------- loading ---------- */
@@ -460,9 +462,6 @@ function onAct(act, el) {
     h = state.history,
     med = state.med;
   switch (act) {
-    case "open-settings":
-      void client.navigate("/settings/wellness").catch(() => {});
-      return;
     case "checkins-retry":
       void loadSummary();
       if (h.error) void loadHistory();
@@ -598,8 +597,15 @@ document.addEventListener("click", (event) => {
     paintTrends();
     return;
   }
-  if (state.chart.pinned != null && !target.closest(".wl-chart__canvas, .wl-chart-data")) {
+  if (
+    state.chart.pinned != null &&
+    !target.closest(".wl-plot, .wl-plotfoot, .wl-values, .wl-dayline")
+  ) {
     state.chart.pinned = null;
+    paintTrends();
+  }
+  if (state.trends.helpOpen && !target.closest("[data-help]")) {
+    state.trends.helpOpen = false;
     paintTrends();
   }
   const el = target.closest("[data-act]");
@@ -611,13 +617,20 @@ document.addEventListener("keydown", (event) => {
     closeModal();
     return;
   }
+  if (event.key === "Escape" && state.trends.helpOpen) {
+    state.trends.helpOpen = false;
+    paintTrends();
+    return;
+  }
   const row =
     event.target instanceof Element
-      ? event.target.closest('[role="button"][data-act="dose"]')
+      ? event.target.closest(
+          '[role="button"][data-act="dose"], [role="radio"][data-act="pick-core"]'
+        )
       : null;
   if (row && (event.key === "Enter" || event.key === " ")) {
     event.preventDefault();
-    onAct("dose", row);
+    onAct(row.dataset.act, row);
   }
 });
 
@@ -676,16 +689,17 @@ function refreshFormActions() {
   if (!m || !save) return;
   const problems = describeFormProblems(m.form);
   save.disabled = problems.length > 0 || m.saving;
-  let message = document.querySelector(".wl-medmodal__error");
-  if (problems[0]) {
-    if (!message) {
-      message = document.createElement("span");
-      message.className = "wl-medmodal__error";
-      message.setAttribute("role", "alert");
-      save.parentElement.append(message);
-    }
-    message.textContent = problems[0];
-  } else message?.remove();
+  const text = m.editingId || m.form.name.trim() ? (problems[0] ?? "") : "";
+  let message = document.querySelector("[data-med-error]");
+  if (text && !message) {
+    message = document.createElement("span");
+    message.className = "jds-hint jds-hint--error";
+    message.setAttribute("role", "alert");
+    message.dataset.medError = "";
+    save.parentElement.prepend(message);
+  }
+  if (text) message.textContent = text;
+  else message?.remove();
 }
 
 document.addEventListener("change", (event) => {
@@ -742,7 +756,7 @@ async function mountNeighbours() {
     const slot = $("wl-export-slot");
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "jds-btn jds-btn--quiet jds-btn--sm";
+    button.className = "jds-btn jds-btn--secondary jds-btn--sm";
     button.textContent = "Export";
     button.addEventListener("click", () =>
       exporter.openExportDialog({ api, save: client.save, today: state.today, returnFocus: button })
@@ -762,13 +776,8 @@ async function start() {
     state.today = day.date;
     state.timeZone = day.timezone || "UTC";
   } catch {
-    state.checkinsError = true;
-    paintHero();
-    paintToday();
-    $("wl-today-body").insertAdjacentHTML(
-      "beforeend",
-      `<p role="alert">Could not reach Wellness. <button type="button" class="jds-btn jds-btn--link" data-act="reload-page">Try again</button></p>`
-    );
+    $("wl-herostats").innerHTML = "";
+    $("wl-today-body").innerHTML = problem("Couldn't open Wellness", "reload-page");
     return;
   }
   void mountNeighbours();
@@ -779,5 +788,13 @@ document.addEventListener("click", (event) => {
     window.location.reload();
 });
 
+let chartWidth = 0;
+new ResizeObserver(() => {
+  const width = $("wl-trends").clientWidth;
+  if (width !== chartWidth) {
+    chartWidth = width;
+    paintTrends();
+  }
+}).observe($("wl-trends"));
 new ResizeObserver(tick).observe(document.body);
 void start();

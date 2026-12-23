@@ -1,4 +1,4 @@
-import { h, icon, PATHS, sectionHead, button, linkButton } from "./dom.mjs";
+import { h, icon, PATHS, sectionHead, button, loading } from "./dom.mjs";
 
 const label = (core) => core.charAt(0).toUpperCase() + core.slice(1);
 const CORES = /^[a-z]{1,20}$/;
@@ -25,18 +25,14 @@ export function renderTherapyNotes(root, { api, locale = {} }) {
   let run = 0;
   let saving = false;
   const textarea = h("textarea", {
-    rows: 1,
+    class: "jds-textarea",
+    rows: 2,
     "aria-label": "Note for your next session",
-    placeholder: "Something to talk through…"
+    placeholder: "Something to talk through"
   });
-  const add = button("Add", { class: "jds-btn jds-btn--primary wl-fs13", disabled: true });
-  add.style.cssText = "padding: 5px 12px; min-height: unset";
-  const problem = h("div", {
-    class: "wl-modal__note wl-modal__note--error",
-    role: "alert",
-    hidden: true
-  });
-  const list = h("div", { class: "wl-tnotes" });
+  const add = button("Add", { variant: "secondary", disabled: true });
+  const problem = h("p", { class: "jds-hint jds-hint--error", role: "alert", hidden: true });
+  const list = h("div", {});
 
   const sync = () => {
     add.disabled = saving || textarea.value.trim() === "";
@@ -53,7 +49,7 @@ export function renderTherapyNotes(root, { api, locale = {} }) {
       if (textarea.value.trim() === text) textarea.value = "";
       await refresh();
     } catch {
-      problem.textContent = "Couldn't save that note. It's still in the box, so try again.";
+      problem.textContent = "Couldn't save that note. Try again.";
       problem.hidden = false;
     } finally {
       saving = false;
@@ -79,25 +75,10 @@ export function renderTherapyNotes(root, { api, locale = {} }) {
   add.addEventListener("click", () => void save());
 
   root.replaceChildren(
-    sectionHead("05", "For your next session"),
-    h(
-      "div",
-      { class: "wl-therapy" },
-      h(
-        "p",
-        { class: "wl-therapy__intro" },
-        "Things you want to bring up in therapy — jot them when they're fresh, and they'll be waiting when you sit down."
-      ),
-      h(
-        "div",
-        { class: "wl-tadd" },
-        h("span", { class: "wl-tadd__ic" }, icon(PATHS.notebookPen)),
-        textarea,
-        h("span", { class: "wl-tadd__btn" }, add)
-      ),
-      problem,
-      list
-    )
+    sectionHead("For your next session"),
+    h("div", { class: "wl-noteform" }, textarea, add),
+    problem,
+    list
   );
 
   function noteRow(note) {
@@ -105,77 +86,51 @@ export function renderTherapyNotes(root, { api, locale = {} }) {
       typeof note.linkedEmotion === "string" && CORES.test(note.linkedEmotion)
         ? note.linkedEmotion
         : null;
-    const meta = h(
-      "div",
-      { class: "wl-tnote__meta" },
-      h("span", { class: "wl-tnote__date" }, noteDate(note.createdAt, locale))
-    );
-    if (core) {
-      meta.append(
+    return h(
+      "li",
+      {},
+      h(
+        "span",
+        { class: "jds-rows__main" },
+        h("span", { class: "wl-note__text" }, note.body ?? ""),
         h(
           "span",
-          { class: "wl-tnote__link", style: `--em-tint: var(--wellness-${core}-tint)` },
-          h("span", { class: "d" }),
-          `Linked to a ${label(core)} check-in`
+          { class: "jds-rows__detail" },
+          noteDate(note.createdAt, locale),
+          core ? `, ${label(core)} check-in` : null
         )
-      );
-    }
-    return h(
-      "div",
-      { class: "wl-tnote" },
-      h("span", { class: "wl-tnote__mark" }, icon(PATHS.message, { size: 15 })),
-      h(
-        "div",
-        { class: "wl-tnote__main" },
-        h("div", { class: "wl-tnote__tx" }, note.body ?? ""),
-        meta
       ),
       h(
         "button",
         {
           type: "button",
-          class: "wl-tnote__x",
+          class: "jds-iconbtn",
           "aria-label": "Remove",
           onclick: () => void remove(note.id)
         },
-        icon(PATHS.trash, { size: 15 })
+        icon(PATHS.trash, { size: 16, stroke: 1.8 })
       )
     );
   }
 
   async function refresh() {
     const mine = ++run;
-    if (list.childElementCount === 0) {
-      list.replaceChildren(
-        h("p", { class: "wl-subtle-text", role: "status" }, "Loading session notes…")
-      );
-    }
+    if (list.childElementCount === 0) list.replaceChildren(loading("Loading notes"));
     try {
       const reply = await api.call("GET", "/wellness/therapy-notes");
       if (mine !== run) return;
       const notes = Array.isArray(reply?.notes) ? reply.notes : [];
-      if (notes.length === 0) {
-        list.replaceChildren(
-          h(
-            "div",
-            { class: "wl-tdone" },
-            h("span", { class: "ic" }, icon(PATHS.check, { size: 14, stroke: 2.6 })),
-            "Nothing queued — add a note above."
-          )
-        );
-      } else list.replaceChildren(...notes.map(noteRow));
+      list.replaceChildren(
+        notes.length ? h("ul", { class: "jds-rows" }, notes.map(noteRow)) : h("span", {})
+      );
     } catch {
       if (mine !== run) return;
       list.replaceChildren(
         h(
-          "div",
-          { class: "wl-tdone" },
-          h(
-            "span",
-            { class: "wl-subtle-text", role: "status" },
-            "Couldn't load notes. ",
-            linkButton("Try again", refresh)
-          )
+          "p",
+          { class: "wl-notice", role: "status" },
+          h("span", {}, "Couldn't load notes"),
+          button("Try again", { variant: "quiet", size: "sm", onclick: () => void refresh() })
         )
       );
     }

@@ -1,27 +1,53 @@
-// The page header: title, mood and streak figures, and the Export and Settings controls.
-import { esc, icons, signed, button } from "./html.mjs";
+// The band at the top: where today stands, then the two figures that change slowly.
+import { notice, signed } from "./html.mjs";
 import { MOOD_BAND_LABELS, moodBand } from "./core.mjs";
+import { todaysCheckins } from "./today.mjs";
 
-/** Drawn once. The figures and the Export slot are filled in separately so a repaint of one never wipes the other. */
+/** Drawn once. The words, figures and Export slot fill in separately, so a repaint of one never wipes another. */
 export const heroShell = () =>
-  `<header class="wl-hero"><div class="wl-hero__main"><h1 class="wl-title">Mood and medication</h1>
-    <p class="wl-lede">Log medication, record how you feel, and review changes over time.</p></div>
-    <div class="wl-hero__stat"><span id="wl-herostats" style="display:contents"></span><span id="wl-export-slot" style="display:contents"></span>
-      ${button("Settings", { act: "open-settings", variant: "quiet" })}</div></header>`;
+  `<header class="jds-masthead jds-masthead--field jds-masthead--compact"><div class="jds-masthead__row"><div class="jds-masthead__main"><p class="jds-masthead__eyebrow">Today</p><h1 class="jds-masthead__title"><span id="wl-herotitle">Wellness</span></h1><p class="jds-masthead__lede" id="wl-herolede"></p></div><div class="jds-masthead__aside"><div id="wl-herostats"></div><span id="wl-export-slot"></span></div></div></header>`;
+
+/** Medication first while doses are left, then how the day feels. */
+export function heroText(state) {
+  const scheduled = (state.med.schedule?.slots ?? []).filter((slot) => !slot.asNeeded);
+  const left = scheduled.filter(
+    (slot) => slot.status !== "taken" && slot.status !== "skipped"
+  ).length;
+  const doses = !scheduled.length
+    ? ""
+    : left === 0
+      ? "All doses logged"
+      : left === 1
+        ? "1 dose left"
+        : `${left} doses left`;
+  if (!state.checkins) return { title: doses || "Wellness", lede: "" };
+  const latest = todaysCheckins(state.checkins, state.today, state.timeZone)[0];
+  const feeling = latest
+    ? `Feeling ${(latest.feelingSecondary || latest.feelingCore).toLowerCase()}`
+    : "Not checked in yet";
+  return doses ? { title: doses, lede: feeling } : { title: feeling, lede: "" };
+}
+
+const figure = (label, value, attrs = "") =>
+  `<div class="jds-masthead__figure"><dt class="jds-masthead__figure-label">${label}</dt><dd class="jds-masthead__figure-value"${attrs}>${value}</dd></div>`;
 
 export function heroStats(state, avgMood, streak) {
   if (!state.checkins) {
-    return `<p role="status">${state.checkinsError ? "Check-in statistics unavailable." : "Loading check-ins…"}</p>`;
+    return `<p role="status">${state.checkinsError ? "Check-ins unavailable" : "Loading check-ins"}</p>`;
   }
   const mood =
     avgMood === null
-      ? "<small>No check-ins in this period</small>"
+      ? "None"
       : `${signed(avgMood)}<small> ${MOOD_BAND_LABELS[moodBand(avgMood)] ?? ""}</small>`;
-  return `<div class="wl-herostat"><div class="k">Mood &middot; 14 completed days</div><div class="v">${mood}</div></div>
-    <div class="wl-herostat wl-herostat--streak"><div class="k">Streak &middot; through yesterday</div><div class="v">${icons.flame(15)}${streak}<small title="Consecutive completed days, up to 90"> ${streak === 1 ? "day" : "days"}</small></div></div>`;
+  return `<dl class="jds-masthead__figures">${figure("Mood, 14 days", mood)}${figure(
+    "Streak",
+    `${streak}<small> ${streak === 1 ? "day" : "days"}</small>`,
+    ' title="Days in a row with a check-in, through yesterday"'
+  )}</dl>`;
 }
 
+/** The sections say so themselves when nothing has loaded, so this covers a failed refresh only. */
 export const errorLine = (state) =>
-  state.checkinsError
-    ? `<p role="status">${esc(state.checkins ? "Could not refresh check-ins. Showing the last loaded entries." : "Could not load check-ins. Your saved entries are unavailable right now.")} ${button("Try again", { act: "checkins-retry", variant: "link", size: "md" })}</p>`
+  state.checkinsError && state.checkins
+    ? notice("Couldn't refresh check-ins", "checkins-retry")
     : "";

@@ -9,7 +9,7 @@ import {
   stamp,
   localDay
 } from "./core.mjs";
-import { esc, icons, signed } from "./html.mjs";
+import { button, esc, icons, loading, notice, problem, sectionHead, signed } from "./html.mjs";
 
 export const PRN_REASONS = ["Pain", "Anxiety", "Nausea", "Headache", "Trouble sleeping"];
 
@@ -22,63 +22,45 @@ export function todaysCheckins(checkins, today, timeZone) {
     .sort((a, b) => (stamp(b) < stamp(a) ? -1 : 1));
 }
 
-const STATUS_TEXT = { taken: "Taken", skipped: "Skipped", pending: "Pending" };
+const STATUS_TEXT = { taken: "Taken", skipped: "Skipped" };
+
+function asNeededRow(slot, state, blocked) {
+  const { saving, prn, unresolved } = state.med;
+  const open = prn.openFor === slot.medicationId;
+  const id = `data-med="${esc(slot.medicationId)}"`;
+  const panel = open
+    ? `<div class="wl-asneeded"><div class="jds-chiprow" role="group" aria-label="Reason">${PRN_REASONS.map(
+        (r) =>
+          `<button type="button" class="jds-btn jds-btn--chip jds-btn--sm${prn.reason === r ? " jds-btn--active" : ""}" aria-pressed="${prn.reason === r}" data-act="prn-reason" data-reason="${esc(r)}"${saving ? " disabled" : ""}>${esc(r)}</button>`
+      ).join(
+        ""
+      )}</div><div class="wl-asneeded__row"><input class="jds-input" type="text" value="${esc(prn.reason)}" placeholder="Reason (optional)" aria-label="Reason for this dose" maxlength="120" data-field="prn-reason"${saving ? " disabled" : ""}>${button("Cancel", { act: "prn-cancel", size: "md", disabled: saving })}${button("Log dose", { act: "prn-log", variant: "primary", size: "md", disabled: blocked || unresolved, extra: ` ${id}` })}</div></div>`
+    : "";
+  const count = slot.prnCount ?? 0;
+  return `<li class="wl-dose"><span class="wl-dose__box wl-dose__box--none"></span><span class="jds-rows__main"><span class="jds-rows__title">${esc(slot.name)}</span><span class="jds-rows__detail">As needed${count ? `, ${count} logged today` : ""}</span></span>${
+    open
+      ? ""
+      : button("Log a dose", {
+          act: "prn-open",
+          disabled: blocked,
+          extra: ` ${id} aria-expanded="false"`
+        })
+  }${panel}</li>`;
+}
 
 function medicationRows(state) {
-  const { schedule, saving, prn } = state.med;
-  const blocked = state.med.scheduleError || saving;
-  const slots = schedule.slots;
-  const hour = (s) => parseInt(slotClock(s).slice(0, 2), 10);
-  const groups = [
-    {
-      label: "Morning",
-      icon: icons.sunrise(),
-      rows: slots.filter((s) => slotClock(s) && hour(s) < 12)
-    },
-    {
-      label: "Evening",
-      icon: icons.moon(),
-      rows: slots.filter((s) => (slotClock(s) ? hour(s) >= 12 : s.asNeeded))
-    }
-  ];
-  return groups
-    .filter((g) => g.rows.length)
-    .map((g) => {
-      const rows = g.rows
-        .map((slot) => {
-          if (slot.asNeeded) {
-            const open = prn.openFor === slot.medicationId;
-            const panel = open
-              ? `<div class="wl-prn__panel">
-                  <div class="wl-prn__chips">${PRN_REASONS.map(
-                    (r) =>
-                      `<button type="button" class="wl-prn__chip${prn.reason === r ? " is-on" : ""}" data-act="prn-reason" data-reason="${esc(r)}"${saving ? " disabled" : ""}>${esc(r)}</button>`
-                  ).join("")}</div>
-                  <input class="wl-prn__input" type="text" value="${esc(prn.reason)}" placeholder="Reason for this dose (optional)" aria-label="Reason for this dose" maxlength="120" data-field="prn-reason"${saving ? " disabled" : ""}>
-                  <div class="wl-prn__actions">
-                    <button type="button" class="ghost-button wl-fs12" style="padding:5px 12px;min-height:unset" data-act="prn-cancel"${saving ? " disabled" : ""}>Cancel</button>
-                    <button type="button" class="primary-button wl-fs12" style="padding:5px 12px;min-height:unset" data-act="prn-log" data-med="${esc(slot.medicationId)}"${blocked || state.med.unresolved ? " disabled" : ""}>Log dose</button>
-                  </div>
-                </div>`
-              : "";
-            return `<div class="wl-prn"><div class="wl-prn__row">
-                <span class="wl-medrow__name">${esc(slot.name)}<span class="wl-medrow__prn">as needed</span></span>
-                <span class="wl-prn__count">${slot.prnCount ?? 0} logged today</span>
-                <button type="button" class="wl-prn__log" data-act="prn-open" data-med="${esc(slot.medicationId)}" aria-expanded="${open}"${blocked ? " disabled" : ""}>${icons.plus()}Log a dose</button>
-              </div>${panel}</div>`;
-          }
-          const on = slot.status === "taken";
-          const clock = slotClock(slot);
-          const next = on ? "skipped" : "taken";
-          return `<div class="wl-medrow wl-medrow--tight${on ? " is-on" : ""}" role="button" tabindex="0" data-act="dose" data-med="${esc(slot.medicationId)}" data-next="${next}" data-slot="${esc(slot.scheduledFor ?? "")}" aria-disabled="${Boolean(blocked)}" aria-label="${esc(`${slot.name}, ${clock}, ${slot.status}. ${on ? "Mark skipped (replaces taken)" : "Mark taken"}`)}">
-              <span class="wl-medrow__box">${on ? icons.check(14) : ""}</span>
-              <span class="wl-medrow__main"><span class="wl-medrow__name">${esc(slot.name)}</span></span>
-              <span class="wl-medrow__taken">${on ? icons.check(12) : ""}${STATUS_TEXT[slot.status] ?? "Pending"}</span>
-              <span class="wl-medrow__time">${esc(clock)}</span>
-            </div>`;
-        })
-        .join("");
-      return `<div class="wl-medgrp"><div class="wl-medgrp__lbl"><span class="ic">${g.icon}</span>${g.label}</div>${rows}</div>`;
+  const { schedule, saving } = state.med;
+  const blocked = Boolean(state.med.scheduleError || saving);
+  return schedule.slots
+    .map((slot) => {
+      if (slot.asNeeded) return asNeededRow(slot, state, blocked);
+      const on = slot.status === "taken";
+      const clock = slotClock(slot);
+      return `<li class="wl-dose${on ? " is-on" : ""}" role="button" tabindex="0" data-act="dose" data-med="${esc(slot.medicationId)}" data-next="${on ? "skipped" : "taken"}" data-slot="${esc(slot.scheduledFor ?? "")}" aria-disabled="${blocked}" aria-label="${esc(`${slot.name}, ${clock}, ${slot.status}. ${on ? "Mark skipped (replaces taken)" : "Mark taken"}`)}"><span class="wl-dose__box">${on ? icons.check(14) : ""}</span><span class="jds-rows__main"><span class="jds-rows__title">${esc(slot.name)}</span></span>${
+        STATUS_TEXT[slot.status]
+          ? `<span class="jds-rows__detail">${STATUS_TEXT[slot.status]}</span>`
+          : ""
+      }<span class="wl-dose__time">${esc(clock)}</span></li>`;
     })
     .join("");
 }
@@ -88,106 +70,107 @@ export function medCard(state) {
   const slots = m.schedule?.slots ?? [];
   const scheduled = slots.filter((s) => !s.asNeeded);
   const taken = scheduled.filter((s) => s.status === "taken").length;
-  const pct = scheduled.length ? Math.round((taken / scheduled.length) * 100) : 0;
   const parts = [];
-  if (m.saving) parts.push(`<p role="status">Saving dose…</p>`);
+  const alert = (title, text, act, label, disabled) =>
+    `<div class="jds-recovery" role="alert"><div><div class="jds-recovery__title">${esc(title)}</div>${text ? `<div class="jds-recovery__msg">${esc(text)}</div>` : ""}<div class="jds-recovery__actions">${button(label, { act, disabled })}</div></div></div>`;
   if (m.unresolved) {
     parts.push(
-      `<div role="alert"><p>We could not confirm whether this as-needed dose saved.</p>${m.checkFailed ? "<p>Could not check saved doses.</p>" : ""}<button type="button" class="jds-btn jds-btn--link" data-act="prn-check"${m.checking ? " disabled" : ""}>Check saved doses</button></div>`
+      alert(
+        "That dose may not have saved",
+        m.checkFailed ? "Couldn't check saved doses." : "",
+        "prn-check",
+        "Check saved doses",
+        m.checking
+      )
     );
   }
   if (m.failed) {
     const what = m.failed.status === "prn" ? "an as-needed dose" : m.failed.status;
     parts.push(
-      `<div role="alert"><p>Could not save this dose as ${esc(what)}.</p><button type="button" class="jds-btn jds-btn--link" data-act="dose-retry"${m.scheduleError || m.saving ? " disabled" : ""}>Retry dose</button></div>`
+      alert(
+        `Couldn't save this dose as ${what}`,
+        "",
+        "dose-retry",
+        "Try again",
+        Boolean(m.scheduleError || m.saving)
+      )
     );
   }
-  if (m.rechecked) parts.push(`<p role="status">Saved doses checked.</p>`);
-  if (!m.schedule && !m.scheduleError)
-    parts.push(`<p class="wl-subtle-text" role="status">Loading medication schedule…</p>`);
+  if (!m.schedule && !m.scheduleError) parts.push(loading("Loading medication"));
   if (m.scheduleError) {
     parts.push(
-      `<p class="wl-subtle-text" role="status">${m.schedule ? "Could not refresh the schedule. Showing the last loaded doses." : "Could not load the medication schedule."} <button type="button" class="jds-btn jds-btn--link" data-act="schedule-retry">Try again</button></p>`
+      m.schedule
+        ? notice("Couldn't refresh the schedule", "schedule-retry")
+        : problem("Couldn't load medication", "schedule-retry")
     );
   }
-  if (m.schedule) parts.push(medicationRows(state));
-  if (m.schedule && slots.length === 0)
-    parts.push(`<p class="wl-subtle-text" style="padding:4px 0">No medications scheduled.</p>`);
-  const foot =
-    m.schedule && scheduled.length
-      ? `<div class="wl-medfoot"><span class="wl-medfoot__bar"><span class="wl-medfoot__track"><span class="wl-medfoot__fill" style="width:${pct}%"></span></span></span><span class="wl-medfoot__ct"><b>${taken}</b> of ${scheduled.length} taken</span></div>`
-      : "";
-  return `<div class="wl-card">
-    <div class="wl-card__hd"><span class="ic">${icons.pill()}</span><span class="t">Today's medication</span>
-      ${m.noManage ? "" : `<span class="r"><button type="button" class="ghost-button wl-fs12" style="padding:4px 10px;min-height:unset;gap:5px" data-act="manage-open">${icons.sliders()}Manage</button></span>`}</div>
-    <div class="wl-medlist">${parts.join("")}</div>${foot}</div>`;
+  if (m.schedule) {
+    parts.push(
+      slots.length === 0
+        ? `<div class="jds-empty"><div class="jds-empty__title">No medication scheduled</div></div>`
+        : `<ul class="jds-rows">${medicationRows(state)}</ul>`
+    );
+  }
+  const meta = m.saving
+    ? `<span class="jds-caption" role="status">Saving</span>`
+    : scheduled.length
+      ? `<span class="jds-caption">${taken} of ${scheduled.length} taken</span>`
+      : m.rechecked
+        ? `<span class="jds-caption" role="status">Saved doses checked</span>`
+        : "";
+  return `<section aria-label="Medication">${sectionHead(
+    state.inDialog ? "" : "Medication",
+    `${meta}${m.noManage ? "" : button("Manage", { act: "manage-open" })}`
+  )}${parts.join("")}</section>`;
 }
 
-const ghost = (act, icon, label) =>
-  `<button type="button" class="ghost-button wl-fs12" style="padding:4px 10px;min-height:unset;gap:5px" data-act="${act}">${icon}${label}</button>`;
-
 export function moodCard(state) {
-  const header = (right = "") =>
-    `<div class="wl-card__hd"><span class="ic">${icons.pulse()}</span><span class="t">Today's mood</span>${right}</div>`;
+  const wrap = (actions, body) =>
+    `<section aria-label="Mood">${sectionHead("Mood", actions)}${body}</section>`;
   if (!state.checkins) {
-    return `<div class="wl-card wl-checkin"><div class="wl-card__hd"><span class="t">Today's mood</span></div>
-      <p role="status">${state.checkinsError ? "Could not load your check-ins." : "Loading check-ins…"}</p>
-      ${state.checkinsError ? `<button type="button" class="jds-btn jds-btn--link" data-act="checkins-retry">Try again</button>` : ""}</div>`;
+    return wrap(
+      "",
+      state.checkinsError
+        ? problem("Couldn't load check-ins", "checkins-retry")
+        : loading("Loading check-ins")
+    );
   }
   const list = todaysCheckins(state.checkins, state.today, state.timeZone);
   const latest = list[0];
-  const streak = state.streak;
-  const chip =
-    streak > 0
-      ? `<span class="wl-streakchip" title="${streak}-day check-in streak">${icons.flame(13)}${streak}</span>`
-      : "";
   if (!latest) {
-    const hint =
-      streak > 0
-        ? `You're on a <strong>${streak}-day streak</strong> — check in to keep it going.`
-        : "A 20-second read on how you're feeling — it shapes your trend.";
     const strip = EMOTIONS.map(
       (em) =>
-        `<button type="button" class="wl-emostrip__b" title="Start with ${coreLabel(em.core)}" style="${emoVars(em.core)}" data-act="checkin-seed" data-core="${em.core}"><span class="wl-emostrip__dot"></span><span class="wl-emostrip__name">${coreLabel(em.core)}</span></button>`
+        `<button type="button" class="wl-emo" style="${emoVars(em.core)}" data-act="checkin-seed" data-core="${em.core}"><span class="wl-emo__dot"></span>${coreLabel(em.core)}</button>`
     ).join("");
-    return `<div class="wl-card wl-checkin">${header(chip ? `<span class="r">${chip}</span>` : "")}
-      <div class="wl-checkin__prompt"><div class="wl-checkin__q">You haven't checked in yet today.</div>
-        <div class="wl-checkin__hint">${hint}</div>
-        <div class="wl-emostrip">${strip}</div>
-        <div class="wl-checkin__cta"><button type="button" class="primary-button" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px" data-act="checkin-open">${icons.clipboard()}Start check-in</button></div>
-      </div></div>`;
+    return wrap(
+      button("Start check-in", { act: "checkin-open", variant: "primary" }),
+      `<div class="wl-emos" role="group" aria-label="Start with a feeling">${strip}</div>`
+    );
   }
-  const many = list.length > 1;
-  const v = moodIndex(latest.feelingCore, latest.intensity ?? 3);
-  const avg = many
-    ? Math.round(
-        (list.reduce((s, c) => s + moodIndex(c.feelingCore, c.intensity ?? 3), 0) / list.length) *
-          10
-      ) / 10
-    : v;
-  const tags = latest.sensations?.length
-    ? `<div class="wl-senrow">${latest.sensations.map((s) => `<span class="wl-sentag">${esc(s)}</span>`).join("")}</div>`
-    : "";
+  const value = moodIndex(latest.feelingCore, latest.intensity ?? 3);
+  const avg =
+    Math.round(
+      (list.reduce((s, c) => s + moodIndex(c.feelingCore, c.intensity ?? 3), 0) / list.length) * 10
+    ) / 10;
+  const fact = (label, text) => `<div><dt>${label}</dt><dd>${text}</dd></div>`;
   const pips = [1, 2, 3, 4, 5]
-    .map(
-      (n) =>
-        `<span class="wl-intens__pip${n <= (latest.intensity ?? 0) ? " wl-intens__pip--filled" : ""}"></span>`
-    )
+    .map((n) => `<span class="wl-pip${n <= (latest.intensity ?? 0) ? " is-on" : ""}"></span>`)
     .join("");
-  return `<div class="wl-card wl-checkin" style="${emoVars(latest.feelingCore)}">
-    ${header(`<span class="r" style="display:flex;align-items:center;gap:8px">${chip}${ghost("checkin-open", icons.plus(), "Check in again")}${ghost("checkin-edit-today", icons.pencil(), "Edit")}</span>`)}
-    <div class="wl-done"><p class="wl-fs12 wl-text-subtle">Saved today</p>
-      <div class="wl-done__top"><span class="wl-done__chip"><span class="d"></span>${esc(coreLabel(latest.feelingCore))}</span>
-        <span class="wl-done__feeling">${esc(latest.feelingSecondary ?? "")}</span>
-        <span class="wl-done__mood"><span class="k">${many ? "Now" : "Mood"}</span><span class="v">${signed(v)}</span></span>
-        ${many ? `<span class="wl-done__mood"><span class="k">Avg</span><span class="v">${signed(avg)}</span><span class="k">${esc(moodBand(avg))}</span></span>` : ""}
-      </div>${tags}
-      <div class="wl-intens"><span class="wl-intens__lbl">Intensity</span><span class="wl-intens__track">${pips}</span></div>
-      ${latest.note ? `<div class="wl-hdetail__note">${esc(latest.note)}</div>` : ""}
-    </div>
-    ${many ? `<div class="wl-fs12 wl-text-subtle" style="padding:4px 16px 12px">${list.length} check-ins today</div>` : ""}</div>`;
+  const tags = latest.sensations?.length
+    ? `<div class="jds-chiprow">${latest.sensations.map((s) => `<span class="jds-badge jds-badge--outline">${esc(s)}</span>`).join("")}</div>`
+    : "";
+  return wrap(
+    `${button("Edit", { act: "checkin-edit-today", variant: "quiet" })}${button("Check in again", { act: "checkin-open" })}`,
+    `<div class="wl-mood" style="${emoVars(latest.feelingCore)}"><div class="wl-mood__top"><span class="wl-emo__dot"></span><strong>${esc(latest.feelingSecondary || coreLabel(latest.feelingCore))}</strong>${latest.feelingSecondary ? `<span class="jds-caption">${esc(coreLabel(latest.feelingCore))}</span>` : ""}</div><dl class="wl-facts">${fact(
+      "Mood",
+      `${signed(value)}, ${esc((MOOD_BAND_LABELS[moodBand(value)] ?? "").toLowerCase())}`
+    )}${fact(
+      "Strength",
+      `<span class="wl-pips" role="img" aria-label="${latest.intensity ?? 0} of 5">${pips}</span>`
+    )}${list.length > 1 ? fact("Average", signed(avg)) + fact("Check-ins", String(list.length)) : ""}</dl>${tags}${latest.note ? `<p class="wl-mood__note">${esc(latest.note)}</p>` : ""}</div>`
+  );
 }
 
 export const todaySection = (state) =>
-  `<div class="wl-today">${medCard(state)}${moodCard(state)}</div>`;
+  `<div class="wl-pair">${medCard(state)}${moodCard(state)}</div>`;
 export { MOOD_BAND_LABELS };

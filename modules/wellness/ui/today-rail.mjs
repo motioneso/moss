@@ -4,7 +4,7 @@
 import { moduleClient } from "./guest-bridge.mjs";
 import { wellnessApi } from "./api.mjs";
 import { medCard } from "./today.mjs";
-import { dialogHtml, icons } from "./html.mjs";
+import { button, dialogHtml, notice, repaintDialog, sectionHead } from "./html.mjs";
 import {
   checkinModalHtml,
   newCheckinState,
@@ -48,16 +48,16 @@ function countLine() {
     : `${taken} of ${slots.length} logged`;
 }
 
+const railRow = (title, detail, action) =>
+  `<li><span class="jds-rows__main"><span class="jds-rows__title">${title}</span>${detail ? `<span class="jds-rows__detail">${detail}</span>` : ""}</span><span class="jds-rows__actions">${action}</span></li>`;
+
 function paintRail() {
-  const line = countLine();
-  $("root").innerHTML = state.loadFailed
-    ? `<div class="well"><div class="well__head"><span class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--accent">Quick actions</span><span class="well__title">Wellness</span></div>
-        <div class="well__row"><p class="well__note" role="alert">Quick actions couldn't load. <button type="button" class="jds-btn jds-btn--link" data-act="rail-retry">Retry</button></p></div></div>`
-    : `<div class="well"><div class="well__head"><span class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--accent">Quick actions</span><span class="well__title">Wellness</span></div>
-        <div class="well__row"><div class="well__rowtext"><div class="well__label">Medications${line ? `<span class="well__count">${line}</span>` : ""}</div></div>
-          <button type="button" class="jds-iconbtn jds-iconbtn--sm" aria-label="Log medication" data-act="meds-open">${icons.plus()}</button></div>
-        <div class="well__row"><div class="well__rowtext"><div class="well__label">Mood check-in</div></div>
-          <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-act="checkin-open">Check in</button></div></div>`;
+  $("root").innerHTML =
+    `<section class="wl-rail" aria-label="Wellness">${sectionHead("Wellness", "")}${
+      state.loadFailed
+        ? notice("Couldn't load Wellness", "rail-retry")
+        : `<ul class="jds-rows jds-rows--inline">${railRow("Medication", countLine(), button("Log", { act: "meds-open", extra: ' aria-label="Log medication"' }))}${railRow("Mood", "", button("Check in", { act: "checkin-open" }))}</ul>`
+    }</section>`;
   tick();
 }
 
@@ -65,16 +65,19 @@ function paintModal() {
   const host = $("wl-modal");
   if (!state.modal) {
     host.innerHTML = "";
-  } else if (state.modal.kind === "checkin") {
-    host.innerHTML = checkinModalHtml(state.modal.m);
   } else {
-    host.innerHTML = dialogHtml({
-      title: "Medications",
-      closeLabel: "Close",
-      body: medCard({ ...state, med: state.med })
-    });
+    repaintDialog(
+      host,
+      state.modal.kind === "checkin"
+        ? checkinModalHtml(state.modal.m)
+        : dialogHtml({
+            title: "Medication",
+            className: "jds-dialog--scroll-body",
+            closeLabel: "Close",
+            body: medCard({ ...state, inDialog: true })
+          })
+    );
   }
-  host.querySelector(".jds-dialog")?.focus();
   tick();
 }
 
@@ -271,11 +274,13 @@ document.addEventListener("keydown", (event) => {
   }
   const row =
     event.target instanceof Element
-      ? event.target.closest('[role="button"][data-act="dose"]')
+      ? event.target.closest(
+          '[role="button"][data-act="dose"], [role="radio"][data-act="pick-core"]'
+        )
       : null;
   if (row && (event.key === "Enter" || event.key === " ")) {
     event.preventDefault();
-    onAct("dose", row);
+    onAct(row.dataset.act, row);
   }
 });
 

@@ -3,6 +3,9 @@
 ## 0.1.2
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
+- Wellness opens with what is left today: doses, mood and streak.
+- The check-in, medication, export and settings screens have a new, tighter layout on desktop and phone.
+- The trends chart uses the full width of the screen.
 
 ## Unreleased
 

@@ -2,18 +2,6 @@
    PAGE — the frame every screen shares: gutter, width, toolbar, settings
    ===================================================================== */
 
-:root {
-  --page-gutter: 32px;
-  --page-top: 24px;
-  --page-max: 1320px;
-}
-@media (max-width: 720px) {
-  :root {
-    --page-gutter: 16px;
-    --page-top: 16px;
-  }
-}
-
 /* The display face sets a narrow space, so headings get a little back. */
 :is(h1, h2, h3, h4),
 .jds-section-head__title,
@@ -22,6 +10,12 @@
 .jds-empty__title,
 .jds-dialog__title {
   word-spacing: 0.08em;
+}
+
+/* Heads with and without buttons share one height, so side-by-side sections line up. */
+.jds-section-head--center.jds-section-head--rule {
+  box-sizing: border-box;
+  min-height: 43px;
 }
 
 .jds-page {
@@ -69,7 +63,7 @@
 .jds-masthead--field.jds-masthead--compact .jds-masthead__aside {
   flex-direction: row;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-6);
 }
 @media (max-width: 720px) {
   .jds-masthead--field.jds-masthead--compact .jds-masthead__row {
@@ -80,6 +74,7 @@
     font-size: var(--text-2xl);
   }
   .jds-masthead--field.jds-masthead--compact .jds-masthead__aside {
+    gap: var(--space-3);
     justify-content: space-between;
   }
 }
@@ -207,6 +202,8 @@
   .jds-rows--inline > li > .jds-rows__actions {
     flex: none;
     flex-wrap: nowrap;
+  }
+  .jds-rows--inline > li > .jds-rows__actions:has(> .jds-iconbtn) {
     gap: 0;
     margin-right: calc(-1 * var(--space-2));
   }
