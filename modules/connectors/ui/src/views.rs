@@ -131,7 +131,7 @@ pub fn DeleteConfirm(
             </div>
             <div class="jds-dialog__body"><p>{removal_sentence(emails, events)}</p></div>
             <div class="jds-dialog__foot">
-                <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| on_cancel.run(()))>"Cancel"</Button>
+                <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| on_cancel.run(()))>"Cancel"</Button>
                 <Button variant=ButtonVariant::Danger disabled=busy
                     on_click=Callback::new(move |_| on_confirm.run(()))>"Delete connection"</Button>
             </div>

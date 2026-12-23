@@ -3,7 +3,7 @@ import { btn, caption, dialog, field, input } from "./kit.mjs";
 
 const problem = (text) =>
   text ? `<p class="jds-hint jds-hint--error" role="alert">${esc(text)}</p>` : "";
-const cancel = btn("Cancel", "dialog-close", { variant: "secondary" });
+const cancel = btn("Cancel", "dialog-close", { variant: "quiet" });
 
 /** An amount typed into the Amount box. Null when it is not a number above 0. */
 function readQuantity(text) {

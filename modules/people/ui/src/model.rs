@@ -82,6 +82,30 @@ fn confidence<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, 
         .or_else(|| value.as_str().and_then(|s| s.parse().ok()))
         .ok_or_else(|| serde::de::Error::custom("Invalid confidence"))
 }
+
+/// A folder path as shown on screen. An account's own notes folder is stored under its id, so that
+/// part reads "Moss notes".
+pub fn folder_label(path: &str) -> String {
+    path.split('/')
+        .map(|part| {
+            if is_account_id(part) {
+                "Moss notes"
+            } else {
+                part
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn is_account_id(part: &str) -> bool {
+    part.len() == 36
+        && part.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,5 +115,13 @@ mod tests {
         assert_eq!(c.confidence, 0.75);
         assert!(c.destructive());
         assert_eq!(c.detail(), "Merge people · 75% sure");
+    }
+
+    #[test]
+    fn hides_the_account_id_and_keeps_other_names() {
+        let id = "3dcafd6b-17b4-4bf6-9d2e-2c3541c252d4";
+        assert_eq!(folder_label(id), "Moss notes");
+        assert_eq!(folder_label(&format!("{id}/People")), "Moss notes/People");
+        assert_eq!(folder_label("Work/People-2026"), "Work/People-2026");
     }
 }

@@ -107,7 +107,7 @@
   padding: var(--space-2) var(--space-3) var(--space-1);
 }
 .sp-picker__title .jds-btn {
-  margin: 0 0 var(--space-1) calc(-1 * var(--space-3));
+  margin: 0 0 var(--space-1) calc(-1 * var(--btn-sm-inset));
 }
 .sp-picker__heading {
   padding: var(--space-2) var(--space-3) var(--space-1);
@@ -147,7 +147,7 @@
   margin: var(--space-4) 0;
 }
 .sp-browse {
-  margin-left: calc(-1 * var(--space-2));
+  margin-left: calc(-1 * var(--btn-sm-inset));
 }
 .sp-pickgroup {
   margin-top: var(--space-5);
@@ -196,8 +196,13 @@
 .sp-panel__actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: var(--space-2);
+}
+.sp-addsource {
+  padding: var(--space-3) 0 var(--space-4);
+}
+.sp-addsource .jds-field {
+  max-width: 480px;
 }
 .sp-panel:empty {
   display: none;

@@ -146,7 +146,7 @@ export function formView(m) {
         ? `<div class="wl-switchrow"><span class="jds-label">Remind me when a dose is due</span><label class="jds-switch"><input type="checkbox" role="switch" data-mfield="remindersEnabled" aria-label="Remind me when a dose is due"${f.remindersEnabled ? " checked" : ""}><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span></label></div>`
         : ""
     }
-    <div class="wl-formfoot">${error ? `<span class="jds-hint jds-hint--error" role="alert" data-med-error>${esc(error)}</span>` : ""}${m.editingId ? button("Cancel", { act: "med-cancel-edit", size: "md" }) : ""}${button(
+    <div class="wl-formfoot">${error ? `<span class="jds-hint jds-hint--error" role="alert" data-med-error>${esc(error)}</span>` : ""}${m.editingId ? button("Cancel", { act: "med-cancel-edit", variant: "quiet", size: "md" }) : ""}${button(
       m.saving ? "Saving" : m.editingId ? "Save changes" : "Add medication",
       {
         act: "med-save",

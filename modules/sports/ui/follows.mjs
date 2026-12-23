@@ -138,7 +138,7 @@ export function mountFollows({ api, store, onPaint = () => {} }) {
   function paintSummary() {
     clear(summary);
     if (store.follows.length === 0) {
-      summary.append(hint("No teams or leagues yet."));
+      summary.append(hint("No teams or leagues yet"));
       return;
     }
     const chips = h("div", {
@@ -222,7 +222,7 @@ export function mountFollows({ api, store, onPaint = () => {} }) {
       return [
         search.partial
           ? retryHint("No matches yet. Some leagues are still loading.", runSearch)
-          : hint("No matches.")
+          : hint("No matches")
       ];
     const byLeague = new Map();
     for (const team of search.teams)

@@ -149,7 +149,4 @@
   .jds-iconbtn {
     min-width: 44px;
   }
-  .jds-btn--sm:not(.jds-btn--link) {
-    padding-inline: var(--space-4);
-  }
 }

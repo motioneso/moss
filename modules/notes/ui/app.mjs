@@ -92,6 +92,9 @@ function closeDialogs() {
   $("chooser").close();
   $("unlink-confirm").close();
 }
+// An account's own notes folder is named by its id.
+const ACCOUNT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 async function list(path) {
   $("browse-error").textContent = "";
   try {
@@ -110,7 +113,7 @@ async function list(path) {
       button.className = "jds-rows__main";
       const name = document.createElement("span");
       name.className = "jds-rows__title";
-      name.textContent = folder.name;
+      name.textContent = ACCOUNT_ID.test(folder.name) ? "Moss notes" : folder.name;
       button.append(name);
       button.addEventListener("click", () => run(() => list(folder.path)));
       row.append(button);
@@ -119,7 +122,7 @@ async function list(path) {
     if (!result.directories.length) {
       const row = document.createElement("li");
       row.className = "jds-hint";
-      row.textContent = "No folders inside this one.";
+      row.textContent = "No folders inside this one";
       $("directories").append(row);
     }
   } catch (error) {

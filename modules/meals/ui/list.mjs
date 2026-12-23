@@ -332,7 +332,7 @@ export function listScreen(ctx) {
         confirm: true,
         title: "Clear the list?",
         body: "<p>Every item will be removed.</p>",
-        footer: `${btn("Cancel", "dialog-close", { variant: "secondary" })}${btn("Clear list", "confirm-clear", { variant: "danger" })}`
+        footer: `${btn("Cancel", "dialog-close", { variant: "quiet" })}${btn("Clear list", "confirm-clear", { variant: "danger" })}`
       });
     }
     return `<div class="mls-stack">${body}${s.failed && lines.length === 0 ? caption(esc(s.failed), ' role="alert"') : ""}${toast}${dlg}</div>`;

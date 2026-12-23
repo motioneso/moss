@@ -161,7 +161,7 @@ export function openExportDialog({ api, save, today = browserToday(), returnFocu
     );
   }
 
-  const cancel = () => button("Cancel", { variant: "secondary", onclick: close });
+  const cancel = () => button("Cancel", { variant: "quiet", onclick: close });
   const problem = (text) => h("p", { class: "jds-hint jds-hint--error", role: "alert" }, text);
 
   function form() {
@@ -301,7 +301,7 @@ export function openExportDialog({ api, save, today = browserToday(), returnFocu
     }
     return {
       body: loading("Building your export"),
-      foot: [button("Close", { variant: "secondary", onclick: close })]
+      foot: [button("Close", { variant: "quiet", onclick: close })]
     };
   }
 

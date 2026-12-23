@@ -9,7 +9,7 @@ const MACROS = [
   ["fatG", "Fat (g)"]
 ];
 
-const cancel = btn("Cancel", "dialog-close", { variant: "secondary" });
+const cancel = btn("Cancel", "dialog-close", { variant: "quiet" });
 const TIME = /^\d{2}:\d{2}$/;
 
 /** A typed figure. Blank is unknown (null). Undefined means the text is not a figure. */

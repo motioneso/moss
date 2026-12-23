@@ -179,8 +179,8 @@ export function mountSources({ api, store }) {
             h(
               "div",
               { class: "sp-panel__actions" },
-              button("Cancel", { variant: "quiet", disabled: busy, onClick: stopEditing }),
-              button(busy ? "Saving" : "Save", { disabled: busy, onClick: save })
+              button(busy ? "Saving" : "Save", { disabled: busy, onClick: save }),
+              button("Cancel", { variant: "quiet", disabled: busy, onClick: stopEditing })
             )
           )
         : null
@@ -222,8 +222,8 @@ export function mountSources({ api, store }) {
       h(
         "div",
         { class: "sp-panel__actions" },
-        button("Cancel", { variant: "quiet", disabled: saving, onClick: onCancel }),
-        button(saving ? "Saving" : confirmText, { disabled: !ack || saving, onClick: onConfirm })
+        button(saving ? "Saving" : confirmText, { disabled: !ack || saving, onClick: onConfirm }),
+        button("Cancel", { variant: "quiet", disabled: saving, onClick: onCancel })
       )
     );
   }
@@ -384,7 +384,6 @@ export function mountSources({ api, store }) {
         : h(
             "div",
             { class: "sp-panel__actions" },
-            button("Cancel", { variant: "quiet", disabled: anyWorking(), onClick: stopEditing }),
             button(checking ? "Checking" : "Review changes", {
               disabled: anyWorking(),
               onClick: () =>
@@ -399,7 +398,8 @@ export function mountSources({ api, store }) {
                     assignAck = false;
                   }
                 )
-            })
+            }),
+            button("Cancel", { variant: "quiet", disabled: anyWorking(), onClick: stopEditing })
           )
     );
   }

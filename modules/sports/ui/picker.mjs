@@ -287,7 +287,7 @@ export function standingsPicker({
           section.rows.map(renderRow)
         )
       ),
-      rows.length === 0 ? h("span", { role: "status" }, "No leagues available.") : null
+      rows.length === 0 ? h("span", { role: "status" }, "No leagues available") : null
     );
     root.append(popup);
     const currentIndex = rows.findIndex(

@@ -145,16 +145,16 @@ export function addSourceFlow({ api, refresh, onClose }) {
               preview.duplicateOfSourceId ? status("You already have this source.") : null,
               candidateList(candidates),
               formActions(
-                button("Cancel", { variant: "quiet", disabled: busy !== null, onClick: reset }),
                 button(busy === "confirm" ? "Adding" : "Add source", {
                   disabled: busy !== null || !selected,
                   onClick: () => void confirm()
-                })
+                }),
+                button("Cancel", { variant: "quiet", disabled: busy !== null, onClick: reset })
               )
             ]
           : formActions(
-              button("Close", { variant: "quiet", disabled: busy !== null, onClick: onClose }),
-              checkButton
+              checkButton,
+              button("Cancel", { variant: "quiet", disabled: busy !== null, onClick: onClose })
             ),
         added ? status(added) : null
       )

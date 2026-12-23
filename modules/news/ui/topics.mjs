@@ -146,8 +146,8 @@ export function describedTopics({ api, navigate, state, refresh, retryRow }) {
       }),
       error ? failure(error) : null,
       formActions(
-        button("Cancel", { variant: "quiet", disabled: busy !== null, onClick: cancel }),
-        save
+        save,
+        button("Cancel", { variant: "quiet", disabled: busy !== null, onClick: cancel })
       )
     );
   }
@@ -181,7 +181,7 @@ export function describedTopics({ api, navigate, state, refresh, retryRow }) {
           : open
             ? null
             : enabled || !availability
-              ? status("No topics yet.")
+              ? status("No topics yet")
               : null,
         !enabled && availability
           ? gate(describedTopicsGate(availability.webSearchReason), navigate)

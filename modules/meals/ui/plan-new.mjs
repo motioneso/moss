@@ -90,7 +90,7 @@ export function planNewScreen(ctx) {
       `<textarea id="n-note" class="jds-textarea" rows="3" maxlength="1000" data-in="n-note" placeholder="Optional">${esc(f.note)}</textarea>`
     )}${s.problem ? hint(s.problem) : ""}<div class="mls-row">${btn("Start the plan", "start", {
       disabled: s.busy
-    })}${btn("Cancel", "cancel", { variant: "secondary" })}</div></div></div>`;
+    })}${btn("Cancel", "cancel", { variant: "quiet" })}</div></div></div>`;
   }
 
   return {

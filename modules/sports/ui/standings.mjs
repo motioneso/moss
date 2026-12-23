@@ -464,7 +464,7 @@ export function standingsRail({ groups, followed, activeKeys, api, ctx }) {
     } else if (state.loading) {
       body.append(h("div", { class: "jds-load", role: "status" }, "Loading standings"));
     } else {
-      body.append(h("p", { class: "jds-hint" }, "No standings right now."));
+      body.append(h("p", { class: "jds-hint" }, "No standings right now"));
     }
     if (legend.length > 0) {
       body.append(

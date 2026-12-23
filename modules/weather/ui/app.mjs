@@ -70,7 +70,7 @@ function render() {
             .join("")}</ul>`
         : ""
     }
-    ${state.searched && !state.candidates.length ? `<p class="jds-hint" role="status">No places matched that search.</p>` : ""}
+    ${state.searched && !state.candidates.length ? `<p class="jds-hint" role="status">No places matched that search</p>` : ""}
     ${state.note ? `<p class="jds-hint${state.noteTone === "drift" ? " jds-hint--error" : ""}" role="status">${esc(state.note)}</p>` : ""}
   </section>`;
   for (const b of root.querySelectorAll("[data-unit]")) b.onclick = () => setUnit(b.dataset.unit);

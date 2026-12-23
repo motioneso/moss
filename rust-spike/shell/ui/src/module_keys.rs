@@ -104,8 +104,8 @@ fn KeyRow(module: String, key: Key, keys: RwSignal<Vec<Key>>) -> impl IntoView {
             </div>
             <div class="catalog-actions">
                 {move || if editing.get() { view!{
-                    <Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(send)>"Save"</Button>
                     <Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_| { editing.set(false); value.set(String::new()); error.set(None); })>"Cancel"</Button>
+                    <Button variant=ButtonVariant::Primary disabled=pending on_click=Callback::new(send)>"Save"</Button>
                 }.into_any() } else { view!{
                     {if saved { view!{<Badge>"Saved"</Badge>}.into_any() } else { view!{<Badge tone=BadgeTone::Amber>"Not set"</Badge>}.into_any() }}
                     <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| editing.set(true))>{if saved { "Replace" } else { "Add" }}</Button>

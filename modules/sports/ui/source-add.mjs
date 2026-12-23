@@ -18,7 +18,7 @@ export function mountAddSource({ api, store, onAdded, onCancel }) {
   let confirming = false;
   let failure = null;
 
-  const root = h("div", { class: "jds-inset sp-panel" });
+  const root = h("div", { class: "sp-panel sp-addsource" });
   const field = h("input", {
     id: "sp-addsource-input",
     class: "jds-input",
@@ -28,7 +28,7 @@ export function mountAddSource({ api, store, onAdded, onCancel }) {
   const checkBtn = button("Check", { type: "submit", disabled: true });
   const cancelBtn = button("Cancel", { variant: "quiet", onClick: cancel });
   const dynamic = h("div", { class: "sp-panel" });
-  const formActions = h("div", { class: "sp-panel__actions" }, cancelBtn, checkBtn);
+  const formActions = h("div", { class: "sp-panel__actions" }, checkBtn, cancelBtn);
   const form = h(
     "form",
     { class: "sp-panel", id: "sp-addsource-form" },
@@ -115,13 +115,13 @@ export function mountAddSource({ api, store, onAdded, onCancel }) {
     if (text) dynamic.append(errorHint(text));
     if (ready) dynamic.append(candidate());
     clear(formActions).append(
-      cancelBtn,
       addable
         ? button(confirming ? "Adding" : "Add source", {
             disabled: busy() || !accepted,
             onClick: confirm
           })
-        : checkBtn
+        : checkBtn,
+      cancelBtn
     );
     if (focusId) document.getElementById(focusId)?.focus();
   }

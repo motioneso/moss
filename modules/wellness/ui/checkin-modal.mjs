@@ -98,7 +98,7 @@ export function checkinModalHtml(m) {
     <div class="wl-find"><input type="search" class="jds-input" aria-label="Search feelings" placeholder="Search feelings" value="${esc(m.search)}" autocomplete="off" data-field="search"><div class="wl-find__results" data-results hidden></div></div>
     ${feelings}${m.emotion && m.feeling ? detailFields(m) : ""}</div></div>`;
   const footer = `${m.failed ? `<span class="wl-footerror" role="alert">That could not be saved. Try again.</span>` : ""}
-    ${button("Cancel", { act: "modal-close", disabled: m.saving, size: "md" })}
+    ${button("Cancel", { act: "modal-close", variant: "quiet", disabled: m.saving, size: "md" })}
     ${button(m.saving ? "Saving" : m.editing ? "Save changes" : "Save check-in", { act: "checkin-save", variant: "primary", size: "md", disabled: !(m.emotion && m.feeling) || m.saving })}`;
   return dialogHtml({
     title: m.editing ? "Edit check-in" : "Check in",

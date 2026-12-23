@@ -104,7 +104,7 @@ test(
       await reload();
       assert.equal(toggle().checked, false);
       assert.equal(toggle().disabled, false);
-      assert.match($("task-settings-load-message").textContent, /last saved/);
+      assert.match($("task-settings-load-message").textContent, /could not be refreshed/);
       failRead = false;
       enabled = true;
       await reload();

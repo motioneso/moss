@@ -864,10 +864,13 @@
   --page-gutter: 32px;
   --page-top: 24px;
   --page-max: 1320px;
+  /* Side padding of a small button, so a quiet one can line its words up with an edge. */
+  --btn-sm-inset: 12px;
 }
 @media (max-width: 720px) {
   :root {
     --page-gutter: 16px;
     --page-top: 16px;
+    --btn-sm-inset: 16px;
   }
 }

@@ -29,5 +29,5 @@
 }
 /* The quiet button's words line up with the content edge. */
 .notes-picker__at > .jds-btn:last-child {
-  margin-right: calc(-1 * var(--space-3));
+  margin-right: calc(-1 * var(--btn-sm-inset));
 }

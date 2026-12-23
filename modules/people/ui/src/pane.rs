@@ -1,5 +1,5 @@
 use crate::{
-    model::{Candidate, Directory, Person, ReadState},
+    model::{folder_label, Candidate, Directory, Person, ReadState},
     transport,
 };
 use leptos::prelude::*;
@@ -219,7 +219,7 @@ fn Folder(state: State) -> impl IntoView {
             <div class="jds-setting">
                 <span class="jds-setting__label">"Notes folder"<span class="jds-setting__detail people-path">{move || {
                     let folder = state.folder.get();
-                    if folder.loading {"Loading".into()} else {folder.value.flatten().unwrap_or("None chosen".into())}
+                    if folder.loading {"Loading".into()} else {folder.value.flatten().map_or("None chosen".into(), |path| folder_label(&path))}
                 }}</span></span>
                 <div class="jds-setting__control">
                     <Show when=move || state.has_folder()><Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=state.busy() on_click=Callback::new(move |_| state.mutate("PUT", "/people/notes-settings".into(), json!({"folder":null}), "Folder cleared.", None))>"Clear"</Button></Show>
@@ -262,7 +262,7 @@ fn FolderPicker(state: State) -> impl IntoView {
         <DialogHead state title="Choose a notes folder"/>
         <div class="jds-dialog__body people-picker">
             <Show when=move || !at_top.get()><div class="people-picker__at">
-                <span class="jds-caption people-path">{move || state.browse_path.get()}</span>
+                <span class="jds-caption people-path">{move || folder_label(&state.browse_path.get())}</span>
                 <Button variant=ButtonVariant::Quiet size=ButtonSize::Small on_click=Callback::new(move |_| state.browse(String::new()))>"All folders"</Button>
             </div></Show>
             <Notice state in_dialog=true/>
@@ -271,9 +271,9 @@ fn FolderPicker(state: State) -> impl IntoView {
                 if folders.loading { return view! {<Loading text="Loading folders"/>}.into_any(); }
                 if folders.error { return ().into_any(); }
                 let folders = folders.value.unwrap_or_default();
-                if folders.is_empty() { return view! {<p class="jds-hint">{if at_top.get() {"No folders are available."} else {"No folders inside this one."}}</p>}.into_any(); }
+                if folders.is_empty() { return view! {<p class="jds-hint">{if at_top.get() {"No folders are available"} else {"No folders inside this one"}}</p>}.into_any(); }
                 view! {<ul class="jds-rows">{folders.into_iter().map(|directory| view! {<li>
-                    <button type="button" class="jds-rows__main" on:click=move |_| state.browse(directory.path.clone())><span class="jds-rows__title">{directory.name}</span></button>
+                    <button type="button" class="jds-rows__main" on:click=move |_| state.browse(directory.path.clone())><span class="jds-rows__title">{folder_label(&directory.name)}</span></button>
                 </li>}).collect_view()}</ul>}.into_any()
             }}
         </div>

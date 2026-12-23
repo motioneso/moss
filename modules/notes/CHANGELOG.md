@@ -4,6 +4,7 @@
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
 - Notes settings use the same rows as every other settings page. Choosing and unlinking a folder open in dialogs.
+- The folder Moss keeps for you is named Moss notes, where a long account number showed before.
 
 ## 0.1.26
 

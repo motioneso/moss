@@ -42,7 +42,7 @@
   margin-left: auto;
 }
 .mls-head-actions > .jds-popover:last-child > summary {
-  margin-right: calc(-1 * var(--space-3));
+  margin-right: calc(-1 * var(--btn-sm-inset));
 }
 .mls-subbar {
   display: flex;

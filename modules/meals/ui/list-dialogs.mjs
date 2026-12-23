@@ -25,7 +25,7 @@ export function buyText(line) {
 
 const problem = (text) =>
   text ? `<p class="jds-hint jds-hint--error" role="alert">${esc(text)}</p>` : "";
-const cancel = btn("Cancel", "dialog-close", { variant: "secondary" });
+const cancel = btn("Cancel", "dialog-close", { variant: "quiet" });
 
 export function addDialog(form, busy) {
   return dialog({

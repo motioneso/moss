@@ -241,10 +241,16 @@ Screens differ in content. They share one frame.
 | Date and time     | "Today 14:05", "Yesterday 09:30", "Mon, Dec 21", in the reader's own locale and 12 or 24 hour clock. No zone names. Modules use `momentText` and `clockText` from the guest bridge, shell screens use `crate::dates` |
 | Explanatory lines | None. Keep a line only when the person needs it to choose, or when it reports a fault                                                                                                                                |
 
+### Forms in the page
+
+- A form is at most 480px wide and has no box around it, unless it opens under a row in a list.
+- Its buttons start at the left edge, primary first and a quiet Cancel after it.
+- Controls at the right end of a setting row keep the dialog order, quiet Cancel first and primary last.
+
 ### Dialogs
 
 - Head, body, foot. The close button sits inside `.jds-dialog__heading`, after the title.
-- The foot starts with a secondary Cancel and ends with the primary or danger button.
+- The foot starts with a quiet Cancel and ends with the primary or danger button.
 - A dialog with several parts titles each with an `h3` in the shared section style. A dangerous part comes last, under a hairline.
 - A confirmation is titled with a question, such as "Delete the plan?". It has no close button in its head. Escape and the backdrop still close it.
 - Details of a record open in a centred dialog and never replace the page.

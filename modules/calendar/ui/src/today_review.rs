@@ -54,7 +54,7 @@ pub(crate) fn Review(ctl: Controller, on_close: Callback<()>) -> impl IntoView {
                     <div class="plan-review__changes"><h3 class="plan-review__changes-title">"What will change"</h3>
                         {move|| {
                             let s=state.get();let selected=model::selection(s.plan(),&s.choices,false);
-                            if selected.is_empty() {view! {<p class="plan-review__empty">"No changes selected."</p>}.into_any()}
+                            if selected.is_empty() {view! {<p class="plan-review__empty">"No changes selected"</p>}.into_any()}
                             else {view! {<ul>{selected.iter().map(|id| {
                                 let b=model::blocks(s.plan()).iter().find(|b|b["id"]==*id).unwrap();
                                 let item=rows.iter().find(|i|i.id==format!("block:{id}"));

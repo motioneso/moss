@@ -420,7 +420,7 @@ export function renderSettings(
             customSources.length > 0
               ? rows(customSources.map(sourceRow))
               : enabled && !open
-                ? status("No sources of your own yet.")
+                ? status("No sources of your own yet")
                 : null,
             !enabled ? gate(ADD_SOURCE_GATE, navigate) : null,
             removeSourceFailed ? failure("That source could not be removed. Try again.") : null,

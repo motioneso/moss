@@ -290,7 +290,7 @@ export function planScreen(ctx) {
   }
 
   function dialogs(p, lockedText) {
-    const cancel = btn("Cancel", "dialog-close", { variant: "secondary" });
+    const cancel = btn("Cancel", "dialog-close", { variant: "quiet" });
     if (s.dialog === "regen") {
       return dialog({
         id: "mls-regen",

@@ -113,6 +113,7 @@ export function storyPreferences({ api, refreshOverview, locale }) {
                 }
               }),
               formActions(
+                button(mine ? "Saving" : "Save", { size: "sm", type: "submit", disabled: mine }),
                 button("Cancel", {
                   variant: "quiet",
                   size: "sm",
@@ -121,8 +122,7 @@ export function storyPreferences({ api, refreshOverview, locale }) {
                     editingId = null;
                     paint();
                   }
-                }),
-                button(mine ? "Saving" : "Save", { size: "sm", type: "submit", disabled: mine })
+                })
               )
             )
           : null,

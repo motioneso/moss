@@ -4,6 +4,7 @@
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
 - People settings use the same rows as every other settings page. Adding and renaming a person and choosing a folder open in dialogs.
+- The folder Moss keeps for you is named Moss notes, where a long account number showed before.
 
 ## 0.1.1
 
