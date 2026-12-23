@@ -12,6 +12,7 @@
   min-height: 0;
   --cal-gutter: 60px;
   --cal-inset: var(--page-gutter);
+  --cal-days: 1;
   min-width: 0;
   container-type: inline-size;
 }
@@ -138,7 +139,7 @@
 .cal-tg__allday,
 .cal-tg__body {
   display: grid;
-  grid-template-columns: var(--cal-gutter) repeat(var(--cal-days, 1), minmax(0, 1fr));
+  grid-template-columns: var(--cal-gutter) repeat(var(--cal-days), minmax(0, 1fr));
 }
 
 .cal-tg__head,
