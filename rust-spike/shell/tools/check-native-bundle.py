@@ -160,7 +160,7 @@ try:
                     assert time.monotonic() < deadline, name + ' screen did not load'
                     time.sleep(1)
 
-            screen('/today', 'Nothing on the schedule yet.', 'today')
+            screen('/today', 'Nothing on the schedule', 'today')
             # Standalone screens have a second sandboxed iframe which this browser's
             # accessibility snapshot omits. Inspect their real screenshots manually.
             print('PASS: real Today panels rendered without busy read error cards', flush=True)

@@ -1,7 +1,7 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { connectModuleFrame } from "./host-bridge.mjs";
+import { connectModuleFrame, readScreen } from "./host-bridge.mjs";
 import { moduleClient } from "./guest-bridge.mjs";
 function setup({
   loadsBeforeConnect = 0,
@@ -733,4 +733,19 @@ test("stamps read as today, yesterday or a short date on the chosen clock", asyn
   } finally {
     delete globalThis.document;
   }
+});
+
+test("a screen address is asked for again while modules start, then given up on", async () => {
+  const answers = [503, 429, 200];
+  const asked = [];
+  const read = async (address) => {
+    asked.push(address);
+    return { status: answers.shift() ?? 503 };
+  };
+  const reply = await readScreen("tasks", "/today", { read, pause: 0 });
+  assert.equal(reply.status, 200);
+  assert.equal(asked.length, 3);
+  assert.equal(asked[0], "/api/modules/tasks/screen?path=%2Ftoday");
+  assert.equal((await readScreen("tasks", "/today", { read, pause: 0, tries: 2 })).status, 503);
+  assert.equal(asked.length, 6);
 });

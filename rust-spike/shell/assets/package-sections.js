@@ -1,6 +1,11 @@
 /* global document, location, MutationObserver */
 // The shell embeds verified package screens; the package owns its section's content and actions.
-import { openModuleFrame, pageTheme } from "/module-shared/host-bridge.mjs";
+import {
+  failureLine,
+  openModuleFrame,
+  pageTheme,
+  readScreen
+} from "/module-shared/host-bridge.mjs";
 
 const active = new Map();
 async function mount(slot) {
@@ -11,9 +16,7 @@ async function mount(slot) {
     dispose();
     slot.replaceChildren();
     try {
-      const response = await fetch(
-        `/api/modules/${encodeURIComponent(moduleId)}/screen?path=${encodeURIComponent(slot.dataset.screenPath)}`
-      );
+      const response = await readScreen(moduleId, slot.dataset.screenPath);
       // Optional packages without this screen occupy no space.
       if (response.status === 404) return;
       if (!response.ok) throw new Error();
@@ -77,23 +80,9 @@ async function mount(slot) {
       };
     } catch {
       if (!slot.isConnected) return;
-      const empty = document.createElement("div");
-      empty.className = "jds-empty";
-      empty.setAttribute("role", "status");
-      empty.dataset.errorCode = `${moduleId}_today_unavailable`;
-      const title = document.createElement("div");
-      title.className = "jds-empty__title";
-      title.textContent = "This section could not be loaded";
-      const actions = document.createElement("div");
-      actions.className = "jds-empty__actions";
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.className = "jds-btn jds-btn--secondary";
-      retry.textContent = "Try again";
-      retry.onclick = load;
-      actions.append(retry);
-      empty.append(title, actions);
-      slot.replaceChildren(empty);
+      const line = failureLine(`${slot.dataset.sectionName} could not be loaded.`, load);
+      line.dataset.errorCode = `${moduleId}_today_unavailable`;
+      slot.replaceChildren(line);
     }
   }
   await load();

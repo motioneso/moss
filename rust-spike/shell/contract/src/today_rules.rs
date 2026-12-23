@@ -378,30 +378,6 @@ pub fn eyebrow(mode: Mode, name: &str, hour: u32, morning_on: bool) -> String {
     }
 }
 
-/// What the quiet-line rule reads once every personal source has loaded.
-#[derive(Clone, Copy)]
-pub struct QuietInput {
-    pub mode: Mode,
-    pub tasks_loaded: bool,
-    pub briefing_loaded: bool,
-    pub open_top_level: usize,
-    pub morning_readable: bool,
-    pub evening_summary: bool,
-}
-
-/// True when the one quiet line stands in for the empty personal sections.
-pub fn quiet_line_shows(input: &QuietInput) -> bool {
-    input.mode == Mode::Day
-        && input.tasks_loaded
-        && input.briefing_loaded
-        && !input.morning_readable
-        && input.open_top_level == 0
-        && !input.evening_summary
-}
-
-pub const QUIET_LINE: &str =
-    "Nothing else yet today: no briefing, nothing pressing, and no evening review.";
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -626,35 +602,6 @@ mod tests {
             eyebrow(Mode::Evening, "", 20, true),
             "Good evening / Evening wind-down"
         );
-    }
-
-    #[test]
-    fn the_quiet_line_needs_every_source_loaded_and_empty() {
-        let empty = QuietInput {
-            mode: Mode::Day,
-            tasks_loaded: true,
-            briefing_loaded: true,
-            open_top_level: 0,
-            morning_readable: false,
-            evening_summary: false,
-        };
-        assert!(quiet_line_shows(&empty));
-        assert!(!quiet_line_shows(&QuietInput {
-            open_top_level: 1,
-            ..empty
-        }));
-        assert!(!quiet_line_shows(&QuietInput {
-            tasks_loaded: false,
-            ..empty
-        }));
-        assert!(!quiet_line_shows(&QuietInput {
-            morning_readable: true,
-            ..empty
-        }));
-        assert!(!quiet_line_shows(&QuietInput {
-            mode: Mode::Evening,
-            ..empty
-        }));
     }
 
     #[test]

@@ -1,3 +1,4 @@
+/* global document */
 /** The theme a page is showing now, read from its root element. */
 export function pageTheme(root) {
   return {
@@ -268,6 +269,31 @@ export function connectModuleFrame(
  * No token is sent to a replacement document; every later load still revokes the bridge.
  * Signed initial package code is trusted to hold its token, like its private reply ports.
  */
+// Reads where a module's screen lives, waiting while the server is busy or still starting modules.
+export async function readScreen(moduleId, path, options = {}) {
+  const { read = fetch, tries = 20, pause = 500, ...init } = options;
+  const address = `/api/modules/${encodeURIComponent(moduleId)}/screen?path=${encodeURIComponent(path)}`;
+  for (let left = tries; ; left -= 1) {
+    const response = await read(address, { credentials: "same-origin", ...init });
+    if (![429, 503].includes(response.status) || left <= 0) return response;
+    await new Promise((done) => setTimeout(done, pause));
+  }
+}
+
+// One failure line inside a section, with "Try again" at its end.
+export function failureLine(message, retry) {
+  const line = document.createElement("p");
+  line.className = "jds-hint jds-hint--error";
+  line.setAttribute("role", "alert");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "jds-btn jds-btn--link";
+  button.textContent = "Try again";
+  button.onclick = retry;
+  line.append(`${message} `, button);
+  return line;
+}
+
 export function openModuleFrame(frame, moduleId, verifiedSrc, callbacks) {
   const hostWindow = callbacks.hostWindow ?? globalThis.window;
   const url = new URL(verifiedSrc, hostWindow.location.href);

@@ -1,5 +1,10 @@
 /* global HTMLElement, customElements, document */
-import { openModuleFrame, pageTheme } from "/module-shared/host-bridge.mjs";
+import {
+  failureLine,
+  openModuleFrame,
+  pageTheme,
+  readScreen
+} from "/module-shared/host-bridge.mjs";
 
 // Only the shell owns the signed-in requests. The package owns the Goals markup.
 class GoalsToday extends HTMLElement {
@@ -14,7 +19,7 @@ class GoalsToday extends HTMLElement {
   }
   async open(signal) {
     try {
-      const response = await fetch("/api/modules/goals/screen?path=%2Fgoals%2Ftoday", { signal });
+      const response = await readScreen("goals", "/goals/today", { signal });
       if (response.status === 404) return; // Package not installed.
       if (!response.ok) throw new Error();
       const screen = await response.json();
@@ -57,11 +62,12 @@ class GoalsToday extends HTMLElement {
       });
     } catch {
       if (signal.aborted) return;
-      const text = document.createElement("p");
-      text.className = "jds-hint";
-      text.setAttribute("role", "status");
-      text.textContent = "Your goals could not be loaded. Reload Today to try again.";
-      this.replaceChildren(text);
+      this.replaceChildren(
+        failureLine("Goals could not be loaded.", () => {
+          this.replaceChildren();
+          void this.open(signal);
+        })
+      );
     }
   }
 }

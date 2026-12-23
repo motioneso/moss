@@ -64,12 +64,8 @@ pub struct BriefingState {
     pub morning_on: bool,
     /// True once the evening wind-down has started for the person.
     pub evening: bool,
-    /// A readable morning briefing exists for today.
-    pub morning_readable: bool,
     /// "Prepared 06:58" for that briefing.
     pub prepared: Option<String>,
-    /// Today's evening run has a summary.
-    pub evening_summary: bool,
 }
 
 fn clock_text(instant: &str, zone: Option<&str>) -> Option<String> {
@@ -137,14 +133,10 @@ pub async fn load_state(zone: Option<&str>) -> BriefingState {
             .max_by_key(|r| js_sys::Date::parse(&r.created_at) as i64),
         _ => None,
     };
-    state.morning_readable = latest
+    state.prepared = latest
         .as_ref()
-        .is_some_and(|r| !r.summary_text.trim().is_empty());
-    if state.morning_readable {
-        state.prepared = latest
-            .as_ref()
-            .and_then(|r| clock_text(&r.created_at, zone));
-    }
+        .filter(|r| !r.summary_text.trim().is_empty())
+        .and_then(|r| clock_text(&r.created_at, zone));
     state.note = hero_note(
         &defs,
         latest.as_ref(),
@@ -159,10 +151,6 @@ pub async fn load_state(zone: Option<&str>) -> BriefingState {
             .and_then(moss_shell_contract::hero_note::parse_target_minutes)
             .unwrap_or(19 * 60);
         state.evening = now_minutes >= target;
-        state.evening_summary = runs_today(e, today, zone)
-            .await
-            .iter()
-            .any(|r| !r.summary_text.trim().is_empty());
     }
     state
 }

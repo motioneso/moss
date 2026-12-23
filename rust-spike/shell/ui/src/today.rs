@@ -49,7 +49,6 @@ pub fn TodayPage() -> impl IntoView {
 
     // Memos keep the module slots mounted across refreshes, so an open dialog survives.
     let wellness = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.wellness));
-    let quiet = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.quiet_line));
 
     view! {
         <div class="jds-page">
@@ -66,20 +65,13 @@ pub fn TodayPage() -> impl IntoView {
             }}
             <div class="jds-today">
                 <div class="jds-today__main" id="your-day">
-                    <div data-module-section="calendar" data-screen-path="/today"></div>
-                    {move || quiet.get().then(|| view! {
-                        <section aria-label="Your day so far">
-                            <p class="jds-hint" role="status">
-                                {moss_shell_contract::today_rules::QUIET_LINE}
-                            </p>
-                        </section>
-                    })}
-                    <div data-module-section="commitments" data-screen-path="/today"></div>
-                    <div id="needs-you" data-module-section="briefings" data-screen-path="/today"></div>
+                    <div data-module-section="calendar" data-section-name="Your day" data-screen-path="/today"></div>
+                    <div data-module-section="commitments" data-section-name="Commitments" data-screen-path="/today"></div>
+                    <div id="needs-you" data-module-section="briefings" data-section-name="Needs you" data-screen-path="/today"></div>
                 </div>
                 <aside class="jds-today__rail" id="quick-actions" aria-label="Quick actions and goals">
                     {move || wellness.get().then(|| view! {
-                        <div data-module-section="wellness" data-screen-path="/today"></div>
+                        <div data-module-section="wellness" data-section-name="Wellness" data-screen-path="/today"></div>
                     })}
                     <EmailRefresh />
                     <moss-goals-today id="goals"></moss-goals-today>

@@ -1,7 +1,7 @@
 /* global document, location, window, FileReader */
 // Parent page for a module screen. The signed-in session stays here; the sandboxed frame
 // reaches its own module routes only through this bridge.
-import { openModuleFrame, pageTheme } from "/module-shared/host-bridge.mjs";
+import { openModuleFrame, pageTheme, readScreen } from "/module-shared/host-bridge.mjs";
 
 const params = new URLSearchParams(location.search);
 const moduleId = params.get("module") ?? "";
@@ -108,10 +108,7 @@ async function request(method, path, body) {
 }
 
 try {
-  const reply = await fetch(
-    `/api/modules/${encodeURIComponent(moduleId)}/screen?path=${encodeURIComponent(screenPath)}`,
-    { credentials: "same-origin" }
-  );
+  const reply = await readScreen(moduleId, screenPath);
   if (!reply.ok) throw new Error();
   const screen = await reply.json();
   // The signed-in page around this one holds the live theme. Opened alone, this page has its own.

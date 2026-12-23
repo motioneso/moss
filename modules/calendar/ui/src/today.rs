@@ -203,7 +203,7 @@ fn LoadedToday(
         {move||if !snapshot.get().items().is_empty() {
             view! {<Schedule snapshot=snapshot.get() />}.into_any()
         } else if notice.get().is_none() {
-            view! {<div class="jds-empty"><div class="jds-empty__title">"Nothing on the schedule"</div></div>}.into_any()
+            view! {<p class="jds-hint">"Nothing on the schedule"</p>}.into_any()
         } else {
             ().into_any()
         }}

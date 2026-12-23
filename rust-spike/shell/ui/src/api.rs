@@ -14,12 +14,18 @@ fn trouble(status: u16) -> String {
     format!("Moss had a problem ({status}). Try again.")
 }
 
-/// A read, asked again while the server is busy with other panels.
+/// Whether a module read should be asked again: the server is busy with other panels, or it
+/// has just started and its modules are not up yet.
+fn try_again(path: &str, status: u16) -> bool {
+    status == 429 || (status == 503 && path.starts_with("/api/m/"))
+}
+
+/// A read, asked again while the server is busy or still starting.
 async fn read(path: &str) -> Result<gloo_net::http::Response, String> {
     let mut tries = 0;
     loop {
         let response = Request::get(path).send().await.map_err(unreachable)?;
-        if response.status() != 429 || tries == 20 {
+        if !try_again(path, response.status()) || tries == 20 {
             return Ok(response);
         }
         tries += 1;
@@ -100,7 +106,7 @@ pub async fn module_navigation_state() -> (Vec<ModuleNav>, bool) {
 /// GET a JSON route that belongs to an optional package. A 404 means the package is not
 /// installed and gives `Ok(None)`. Any other failure is an error.
 pub async fn get_optional<T: DeserializeOwned>(path: &str) -> Result<Option<T>, String> {
-    let response = Request::get(path).send().await.map_err(unreachable)?;
+    let response = read(path).await?;
     if response.status() == 404 {
         return Ok(None);
     }
@@ -506,4 +512,17 @@ pub async fn patch_notifications(path: &str) -> Result<(), String> {
         return Err(trouble(response.status()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::try_again;
+
+    #[test]
+    fn only_a_busy_or_starting_server_is_asked_again() {
+        assert!(try_again("/api/shell", 429));
+        assert!(try_again("/api/m/tasks/tasks", 503));
+        assert!(!try_again("/api/agents", 503));
+        assert!(!try_again("/api/m/tasks/tasks", 500));
+    }
 }
