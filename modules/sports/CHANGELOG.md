@@ -7,6 +7,7 @@
 - ESPN photos, team badges and league logos show on the Sports screens again.
 - Standings show the winning percentage for leagues that have no points.
 - The Sports page asks up to three more times when its first request fails, before it says so.
+- A picture gets a second try before the page shows without it.
 - Sports settings use the same rows, forms and buttons as the rest of Settings.
 
 ## 0.1.1

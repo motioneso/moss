@@ -3,7 +3,10 @@
 
 const MAX_AT_ONCE = 4;
 
-export function createImages(api, { onSettled = () => {}, onFail = () => {} } = {}) {
+export function createImages(
+  api,
+  { onSettled = () => {}, onFail = () => {}, retryMs = 1500 } = {}
+) {
   const cache = new Map();
   const failed = new Set();
   const waiting = [];
@@ -11,6 +14,13 @@ export function createImages(api, { onSettled = () => {}, onFail = () => {} } = 
   // Each part of the page that shows pictures. A picture may be wanted in more than one.
   const roots = new Set();
   let active = 0;
+
+  // A busy server can drop one request, so a picture gets a second try.
+  const load = (url) =>
+    api
+      .picture(url)
+      .catch(() => new Promise((next) => setTimeout(next, retryMs)))
+      .then((dataUrl) => dataUrl ?? api.picture(url));
 
   function each(url, act) {
     for (const root of roots) {
@@ -24,8 +34,7 @@ export function createImages(api, { onSettled = () => {}, onFail = () => {} } = 
     while (active < MAX_AT_ONCE && waiting.length > 0) {
       const url = waiting.shift();
       active += 1;
-      api
-        .picture(url)
+      load(url)
         .then((dataUrl) => {
           cache.set(url, dataUrl);
           each(url, (img) => {

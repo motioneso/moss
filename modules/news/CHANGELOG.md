@@ -7,6 +7,7 @@
 - The News block on Today uses the same story layout.
 - News settings use the shared switches, lists and forms.
 - A new account sees News loading until its first stories arrive.
+- A story picture gets a second try before the story shows without it.
 
 ## 0.1.3
 
