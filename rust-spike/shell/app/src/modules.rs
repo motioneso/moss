@@ -1241,6 +1241,20 @@ struct Api {
     asset_slots: Arc<tokio::sync::Semaphore>,
 }
 
+/// How long a request waits for a free slot. One screen can ask for more at once than there are
+/// slots, so a short queue keeps its sections and pictures from failing.
+const SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+async fn turn(
+    slots: &Arc<tokio::sync::Semaphore>,
+    wait: std::time::Duration,
+) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    tokio::time::timeout(wait, slots.clone().acquire_owned())
+        .await
+        .ok()?
+        .ok()
+}
+
 async fn dispatch(
     State(api): State<Arc<Api>>,
     Extension(access): Extension<AccessContext>,
@@ -1261,7 +1275,7 @@ async fn dispatch(
     else {
         return crate::module_admin::say(StatusCode::SERVICE_UNAVAILABLE, &starting_message());
     };
-    let Ok(slot) = api.slots.clone().try_acquire_owned() else {
+    let Some(slot) = turn(&api.slots, SLOT_WAIT).await else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
     // A binary body never enters the module. It is staged under a fresh request id and the route
@@ -1658,5 +1672,19 @@ mod tests {
         });
         println!("PHASE8 connector opened={ok}");
         assert!(ok, "the connector credential did not open");
+    }
+
+    #[tokio::test]
+    async fn a_request_waits_for_a_free_slot_and_gives_up_after_the_limit() {
+        let slots = Arc::new(tokio::sync::Semaphore::new(1));
+        let short = std::time::Duration::from_millis(30);
+        let held = turn(&slots, short).await.expect("the first slot is free");
+        assert!(turn(&slots, short).await.is_none());
+        let waiting = {
+            let slots = slots.clone();
+            tokio::spawn(async move { turn(&slots, std::time::Duration::from_secs(5)).await })
+        };
+        drop(held);
+        assert!(waiting.await.unwrap().is_some());
     }
 }
