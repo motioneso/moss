@@ -35,11 +35,18 @@ fn manifest(wav_len: u64, destination: Value, id: &str) -> Value {
 
 #[test]
 fn error_codes_match_the_report() {
-    let report = std::fs::read_to_string(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/superpowers/specs/2026-11-11-rust-phase5-meetings-part1-report.md"),
-    )
+    let report = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/superpowers/specs/2026-11-11-rust-phase5-meetings-part1-report.md"
+    ))
     .expect("report");
-    let section = report.split("## Part 8").nth(1).expect("part 8 section").split("\n## Part 9").next().unwrap();
+    let section = report
+        .split("## Part 8")
+        .nth(1)
+        .expect("part 8 section")
+        .split("\n## Part 9")
+        .next()
+        .unwrap();
     let listed: Vec<&str> = section
         .lines()
         .filter_map(|l| l.strip_prefix("| `"))
@@ -55,18 +62,36 @@ fn error_codes_match_the_report() {
 #[test]
 fn wav_header_rules() {
     let good = wav(16000);
-    assert_eq!(wav_duration(&good[..44], good.len() as u64, 120_000), Ok(1000));
+    assert_eq!(
+        wav_duration(&good[..44], good.len() as u64, 120_000),
+        Ok(1000)
+    );
     let mut bad = good.clone();
     bad[0] = b'X';
-    assert_eq!(wav_duration(&bad[..44], bad.len() as u64, 120_000), Err(Invalid(400)));
+    assert_eq!(
+        wav_duration(&bad[..44], bad.len() as u64, 120_000),
+        Err(Invalid(400))
+    );
     let mut stereo = good.clone();
     stereo[22] = 2;
-    assert_eq!(wav_duration(&stereo[..44], stereo.len() as u64, 120_000), Err(Invalid(400)));
+    assert_eq!(
+        wav_duration(&stereo[..44], stereo.len() as u64, 120_000),
+        Err(Invalid(400))
+    );
     let mut size = good.clone();
     size[40] ^= 1;
-    assert_eq!(wav_duration(&size[..44], size.len() as u64, 120_000), Err(Invalid(400)));
-    assert_eq!(wav_duration(&good[..43], good.len() as u64, 120_000), Err(Invalid(400)));
-    assert_eq!(wav_duration(&good[..44], good.len() as u64, 999), Err(Invalid(413)));
+    assert_eq!(
+        wav_duration(&size[..44], size.len() as u64, 120_000),
+        Err(Invalid(400))
+    );
+    assert_eq!(
+        wav_duration(&good[..43], good.len() as u64, 120_000),
+        Err(Invalid(400))
+    );
+    assert_eq!(
+        wav_duration(&good[..44], good.len() as u64, 999),
+        Err(Invalid(413))
+    );
 }
 
 #[test]
@@ -75,21 +100,57 @@ fn manifest_limits_and_identity() {
     let ok = parse_upload(&manifest(44 + 32_000, meeting.clone(), "1234567890_abc")).unwrap();
     assert_eq!(ok.duration_ms, 1000);
     assert_eq!(ok.fingerprint.len(), 64);
-    assert_eq!(ok.fingerprint, parse_upload(&manifest(44 + 32_000, meeting.clone(), "1234567890_abc")).unwrap().fingerprint);
-    assert_ne!(ok.fingerprint, parse_upload(&manifest(44 + 64_000, meeting.clone(), "1234567890_abc")).unwrap().fingerprint);
+    assert_eq!(
+        ok.fingerprint,
+        parse_upload(&manifest(44 + 32_000, meeting.clone(), "1234567890_abc"))
+            .unwrap()
+            .fingerprint
+    );
+    assert_ne!(
+        ok.fingerprint,
+        parse_upload(&manifest(44 + 64_000, meeting.clone(), "1234567890_abc"))
+            .unwrap()
+            .fingerprint
+    );
     // Over the meeting duration limit is 413, a non-multiple of 32 bytes is 400.
-    assert_eq!(parse_upload(&manifest(44 + 32 * 7_200_001, meeting.clone(), "1234567890_abc")), Err(Invalid(413)));
-    assert_eq!(parse_upload(&manifest(44 + 33, meeting.clone(), "1234567890_abc")), Err(Invalid(400)));
-    assert_eq!(parse_upload(&manifest(WAV_MAX + 1, meeting.clone(), "1234567890_abc")), Err(Invalid(413)));
-    assert_eq!(parse_upload(&manifest(44 + 32_000, meeting.clone(), "bad id")), Err(Invalid(400)));
+    assert_eq!(
+        parse_upload(&manifest(
+            44 + 32 * 7_200_001,
+            meeting.clone(),
+            "1234567890_abc"
+        )),
+        Err(Invalid(413))
+    );
+    assert_eq!(
+        parse_upload(&manifest(44 + 33, meeting.clone(), "1234567890_abc")),
+        Err(Invalid(400))
+    );
+    assert_eq!(
+        parse_upload(&manifest(WAV_MAX + 1, meeting.clone(), "1234567890_abc")),
+        Err(Invalid(413))
+    );
+    assert_eq!(
+        parse_upload(&manifest(44 + 32_000, meeting.clone(), "bad id")),
+        Err(Invalid(400))
+    );
     let mut extra = manifest(44 + 32_000, meeting.clone(), "1234567890_abc");
     extra["extra"] = json!(1);
     assert_eq!(parse_upload(&extra), Err(Invalid(400)));
     // A voice request needs an amsg_ id and ends at 120 seconds.
     let voice = json!({"intent": "voice-request", "enablementId": ENABLEMENT, "capturedAt": null});
-    assert!(parse_upload(&manifest(44 + 32_000, voice.clone(), "amsg_1234567890_abc")).unwrap().voice_mode);
-    assert_eq!(parse_upload(&manifest(44 + 32_000, voice.clone(), "1234567890_abc")), Err(Invalid(400)));
-    assert_eq!(parse_upload(&manifest(44 + 32 * 120_001, voice, "amsg_1234567890_abc")), Err(Invalid(413)));
+    assert!(
+        parse_upload(&manifest(44 + 32_000, voice.clone(), "amsg_1234567890_abc"))
+            .unwrap()
+            .voice_mode
+    );
+    assert_eq!(
+        parse_upload(&manifest(44 + 32_000, voice.clone(), "1234567890_abc")),
+        Err(Invalid(400))
+    );
+    assert_eq!(
+        parse_upload(&manifest(44 + 32 * 120_001, voice, "amsg_1234567890_abc")),
+        Err(Invalid(413))
+    );
 }
 
 #[test]
@@ -124,7 +185,10 @@ fn packet_framing() {
 fn sidecar_reading() {
     let text = br#"{"record":["1700000000","start"]},{"btn":["1700000001","1"]},{"btn":["1700000500000","1"]},{"duration":["1700000002","4000"]},{"record":["1700000004","end"]}"#;
     let s = sidecar_metadata(text, 4000, SIDECAR_MAX, SIDECAR_MAX).unwrap();
-    assert_eq!((s.start_ms, s.end_ms, s.recorded_duration_ms), (1_700_000_000_000, 1_700_000_004_000, 4000));
+    assert_eq!(
+        (s.start_ms, s.end_ms, s.recorded_duration_ms),
+        (1_700_000_000_000, 1_700_000_004_000, 4000)
+    );
     assert_eq!(s.bookmarks_ms, vec![1000]);
     assert!(sidecar_metadata(b"", 1, SIDECAR_MAX, 9).is_err());
     assert!(sidecar_metadata(br#"{"record":["1","start"]}"#, 1, SIDECAR_MAX, 9).is_err());
@@ -134,11 +198,29 @@ fn sidecar_reading() {
 
 #[test]
 fn voice_rules() {
-    let inv = vec!["amsg_1234567890_a".to_owned(), "amsg_1234567890_b".to_owned()];
-    let on = Enablement { enabled: true, inventory: &inv };
+    let inv = vec![
+        "amsg_1234567890_a".to_owned(),
+        "amsg_1234567890_b".to_owned(),
+    ];
+    let on = Enablement {
+        enabled: true,
+        inventory: &inv,
+    };
     assert_eq!(admit(Some(&on), "amsg_1234567890_c"), Ok(()));
-    assert_eq!(admit(Some(&on), "amsg_1234567890_b"), Err(INELIGIBLE_BASELINE));
-    assert_eq!(admit(Some(&Enablement { enabled: false, inventory: &inv }), "x"), Err(INELIGIBLE_DISABLED));
+    assert_eq!(
+        admit(Some(&on), "amsg_1234567890_b"),
+        Err(INELIGIBLE_BASELINE)
+    );
+    assert_eq!(
+        admit(
+            Some(&Enablement {
+                enabled: false,
+                inventory: &inv
+            }),
+            "x"
+        ),
+        Err(INELIGIBLE_DISABLED)
+    );
     assert_eq!(admit(None, "x"), Err(INELIGIBLE_DISABLED));
     assert!(automatic(Some(2000), 1000, 3000, 2500, 2900));
     assert!(!automatic(Some(900), 1000, 3000, 900, 2900));
@@ -147,10 +229,22 @@ fn voice_rules() {
     assert!(!automatic(None, 1000, 3000, 2000, 2500));
     let now = 10_000_000;
     assert_eq!(hand_off_state(false, true, Some(now), now), State::NoSpeech);
-    assert_eq!(hand_off_state(true, true, Some(now - 1000), now), State::Queued);
-    assert_eq!(hand_off_state(true, false, Some(now - 1000), now), State::ReadyToSend);
-    assert_eq!(hand_off_state(true, true, Some(now - AUTOMATIC_MAX_AGE_MS - 1), now), State::ReadyToSend);
-    assert_eq!(hand_off_state(true, true, Some(now + 1), now), State::ReadyToSend);
+    assert_eq!(
+        hand_off_state(true, true, Some(now - 1000), now),
+        State::Queued
+    );
+    assert_eq!(
+        hand_off_state(true, false, Some(now - 1000), now),
+        State::ReadyToSend
+    );
+    assert_eq!(
+        hand_off_state(true, true, Some(now - AUTOMATIC_MAX_AGE_MS - 1), now),
+        State::ReadyToSend
+    );
+    assert_eq!(
+        hand_off_state(true, true, Some(now + 1), now),
+        State::ReadyToSend
+    );
     assert_eq!(hand_off_state(true, true, None, now), State::ReadyToSend);
 }
 
@@ -165,18 +259,26 @@ fn enablement_request() {
     assert!(parse_enablement(&dup).is_none());
     let bad = json!({"version": 2, "sourceDeviceId": DEVICE, "requestKey": KEY, "recordingIds": ["nope"]});
     assert!(parse_enablement(&bad).is_none());
-    let loose = json!({"version": 2, "sourceDeviceId": DEVICE, "requestKey": "k", "recordingIds": []});
+    let loose =
+        json!({"version": 2, "sourceDeviceId": DEVICE, "requestKey": "k", "recordingIds": []});
     assert!(parse_enablement(&loose).is_none());
 }
 
 #[test]
 fn capture_error_codes_match_the_report() {
     use moss_meetings_module::capture_errors::CaptureCode;
-    let report = std::fs::read_to_string(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/superpowers/specs/2026-11-11-rust-phase5-meetings-part1-report.md"),
-    )
+    let report = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/superpowers/specs/2026-11-11-rust-phase5-meetings-part1-report.md"
+    ))
     .expect("report");
-    let section = report.split("## Part 9").nth(1).expect("part 9 section").split("\n## Part 10").next().unwrap();
+    let section = report
+        .split("## Part 9")
+        .nth(1)
+        .expect("part 9 section")
+        .split("\n## Part 10")
+        .next()
+        .unwrap();
     let mut got: Vec<&str> = section
         .lines()
         .filter_map(|l| l.strip_prefix("| `"))
@@ -191,13 +293,31 @@ fn capture_error_codes_match_the_report() {
 #[test]
 fn part_10_error_codes_match_the_report() {
     use moss_meetings_module::capture_errors::CaptureCode;
-    let report = std::fs::read_to_string(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/superpowers/specs/2026-11-11-rust-phase5-meetings-part1-report.md"),
-    )
+    let report = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/superpowers/specs/2026-11-11-rust-phase5-meetings-part1-report.md"
+    ))
     .expect("report");
-    let section = report.split("## Part 10").nth(1).expect("part 10 section").split("### Error codes").nth(1).unwrap().split("###").next().unwrap();
-    let mut got: Vec<&str> = section.lines().filter_map(|l| l.strip_prefix("| `")).filter_map(|l| l.split('`').next()).collect();
-    let mut want: Vec<&str> = CaptureCode::ALL.iter().map(|c| c.as_str()).filter(|c| c.starts_with("meeting_capture_")).collect();
+    let section = report
+        .split("## Part 10")
+        .nth(1)
+        .expect("part 10 section")
+        .split("### Error codes")
+        .nth(1)
+        .unwrap()
+        .split("###")
+        .next()
+        .unwrap();
+    let mut got: Vec<&str> = section
+        .lines()
+        .filter_map(|l| l.strip_prefix("| `"))
+        .filter_map(|l| l.split('`').next())
+        .collect();
+    let mut want: Vec<&str> = CaptureCode::ALL
+        .iter()
+        .map(|c| c.as_str())
+        .filter(|c| c.starts_with("meeting_capture_"))
+        .collect();
     want.push("meeting_capture_processing_failed");
     want.sort();
     got.sort();

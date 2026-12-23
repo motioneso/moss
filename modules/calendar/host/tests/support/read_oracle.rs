@@ -45,7 +45,11 @@ fn check_counts(value: &mut Value, counts: Option<&BTreeMap<String, Value>>) {
             if fields.contains_key("startsAt") && fields.contains_key("endsAt") {
                 if let Some(counts) = counts {
                     let id = fields["id"].as_str().unwrap();
-                    assert_eq!(fields.get("attendeeCount"), Some(&counts[id]), "Saved guest count for {id}");
+                    assert_eq!(
+                        fields.get("attendeeCount"),
+                        Some(&counts[id]),
+                        "Saved guest count for {id}"
+                    );
                 }
                 fields.remove("attendeeCount");
             }
@@ -58,12 +62,22 @@ fn check_counts(value: &mut Value, counts: Option<&BTreeMap<String, Value>>) {
 
 pub fn compare(app: &Application, f: &Fixture) {
     let counts: BTreeMap<String, Value> = f.rt.block_on(async {
-        f.root.query("SELECT id,external_metadata FROM app.calendar_events", &[]).await.unwrap()
-            .into_iter().map(|row| {
+        f.root
+            .query("SELECT id,external_metadata FROM app.calendar_events", &[])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| {
                 let id: Uuid = row.get(0);
                 let metadata: Value = row.get(1);
-                (id.to_string(), metadata["attendeeCount"].as_u64().map_or(Value::Null, Value::from))
-            }).collect()
+                (
+                    id.to_string(),
+                    metadata["attendeeCount"]
+                        .as_u64()
+                        .map_or(Value::Null, Value::from),
+                )
+            })
+            .collect()
     });
     let paths = [
         "/events".to_string(),

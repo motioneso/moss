@@ -1,14 +1,22 @@
 //! Today's weather and the next days, for the person's place.
 use crate::util::{get_json, now, round, Down, OPEN_METEO};
 use crate::wmo;
-use crate::{cache, places::Place, places::unit, resolve::resolve};
+use crate::{cache, places::unit, places::Place, resolve::resolve};
 use chrono::{DateTime, Utc};
 use moss_module_sdk::{Host, Result};
 use serde_json::{json, Value};
 
 /// The reading without the person's place. This is what the shared cache keeps.
-fn fetch<H: Host + ?Sized>(host: &H, place: &Place, unit: &str) -> std::result::Result<Value, Down> {
-    let temperature = if unit == "imperial" { "fahrenheit" } else { "celsius" };
+fn fetch<H: Host + ?Sized>(
+    host: &H,
+    place: &Place,
+    unit: &str,
+) -> std::result::Result<Value, Down> {
+    let temperature = if unit == "imperial" {
+        "fahrenheit"
+    } else {
+        "celsius"
+    };
     let url = format!(
         "https://{OPEN_METEO}/v1/forecast?latitude={}&longitude={}\
          &current=temperature_2m,apparent_temperature,weather_code,relative_humidity_2m,dew_point_2m,wind_speed_10m\
@@ -25,8 +33,11 @@ fn fetch<H: Host + ?Sized>(host: &H, place: &Place, unit: &str) -> std::result::
     let at = |key: &str, i: usize| daily[key].get(i).and_then(Value::as_f64);
     let mut forecast = vec![];
     for (i, date) in days.iter().enumerate().skip(1) {
-        let (Some(c), Some(high), Some(low)) = (at("weather_code", i), at("temperature_2m_max", i), at("temperature_2m_min", i))
-        else {
+        let (Some(c), Some(high), Some(low)) = (
+            at("weather_code", i),
+            at("temperature_2m_max", i),
+            at("temperature_2m_min", i),
+        ) else {
             return Err(Down);
         };
         forecast.push(json!({"date": date, "icon": wmo::resolve(c as i64).1, "high": round(high), "low": round(low)}));
@@ -41,14 +52,25 @@ fn fetch<H: Host + ?Sized>(host: &H, place: &Place, unit: &str) -> std::result::
         "windSpeed": round(number(&current["wind_speed_10m"])?),
         "forecast": forecast,
     });
-    if let (Some(c), Some(high), Some(low)) = (at("weather_code", 0), at("temperature_2m_max", 0), at("temperature_2m_min", 0)) {
-        out["today"] = json!({"condition": wmo::resolve(c as i64).0, "high": round(high), "low": round(low)});
+    if let (Some(c), Some(high), Some(low)) = (
+        at("weather_code", 0),
+        at("temperature_2m_max", 0),
+        at("temperature_2m_min", 0),
+    ) {
+        out["today"] =
+            json!({"condition": wmo::resolve(c as i64).0, "high": round(high), "low": round(low)});
     }
     Ok(out)
 }
 
 /// The reading for a place, from the shared cache when it is under 30 minutes old.
-pub fn reading<H: Host + ?Sized>(host: &H, place: &Place, unit: &str, now: DateTime<Utc>, refresh: bool) -> Option<Value> {
+pub fn reading<H: Host + ?Sized>(
+    host: &H,
+    place: &Place,
+    unit: &str,
+    now: DateTime<Utc>,
+    refresh: bool,
+) -> Option<Value> {
     let key = cache::key("today", place.lat, place.lon, unit);
     let mut data = match (!refresh).then(|| cache::read(host, &key, now)).flatten() {
         Some(hit) => hit,
@@ -69,7 +91,9 @@ pub fn reading<H: Host + ?Sized>(host: &H, place: &Place, unit: &str, now: DateT
 /// also sets `unavailable` so callers can tell the two apart.
 pub fn today<H: Host + ?Sized>(host: &H, client: Option<&str>) -> Result<Value> {
     let now = now(host)?;
-    let Some(found) = resolve(host, client, now)? else { return Ok(json!({"data": null})) };
+    let Some(found) = resolve(host, client, now)? else {
+        return Ok(json!({"data": null}));
+    };
     let unit = unit(host)?;
     Ok(match reading(host, &found.place, unit, now, false) {
         Some(data) => json!({"data": data}),

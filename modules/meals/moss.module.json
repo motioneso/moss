@@ -228,17 +228,10 @@
       }
     }
   },
+  "chatDefaults": {"content": "outside"},
   "routes": [
-    {
-      "method": "POST",
-      "path": "/meals/tools/run",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/meals/screen/tool",
-      "signIn": true
-    }
+    {"method": "POST", "path": "/meals/tools/run", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "internal_transport"}},
+    {"method": "POST", "path": "/meals/screen/tool", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "internal_transport"}}
   ],
   "requires": {},
   "provides": {
@@ -284,7 +277,7 @@
   "features": [
     {
       "id": "meals.chat-kitchen",
-      "description": "Chat can read the kitchen and change its units, default pantry mode and the shared or solo rule for each meal. A new account shows one member named You and the default settings. Reading never saves anything. Normal chat changes run after installation; deleting asks first.",
+      "description": "Chat can read the kitchen and change its units, default pantry mode and the shared or solo rule for each meal. A new account shows one member named You and the default settings. Reading never saves anything. Normal chat changes run after installation; deleting asks first unless you turned off Ask before deleting.",
       "errors": [
         {
           "code": "approval_required",
@@ -295,7 +288,7 @@
     },
     {
       "id": "meals.chat-household",
-      "description": "Add or change household members through Moss, including their targets, meals of the day, never-serve list and preferences. Removing a member needs approval each time. Each person sees only their own household.",
+      "description": "Add or change household members through Moss, including their targets, meals of the day, never-serve list and preferences. Removing a member needs approval each time unless you turned off Ask before deleting. Each person sees only their own household.",
       "errors": [
         {
           "code": "member_not_found",
@@ -311,7 +304,7 @@
     },
     {
       "id": "meals.chat-plan",
-      "description": "Chat can start a meal plan of 1 to 28 days, read it, and stop, resume, retry or regenerate it. Each day is written by a background job that checks every meal against each eater's never-serve list and calorie target. Each person sees only their own plans. Starting or changing a plan runs after installation; deleting asks first.",
+      "description": "Chat can start a meal plan of 1 to 28 days, read it, and stop, resume, retry or regenerate it. Each day is written by a background job that checks every meal against each eater's never-serve list and calorie target. Each person sees only their own plans. Starting or changing a plan runs after installation; deleting asks first unless you turned off Ask before deleting.",
       "errors": [
         {
           "code": "invalid_input",
@@ -327,7 +320,7 @@
     },
     {
       "id": "meals.chat-list",
-      "description": "Chat can build a shopping list from a meal plan, read it, add, change, tick, untick and remove lines, mark ticked lines as bought so they move into the Pantry, and clear the list. Each person sees only their own list. Normal changes run after installation; clearing the list asks first.",
+      "description": "Chat can build a shopping list from a meal plan, read it, add, change, tick, untick and remove lines, mark ticked lines as bought so they move into the Pantry, and clear the list. Each person sees only their own list. Normal changes run after installation; clearing the list asks first unless you turned off Ask before deleting.",
       "errors": [
         {
           "code": "invalid_input",
@@ -359,7 +352,7 @@
     },
     {
       "id": "meals.chat-log",
-      "description": "Chat can log what you ate from a description, read a day or a range of up to 31 days, add up a range of up to 92 days, retry an estimate, correct a meal or one of its foods, and delete a meal. A new meal is saved at once as pending and a background job estimates its calories and macros. Every estimate is shown as an estimate, and anything the estimate could not tell stays unknown, never zero. Each person sees only their own log. Adding, retrying and correcting run after installation; deleting asks first.",
+      "description": "Chat can log what you ate from a description, read a day or a range of up to 31 days, add up a range of up to 92 days, retry an estimate, correct a meal or one of its foods, and delete a meal. A new meal is saved at once as pending and a background job estimates its calories and macros. Every estimate is shown as an estimate, and anything the estimate could not tell stays unknown, never zero. Each person sees only their own log. Adding, retrying and correcting run after installation; deleting asks first unless you turned off Ask before deleting.",
       "errors": [
         {
           "code": "invalid_input",
@@ -428,7 +421,7 @@
     },
     {
       "id": "meals.chat-approvals",
-      "description": "Moss can read and change your kitchen, household, meal plans, shopping list, pantry and meal log. Deleting a member, plan or log entry and clearing the list ask first. Other changes run after installation unless you choose to ask. Null reset values remain available in the Meals screens."
+      "description": "Moss can read and change your kitchen, household, meal plans, shopping list, pantry and meal log. Deleting a member, plan or log entry and clearing the list ask first unless you turned off Ask before deleting. Other changes run after installation unless you choose to ask. Null reset values remain available in the Meals screens."
     }
   ],
   "tools": {

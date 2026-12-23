@@ -3,7 +3,7 @@
 //! OpenCode ships as a native program with the protocol server built in, so this is a plain ACP
 //! client. The same client would drive any other ACP agent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::driver::*;
 use crate::transport::{Inbound, JsonLines, JsonRpc};
 
-const TURN_QUIET: Duration = Duration::from_secs(180);
+const TURN_QUIET: Duration = Duration::from_secs(600);
 
 pub struct AcpSession {
     rpc: JsonRpc,
@@ -21,6 +21,8 @@ pub struct AcpSession {
     /// Real tool names announced by `tool_call` updates, keyed by tool call id. Permission asks
     /// are matched to these, never to their model-written titles.
     announced: HashMap<String, String>,
+    /// Tool call ids the agent reported as deleting.
+    deletes: HashSet<String>,
 }
 
 impl AcpSession {
@@ -54,7 +56,11 @@ impl AcpSession {
             })
             .collect();
         let created = rpc
-            .call("session/new", json!({"cwd": spec.cwd, "mcpServers": mcp}), setup)
+            .call(
+                "session/new",
+                json!({"cwd": spec.cwd, "mcpServers": mcp}),
+                setup,
+            )
             .await?;
         let session_id = created["sessionId"]
             .as_str()
@@ -99,10 +105,15 @@ impl AcpSession {
             session_id,
             model,
             announced: HashMap::new(),
+            deletes: HashSet::new(),
         })
     }
 
-    pub async fn prompt(&mut self, text: &str, events: &EventSink) -> Result<TurnOutcome, AgentError> {
+    pub async fn prompt(
+        &mut self,
+        text: &str,
+        events: &EventSink,
+    ) -> Result<TurnOutcome, AgentError> {
         let req = self
             .rpc
             .start_request(
@@ -122,6 +133,8 @@ impl AcpSession {
                         Ok(_) => Ok(TurnOutcome {
                             text: text_out,
                             tools_used,
+                            usage: None,
+                            model: None,
                         }),
                         Err(e) => Err(AgentError::Rpc(e.to_string())),
                     };
@@ -129,6 +142,11 @@ impl AcpSession {
                 Inbound::Response { .. } => {}
                 Inbound::Notification { method, params } if method == "session/update" => {
                     let u = &params["update"];
+                    if u["kind"] == "delete" {
+                        if let Some(id) = u["toolCallId"].as_str() {
+                            self.deletes.insert(id.into());
+                        }
+                    }
                     match u["sessionUpdate"].as_str() {
                         Some("agent_message_chunk") => {
                             if let Some(t) = u["content"]["text"].as_str() {
@@ -142,7 +160,10 @@ impl AcpSession {
                             let name = real.clone().unwrap_or_else(|| {
                                 u["title"].as_str().unwrap_or("tool").to_string()
                             });
-                            events(AgentEvent::ToolStarted { id: id.clone(), name: name.clone() });
+                            events(AgentEvent::ToolStarted {
+                                id: id.clone(),
+                                name: name.clone(),
+                            });
                             if let Some(n) = real {
                                 self.announced.insert(id, n.clone());
                                 tools_used.push(n);
@@ -175,7 +196,9 @@ impl AcpSession {
                     if method == "session/request_permission" {
                         self.answer_permission(id, &params).await?;
                     } else {
-                        self.rpc.respond_error(id, -32601, "not offered by Moss").await?;
+                        self.rpc
+                            .respond_error(id, -32601, "not offered by Moss")
+                            .await?;
                     }
                 }
             }
@@ -185,7 +208,11 @@ impl AcpSession {
     async fn answer_permission(&mut self, id: Value, params: &Value) -> Result<(), AgentError> {
         let call = &params["toolCall"];
         let call_id = call["toolCallId"].as_str().unwrap_or_default().to_string();
-        let tool_name = self.announced.get(&call_id).cloned().or_else(|| real_tool_name(call));
+        let tool_name = self
+            .announced
+            .get(&call_id)
+            .cloned()
+            .or_else(|| real_tool_name(call));
         let input = call["rawInput"].clone();
         let mut paths = crate::policy::paths_in(&input);
         for loc in call["locations"].as_array().into_iter().flatten() {
@@ -193,8 +220,10 @@ impl AcpSession {
                 paths.push(p.into());
             }
         }
+        let deletes = call["kind"] == "delete" || self.deletes.contains(&call_id);
         let ask = PermissionAsk {
             tool_name,
+            deletes,
             tool_call_id: call_id,
             title: call["title"].as_str().unwrap_or_default().into(),
             raw_input: input,
