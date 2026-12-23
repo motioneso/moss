@@ -103,7 +103,7 @@ function render() {
   const tabs = tabBar(
     "Finance sections",
     TABS.map(([id, label]) => ({ act: "tab", data: ` data-tab="${id}"`, value: id, label })),
-    state.tab,
+    state.tab === "start" ? "budget" : state.tab,
     actions
   );
   const body =

@@ -11,10 +11,6 @@
 .nw-notice {
   margin: 0;
 }
-.nw-page .jds-empty__title > h2 {
-  margin: 0;
-  font: inherit;
-}
 
 .nw-topics {
   display: flex;

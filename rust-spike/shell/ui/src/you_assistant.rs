@@ -464,7 +464,7 @@ fn digest_body(d: &Digest) -> Value {
 
 fn unavailable_text(code: Option<&str>) -> &'static str {
     match code {
-        Some("no_email_connector") => "Connect an email account first.",
+        Some("no_email_connector") => "Connect an email account first",
         _ => "Turn on alerts for a module first.",
     }
 }

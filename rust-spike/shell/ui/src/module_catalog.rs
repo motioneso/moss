@@ -36,7 +36,7 @@ pub fn Permissions(list: Vec<ModulePermission>) -> impl IntoView {
             .collect_view();
         view! {
             <li>
-                <details>
+                <details class="jds-disclosure">
                     <summary>{permission.headline}</summary>
                     {details}
                 </details>

@@ -16,12 +16,18 @@
   margin-bottom: var(--space-4);
 }
 .jds-empty__title {
+  margin: 0;
   font-family: var(--font-display);
   font-size: var(--text-xl);
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-snug);
   line-height: var(--leading-snug);
   color: var(--text);
+}
+.jds-empty__title > :is(h1, h2, h3) {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
 }
 .jds-empty__sub {
   font-size: 14px;

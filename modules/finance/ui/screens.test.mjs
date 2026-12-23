@@ -78,7 +78,7 @@ test("Start needs no bank keys and offers a manual account", () => {
     data: { keysConfigured: false, hasBank: false, hasManualAccount: false }
   });
   assert.match(html, /Add a manual account/);
-  assert.match(html, /Waiting on your admin/);
+  assert.match(html, /Not set up/);
   assert.match(startView({ data: null, error: true }), /Finance could not be loaded/);
 });
 

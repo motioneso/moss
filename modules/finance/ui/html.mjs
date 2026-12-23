@@ -70,8 +70,8 @@ export function showCurrentTab(root) {
   if (tab?.parentElement) tab.parentElement.scrollLeft = tab.offsetLeft - 48;
 }
 
-export const masthead = ({ eyebrowText, title, aside = "" }) =>
-  `<header class="jds-masthead jds-masthead--field jds-masthead--compact"><div class="jds-masthead__row"><div class="jds-masthead__main"><p class="jds-masthead__eyebrow">${esc(eyebrowText)}</p><h1 class="jds-masthead__title">${title}</h1></div>${aside ? `<div class="jds-masthead__aside">${aside}</div>` : ""}</div></header>`;
+export const masthead = ({ eyebrowText = "", title, aside = "" }) =>
+  `<header class="jds-masthead jds-masthead--field jds-masthead--compact"><div class="jds-masthead__row"><div class="jds-masthead__main">${eyebrowText ? `<p class="jds-masthead__eyebrow">${esc(eyebrowText)}</p>` : ""}<h1 class="jds-masthead__title">${title}</h1></div>${aside ? `<div class="jds-masthead__aside">${aside}</div>` : ""}</div></header>`;
 
 export function dialogHtml({ title, body, footer = "", closeLabel = "Close" }) {
   return `<div class="jds-dialog-scrim" data-scrim><div class="jds-dialog" tabindex="-1" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title">${esc(title)}</div><button type="button" class="jds-iconbtn" aria-label="${esc(closeLabel)}" data-act="dialog-close"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></div><div class="jds-dialog__body">${body}</div>${footer ? `<div class="jds-dialog__foot">${footer}</div>` : ""}</div></div>`;

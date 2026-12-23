@@ -313,15 +313,6 @@
   margin-top: var(--space-3);
   font-size: var(--text-sm);
 }
-.wl-values > summary {
-  width: fit-content;
-  padding: var(--space-2) 0;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.wl-values > summary:hover {
-  color: var(--text);
-}
 .wl-values table {
   width: 100%;
   max-width: 560px;

@@ -69,7 +69,7 @@ export function historyView(state) {
   const filter = filtered
     ? `<span class="jds-chip">Sad or angry, with a note<button type="button" class="jds-chip__x" aria-label="Clear filter" data-act="hist-clear">${icons.x(14)}</button></span>`
     : "";
-  const empty = `<div class="jds-empty"><div class="jds-empty__title">${filtered ? "No check-ins match" : "No check-ins yet"}</div></div>`;
+  const empty = `<p class="jds-hint">${filtered ? "No check-ins match" : "No check-ins yet"}</p>`;
   const hidden = rows.length - h.limit;
   const label = h.loadingMore
     ? "Loading"

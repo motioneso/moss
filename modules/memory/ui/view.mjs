@@ -258,8 +258,7 @@ const blank = (title, sub, action, role = "") =>
   `<div class="jds-empty"${role}><div class="jds-empty__title">${title}</div>${
     sub ? `<div class="jds-empty__sub">${sub}</div>` : ""
   }${action ? `<div class="jds-empty__actions">${action}</div>` : ""}</div>`;
-export const empty = () =>
-  blank("No memories yet", "", btn("Add a memory", "add", "primary", { size: "" }));
+export const empty = () => blank("No memories yet");
 export const noMatches = () =>
   blank("No matches", "", btn("Clear filters", "clear-filters", "secondary", { size: "" }));
 export const nothingToReview = () => blank("Nothing to review");

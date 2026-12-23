@@ -55,7 +55,7 @@
   align-items: center;
   gap: 8px 16px;
   margin: 21px 0 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-sm);
   color: var(--hero-fg-muted);
 }
 
@@ -311,7 +311,7 @@
 .today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__prepared {
   gap: 18px;
   margin: 21px 0 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-sm);
   color: var(--hero-fg);
 }
 
@@ -324,7 +324,7 @@
 .today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__links .jds-btn--link {
   --btn-link-color: var(--bone);
   min-height: 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-sm);
   font-weight: var(--weight-regular);
 }
 

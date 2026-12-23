@@ -259,6 +259,7 @@ Screens differ in content. They share one frame.
 - On a phone the foot buttons share the width equally.
 - Modules use the browser's native `<dialog>` with the same classes.
 - A long dialog keeps its head and foot in view and only the body scrolls.
+- A line that opens to more uses `.jds-disclosure` on its `<details>`. Its arrow turns over while open.
 - Permissions are listed one plain line each. A line opens to the exact names behind it, and grants that read the same share a line.
 
 ### Themes in modules

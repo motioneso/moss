@@ -1,7 +1,7 @@
 //! Markup for the account list. Pure rendering, so tests can render it on the server.
 use crate::model;
 use leptos::prelude::*;
-use moss_module_ui::{Button, ButtonSize, ButtonVariant, Dialog, EmptyState};
+use moss_module_ui::{Button, ButtonSize, ButtonVariant, Dialog};
 use serde_json::Value;
 
 #[component]
@@ -75,8 +75,7 @@ pub fn AccountList(
 ) -> impl IntoView {
     if accounts.is_empty() {
         return view! {
-            <EmptyState title="No connections yet"
-                description="Connect an account to bring in mail and calendar events."/>
+            <p class="jds-hint">"No connections yet"</p>
         }
         .into_any();
     }

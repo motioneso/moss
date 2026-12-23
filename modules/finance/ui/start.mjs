@@ -16,11 +16,8 @@ export function startView(s) {
     ? badge("Connected", "success")
     : d.keysConfigured
       ? button("Connect a bank", { act: "connect-bank" })
-      : badge("Waiting on your admin", "neutral");
-  const head = masthead({
-    eyebrowText: "Finance",
-    title: "Run your money with Moss"
-  });
+      : badge("Not set up", "neutral");
+  const head = masthead({ title: "No accounts yet" });
   return `${head}${sectionHead("Get started")}
 <ul class="fnm-feed">${rowHtml("Manual account", "Add transactions yourself or import a CSV", button("Add a manual account", { act: "start-add", variant: "primary" }))}${rowHtml("Bank account", "Transactions arrive on their own", bank)}</ul>`;
 }

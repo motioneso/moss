@@ -80,7 +80,7 @@ export function select(id, options, value, opts = {}) {
       ([v, label]) =>
         `<option value="${esc(v)}"${String(v) === String(value) ? " selected" : ""}>${esc(label)}</option>`
     )
-    .join("")}</select><span class="jds-selectwrap__chev">${chevron}</span></span>`;
+    .join("")}</select></span>`;
 }
 
 export function empty(title, sub, actions = "", role = "") {

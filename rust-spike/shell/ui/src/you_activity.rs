@@ -184,10 +184,12 @@ pub fn WhatsNewPane() -> impl IntoView {
                 view! {
                     {groups}
                     <Show when=move || has_older && !older.get()>
-                        <Button variant=ButtonVariant::Quiet size=ButtonSize::Small
-                            on_click=Callback::new(move |_| older.set(true))>
-                            "Show older"
-                        </Button>
+                        <div class="jds-more">
+                            <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                                on_click=Callback::new(move |_| older.set(true))>
+                                "Show older"
+                            </Button>
+                        </div>
                     </Show>
                 }.into_any()
             }

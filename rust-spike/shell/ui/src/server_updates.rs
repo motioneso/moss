@@ -444,7 +444,7 @@ pub fn UpdatesPane() -> impl IntoView {
             return view! {
                 <Row label="Moss">
                     <span>"Development build"</span>
-                    <p class="jds-caption">"This copy can't update itself."</p>
+                    <p class="jds-caption">"This copy can't update itself"</p>
                 </Row>
             }
             .into_any();

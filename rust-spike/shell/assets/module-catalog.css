@@ -90,12 +90,18 @@
   padding-block: var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
 }
+.catalog-row:not(:has(~ .catalog-row)) {
+  border-bottom: 0;
+}
 .catalog-row > div:first-child {
   flex: 1 1 12rem;
   overflow-wrap: anywhere;
 }
 .catalog-row .catalog-actions {
   justify-content: flex-end;
+}
+.catalog-row > .catalog-actions > .jds-btn--quiet.jds-btn--sm:last-child {
+  margin-right: calc(-1 * var(--btn-sm-inset));
 }
 .catalog-row > .jds-action-status {
   flex-basis: 100%;
@@ -137,10 +143,6 @@
 }
 .catalog-admin {
   margin-block: var(--space-7);
-}
-.catalog-admin > summary {
-  cursor: pointer;
-  padding-block: var(--space-3);
 }
 .catalog-choice {
   display: grid;
@@ -193,28 +195,10 @@
   border-bottom: 0;
 }
 .catalog-permissions summary {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  list-style: none;
-  cursor: pointer;
-}
-.catalog-permissions summary::-webkit-details-marker {
-  display: none;
-}
-.catalog-permissions summary::after {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  margin-right: var(--space-1);
-  border: solid var(--text-muted);
-  border-width: 0 1.5px 1.5px 0;
-  transform: translateY(-2px) rotate(45deg);
-}
-.catalog-permissions details[open] > summary::after {
-  transform: translateY(1px) rotate(-135deg);
+  width: auto;
+  padding: 0;
+  color: var(--text);
 }
 .catalog-permissions details[open] > summary {
   margin-bottom: var(--space-2);

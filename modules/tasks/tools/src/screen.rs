@@ -103,7 +103,7 @@ pub fn render_settings() -> String {
                 <h2 id="assistant-actions-heading" class="jds-setting-section__title">"Assistant"</h2>
                 <label class="jds-setting">
                     <span class="jds-setting__label">"Create and update tasks without asking"
-                        <span id="task-settings-limit" class="jds-setting__detail">"Actions from chat still ask for approval."</span>
+                        <span id="task-settings-limit" class="jds-setting__detail">"Actions from chat still ask for approval"</span>
                     </span>
                     <span class="jds-setting__control jds-switch">
                         <input id="assistant-auto-execute" type="checkbox" role="switch" disabled aria-describedby="task-settings-limit"/>

@@ -107,7 +107,7 @@ export function medCard(state) {
   if (m.schedule) {
     parts.push(
       slots.length === 0
-        ? `<div class="jds-empty"><div class="jds-empty__title">No medication scheduled</div></div>`
+        ? `<p class="jds-hint">No medication scheduled</p>`
         : `<ul class="jds-rows">${medicationRows(state)}</ul>`
     );
   }

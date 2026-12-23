@@ -108,7 +108,7 @@ pub fn ModulesPage() -> impl IntoView {
                         }}
                         <Show when=move ||!browse.get()>
                             {management.get_value().map(|controls|view!{
-                                <details class="catalog-admin"><summary>"Server controls"</summary>
+                                <details class="catalog-admin jds-disclosure"><summary>"Server controls"</summary>
                                     {controls.into_iter().filter_map(|control| modules.get_value().into_iter().find(|m|m.id==control.id && m.source==control.source).map(|module|view!{<ServerControl module=module control=control reload=reload/>})).collect_view()}
                                     <div class="catalog-row"><div><strong>"Module list"</strong></div><div class="catalog-actions"><a class="jds-btn jds-btn--link" href="/api/modules/list/export" download="moss-modules.json">"Export"</a><a class="jds-btn jds-btn--link" href="/settings/modules/registries#import">"Import"</a></div></div>
                                 </details>

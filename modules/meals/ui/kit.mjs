@@ -106,7 +106,7 @@ export function select(id, options, value, opts = {}) {
       ([v, text]) =>
         `<option value="${esc(v)}"${String(v) === String(value) ? " selected" : ""}>${esc(text)}</option>`
     )
-    .join("")}</select><span class="jds-selectwrap__chev">${chevron}</span></span>`;
+    .join("")}</select></span>`;
 }
 
 export function checkbox(label, checked, act, data = "", disabled = false, text = "") {

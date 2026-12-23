@@ -423,7 +423,8 @@ input[type="file"].jds-input::file-selector-button {
   box-sizing: border-box;
   border-bottom: 1px solid var(--border-subtle);
 }
-.jds-setting:last-child {
+.jds-setting:last-child,
+.jds-setting:not(:has(~ .jds-setting:not([hidden]))) {
   border-bottom: 0;
 }
 .jds-setting__label {
@@ -500,4 +501,41 @@ input[type="file"].jds-input::file-selector-button {
   .jds-inset {
     padding: var(--space-4);
   }
+}
+
+/* A line that opens to more. The arrow turns over while it is open. */
+.jds-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+  padding: var(--space-2) 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.jds-disclosure > summary:hover {
+  color: var(--text);
+}
+.jds-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.jds-disclosure > summary::after {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline: 2px;
+  border: solid currentcolor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.jds-disclosure[open] > summary::after {
+  transform: translateY(1px) rotate(-135deg);
+}
+
+/* The button that brings in the rest of a list. */
+.jds-more {
+  margin-top: var(--space-4);
 }
