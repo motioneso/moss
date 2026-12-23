@@ -42,21 +42,23 @@ pub fn AccountRow(
     let revoke_id = id.clone();
     let delete_id = id.clone();
     view! {
-        <li class="conn-row" data-account=id>
-            <div class="conn-row__main">
-                <h3 class="conn-row__name">{name.clone()}</h3>
-                <span class=format!("jds-badge jds-badge--{tone}")>{label}</span>
+        <li data-account=id>
+            <div class="jds-rows__main">
+                <span class="conn-row__name">
+                    <h3 class="jds-rows__title">{name.clone()}</h3>
+                    <span class=format!("jds-badge jds-badge--{tone}")>{label}</span>
+                </span>
+                {revoked.then(|| view! {
+                    <p class="jds-rows__detail">{model::revoked_note(&account)}</p>
+                })}
             </div>
-            {revoked.then(|| view! {
-                <p class="conn-row__note">{model::revoked_note(&account)}</p>
-            })}
             <div class="conn-row__switches">{switches}</div>
-            <div class="conn-row__actions">
+            <div class="jds-rows__actions">
                 {(!revoked).then(|| view! {
-                    <Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=busy
+                    <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=busy
                         on_click=Callback::new(move |_| on_revoke.run(revoke_id.clone()))>"Revoke"</Button>
                 })}
-                <Button variant=ButtonVariant::Danger size=ButtonSize::Small disabled=busy
+                <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=busy
                     on_click=Callback::new(move |_| on_delete.run(delete_id.clone()))>"Delete"</Button>
             </div>
         </li>
@@ -74,12 +76,12 @@ pub fn AccountList(
     if accounts.is_empty() {
         return view! {
             <EmptyState title="No connections yet"
-                description="Mail and calendar accounts you connect will show up here."/>
+                description="Connect an account to bring in mail and calendar events."/>
         }
         .into_any();
     }
     view! {
-        <ul class="conn-list">
+        <ul class="jds-rows conn-rows">
             {accounts.into_iter().map(|(account, grants)| view! {
                 <AccountRow account grants busy on_switch on_revoke on_delete/>
             }).collect_view()}
@@ -124,12 +126,14 @@ pub fn DeleteConfirm(
 ) -> impl IntoView {
     view! {
         <Dialog title=format!("Delete {name}?") on_close=on_cancel>
-            <h2>{format!("Delete {name}?")}</h2>
-            <p class="conn-delete__what">{removal_sentence(emails, events)}</p>
-            <div class="conn-google__actions">
+            <div class="jds-dialog__head">
+                <h2 class="jds-dialog__title">{format!("Delete {name}?")}</h2>
+            </div>
+            <div class="jds-dialog__body"><p>{removal_sentence(emails, events)}</p></div>
+            <div class="jds-dialog__foot">
+                <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| on_cancel.run(()))>"Cancel"</Button>
                 <Button variant=ButtonVariant::Danger disabled=busy
                     on_click=Callback::new(move |_| on_confirm.run(()))>"Delete connection"</Button>
-                <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| on_cancel.run(()))>"Cancel"</Button>
             </div>
         </Dialog>
     }

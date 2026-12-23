@@ -4,7 +4,7 @@ use crate::{
     views::{AccountList, DeleteConfirm},
 };
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonVariant, EmptyState, Masthead};
+use moss_module_ui::{Button, ButtonSize, ButtonVariant, EmptyState};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -65,6 +65,7 @@ async fn load() -> Result<Vec<(Value, Value)>, ()> {
 pub fn Connections() -> impl IntoView {
     let rows = RwSignal::new(None::<Vec<(Value, Value)>>);
     let failed = RwSignal::new(false);
+    let action_failed = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let refresh = move || {
         spawn_local(async move {
@@ -80,13 +81,14 @@ pub fn Connections() -> impl IntoView {
     refresh();
     let on_switch = Callback::new(move |(id, feature, on): (String, String, bool)| {
         busy.set(true);
+        action_failed.set(false);
         spawn_local(async move {
             let body = json!({ feature: on });
             if request("PUT", &format!("/accounts/{id}/feature-grants"), body)
                 .await
                 .is_err()
             {
-                failed.set(true);
+                action_failed.set(true);
             }
             busy.set(false);
             refresh();
@@ -94,12 +96,13 @@ pub fn Connections() -> impl IntoView {
     });
     let on_revoke = Callback::new(move |id: String| {
         busy.set(true);
+        action_failed.set(false);
         spawn_local(async move {
             if request("POST", &format!("/accounts/{id}/revoke"), json!({}))
                 .await
                 .is_err()
             {
-                failed.set(true);
+                action_failed.set(true);
             }
             busy.set(false);
             refresh();
@@ -109,6 +112,7 @@ pub fn Connections() -> impl IntoView {
     let pending = RwSignal::new(None::<(String, String, u64, u64)>);
     let on_delete = Callback::new(move |id: String| {
         busy.set(true);
+        action_failed.set(false);
         spawn_local(async move {
             let name = rows
                 .get_untracked()
@@ -136,7 +140,7 @@ pub fn Connections() -> impl IntoView {
                     c["emails"].as_u64().unwrap_or(0),
                     c["events"].as_u64().unwrap_or(0),
                 ))),
-                Err(()) => failed.set(true),
+                Err(()) => action_failed.set(true),
             }
             busy.set(false);
         });
@@ -146,6 +150,7 @@ pub fn Connections() -> impl IntoView {
             return;
         };
         busy.set(true);
+        action_failed.set(false);
         spawn_local(async move {
             let deleted = request("DELETE", &format!("/accounts/{id}"), Value::Null)
                 .await
@@ -155,8 +160,7 @@ pub fn Connections() -> impl IntoView {
             if deleted {
                 refresh();
             } else {
-                // Keep the failure on screen: a refresh would clear it.
-                failed.set(true);
+                action_failed.set(true);
             }
         });
     });
@@ -270,31 +274,41 @@ pub fn Connections() -> impl IntoView {
         input.click();
     });
     view! {
-        <main class="conn">
-            <Masthead title="Connections" compact=true lede="Mail and calendar accounts connected to Moss."/>
-            {move || failed.get().then(|| view! {
-                <div role="alert"><EmptyState title="Connections could not be loaded"
-                    description="Use Reload page above to try again. Nothing was changed."/></div>
-            })}
-            {move || done.get().map(|text| view! { <p role="status">{text}</p> })}
-            {move || (!show_google.get()).then(|| view! {
-                <div class="conn-actions">
-                    <Button variant=ButtonVariant::Primary on_click=Callback::new(move |_| {
-                        done.set(None);
-                        show_google.set(true);
-                    })>"Connect Google"</Button>
-                </div>
+        <main class="jds-page jds-page--settings">
+            {move || done.get().map(|text| view! { <p class="jds-hint conn-status" role="status">{text}</p> })}
+            {move || action_failed.get().then(|| view! {
+                <p class="jds-hint jds-hint--error conn-status" role="alert">"That did not save. Try again."</p>
             })}
             {move || show_google.get().then(|| view! {
                 <GoogleConnect phase=phase.into() client_id client_secret redirect error=google_error.into() consent_url=consent_url.into()
                     busy=busy.into() on_open on_finish on_cancel on_file/>
             })}
+            {move || (!show_google.get()).then(|| view! {
+                <section class="jds-setting-section" aria-label="Accounts">
+                    <div class="jds-setting-section__head">
+                        <h2 class="jds-setting-section__title">"Accounts"</h2>
+                        <Button variant=ButtonVariant::Primary size=ButtonSize::Small on_click=Callback::new(move |_| {
+                            done.set(None);
+                            action_failed.set(false);
+                            show_google.set(true);
+                        })>"Connect Google"</Button>
+                    </div>
+                    {move || failed.get().then(|| view! {
+                        <div role="alert"><EmptyState title="Couldn't load your connections">
+                            <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| refresh())>"Try again"</Button>
+                        </EmptyState></div>
+                    })}
+                    {move || (!failed.get()).then(|| match rows.get() {
+                        Some(accounts) => view! {
+                            <AccountList accounts busy=busy.into() on_switch on_revoke on_delete/>
+                        }.into_any(),
+                        None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
+                    })}
+                </section>
+            })}
             {move || pending.get().map(|(_, name, emails, events)| view! {
                 <DeleteConfirm name emails events busy=busy.into()
                     on_confirm=on_confirm_delete on_cancel=on_cancel_delete/>
-            })}
-            {move || rows.get().map(|accounts| view! {
-                <AccountList accounts busy=busy.into() on_switch on_revoke on_delete/>
             })}
         </main>
     }

@@ -2,6 +2,8 @@
 
 ## 0.7.7
 
+- Connections uses the shared settings layout: accounts as rows, the Google steps beside their fields, a shared delete dialog, and a Try again button when accounts cannot load.
+- A switch, revoke or delete that fails keeps its error on screen.
 - The screens follow the theme and the light or dark mode chosen in Settings.
 
 ## 0.7.6

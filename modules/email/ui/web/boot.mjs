@@ -9,8 +9,7 @@ try {
 } catch {
   startup?.setAttribute("role", "alert");
   if (startup) {
-    startup.querySelector(".jds-empty__title").textContent = "Email settings could not start";
-    startup.querySelector(".jds-empty__sub").textContent =
-      "Use Reload page above to try again. Nothing has been changed.";
+    startup.querySelector(".jds-empty__title").textContent = "Couldn't open Email settings";
+    startup.querySelector(".jds-empty__sub").textContent = "Reload the page to try again.";
   }
 }

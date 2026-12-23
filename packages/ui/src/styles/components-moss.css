@@ -58,6 +58,7 @@
 }
 .jds-dialog {
   background: var(--surface);
+  color: var(--text);
   border: var(--border-w) solid var(--border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-xl);
@@ -112,6 +113,7 @@
 }
 .jds-dialog__title {
   flex: 1;
+  margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
   font-family: var(--font-display);

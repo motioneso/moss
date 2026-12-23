@@ -341,6 +341,18 @@ select.jds-select:not(.jds-selectwrap > select) {
   line-height: var(--leading-snug);
   color: var(--text);
 }
+/* A section title with its action at the right end. */
+.jds-setting-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-2);
+}
+.jds-setting-section__head > .jds-setting-section__title {
+  margin: 0;
+}
 .jds-setting {
   display: flex;
   align-items: center;
