@@ -1,5 +1,9 @@
 # Calendar package
 
+## 0.35.5
+
+- The Calendar screen, event details and settings share the app's page layout. The week fits a phone without scrolling sideways, and an empty calendar offers a way to connect one.
+
 ## 0.35.4
 
 - The screens follow the theme and the light or dark mode chosen in Settings.

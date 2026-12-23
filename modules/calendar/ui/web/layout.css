@@ -8,9 +8,16 @@ body {
   --cal-h: 58px;
 }
 .cal-native-dialog {
-  margin: 0 0 0 auto;
-  max-height: 100dvh;
-  max-width: min(100vw, 460px);
+  inset: 0;
+  margin: auto;
+  width: min(420px, 100vw - 2 * var(--space-4));
+  max-width: none;
+  height: fit-content;
+  max-height: calc(100dvh - 2 * var(--space-6));
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  animation: none;
 }
 .cal-native-dialog:not([open]) {
   display: none;
@@ -18,25 +25,14 @@ body {
 .cal-native-dialog::backdrop {
   background: var(--scrim, var(--overlay-bg));
 }
-.cal-notice {
-  padding: 0 var(--space-4) var(--space-3);
+.cal-native-dialog .cal-peek__head {
+  min-height: 32px;
+  padding-right: var(--space-8);
 }
-.calendar-settings {
-  max-width: 760px;
-  margin: auto;
-  padding: var(--space-4);
-}
-
-.calendar-settings-section {
-  display: grid;
-  gap: var(--space-5);
-  padding: var(--space-6) 0;
-  border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: var(--space-5);
-}
-.calendar-settings-section h2,
-.calendar-settings-section p {
-  margin: 0;
+.cal-native-dialog .cal-peek__x {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
 }
 
 .cal-peek__title,

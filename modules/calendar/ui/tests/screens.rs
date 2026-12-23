@@ -88,21 +88,30 @@ fn event_details_keep_duration_attendee_grammar_and_status() {
             "Duration is missing: {output}"
         );
         assert!(output.contains(expected), "Attendee grammar is missing");
-        assert!(output.contains("Accepted"), "Event status is missing");
+        assert!(
+            output.contains("On your calendar"),
+            "Event status is missing"
+        );
     }
 }
 
 #[test]
 fn event_details_distinguish_rsvp_observation_and_held_blocks() {
     for (metadata, label) in [
-        (serde_json::json!({"status":"tentative"}), "Pending RSVP"),
-        (serde_json::json!({"status":"needsAction"}), "Pending RSVP"),
-        (serde_json::json!({"readOnly":true}), "Observed in Outlook"),
+        (serde_json::json!({"status":"tentative"}), "Awaiting RSVP"),
+        (serde_json::json!({"status":"needsAction"}), "Awaiting RSVP"),
+        (
+            serde_json::json!({"readOnly":true}),
+            "Read only. Change it in Outlook.",
+        ),
         (
             serde_json::json!({"readOnly":true,"unconfirmed":true}),
             "Needs verification",
         ),
-        (serde_json::json!({"isMossBlock":true}), "Moss focus block"),
+        (
+            serde_json::json!({"isMossBlock":true}),
+            "Moss is holding this",
+        ),
     ] {
         let mut value = serde_json::json!({"id":"event","title":"Meeting", "startsAt":"2026-11-08T10:00:00Z", "endsAt":"2026-11-08T11:00:00Z"});
         value
@@ -125,16 +134,7 @@ fn held_event_text_uses_the_account_name_and_escapes_it() {
     let output = view! {<EventDetails event=event timezone="UTC".to_string() twelve=false
     assistant_name="Cedar & Co".to_string() on_close=Callback::new(|_|{})/>}
     .to_html();
-    for text in [
-        "Cedar &amp; Co is holding this",
-        "Cedar &amp; Co focus block",
-        "Cedar &amp; Co can move or shorten this block",
-    ] {
-        assert!(
-            output.contains(text),
-            "Missing personalized wording: {text}"
-        );
-    }
+    assert!(output.contains("Cedar &amp; Co is holding this"));
     assert!(!output.contains("Moss"));
 }
 
@@ -157,33 +157,14 @@ fn midnight_end_does_not_add_a_day_to_event_details() {
 }
 
 #[test]
-fn legend_only_counts_held_blocks_on_today_in_day_view() {
-    let today = "2026-11-08".parse().unwrap();
-    for (view, day, held, note) in [
-        ("day", today, 1, "1 flexible block today."),
-        ("day", today, 2, "2 flexible blocks today."),
-        ("day", today, 0, ""),
-        ("day", "2026-11-09".parse().unwrap(), 2, ""),
-        ("week", today, 2, ""),
-        ("month", today, 2, ""),
-    ] {
-        let output = view!{<CalendarLegend view=view.to_string() day=day today=today held=held assistant_name="<Helper>".to_string()/>}.to_html();
-        assert_eq!(output.contains("cal-legend__note"), !note.is_empty());
-        if !note.is_empty() {
-            assert!(output.contains(note));
-        }
-        if view == "month" {
-            assert!(!output.contains("cal-legend"));
-        } else {
-            assert!(output.contains("&lt;Helper&gt; holding"));
-            assert!(output.contains("cal-legend__sw--hard"));
-            assert!(output.contains("cal-legend__sw--hold"));
-        }
-    }
+fn legend_names_the_assistant_that_holds_blocks() {
+    let output = view! {<CalendarLegend assistant_name="<Helper>".to_string()/>}.to_html();
+    assert!(output.contains("Held by &lt;Helper&gt;"));
+    assert!(output.contains("cal-legend__sw--hold"));
 }
 
 #[test]
-fn event_details_use_authored_rows_and_held_banner() {
+fn event_details_use_authored_rows() {
     let event: Event = serde_json::from_value(serde_json::json!({
         "id":"meeting", "title":"<Private review>", "startsAt":"2026-11-08T10:00:00Z",
         "endsAt":"2026-11-08T11:30:00Z", "attendeeCount":2,
@@ -191,24 +172,16 @@ fn event_details_use_authored_rows_and_held_banner() {
     }))
     .unwrap();
     let output = view!{<EventDetails event=event timezone="UTC".to_string() twelve=false assistant_name="Cedar".to_string() on_close=Callback::new(|_|{})/>}.to_html();
-    for class in [
-        "cal-peek__titlewrap",
-        "cal-peek__mark",
-        "cal-peek__kind--block",
-        "cal-peek__dur",
-        "cal-peek__rowsub",
-        "cal-peek__held",
-    ] {
+    for class in ["cal-peek__kind--block", "cal-peek__dur", "cal-peek__rowsub"] {
         assert!(
             output.contains(class),
             "Missing authored detail structure: {class}"
         );
     }
-    assert_eq!(output.matches("class=\"cal-peek__row\"").count(), 4);
+    assert_eq!(output.matches("class=\"cal-peek__row\"").count(), 3);
     assert!(output.contains("&lt;Private review&gt;"));
     assert!(output.contains("&lt;Meeting room&gt;"));
-    assert!(output.contains("Cedar focus block"));
-    assert!(output.contains("Cedar can move or shorten"));
+    assert!(output.contains("Cedar is holding this"));
 }
 
 #[test]
@@ -219,10 +192,9 @@ fn all_day_details_omit_duration_and_absent_optional_rows() {
     }))
     .unwrap();
     let output = view!{<EventDetails event=event timezone="UTC".to_string() twelve=false on_close=Callback::new(|_|{})/>}.to_html();
-    assert_eq!(output.matches("class=\"cal-peek__row\"").count(), 2);
+    assert_eq!(output.matches("class=\"cal-peek__row\"").count(), 1);
     assert!(output.contains("All day"));
     assert!(!output.contains("cal-peek__dur"));
-    assert!(!output.contains("cal-peek__held"));
     assert!(!output.contains("cal-peek__kind--block"));
 }
 

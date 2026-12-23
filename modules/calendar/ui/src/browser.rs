@@ -4,7 +4,7 @@ use crate::{
 };
 use chrono::{NaiveDate, Timelike};
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonVariant, EmptyState, Field, FormLabel, Masthead};
+use moss_module_ui::{Button, ButtonSize};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -303,13 +303,19 @@ pub fn Calendar() -> impl IntoView {
     let assistant_name = Memo::new(move |_| state.assistant_name());
     let twelve = Memo::new(move |_| state.twelve());
     let today = Memo::new(move |_| state.today());
-    let held_today = Memo::new(move |_| {
-        model::group(&state.events.get().unwrap_or_default(), zone.get())
-            .get(&today.get())
-            .map(|items| items.iter().filter(|s| s.event.is_moss_block).count())
-            .unwrap_or(0)
-    });
     let cursor = Memo::new(move |_| state.cursor.get().unwrap_or_else(|| today.get()));
+    let held = Memo::new(move |_| {
+        let days = match state.view.get().as_str() {
+            "day" => vec![cursor.get()],
+            "week" => model::week(cursor.get(), state.work.get()),
+            _ => return false,
+        };
+        let groups = model::group(&state.events.get().unwrap_or_default(), zone.get());
+        days.iter()
+            .filter_map(|day| groups.get(day))
+            .flatten()
+            .any(|segment| segment.event.is_moss_block)
+    });
     let now = Signal::derive(move || {
         chrono::DateTime::parse_from_rfc3339(state.display.get()["now"].as_str().unwrap_or(""))
             .ok()
@@ -377,18 +383,19 @@ pub fn Calendar() -> impl IntoView {
             on_navigate=Callback::new(move |direction|{state.cursor.set(Some(model::navigate(state.day(),&state.view.get(),direction)));state.persist();})
             on_view=Callback::new(move |key: String|{if key!="day"{state.cursor.set(Some(state.today()));}state.view.set(key);state.persist();})
             on_work=Callback::new(move |work|{state.work.set(work);state.persist();})/>
-        {move||view!{<CalendarLegend view=state.view.get() day=cursor.get() today=today.get() held=held_today.get() assistant_name=assistant_name.get()/>}}
-        {move||(state.view.get()=="week").then(||view!{<p class="cal-scroll-hint jds-caption" id="calendar-scroll-hint">"Scroll sideways to see more days, or choose Day for a closer look."</p>})}
+        {move||held.get().then(||view!{<CalendarLegend assistant_name=assistant_name.get()/>})}
         <div class="cal-notice" aria-live="polite">
-            {move||(state.loading.get()!=Refresh::Idle && (state.events.get().is_none() || state.loading.get()==Refresh::Explicit)).then(||view!{<p role="status">{if state.events.get().is_some(){"Refreshing calendar…"}else{"Loading calendar…"}}</p>})}
+            {move||(state.loading.get()!=Refresh::Idle && (state.events.get().is_none() || state.loading.get()==Refresh::Explicit)).then(||view!{<p class="jds-load" role="status">{if state.events.get().is_some(){"Refreshing calendar…"}else{"Loading calendar…"}}</p>})}
             {move||state.failed.get().then(||view!{<ReadFailure retained=state.events.get().is_some() on_retry=Callback::new(move |_|state.refresh(true))/>})}
-            {move||state.unsaved.get().then(||view!{<p role="status">"Your view choice could not be saved. It will last for this visit."</p>})}
+            {move||state.events.get().is_some_and(|events|events.is_empty()).then(||view!{<div class="cal-empty">
+                <p class="cal-empty__title">"No events yet"</p>
+                <Button size=ButtonSize::Small on_click=Callback::new(move |_|{let _=navigate("/settings/connections");})>"Connect a calendar"</Button>
+            </div>})}
+            {move||state.unsaved.get().then(||view!{<p class="jds-hint" role="status">"Your view choice was not saved."</p>})}
         </div>
-        <div class="cal-body" role="region" tabindex=move||if state.view.get()=="day"{None}else{Some("0")} aria-label=move||format!("Calendar {}",state.view.get()) aria-describedby=move||(state.view.get()=="week").then_some("calendar-scroll-hint")>{move||state.events.get().map(|events|{
-            let empty=events.is_empty();
+        <div class="cal-body" role="region" tabindex=move||if state.view.get()=="day"{None}else{Some("0")} aria-label=move||format!("Calendar {}",state.view.get())>{move||state.events.get().map(|events|{
             let groups=model::group(&events,zone.get());
             view!{
-                {empty.then(||view!{<EmptyState title="No events yet" description="Events from your connected calendars will appear here."/>})}
                 {if state.view.get()=="month" {
                     view!{<Month cursor=cursor.get() today=today.get() events=groups twelve=twelve.get() on_day=day_pick on_event=pick/>}.into_any()
                 }else{
@@ -405,33 +412,28 @@ pub fn Calendar() -> impl IntoView {
 fn Settings(state: State) -> impl IntoView {
     let disabled =
         Signal::derive(move || state.briefing_saving.get() || state.loading.get() != Refresh::Idle);
-    view! {<main class="calendar-settings">{move||view!{<Masthead title="Calendar" eyebrow="Settings" lede=format!("How {} helps you plan your days",state.assistant_name())/>}}
-        {move||(state.loading.get()!=Refresh::Idle && (state.briefing.get()==Value::Null || state.loading.get()==Refresh::Explicit)).then(||view!{<p role="status">{if state.briefing.get()==Value::Null {"Loading settings…"}else{"Refreshing settings…"}}</p>})}
+    view! {<main class="jds-page jds-page--settings calendar-settings">
+        {move||(state.loading.get()!=Refresh::Idle && state.briefing.get()==Value::Null).then(||view!{<p class="jds-load" role="status">"Loading settings…"</p>})}
         {move||state.failed.get().then(||view!{<ReadFailure settings_page=true retained=state.briefing.get()!=Value::Null on_retry=Callback::new(move |_|state.refresh(true))/>})}
+        {move||state.briefing_failed.get().then(||view!{<p class="jds-hint jds-hint--error" role="alert">"Could not save. Your last saved choices are shown."</p>})}
         {move||(state.briefing.get()!=Value::Null).then(||view!{
-            <section class="calendar-settings-section" aria-label="Briefings">
-                <h2>"Briefings"</h2>
-                <Field><FormLabel control_id="calendar-lookahead">"Look ahead"</FormLabel>
-                    <p class="jds-hint" id="lookahead-help">"Let the briefing flag prep-needed meetings coming up soon."</p>
-                    <span class="jds-selectwrap"><select id="calendar-lookahead" data-cal-focus="calendar-lookahead" class="jds-select" aria-describedby="lookahead-help"
+            <Section title="Briefings">
+                <div class="jds-setting jds-setting--stack">
+                    <label class="jds-setting__label" for="calendar-lookahead">"Look ahead for meetings to prepare"</label>
+                    <span class="jds-setting__control"><span class="jds-selectwrap"><select id="calendar-lookahead" data-cal-focus="calendar-lookahead" class="jds-select"
                         disabled=move||disabled.get()
                         prop:value=move||state.briefing.get()["settings"]["lookaheadDays"].to_string()
                         on:change=move|event|{if let Ok(days)=event_target_value(&event).parse::<u8>() {state.save_briefing(json!({"lookaheadDays":days}));}}>
                         <option value="0">"Today only"</option><option value="1">"One day"</option><option value="2">"Two days"</option>
-                    </select></span>
-                </Field>
-            </section>
-            <section class="calendar-settings-section" aria-label="What your assistant may use">
-                <h2>"What your assistant may use"</h2>
-                <SourceSwitch state=state field="briefings" label="Include in briefings" help="Show today's events in your morning reading."/>
-                <SourceSwitch state=state field="planning" label="Use for planning" help="Let scheduled briefings turn your meetings into saved day-plan blocks."/>
-            </section>
-            <section class="calendar-settings-section" aria-label="Follow-through">
-                <h2>"Follow-through"</h2>
+                    </select></span></span>
+                </div>
+                <SourceSwitch state=state field="briefings" label="Show events in briefings"/>
+                <SourceSwitch state=state field="planning" label="Add meetings to the day plan"/>
+            </Section>
+            <Section title="Follow-through">
                 <ModeSetting state=state field="prepTaskMode" label="Prep tasks"/>
                 <ModeSetting state=state field="timeBlockMode" label="Time blocks"/>
-                <p class="jds-hint">"Auto gives Moss permission to act without asking, including in the existing app. This version saves your choices but does not run automatic actions."</p>
-            </section>
+            </Section>
             {move || (state.ask_first.get().is_some() || state.ask_first_load_failed.get()).then(|| view! {
                 <AskFirstSection
                     switches=state.ask_first.get().unwrap_or_default()
@@ -440,12 +442,8 @@ fn Settings(state: State) -> impl IntoView {
                     save_failed=state.ask_first_failed.get()
                     on_toggle=Callback::new(move |(key, ask)| state.save_ask_first(key, ask))/>
             })}
-            <p class="jds-hint">{move||format!("Timezone: {}",state.zone().name())}</p>
         })}
-        {move||state.briefing_saving.get().then(||view!{<p role="status">"Saving settings…"</p>})}
-        {move||state.briefing_saved.get().then(||view!{<p role="status">"Settings saved."</p>})}
-        {move||state.briefing_failed.get().then(||view!{<p class="jds-hint jds-hint--error" role="alert">"Could not save calendar briefing settings. Your last confirmed settings are shown. Check the connection and try again."</p>})}
-        <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|{let _=navigate("/calendar");})>"Open Calendar"</Button>
+        {move||state.briefing_saved.get().then(||view!{<p class="jds-sr-only" role="status">"Settings saved."</p>})}
     </main>}
 }
 
@@ -453,38 +451,34 @@ fn Settings(state: State) -> impl IntoView {
 fn ModeSetting(state: State, field: &'static str, label: &'static str) -> impl IntoView {
     let id = format!("calendar-{field}");
     let help = format!("{id}-help");
-    view! {<Field><FormLabel control_id=id.clone()>{label}</FormLabel>
-        <p class="jds-hint" id=help.clone()>{move||match state.briefing.get()["settings"][field].as_str() {
-            Some("off")=>"Do not create suggestions or actions.",
-            Some("auto") if field=="timeBlockMode"=>"Create time blocks automatically, both when your assistant proposes them in chat and unattended in the background.",
-            Some("auto")=>"Create automatically without asking again.",
-            _=>"Offer suggestions for you to review.",
-        }}</p>
-        <span class="jds-selectwrap"><select id=id.clone() data-cal-focus=id class="jds-select" aria-describedby=help
+    view! {<div class="jds-setting jds-setting--stack">
+        <label class="jds-setting__label" for=id.clone()>{label}
+            <span class="jds-setting__detail" id=help.clone()>{move||match state.briefing.get()["settings"][field].as_str() {
+                Some("off")=>"Never added",
+                Some("auto")=>"Added without asking",
+                _=>"Offered for you to approve",
+            }}</span>
+        </label>
+        <span class="jds-setting__control"><span class="jds-selectwrap"><select id=id.clone() data-cal-focus=id class="jds-select" aria-describedby=help
             disabled=move||state.briefing_saving.get() || state.loading.get()!=Refresh::Idle
             prop:value=move||state.briefing.get()["settings"][field].as_str().unwrap_or("suggest").to_string()
             on:change=move|event|state.save_briefing(json!({(field):event_target_value(&event)}))>
             <option value="off">"Off"</option><option value="suggest">"Suggest"</option><option value="auto">"Auto"</option>
-        </select></span>
-    </Field>}
+        </select></span></span>
+    </div>}
 }
 
 #[component]
-fn SourceSwitch(
-    state: State,
-    field: &'static str,
-    label: &'static str,
-    help: &'static str,
-) -> impl IntoView {
+fn SourceSwitch(state: State, field: &'static str, label: &'static str) -> impl IntoView {
     let id = format!("calendar-source-{field}");
-    let help_id = format!("{id}-help");
-    view! {<Field><FormLabel control_id=id.clone()>{label}</FormLabel>
-        <p class="jds-hint" id=help_id.clone()>{help}</p>
-        <span class="jds-selectwrap"><select id=id.clone() data-cal-focus=id class="jds-select" aria-describedby=help_id
-            disabled=move||state.briefing_saving.get() || state.loading.get()!=Refresh::Idle
-            prop:value=move||if state.briefing.get()["sources"][field] == false {"off"} else {"on"}
-            on:change=move|event|state.save_source(json!({(field):event_target_value(&event)=="on"}))>
-            <option value="on">"On"</option><option value="off">"Off"</option>
-        </select></span>
-    </Field>}
+    let on = move || state.briefing.get()["sources"][field] != false;
+    view! {<label class="jds-setting">
+        <span class="jds-setting__label">{label}</span>
+        <span class="jds-setting__control jds-switch">
+            <input id=id.clone() data-cal-focus=id type="checkbox" checked=on prop:checked=on
+                disabled=move||state.briefing_saving.get() || state.loading.get()!=Refresh::Idle
+                on:change=move|event|state.save_source(json!({(field):event_target_checked(&event)}))/>
+            <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
+        </span>
+    </label>}
 }

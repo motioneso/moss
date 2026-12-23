@@ -119,7 +119,7 @@ fn connectors_downloads_from_a_signed_folder_registry() {
     .unwrap();
     let installed = BTreeMap::from([
         ("email".to_string(), "0.5.7".parse().unwrap()),
-        ("calendar".to_string(), "0.35.4".parse().unwrap()),
+        ("calendar".to_string(), "0.35.5".parse().unwrap()),
     ]);
     let chosen = catalog
         .select(

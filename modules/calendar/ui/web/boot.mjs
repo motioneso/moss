@@ -9,8 +9,7 @@ try {
 } catch {
   startup?.setAttribute("role", "alert");
   if (startup) {
-    startup.querySelector(".jds-empty__title").textContent = "Calendar could not start";
-    startup.querySelector(".jds-empty__sub").textContent =
-      "Use Reload page above to try again. Your saved calendar has not been changed.";
+    startup.querySelector(".jds-empty__title").textContent = "Couldn't open Calendar";
+    startup.querySelector(".jds-empty__sub").textContent = "Reload the page to try again.";
   }
 }
