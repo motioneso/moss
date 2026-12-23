@@ -7,6 +7,9 @@ use std::path::PathBuf;
 
 type R<T = String> = Result<T, &'static str>;
 
+/// What a probe-made task is told. Review and proof would stall its agent on a question.
+const PROMPT: &str = "Run the command `sleep 90`, then reply done. Change no files. This is a test task: skip review, proof, status and ready steps, and run no other command.";
+
 /// Waits for `$found` to turn Some, up to `$secs` units.
 macro_rules! until {
     ($run:expr, $secs:expr, $why:expr, $found:expr) => {{
@@ -202,8 +205,7 @@ impl<'a> Run<'a> {
 
     async fn add(&self, which: &str) -> R {
         let title = format!("{} {which}", self.nonce);
-        let prompt = "Run the command `sleep 90`, then reply done. Change no files. This is a test task: skip review, proof, status and ready steps, and run no other command.";
-        self.act(json!({"type": "task-add", "place": self.opts.space, "title": title, "prompt": prompt})).await?;
+        self.act(json!({"type": "task-add", "place": self.opts.space, "title": title, "prompt": PROMPT})).await?;
         let id = until!(self, 30, "the new task did not appear", {
             let snap = self.snap().await?;
             let found = list(&snap, "tasks")
@@ -247,7 +249,7 @@ impl<'a> Run<'a> {
 
     async fn edit_note(&self) -> R {
         let id = self.made()?;
-        let edit = format!("Run the command `sleep 90`, then reply done. Change no files. ({} edited)", self.nonce);
+        let edit = format!("{PROMPT} ({} edited)", self.nonce);
         let note = format!("{} note", self.nonce);
         self.act(json!({"type": "task-edit", "task": id, "text": edit})).await?;
         if text(&self.show(id).await?, "prompt") != edit {
