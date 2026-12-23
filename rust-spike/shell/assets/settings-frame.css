@@ -322,4 +322,14 @@
     width: auto;
     min-width: 0;
   }
+
+  /* The model and its Save button share a line, with the refresh button under them. */
+  .settings-pane .jds-setting .ai-settings__model .jds-selectwrap {
+    flex: 1 1 60%;
+    width: auto;
+  }
+  .ai-settings__model > .jds-btn--quiet {
+    order: 1;
+    margin-right: auto;
+  }
 }
