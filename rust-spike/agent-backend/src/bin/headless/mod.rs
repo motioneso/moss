@@ -17,7 +17,7 @@ pub const DROPPED: &[&str] = &[];
 
 /// Cases that can never be dropped.
 #[cfg(test)]
-pub const ESSENTIAL: &[&str] = &["start-coordinator", "answer-question", "proof"];
+pub const ESSENTIAL: &[&str] = &["start-coordinator", "answer-question", "answer-permission", "proof"];
 
 pub const CASES: &[(&str, &str)] = &[
     ("new-task", "task-add"),
