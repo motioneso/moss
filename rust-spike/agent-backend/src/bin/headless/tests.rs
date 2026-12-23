@@ -128,6 +128,14 @@ async fn a_rehearsal_never_passes() {
 }
 
 #[test]
+fn to_do_order_follows_the_place_number_not_the_list() {
+    let task = |id: &str, at: u64| json!({"id": id, "slot": {"at": at, "of": 2}});
+    let moved = json!({"tasks": [task("A-1", 2), task("A-2", 1)]});
+    assert_eq!(cases::above(&moved, "A-2", "A-1"), Ok(true));
+    assert_eq!(cases::above(&moved, "A-1", "A-2"), Ok(false));
+}
+
+#[test]
 fn the_essential_cases_are_never_dropped() {
     for case in ESSENTIAL {
         assert!(CASES.iter().any(|(c, _)| c == case));

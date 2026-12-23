@@ -6,7 +6,6 @@ use moss_agent_backend::herdr::actions::{Actions, HttpActions};
 use moss_agent_backend::herdr::{HerdrConfig, HerdrService, Token};
 use moss_agent_backend::{AgentBackend, BackendError, ChatKey};
 use serde_json::Value;
-use std::sync::Mutex;
 use std::time::Duration;
 
 const CALL_LIMIT: Duration = Duration::from_secs(90);
@@ -14,7 +13,6 @@ const CALL_LIMIT: Duration = Duration::from_secs(90);
 pub struct Live {
     service: HerdrService,
     http: HttpActions,
-    watched: Mutex<Vec<String>>,
 }
 
 impl Live {
@@ -25,7 +23,7 @@ impl Live {
             .map_err(|_| BackendError::Refused("the service token file cannot be read".into()))?;
         let http = HttpActions { port: cfg.port, token: Token::new(token.trim()) };
         let service = HerdrService::connect(cfg, super::super::owner()).await?;
-        Ok(Live { service, http, watched: Mutex::new(vec![]) })
+        Ok(Live { service, http })
     }
 }
 
@@ -52,20 +50,12 @@ impl Svc for Live {
         self.service.raw_snapshot().ok_or(())
     }
 
+    /// A new connection each time. A long-lived watch can keep saying "working" after the agent stopped.
     async fn chat(&self, key: &str) -> Result<Value, ()> {
-        let keys = {
-            let mut w = self.watched.lock().unwrap();
-            if w.iter().any(|k| k == key) {
-                None
-            } else {
-                w.push(key.to_string());
-                Some(w.iter().map(|k| ChatKey(k.clone())).collect::<Vec<_>>())
-            }
-        };
-        if let Some(keys) = keys {
-            self.service.watch(&super::super::owner(), &keys).await.map_err(drop)?;
-        }
-        self.service.raw_chat(key).ok_or(())
+        let cfg = HerdrConfig::from_herdr_defaults().map_err(drop)?;
+        let fresh = HerdrService::connect(cfg, super::super::owner()).await.map_err(drop)?;
+        fresh.chat(&super::super::owner(), &ChatKey(key.to_string())).await.map_err(drop)?;
+        fresh.raw_chat(key).ok_or(())
     }
 
     async fn get(&self, path: &str) -> Result<(u16, Vec<u8>), ()> {

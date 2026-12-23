@@ -282,10 +282,7 @@ impl<'a> Run<'a> {
     }
 
     async fn order(&self, a: &str, b: &str) -> R<bool> {
-        let snap = self.snap().await?;
-        let ids: Vec<&str> = list(&snap, "tasks").map(|t| text(t, "id")).collect();
-        let at = |id| ids.iter().position(|x| *x == id).ok_or("a task left the list");
-        Ok(at(a)? < at(b)?)
+        above(&self.snap().await?, a, b)
     }
 
     async fn reorder(&mut self) -> R {
@@ -521,4 +518,12 @@ impl<'a> Run<'a> {
         }
         Ok(format!("{} and {} are Done", ids[0], ids[1]))
     }
+}
+
+/// Whether `a` sits above `b` in To do. The snapshot keeps its list order and numbers each place.
+pub(super) fn above(snap: &Value, a: &str, b: &str) -> R<bool> {
+    let at = |id| {
+        by_id(snap, "tasks", id).and_then(|t| t.pointer("/slot/at")).and_then(Value::as_u64).ok_or("a task has no place in To do")
+    };
+    Ok(at(a)? < at(b)?)
 }
