@@ -1,5 +1,5 @@
 //! Today's header weather: the current reading and today's range for the saved place.
-//! It reads the Weather package and shows a short notice with a settings link when it cannot.
+//! It reads the Weather package and links to Weather settings when there is no place or no reading.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -42,6 +42,7 @@ pub fn outlook_line(wx: &WeatherToday) -> Option<String> {
 enum Phase {
     Loading,
     Ready(WeatherToday),
+    NoPlace,
     Unavailable,
 }
 
@@ -51,11 +52,20 @@ pub fn HeroWeather() -> impl IntoView {
     spawn_local(async move {
         phase.set(match api::weather_today().await {
             Ok(Some(wx)) => Phase::Ready(wx),
-            _ => Phase::Unavailable,
+            Ok(None) => Phase::NoPlace,
+            Err(_) => Phase::Unavailable,
         });
     });
     move || match phase.get() {
         Phase::Loading => ().into_any(),
+        Phase::NoPlace => view! {
+            <div class="today-hero__weather" id="weather">
+                <p class="cmd-empty">
+                    <a href=WEATHER_SETTINGS>"Choose a place for weather"</a>
+                </p>
+            </div>
+        }
+        .into_any(),
         Phase::Unavailable => view! {
             <div class="today-hero__weather" id="weather">
                 <p class="cmd-empty" role="status">

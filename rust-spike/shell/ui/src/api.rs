@@ -139,13 +139,18 @@ pub struct WeatherToday {
 #[derive(serde::Deserialize)]
 struct WeatherTodayReply {
     data: Option<WeatherToday>,
+    #[serde(default)]
+    unavailable: bool,
 }
 
-/// Today's weather for the signed-in person, or none when the package has no reading.
+/// Today's weather for the signed-in person, or none when no place is known.
+/// A place without a reading is an error.
 pub async fn weather_today() -> Result<Option<WeatherToday>, String> {
-    get::<WeatherTodayReply>("/api/m/weather/today")
-        .await
-        .map(|r| r.data)
+    let reply = get::<WeatherTodayReply>("/api/m/weather/today").await?;
+    if reply.unavailable {
+        return Err("weather unavailable".into());
+    }
+    Ok(reply.data)
 }
 
 pub async fn chat_thread() -> Result<ChatThread, String> {
