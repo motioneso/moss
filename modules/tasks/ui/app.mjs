@@ -214,6 +214,10 @@ async function run(action) {
 async function load() {
   show("page-error", false);
   document.querySelector(".jds-masthead").hidden = !state.timeZone;
+  if (!state.timeZone) {
+    $("notice").className = "jds-load";
+    $("notice").textContent = "Loading tasks";
+  }
   try {
     const [tasks, lists, preferences, calendar] = await Promise.all([
       api("GET", "/tasks"),
@@ -245,6 +249,8 @@ async function load() {
     // A failed refresh keeps the tasks already on screen.
     show("page-error", !state.timeZone);
     throw error;
+  } finally {
+    $("notice").className = "jds-hint";
   }
 }
 function swatch(className, colour) {

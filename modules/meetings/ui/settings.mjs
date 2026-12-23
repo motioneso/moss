@@ -86,7 +86,8 @@ const row = (id, label, control, { detail = "", stack = true } = {}) =>
   }</label><div class="jds-setting__control">${control}</div></div>`;
 
 function prefsSection() {
-  if (s.phase === "loading") return load("Loading settings");
+  if (s.phase === "loading")
+    return `<section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">Recording</h2></div>${load("Loading settings")}</section>`;
   if (s.phase !== "ready")
     return `<section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">Recording</h2></div><p role="alert" class="jds-hint jds-hint--error">${
       s.phase === "denied"

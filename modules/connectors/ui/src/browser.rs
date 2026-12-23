@@ -302,7 +302,7 @@ pub fn Connections() -> impl IntoView {
                         Some(accounts) => view! {
                             <AccountList accounts busy=busy.into() on_switch on_revoke on_delete/>
                         }.into_any(),
-                        None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
+                        None => view! { <p class="jds-load" role="status">"Loading connections"</p> }.into_any(),
                     })}
                 </section>
             })}

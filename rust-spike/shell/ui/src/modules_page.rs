@@ -60,7 +60,7 @@ pub fn ModulesPage() -> impl IntoView {
     view! {
         <div class="catalog-page">
             {move || match catalog.get() {
-                None => view!{<p class="jds-load" role="status" aria-busy="true">{if selected.get_value().is_some(){"Loading module details"}else if browse.get(){"Checking registries"}else{"Loading installed modules"}}</p>}.into_any(),
+                None => view!{{selected.get_value().is_none().then(||view!{<PaneHead title="Modules"/>})}<p class="jds-load" role="status" aria-busy="true">{if selected.get_value().is_some(){"Loading module details"}else if browse.get(){"Checking registries"}else{"Loading installed modules"}}</p>}.into_any(),
                 Some(Err(message)) => view!{<PaneHead title="Modules"/><EmptyState title="Modules could not be loaded" description=message><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
                 Some(Ok(view)) => {
                     if let Some(id)=selected.get_value() {

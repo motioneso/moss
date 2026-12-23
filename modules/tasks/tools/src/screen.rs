@@ -55,7 +55,7 @@ pub fn render_settings() -> String {
                         <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
                     </span>
                 </label>
-                <p id="task-settings-loading" class="jds-hint" role="status">"Loading"</p>
+                <p id="task-settings-loading" class="jds-hint" role="status">"Loading settings"</p>
                 <p id="task-settings-saving" class="jds-hint" hidden role="status">"Saving"</p>
                 <p id="task-settings-saved" class="jds-hint" hidden role="status">"Saved."</p>
                 <p id="task-settings-save-error" class="jds-hint jds-hint--error" hidden role="alert">"Could not save. Your last saved choice is shown. Try again."</p>
@@ -80,7 +80,7 @@ pub fn render() -> String {
                 <span data-action="new"><Button variant=ButtonVariant::Field>"New task"</Button></span>
             </span>
         </Masthead>
-            <p id="notice" class="jds-hint" role="status" aria-live="polite">"Loading your tasks"</p>
+            <p id="notice" class="jds-load" role="status" aria-live="polite">"Loading tasks"</p>
             <div id="page-error" hidden role="alert">
                 <EmptyState title="Tasks could not be loaded">{action("reload", "Try again")}</EmptyState>
             </div>
