@@ -5,7 +5,6 @@ import {
   findDefinition,
   replyPrompt,
   sourceLabels,
-  sourceListDescription,
   splitHeadline,
   targetTimeFor,
   toggleToolName,
@@ -41,8 +40,6 @@ test("sources are named by module", () => {
     "Calendar",
     "Tasks"
   ]);
-  assert.match(sourceListDescription([]), /at least one/);
-  assert.match(sourceListDescription(["Tasks"]), /1 read-only source available/);
 });
 
 test("the headline splits off the first sentence", () => {

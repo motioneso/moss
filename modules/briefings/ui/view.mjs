@@ -76,14 +76,6 @@ export function sourceLabels(toolNames) {
   return [...labels].sort((a, b) => a.localeCompare(b));
 }
 
-export function sourceListDescription(labels) {
-  if (labels.length === 0) {
-    return "No read-only sources configured yet. Briefings need at least one.";
-  }
-  const headline = `${labels.length} read-only source${labels.length === 1 ? "" : "s"} available for scheduled synthesis`;
-  return `${headline}: ${labels.join(", ")}.`;
-}
-
 // ---- Report text ----
 
 const OPENING_LABEL_LINE =
@@ -276,10 +268,6 @@ export function monthDay(iso, locale) {
   return new Date(iso).toLocaleDateString(locale, { month: "long", day: "numeric" });
 }
 
-export function preparedAt(iso, locale) {
-  return `Prepared at ${timeText(iso, locale)}`;
-}
-
 export function receivedLabel(iso, now, locale) {
   if (sameLocalDay(iso, now)) return timeText(iso, locale);
   const day = new Date(iso).toLocaleDateString(locale, { weekday: "short" });
@@ -308,9 +296,9 @@ export function actionMeta(row, now, locale) {
     : null;
   const back =
     row.resurfaceReason === "due_tomorrow"
-      ? "Back — due tomorrow"
+      ? "Back, due tomorrow"
       : row.resurfaceReason === "relevant_context"
-        ? "Back — related to active work"
+        ? "Back, related to active work"
         : null;
   return [row.sourceLabel, due, `Updated ${updatedAge(row.computedAt, now)}`, back]
     .filter((part) => part !== null)

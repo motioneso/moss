@@ -3,6 +3,9 @@
 ## 0.1.6
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
+- Needs you and Catch-up on Today use the shared rows, loading and error shapes.
+- The briefing reader is one full-width page: the report on the left, its sources and earlier briefings on the right. News and Sports open their own screens.
+- Settings group into Schedule, Morning sources, Check-ins, Muted topics and Alerts. Save and Discard changes appear only when a check-in choice changed.
 
 ## 0.1.5
 

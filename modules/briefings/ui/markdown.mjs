@@ -60,12 +60,11 @@ export function renderMarkdown(text, sectionNames = []) {
   let paragraph = [];
   let list = null;
   const flushParagraph = () => {
-    if (paragraph.length) out.push(`<p class="jds-brief__body">${inline(paragraph.join(" "))}</p>`);
+    if (paragraph.length) out.push(`<p>${inline(paragraph.join(" "))}</p>`);
     paragraph = [];
   };
   const flushList = () => {
-    if (list)
-      out.push(`<${list.tag} class="brief-reader__list">${list.items.join("")}</${list.tag}>`);
+    if (list) out.push(`<${list.tag}>${list.items.join("")}</${list.tag}>`);
     list = null;
   };
   let previousBlank = true;
@@ -91,7 +90,7 @@ export function renderMarkdown(text, sectionNames = []) {
     if (heading !== null) {
       flushParagraph();
       flushList();
-      out.push(`<h4 class="brief-reader__section-heading">${inline(heading)}</h4>`);
+      out.push(`<h2>${inline(heading)}</h2>`);
       continue;
     }
     flushList();
@@ -99,5 +98,5 @@ export function renderMarkdown(text, sectionNames = []) {
   }
   flushParagraph();
   flushList();
-  return `<div class="brief-reader__sections">${out.join("")}</div>`;
+  return `<div class="jds-prose">${out.join("")}</div>`;
 }

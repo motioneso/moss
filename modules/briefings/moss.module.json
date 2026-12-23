@@ -391,7 +391,7 @@
       "label": "Briefings",
       "path": "/settings/briefings",
       "scope": "user",
-      "description": "Choose when the morning briefing and the evening wind-down are prepared, which sources the morning briefing reads, and whether the email and calendar signals are included (Include email signal, Include calendar signal). The same page holds Moss check-ins and alert cards. Moss check-ins has Check in automatically, Frequency (Every 30 minutes or Every hour) and the saved time zone; Check-in sources has Calendar, Tasks, Memory, Sports and News switches that change only when Save is chosen (Discard changes drops the draft); Check-in status shows the last check and each muted topic with Unmute. Alert cards has Automatic email alerts, Tasks, Calendar and Notes switches, Cards a day (4, 8, 12 or 20) and Quiet hours with Change. Check-in settings show On hold when no AI is connected, with Connect your AI opening the AI settings. If check-in or alert settings changed somewhere else, the save is refused and the page offers Reload."
+      "description": "Schedule sets the morning briefing time and switches the evening review on, with its own time. Morning sources has switches for News, Sports, any outside sources, Email and Calendar, and lists what else the briefing reads. Check-ins has Check in automatically, Frequency (Every 30 minutes or Every hour, with the saved time zone under it), Check calendar, Check tasks, Check memory, Check sports and Check news, and the last check. Changes there show Discard changes and Save, and count only when Save is chosen. Checks are on hold appears when no AI is connected, with Connect your AI opening the AI settings. Muted topics appears when any topic is muted, each with Unmute. Alerts has Email, Tasks, Calendar and Notes switches, Most in a day (4, 8, 12 or 20) and Quiet hours with Change. If check-in or alert settings changed somewhere else, the save is refused and the page offers Reload."
     }
   ],
   "features": [
@@ -524,7 +524,7 @@
     },
     {
       "id": "briefings.source-signals",
-      "description": "Briefings settings show two switches, Include email signal and Include calendar signal. Each one reads and writes the same switch the owner shows on its own settings screen, only for the signed-in person, through Email's and Calendar's public calls. A switch is hidden when its module is not installed, and flipping one leaves other people's switches alone.",
+      "description": "Briefings settings show two switches, Email and Calendar, under Morning sources. Each one reads and writes the same switch the owner shows on its own settings screen, only for the signed-in person, through Email's and Calendar's public calls. A switch is hidden when its module is not installed, and flipping one leaves other people's switches alone.",
       "errors": [
         {
           "code": "briefing_source_unavailable",

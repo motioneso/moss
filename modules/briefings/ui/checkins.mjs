@@ -53,82 +53,72 @@ const clock = (hhmm) => {
   return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 };
 
+const row = (label, control, detail = "") =>
+  `<div class="jds-setting"><span class="jds-setting__label">${esc(label)}${detail ? `<span class="jds-setting__detail">${esc(detail)}</span>` : ""}</span>${control ? `<div class="jds-setting__control">${control}</div>` : ""}</div>`;
 const sw = (name, label, checked, disabled) =>
-  `<div class="set-row"><div class="set-row__main"><div class="set-row__name">${esc(label)}</div></div>
-   <div class="set-row__control"><label class="jds-switch"><input type="checkbox" aria-label="${esc(label)}" data-ck="${esc(name)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} /><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span></label></div></div>`;
+  `<div class="jds-setting"><span class="jds-setting__label">${esc(label)}</span><label class="jds-setting__control jds-switch"><input type="checkbox" aria-label="${esc(label)}" data-ck="${esc(name)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} /><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span></label></div>`;
+const button = (label, attrs, variant = "secondary") =>
+  `<button type="button" class="jds-btn jds-btn--${variant} jds-btn--sm" ${attrs}>${esc(label)}</button>`;
+const section = (title, body, end = "") =>
+  `<section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">${esc(title)}</h2>${end}</div>${body}</section>`;
 
 const dirty = () => st.draft && st.saved && JSON.stringify(st.draft) !== JSON.stringify(st.saved);
 
 function view() {
   if (st.phase === "loading")
-    return `<section class="pane__card" aria-busy="true"><p class="pane__carddesc" role="status">Loading check-in settings…</p></section>`;
+    return section("Check-ins", '<div class="jds-load" role="status">Loading check-ins</div>');
   if (st.phase === "error")
-    return `<section class="pane__card"><p class="pane__carddesc" role="alert">${esc(st.error || "Check-in settings couldn't load.")}</p>
-      <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-act="reload">Reload</button></section>`;
+    return section(
+      "Check-ins",
+      `<div class="jds-empty" role="alert"><div class="jds-empty__title">${esc(st.error || "Check-ins couldn't load")}</div><div class="jds-empty__actions">${button("Try again", 'data-act="reload"')}</div></div>`
+    );
   const d = st.draft;
+  const off = st.busy ? "disabled" : "";
   const hold = st.status?.outcome === "held_allowance";
-  const badge = hold
-    ? `<span class="jds-badge jds-badge--amber">On hold</span>`
-    : d.enabled
-      ? `<span class="jds-badge jds-badge--forest">On</span>`
-      : "";
-  const q = st.alerts?.quietHours;
   const a = st.alerts;
   const cap = a?.dailyCardCap ?? 8;
   const caps = CAPS.includes(cap) ? CAPS : [...CAPS, cap].sort((x, y) => x - y);
-  const mutes = st.mutes.length
-    ? st.mutes
-        .map(
-          (
-            m
-          ) => `<div class="set-row"><div class="set-row__main"><div class="set-row__name">${esc(m.label)}</div></div>
-          <div class="set-row__control"><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-unmute="${esc(m.id)}" ${st.busy ? "disabled" : ""}>Unmute</button></div></div>`
-        )
-        .join("")
-    : `<div class="set-row"><div class="set-row__main"><div class="set-row__name">Muted topics</div></div><div class="set-row__control">None</div></div>`;
   return `
-  ${st.error ? `<p class="briefings-note briefings-note--drift" role="alert">${esc(st.error)} <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-act="reload">Reload</button></p>` : ""}
-  <section class="pane__card">
-    <header class="pane__cardhead"><div class="pane__cardheadmain"><h3 class="pane__cardtitle">Moss check-ins ${badge}</h3></div></header>
-    <div class="pane__cardbody">
-      ${sw("enabled", "Check in automatically", d.enabled, st.busy)}
-      <div class="set-row"><div class="set-row__main"><div class="set-row__name">Frequency</div></div>
-        <div class="set-row__control"><div class="jds-segmented" role="group" aria-label="Frequency">
-          ${[30, 60].map((n) => `<button type="button" class="jds-segmented__opt" data-cad="${n}" aria-pressed="${d.cadenceMinutes === n}" ${st.busy ? "disabled" : ""}>${n === 30 ? "Every 30 minutes" : "Every hour"}</button>`).join("")}
-        </div></div></div>
-      <div class="set-row"><div class="set-row__main"><div class="set-row__name">Time zone</div></div><div class="set-row__control">${esc(zone() || "Not set")}</div></div>
-      ${hold ? `<div class="set-row"><div class="set-row__main"><div class="set-row__name">Checks are on hold</div></div><div class="set-row__control"><button type="button" class="jds-btn jds-btn--secondary jds-btn--sm" data-act="ai">Connect your AI</button></div></div>` : ""}
-    </div>
-  </section>
-  <section class="pane__card">
-    <header class="pane__cardhead"><div class="pane__cardheadmain"><h3 class="pane__cardtitle">Check-in sources</h3></div></header>
-    <div class="pane__cardbody">
-      ${SOURCE_ROWS.map(([k, l]) => sw(`src:${k}`, l, d.sources[k], st.busy)).join("")}
-      <div class="set-row"><div class="set-row__control">
-        <button type="button" class="jds-btn jds-btn--primary" data-act="save" ${dirty() && !st.busy ? "" : "disabled"}>Save</button>
-        <button type="button" class="jds-btn jds-btn--quiet" data-act="discard" ${dirty() && !st.busy ? "" : "disabled"}>Discard changes</button>
-      </div></div>
-    </div>
-  </section>
-  <section class="pane__card">
-    <header class="pane__cardhead"><div class="pane__cardheadmain"><h3 class="pane__cardtitle">Check-in status</h3></div></header>
-    <div class="pane__cardbody">
-      <div class="set-row"><div class="set-row__main"><div class="set-row__name">Last check</div></div><div class="set-row__control">${esc(when(st.status?.lastCheckedAt))}</div></div>
-      ${mutes}
-    </div>
-  </section>
+  ${st.error ? `<div class="briefings-problem" role="alert"><p class="jds-hint jds-hint--error">${esc(st.error)}</p>${button("Reload", 'data-act="reload"', "quiet")}</div>` : ""}
+  ${section(
+    "Check-ins",
+    `${sw("enabled", "Check in automatically", d.enabled, st.busy)}
+    ${hold ? row("Checks are on hold", button("Connect your AI", 'data-act="ai"')) : ""}
+    ${row(
+      "Frequency",
+      `<div class="jds-segmented" role="group" aria-label="Frequency">${[30, 60]
+        .map(
+          (n) =>
+            `<button type="button" class="jds-segmented__opt" data-cad="${n}" aria-pressed="${d.cadenceMinutes === n}" ${off}>${n === 30 ? "Every 30 minutes" : "Every hour"}</button>`
+        )
+        .join("")}</div>`,
+      zone().split("/").pop().replaceAll("_", " ") + " time"
+    )}
+    ${SOURCE_ROWS.map(([k, l]) => sw(`src:${k}`, `Check ${l.toLowerCase()}`, d.sources[k], st.busy)).join("")}
+    ${row("Last check", esc(when(st.status?.lastCheckedAt)))}
+    ${dirty() ? `<div class="jds-setting briefings-save">${button("Discard changes", `data-act="discard" ${off}`, "quiet")}${button("Save", `data-act="save" ${off}`, "primary")}</div>` : ""}`
+  )}
+  ${
+    st.mutes.length
+      ? section(
+          "Muted topics",
+          st.mutes
+            .map((m) =>
+              row(m.label, button("Unmute", `data-unmute="${esc(m.id)}" ${off}`, "quiet"))
+            )
+            .join("")
+        )
+      : ""
+  }
   ${
     a
-      ? `<section class="pane__card">
-    <header class="pane__cardhead"><div class="pane__cardheadmain"><h3 class="pane__cardtitle">Alert cards</h3></div></header>
-    <div class="pane__cardbody">
-      ${sw("al:email", "Automatic email alerts", a.automaticEmailAlerts !== false, st.busy)}
-      ${ALERT_SOURCES.map(([k, l]) => sw(`al:${k}`, `${l} alerts`, a.sources?.[k]?.enabled === true, st.busy)).join("")}
-      <div class="set-row"><div class="set-row__main"><div class="set-row__name">Cards a day</div></div>
-        <div class="set-row__control"><span class="jds-selectwrap"><select class="jds-select" aria-label="Cards a day" data-cap ${st.busy ? "disabled" : ""}>${caps.map((n) => `<option value="${n}" ${n === cap ? "selected" : ""}>${n}</option>`).join("")}</select><span class="jds-selectwrap__chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6" /></svg></span></span></div></div>
-      ${quietRow(q)}
-    </div>
-  </section>`
+      ? section(
+          "Alerts",
+          `${sw("al:email", "Email", a.automaticEmailAlerts !== false, st.busy)}
+          ${ALERT_SOURCES.map(([k, l]) => sw(`al:${k}`, l, a.sources?.[k]?.enabled === true, st.busy)).join("")}
+          <div class="jds-setting"><span class="jds-setting__label">Most in a day</span><div class="jds-setting__control"><span class="jds-selectwrap"><select class="jds-select" aria-label="Most alerts in a day" data-cap ${off}>${caps.map((n) => `<option value="${n}" ${n === cap ? "selected" : ""}>${n}</option>`).join("")}</select></span></div></div>
+          ${quietRow(a.quietHours)}`
+        )
       : ""
   }`;
 }
@@ -136,15 +126,14 @@ function view() {
 function quietRow(q) {
   if (!q) return "";
   if (st.editQuiet) {
-    return `<div class="set-row"><div class="set-row__main"><div class="set-row__name">Quiet hours</div></div>
-      <div class="set-row__control"><input class="jds-input" type="time" id="qh-start" aria-label="Quiet hours start" value="${esc(q.startLocalTime)}" />
+    return `<div class="jds-setting briefings-quiet"><span class="jds-setting__label">Quiet hours</span>
+      <div class="jds-setting__control"><input class="jds-input" type="time" id="qh-start" aria-label="Quiet hours start" value="${esc(q.startLocalTime)}" />
+      <span>to</span>
       <input class="jds-input" type="time" id="qh-end" aria-label="Quiet hours end" value="${esc(q.endLocalTime)}" />
-      <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-act="qh-save">Save</button>
-      <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="qh-cancel">Cancel</button></div></div>`;
+      ${button("Cancel", 'data-act="qh-cancel"', "quiet")}${button("Save", 'data-act="qh-save"', "primary")}</div></div>`;
   }
   const text = q.enabled ? `${clock(q.startLocalTime)} to ${clock(q.endLocalTime)}` : "Off";
-  return `<div class="set-row"><div class="set-row__main"><div class="set-row__name">Quiet hours</div><div class="set-row__desc">${esc(text)}</div></div>
-    <div class="set-row__control"><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="qh-edit">Change</button></div></div>`;
+  return row("Quiet hours", button("Change", 'data-act="qh-edit"', "quiet"), text);
 }
 
 const message = (e, fallback) => (e instanceof Error && e.message ? e.message : fallback);
@@ -205,7 +194,7 @@ export async function mountCheckins(host, { api: client, openAi } = {}) {
         }
         throw e;
       }
-    }, "Save failed");
+    }, "That didn't save. Try again.");
   function wire() {
     for (const el of host.querySelectorAll("[data-ck]")) {
       el.onchange = () => {
@@ -264,7 +253,7 @@ export async function mountCheckins(host, { api: client, openAi } = {}) {
               }
               throw e;
             }
-          }, "Save failed");
+          }, "That didn't save. Try again.");
         else if (act === "qh-edit") {
           st.editQuiet = true;
           paint();

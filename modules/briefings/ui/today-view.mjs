@@ -29,15 +29,18 @@ function rowHtml(row, pending, locale) {
         <button type="button" class="${BUTTON} jds-btn--secondary" data-act="accept"${busy}>Accept</button>
         <button type="button" class="${BUTTON} jds-btn--quiet" data-act="dismiss"${busy}>Dismiss</button>`
       : row.status === "accepted" || row.status === "dismissed"
-        ? `<span class="loose-row__meta">${row.status === "accepted" ? "Accepted" : "Dismissed"}</span>`
+        ? `<span class="jds-hint">${row.status === "accepted" ? "Accepted" : "Dismissed"}</span>`
         : primaryControl(row, busy);
-  return `<div class="loose-row" data-task="${esc(row.taskId)}">
-    <div class="loose-row__main">
-      <div class="loose-row__title">${esc(row.title)}</div>
-      <div class="loose-row__meta">${esc(row.explanation)}</div>
-      <div class="loose-row__meta">${esc(actionMeta(row, Date.now(), locale))}</div></div>
-    <div class="loose-row__act">${controls}</div></div>`;
+  return `<li data-task="${esc(row.taskId)}">
+    <div class="jds-rows__main">
+      <span class="jds-rows__title">${esc(row.title)}</span>
+      <span class="jds-rows__detail">${esc(row.explanation)}</span>
+      <span class="jds-rows__detail">${esc(actionMeta(row, Date.now(), locale))}</span></div>
+    <div class="jds-rows__actions">${controls}</div></li>`;
 }
+
+const sectionHead = (title, meta = "", level = 2) =>
+  `<div class="jds-section-head jds-section-head--center jds-section-head--rule"><h${level} class="jds-section-head__title">${esc(title)}</h${level}>${meta ? `<span class="jds-section-head__meta">${esc(meta)}</span>` : ""}</div>`;
 
 const VISIBLE_LIMIT = 5;
 const REASON_LABEL = { important: "Important", waiting_on_them: "Waiting on them" };
@@ -60,18 +63,20 @@ function entryHtml(entry, mark, pending, now, locale) {
       : "";
   const received = Number.isNaN(Date.parse(entry.receivedAt))
     ? ""
-    : `<span class="jds-caption">${esc(receivedLabel(entry.receivedAt, now, locale))}</span>`;
+    : receivedLabel(entry.receivedAt, now, locale);
   const handled = mark?.status === "added" || mark?.status === "dismissed";
   const controls = handled
-    ? `<span class="jds-caption">${mark.status === "added" ? "Added to your tasks" : "Dismissed"}</span>
+    ? `<span class="jds-hint">${mark.status === "added" ? "Added to your tasks" : "Dismissed"}</span>
        <button type="button" class="${BUTTON} jds-btn--quiet" data-catch="undo"${busy}>Undo</button>`
     : `${open}${reply}
        <button type="button" class="${BUTTON} jds-btn--secondary" data-catch="add"${busy}>Add task</button>
        <button type="button" class="${BUTTON} jds-btn--quiet" data-catch="dismiss" aria-label="Dismiss email from ${esc(sender)}"${busy}>Dismiss</button>`;
-  return `<div class="briefing-catchup__item" data-entry="${esc(entry.id)}">
-    <div class="briefing-catchup__sender"><span>${esc(sender)}</span>${badge}</div>
-    <p class="briefing-catchup__excerpt">${esc(entry.summary ?? "")}</p>
-    <div class="briefing-catchup__meta">${received}${controls}</div></div>`;
+  return `<li data-entry="${esc(entry.id)}">
+    <div class="jds-rows__main">
+      <span class="jds-rows__title catchup-sender">${esc(sender)}${badge}</span>
+      <span class="jds-rows__detail">${esc(entry.summary ?? "")}</span>
+      ${received ? `<span class="jds-rows__detail">${esc(received)}</span>` : ""}</div>
+    <div class="jds-rows__actions">${controls}</div></li>`;
 }
 
 /** The catch-up block. Empty text when no entries remain. */
@@ -87,14 +92,18 @@ export function catchUpHtml(
   const more = entries.length - shown.length;
   const count = `${entries.length} ${entries.length === 1 ? "email" : "emails"} ${sinceLabel(catchUp.since, now, locale)}`;
   const error = failed ? `<p class="jds-hint jds-hint--error" role="alert">${esc(failed)}</p>` : "";
-  return `<div class="briefing-catchup">
-    <div class="briefing-catchup__head"><span class="jds-brief__kicker">Catch-up</span><span class="jds-caption">${esc(count)}</span></div>
+  const foot = [
+    more > 0
+      ? `<button type="button" class="${BUTTON} jds-btn--quiet" data-catch="more">Show ${more} more</button>`
+      : "",
+    catchUp.leftOutCount > 0
+      ? `<span class="jds-hint">Left out ${catchUp.leftOutCount} newsletters, receipts and notifications</span>`
+      : ""
+  ].join("");
+  return `<section class="catchup" aria-label="Catch-up">${sectionHead("Catch-up", count)}
     ${error}
-    <div class="briefing-catchup__list">${shown.map((e) => entryHtml(e, marks[e.id], pending, now, locale)).join("")}</div>
-    <div class="briefing-catchup__foot">
-      ${more > 0 ? `<button type="button" class="${BUTTON} jds-btn--link" data-catch="more">Show ${more} more</button>` : ""}
-      ${catchUp.leftOutCount > 0 ? `<span class="jds-caption">Left out ${catchUp.leftOutCount} newsletters, receipts and notifications.</span>` : ""}
-    </div></div>`;
+    <ul class="jds-rows">${shown.map((e) => entryHtml(e, marks[e.id], pending, now, locale)).join("")}</ul>
+    ${foot ? `<div class="catchup__foot">${foot}</div>` : ""}</section>`;
 }
 
 /** The whole section. Empty text hides the frame. */
@@ -110,23 +119,19 @@ export function sectionHtml(
   if (phase === "ready" && data.state === "none" && !error && !catchUp) return "";
   const rows = data?.rows ?? [];
   const waiting = rows.filter((r) => r.status === "suggested").length;
-  const head = `<div class="jds-brief__head"><span class="jds-brief__kicker">Needs you</span></div>`;
   if (phase === "loading") {
-    return `<section class="jds-brief needs-you" aria-busy="true">${head}<p class="cmd-empty" role="status">Checking what needs you…</p></section>`;
+    return `<section aria-label="Needs you" aria-busy="true">${sectionHead("Needs you")}<div class="jds-load" role="status">Checking what needs you</div></section>`;
   }
   if (phase === "error") {
-    return `<section class="jds-brief needs-you">${head}<div class="needs-you__feedback" role="alert"><p class="jds-hint jds-hint--error">What needs you couldn't load.</p><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="retry">Try again</button></div></section>`;
+    return `<section aria-label="Needs you">${sectionHead("Needs you")}<div class="jds-empty" role="alert"><div class="jds-empty__title">What needs you couldn't load</div><div class="jds-empty__actions"><button type="button" class="jds-btn jds-btn--secondary" data-act="retry">Try again</button></div></div></section>`;
   }
-  const onlyCatchUp = rows.length === 0 && catchUp !== "";
-  const title = `${waiting} ${waiting === 1 ? "needs" : "need"} you`;
-  const failure = error
-    ? `<div class="needs-you__feedback" role="alert"><p class="jds-hint jds-hint--error">${esc(error)}</p></div>`
-    : "";
+  if (rows.length === 0 && catchUp && !error) return catchUp;
+  const failure = error ? `<p class="jds-hint jds-hint--error" role="alert">${esc(error)}</p>` : "";
   const body = rows.length
-    ? `<div class="loose">${rows.map((r) => rowHtml(r, busy !== "", locale)).join("")}</div>`
+    ? `<ul class="jds-rows">${rows.map((r) => rowHtml(r, busy !== "", locale)).join("")}</ul>`
     : catchUp
       ? ""
-      : `<p class="cmd-empty">You're caught up. Nothing is waiting on you.</p>`;
-  const heading = onlyCatchUp ? "" : `<div class="jds-brief__title">${esc(title)}</div>`;
-  return `<section class="jds-brief needs-you" aria-label="Needs you">${head}${heading}${failure}${body}${catchUp}</section>`;
+      : `<p class="jds-hint">You're caught up</p>`;
+  const meta = rows.length ? `${waiting} ${waiting === 1 ? "needs" : "need"} you` : "";
+  return `<section class="needs-you" aria-label="Needs you">${sectionHead("Needs you", meta)}${failure}${body}</section>${catchUp}`;
 }
