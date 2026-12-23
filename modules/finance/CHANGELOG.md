@@ -4,6 +4,7 @@
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
 - Every Finance screen shares one frame: the same margins, tabs, section titles, rows and dialogs. Reports has a clearer cash flow chart, and bill actions sit in one row.
+- Add transaction works from the Transactions tab and asks which account it belongs to.
 
 ## 0.6.2
 

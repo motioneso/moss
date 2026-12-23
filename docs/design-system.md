@@ -186,15 +186,16 @@ Screens differ in content. They share one frame.
 
 ### Frame
 
-| Part         | Rule                                                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| Page title   | The top bar shows it once. The page does not repeat it                                                                          |
-| Settings cog | Beside the title when the module has settings. No other settings link exists in the page                                        |
-| Page root    | `.jds-page`. `--page-gutter` 32px (16px on a phone), `--page-top` 24px (16px on a phone), `--page-max` 1320px, starting at left |
-| Settings     | `.jds-page--settings` inside the settings frame. The frame draws the title and, on a sub page, a link back to its parent        |
-| Band         | The dark band sits inside the page gutter on every Home screen, never edge to edge                                              |
-| Module frame | The module screen fills the area below the top bar and scrolls inside itself                                                    |
-| Narrow frame | A narrow frame on a desktop keeps pointer-sized controls. Only touch devices get the 44px sizes                                 |
+| Part         | Rule                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Page title   | The top bar shows it once. The page does not repeat it                                                                           |
+| Settings cog | Beside the title when the module has settings. No other settings link exists in the page                                         |
+| Page root    | `.jds-page`. `--page-gutter` 32px (16px on a phone), `--page-top` 24px (16px on a phone), `--page-max` 1320px, starting at left  |
+| Settings     | `.jds-page--settings` inside the settings frame. The frame draws the title and, on a sub page, a link back to its parent         |
+| Band         | The dark band sits inside the page gutter on every Home screen, never edge to edge                                               |
+| Sub page     | A back arrow, the title, then its actions at the right end. The band does not show on a sub page or when the page failed to load |
+| Module frame | The module screen fills the area below the top bar and scrolls inside itself                                                     |
+| Narrow frame | A narrow frame on a desktop keeps pointer-sized controls. Only touch devices get the 44px sizes                                  |
 
 ### Page types
 
@@ -208,42 +209,44 @@ Screens differ in content. They share one frame.
 
 ### Shared pieces
 
-| Piece             | Class                                              | Use                                                                                              |
-| ----------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Toolbar           | `.jds-toolbar`, `__end`                            | One row above the content. Filters go in one Filter menu, active filters show as removable chips |
-| Tabs              | `.jds-tabbar`, `__actions`                         | Switches views. Scrolls sideways on a phone                                                      |
-| Segmented control | `.jds-segmented`                                   | Switches a mode of one view, such as Day, Week and Month                                         |
-| Stepper           | `.jds-stepper`                                     | Moves through days, weeks or months                                                              |
-| Section head      | `.jds-section-head`                                | Archivo 20 / 700, actions at the right end. No numbers outside Today                             |
-| Rows              | `.jds-rows`, `__main`, `__title`, `__actions`      | A list of records. `--inline` keeps the detail on the title's line                               |
-| Setting section   | `.jds-setting-section`, `__head`, `__title`        | A titled group of settings with an optional action in the head                                   |
-| Setting row       | `.jds-setting`, `__label`, `__detail`, `__control` | Label left, control right. `--stack` puts a wide field below its label on a phone                |
-| Form              | `.jds-form`, `.jds-field`                          | A grid of labelled fields                                                                        |
-| Inset             | `.jds-inset`                                       | A quiet panel inside a section, for a form or a detail that opens in place                       |
-| Popover           | `.jds-popover`, `__panel`                          | A small panel tied to its button. `__panel--menu` for a list of choices                          |
-| Loading           | `.jds-load`                                        | "Loading tasks". No dots after it, and no spinner in the middle of a page                        |
-| Prose             | `.jds-prose`                                       | Written text such as a briefing                                                                  |
-| Stories           | `.jds-story-*` in `components-stories.css`         | The front page shared by News and Sports: lead, cards, short lines, sources                      |
-| Sports            | `components-sports-module.css`                     | Score bar, team card, standings, crest                                                           |
-| Today             | `components-today.css`                             | Main column, rail and day plan rows for the Rust Today page                                      |
+| Piece             | Class                                                                            | Use                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Toolbar           | `.jds-toolbar`, `__end`                                                          | One row above the content. Filters go in one Filter menu, active filters show as removable chips |
+| Tabs              | `.jds-tabbar`, `__actions`                                                       | Switches views. Scrolls sideways on a phone                                                      |
+| Segmented control | `.jds-segmented`                                                                 | Switches a mode of one view, such as Day, Week and Month                                         |
+| Stepper           | `.jds-stepper`                                                                   | Moves through days, weeks or months                                                              |
+| Section head      | `.jds-section-head`                                                              | Archivo 20 / 700, actions at the right end. No numbers outside Today                             |
+| Rows              | `.jds-rows`, `__main`, `__title`, `__actions`                                    | A list of records. `--inline` keeps the detail on the title's line                               |
+| Setting section   | `.jds-setting-section`, `__head`, `__title`                                      | A titled group of settings with an optional action in the head                                   |
+| Setting row       | `.jds-setting`, `__label`, `__detail`, `__control`                               | Label left, control right. `--stack` puts a wide field below its label on a phone                |
+| Editable names    | One row per name with Save shown only after a change, as in Tasks lists and tags |
+| Form              | `.jds-form`, `.jds-field`                                                        | A grid of labelled fields                                                                        |
+| Inset             | `.jds-inset`                                                                     | A quiet panel inside a section, for a form or a detail that opens in place                       |
+| Popover           | `.jds-popover`, `__panel`                                                        | A small panel tied to its button. `__panel--menu` for a list of choices                          |
+| Loading           | `.jds-load`                                                                      | "Loading tasks". No dots after it, and no spinner in the middle of a page                        |
+| Prose             | `.jds-prose`                                                                     | Written text such as a briefing                                                                  |
+| Stories           | `.jds-story-*` in `components-stories.css`                                       | The front page shared by News and Sports: lead, cards, short lines, sources                      |
+| Sports            | `components-sports-module.css`                                                   | Score bar, team card, standings, crest                                                           |
+| Today             | `components-today.css`                                                           | Main column, rail and day plan rows for the Rust Today page                                      |
 
 ### Words and states
 
 | State             | Rule                                                                                                                                                                                                                 |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Empty page        | `.jds-empty`: one title without a full stop, one short line, one action                                                                                                                                              |
-| Empty section     | One `.jds-hint` line, in settings and in Today blocks                                                                                                                                                                |
+| Empty page        | `.jds-empty`: one title without a full stop, one short line, one action, no icon. The toolbar does not repeat that action                                                                                            |
+| Empty section     | One `.jds-hint` line without a full stop, in settings and in Today blocks                                                                                                                                            |
 | Failed load       | The empty-page shape, titled "Meetings could not be loaded", with a "Try again" button. A shell settings pane uses `LoadFailed`; one section of a pane uses `SectionWait`                                            |
-| Failed action     | One plain sentence in `.jds-hint--error` beside the control. Never an error code, web address or internal name on its own                                                                                            |
+| Failed section    | One red hint line with a link button at its end: "Requests could not be loaded. Try again". The shell uses `RetryLine`                                                                                               |
+| Failed action     | "That could not be saved. Try again." in `.jds-hint--error` beside the control. Never an error code, web address or internal name on its own                                                                         |
 | Date and time     | "Today 14:05", "Yesterday 09:30", "Mon, Dec 21", in the reader's own locale and 12 or 24 hour clock. No zone names. Modules use `momentText` and `clockText` from the guest bridge, shell screens use `crate::dates` |
 | Explanatory lines | None. Keep a line only when the person needs it to choose, or when it reports a fault                                                                                                                                |
 
 ### Dialogs
 
 - Head, body, foot. The close button sits inside `.jds-dialog__heading`, after the title.
-- The foot starts with a quiet Cancel and ends with the primary or danger button.
+- The foot starts with a secondary Cancel and ends with the primary or danger button.
 - A dialog with several parts titles each with an `h3` in the shared section style. A dangerous part comes last, under a hairline.
-- A confirmation has no close button in its head. Escape and the backdrop still close it.
+- A confirmation is titled with a question, such as "Delete the plan?". It has no close button in its head. Escape and the backdrop still close it.
 - Details of a record open in a centred dialog and never replace the page.
 - Modules use the browser's native `<dialog>` with the same classes.
 
@@ -432,6 +435,8 @@ returnFocusRef, dismissOnEscape, backdropRef})`; attach its returned onKeyDown t
   See `docs/DEVELOPMENT_STANDARDS.md`.
 
 ## Don'ts
+
+- No coloured left edge on a row or card, at rest or on hover.
 
 - No curved accent left border on cards or panels. Straight markers are fine: ones that carry
   meaning (task priority, calendar event colour, the row hover marker) and the 2px gold rule on

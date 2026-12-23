@@ -3,6 +3,7 @@
 ## 0.1.13
 
 - The Tasks screen opens with what is overdue and due today, keeps lists in an index beside the tasks, and gathers the rarer filters under one Filter button.
+- A task opens on one page with its details in a side column, and lists and tags are edited in place.
 - Task settings have their own page, `/settings/tasks`, inside the settings frame.
 
 ## 0.1.12
