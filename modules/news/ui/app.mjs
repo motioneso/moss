@@ -27,7 +27,7 @@ const data = () => (state.raw ? v.withoutStories(state.raw, state.dismissed) : n
 
 const images = createImages(api, {
   onSettled: resize,
-  onFail: (img) => img.closest(".nw-art")?.setAttribute("hidden", "")
+  onFail: (img) => img.closest(".jds-story-art")?.setAttribute("hidden", "")
 });
 const fb = createFeedback({
   api,

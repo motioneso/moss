@@ -154,18 +154,18 @@ const art = (headline, className) =>
   headline.imageUrl
     ? extLink(
         headline,
-        `nw-art ${className}`,
-        `<img class="nw-art__img" data-img="${esc(headline.imageUrl)}" alt="">`,
+        `jds-story-art ${className}`,
+        `<img class="jds-story-art__img" data-img="${esc(headline.imageUrl)}" alt="">`,
         ' tabindex="-1" aria-hidden="true"'
       )
     : "";
 
 const meta = (headline, feedbackHtml, label = kicker(headline)) => {
   const parts = [label, ago(headline.publishedAt)].filter(Boolean);
-  return `<div class="nw-meta"><span class="nw-meta__text">${esc(parts.join(" · "))}</span>${feedbackHtml(headline)}</div>`;
+  return `<div class="jds-story-meta"><span class="jds-story-meta__text">${esc(parts.join(" · "))}</span>${feedbackHtml(headline)}</div>`;
 };
 
-const titleLink = (headline) => extLink(headline, "nw-title", esc(headline.title));
+const titleLink = (headline) => extLink(headline, "jds-story-title", esc(headline.title));
 
 export function emptyState({ icon, title, sub, actions }) {
   return (
@@ -198,45 +198,48 @@ export function topicBar({ activeTopics, filter, labelFor }) {
 export function front({ lead, top }, feedbackHtml) {
   if (!lead) return "";
   const item = (headline) =>
-    `<li class="nw-top__item nw-story"><div class="nw-top__text">${meta(headline, feedbackHtml)}` +
-    `<h3 class="nw-top__title">${titleLink(headline)}</h3>` +
-    (headline.summary ? `<p class="nw-top__summary">${esc(headline.summary)}</p>` : "") +
-    `</div>${art(headline, "nw-top__art")}</li>`;
+    `<li class="jds-story-top__item nw-story"><div class="jds-story-top__text">${meta(headline, feedbackHtml)}` +
+    `<h3 class="jds-story-top__title">${titleLink(headline)}</h3>` +
+    (headline.summary ? `<p class="jds-story-top__summary">${esc(headline.summary)}</p>` : "") +
+    `</div>${art(headline, "jds-story-top__art")}</li>`;
   return (
-    `<section class="nw-front${top.length === 0 ? " nw-front--single" : ""}" aria-label="Top stories">` +
-    `<article class="nw-lead nw-story">${art(lead, "nw-lead__art")}${meta(lead, feedbackHtml)}` +
-    `<h2 class="nw-lead__title">${titleLink(lead)}</h2>` +
-    (lead.summary ? `<p class="nw-lead__summary">${esc(lead.summary)}</p>` : "") +
+    `<section class="jds-story-front${top.length === 0 ? " jds-story-front--single" : ""}" aria-label="Top stories">` +
+    `<article class="jds-story-lead nw-story">${art(lead, "jds-story-lead__art")}${meta(lead, feedbackHtml)}` +
+    `<h2 class="jds-story-lead__title">${titleLink(lead)}</h2>` +
+    (lead.summary ? `<p class="jds-story-lead__summary">${esc(lead.summary)}</p>` : "") +
     `</article>` +
-    (top.length > 0 ? `<ul class="nw-top">${top.map(item).join("")}</ul>` : "") +
+    (top.length > 0 ? `<ul class="jds-story-top">${top.map(item).join("")}</ul>` : "") +
     `</section>`
   );
 }
 
 const section = (title, body) =>
-  `<section class="nw-section"><div class="jds-section-head"><h2 class="jds-section-head__title">${esc(title)}</h2></div>${body}</section>`;
+  `<section class="jds-story-section"><div class="jds-section-head"><h2 class="jds-section-head__title">${esc(title)}</h2></div>${body}</section>`;
 
 export function cards(list, feedbackHtml) {
   if (list.length === 0) return "";
   const card = (headline) =>
-    `<article class="nw-card nw-story">${art(headline, "nw-card__art")}${meta(headline, feedbackHtml)}` +
-    `<h3 class="nw-card__title">${titleLink(headline)}</h3>` +
-    (headline.summary ? `<p class="nw-card__summary">${esc(headline.summary)}</p>` : "") +
+    `<article class="jds-story-card nw-story">${art(headline, "jds-story-card__art")}${meta(headline, feedbackHtml)}` +
+    `<h3 class="jds-story-card__title">${titleLink(headline)}</h3>` +
+    (headline.summary ? `<p class="jds-story-card__summary">${esc(headline.summary)}</p>` : "") +
     `</article>`;
-  return section("More stories", `<div class="nw-cards">${list.map(card).join("")}</div>`);
+  return section("More stories", `<div class="jds-story-cards">${list.map(card).join("")}</div>`);
 }
 
 const lines = (list, feedbackHtml, labelOf) =>
-  `<ul class="nw-lines">${list
+  `<ul class="jds-story-lines">${list
     .map(
       (headline) =>
-        `<li class="nw-line nw-story">${meta(headline, feedbackHtml, labelOf(headline))}<h3 class="nw-line__title">${titleLink(headline)}</h3></li>`
+        `<li class="jds-story-line nw-story">${meta(headline, feedbackHtml, labelOf(headline))}<h3 class="jds-story-line__title">${titleLink(headline)}</h3></li>`
     )
     .join("")}</ul>`;
 
 export function briefs(list, feedbackHtml) {
   if (list.length === 0) return "";
-  return section("In brief", `<div class="nw-shorts">${lines(list, feedbackHtml, kicker)}</div>`);
+  return section(
+    "In brief",
+    `<div class="jds-story-shorts">${lines(list, feedbackHtml, kicker)}</div>`
+  );
 }
 
 export function sourceLists(groups, feedbackHtml) {
@@ -247,10 +250,10 @@ export function sourceLists(groups, feedbackHtml) {
       .join(" · ");
   return section(
     "From your sources",
-    `<div class="nw-sources">${groups
+    `<div class="jds-story-sources">${groups
       .map(
         (group) =>
-          `<div class="nw-source"><a class="nw-source__name" href="${esc(safeUrl(group.homepageUrl))}" data-ext="1" rel="noreferrer">${esc(group.sourceLabel)}</a>` +
+          `<div class="jds-story-source"><a class="jds-story-source__name" href="${esc(safeUrl(group.homepageUrl))}" data-ext="1" rel="noreferrer">${esc(group.sourceLabel)}</a>` +
           `${lines(group.headlines, feedbackHtml, topics)}</div>`
       )
       .join("")}</div>`
@@ -335,25 +338,30 @@ export function widgetHtml(data, feedbackHtml, leadArt) {
   if (!lead) return "";
   const rest = stories.slice(1);
   const picture = lead.imageUrl
-    ? `<img class="nw-art__img" data-img="${esc(lead.imageUrl)}" data-art="1" alt="">`
+    ? `<img class="jds-story-art__img" data-img="${esc(lead.imageUrl)}" data-art="1" alt="">`
     : leadArt({
         topic: lead.topicLabel ?? lead.topicKey ?? "",
         headline: lead.title,
         publisher: lead.sourceLabel
       });
   const item = (headline) =>
-    `<li class="nw-top__item nw-story"><div class="nw-top__text">${meta(headline, feedbackHtml)}` +
-    `<h4 class="nw-top__title">${titleLink(headline)}</h4>` +
-    (headline.summary ? `<p class="nw-top__summary">${esc(headline.summary)}</p>` : "") +
+    `<li class="jds-story-top__item nw-story"><div class="jds-story-top__text">${meta(headline, feedbackHtml)}` +
+    `<h4 class="jds-story-top__title">${titleLink(headline)}</h4>` +
+    (headline.summary ? `<p class="jds-story-top__summary">${esc(headline.summary)}</p>` : "") +
     `</div></li>`;
   return (
     `<section class="nw-desk" aria-label="News desk">` +
     `<div class="jds-section-head jds-section-head--rule"><span class="jds-section-head__number">02</span>` +
     `<h2 class="jds-section-head__title">The wider world</h2><span class="jds-section-head__meta">News desk</span></div>` +
-    `<div class="nw-front${rest.length === 0 ? " nw-front--single" : ""}"><article class="nw-lead nw-story">` +
-    extLink(lead, "nw-art nw-lead__art", picture, ' tabindex="-1" aria-hidden="true"') +
-    `${meta(lead, feedbackHtml)}<h3 class="nw-lead__title">${titleLink(lead)}</h3>` +
-    (lead.summary ? `<p class="nw-lead__summary">${esc(lead.summary)}</p>` : "") +
-    `</article>${rest.length > 0 ? `<ul class="nw-top">${rest.map(item).join("")}</ul>` : ""}</div></section>`
+    `<div class="jds-story-front${rest.length === 0 ? " jds-story-front--single" : ""}"><article class="jds-story-lead nw-story">` +
+    extLink(
+      lead,
+      "jds-story-art jds-story-lead__art",
+      picture,
+      ' tabindex="-1" aria-hidden="true"'
+    ) +
+    `${meta(lead, feedbackHtml)}<h3 class="jds-story-lead__title">${titleLink(lead)}</h3>` +
+    (lead.summary ? `<p class="jds-story-lead__summary">${esc(lead.summary)}</p>` : "") +
+    `</article>${rest.length > 0 ? `<ul class="jds-story-top">${rest.map(item).join("")}</ul>` : ""}</div></section>`
   );
 }

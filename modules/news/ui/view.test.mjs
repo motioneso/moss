@@ -195,10 +195,10 @@ test("a loaded page shows the lead, the cards, the lists, the topics and the deg
     degraded: true
   };
   const html = page(data);
-  assert.equal((html.match(/nw-lead__title/g) ?? []).length, 1);
-  assert.equal((html.match(/class="nw-top__item/g) ?? []).length, 4);
-  assert.equal((html.match(/class="nw-card /g) ?? []).length, 3);
-  assert.equal((html.match(/class="nw-line /g) ?? []).length, 12 + 5);
+  assert.equal((html.match(/jds-story-lead__title/g) ?? []).length, 1);
+  assert.equal((html.match(/class="jds-story-top__item/g) ?? []).length, 4);
+  assert.equal((html.match(/class="jds-story-card /g) ?? []).length, 3);
+  assert.equal((html.match(/class="jds-story-line /g) ?? []).length, 12 + 5);
   assert.match(html, /More stories/);
   assert.match(html, /In brief/);
   assert.match(html, /From your sources/);
@@ -217,7 +217,7 @@ test("the Today widget draws nothing without stories and a lead plus three rows 
   assert.match(html, /aria-label="News desk"/);
   assert.match(html, /The wider world/);
   assert.match(html, /<ART\/>/);
-  assert.equal((html.match(/class="nw-top__item/g) ?? []).length, 3);
+  assert.equal((html.match(/class="jds-story-top__item/g) ?? []).length, 3);
 });
 
 test("picture requests reach only the two picture routes and need an image reply", async () => {

@@ -1,0 +1,260 @@
+/* Story layout shared by News and Sports: one lead story beside a short top list, then picture
+   cards and short lists. */
+.jds-story-art {
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.jds-story-top__art {
+  border-radius: var(--radius-sm);
+}
+.jds-story-meta__text {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.jds-story-title {
+  color: var(--text);
+  text-decoration: none;
+}
+.jds-story-title:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.14em;
+}
+.jds-story-lead__title {
+  font-family: var(--font-display);
+  font-size: clamp(24px, 2.5vw, 32px);
+  font-weight: var(--weight-bold);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.jds-story-lead__summary {
+  font-size: var(--text-md);
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.jds-story-top__title,
+.jds-story-card__title {
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: 1.35;
+}
+.jds-story-line__title {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: 1.45;
+}
+.jds-story-top__summary,
+.jds-story-card__summary {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.jds-story-top__item + .jds-story-top__item,
+.jds-story-line {
+  border-top: 1px solid var(--border-subtle);
+}
+.jds-story-section {
+  border-top: 1px solid var(--border-subtle);
+}
+.jds-story-source__name {
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  color: var(--text);
+  text-decoration: none;
+}
+.jds-story-source__name:hover {
+  color: var(--accent-fg);
+}
+@media (max-width: 1000px) {
+  .jds-story-top__item {
+    border-top: 1px solid var(--border-subtle);
+  }
+}
+
+/* ---------------------------------------------------------------- Pieces */
+
+.jds-story-art {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+}
+.jds-story-art[hidden] {
+  display: none;
+}
+.jds-story-art__img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.jds-story-art__img {
+  object-fit: cover;
+}
+.jds-story-art__img:not([src]) {
+  visibility: hidden;
+}
+
+.jds-story-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+.jds-story-meta__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jds-story-lead__title,
+.jds-story-top__title,
+.jds-story-card__title,
+.jds-story-line__title,
+.jds-story-lead__summary,
+.jds-story-top__summary,
+.jds-story-card__summary {
+  margin: 0;
+}
+.jds-story-title {
+  text-wrap: pretty;
+}
+.jds-story-lead__summary,
+.jds-story-top__summary,
+.jds-story-card__summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* ----------------------------------------------------------- Top stories */
+
+.jds-story-front {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+.jds-story-front--single {
+  grid-template-columns: minmax(0, 760px);
+}
+.jds-story-lead__art {
+  margin-bottom: var(--space-3);
+}
+.jds-story-lead__summary {
+  margin-top: var(--space-2);
+  max-width: 68ch;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.jds-story-top {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.jds-story-top__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-4) 0;
+}
+.jds-story-top__item:first-child {
+  padding-top: 0;
+}
+.jds-story-top__item:last-child {
+  padding-bottom: 0;
+}
+.jds-story-top__text {
+  flex: 1;
+  min-width: 0;
+}
+.jds-story-top__summary {
+  margin-top: var(--space-1);
+}
+.jds-story-top__art {
+  flex: none;
+  width: 112px;
+  aspect-ratio: 4 / 3;
+}
+
+/* -------------------------------------------------------------- Sections */
+
+.jds-story-section > .jds-section-head {
+  margin-bottom: var(--space-3);
+}
+.jds-story-section {
+  padding-top: var(--space-5);
+}
+.jds-story-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-6) var(--space-5);
+}
+.jds-story-card__art {
+  margin-bottom: var(--space-2);
+}
+.jds-story-card__summary {
+  margin-top: var(--space-1);
+}
+
+.jds-story-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.jds-story-line {
+  padding: var(--space-3) 0;
+}
+.jds-story-shorts .jds-story-lines {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--space-5);
+}
+.jds-story-sources {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-6) var(--space-5);
+}
+.jds-story-source__name {
+  display: block;
+  padding-bottom: var(--space-2);
+}
+
+@media (max-width: 1000px) {
+  .jds-story-front {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .jds-story-top {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-5);
+  }
+  .jds-story-top__item:first-child {
+    padding-top: var(--space-4);
+  }
+  .jds-story-top__item:last-child {
+    padding-bottom: var(--space-4);
+  }
+  .jds-story-cards,
+  .jds-story-sources,
+  .jds-story-shorts .jds-story-lines {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .jds-story-top,
+  .jds-story-cards,
+  .jds-story-sources,
+  .jds-story-shorts .jds-story-lines {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .jds-story-section {
+    padding-top: var(--space-4);
+  }
+}
