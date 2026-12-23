@@ -8,8 +8,8 @@ use crate::api::{self, WeatherToday};
 use crate::frame::Icon;
 use crate::icons;
 
-/// Weather settings are a package screen opened in the module frame.
-pub const WEATHER_SETTINGS: &str = "/module-frame?module=weather&path=%2Fsettings%2Fweather";
+/// The Weather pane in Settings.
+pub const WEATHER_SETTINGS: &str = "/settings/weather";
 
 /// Icon path data and the lucide class name for a weather icon word.
 pub fn icon_for(name: &str) -> (&'static str, &'static str) {

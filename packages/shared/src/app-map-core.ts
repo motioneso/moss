@@ -142,6 +142,15 @@ export const CORE_APP_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     scope: "user"
   },
   {
+    id: "rust-briefing",
+    runtime: "rust",
+    label: "Rust Moss - Briefing",
+    description:
+      "Read your briefing on Today opens the Briefing page. It has Morning and Evening tabs, the briefing text, the sources it used and the earlier briefings. The settings cog beside the title opens the Briefings settings.",
+    path: "/briefing",
+    scope: "user"
+  },
+  {
     id: "today-task-blocks",
     label: "Today - task blocks and planning tomorrow",
     description:

@@ -60,6 +60,9 @@ pub fn BrandMark(#[prop(default = 24)] size: u32) -> impl IntoView {
     }
 }
 
+/// The briefing reader. Today links to it, so it has no sidebar entry.
+const BRIEFING: &str = "/briefing";
+
 fn window() -> web_sys::Window {
     web_sys::window().expect("window")
 }
@@ -367,11 +370,15 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     };
     let settings_href = move || {
         let current = path.get();
-        let module = modules
-            .get()
-            .into_iter()
-            .find(|m| m.path == current)?
-            .module;
+        let module = if current == BRIEFING {
+            "briefings".to_string()
+        } else {
+            modules
+                .get()
+                .into_iter()
+                .find(|m| m.path == current)?
+                .module
+        };
         settings_groups.with_value(|g| {
             crate::settings_page::module_pane(g, |p| p.slug == format!("module-{module}"))
                 .map(|p| p.href.clone())
@@ -386,6 +393,9 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
         }
         if current == "/agents" || current.starts_with("/agents/") {
             return "Agents".to_string();
+        }
+        if current == BRIEFING {
+            return "Briefing".to_string();
         }
         nav.get()
             .into_iter()
@@ -692,6 +702,10 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                             view! { <crate::agents_pages::AgentsPage path=path.read_only() is_admin=account_is_admin /> }.into_any()
                         } else if path.get() == "/notifications" {
                             view! { <crate::notifications::NotificationsPage assistant_name=assistant_name.clone()/> }.into_any()
+                        } else if path.get() == BRIEFING {
+                            view! {
+                                <iframe class="module-screen" title="Briefing" src="/module-frame?module=briefings&path=%2Fbriefing"></iframe>
+                            }.into_any()
                         } else if path.get() == "/modules" {
                             view! { <crate::modules_page::ModulesPage /> }.into_any()
                         } else if let Some(m) = modules.get().into_iter().find(|m| m.path == path.get()) {

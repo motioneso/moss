@@ -130,7 +130,7 @@ fn Hero(data: TodayData) -> impl IntoView {
                 {note.map(|text| view! { <span class="today-hero__not-ready" role="status">{text}</span> })}
                 {available.then(|| view! {
                     <div class="today-hero__links">
-                        <a class="jds-btn jds-btn--link" href="/module-frame?module=briefings&path=%2Fbriefing">
+                        <a class="jds-btn jds-btn--link" href="/briefing">
                             "Read your briefing"
                         </a>
                     </div>

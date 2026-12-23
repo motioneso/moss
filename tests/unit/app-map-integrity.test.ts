@@ -129,6 +129,7 @@ describe("app-map integrity and truthfulness", () => {
       narrative: ""
     });
     expect(rustMap.screens.map((entry) => entry.id)).toEqual([
+      "rust-briefing",
       "rust-module-registries",
       "rust-module-local-package",
       "rust-module-trust-details",
