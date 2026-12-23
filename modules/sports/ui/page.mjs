@@ -1,4 +1,5 @@
 /* global window, document */
+import { readOverview } from "./api.mjs";
 import { scoresSection } from "./board.mjs";
 import { button, clear, h } from "./dom.mjs";
 import { gamedayHero, gamesOnNow, hasLiveGame } from "./gameday.mjs";
@@ -27,7 +28,7 @@ export function mountSportsPage({ root, api, ctx }) {
 
   async function load() {
     try {
-      const next = await api.overview();
+      const next = await readOverview(api);
       if (gone) return;
       const key = JSON.stringify(next);
       const changed = key !== lastKey || state.error;

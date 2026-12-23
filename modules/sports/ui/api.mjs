@@ -48,3 +48,13 @@ export function sportsApi(client) {
       call("POST", `/follows/${encodeURIComponent(followId)}/team`, { sourceTeamId })
   };
 }
+
+/** Reads the overview, and asks once more after a short wait if the first request fails. */
+export async function readOverview(api, waitMs = 1000) {
+  try {
+    return await api.overview();
+  } catch {
+    await new Promise((done) => setTimeout(done, waitMs));
+    return api.overview();
+  }
+}

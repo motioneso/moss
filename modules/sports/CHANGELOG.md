@@ -6,6 +6,7 @@
 - The Sports page opens with your teams, then one lead story, scores beside standings, and more stories by league.
 - ESPN photos, team badges and league logos show on the Sports screens again.
 - Standings show the winning percentage for leagues that have no points.
+- The Sports page asks once more when its first request fails, before it says so.
 - Sports settings use the same rows, forms and buttons as the rest of Settings.
 
 ## 0.1.1

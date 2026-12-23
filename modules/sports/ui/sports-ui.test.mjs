@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sportsApi } from "./api.mjs";
+import { readOverview, sportsApi } from "./api.mjs";
 import { gamesOnNow, hasLiveGame } from "./gameday.mjs";
 import { buildStandingsPickerGroups } from "./picker.mjs";
 import { followedTeamIndex, isFollowed } from "./ranking.mjs";
@@ -238,4 +238,19 @@ test("pictures are asked for by address, and a source's own photo by headline", 
     "/pictures?url=https%3A%2F%2Fa.espncdn.com%2Fi%2Fx.png",
     "/headlines/h%201/photo"
   ]);
+});
+
+test("the overview is asked for once more after a failure, and a second failure stands", async () => {
+  let calls = 0;
+  const failing = (times) => ({
+    overview: async () => {
+      calls += 1;
+      if (calls <= times) throw new Error("failed");
+      return { calls };
+    }
+  });
+  assert.deepEqual(await readOverview(failing(1), 0), { calls: 2 });
+  calls = 0;
+  await assert.rejects(readOverview(failing(2), 0));
+  assert.equal(calls, 2);
 });
