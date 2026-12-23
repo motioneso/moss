@@ -254,6 +254,9 @@ Screens differ in content. They share one frame.
 - A dialog with several parts titles each with an `h3` in the shared section style. A dangerous part comes last, under a hairline.
 - A confirmation is titled with a question, such as "Delete the plan?". It has no close button in its head. Escape and the backdrop still close it.
 - Details of a record open in a centred dialog and never replace the page.
+- Every dialog is at most 460px wide and keeps a 16px margin on a phone.
+- The whole window dims with `--scrim`, also when a module opens the dialog inside its own frame.
+- On a phone the foot buttons share the width equally.
 - Modules use the browser's native `<dialog>` with the same classes.
 
 ### Themes in modules

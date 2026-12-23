@@ -42,6 +42,27 @@ export function momentText(stamp, { now = new Date(), timeZone } = {}) {
   return `${date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...third, timeZone })}, ${time}`;
 }
 
+/** Tells the page around the frame when a dialog opens or closes, so the whole window dims. */
+function watchDialogs(guestWindow, tell) {
+  const root = guestWindow.document?.documentElement;
+  if (!root || typeof guestWindow.MutationObserver !== "function") return;
+  let shown = false;
+  const look = () => {
+    const open = [...root.querySelectorAll(".jds-dialog-scrim, dialog:modal")].some(
+      (node) => node.getClientRects().length > 0
+    );
+    if (open === shown) return;
+    shown = open;
+    tell(open);
+  };
+  new guestWindow.MutationObserver(look).observe(root, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["hidden", "open"]
+  });
+}
+
 /** Each reply uses a transferred MessagePort, which remains bound to this document after
  * navigation. An opaque frame cannot safely receive private replies with targetOrigin '*'. */
 export function moduleClient({ guestWindow = globalThis.window, timeoutMs = 30000 } = {}) {
@@ -113,6 +134,7 @@ export function moduleClient({ guestWindow = globalThis.window, timeoutMs = 3000
         channel.port2
       ]);
     });
+  watchDialogs(guestWindow, (on) => call("shade", { on }).catch(() => {}));
   return {
     request: (method, path, body) => call("request", { method, path, body }),
     theme: () => call("theme"),

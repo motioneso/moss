@@ -67,6 +67,15 @@
   max-height: calc(100dvh - var(--space-8));
   overflow-y: auto;
 }
+/* The browser's own dialog element takes the same width, margin and shade. */
+dialog.jds-dialog {
+  width: calc(100% - 2 * var(--space-4));
+  margin: auto;
+  padding: 0;
+}
+dialog.jds-dialog::backdrop {
+  background: var(--scrim);
+}
 .jds-dialog--scroll-body {
   display: flex;
   flex-direction: column;
@@ -89,8 +98,11 @@
   .jds-dialog__foot {
     padding: var(--space-5);
   }
-  .jds-dialog__foot > .jds-btn {
+  .jds-dialog__foot > :is(.jds-btn, :has(> .jds-btn)) {
     flex: 1 1 0;
+  }
+  .jds-dialog__foot > * > .jds-btn {
+    width: 100%;
   }
 }
 .jds-dialog--scroll-body > .jds-dialog__body {

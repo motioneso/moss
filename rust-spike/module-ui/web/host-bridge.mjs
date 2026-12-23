@@ -20,6 +20,7 @@ export function connectModuleFrame(
     theme,
     navigate,
     present,
+    shade,
     chat,
     open,
     save,
@@ -172,6 +173,11 @@ export function connectModuleFrame(
           if (typeof message.modal !== "boolean" || typeof present !== "function")
             throw new Error();
           result = await present(message.modal);
+          break;
+        }
+        case "shade": {
+          if (typeof message.on !== "boolean" || typeof shade !== "function") throw new Error();
+          result = await shade(message.on);
           break;
         }
         case "resize": {

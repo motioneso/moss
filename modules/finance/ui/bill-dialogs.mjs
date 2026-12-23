@@ -11,7 +11,7 @@ const select = (name, options, value) =>
   `<select class="jds-select" data-field="${name}">${options.map(([v, l]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
 
 const foot = (d, confirm, act) =>
-  `${button("Cancel", { act: "dialog-close", size: "md" })}${button(confirm, { act, variant: "primary", size: "md", disabled: d.busy })}`;
+  `${button("Cancel", { act: "dialog-close", variant: "quiet", size: "md" })}${button(confirm, { act, variant: "primary", size: "md", disabled: d.busy })}`;
 const error = (d) => (d.error ? note("danger", d.error) : "");
 
 function addBill(d, v) {
@@ -82,7 +82,7 @@ function record(d, v) {
     ? `<dl class="fnm-report-month"><dt>Account</dt><dd>${esc(p.accountName)}</dd><dt>Balance now</dt><dd>${formatCents(p.beforeCents, v.isoCurrency)}</dd><dt>Balance after</dt><dd>${formatCents(p.afterCents, v.isoCurrency)}</dd></dl>${p.canRecord ? "" : note("warning", "A matching charge already exists. Use Match posted instead.")}`
     : "";
   const confirm = p ? "Record entry" : "Review entry";
-  const foot2 = `${button("Cancel", { act: "dialog-close", size: "md" })}${button(confirm, { act: p ? "dialog-record" : "dialog-preview", variant: "primary", size: "md", disabled: d.busy || (p && !p.canRecord) })}`;
+  const foot2 = `${button("Cancel", { act: "dialog-close", variant: "quiet", size: "md" })}${button(confirm, { act: p ? "dialog-record" : "dialog-preview", variant: "primary", size: "md", disabled: d.busy || (p && !p.canRecord) })}`;
   return dialogHtml({
     title: "Record bill entry",
     body: `${form}${review}${error(d)}`,

@@ -11,11 +11,6 @@
 .sharing-page #retry {
   margin-bottom: var(--space-4);
 }
-.sharing-page dialog {
-  width: calc(100% - 2 * var(--space-5));
-  margin: auto;
-  padding: 0;
-}
 #origins > span {
   display: block;
 }

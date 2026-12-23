@@ -15,11 +15,6 @@
 .backup-page [role="alert"] {
   color: var(--danger-fg);
 }
-.backup-page dialog {
-  width: calc(100% - 2 * var(--space-5));
-  margin: auto;
-  padding: 0;
-}
 .backup-notice {
   display: flex;
   flex-wrap: wrap;

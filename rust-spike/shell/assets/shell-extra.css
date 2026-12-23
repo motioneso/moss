@@ -630,3 +630,11 @@ moss-goals-today:not([hidden]) {
   padding-top: 0;
   border-top: 0;
 }
+
+/* Dims the window around a module screen while that screen shows a dialog. */
+.module-shade {
+  position: fixed;
+  z-index: 1000;
+  box-shadow: 0 0 0 200vmax var(--scrim);
+  pointer-events: none;
+}

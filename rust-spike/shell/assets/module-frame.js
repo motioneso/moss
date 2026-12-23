@@ -49,6 +49,27 @@ if (moduleId === "scratchpad") {
     frame.contentWindow?.postMessage(event.data, "*");
   });
 }
+// A dialog dims its own frame. This dims the rest of the window around it to match.
+let shadeBox = null;
+function placeShade() {
+  const area = window.frameElement?.getBoundingClientRect();
+  if (!shadeBox || !area) return;
+  for (const side of ["left", "top", "width", "height"]) shadeBox.style[side] = `${area[side]}px`;
+}
+function shade(on) {
+  shadeBox?.remove();
+  shadeBox = null;
+  if (on && window.frameElement) {
+    shadeBox = topWindow.document.createElement("div");
+    shadeBox.className = "module-shade";
+    topWindow.document.body.append(shadeBox);
+    placeShade();
+  }
+  return null;
+}
+window.addEventListener("resize", placeShade);
+window.addEventListener("pagehide", () => shade(false));
+
 async function request(method, path, body) {
   const response = await fetch(path, {
     method,
@@ -114,6 +135,7 @@ try {
   if (moduleId === "weather") frame.setAttribute("allow", "geolocation *");
   openModuleFrame(frame, moduleId, screenUrl.href, {
     present: () => null,
+    shade,
     // The page scrolls inside the frame, so dialogs and pinned bars sit in the visible area.
     fixedHeight: true,
     request,

@@ -22,7 +22,7 @@ export function accountDialog(d, ctx) {
   return dialogHtml({
     title: "Add manual account",
     body,
-    footer: `${button("Cancel", { act: "dialog-close", size: "md" })}${button(d.busy ? "Saving" : "Add account", { act: "dialog-save", variant: "primary", size: "md", disabled: d.busy })}`
+    footer: `${button("Cancel", { act: "dialog-close", variant: "quiet", size: "md" })}${button(d.busy ? "Saving" : "Add account", { act: "dialog-save", variant: "primary", size: "md", disabled: d.busy })}`
   });
 }
 
@@ -39,7 +39,7 @@ export function entryDialog(d, ctx) {
   return dialogHtml({
     title: d.accounts ? "Add transaction" : `Add transaction to ${d.accountName}`,
     body,
-    footer: `${button("Cancel", { act: "dialog-close", size: "md" })}${button(d.busy ? "Saving" : "Add transaction", { act: "dialog-save", variant: "primary", size: "md", disabled: d.busy })}`
+    footer: `${button("Cancel", { act: "dialog-close", variant: "quiet", size: "md" })}${button(d.busy ? "Saving" : "Add transaction", { act: "dialog-save", variant: "primary", size: "md", disabled: d.busy })}`
   });
 }
 

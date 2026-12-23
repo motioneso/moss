@@ -14,7 +14,8 @@ function setup({
   minimumHeight,
   resized,
   fixedHeight,
-  present
+  present,
+  shade
 } = {}) {
   let listener;
   const replies = [];
@@ -40,6 +41,7 @@ function setup({
     fixedHeight,
     resized,
     present,
+    shade,
     ...(save ? { save } : {}),
     navigate: () => null,
     open: (url) => {
@@ -82,6 +84,59 @@ test("embedded sections can collapse to zero height without changing page defaul
   const page = setup();
   await page.send({ type: "resize", height: 0 });
   assert.equal(page.frame.style.height, "160px");
+});
+test("a frame can ask the page around it to dim, with a plain on or off only", async () => {
+  const seen = [];
+  const s = setup({ shade: (on) => (seen.push(on), null) });
+  await s.send({ type: "shade", on: true });
+  assert.equal(s.replies.at(-1).ok, true);
+  await s.send({ type: "shade", on: "yes" });
+  assert.equal(s.replies.at(-1).ok, false);
+  await s.send({ type: "shade", on: false });
+  assert.deepEqual(seen, [true, false]);
+  const plain = setup();
+  await plain.send({ type: "shade", on: true });
+  assert.equal(plain.replies.at(-1).ok, false);
+});
+test("the guest reports a dialog once when it opens and once when it closes", async () => {
+  let look;
+  let open = false;
+  const sent = [];
+  const client = moduleClient({
+    guestWindow: {
+      parent: {
+        postMessage: (_message, _origin, [port]) => {
+          port.onmessage = ({ data }) => {
+            sent.push([data.type, data.on]);
+          };
+        }
+      },
+      document: {
+        documentElement: {
+          querySelectorAll: () => (open ? [{ getClientRects: () => [{}] }] : []),
+          setAttribute() {}
+        }
+      },
+      MutationObserver: class {
+        constructor(fn) {
+          look = fn;
+        }
+        observe() {}
+      }
+    }
+  });
+  look();
+  open = true;
+  look();
+  look();
+  open = false;
+  look();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(sent, [
+    ["shade", true],
+    ["shade", false]
+  ]);
+  client.dispose();
 });
 test("an async theme callback replies with its value, not a promise", async () => {
   const s = setup({ theme: async () => ({ theme: "sage", displayName: "Ben" }) });
