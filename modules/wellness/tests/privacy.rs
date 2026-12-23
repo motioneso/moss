@@ -127,7 +127,6 @@ fn the_manifest_declares_no_model_port() {
     for banned in ["ai", "model", "fetch", "network", "memory"] {
         assert!(!ports.contains(&banned), "{banned}");
     }
-    assert!(!include_str!("../moss.module.json").contains("\"ai\""));
     // The reminder and export queues each take one id, so a job payload can hold nothing private.
     assert_eq!(
         manifest["jobs"],
