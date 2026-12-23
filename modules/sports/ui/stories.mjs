@@ -78,12 +78,13 @@ export function storyFront({ lead, top }, ctx) {
 }
 
 /** Everything else, with a league filter once there is more than one league. */
-export function moreStories(stories, ctx, onPaint = () => {}) {
+export function moreStories(stories, ctx, onPaint = () => {}, choice = {}) {
   if (stories.length === 0) return null;
   const leagues = [
     ...new Map(stories.map((s) => [s.competitionLabel, s.competitionLabel])).values()
   ].filter(Boolean);
-  let filter = null;
+  // `choice` belongs to the page, so the chosen league survives a refresh.
+  if (!leagues.includes(choice.league)) choice.league = null;
   const chips = h("div", { class: "sp-chips", role: "group", "aria-label": "League" });
   const body = h("div", { class: "sp-more" });
   const root = h(
@@ -99,16 +100,18 @@ export function moreStories(stories, ctx, onPaint = () => {}) {
       ...[null, ...leagues].map((label) =>
         button(label ?? "All", {
           variant: "chip",
-          class: filter === label ? "jds-btn--active" : null,
-          "aria-pressed": String(filter === label),
+          class: choice.league === label ? "jds-btn--active" : null,
+          "aria-pressed": String(choice.league === label),
           onClick: () => {
-            filter = label;
+            choice.league = label;
             paint();
           }
         })
       )
     );
-    const shown = stories.filter((s) => filter === null || s.competitionLabel === filter);
+    const shown = stories.filter(
+      (s) => choice.league === null || s.competitionLabel === choice.league
+    );
     const cards = shown.filter((s) => s.imageUrl).slice(0, CARDS_CAP);
     const briefs = shown.filter((s) => !cards.includes(s)).slice(0, BRIEFS_CAP);
     clear(body);

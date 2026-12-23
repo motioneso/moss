@@ -360,7 +360,7 @@
     },
     {
       "id": "meetings.preferences",
-      "description": "Saves the default recording audio, the remembered recording source, automatic summaries on Stop, the summary style, the transcript language and best-effort vocabulary for the account. Reading never creates a default. The Meetings settings screen, opened from the cog in the Meetings header, shows the linked devices, the audio source, the transcript language, the vocabulary list and the automatic summary switch, and saves each change to your account. A failed save says That could not be saved.",
+      "description": "Saves the default recording audio, the remembered recording source, automatic summaries on Stop, the summary style, the transcript language and best-effort vocabulary for the account. Reading never creates a default. The Meetings settings screen, opened from the cog in the Meetings header, shows the linked devices, the audio source, the transcript language, the vocabulary list and the automatic summary switch, and saves each change to your account. A failed save says That could not be saved and offers Try again.",
       "errors": [
         {
           "code": "meeting_capture_invalid_input",
@@ -670,7 +670,7 @@
     },
     {
       "id": "meetings.mac-link",
-      "description": "The Mac recorder app links to your account and reports which Macs can record. From a meeting you start recording on a Mac, or cancel a start that has not begun. A start needs a live Mac, a speech-to-text route and room under the start limits. Starting only reserves the recording and never begins capture by itself. The link is private to your account, and no admin can read it. The old relink routes answer that relinking is required. Audio upload, pause, resume, stop and source changes are handled with a 60 second finish window, and status reads show gaps. Pairing a Mac and the real device credential check are not part of this package yet. On a meeting, the recording panel shows Ready, Connecting, Recording, Paused and Stopped, with Record, Pause, Resume and Stop, and lists gaps in the transcript. Meetings home offers New meeting when a Mac is linked and a Link your Mac prompt when none is. Rewrite summary and Delete are unavailable while recording.",
+      "description": "The Mac recorder app links to your account and reports which Macs can record. From a meeting you start recording on a Mac, or cancel a start that has not begun. A start needs a live Mac, a speech-to-text route and room under the start limits. Starting only reserves the recording and never begins capture by itself. The link is private to your account, and no admin can read it. The old relink routes answer that relinking is required. Audio upload, pause, resume, stop and source changes are handled with a 60 second finish window, and status reads show gaps. Pairing a Mac and the real device credential check are not part of this package yet. On a meeting, the header offers Start recording when a Mac is linked, then shows Connecting, Recording, Paused or Stopped with Pause, Resume and Stop, and lists gaps in the transcript. Meetings home offers New meeting when a Mac is linked. With no meetings and no linked Mac it offers Link a device. Rewrite summary and Delete are unavailable while recording.",
       "errors": [
         {
           "code": "meeting_capture_busy",

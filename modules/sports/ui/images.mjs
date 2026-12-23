@@ -8,17 +8,19 @@ export function createImages(api, { onSettled = () => {}, onFail = () => {} } = 
   const failed = new Set();
   const waiting = [];
   const loading = new Set();
+  // Each part of the page that shows pictures. A picture may be wanted in more than one.
+  const roots = new Set();
   let active = 0;
 
-  function apply(root, url, dataUrl) {
-    for (const img of root.querySelectorAll("img[data-img]")) {
-      if (img.getAttribute("data-img") === url && img.getAttribute("src") !== dataUrl) {
-        img.setAttribute("src", dataUrl);
+  function each(url, act) {
+    for (const root of roots) {
+      for (const img of root.querySelectorAll("img[data-img]")) {
+        if (img.getAttribute("data-img") === url) act(img);
       }
     }
   }
 
-  function pump(root) {
+  function pump() {
     while (active < MAX_AT_ONCE && waiting.length > 0) {
       const url = waiting.shift();
       active += 1;
@@ -26,19 +28,19 @@ export function createImages(api, { onSettled = () => {}, onFail = () => {} } = 
         .picture(url)
         .then((dataUrl) => {
           cache.set(url, dataUrl);
-          apply(root, url, dataUrl);
+          each(url, (img) => {
+            if (img.getAttribute("src") !== dataUrl) img.setAttribute("src", dataUrl);
+          });
         })
         .catch(() => {
           failed.add(url);
-          for (const img of root.querySelectorAll("img[data-img]")) {
-            if (img.getAttribute("data-img") === url) onFail(img);
-          }
+          each(url, onFail);
         })
         .finally(() => {
           active -= 1;
           loading.delete(url);
           onSettled();
-          pump(root);
+          pump();
         });
     }
   }
@@ -46,6 +48,7 @@ export function createImages(api, { onSettled = () => {}, onFail = () => {} } = 
   return {
     // Call after every redraw. Known pictures appear at once and new ones join the queue.
     hydrate(root) {
+      roots.add(root);
       for (const img of root.querySelectorAll("img[data-img]")) {
         const url = img.getAttribute("data-img");
         if (cache.has(url)) img.setAttribute("src", cache.get(url));
@@ -55,7 +58,7 @@ export function createImages(api, { onSettled = () => {}, onFail = () => {} } = 
           waiting.push(url);
         }
       }
-      pump(root);
+      pump();
     }
   };
 }

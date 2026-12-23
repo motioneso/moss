@@ -136,8 +136,12 @@ function filterPanel(d, s) {
   )}${button("Clear filters", { act: "clear-filters", variant: "quiet" })}</div>`;
 }
 
+/** Only a manual account takes an entry by hand. */
+const canAdd = (d) => (d.accounts ?? []).some((a) => a.source === "manual" && !a.archivedAt);
+
 export const transactionsActions = (s) =>
   s.data &&
+  canAdd(s.data) &&
   (s.data.transactions.length || s.view === "look" || s.search.trim() || filterCount(s.filters))
     ? button("Add transaction", { act: "go-add-entry", variant: "primary" })
     : "";
@@ -177,7 +181,9 @@ export function transactionsView(s) {
           : emptyState(
               "No transactions this month",
               "",
-              `${button("Add transaction", { act: "go-add-entry", variant: "primary" })}`
+              canAdd(d)
+                ? button("Add transaction", { act: "go-add-entry", variant: "primary" })
+                : ""
             );
   } else {
     const looks = d.transactions.filter((r) => needsLook(r) && r.categoryId).length;

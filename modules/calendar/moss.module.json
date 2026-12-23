@@ -342,11 +342,11 @@
     },
     {
       "id": "calendar.cache-api",
-      "description": "Connectors adds and updates cached events through a public interface, and removes the ones a sync no longer sees. Only the signed-in person's own events are touched."
+      "description": "Connections adds and updates cached events through a public interface, and removes the ones a sync no longer sees. Only the signed-in person's own events are touched."
     },
     {
       "id": "calendar.data",
-      "description": "Reads cached events and saves private day-plan drafts. Writing events to the provider calendar is done by the three write tools below, which go through Connectors.",
+      "description": "Reads cached events and saves private day-plan drafts. Writing events to the provider calendar is done by the three write tools below, which go through Connections.",
       "errors": [
         {
           "code": "calendar-unavailable",
@@ -486,11 +486,11 @@
     },
     {
       "id": "calendar.saved_day_plan_operation_status",
-      "description": "Read saved apply progress through the installed API and original Calendar URL. Preserves selected item order, pending or completed status and access-denied guidance. Owner-only stored operations remain private. Reading never runs a provider action. Applying a plan runs through the installed Connectors package: additions are created with the operation's identity and confirmed by reading the event back, moves and removals run only after the person confirms the stored approval that binds the exact plan, operation and change set, and a replayed apply returns the settled result without executing twice. Without Connectors the routes say apply is unavailable and write nothing. Invalid ids are rejected, missing operations return not found, and unreadable stored batches return an error. Read the current account’s plan and operation ids before retrying."
+      "description": "Read saved apply progress through the installed API and original Calendar URL. Preserves selected item order, pending or completed status and access-denied guidance. Owner-only stored operations remain private. Reading never runs a provider action. Applying a plan runs through the installed Connections package: additions are created with the operation's identity and confirmed by reading the event back, moves and removals run only after the person confirms the stored approval that binds the exact plan, operation and change set, and a replayed apply returns the settled result without executing twice. Without Connections the routes say apply is unavailable and write nothing. Invalid ids are rejected, missing operations return not found, and unreadable stored batches return an error. Read the current account’s plan and operation ids before retrying."
     },
     {
       "id": "calendar.preview-busy-check",
-      "description": "When Connectors is installed, the day-plan preview checks proposed times against the person's connected calendar events and marks busy times. Without Connectors the preview works as before and skips the check."
+      "description": "When Connections is installed, the day-plan preview checks proposed times against the person's connected calendar events and marks busy times. Without Connections the preview works as before and skips the check."
     },
     {
       "id": "calendar.chat-approvals",

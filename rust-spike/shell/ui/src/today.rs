@@ -59,7 +59,10 @@ pub fn TodayPage() -> impl IntoView {
                     </section>
                 }.into_any(),
                 Some(Err(_)) => view! {
-                    <crate::pane_head::LoadFailed message="Today could not be loaded" />
+                    <crate::pane_head::LoadFailed
+                        message="Today could not be loaded"
+                        on_retry=Callback::new(move |_| load())
+                    />
                 }.into_any(),
                 Some(Ok(d)) => view! { <Hero data=d /> }.into_any(),
             }}

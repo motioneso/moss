@@ -627,7 +627,7 @@
     },
     {
       "id": "connectors.email-writes",
-      "description": "Connectors provides the public mail-write operations that Email's email.draftReply and email.sendReply tools call to save a reply draft or send a reply. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
+      "description": "Connections provides the public mail-write operations that Email's email.draftReply and email.sendReply tools call to save a reply draft or send a reply. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
     },
     {
       "id": "connectors.ask-first",
@@ -687,7 +687,7 @@
     },
     {
       "id": "connectors.chat-approvals",
-      "description": "Moss can guide Google setup and read live mail and calendar events. Reply drafting and sending belong to Email, which calls Connectors' public mail-write operations."
+      "description": "Moss can guide Google setup and read live mail and calendar events. Reply drafting and sending belong to Email, which calls Connections' public mail-write operations."
     }
   ],
   "tools": {

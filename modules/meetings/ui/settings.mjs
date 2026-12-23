@@ -58,7 +58,7 @@ async function save(changes, { vocabulary = false } = {}) {
       s.vocabMessage = changes.transcriptVocabulary.length ? "Saved" : "Cleared";
     }
   } catch {
-    const text = "That was not saved.";
+    const text = "That could not be saved.";
     if (vocabulary) s.vocabError = text;
     else s.error = text;
     s.retry = () => save(changes, { vocabulary });

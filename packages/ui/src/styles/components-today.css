@@ -152,6 +152,7 @@
 .jds-prose li + li {
   margin-top: var(--space-1);
 }
-.jds-prose a {
+.jds-prose a,
+.jds-link {
   color: var(--accent-fg);
 }

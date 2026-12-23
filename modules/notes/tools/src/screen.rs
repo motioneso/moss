@@ -28,8 +28,8 @@ pub fn render() -> String {
                     <span class="jds-setting__label">"Last sync"<span id="sync-status" class="jds-setting__detail notes-path"></span></span>
                     <div class="jds-setting__control">{action("sync", SMALL, "Sync now")}</div>
                 </div>
-                <p id="notice" class="jds-hint" role="status" aria-live="polite"></p>
             </section>
+            <p id="notice" class="jds-hint" role="status" aria-live="polite"></p>
             <dialog id="chooser" class="jds-dialog module-native-dialog" aria-labelledby="chooser-heading">
                 <div class="jds-dialog__head"><div class="jds-dialog__heading"><h2 id="chooser-heading" class="jds-dialog__title" tabindex="-1">"Choose a notes folder"</h2><button type="button" class="jds-iconbtn" data-action="cancel-x" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div></div>
                 <div class="jds-dialog__body notes-picker">

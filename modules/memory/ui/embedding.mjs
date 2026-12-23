@@ -50,8 +50,8 @@ async function request(method, path, body) {
 
 function draw() {
   const active = document.activeElement?.id;
-  const caret =
-    document.activeElement?.type === "text" ? document.activeElement.selectionStart : null;
+  // A checkbox or button has no caret and reads null here.
+  const caret = document.activeElement?.selectionStart ?? null;
   root.innerHTML =
     state.phase === "loading"
       ? loading()

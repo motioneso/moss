@@ -293,12 +293,16 @@ pub fn Connections() -> impl IntoView {
                             show_google.set(true);
                         })>"Connect Google"</Button>
                     </div>
-                    {move || failed.get().then(|| view! {
+                    {move || (failed.get() && rows.with(Option::is_some)).then(|| view! {
+                        <p class="jds-hint jds-hint--error" role="alert">"Your connections could not be refreshed. "
+                            <Button variant=ButtonVariant::Link on_click=Callback::new(move |_| refresh())>"Try again"</Button></p>
+                    })}
+                    {move || (failed.get() && rows.with(Option::is_none)).then(|| view! {
                         <div role="alert"><EmptyState title="Your connections could not be loaded">
                             <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| refresh())>"Try again"</Button>
                         </EmptyState></div>
                     })}
-                    {move || (!failed.get()).then(|| match rows.get() {
+                    {move || (!failed.get() || rows.with(Option::is_some)).then(|| match rows.get() {
                         Some(accounts) => view! {
                             <AccountList accounts busy=busy.into() on_switch on_revoke on_delete/>
                         }.into_any(),

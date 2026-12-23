@@ -108,15 +108,12 @@ export function catchUpHtml(catchUp, now, locale, expanded) {
   );
 }
 
-function editorial(id, title, headline, photo, paragraphs, go) {
-  const safePhoto = photo ? safeHref(photo) : null;
+function editorial(id, title, headline, paragraphs, go) {
   return section(
     id,
     title,
     { action: `<button type="button" class="${QUIET}" data-go="${go}">Open ${title}</button>` },
-    `<div class="briefing-story${safePhoto ? " briefing-story--art" : ""}">
-      ${safePhoto ? `<span class="jds-story-art"><img class="jds-story-art__img" src="${esc(safePhoto)}" alt="" loading="lazy" referrerpolicy="no-referrer" /></span>` : ""}
-      <div class="jds-prose">${headline ? `<h3>${esc(headline)}</h3>` : ""}${paragraphs.map((p) => `<p>${p}</p>`).join("")}</div></div>`
+    `<div class="jds-prose briefing-story">${headline ? `<h3>${esc(headline)}</h3>` : ""}${paragraphs.map((p) => `<p>${p}</p>`).join("")}</div>`
   );
 }
 
@@ -127,7 +124,6 @@ export function newsBlock(news) {
     "briefing-news",
     "News",
     first?.title ?? null,
-    first?.imageUrl ?? null,
     news.stories.slice(0, 2).flatMap((s) => (s.summary ? [esc(s.summary)] : [])),
     "/news"
   );
@@ -147,7 +143,6 @@ export function sportsBlock(sports, locale) {
     "briefing-sports",
     "Sports",
     first?.title ?? games[0]?.headline ?? null,
-    first?.imageUrl ?? null,
     lines,
     "/sports"
   );

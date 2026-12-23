@@ -60,10 +60,12 @@ fn reload_page() {
 }
 
 /// A page that could not load, with a way to load it again. `detail` is the server's own reason.
+/// Without `on_retry` the whole page reloads.
 #[component]
 pub fn LoadFailed(
     #[prop(into)] message: String,
     #[prop(optional, into)] detail: Option<String>,
+    #[prop(optional)] on_retry: Option<Callback<()>>,
 ) -> impl IntoView {
     let title = message.trim_end_matches('.').to_string();
     view! {
@@ -73,7 +75,7 @@ pub fn LoadFailed(
             <div class="jds-empty__actions">
                 <Button
                     variant=ButtonVariant::Secondary
-                    on_click=Callback::new(move |_| reload_page())
+                    on_click=Callback::new(move |_| on_retry.map_or_else(reload_page, |retry| retry.run(())))
                 >
                     "Try again"
                 </Button>

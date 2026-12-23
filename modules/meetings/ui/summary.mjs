@@ -388,7 +388,7 @@ export function summaryPane(ctx, ws) {
     if (auto.status === "pending") return status("Writing summary");
     if (auto.status === "failed") {
       const self = SELF_CONTAINED.has(auto.code ?? "");
-      return `<div>${status(esc(summaryFailure(auto.code).message) + (self ? "" : ""))}${self ? settingsHint() : ""}</div>`;
+      return `<div>${status(esc(summaryFailure(auto.code).message))}${self ? settingsHint() : ""}</div>`;
     }
     if (auto.status === "skipped" && !artifact)
       return hint(
@@ -460,9 +460,7 @@ export function summaryPane(ctx, ws) {
     );
   }
 
-  const summarizing = (data) =>
-    ["waiting", "pending", "failed", "skipped"].includes(data.automaticSummary?.status) &&
-    data.automaticSummary.code !== "setting-off";
+  const summarizing = (data) => ["waiting", "pending"].includes(data.automaticSummary?.status);
 
   function artifactBlock(data, artifact, latest) {
     const tool = ws.tool;

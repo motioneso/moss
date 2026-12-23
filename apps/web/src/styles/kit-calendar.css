@@ -557,6 +557,16 @@
 .cal-notice p {
   margin: 0;
 }
+.cal-scroll-hint {
+  display: none;
+  margin: 0;
+  padding: 0 var(--cal-inset) var(--space-3);
+}
+@container (max-width: 800px) {
+  .cal-scroll-hint {
+    display: block;
+  }
+}
 .cal-ev__titletext {
   min-width: 0;
   overflow: hidden;

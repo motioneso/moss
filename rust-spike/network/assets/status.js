@@ -18,7 +18,7 @@
   // "14:05" or "2:05 PM" in local time, on the clock the person chose in Settings.
   const clock = (at) => {
     const twelve = document.documentElement.getAttribute("data-clock") === "12";
-    return new Date(at).toLocaleTimeString("en-US", {
+    return new Date(at).toLocaleTimeString(undefined, {
       hour: twelve ? "numeric" : "2-digit",
       minute: "2-digit",
       hourCycle: twelve ? "h12" : "h23"

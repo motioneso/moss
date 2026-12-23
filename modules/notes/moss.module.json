@@ -120,7 +120,7 @@
     },
     {
       "id": "notes.work-mail",
-      "description": "Connectors can ask Notes for note candidates and append one work mail entry through listWorkMailCandidates and appendWorkMailNote. A note marked private in its front matter is never written, an entry already present is not repeated, and a note changed in the meantime is reported as changed instead of being overwritten. The default note is Work mail notes.md."
+      "description": "Connections can ask Notes for note candidates and append one work mail entry through listWorkMailCandidates and appendWorkMailNote. A note marked private in its front matter is never written, an entry already present is not repeated, and a note changed in the meantime is reported as changed instead of being overwritten. The default note is Work mail notes.md."
     },
     {
       "id": "notes.folder-settings",

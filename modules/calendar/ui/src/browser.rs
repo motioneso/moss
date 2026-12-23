@@ -389,7 +389,7 @@ pub fn Calendar() -> impl IntoView {
             {move||state.failed.get().then(||view!{<ReadFailure retained=state.events.get().is_some() on_retry=Callback::new(move |_|state.refresh(true))/>})}
             {move||state.events.get().is_some_and(|events|events.is_empty()).then(||view!{<div class="cal-empty">
                 <p class="cal-empty__title">"No events yet"</p>
-                <Button size=ButtonSize::Small on_click=Callback::new(move |_|{let _=navigate("/settings/connections");})>"Connect a calendar"</Button>
+                <Button variant=ButtonVariant::Secondary size=ButtonSize::Small on_click=Callback::new(move |_|{let _=navigate("/settings/connections");})>"Calendar connections"</Button>
             </div>})}
             {move||state.unsaved.get().then(||view!{<p class="jds-hint" role="status">"Your view choice was not saved."</p>})}
         </div>

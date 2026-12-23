@@ -141,10 +141,11 @@ export function mountSportsPage({ root, api, ctx }) {
           standings
         )
       );
-    add(moreStories(stories.rest, ctx, showPictures));
+    add(moreStories(stories.rest, ctx, showPictures, storyChoice));
     showPictures();
   }
 
+  const storyChoice = {};
   const images = createImages(api, { onFail: (img) => img.dispatchEvent(new Event("error")) });
   const showPictures = () => images.hydrate(root);
 

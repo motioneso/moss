@@ -321,7 +321,8 @@ export function mountSources({ api, store }) {
   }
 
   function openPanel(source) {
-    if (recipePreview?.sourceId === source.id) {
+    const editing = editingId === source.id;
+    if (recipePreview?.sourceId === source.id && !editing) {
       if (!previewOk(recipePreview, source.id))
         return errorHint("That source could not be rebuilt.");
       const result = recipePreview.result;
@@ -346,7 +347,7 @@ export function mountSources({ api, store }) {
           })
       });
     }
-    return editingId === source.id ? editPanel(source) : null;
+    return editing ? editPanel(source) : null;
   }
 
   function editPanel(source) {

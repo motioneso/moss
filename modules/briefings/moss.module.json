@@ -456,7 +456,7 @@
     },
     {
       "id": "briefings.gathering",
-      "description": "Each briefing run reads only the run owner's tasks, calendar and mail through the Tasks and Connectors public calls, and never another module's tables. A source that is off, failing, empty, too long or needing a new sign-in shows as a gap on the run. Outside contributions are limited to twenty items with capped headline, title and detail lengths, and links must stay inside the app.",
+      "description": "Each briefing run reads only the run owner's tasks, calendar and mail through the Tasks and Connections public calls, and never another module's tables. A source that is off, failing, empty, too long or needing a new sign-in shows as a gap on the run. Outside contributions are limited to twenty items with capped headline, title and detail lengths, and links must stay inside the app.",
       "errors": [],
       "remediations": [
         {

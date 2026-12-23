@@ -107,7 +107,7 @@ function balances(status) {
 }
 
 const attentionRow = (text, act) =>
-  `<li><button type="button" class="jds-rows__main" data-act="${act}"><span class="jds-rows__title">${esc(text)}</span></button>${icons.next()}</li>`;
+  `<li><button type="button" class="jds-rows__main" data-act="${act}"><span class="jds-rows__title">${esc(text)}</span>${icons.next()}</button></li>`;
 
 function needsYou(status, groups) {
   const over = overspent(groups);

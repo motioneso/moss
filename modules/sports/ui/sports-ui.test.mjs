@@ -3,6 +3,7 @@ import test from "node:test";
 import { readOverview, sportsApi } from "./api.mjs";
 import { gamesOnNow, hasLiveGame } from "./gameday.mjs";
 import { buildStandingsPickerGroups } from "./picker.mjs";
+import { createImages } from "./images.mjs";
 import { followedTeamIndex, isFollowed } from "./ranking.mjs";
 import { hasRealPoints } from "./standings.mjs";
 import { splitStories, storyPool } from "./stories.mjs";
@@ -253,4 +254,28 @@ test("the overview is asked for once more after a failure, and a second failure 
   calls = 0;
   await assert.rejects(readOverview(failing(2), 0));
   assert.equal(calls, 2);
+});
+
+test("a picture reaches every part of the page that waits for it", async () => {
+  const image = (url) => {
+    const at = { "data-img": url };
+    return { getAttribute: (name) => at[name] ?? null, setAttribute: (name, v) => (at[name] = v) };
+  };
+  const part = (...images) => ({ images, querySelectorAll: () => images });
+  const waiting = [];
+  const images = createImages({
+    picture: (url) => new Promise((done) => waiting.push(() => done(`data:${url}`)))
+  });
+  const first = part(image("a"), image("b"), image("c"), image("d"));
+  const second = part(image("e"), image("a"));
+  images.hydrate(first);
+  images.hydrate(second);
+  while (waiting.length > 0) {
+    waiting.shift()();
+    await new Promise((done) => setTimeout(done));
+  }
+  assert.deepEqual(
+    [...first.images, ...second.images].map((img) => img.getAttribute("src")),
+    ["data:a", "data:b", "data:c", "data:d", "data:e", "data:a"]
+  );
 });

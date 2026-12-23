@@ -259,7 +259,7 @@
     },
     {
       "id": "email.cache-api",
-      "description": "Connectors adds and updates cached messages through a public interface. The body excerpt is kept to 500 characters."
+      "description": "Connections adds and updates cached messages through a public interface. The body excerpt is kept to 500 characters."
     },
     {
       "id": "email.understanding",
@@ -286,26 +286,26 @@
     },
     {
       "id": "email.triage-feedback",
-      "description": "Records whether the person accepted or rejected a sorted message, and counts dismissals of repeated suggestions so they stop coming back. Needs Connectors installed.",
+      "description": "Records whether the person accepted or rejected a sorted message, and counts dismissals of repeated suggestions so they stop coming back. Needs Connections installed.",
       "errors": [
         {
           "code": "email-connectors-missing",
           "class": "prerequisite",
-          "description": "Install Connectors to keep triage feedback and suppression",
+          "description": "Install Connections to keep triage feedback and suppression",
           "remediationRef": "email-install-connectors"
         }
       ],
       "remediations": [
         {
           "id": "email-install-connectors",
-          "description": "Install Connectors",
+          "description": "Install Connections",
           "path": "/settings/modules"
         }
       ]
     },
     {
       "id": "email.thread-reads",
-      "description": "Connectors reads saved threads, newer replies, recent messages and saved triage for the signed-in person only, asks Email to triage one message, and reads one message's reply details for drafting. Another person's mail is never reachable, even through a share."
+      "description": "Connections reads saved threads, newer replies, recent messages and saved triage for the signed-in person only, asks Email to triage one message, and reads one message's reply details for drafting. Another person's mail is never reachable, even through a share."
     },
     {
       "id": "email.monitor-signals",
@@ -313,7 +313,7 @@
     },
     {
       "id": "email.ask-first",
-      "description": "Email owns the Gmail chat tools (draft, send, reply all, forward, archive, label, mark read and delete, calling Connectors' public mail API) and the Ask me first section in Email settings. It has one switch each for Save a draft, Send a reply, Send a new email, Forward, Archive, Label or move, Mark read or unread and Delete, all on by default. Each switch asks the person first with a card when on, or runs without a card and shows a done receipt when off.",
+      "description": "Email owns the Gmail chat tools (draft, send, reply all, forward, archive, label, mark read and delete, calling Connections' public mail API) and the Ask me first section in Email settings. It has one switch each for Save a draft, Send a reply, Send a new email, Forward, Archive, Label or move, Mark read or unread and Delete, all on by default. Each switch asks the person first with a card when on, or runs without a card and shows a done receipt when off.",
       "errors": [
         {
           "code": "ask-first-load-failed",

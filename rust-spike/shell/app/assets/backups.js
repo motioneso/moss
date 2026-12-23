@@ -47,7 +47,7 @@ const date = (seconds, inSentence = false) => {
   const near = ["Today", "Yesterday"].find((_, days) => when.toDateString() === daysAgo(days));
   if (near) return `${inSentence ? near.toLowerCase() : near} ${time}`;
   const sameYear = when.getFullYear() === new Date().getFullYear();
-  const day = when.toLocaleDateString("en-US", {
+  const day = when.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
     ...(sameYear ? { weekday: "short" } : { year: "numeric" })

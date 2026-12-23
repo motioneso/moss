@@ -1,5 +1,5 @@
 /* global document */
-import { moduleClient } from "./guest-bridge.mjs";
+import { clockText, moduleClient } from "./guest-bridge.mjs";
 import { briefingsApi } from "./api.mjs";
 import {
   EVENING_SECTION_NAMES,
@@ -99,7 +99,7 @@ function bodyHtml() {
     return definition.enabled
       ? emptyShape(
           `No ${name} yet`,
-          `The next one is due at ${targetTimeFor(definition, state.kind)}.`
+          `The next one is due at ${clockText(targetTimeFor(definition, state.kind))}.`
         )
       : emptyShape(`Your ${name} is off`, "Turn it on in Briefings settings.");
   }

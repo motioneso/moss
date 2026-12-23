@@ -145,11 +145,13 @@ function body() {
 
 let opened = "";
 let returnTo = null;
+let lastAct = "";
 const FIELDS = ["text", "from", "to", "stale-from", "kind", "about"];
 
 function draw() {
   const active = document.activeElement;
   const focus = active?.id;
+  if (active?.dataset?.act) lastAct = active.dataset.act;
   const caret = focus === "q" ? active.selectionStart : null;
   const typed = FIELDS.map((id) => [id, document.getElementById(id)?.value]);
   const pinned = document.getElementById("pin")?.checked;
@@ -173,6 +175,11 @@ function draw() {
     const field = document.getElementById(focus);
     field?.focus();
     if (field && caret != null) field.setSelectionRange(caret, caret);
+  }
+  // The buttons a dialog redraws lose focus with their old elements, so it stays in the dialog.
+  if (box && !box.contains(document.activeElement)) {
+    const buttons = [...box.querySelectorAll("button:not(:disabled):not([role='menuitem'])")];
+    (buttons.find((button) => button.dataset.act === lastAct) ?? buttons[0])?.focus();
   }
   opened = box ? now : "";
   void client.resize(document.documentElement.scrollHeight).catch(() => {});
@@ -388,6 +395,8 @@ root.addEventListener("change", (event) => {
     void load();
   }
 });
+// The menu hears Escape first, so it closes before the dialog around it does.
+bindMenus(root);
 root.addEventListener("keydown", (event) => {
   const box = root.querySelector(".jds-dialog");
   if (!box || event.defaultPrevented) return;
@@ -404,7 +413,6 @@ root.addEventListener("keydown", (event) => {
     (event.shiftKey ? stops.at(-1) : stops[0]).focus();
   }
 });
-bindMenus(root);
 
 async function loadAdmin() {
   try {

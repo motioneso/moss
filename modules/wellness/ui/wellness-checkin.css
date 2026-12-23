@@ -46,7 +46,7 @@
 }
 .wl-wheel__seg text {
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   fill: var(--em-ink);
   pointer-events: none;

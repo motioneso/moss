@@ -213,7 +213,7 @@
     },
     {
       "id": "tasks.account_policy_routes",
-      "description": "Open Task settings in Tasks to read or change your account’s task-change assistant preference. Canonical policy takes precedence over the older toggle; legacy opt-outs are preserved. The switch stays unavailable until a saved value loads, keeps the last confirmed value after failed refreshes or saves, and offers Retry loading. Chat uses this saved preference when deciding whether to ask first.",
+      "description": "Open Task settings in Tasks to read or change your account’s task-change assistant preference. Canonical policy takes precedence over the older toggle; legacy opt-outs are preserved. The switch stays unavailable until a saved value loads, keeps the last confirmed value after failed refreshes or saves, and offers Try again. Chat uses this saved preference when deciding whether to ask first.",
       "errors": [
         {
           "code": "tasks-preference-unavailable",
@@ -225,7 +225,7 @@
       "remediations": [
         {
           "id": "tasks-retry-preference",
-          "description": "Open Task settings and choose Retry loading after checking your connection. If a save failed, change the switch again to retry.",
+          "description": "Open Task settings and choose Try again after checking your connection. If a save failed, change the switch again to retry.",
           "path": "/tasks"
         }
       ]
