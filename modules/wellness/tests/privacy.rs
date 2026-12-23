@@ -127,6 +127,10 @@ fn the_manifest_declares_no_model_port() {
     for banned in ["ai", "model", "fetch", "network", "memory"] {
         assert!(!ports.contains(&banned), "{banned}");
     }
+    // `chatDefaults.consent` names the AI consent gate and grants no model access.
+    let mut outside_chat = manifest.clone();
+    outside_chat.as_object_mut().unwrap().remove("chatDefaults");
+    assert!(!outside_chat.to_string().contains("\"ai\""));
     // The reminder and export queues each take one id, so a job payload can hold nothing private.
     assert_eq!(
         manifest["jobs"],

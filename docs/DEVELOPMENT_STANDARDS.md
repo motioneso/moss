@@ -30,6 +30,9 @@ It runs `pnpm verify:static` (lint, format, file size, repository checks, typech
 then `scripts/check-rust.sh`, which format-checks and compiles every Rust workspace. While `main`
 fails this check, only the fix for it is merged.
 
+It takes about 10 minutes with a warm Rust build cache. The Rust build folder grows past 20 GB, so set
+`CARGO_TARGET_DIR` to a disk with room; the default is under `~/.cache`.
+
 The quick check runs no tests. `pnpm verify:foundation` adds unit and database tests, and each Rust
 module has its own `test:rust-*` gate. Run all database tests through `scripts/run-gate.sh`.
 
