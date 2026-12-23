@@ -129,7 +129,6 @@ describe("app-map integrity and truthfulness", () => {
       narrative: ""
     });
     expect(rustMap.screens.map((entry) => entry.id)).toEqual([
-      "rust-briefing",
       "rust-module-registries",
       "rust-module-local-package",
       "rust-module-trust-details",
@@ -145,6 +144,7 @@ describe("app-map integrity and truthfulness", () => {
       "rust-ai-settings",
       "rust-sign-in",
       "rust-today",
+      "rust-briefing",
       "rust-notifications",
       "rust-agents",
       "rust-agents-space",
