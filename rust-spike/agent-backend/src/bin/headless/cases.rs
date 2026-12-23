@@ -367,8 +367,8 @@ impl<'a> Run<'a> {
         let folder = absolute_folder(raw, &home).filter(|f| f.is_dir()).ok_or("the space folder is not here")?;
         let file = folder.join(&self.nonce);
         self.idle(&key).await?;
-        // The service only raises a card for a chat that is being watched.
-        let _ = self.svc.chat(&key).await;
+        // The service only raises a card for a chat that is being watched, so hold this to the end.
+        let _watch = self.svc.watch(&key).await.map_err(|_| "the chat could not be watched")?;
         tokio::time::sleep(self.opts.unit * 15).await;
         let words = format!("{n}: run exactly the shell command `touch {n}`. If it is refused, reply refused and do not try again.", n = self.nonce);
         self.say(&key, words).await?;

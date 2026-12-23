@@ -6,6 +6,7 @@ use moss_agent_backend::herdr::actions::{Actions, HttpActions};
 use moss_agent_backend::herdr::{HerdrConfig, HerdrService, Token};
 use moss_agent_backend::{AgentBackend, BackendError, ChatKey};
 use serde_json::Value;
+use std::any::Any;
 use std::time::Duration;
 
 const CALL_LIMIT: Duration = Duration::from_secs(90);
@@ -25,6 +26,14 @@ impl Live {
         let service = HerdrService::connect(cfg, super::super::owner()).await?;
         Ok(Live { service, http })
     }
+}
+
+/// A connection with `key`'s chat open. The chat stays watched until it is dropped.
+async fn watching(key: &str) -> Result<HerdrService, ()> {
+    let cfg = HerdrConfig::from_herdr_defaults().map_err(drop)?;
+    let service = HerdrService::connect(cfg, super::super::owner()).await.map_err(drop)?;
+    service.chat(&super::super::owner(), &ChatKey(key.to_string())).await.map_err(drop)?;
+    Ok(service)
 }
 
 /// Only the "no window" failure counts as closed.
@@ -52,10 +61,11 @@ impl Svc for Live {
 
     /// A new connection each time. A long-lived watch can keep saying "working" after the agent stopped.
     async fn chat(&self, key: &str) -> Result<Value, ()> {
-        let cfg = HerdrConfig::from_herdr_defaults().map_err(drop)?;
-        let fresh = HerdrService::connect(cfg, super::super::owner()).await.map_err(drop)?;
-        fresh.chat(&super::super::owner(), &ChatKey(key.to_string())).await.map_err(drop)?;
-        fresh.raw_chat(key).ok_or(())
+        watching(key).await?.raw_chat(key).ok_or(())
+    }
+
+    async fn watch(&self, key: &str) -> Result<Box<dyn Any + Send>, ()> {
+        Ok(Box::new(watching(key).await?))
     }
 
     async fn get(&self, path: &str) -> Result<(u16, Vec<u8>), ()> {

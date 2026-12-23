@@ -9,6 +9,7 @@ mod tests;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use std::any::Any;
 use std::time::Duration;
 
 /// Cases the person agreed to leave out. Named in every report.
@@ -63,6 +64,8 @@ pub trait Svc: Send + Sync {
     async fn health(&self) -> Result<Value, ()>;
     async fn snapshot(&self) -> Result<Value, ()>;
     async fn chat(&self, key: &str) -> Result<Value, ()>;
+    /// Keeps `key`'s chat watched for as long as the returned value lives.
+    async fn watch(&self, key: &str) -> Result<Box<dyn Any + Send>, ()>;
     async fn get(&self, path: &str) -> Result<(u16, Vec<u8>), ()>;
     async fn window(&self) -> Window;
 }

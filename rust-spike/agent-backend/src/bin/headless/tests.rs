@@ -1,5 +1,6 @@
 //! The four controls, against a fake service.
 
+use std::any::Any;
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -59,6 +60,10 @@ impl Svc for Fake {
 
     async fn chat(&self, _: &str) -> Result<Value, ()> {
         Err(())
+    }
+
+    async fn watch(&self, _: &str) -> Result<Box<dyn Any + Send>, ()> {
+        Ok(Box::new(()))
     }
 
     async fn get(&self, _: &str) -> Result<(u16, Vec<u8>), ()> {
