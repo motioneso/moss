@@ -240,7 +240,7 @@ pub fn ModuleInstall() -> impl IntoView {
                 if let Some(saved)=operation.get_untracked() {poll(saved.id,operation,error,alive);} else if let Some(id)=module_catalog::query("operation") {poll(id,operation,error,alive);} else {review.run(());}
             })>"Retry"</Button></div>})}
             {move || match operation.get() {
-                None => view!{<p class="jds-load" role="status" aria-busy=move ||pending.get()>{if reading_status {"Reading install status…"}else{"Checking this package…"}}</p>}.into_any(),
+                None => view!{<p class="jds-load" role="status" aria-busy=move ||pending.get()>{if reading_status {"Loading install status"}else{"Checking this package"}}</p>}.into_any(),
                 Some(saved) => {
                     let Some(package)=saved.review.clone() else {return view!{<EmptyState title="No install running."/>}.into_any();};
                     let meta=format!("{} · {} · {}",package.publisher,if package.source_name.is_empty(){&package.source}else{&package.source_name},package.version);
@@ -284,21 +284,21 @@ fn stages(operation: &ModuleOperation) -> Vec<(&'static str, bool)> {
         .map(|stage| {
             let current = stage == operation.stage;
             let label = match (stage, current) {
-                (Stage::Queued, true) => "Queued…",
+                (Stage::Queued, true) => "Queued",
                 (Stage::Queued, false) => "Queued",
-                (Stage::Checking, true) => "Checking this package…",
+                (Stage::Checking, true) => "Checking this package",
                 (Stage::Checking, false) => "Package checked",
-                (Stage::Downloading, true) => "Downloading…",
+                (Stage::Downloading, true) => "Downloading",
                 (Stage::Downloading, false) => "Downloaded",
-                (Stage::Verifying, true) => "Checking signature…",
+                (Stage::Verifying, true) => "Checking signature",
                 (Stage::Verifying, false) => "Signature checked",
-                (Stage::SettingUpData, true) => "Setting up data…",
+                (Stage::SettingUpData, true) => "Setting up data",
                 (Stage::SettingUpData, false) => "Data set up",
-                (Stage::Activating, true) => "Starting module…",
+                (Stage::Activating, true) => "Starting module",
                 (Stage::Activating, false) => "Module started",
-                (Stage::Installing, _) => "Installing…",
+                (Stage::Installing, _) => "Installing",
                 (Stage::Succeeded, _) => "Ready",
-                _ => "Queued…",
+                _ => "Queued",
             };
             (label, current)
         })

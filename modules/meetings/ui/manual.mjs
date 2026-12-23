@@ -65,7 +65,7 @@ ${s.types.state === "failed" ? `<p role="alert" class="jds-hint jds-hint--error 
 <div class="meetings-manual__wide meetings-manual__foot">
 ${s.error ? alertHint(s.error) : ""}
 ${btn("Cancel", "back", { variant: "quiet", disabled: locked })}
-${btn(saving ? "Adding…" : s.phase === "retry" ? "Try again" : "Add recording", "submit", { type: "submit", disabled: saving || !s.transcript.trim() })}
+${btn(saving ? "Adding" : s.phase === "retry" ? "Try again" : "Add recording", "submit", { type: "submit", disabled: saving || !s.transcript.trim() })}
 </div>
 </form>`;
   }

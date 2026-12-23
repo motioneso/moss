@@ -57,7 +57,7 @@ function rowHtml(row, busy, picker, pickerDate, minimumDate) {
         <div class="jds-menu__list" role="menu" aria-label="Snooze" hidden>
           <button type="button" role="menuitem" data-act="tomorrow">Tomorrow</button>
           <button type="button" role="menuitem" data-act="week">Next week</button>
-          <button type="button" role="menuitem" data-act="pick">Pick a date…</button></div></div>
+          <button type="button" role="menuitem" data-act="pick">Pick a date</button></div></div>
       <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="rejected"${disabled}>Reject</button></div>
     ${
       picker === row.id

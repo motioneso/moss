@@ -136,7 +136,7 @@ pub fn NotificationsPage(assistant_name: String) -> impl IntoView {
                 }}
                 <div class="jds-toolbar__end">
                     <Button variant=ButtonVariant::Secondary disabled=Signal::derive(move || pending.get().is_some() || loading.get() || list.with(|v|v.as_ref().is_none_or(|v|v.unread_count==0))) on_click=Callback::new(move |_|mark.run("all".into()))>
-                        {move || if pending.with(|v|v.as_deref()==Some("all")) { "Marking all read…" } else { "Mark all read" }}
+                        {move || if pending.with(|v|v.as_deref()==Some("all")) { "Marking all read" } else { "Mark all read" }}
                     </Button>
                 </div>
             </div>
@@ -149,7 +149,7 @@ pub fn NotificationsPage(assistant_name: String) -> impl IntoView {
             <section aria-label="Notification list">
                 {move || match list.get() {
                     None => view!{
-                        <Show when=move ||loading.get()><p class="jds-load" role="status">"Loading notifications…"</p></Show>
+                        <Show when=move ||loading.get()><p class="jds-load" role="status">"Loading notifications"</p></Show>
                         <Show when=move ||load_error.get() && !loading.get()>
                             <EmptyState title="Notifications could not be loaded"><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>
                         </Show>

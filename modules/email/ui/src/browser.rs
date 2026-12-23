@@ -105,7 +105,7 @@ pub fn EmailSettings() -> impl IntoView {
     view! {
         <main class="jds-page jds-page--settings">
             {move || (settings.get().is_none() && !load_failed.get()).then(|| view! {
-                <p class="jds-hint" role="status">"Loading email settings…"</p>
+                <p class="jds-hint" role="status">"Loading email settings"</p>
             })}
             {move || load_failed.get().then(|| view! {
                 <div role="alert"><EmptyState title="Could not load email settings."

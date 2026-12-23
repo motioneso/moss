@@ -26,7 +26,7 @@ test("status labels follow the acknowledgement", () => {
   assert.equal(statusLabel(base, false), "Capture status unconfirmed");
   assert.equal(
     statusLabel({ ...base, observed: { generation: 1, phase: "idle" } }, true),
-    "Starting…"
+    "Starting"
   );
   assert.equal(
     statusLabel({ ...base, desired: "paused", observed: { generation: 2, phase: "paused" } }, true),

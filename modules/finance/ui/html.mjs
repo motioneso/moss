@@ -38,7 +38,7 @@ export const note = (variant, text) => `<p class="jds-note jds-note--${variant}"
 export const emptyState = (title, body = "", actions = "") =>
   `<div class="jds-empty"><div class="jds-empty__title">${esc(title)}</div>${body ? `<div class="jds-empty__sub">${esc(body)}</div>` : ""}${actions ? `<div class="jds-empty__actions">${actions}</div>` : ""}</div>`;
 
-export const loadingLine = (label) => `<p class="jds-hint" role="status">${esc(label)}…</p>`;
+export const loadingLine = (label) => `<p class="jds-hint" role="status">${esc(label)}</p>`;
 
 export const errorState = (message, retry) =>
   `<div class="jds-card jds-card--sunken" role="alert"><div class="fnm-state">${eyebrow("Something went wrong")}<p>${esc(message)}</p>${retry ?? ""}</div></div>`;

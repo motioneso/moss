@@ -46,7 +46,7 @@ pub fn TrustPage() -> impl IntoView {
     reload.run(());
     view! {<div class="catalog-page catalog-install"><PaneHead title=Signal::derive(move ||match trust.get(){Some(Ok(m)) if m.local=>format!("{} · Local package",m.name),Some(Ok(m)) if m.notices.iter().any(|n|n.level=="block")=>format!("{} is blocked",m.name),Some(Ok(m))=>format!("{} needs a look",m.name),_=>"Module".into()}) back=MODULES />
         {move ||match trust.get(){
-            None=>view!{<p class="jds-load" role="status">"Reading registry notices…"</p>}.into_any(),
+            None=>view!{<p class="jds-load" role="status">"Loading registry notices"</p>}.into_any(),
             Some(Err(_))=>view!{<EmptyState title="Package details unavailable."><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
             Some(Ok(m))=>{
                 let blocked=m.notices.iter().any(|n|n.level=="block");

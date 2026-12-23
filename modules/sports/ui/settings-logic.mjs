@@ -100,8 +100,8 @@ export function followFor(index, competitionKey, teamKey, sourceTeamId) {
 
 /** One source of truth for the visible label and the accessible name of a follow control. */
 export function followControlState(variant, subjectLabel, active, pending) {
-  if (pending === "follow") return { visible: "Following…", ariaLabel: "Following…" };
-  if (pending === "unfollow") return { visible: "Unfollowing…", ariaLabel: "Unfollowing…" };
+  if (pending === "follow") return { visible: "Following", ariaLabel: "Following" };
+  if (pending === "unfollow") return { visible: "Unfollowing", ariaLabel: "Unfollowing" };
   const followLabel =
     variant === "league" ? `Follow all of ${subjectLabel}` : `Follow ${subjectLabel}`;
   if (!active) return { visible: variant === "team" ? "" : followLabel, ariaLabel: followLabel };

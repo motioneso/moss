@@ -96,7 +96,7 @@ pub fn RequestPage() -> impl IntoView {
     view! {<div class="catalog-page catalog-install"><PaneHead title=Signal::derive(move ||module.get().and_then(Result::ok).flatten().map(|m|format!("Request {}",m.name)).unwrap_or_else(||"Request to install".into())) back=MODULES />
         {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}
         {move ||match module.get(){
-            None=>view!{<p class="jds-load" role="status">"Reading module…"</p>}.into_any(),
+            None=>view!{<p class="jds-load" role="status">"Loading module"</p>}.into_any(),
             Some(Err(_))=>view!{<EmptyState title="Module unavailable."/>}.into_any(),
             Some(Ok(None))=>view!{<EmptyState title="Module unavailable."/>}.into_any(),
             Some(Ok(Some(m)))=>{

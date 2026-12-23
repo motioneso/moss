@@ -385,7 +385,7 @@ pub fn Calendar() -> impl IntoView {
             on_work=Callback::new(move |work|{state.work.set(work);state.persist();})/>
         {move||held.get().then(||view!{<CalendarLegend assistant_name=assistant_name.get()/>})}
         <div class="cal-notice" aria-live="polite">
-            {move||(state.loading.get()!=Refresh::Idle && (state.events.get().is_none() || state.loading.get()==Refresh::Explicit)).then(||view!{<p class="jds-load" role="status">{if state.events.get().is_some(){"Refreshing calendar…"}else{"Loading calendar…"}}</p>})}
+            {move||(state.loading.get()!=Refresh::Idle && (state.events.get().is_none() || state.loading.get()==Refresh::Explicit)).then(||view!{<p class="jds-load" role="status">{if state.events.get().is_some(){"Refreshing calendar"}else{"Loading calendar"}}</p>})}
             {move||state.failed.get().then(||view!{<ReadFailure retained=state.events.get().is_some() on_retry=Callback::new(move |_|state.refresh(true))/>})}
             {move||state.events.get().is_some_and(|events|events.is_empty()).then(||view!{<div class="cal-empty">
                 <p class="cal-empty__title">"No events yet"</p>
@@ -413,7 +413,7 @@ fn Settings(state: State) -> impl IntoView {
     let disabled =
         Signal::derive(move || state.briefing_saving.get() || state.loading.get() != Refresh::Idle);
     view! {<main class="jds-page jds-page--settings calendar-settings">
-        {move||(state.loading.get()!=Refresh::Idle && state.briefing.get()==Value::Null).then(||view!{<p class="jds-load" role="status">"Loading settings…"</p>})}
+        {move||(state.loading.get()!=Refresh::Idle && state.briefing.get()==Value::Null).then(||view!{<p class="jds-load" role="status">"Loading settings"</p>})}
         {move||state.failed.get().then(||view!{<ReadFailure settings_page=true retained=state.briefing.get()!=Value::Null on_retry=Callback::new(move |_|state.refresh(true))/>})}
         {move||state.briefing_failed.get().then(||view!{<p class="jds-hint jds-hint--error" role="alert">"Could not save. Your last saved choices are shown."</p>})}
         {move||(state.briefing.get()!=Value::Null).then(||view!{

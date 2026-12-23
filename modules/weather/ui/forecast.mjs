@@ -91,7 +91,7 @@ export function card(v) {
 }
 
 async function load() {
-  root.innerHTML = `<div class="weather-forecast" aria-busy="true"><p class="weather-forecast__source" role="status">Loading the forecast…</p></div>`;
+  root.innerHTML = `<div class="weather-forecast" aria-busy="true"><p class="weather-forecast__source" role="status">Loading the forecast</p></div>`;
   try {
     const reply = await api.forecast({});
     if (reply.status === "forecast" && reply.forecast?.intervals?.length) {

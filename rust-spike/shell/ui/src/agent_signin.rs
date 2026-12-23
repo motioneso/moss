@@ -211,7 +211,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
     });
     view! {
         <section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"Sign in with a subscription"</h2></div>
-            <Show when=move ||agents.get().is_none()><p class="jds-load" role="status">"Looking for AI agents…"</p></Show>
+            <Show when=move ||agents.get().is_none()><p class="jds-load" role="status">"Looking for AI agents"</p></Show>
             <Show when=move ||agents.get().is_some_and(|v|v.is_empty())><p class="jds-hint">"No AI agents on this server yet"</p></Show>
             <ul class="jds-rows jds-rows--inline">{move ||agents.get().map(|rows|rows.into_iter().map(|agent|{
                 let ready=agent.state=="ready";let missing=agent.state=="not_installed";
@@ -241,7 +241,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
                         <Show when=move ||flow.get().is_some_and(|v|!polls(&v))>
                             <Field><FormLabel control_id="agent-code">"Sign-in code"</FormLabel><input id="agent-code" class="jds-input" type="password" autocomplete="off" placeholder="Paste the code here" maxlength="4096" prop:value=move ||code.get() on:input=move |e|code.set(event_target_value(&e))/></Field>
                         </Show>
-                        <p class="jds-load" role="status">{move ||if pending.get(){"Finishing sign-in…"}else{"Waiting for sign-in…"}}</p>
+                        <p class="jds-load" role="status">{move ||if pending.get(){"Finishing sign-in"}else{"Waiting for sign-in"}}</p>
                     }><p role="status">"Connected. Choose a model, then check chat."</p></Show>
                     {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{let agent=active_agent.get_untracked();close.run(());if let Some(agent)=agent{act.run(agent);}})>"Try again"</Button>})}
                 </div>

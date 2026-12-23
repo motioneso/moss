@@ -100,7 +100,7 @@ export function mountAddSource({ api, store, onAdded, onCancel }) {
     field.disabled = busy();
     cancelBtn.disabled = busy();
     checkBtn.disabled = busy() || !field.value.trim();
-    checkBtn.textContent = previewing ? "Checking…" : "Check";
+    checkBtn.textContent = previewing ? "Checking" : "Check";
     if (field.value.trim())
       dynamic.append(
         assignmentPicker({
@@ -117,7 +117,7 @@ export function mountAddSource({ api, store, onAdded, onCancel }) {
     clear(formActions).append(
       cancelBtn,
       addable
-        ? button(confirming ? "Adding…" : "Add source", {
+        ? button(confirming ? "Adding" : "Add source", {
             disabled: busy() || !accepted,
             onClick: confirm
           })

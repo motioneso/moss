@@ -106,7 +106,7 @@ export function addSourceFlow({ api, refresh, onClose }) {
   }
 
   function paint() {
-    const checkButton = button(busy === "preview" ? "Checking…" : "Check", {
+    const checkButton = button(busy === "preview" ? "Checking" : "Check", {
       type: "submit",
       disabled: busy !== null || !input.trim()
     });
@@ -146,7 +146,7 @@ export function addSourceFlow({ api, refresh, onClose }) {
               candidateList(candidates),
               formActions(
                 button("Cancel", { variant: "quiet", disabled: busy !== null, onClick: reset }),
-                button(busy === "confirm" ? "Adding…" : "Add source", {
+                button(busy === "confirm" ? "Adding" : "Add source", {
                   disabled: busy !== null || !selected,
                   onClick: () => void confirm()
                 })

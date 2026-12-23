@@ -234,7 +234,7 @@ export function capturePanel({ api, draw, meeting, onLive, navigate }) {
         ? "Recording status unconfirmed"
         : c
           ? statusLabel(c, v.connectedNow)
-          : "Starting…";
+          : "Starting";
     const recording = c?.desired === "recording";
     const sending = s.op?.phase === "sending";
     const dot = `<span aria-label="${esc(label)}" title="${esc(label)}"><span class="jds-indicator jds-indicator--${recording ? "error" : "idle"}${v.connectedNow && c?.observed?.phase === "recording" ? " jds-indicator--live" : ""}"><span class="jds-indicator__dot"></span></span></span>`;

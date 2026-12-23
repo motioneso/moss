@@ -351,7 +351,7 @@ try {
       uploadThroughput: -1
     });
     await page.goto(`${origin}/settings/modules?view=browse`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Checking registries…", { exact: true })).toBeVisible();
+    await expect(page.getByText("Checking registries", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Browse", exact: true })).toBeVisible({
       timeout: 60_000
     });

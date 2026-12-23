@@ -74,7 +74,7 @@ pub fn RegistriesPage() -> impl IntoView {
         <crate::modules_page::ModuleTabs open="registries" admin=true/>
         {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}
         {move ||match registries.get(){
-            None=>view!{<p class="jds-load" role="status">"Checking registries…"</p>}.into_any(),
+            None=>view!{<p class="jds-load" role="status">"Checking registries"</p>}.into_any(),
             Some(Err(_))=>view!{<EmptyState title="Registries unavailable."><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
             Some(Ok(list))=>view!{
                 {list.registries.is_empty().then(||view!{<p class="jds-hint">"No extra registries."</p>})}

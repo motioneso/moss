@@ -34,7 +34,7 @@ test("follow control wording tracks the state", () => {
   assert.equal(followControlState("team", "Arsenal", false, null).ariaLabel, "Follow Arsenal");
   assert.equal(followControlState("team", "Arsenal", true, null).ariaLabel, "Unfollow Arsenal");
   assert.equal(followControlState("league", "NFL", true, null).visible, "Following all of NFL");
-  assert.equal(followControlState("team", "Arsenal", false, "follow").visible, "Following…");
+  assert.equal(followControlState("team", "Arsenal", false, "follow").visible, "Following");
 });
 
 test("search rows add the parent league of every team result", () => {

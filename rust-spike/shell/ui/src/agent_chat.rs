@@ -300,7 +300,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                     <div class="chatd-input">
                         <textarea
                             aria-label="Message the coordinator"
-                            placeholder="Message the coordinator…"
+                            placeholder="Message the coordinator"
                             rows="1"
                             prop:value=move || draft.get()
                             disabled=move || sending.get()

@@ -209,7 +209,7 @@ export function summaryPane(ctx, ws) {
           templateVersion: template.version
         };
     s.generated = undefined;
-    s.gen = { input, status: "running", message: "Writing summary…" };
+    s.gen = { input, status: "running", message: "Writing summary" };
     draw();
     const mine = () => stillHere(id) && s.gen?.input.requestKey === input.requestKey;
     try {
@@ -257,7 +257,7 @@ export function summaryPane(ctx, ws) {
       e.op?.status === "retry"
         ? e.op.input
         : { requestKey: randomKey(), expectedOutputVersion: head(), content: e.content };
-    e.op = { input, status: "running", message: "Saving a new version…" };
+    e.op = { input, status: "running", message: "Saving a new version" };
     draw();
     const mine = () => stillHere(id) && e.op?.input.requestKey === input.requestKey;
     try {
@@ -294,7 +294,7 @@ export function summaryPane(ctx, ws) {
               ? { title: rv.title.trim(), dueAt: null, createDespitePossibleMatches: uncertain }
               : {})
           };
-    rv.op = { input, status: "running", message: "Saving review…" };
+    rv.op = { input, status: "running", message: "Saving review" };
     draw();
     try {
       const saved = await api.review(id, candidateId, input);
@@ -337,7 +337,7 @@ export function summaryPane(ctx, ws) {
       v.op?.status === "retry"
         ? v.op.input
         : { requestKey: randomKey(), artifactVersion: artifact.version };
-    v.op = { input, status: "running", message: "Saving private copy…" };
+    v.op = { input, status: "running", message: "Saving private copy" };
     draw();
     try {
       const { receipt } = await api.saveExport(id, input);
@@ -384,8 +384,8 @@ export function summaryPane(ctx, ws) {
   function automaticNotices(data, artifact) {
     const auto = data.automaticSummary;
     if (!auto) return "";
-    if (auto.status === "waiting") return status("Preparing automatic summary…");
-    if (auto.status === "pending") return status("Writing summary…");
+    if (auto.status === "waiting") return status("Preparing automatic summary");
+    if (auto.status === "pending") return status("Writing summary");
     if (auto.status === "failed") {
       const self = SELF_CONTAINED.has(auto.code ?? "");
       return `<div>${status(esc(summaryFailure(auto.code).message) + (self ? "" : ""))}${self ? settingsHint() : ""}</div>`;
@@ -425,7 +425,7 @@ export function summaryPane(ctx, ws) {
     const sourceLoading = ws.transcript.phase === "loading";
     const blockedText =
       avail === "checking"
-        ? "Checking the model…"
+        ? "Checking the model"
         : avail === "subscription-unsupported"
           ? summaryFailure("meeting_output_subscription_unsupported").message
           : avail === "subscription-isolation-unavailable"

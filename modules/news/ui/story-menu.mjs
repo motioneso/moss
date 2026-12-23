@@ -36,17 +36,13 @@ export function createFeedback({ api, onChange, onDismiss }) {
           ? `<span class="jds-hint jds-hint--error" role="alert">${esc(s.error)}</span>`
           : "") +
         `<div class="nw-feedback__actions"><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-fb-cancel="${esc(id)}"${dis}>Cancel</button>` +
-        `<button type="submit" class="jds-btn jds-btn--primary jds-btn--sm"${dis}>${busy ? "Saving…" : "Save"}</button></div></form>`
+        `<button type="submit" class="jds-btn jds-btn--primary jds-btn--sm"${dis}>${busy ? "Saving" : "Save"}</button></div></form>`
       : "";
     const receipt =
       s.phase === "idle"
         ? ""
         : `<p class="nw-feedback__receipt jds-hint${s.phase === "error" ? " jds-hint--error" : ""}" role="${s.phase === "error" ? "alert" : "status"}">${
-            s.phase === "pending"
-              ? "Saving…"
-              : s.phase === "error"
-                ? "Not saved. Try again."
-                : SAVED
+            s.phase === "pending" ? "Saving" : s.phase === "error" ? "Not saved. Try again." : SAVED
           }</p>`;
     return (
       `<div class="nw-feedback"><div class="jds-menu">` +

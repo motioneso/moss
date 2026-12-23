@@ -263,7 +263,7 @@ export function sourceLists(groups, feedbackHtml) {
 /* ------------------------------------------------------------ Page states */
 
 export function loadingLine() {
-  return `<div class="jds-load" role="status">Loading news…</div>`;
+  return `<div class="jds-load" role="status">Loading news</div>`;
 }
 
 const RETRY = `<button type="button" class="jds-btn jds-btn--secondary" data-retry="1">Try again</button>`;

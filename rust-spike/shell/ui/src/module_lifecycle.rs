@@ -145,12 +145,12 @@ pub fn ModuleLifecycleScreen(restore: bool) -> impl IntoView {
         {move || {
             if let Some(saved)=operation.get() {
                 let failed=saved.stage==Stage::Failed;
-                return view!{<h2>{if failed{"Change failed"}else if saved.stage==Stage::Succeeded{if restore{"Snapshot restored"}else{"Module removed"}}else{if restore{"Restoring…"}else{"Removing…"}}}</h2>
-                    <p role=if failed{"alert"}else{"status"}>{saved.result.map(|r|r.message).unwrap_or_else(||"Waiting for the host…".into())}</p>
+                return view!{<h2>{if failed{"Change failed"}else if saved.stage==Stage::Succeeded{if restore{"Snapshot restored"}else{"Module removed"}}else{if restore{"Restoring"}else{"Removing"}}}</h2>
+                    <p role=if failed{"alert"}else{"status"}>{saved.result.map(|r|r.message).unwrap_or_else(||"Waiting for the host".into())}</p>
                     <div class="catalog-actions">{failed.then(||view!{<Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|{operation.set(None);let path=format!("{}&screen={}",module_catalog::detail_url(&module_id.get_value(),&module_catalog::query("source").unwrap_or_default()),if restore{"restore"}else{"remove"});go(&path);})>"Retry"</Button>})}<a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></div>
                 }.into_any();
             }
-            if !loaded.get(){return view!{<p class="jds-load" role="status">{if restore{"Reading snapshots…"}else{"Checking module…"}}</p>}.into_any();}
+            if !loaded.get(){return view!{<p class="jds-load" role="status">{if restore{"Loading snapshots"}else{"Checking module"}}</p>}.into_any();}
             let Some(m)=module.get() else {return view!{<p role="status">"Module unavailable."</p>}.into_any();};
             let name=m.name.clone();
             let meta=format!("{} · {}{}All accounts",m.source_name,m.installed_version.clone().unwrap_or_default(),if m.installed_version.is_some(){" · "}else{""});

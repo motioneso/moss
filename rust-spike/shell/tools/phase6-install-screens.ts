@@ -231,11 +231,11 @@ try {
     try {
       await approve(page, width, "success");
       await waitFor(join(instance, "installer-waiting"), 30_000);
-      await expect(page.getByText("Queued…", { exact: true })).toBeVisible();
+      await expect(page.getByText("Queued", { exact: true })).toBeVisible();
       const before = await operation(page);
       assert.equal(before.stage, "queued");
       await page.reload();
-      await expect(page.getByText("Queued…", { exact: true })).toBeVisible();
+      await expect(page.getByText("Queued", { exact: true })).toBeVisible();
       assert.equal((await operation(page)).id, before.id, "reload reads same host operation");
       await page.screenshot({ path: join(out, `${width}-reload.png`) });
     } finally {

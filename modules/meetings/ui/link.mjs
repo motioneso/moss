@@ -59,7 +59,7 @@ export function linkDialog({ api, onLinked }) {
       host.innerHTML = frame(
         esc(c.title),
         `<div class="meetings-ask"><span class="meetings-device-icon">${s.attempt.platform === "android" ? phone : mac}</span><div class="jds-rows__main"><span class="jds-rows__title">${esc(c.name)}</span><span class="jds-rows__detail">${c.os} · Asked just now</span></div></div><p class="meetings-can-title">It will be able to</p><ul class="meetings-list">${c.can.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${s.error ? `<p role="alert" class="jds-hint jds-hint--error">${esc(s.error)}</p>` : ""}`,
-        `${btn(esc(c.deny), "link-deny", { variant: "quiet", disabled: s.busy })}${btn(s.busy ? "Linking…" : esc(c.link), "link-approve", { id: "link-approve", disabled: s.busy })}`
+        `${btn(esc(c.deny), "link-deny", { variant: "quiet", disabled: s.busy })}${btn(s.busy ? "Linking" : esc(c.link), "link-approve", { id: "link-approve", disabled: s.busy })}`
       );
     }
     host.querySelector("#link-close, #link-approve, #link-retry")?.focus();

@@ -480,7 +480,7 @@ fn SpacesListView(
         <div>
             {move || {
                 let Some(link_view) = link.get() else {
-                    return view! { <p class="jds-load" role="status">"Loading spaces…"</p> }.into_any();
+                    return view! { <p class="jds-load" role="status">"Loading spaces"</p> }.into_any();
                 };
                 if !link_view.linked {
                     if is_admin || link_view.is_admin || link_view.can_link {
@@ -505,7 +505,7 @@ fn SpacesListView(
                     }.into_any();
                 }
                 let Some(ov) = overview.get() else {
-                    return view! { <p class="jds-load" role="status">"Loading spaces…"</p> }.into_any();
+                    return view! { <p class="jds-load" role="status">"Loading spaces"</p> }.into_any();
                 };
                 if ov.spaces.is_empty() {
                     return view! {
@@ -680,7 +680,7 @@ fn SpaceDetailView(
 
             {move || {
                 let Some(link_view) = link.get() else {
-                    return view! { <p class="jds-load" role="status">"Loading space…"</p> }.into_any();
+                    return view! { <p class="jds-load" role="status">"Loading space"</p> }.into_any();
                 };
                 if !link_view.linked || !link_view.is_linked_account {
                     return view! {
@@ -693,7 +693,7 @@ fn SpaceDetailView(
                     }.into_any();
                 }
                 let Some(ov) = overview.get() else {
-                    return view! { <p class="jds-load" role="status">"Loading space…"</p> }.into_any();
+                    return view! { <p class="jds-load" role="status">"Loading space"</p> }.into_any();
                 };
                 let target_id = sid_signal.get_value();
                 let Some(space) = ov.spaces.iter().find(|s| s.id == target_id).cloned() else {

@@ -137,7 +137,7 @@ export function renderSettings(
     h(
       "div",
       { class: "nw-form__actions" },
-      button(revalidating ? "Checking…" : "Check again", {
+      button(revalidating ? "Checking" : "Check again", {
         variant: "secondary",
         size: "sm",
         disabled: revalidating,
@@ -245,7 +245,7 @@ export function renderSettings(
                   onClick: () => void loadPrefs()
                 })
               )
-            : h("div", { class: "jds-load", role: "status" }, "Loading sources…")
+            : h("div", { class: "jds-load", role: "status" }, "Loading sources")
           : h("div", { class: "nw-switches" }, sources.map(tile)),
         saveFailed ? failure("Not everything was saved. Check the choices and try again.") : null,
         h(
@@ -279,7 +279,7 @@ export function renderSettings(
       badges: [sourceHealthBadge(source)],
       actions: [
         unhealthy
-          ? button(revalidating ? "Checking…" : "Check again", {
+          ? button(revalidating ? "Checking" : "Check again", {
               variant: "quiet",
               size: "sm",
               "aria-label": `Check ${source.label} again`,
@@ -448,7 +448,7 @@ export function renderSettings(
                   }
                 })
               )
-            : h("div", { class: "jds-load", role: "status" }, "Loading topics…")
+            : h("div", { class: "jds-load", role: "status" }, "Loading topics")
         )
       );
     } else topics.paint();

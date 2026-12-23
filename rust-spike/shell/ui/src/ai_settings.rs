@@ -78,7 +78,7 @@ pub fn AiSettings() -> impl IntoView {
     let reload = Callback::new(move |()| {
         pending.set(true);
         error.set(None);
-        status.set("Reading AI settings…".into());
+        status.set("Loading AI settings".into());
         spawn_local(async move {
             match crate::api::get_json::<Settings>("/api/ai/providers").await {
                 Ok(v) => {
@@ -103,7 +103,7 @@ pub fn AiSettings() -> impl IntoView {
         key.set(String::new());
         pending.set(true);
         error.set(None);
-        status.set("Reading the provider's models…".into());
+        status.set("Loading the provider's models".into());
         spawn_local(async move {
             match write("/api/ai/providers", "POST", body).await {
                 Ok(v) => {
@@ -132,7 +132,7 @@ pub fn AiSettings() -> impl IntoView {
         };
         pending.set(true);
         error.set(None);
-        status.set("Saving model…".into());
+        status.set("Saving model".into());
         spawn_local(async move {
             match write(
                 path,
@@ -156,7 +156,7 @@ pub fn AiSettings() -> impl IntoView {
     let refresh_models = Callback::new(move |_| {
         pending.set(true);
         error.set(None);
-        status.set("Refreshing models…".into());
+        status.set("Refreshing models".into());
         spawn_local(async move {
             match write("/api/ai/models/refresh", "POST", json!({})).await {
                 Ok(v) => {

@@ -142,7 +142,7 @@ pub fn ModuleSettingsPage(path: String) -> impl IntoView {
         })));
     });
     view! {{move || match target.get() {
-        None => view!{<p class="jds-load" role="status">"Reading module settings…"</p>}.into_any(),
+        None => view!{<p class="jds-load" role="status">"Loading module settings"</p>}.into_any(),
         Some(Err(error)) => view!{<p class="jds-hint jds-hint--error" role="alert">{error}</p><a class="jds-btn jds-btn--link" href="/settings/modules">"Modules"</a><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|{let _ = web_sys::window().unwrap().location().reload();})>"Retry"</Button>}.into_any(),
         Some(Ok(None)) => view!{<crate::frame::NotPortedYet/>}.into_any(),
         Some(Ok(Some(module))) => view!{<iframe class="module-screen" title=format!("{} settings", module.name) src=format!("/module-frame?module={}&path={}",js_sys::encode_uri_component(&module.id),js_sys::encode_uri_component(module.settings_path.as_deref().unwrap_or_default()))></iframe>}.into_any(),

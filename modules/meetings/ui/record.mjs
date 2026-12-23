@@ -356,7 +356,7 @@ export function recordScreen(ctx) {
       t.data.metadata?.side
         ? `<span class="jds-badge jds-badge--neutral">${t.data.metadata.side === "personal" ? "Personal" : "Work"}</span>`
         : ""
-    }${t.busy ? '<span role="status" class="jds-hint">Saving…</span>' : ""}${
+    }${t.busy ? '<span role="status" class="jds-hint">Saving</span>' : ""}${
       t.failed
         ? '<span role="alert" class="jds-hint jds-hint--error">The type was not saved.</span>'
         : ""
@@ -385,7 +385,7 @@ export function recordScreen(ctx) {
     const valid = !notesProblem(n.text);
     const line =
       n.phase === "saving"
-        ? "Saving…"
+        ? "Saving"
         : n.phase === "failed"
           ? "Not saved"
           : n.phase === "conflict"
@@ -403,7 +403,7 @@ ${
     ? `<div class="meetings-section">${n.loadFailed ? alertHint("The saved notes could not be loaded.") : ""}${
         n.latest
           ? `${field("meeting-current-notes", "Saved notes", textarea("meeting-current-notes", n.latest.personalNotes, { rows: 6, readonly: true, model: "current-notes" }))}${btn("Keep my version", "notes-keep", { variant: "secondary" })}`
-          : btn(n.loading ? "Loading…" : "Show saved notes", "notes-load", {
+          : btn(n.loading ? "Loading" : "Show saved notes", "notes-load", {
               variant: "secondary",
               disabled: n.loading
             })
@@ -429,7 +429,7 @@ ${
 
   function dialog() {
     const m = ws.meeting;
-    return `<div class="jds-dialog-scrim" data-scrim="delete"><div class="jds-dialog meetings-dialog" role="dialog" aria-modal="true" aria-labelledby="meeting-delete-title" tabindex="-1"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title"><span id="meeting-delete-title">Delete this meeting?</span></div></div></div><div class="jds-dialog__body"><p>“${esc(m.title)}”, its notes, transcript, summaries and chat are deleted for good. Tasks you added and copies saved to your notes stay.</p>${ws.del.error ? alertHint(esc(ws.del.error)) : ""}</div><div class="jds-dialog__foot">${btn("Cancel", "delete-cancel", { variant: "quiet", id: "delete-cancel", disabled: ws.del.busy })}${btn(ws.del.busy ? "Deleting…" : "Delete meeting", "delete-confirm", { variant: "danger", disabled: ws.del.busy })}</div></div></div>`;
+    return `<div class="jds-dialog-scrim" data-scrim="delete"><div class="jds-dialog meetings-dialog" role="dialog" aria-modal="true" aria-labelledby="meeting-delete-title" tabindex="-1"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title"><span id="meeting-delete-title">Delete this meeting?</span></div></div></div><div class="jds-dialog__body"><p>“${esc(m.title)}”, its notes, transcript, summaries and chat are deleted for good. Tasks you added and copies saved to your notes stay.</p>${ws.del.error ? alertHint(esc(ws.del.error)) : ""}</div><div class="jds-dialog__foot">${btn("Cancel", "delete-cancel", { variant: "quiet", id: "delete-cancel", disabled: ws.del.busy })}${btn(ws.del.busy ? "Deleting" : "Delete meeting", "delete-confirm", { variant: "danger", disabled: ws.del.busy })}</div></div></div>`;
   }
 
   function render() {

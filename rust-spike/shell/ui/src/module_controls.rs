@@ -220,7 +220,7 @@ pub fn Preferences(on_close: Callback<()>) -> impl IntoView {
                 {row("automatic", "Automatic updates")}
                 {row("quietTime", "Quiet time")}
             })}
-            {move || (policy.get().is_none() && error.get().is_none()).then(||view!{<p class="jds-load" role="status">"Reading preferences…"</p>})}
+            {move || (policy.get().is_none() && error.get().is_none()).then(||view!{<p class="jds-load" role="status">"Loading preferences"</p>})}
             {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
         </section>
     }

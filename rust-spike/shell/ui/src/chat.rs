@@ -769,7 +769,7 @@ pub fn ChatDrawer(
                     <div class="chatd-input">
                         <textarea
                             aria-label=format!("Message {}", assistant_name.get_value())
-                            placeholder=format!("Message {}…", assistant_name.get_value())
+                            placeholder=format!("Message {}", assistant_name.get_value())
                             rows="1"
                             node_ref=input_ref
                             prop:value=move || draft.get()

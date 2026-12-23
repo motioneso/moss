@@ -71,7 +71,7 @@ async function call(path, method = "GET", body, timeout) {
   });
   if (response.status === 401) {
     location.assign("/sign-in");
-    throw new Error("Reading backups…");
+    throw new Error("Loading backups");
   }
   const result = await response.json();
   if (!response.ok) {
@@ -224,7 +224,7 @@ function paint(result) {
 }
 async function load() {
   setBusy(true);
-  say("Reading backups…");
+  say("Loading backups");
   try {
     paint(await call("/api/backups"));
   } catch (error) {
@@ -270,7 +270,7 @@ async function checkBackups() {
 async function act(action, id) {
   if (busy) return;
   setBusy(true);
-  say(action === "dismiss-restore" ? "Reading backups…" : "");
+  say(action === "dismiss-restore" ? "Loading backups" : "");
   try {
     const result = await call("/api/backups", "POST", { action, id });
     rowFailures.delete(id);

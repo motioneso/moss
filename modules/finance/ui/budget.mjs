@@ -155,7 +155,7 @@ function setup(status, s) {
     )
     .join("");
   const legacy = (status.legacyMonths ?? []).length;
-  return `<section class="fnm-budget-setup" aria-label="Budget currency setup">${sectionHead("Budget currency")}<div class="fnm-budget-setup__row"><label class="jds-field"><span class="jds-sr-only">Budget currency</span><select class="jds-select" aria-label="Budget currency" data-currency><option value="">Choose a currency</option>${options}</select></label>${button(s.busy ? "Saving…" : "Set currency", { act: "set-currency", variant: "primary", size: "md", disabled: !s.currency || s.busy })}</div><p class="jds-hint">You can't change this later.</p>${
+  return `<section class="fnm-budget-setup" aria-label="Budget currency setup">${sectionHead("Budget currency")}<div class="fnm-budget-setup__row"><label class="jds-field"><span class="jds-sr-only">Budget currency</span><select class="jds-select" aria-label="Budget currency" data-currency><option value="">Choose a currency</option>${options}</select></label>${button(s.busy ? "Saving" : "Set currency", { act: "set-currency", variant: "primary", size: "md", disabled: !s.currency || s.busy })}</div><p class="jds-hint">You can't change this later.</p>${
     legacy
       ? note(
           "pull",

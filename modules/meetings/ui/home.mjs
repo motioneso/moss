@@ -111,7 +111,7 @@ export function homeScreen(ctx) {
         : ""
     }<div class="jds-toolbar__end">${
       s.macLinked
-        ? `${filters ? btn("Add recording", "add", { variant: "secondary" }) : ""}${btn(opening ? "Opening…" : "New meeting", "new", { disabled: opening })}`
+        ? `${filters ? btn("Add recording", "add", { variant: "secondary" }) : ""}${btn(opening ? "Opening" : "New meeting", "new", { disabled: opening })}`
         : btn("Add recording", "add")
     }</div></div>`;
   }
@@ -185,7 +185,7 @@ export function homeScreen(ctx) {
         : ""
     }${
       list.next
-        ? `<div class="meetings-more">${btn(list.moreBusy ? "Loading…" : "Show older", "more", { variant: "secondary", disabled: list.moreBusy })}</div>`
+        ? `<div class="meetings-more">${btn(list.moreBusy ? "Loading" : "Show older", "more", { variant: "secondary", disabled: list.moreBusy })}</div>`
         : ""
     }`;
   }

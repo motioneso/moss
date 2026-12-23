@@ -126,7 +126,7 @@ pub fn ApprovalCard(
                         <button type="button" class="jds-btn jds-btn--secondary" disabled=move || busy.get()
                             on:click=move |_| resolve(Decision::Reject)>{if card.batch { "Reject entire batch" } else { "Reject" }}</button>
                     </div>
-                    <Show when=move || busy.get()><p class="jds-hint" role="status">"Resolving…"</p></Show>
+                    <Show when=move || busy.get()><p class="jds-hint" role="status">"Resolving"</p></Show>
                     {move || error.get().map(|e| view! { <p class="form-error" role="status">{e}</p> })}
                 </div>
             </div>
@@ -339,7 +339,7 @@ fn GroupedApprovalCard(
                             "Decline all"
                         </button>
                     </div>
-                    <Show when=move || busy.get()><p class="jds-hint" role="status">"Resolving…"</p></Show>
+                    <Show when=move || busy.get()><p class="jds-hint" role="status">"Resolving"</p></Show>
                     {move || error.get().map(|e| view! { <p class="form-error" role="status">{e}</p> })}
                 </div>
             </div>

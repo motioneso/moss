@@ -120,7 +120,7 @@ pub fn ModuleUpdate() -> impl IntoView {
             if let Some(saved)=operation.get_untracked(){poll(saved.id,operation,error,alive);}else if let Some(id)=module_catalog::query("operation"){poll(id,operation,error,alive);}else{review.run(());}
         })>"Retry"</Button></div>})}
         {move ||match operation.get() {
-            None=>view!{<p class="jds-load" role="status">"Comparing versions…"</p>}.into_any(),
+            None=>view!{<p class="jds-load" role="status">"Comparing versions"</p>}.into_any(),
             Some(saved)=> {
                 let Some(package)=saved.review else {return view!{<p class="jds-hint jds-hint--error" role="alert">"Update unavailable."</p>}.into_any();};
                 let source=if package.source_name.is_empty(){package.source.clone()}else{package.source_name.clone()};
@@ -139,8 +139,8 @@ pub fn ModuleUpdate() -> impl IntoView {
                 }
                 let failed=saved.stage==Stage::Failed;
                 let restored=saved.result.as_ref().and_then(|r|r.restored_version.clone());
-                let message=saved.result.map(|r|r.message).unwrap_or_else(||"Updating…".into());
-                view!{<h2>{if failed{"Update failed"}else if saved.stage==Stage::Succeeded{"Updated"}else{"Updating…"}}</h2><p class="jds-caption">{meta}</p>
+                let message=saved.result.map(|r|r.message).unwrap_or_else(||"Updating".into());
+                view!{<h2>{if failed{"Update failed"}else if saved.stage==Stage::Succeeded{"Updated"}else{"Updating"}}</h2><p class="jds-caption">{meta}</p>
                     <div role=if failed{"alert"}else{"status"} class="catalog-install">
                         <p>{message}</p>
                         {restored.map(|version|view!{<p>{format!("{} {} was restored.",package.name,version)}</p>})}

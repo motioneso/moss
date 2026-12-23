@@ -104,9 +104,9 @@ export function describedTopics({ api, navigate, state, refresh, retryRow }) {
     };
     const save = button(
       busy === "create"
-        ? "Checking…"
+        ? "Checking"
         : busy === "edit"
-          ? "Saving…"
+          ? "Saving"
           : editingId
             ? "Save changes"
             : "Add topic",

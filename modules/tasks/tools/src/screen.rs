@@ -55,8 +55,8 @@ pub fn render_settings() -> String {
                         <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
                     </span>
                 </label>
-                <p id="task-settings-loading" class="jds-hint" role="status">"Loading…"</p>
-                <p id="task-settings-saving" class="jds-hint" hidden role="status">"Saving…"</p>
+                <p id="task-settings-loading" class="jds-hint" role="status">"Loading"</p>
+                <p id="task-settings-saving" class="jds-hint" hidden role="status">"Saving"</p>
                 <p id="task-settings-saved" class="jds-hint" hidden role="status">"Saved."</p>
                 <p id="task-settings-save-error" class="jds-hint jds-hint--error" hidden role="alert">"Could not save. Your last saved choice is shown. Try again."</p>
                 <div id="task-settings-load-error" class="tasks-notice" hidden role="alert">
@@ -80,7 +80,7 @@ pub fn render() -> String {
             </span>
         </Masthead>
         <main id="tasks-app" class="jds-page tasks-package">
-            <p id="notice" class="jds-hint" role="status" aria-live="polite">"Loading your tasks…"</p>
+            <p id="notice" class="jds-hint" role="status" aria-live="polite">"Loading your tasks"</p>
             <div id="page-error" hidden role="alert">
                 <EmptyState title="Tasks could not load" description="Check your connection and try again."/>
                 {action("reload", "Try again")}
@@ -222,7 +222,7 @@ pub fn render() -> String {
                 </form>
                 <div id="task-extras" hidden class="tasks-fields">
                     <section aria-labelledby="subtasks-heading"><h3 id="subtasks-heading">"Subtasks"</h3>
-                        <p id="subtasks-loading" hidden role="status">"Loading subtasks…"</p>
+                        <p id="subtasks-loading" hidden role="status">"Loading subtasks"</p>
                         <div id="subtasks-error" hidden role="alert">
                             <p>"Could not load subtasks. Previously loaded subtasks may be out of date. Retry before changing them."</p>
                             {action("retry-subtasks", "Retry subtasks")}
@@ -235,7 +235,7 @@ pub fn render() -> String {
                         </form>
                     </section>
                     <section aria-labelledby="tags-heading"><h3 id="tags-heading">"Tags"</h3>
-                        <p id="task-tags-loading" hidden role="status">"Loading list tags…"</p>
+                        <p id="task-tags-loading" hidden role="status">"Loading list tags"</p>
                         <div id="task-tags-error" hidden role="alert">
                             <p>"Could not load list tags. Assigned tags and previously loaded choices are still shown."</p>
                             {action("retry-task-tags", "Retry list tags")}
@@ -248,7 +248,7 @@ pub fn render() -> String {
                         </form>
                     </section>
                     <section aria-labelledby="activity-heading"><h3 id="activity-heading">"Activity"</h3>
-                        <p id="activity-loading" hidden role="status">"Loading activity…"</p>
+                        <p id="activity-loading" hidden role="status">"Loading activity"</p>
                         <div id="activity-error" hidden role="alert">
                             <p>"Could not load activity. Any previously loaded comments are still shown."</p>
                             {action("retry-activity", "Retry activity")}

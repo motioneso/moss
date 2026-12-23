@@ -122,7 +122,7 @@ export function storyPreferences({ api, refreshOverview, locale }) {
                     paint();
                   }
                 }),
-                button(mine ? "Saving…" : "Save", { size: "sm", type: "submit", disabled: mine })
+                button(mine ? "Saving" : "Save", { size: "sm", type: "submit", disabled: mine })
               )
             )
           : null,
@@ -147,7 +147,7 @@ export function storyPreferences({ api, refreshOverview, locale }) {
                   }
                 })
               : null,
-            button(mine && busy.kind === "remove" ? "Removing…" : "Remove", {
+            button(mine && busy.kind === "remove" ? "Removing" : "Remove", {
               variant: "quiet",
               size: "sm",
               "aria-label": `Remove the preference for ${headline(item)}`,

@@ -180,7 +180,7 @@ export function mountSources({ api, store }) {
               "div",
               { class: "sp-panel__actions" },
               button("Cancel", { variant: "quiet", disabled: busy, onClick: stopEditing }),
-              button(busy ? "Saving…" : "Save", { disabled: busy, onClick: save })
+              button(busy ? "Saving" : "Save", { disabled: busy, onClick: save })
             )
           )
         : null
@@ -223,7 +223,7 @@ export function mountSources({ api, store }) {
         "div",
         { class: "sp-panel__actions" },
         button("Cancel", { variant: "quiet", disabled: saving, onClick: onCancel }),
-        button(saving ? "Saving…" : confirmText, { disabled: !ack || saving, onClick: onConfirm })
+        button(saving ? "Saving" : confirmText, { disabled: !ack || saving, onClick: onConfirm })
       )
     );
   }
@@ -245,7 +245,7 @@ export function mountSources({ api, store }) {
     const actions = [];
     if (source.healthState !== "healthy")
       actions.push(
-        small(retrying ? "Checking…" : "Retry", {
+        small(retrying ? "Checking" : "Retry", {
           "aria-label": `Retry ${source.label}`,
           disabled: anyWorking(),
           onClick: () =>
@@ -257,7 +257,7 @@ export function mountSources({ api, store }) {
       );
     if (showRebuild(source))
       actions.push(
-        small(rebuilding ? "Checking…" : "Rebuild", {
+        small(rebuilding ? "Checking" : "Rebuild", {
           "aria-label": `Rebuild ${source.label}`,
           disabled: anyWorking(),
           onClick: () =>
@@ -274,7 +274,7 @@ export function mountSources({ api, store }) {
         disabled: anyWorking(),
         onClick: () => (editing ? stopEditing() : startEditing(source))
       }),
-      small(removing ? "Removing…" : "Remove", {
+      small(removing ? "Removing" : "Remove", {
         "aria-label": `Remove ${source.label}`,
         disabled: anyWorking(),
         onClick: () =>
@@ -297,7 +297,7 @@ export function mountSources({ api, store }) {
         source.photosFoundByMoss
           ? [
               " ",
-              button(stopping ? "Stopping…" : "Stop using Moss's photos", {
+              button(stopping ? "Stopping" : "Stop using Moss's photos", {
                 variant: "link",
                 "aria-label": `Stop using Moss's photos for ${source.label}`,
                 disabled: anyWorking(),
@@ -385,7 +385,7 @@ export function mountSources({ api, store }) {
             "div",
             { class: "sp-panel__actions" },
             button("Cancel", { variant: "quiet", disabled: anyWorking(), onClick: stopEditing }),
-            button(checking ? "Checking…" : "Review changes", {
+            button(checking ? "Checking" : "Review changes", {
               disabled: anyWorking(),
               onClick: () =>
                 run(

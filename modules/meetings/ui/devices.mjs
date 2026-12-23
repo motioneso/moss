@@ -47,7 +47,7 @@ export function devicesSection({ api, draw, linked = false }) {
       const r = s.renaming;
       return `<li class="meetings-rename">${icon(d)}<div class="jds-rows__main">${input("device-name", r.value, { model: "device-name", max: 64, label: "Device name", disabled: r.busy })}${
         r.error ? `<p role="alert" class="jds-hint jds-hint--error">${esc(r.error)}</p>` : ""
-      }</div><div class="jds-rows__actions">${btn("Cancel", "rename-cancel", { variant: "quiet", sm: true, disabled: r.busy })}${btn(r.busy ? "Saving…" : "Save", "rename-save", { sm: true, disabled: r.busy })}</div></li>`;
+      }</div><div class="jds-rows__actions">${btn("Cancel", "rename-cancel", { variant: "quiet", sm: true, disabled: r.busy })}${btn(r.busy ? "Saving" : "Save", "rename-save", { sm: true, disabled: r.busy })}</div></li>`;
     }
     const p = presence(d);
     const id = esc(d.id);
@@ -94,7 +94,7 @@ export function devicesSection({ api, draw, linked = false }) {
     const u = s.unlinking;
     const d = u && byId(u.id);
     if (!d) return "";
-    return `<div class="jds-dialog-scrim"><div class="jds-dialog meetings-dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title" id="dlg-title">Unlink ${esc(d.displayName)}?</div></div></div><div class="jds-dialog__body"><p>It stops ${isAndroid(d) ? "recording and bringing in ring recordings" : "recording and sending screen history"}.</p>${u.error ? `<p role="alert" class="jds-hint jds-hint--error">${esc(u.error)}</p>` : ""}</div><div class="jds-dialog__foot">${btn("Cancel", "unlink-cancel", { variant: "quiet", id: "unlink-cancel", disabled: u.busy })}${btn(u.busy ? "Unlinking…" : "Unlink", "unlink-confirm", { variant: "danger", id: "unlink-confirm", disabled: u.busy })}</div></div></div>`;
+    return `<div class="jds-dialog-scrim"><div class="jds-dialog meetings-dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title" id="dlg-title">Unlink ${esc(d.displayName)}?</div></div></div><div class="jds-dialog__body"><p>It stops ${isAndroid(d) ? "recording and bringing in ring recordings" : "recording and sending screen history"}.</p>${u.error ? `<p role="alert" class="jds-hint jds-hint--error">${esc(u.error)}</p>` : ""}</div><div class="jds-dialog__foot">${btn("Cancel", "unlink-cancel", { variant: "quiet", id: "unlink-cancel", disabled: u.busy })}${btn(u.busy ? "Unlinking" : "Unlink", "unlink-confirm", { variant: "danger", id: "unlink-confirm", disabled: u.busy })}</div></div></div>`;
   }
 
   async function saveRename() {

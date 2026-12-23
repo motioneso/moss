@@ -326,7 +326,7 @@ pub fn MoveFromHerdrCard(
                                     disabled=move || busy.get()
                                     on:click=on_start_link
                                 >
-                                    {move || if busy.get() { "Linking…" } else { "Link herdr" }}
+                                    {move || if busy.get() { "Linking" } else { "Link herdr" }}
                                 </button>
                             </div>
                         </div>
@@ -433,7 +433,7 @@ pub fn MoveFromHerdrCard(
                                             disabled=move || busy.get()
                                             on:click=on_start_import
                                         >
-                                            {move || if busy.get() { "Starting…" } else { "Start import" }}
+                                            {move || if busy.get() { "Starting" } else { "Start import" }}
                                         </button>
                                     }.into_any(),
                                 }}
