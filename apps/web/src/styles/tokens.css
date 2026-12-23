@@ -67,6 +67,14 @@
 
 :root,
 .jds-theme-scope {
+  /* Page frame shared by every screen. */
+  --page-gutter: 32px;
+  --page-top: 24px;
+  --page-max: 1320px;
+
+  /* Side padding of a small button, so a quiet one can line its words up with an edge. */
+  --btn-sm-inset: 12px;
+
   color-scheme: light;
   /* ============ COLOR — primitives ============ */
   /* User themes may override aesthetic variables only: paper/surface/ink/line/accent.
@@ -859,16 +867,9 @@
   }
 }
 
-/* Page frame shared by every screen. */
-:root {
-  --page-gutter: 32px;
-  --page-top: 24px;
-  --page-max: 1320px;
-  /* Side padding of a small button, so a quiet one can line its words up with an edge. */
-  --btn-sm-inset: 12px;
-}
 @media (max-width: 720px) {
-  :root {
+  :root,
+  .jds-theme-scope {
     --page-gutter: 16px;
     --page-top: 16px;
     --btn-sm-inset: 16px;
