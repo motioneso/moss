@@ -294,7 +294,8 @@ export function planScreen(ctx) {
     if (s.dialog === "regen") {
       return dialog({
         id: "mls-regen",
-        title: "Regenerate the plan",
+        confirm: true,
+        title: "Regenerate the plan?",
         body: `<p>${plural(p.replaceable, "meal")} will be replaced.${esc(lockedText)}</p>`,
         footer: `${cancel}${btn("Regenerate", "confirm-regen", { disabled: s.busy })}`
       });
@@ -302,15 +303,17 @@ export function planScreen(ctx) {
     if (s.dialog === "delete") {
       return dialog({
         id: "mls-delete",
-        title: "Delete the plan",
-        body: "<p>The plan and all its meals go. This cannot be undone.</p>",
+        confirm: true,
+        title: "Delete the plan?",
+        body: "<p>The plan and all its meals will be deleted. This cannot be undone.</p>",
         footer: `${cancel}${btn("Delete plan", "confirm-delete", { variant: "danger", disabled: s.busy })}`
       });
     }
     if (s.dialog === "replan") {
       return dialog({
         id: "mls-replan",
-        title: "Re-plan the rest of the week",
+        confirm: true,
+        title: "Re-plan the rest of the week?",
         body: `<p>Moss writes the days still to come again, using what is in the Pantry now.${esc(lockedText)}</p>`,
         footer: `${cancel}${btn("Re-plan", "confirm-replan", { disabled: s.busy })}`
       });

@@ -177,7 +177,8 @@ export function readEdit(form) {
 export const deleteDialog = (entry, busy) =>
   dialog({
     id: "mls-log-delete",
-    title: "Delete this meal",
-    body: `<p>${esc(entry.description)} is removed from the Log. This cannot be undone here.</p>`,
+    confirm: true,
+    title: "Delete this meal?",
+    body: `<p>${esc(entry.description)} will be removed from the Log. This cannot be undone.</p>`,
     footer: `${cancel}${btn("Delete", "confirm-delete", { variant: "danger", disabled: busy })}`
   });

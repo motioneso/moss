@@ -174,7 +174,7 @@ export function recipeScreen(ctx) {
       )
       .join("");
     const favourite = iconBtn(heart(eater.favourite), "favourite", {
-      name: `Favourite for ${eater.name}`,
+      name: `Favorite for ${eater.name}`,
       pressed: eater.favourite,
       disabled: s.busy || recipe.recipeId === null,
       data: `data-member="${esc(eater.memberId)}" data-on="${eater.favourite}"`

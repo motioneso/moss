@@ -73,7 +73,7 @@ export function approvalCopy(attempt) {
         "Send screen history to Backtrack"
       ];
   return {
-    title: `Do you recognise this ${noun}?`,
+    title: `Do you recognize this ${noun}?`,
     name: attempt.deviceName,
     os: phone ? "Android" : "macOS",
     can,

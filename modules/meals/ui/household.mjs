@@ -232,7 +232,12 @@ export function householdScreen(ctx) {
     )}</div>${s.problem ? hint(s.problem) : ""}</div>`;
     return dialog({
       id: "mls-person",
-      title: member === null ? "Add a person" : `Edit ${esc(member.name)}`,
+      title:
+        member === null
+          ? "Add a person"
+          : member.name === "You"
+            ? "Edit your details"
+            : `Edit ${esc(member.name)}`,
       body,
       footer: `${btn("Cancel", "dialog-close", { variant: "secondary" })}${btn("Save", "save-person", { disabled: s.busy })}`
     });
@@ -241,8 +246,9 @@ export function householdScreen(ctx) {
   function removeDialog() {
     return dialog({
       id: "mls-remove",
-      title: `Remove ${esc(s.removing.name)}`,
-      body: "<p>They leave the household and every plan they eat in. This cannot be undone.</p>",
+      confirm: true,
+      title: `Remove ${esc(s.removing.name)}?`,
+      body: "<p>They will leave the household and every plan they eat in. This cannot be undone.</p>",
       footer: `${btn("Cancel", "dialog-close", { variant: "secondary" })}${btn("Remove", "confirm-remove", { variant: "danger", disabled: s.busy })}`
     });
   }

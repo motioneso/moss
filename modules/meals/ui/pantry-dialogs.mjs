@@ -21,7 +21,7 @@ export function itemForm(item) {
 }
 
 export function itemDialog(item, form, busy) {
-  const body = `<div class="mls-form">${field("f-name", "Item", input("f-name", form.name, { extra: 'maxlength="80" placeholder="Basmati rice"' }))}<div class="mls-form-grid">${field("f-amount", "Amount", input("f-amount", form.amount, { extra: 'inputmode="decimal" placeholder="Optional"' }))}${field("f-unit", "Unit", input("f-unit", form.unit, { extra: 'maxlength="24" placeholder="lb, can, bag"' }))}</div><p class="jds-hint">Leave the amount blank when you have some but no measured amount.</p>${problem(form.problem)}</div>`;
+  const body = `<div class="mls-form">${field("f-name", "Item", input("f-name", form.name, { extra: 'maxlength="80" placeholder="Basmati rice"' }))}<div class="mls-form-grid">${field("f-amount", "Amount", input("f-amount", form.amount, { extra: 'inputmode="decimal" placeholder="Optional"' }))}${field("f-unit", "Unit", input("f-unit", form.unit, { extra: 'maxlength="24" placeholder="lb, can, bag"' }))}</div>${problem(form.problem)}</div>`;
   const remove = item
     ? btn("Remove", "remove-item", {
         variant: "danger",
@@ -64,12 +64,12 @@ export function staplesDialog(staples, name, busy, failed) {
               `<li class="mls-line mls-line--plain"><span class="mls-line__body"><span class="mls-line__name">${esc(st.name)}</span></span><span class="mls-line__tools">${btn("Remove", "remove-staple", { variant: "quiet", sm: true, disabled: busy, data: `aria-label="Stop keeping ${esc(st.name)}" data-staple="${esc(st.stapleId)}"` })}</span></li>`
           )
           .join("")}</ul>`
-      : caption("No Staples yet.");
-  const add = `<div class="mls-inline-add">${input("f-staple", name, { label: "New Staple", extra: 'maxlength="80" placeholder="Add a Staple" data-enter="add-staple"' })}${btn("Add", "add-staple", { variant: "secondary", disabled: busy || name.trim() === "" })}</div>`;
+      : caption("No staples yet");
+  const add = `<div class="mls-inline-add">${input("f-staple", name, { label: "New staple", extra: 'maxlength="80" placeholder="Salt, oil, flour" data-enter="add-staple"' })}${btn("Add", "add-staple", { variant: "secondary", disabled: busy || name.trim() === "" })}</div>`;
   return dialog({
     id: "mls-staples",
     title: "Staples",
-    body: `<div class="jds-dialog__desc">Things you always have, such as salt, oil and water. They never go on the shopping list.</div><div class="mls-stack">${list}${add}${problem(failed)}</div>`,
+    body: `<div class="mls-stack">${list}${add}${problem(failed)}</div>`,
     footer: btn("Done", "dialog-close")
   });
 }

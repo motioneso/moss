@@ -329,8 +329,9 @@ export function listScreen(ctx) {
     else if (s.dialog === "clear") {
       dlg = dialog({
         id: "mls-clear",
-        title: "Clear the list",
-        body: "<p>Every line on the shopping list is removed.</p>",
+        confirm: true,
+        title: "Clear the list?",
+        body: "<p>Every item will be removed.</p>",
         footer: `${btn("Cancel", "dialog-close", { variant: "secondary" })}${btn("Clear list", "confirm-clear", { variant: "danger" })}`
       });
     }

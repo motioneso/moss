@@ -115,8 +115,9 @@ export function checkbox(label, checked, act, data = "", disabled = false, text 
   }${checked ? " checked" : ""}${disabled ? " disabled" : ""} /><span class="jds-check__box" aria-hidden="true">${tick}</span>${text ? `<span>${text}</span>` : ""}</label>`;
 }
 
-export function dialog({ id, title, body, footer, closeAct = "dialog-close" }) {
-  return `<div class="jds-dialog-scrim" data-scrim="${closeAct}"><div class="jds-dialog" role="dialog" aria-modal="true" aria-labelledby="${id}-title" tabindex="-1" id="${id}"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title" id="${id}-title">${title}</div><button type="button" class="jds-iconbtn" aria-label="Close" data-act="${closeAct}">${cross}</button></div></div><div class="jds-dialog__body">${body}</div>${
+/** A confirm is a question with two answers, so it has no close button. */
+export function dialog({ id, title, body, footer, closeAct = "dialog-close", confirm = false }) {
+  return `<div class="jds-dialog-scrim" data-scrim="${closeAct}"><div class="jds-dialog" role="dialog" aria-modal="true" aria-labelledby="${id}-title" tabindex="-1" id="${id}"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title" id="${id}-title">${title}</div>${confirm ? "" : `<button type="button" class="jds-iconbtn" aria-label="Close" data-act="${closeAct}">${cross}</button>`}</div></div><div class="jds-dialog__body">${body}</div>${
     footer ? `<div class="jds-dialog__foot">${footer}</div>` : ""
   }</div></div>`;
 }

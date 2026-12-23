@@ -35,15 +35,23 @@ export function heroStats(state, avgMood, streak) {
   if (!state.checkins) {
     return `<p role="status">${state.checkinsError ? "Check-ins unavailable" : "Loading check-ins"}</p>`;
   }
-  const mood =
-    avgMood === null
-      ? "None"
-      : `${signed(avgMood)}<small> ${MOOD_BAND_LABELS[moodBand(avgMood)] ?? ""}</small>`;
-  return `<dl class="jds-masthead__figures">${figure("Mood, 14 days", mood)}${figure(
-    "Streak",
-    `${streak}<small> ${streak === 1 ? "day" : "days"}</small>`,
-    ' title="Days in a row with a check-in, through yesterday"'
-  )}</dl>`;
+  const figures = [];
+  if (avgMood !== null)
+    figures.push(
+      figure(
+        "Mood, 14 days",
+        `${signed(avgMood)}<small> ${MOOD_BAND_LABELS[moodBand(avgMood)] ?? ""}</small>`
+      )
+    );
+  if (streak > 0)
+    figures.push(
+      figure(
+        "Streak",
+        `${streak}<small> ${streak === 1 ? "day" : "days"}</small>`,
+        ' title="Days in a row with a check-in, through yesterday"'
+      )
+    );
+  return figures.length ? `<dl class="jds-masthead__figures">${figures.join("")}</dl>` : "";
 }
 
 /** The sections say so themselves when nothing has loaded, so this covers a failed refresh only. */
