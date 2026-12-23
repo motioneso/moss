@@ -312,16 +312,37 @@
   pointer-events: none;
 }
 
+/* A bare select draws the same chevron from two thin strokes. */
 select.jds-select:not(.jds-selectwrap > select) {
-  padding-right: 32px;
+  padding-right: 36px;
   background-image:
-    linear-gradient(45deg, transparent 50%, var(--text-subtle) 50%),
-    linear-gradient(-45deg, transparent 50%, var(--text-subtle) 50%);
+    linear-gradient(45deg, transparent 43%, var(--text-subtle) 43% 60%, transparent 60%),
+    linear-gradient(-45deg, transparent 43%, var(--text-subtle) 43% 60%, transparent 60%);
   background-position:
-    right 17px center,
-    right 12px center;
-  background-size: 5px 5px;
+    right 18px center,
+    right 13px center;
+  background-size: 6px 6px;
   background-repeat: no-repeat;
+}
+
+/* File pickers use the shared field and a small shared button. */
+input[type="file"].jds-input {
+  height: auto;
+  padding: 6px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+input[type="file"].jds-input::file-selector-button {
+  height: 28px;
+  margin: 0 var(--space-3) 0 0;
+  padding: 0 var(--space-3);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
 }
 
 /* Settings: a pane title, then ruled sections of label and control rows. */
@@ -381,13 +402,34 @@ select.jds-select:not(.jds-selectwrap > select) {
   color: var(--text-muted);
 }
 .jds-setting__control {
+  font-size: var(--text-sm);
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--space-3);
 }
 .jds-setting__control .jds-selectwrap {
-  width: 260px;
+  width: 300px;
+}
+/* A quiet button has no edge of its own, so its words line up with the content edge. */
+.jds-rows__actions > .jds-btn--quiet.jds-btn--sm:last-child,
+.jds-setting__control > .jds-btn--quiet.jds-btn--sm:last-child,
+.jds-setting-section__head > .jds-btn--quiet.jds-btn--sm:last-child {
+  margin-right: calc(-1 * var(--space-3));
+}
+.jds-setting__control > :is(.jds-indicator, .jds-caption) {
+  font-size: inherit;
+}
+/* A saved or failed line sits under the whole row. */
+.jds-setting:has(> .jds-action-status, > .jds-action-progress) {
+  flex-wrap: wrap;
+}
+.jds-setting:has(> .jds-action-status, > .jds-action-progress) > .jds-setting__label {
+  flex-basis: 0;
+}
+.jds-setting > .jds-action-status {
+  flex-basis: 100%;
+  margin-top: 0;
 }
 @media (max-width: 720px) {
   .jds-setting--stack {

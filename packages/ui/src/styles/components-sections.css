@@ -46,6 +46,9 @@
 .jds-note {
   box-sizing: border-box;
 }
+.jds-note > p {
+  margin: 0;
+}
 .jds-note--plan {
   display: flex;
   flex-wrap: wrap;
@@ -58,14 +61,13 @@
   font-size: var(--text-2xs);
 }
 .jds-note--pull {
-  padding: 3px 0 3px var(--space-4);
-  border-left: 2px solid var(--gold);
+  padding: 0;
   color: var(--accent-fg);
 }
 .jds-note--practical {
-  padding: 14px;
+  padding: var(--space-3) var(--space-4);
   background: var(--sage-light);
-  border-left: 2px solid var(--gold);
+  border-radius: var(--radius-md);
   color: var(--accent-fg);
   font-size: var(--text-xs);
   line-height: 1.65;
