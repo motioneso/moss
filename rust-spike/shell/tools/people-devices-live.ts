@@ -588,7 +588,7 @@ try {
   // Module sections render inside their own sandboxed frames.
   const planned = await phone
     .frameLocator("[data-module-section=calendar] iframe")
-    .getByRole("heading", { name: "Your day, laid out" })
+    .getByRole("heading", { name: "Your day" })
     .first()
     .waitFor({ state: "visible", timeout: 30_000 })
     .then(

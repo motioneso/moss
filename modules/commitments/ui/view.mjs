@@ -29,13 +29,6 @@ export function dueLabel(value, locale) {
     : `Due ${date.toLocaleDateString(locale, { month: "short", day: "numeric" })}`;
 }
 
-const icon = (path, size = 15) =>
-  `<svg aria-hidden="true" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24">${path}</svg>`;
-const clock = icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>');
-const sourceIcons = {
-  email: icon('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>', 13),
-  chat: icon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/>', 13)
-};
 const names = { email: "Email", chat: "Chat", notes: "Notes" };
 
 function rowHtml(row, busy, picker, pickerDate, minimumDate) {
@@ -49,16 +42,16 @@ function rowHtml(row, busy, picker, pickerDate, minimumDate) {
   ].filter((s) => names[s]);
   const meta = [
     row.counterpartyLabel ? `To ${row.counterpartyLabel}` : "",
-    dueLabel(row.dueLocalDate)
+    dueLabel(row.dueLocalDate),
+    ...sources.map((s) => names[s])
   ]
     .filter(Boolean)
-    .map((s) => `<span class="jds-task__source">${esc(s)}</span>`)
+    .map((s) => `<span>${esc(s)}</span>`)
     .join("");
-  return `<div class="jds-task commitments-row" data-candidate="${id}"${busy === row.id ? ' aria-busy="true"' : ""}>
-    <span class="jds-task__check">${clock}</span>
-    <div class="jds-task__main"><div class="jds-task__title">${esc(row.title)}</div>
-      <div class="jds-task__meta">${meta}${sources.map((s) => `<span class="jds-task__source">${sourceIcons[s] ?? ""}${names[s]}</span>`).join("")}</div></div>
-    <div class="commitments-actions">
+  return `<li class="commitments-row" data-candidate="${id}"${busy === row.id ? ' aria-busy="true"' : ""}>
+    <div class="jds-rows__main"><span class="jds-rows__title">${esc(row.title)}</span>
+      <span class="jds-rows__detail commitments-meta">${meta}</span></div>
+    <div class="jds-rows__actions">
       <button type="button" class="jds-btn jds-btn--secondary jds-btn--sm" data-act="accepted"${disabled}>Accept</button>
       <div class="jds-menu"><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-menu-trigger aria-haspopup="menu" aria-expanded="false"${disabled}>Snooze</button>
         <div class="jds-menu__list" role="menu" aria-label="Snooze" hidden>
@@ -73,7 +66,7 @@ function rowHtml(row, busy, picker, pickerDate, minimumDate) {
       <button class="jds-btn jds-btn--secondary jds-btn--sm"${disabled}>Snooze</button>
       <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="cancel"${disabled}>Cancel</button></form>`
         : ""
-    }</div>`;
+    }</li>`;
 }
 
 export function sectionHtml({
@@ -87,12 +80,16 @@ export function sectionHtml({
   minimumDate = ""
 }) {
   if (phase === "ready" && rows.length === 0 && !error) return "";
-  const head = `<div class="jds-brief__head"><span class="jds-brief__kicker">Commitments</span>${phase === "ready" ? `<span class="jds-brief__updated">${rows.length} to review</span>` : ""}</div>
-    <h2 class="jds-brief__title" id="commitments-title">Things you said you would do</h2>`;
-  const status =
-    phase === "loading" ? '<p class="jds-caption" role="status">Loading commitments…</p>' : "";
+  const count =
+    phase === "ready" ? `<span class="jds-section-head__meta">${rows.length} to review</span>` : "";
+  const open = `<section aria-labelledby="commitments-title"${phase === "loading" ? ' aria-busy="true"' : ""}>
+    <div class="jds-section-head jds-section-head--center jds-section-head--rule"><h2 class="jds-section-head__title" id="commitments-title">Things you said you would do</h2>${count}</div>`;
+  if (phase === "loading")
+    return `${open}<div class="jds-load" role="status">Loading commitments</div></section>`;
+  if (phase === "error")
+    return `${open}<div class="jds-empty" role="alert" data-error-code="commitments_today_unavailable"><div class="jds-empty__title">Your commitments couldn't load</div><div class="jds-empty__actions"><button type="button" class="jds-btn jds-btn--secondary" data-act="retry">Try again</button></div></div></section>`;
   const failure = error
-    ? `<div class="commitments-feedback" role="alert" data-error-code="commitments_today_unavailable"><p class="jds-hint jds-hint--error">${esc(error)}</p><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="retry">${phase === "error" ? "Try again" : "Reload suggestions"}</button></div>`
+    ? `<div class="commitments-feedback" role="alert" data-error-code="commitments_today_unavailable"><p class="jds-hint jds-hint--error">${esc(error)}</p><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="retry">Reload suggestions</button></div>`
     : "";
-  return `<section class="jds-brief commitments-section" aria-labelledby="commitments-title"${phase === "loading" ? ' aria-busy="true"' : ""}>${head}${status}${failure}${notice ? `<p class="jds-caption" role="status">${esc(notice)}</p>` : ""}<div class="commitments-list">${rows.map((r) => rowHtml(r, busy, picker, pickerDate, minimumDate)).join("")}</div></section>`;
+  return `${open}${failure}${notice ? `<p class="jds-hint" role="status">${esc(notice)}</p>` : ""}<ul class="jds-rows">${rows.map((r) => rowHtml(r, busy, picker, pickerDate, minimumDate)).join("")}</ul></section>`;
 }

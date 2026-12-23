@@ -26,6 +26,9 @@ class GoalsToday extends HTMLElement {
       this.replaceChildren(frame);
       this.dispose = openModuleFrame(frame, "goals", screen.src, {
         minimumHeight: 0,
+        resized: (height) => {
+          this.hidden = height === 0;
+        },
         request: async (method, path, body) => {
           const reply = await fetch(path, {
             method,
@@ -55,9 +58,9 @@ class GoalsToday extends HTMLElement {
     } catch {
       if (signal.aborted) return;
       const text = document.createElement("p");
-      text.className = "cmd-empty";
+      text.className = "jds-hint";
       text.setAttribute("role", "status");
-      text.textContent = "Your goals could not be loaded. Reload Today to try again.";
+      text.textContent = "Your goals couldn't load. Reload Today to try again.";
       this.replaceChildren(text);
     }
   }

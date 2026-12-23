@@ -77,17 +77,23 @@ async function mount(slot) {
       };
     } catch {
       if (!slot.isConnected) return;
-      const message = document.createElement("p");
-      message.className = "cmd-empty";
-      message.setAttribute("role", "status");
-      message.dataset.errorCode = `${moduleId}_today_unavailable`;
-      message.textContent = "This section couldn't load.";
+      const empty = document.createElement("div");
+      empty.className = "jds-empty";
+      empty.setAttribute("role", "status");
+      empty.dataset.errorCode = `${moduleId}_today_unavailable`;
+      const title = document.createElement("div");
+      title.className = "jds-empty__title";
+      title.textContent = "This section couldn't load";
+      const actions = document.createElement("div");
+      actions.className = "jds-empty__actions";
       const retry = document.createElement("button");
       retry.type = "button";
-      retry.className = "jds-btn jds-btn--quiet";
+      retry.className = "jds-btn jds-btn--secondary";
       retry.textContent = "Try again";
       retry.onclick = load;
-      slot.replaceChildren(message, retry);
+      actions.append(retry);
+      empty.append(title, actions);
+      slot.replaceChildren(empty);
     }
   }
   await load();

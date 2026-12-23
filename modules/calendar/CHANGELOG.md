@@ -3,6 +3,7 @@
 ## 0.35.5
 
 - The Calendar screen, event details and settings share the app's page layout. The week fits a phone without scrolling sideways, and an empty calendar offers a way to connect one.
+- The day plan on Today lines up times, titles and open time, and marks events, tasks and suggestions by shape.
 
 ## 0.35.4
 

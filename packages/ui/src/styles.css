@@ -28,6 +28,7 @@
 
 @import "./styles/components-tabs.css";
 @import "./styles/components-page.css";
+@import "./styles/components-today.css";
 @import "./styles/components-action-status.css";
 @import "./styles/components-charts.css";
 

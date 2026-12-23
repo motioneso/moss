@@ -199,12 +199,12 @@
     },
     {
       "id": "goals.today-screen",
-      "description": "Today shows the signed-in person’s active goals under Focus and Long-term goals, with their target icon, priority and desired outcome, in the existing priority order. Completed and archived goals stay hidden. An empty list draws nothing. Loading is a quiet status line; a failed request offers Retry. This package screen has no editing or settings controls.",
+      "description": "Today shows the signed-in person’s active goals in a Long-term goals block, on the right of the page on a wide screen and below the day on a phone, with their priority and desired outcome, in the existing priority order. Completed and archived goals stay hidden. An empty list draws nothing. Loading shows a small ring; a failed request offers Try again. This package screen has no editing or settings controls.",
       "errors": [
         {
           "code": "goals-screen-request-failed",
           "class": "transient",
-          "description": "Your goals could not be loaded. Retry the request, or reload Today if the screen itself could not open."
+          "description": "Your goals couldn't load. Choose Try again, or reload Today if the screen itself could not open."
         }
       ]
     }

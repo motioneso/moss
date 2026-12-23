@@ -3,6 +3,7 @@
 ## 0.1.4
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
+- Suggestions on Today use the shared rows, loading and error shapes.
 
 ## 0.1.3
 

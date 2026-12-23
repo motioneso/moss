@@ -1,5 +1,5 @@
 /* Installed module screens in the page area. */
-moss-goals-today {
+moss-goals-today:not([hidden]) {
   display: block;
 }
 .goals-today-frame {
@@ -204,13 +204,9 @@ moss-goals-today {
   }
 }
 
-/* Today with no quick-actions rail: one column. */
-.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: none;
-}
-.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) > .cmd-main {
-  grid-row: auto;
+/* Today's band fills the page frame. */
+.jds-page > .today-hero:is([data-mode="day"], [data-mode="evening"]) {
+  margin: 0;
 }
 
 .today-hero__title {

@@ -48,54 +48,44 @@ pub fn TodayPage() -> impl IntoView {
     }
 
     // Memos keep the module slots mounted across refreshes, so an open dialog survives.
-    let evening = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.evening));
     let wellness = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.wellness));
     let quiet = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.quiet_line));
 
     view! {
-        {move || match data.get() {
-            None => view! {
-                <section class="today-hero today-hero--pending" data-mode="day" aria-busy="true" aria-label="Loading Today">
-                    <p class="cmd-empty" role="status">"Loading Today"</p>
-                </section>
-            }.into_any(),
-            Some(Err(_)) => view! {
-                <section class="today-hero today-hero--pending" data-mode="day">
-                    <p class="cmd-empty" role="alert">"Today couldn't load."</p>
-                    <button type="button" class="jds-btn jds-btn--sm" on:click=move |_| load()>"Retry"</button>
-                </section>
-            }.into_any(),
-            Some(Ok(d)) => view! { <Hero data=d /> }.into_any(),
-        }}
-        <nav class="cmd-sections today-hero__sections" aria-label="Sections">
-            <span class="today-hero__sections-label">"In this briefing"</span>
-            <a href="#your-day">"Your day & preparation"</a>
-            {move || wellness.get().then(|| view! { <a href="#quick-actions">"Quick actions"</a> })}
-        </nav>
-        <div class="cmd-wrap">
-            <div class="cmd-grid" class:cmd-grid--solo=move || !wellness.get()
-                data-mode=move || if evening.get() { "evening" } else { "day" }>
-                {move || wellness.get().then(|| view! {
-                    <section class="cmd-dock" id="quick-actions" aria-label="Quick actions">
-                        <div data-module-section="wellness" data-screen-path="/today"></div>
+        <div class="jds-page">
+            {move || match data.get() {
+                None => view! {
+                    <section class="today-hero today-hero--pending" data-mode="day" aria-busy="true" aria-label="Loading Today">
+                        <p class="cmd-empty" role="status">"Loading Today"</p>
                     </section>
-                })}
-                <div class="cmd-main" id="your-day">
-                    <EmailRefresh />
+                }.into_any(),
+                Some(Err(_)) => view! {
+                    <section class="today-hero today-hero--pending" data-mode="day">
+                        <p class="cmd-empty" role="alert">"Today couldn't load"</p>
+                        <button type="button" class="jds-btn jds-btn--field" on:click=move |_| load()>"Try again"</button>
+                    </section>
+                }.into_any(),
+                Some(Ok(d)) => view! { <Hero data=d /> }.into_any(),
+            }}
+            <div class="jds-today">
+                <div class="jds-today__main" id="your-day">
                     <div data-module-section="calendar" data-screen-path="/today"></div>
                     {move || quiet.get().then(|| view! {
-                        <section class="today-quiet-line" aria-label="Your day so far">
-                            <p class="cmd-empty today-quiet-line__text" role="status">
+                        <section aria-label="Your day so far">
+                            <p class="jds-hint" role="status">
                                 {moss_shell_contract::today_rules::QUIET_LINE}
                             </p>
                         </section>
                     })}
                     <div data-module-section="commitments" data-screen-path="/today"></div>
-                    <div id="needs-you"><div data-module-section="briefings" data-screen-path="/today"></div></div>
-                    <div id="goals"><moss-goals-today></moss-goals-today></div>
+                    <div id="needs-you" data-module-section="briefings" data-screen-path="/today"></div>
                 </div>
-                <aside class="cmd-aside" aria-label="Today widgets">
-                    <div class="cmd-aside__inner"></div>
+                <aside class="jds-today__rail" id="quick-actions" aria-label="Quick actions and goals">
+                    {move || wellness.get().then(|| view! {
+                        <div data-module-section="wellness" data-screen-path="/today"></div>
+                    })}
+                    <EmailRefresh />
+                    <moss-goals-today id="goals"></moss-goals-today>
                 </aside>
             </div>
         </div>

@@ -323,6 +323,7 @@
 
 .today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__links .jds-btn--link {
   --btn-link-color: var(--bone);
+  min-height: 0;
   font-size: var(--text-2xs);
   font-weight: var(--weight-regular);
 }
@@ -366,6 +367,7 @@
 
   .today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__prepared {
     flex-wrap: wrap;
+    justify-content: space-between;
     gap: 12px;
     margin-top: 20px;
   }

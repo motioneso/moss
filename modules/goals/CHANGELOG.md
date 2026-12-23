@@ -3,6 +3,7 @@
 ## 0.1.6
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
+- The goals block on Today uses the shared rows, loading and error shapes.
 
 ## 0.1.5
 

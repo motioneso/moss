@@ -14,11 +14,10 @@ test("active rows keep the response order, wording, priority and outcome", () =>
     { status: "active", title: "Read", desiredOutcome: "Learn more", priority: null }
   ]);
   for (const text of [
-    "Focus",
     "Long-term goals",
     "Walk",
     "Enjoy the hills",
-    "P1",
+    "Priority 1",
     "Read",
     "Learn more"
   ]) {
@@ -26,7 +25,7 @@ test("active rows keep the response order, wording, priority and outcome", () =>
   }
   assert.ok(html.indexOf("Walk") < html.indexOf("Read"));
   assert.ok(!html.includes("Hidden"));
-  assert.equal((html.match(/jds-drift__dot/g) ?? []).length, 1);
+  assert.equal((html.match(/jds-badge--neutral/g) ?? []).length, 1);
 });
 
 test("goal text cannot introduce markup", () => {

@@ -1,6 +1,6 @@
 /* global document, window, ResizeObserver */
 import { moduleClient } from "./guest-bridge.mjs";
-import { goalsHtml } from "./view.mjs";
+import { goalsHtml, headHtml } from "./view.mjs";
 
 const client = moduleClient();
 const root = document.getElementById("root");
@@ -19,14 +19,13 @@ client
   .catch(() => {});
 
 async function load() {
-  root.innerHTML = '<p class="goals-status" role="status" aria-busy="true">Loading your goals…</p>';
+  root.innerHTML = `<section aria-busy="true">${headHtml}<div class="jds-load" role="status">Loading your goals</div></section>`;
   try {
     const goals = await client.request("GET", "/goals/today");
     if (!Array.isArray(goals)) throw new Error();
     root.innerHTML = goalsHtml(goals);
   } catch {
-    root.innerHTML =
-      '<div class="goals-status"><p role="status">Your goals could not be loaded.</p><button type="button" class="jds-btn jds-btn--link">Retry</button></div>';
+    root.innerHTML = `<section>${headHtml}<div class="jds-empty" role="alert"><div class="jds-empty__title">Your goals couldn't load</div><div class="jds-empty__actions"><button type="button" class="jds-btn jds-btn--secondary">Try again</button></div></div></section>`;
     root.querySelector("button").addEventListener("click", () => void load());
   }
   resize();
