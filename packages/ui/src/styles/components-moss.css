@@ -166,6 +166,9 @@ dialog.jds-dialog::backdrop {
 .jds-dialog__body > * + :is(p, .jds-field, .jds-recovery) {
   margin-top: var(--space-4);
 }
+.jds-dialog__body > p + .jds-rows {
+  margin-top: var(--space-3);
+}
 .jds-form {
   display: grid;
   gap: var(--space-4);

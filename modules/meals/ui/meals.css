@@ -89,6 +89,9 @@
 .mls-person:first-child {
   padding-top: var(--space-4);
 }
+.mls-person:last-child {
+  border-bottom: 0;
+}
 .mls-person__head {
   display: flex;
   align-items: center;
