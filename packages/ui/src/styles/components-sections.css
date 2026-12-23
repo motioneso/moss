@@ -31,9 +31,9 @@
   margin: 0;
   font-family: var(--font-display);
   font-weight: var(--weight-bold);
-  font-size: 25px; /* Today's head size; --text-2xl is 24px */
-  line-height: 1.18;
-  letter-spacing: -0.7px;
+  font-size: var(--text-xl);
+  line-height: var(--leading-snug);
+  letter-spacing: var(--tracking-snug);
 }
 .jds-section-head__meta {
   margin-left: auto;

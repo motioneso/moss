@@ -47,3 +47,9 @@ body:has(.module-report-dialog[open]) {
     padding: 0;
   }
 }
+
+:where(a) {
+  color: var(--accent-fg);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}

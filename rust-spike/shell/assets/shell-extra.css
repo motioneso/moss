@@ -12,9 +12,14 @@ moss-goals-today {
 .module-screen {
   display: block;
   width: 100%;
-  height: calc(100dvh - 9rem);
-  min-height: 24rem;
+  height: calc(100dvh - var(--topbar-h));
   border: 0;
+}
+
+/* Module screens and Settings own their gutters, so the page area adds none. */
+.content-surface:has(> .module-screen),
+.content-surface:has(> .settings-frame) {
+  padding: 0;
 }
 
 /* Persistent package slot, positioned to the approved Scratchpad frames. */

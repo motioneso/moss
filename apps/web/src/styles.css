@@ -322,7 +322,7 @@ button {
   border-right: 1px solid var(--line);
   background: var(--sage-light);
   color: var(--ink);
-  padding: 31px 17px;
+  padding: 20px 12px 12px;
   overflow-y: auto;
 }
 
@@ -330,7 +330,7 @@ button {
   display: flex;
   align-items: center;
   gap: 0.625rem;
-  padding: 0 13px;
+  padding: 0 12px;
   color: var(--accent-fg);
 }
 
@@ -350,9 +350,9 @@ button {
 
 .brand-wordmark {
   font-family: var(--font-sans);
-  font-size: 1.8125rem;
+  font-size: 1.5rem;
   font-weight: 800;
-  letter-spacing: -1.5px;
+  letter-spacing: -1px;
 }
 
 .brand-lockup strong,
@@ -366,14 +366,14 @@ button {
   display: flex;
   flex-direction: column;
   align-content: start;
-  gap: 5px;
-  margin-top: 42px;
+  gap: 2px;
+  margin-top: 20px;
 }
 
 .nav-group {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 2px;
 }
 
 .nav-group + .nav-group {
@@ -382,7 +382,7 @@ button {
 
 .nav-group__label {
   margin: 0;
-  padding: 24px 14px 4px;
+  padding: 18px 12px 6px;
   color: var(--muted);
   font-family: var(--font-sans);
   font-size: var(--text-2xs);
@@ -392,13 +392,13 @@ button {
 }
 
 .module-link {
-  min-height: 3.0625rem;
+  min-height: 36px;
   display: flex;
   align-items: center;
-  gap: 0.875rem;
-  border-radius: 3px;
-  color: var(--muted);
-  padding: 11px 14px;
+  gap: 12px;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  padding: 6px 12px;
   text-decoration: none;
   font-size: 13px;
   font-weight: 400;
@@ -420,8 +420,8 @@ button {
 
 .module-link svg {
   flex: 0 0 auto;
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
 }
 
 .module-link > .module-link__label {
@@ -466,13 +466,14 @@ button.module-link {
 }
 
 .topbar {
-  min-height: var(--topbar-h);
+  box-sizing: border-box;
+  height: var(--topbar-h);
   display: flex;
   align-items: center;
   gap: 0.75rem;
   border-bottom: 1px solid var(--border-strong);
   background: var(--topbar-bg);
-  padding: 0.5rem 1.25rem;
+  padding: 0 var(--page-gutter);
   position: sticky;
   top: 0;
   z-index: 5;
@@ -889,6 +890,10 @@ button.module-link {
   .module-nav {
     flex: 1;
     overflow-y: auto;
+  }
+
+  .module-link {
+    min-height: 44px;
   }
 
   .sidebar.open {

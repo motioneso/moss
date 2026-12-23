@@ -11,13 +11,24 @@ use gloo_net::http::Request;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_shell_contract::settings::{pane_for_path, SettingsGroup};
+use moss_shell_contract::settings::{pane_for_path, SettingsGroup, SettingsPane};
 use wasm_bindgen::JsCast;
 
 use crate::frame::{Icon, Navigate, NotPortedYet};
 use crate::icons;
 
 const LOADED_FLAG: &str = "mossSettingsPaneLoaded";
+
+/// The module settings page open at this address, or the one belonging to `module`.
+pub fn module_pane<'a>(
+    groups: &'a [SettingsGroup],
+    matches: impl Fn(&SettingsPane) -> bool,
+) -> Option<&'a SettingsPane> {
+    groups
+        .iter()
+        .flat_map(|g| g.panes.iter())
+        .find(|p| p.slug.starts_with("module-") && matches(p))
+}
 
 /// True once a fragment pane's scripts have run in this document.
 pub fn pane_scripts_loaded() -> bool {
@@ -62,6 +73,8 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
 
     // Only admins are offered People, so it doubles as the admin flag for Devices.
     let admin = open.iter().any(|s| s == "people");
+    // A module's settings page is a pane whose address the server lists beside the others.
+    let module_pane = module_pane(&groups, |p| p.href == path).cloned();
     let wanted = pane_for_path(&path).flatten();
     // Old links and panes this person cannot open settle on a real address.
     if path.trim_end_matches('/') == "/settings/export" {
@@ -75,8 +88,12 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         }
     }
     // A bare /settings shows the index alone on a phone and the first pane beside it on desktop.
-    let bare = wanted.is_none();
-    let shown = wanted.map(str::to_string).or_else(|| open.first().cloned());
+    let bare = wanted.is_none() && module_pane.is_none();
+    let shown = module_pane
+        .as_ref()
+        .map(|p| p.slug.clone())
+        .or_else(|| wanted.map(str::to_string))
+        .or_else(|| open.first().cloned());
 
     let nav = groups
         .iter()
@@ -153,7 +170,10 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
             let slug = slug.to_string();
             view! { <FragmentPane slug=slug /> }.into_any()
         }
-        _ => ().into_any(),
+        _ => match module_pane {
+            Some(pane) => view! { <ModulePane pane /> }.into_any(),
+            None => ().into_any(),
+        },
     };
 
     view! {
@@ -178,6 +198,24 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         </div>
     }
     .into_any()
+}
+
+/// A module's settings page under the same title every other pane has.
+#[component]
+fn ModulePane(pane: SettingsPane) -> impl IntoView {
+    let module = pane.slug.trim_start_matches("module-");
+    let src = format!(
+        "/module-frame?module={}&path={}",
+        js_sys::encode_uri_component(module),
+        js_sys::encode_uri_component(&pane.href)
+    );
+    let title = pane.label.clone();
+    view! {
+        <div class="settings-module">
+            <h2 class="pane__title settings-module__title">{pane.label}</h2>
+            <iframe class="module-screen" title=title src=src></iframe>
+        </div>
+    }
 }
 
 /// Loads a server-rendered pane, then its stylesheets and scripts, in order.

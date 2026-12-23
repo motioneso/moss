@@ -7,10 +7,16 @@
 }
 
 .settings-nav {
+  position: sticky;
+  top: var(--topbar-h);
+  align-self: start;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-5) var(--space-3) var(--space-6) var(--space-4);
+  height: calc(100dvh - var(--topbar-h));
+  overflow-y: auto;
+  padding: var(--page-top) var(--space-3) var(--space-6) var(--space-5);
   border-right: 1px solid var(--border-subtle);
 }
 
@@ -46,8 +52,34 @@
 }
 
 .settings-pane {
+  box-sizing: border-box;
   min-width: 0;
-  max-width: 1040px;
+  max-width: calc(960px + 2 * var(--page-gutter));
+}
+
+/* A module's settings page fills the pane under the shared title and scrolls by itself. */
+.settings-pane:has(> .settings-module) {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--topbar-h));
+}
+
+.settings-module {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.settings-module__title {
+  margin: 0;
+  padding: var(--page-top) var(--page-gutter) var(--space-5);
+}
+
+.settings-module .module-screen {
+  flex: 1;
+  height: auto;
+  min-height: 0;
 }
 
 .settings-pane__back {
@@ -275,6 +307,9 @@
   }
 
   .settings-nav {
+    position: static;
+    height: auto;
+    overflow: visible;
     border-right: 0;
     padding: var(--space-4);
   }

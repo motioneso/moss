@@ -75,6 +75,23 @@
 .jds-dialog--scroll-body > .jds-dialog__foot {
   flex-shrink: 0;
 }
+@media (max-width: 720px) {
+  .jds-dialog-scrim {
+    padding: var(--space-4);
+  }
+  .jds-dialog__head {
+    padding: var(--space-4) var(--space-5) var(--space-3);
+  }
+  .jds-dialog__body {
+    padding-inline: var(--space-5);
+  }
+  .jds-dialog__foot {
+    padding: var(--space-5);
+  }
+  .jds-dialog__foot > .jds-btn {
+    flex: 1 1 0;
+  }
+}
 .jds-dialog--scroll-body > .jds-dialog__body {
   min-height: 0;
   overflow-y: auto;
@@ -85,9 +102,13 @@
 }
 .jds-dialog__heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+}
+.jds-dialog__heading > .jds-iconbtn {
+  flex: none;
+  margin-inline-end: calc(-1 * var(--space-2));
 }
 .jds-dialog__title {
   flex: 1;
@@ -95,7 +116,7 @@
   overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: var(--text-xl);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-snug);
 }
 .jds-dialog__desc {
@@ -105,7 +126,25 @@
   line-height: var(--leading-normal);
 }
 .jds-dialog__body {
-  padding: 0 var(--space-6);
+  padding: var(--space-1) var(--space-6) 0;
+}
+.jds-dialog__body > p {
+  margin: 0;
+  color: var(--text-muted);
+}
+.jds-dialog__body > * + :is(p, .jds-field, .jds-recovery) {
+  margin-top: var(--space-4);
+}
+.jds-form {
+  display: grid;
+  gap: var(--space-4);
+}
+.jds-form > label:not([class]) {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
 }
 .jds-dialog__foot {
   display: flex;

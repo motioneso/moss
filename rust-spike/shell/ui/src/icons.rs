@@ -69,6 +69,10 @@ pub const SMARTPHONE: &str = r##"<rect width="14" height="20" x="5" y="2" rx="2"
 
 pub const BOT: &str = r##"<path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path>"##;
 
+pub const LANDMARK: &str = r##"<path d="M10 18v-7"></path><path d="M11.12 2.198a2 2 0 0 1 1.76.006l7.866 3.847c.476.233.31.949-.22.949H3.474c-.53 0-.695-.716-.22-.949z"></path><path d="M14 18v-7"></path><path d="M18 18v-7"></path><path d="M3 22h18"></path><path d="M6 18v-7"></path>"##;
+
+pub const UTENSILS: &str = r##"<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"></path><path d="M7 2v20"></path><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"></path>"##;
+
 pub fn by_name(name: &str) -> &'static str {
     match name {
         "bot" => BOT,
@@ -82,6 +86,8 @@ pub fn by_name(name: &str) -> &'static str {
         "newspaper" => NEWSPAPER,
         "trophy" => TROPHY,
         "heart-pulse" => HEART_PULSE,
+        "landmark" => LANDMARK,
+        "utensils" => UTENSILS,
         "package" => PACKAGE,
         "settings" => SETTINGS,
         "download" => DOWNLOAD,
@@ -124,7 +130,7 @@ pub const PENCIL: &str =
 
 pub const PLUS: &str = r##"<path d="M5 12h14"></path><path d="M12 5v14"></path>"##;
 
-pub const SETTINGS: &str = r##"<path d="m9 3-1 3-3 1-2 3 2 2-1 3 2 3 3-1 2 3h3l1-3 3-1 2-3-2-2 1-3-2-3-3 1-2-3Z"></path><circle cx="12" cy="12" r="3"></circle>"##;
+pub const SETTINGS: &str = r##"<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle>"##;
 
 pub const DOWNLOAD: &str = r##"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path><path d="M12 15V3"></path>"##;
 

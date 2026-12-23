@@ -358,11 +358,30 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
         }
     };
 
+    let settings_groups = StoredValue::new(shell.settings.clone());
+    let in_settings = move |current: &str| {
+        pane_for_path(current).is_some()
+            || settings_groups.with_value(|g| {
+                crate::settings_page::module_pane(g, |p| p.href == current).is_some()
+            })
+    };
+    let settings_href = move || {
+        let current = path.get();
+        let module = modules
+            .get()
+            .into_iter()
+            .find(|m| m.path == current)?
+            .module;
+        settings_groups.with_value(|g| {
+            crate::settings_page::module_pane(g, |p| p.slug == format!("module-{module}"))
+                .map(|p| p.href.clone())
+        })
+    };
     let base_shell = shell.clone();
     let nav = Memo::new(move |_| merge_modules(base_shell.clone(), modules.get()).0.nav);
     let title = move || {
         let current = path.get();
-        if pane_for_path(&current).is_some() {
+        if in_settings(&current) {
             return "Settings".to_string();
         }
         if current == "/agents" || current.starts_with("/agents/") {
@@ -393,7 +412,6 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let chat_label = format!("Chat with {assistant_name}");
     let account = shell.account.clone();
     let account_is_admin = account.is_admin;
-    let settings_groups = shell.settings.clone();
     let notice_unread = RwSignal::new(account.unread_notifications);
     provide_context(crate::notifications::NotificationUnread(notice_unread));
     let account_label = move || {
@@ -493,7 +511,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                                         let current = path.get();
                                         current == p
                                             || (p == "/agents" && current.starts_with("/agents/"))
-                                            || (p == "/settings" && pane_for_path(&current).is_some())
+                                            || (p == "/settings" && in_settings(&current))
                                     }
                                 };
                                 let active_class = active.clone();
@@ -606,6 +624,25 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                     <div class="topbar-titles">
                         <div class="topbar-title-row">
                             <span class="topbar-title">{title}</span>
+                            {move || settings_href().map(|href| {
+                                let target = href.clone();
+                                let label = move || format!("{} settings", title());
+                                view! {
+                                    <a
+                                        class="topbar-settings-button"
+                                        href=href
+                                        aria-label=label
+                                        title=label
+                                        on:click=move |event: ev::MouseEvent| {
+                                            if event.ctrl_key() || event.meta_key() || event.shift_key() { return; }
+                                            event.prevent_default();
+                                            navigate(target.clone());
+                                        }
+                                    >
+                                        <Icon svg=icons::SETTINGS name="settings" size=17 />
+                                    </a>
+                                }
+                            })}
                         </div>
                         <span class="topbar-subtitle">{subtitle}</span>
                     </div>
@@ -647,8 +684,8 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                     class
                 }>
                     <main class="content-surface" hidden=move || expanded.get()>
-                        {move || if pane_for_path(&path.get()).is_some() {
-                            view! { <crate::settings_page::SettingsPage groups=settings_groups.clone() path=path.get() /> }.into_any()
+                        {move || if in_settings(&path.get()) {
+                            view! { <crate::settings_page::SettingsPage groups=settings_groups.get_value() path=path.get() /> }.into_any()
                         } else if path.get() == "/today" {
                             view! { <TodayPage /> }.into_any()
                         } else if path.get() == "/agents" || path.get().starts_with("/agents/") {

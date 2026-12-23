@@ -924,11 +924,11 @@
   cursor: pointer;
 }
 .jds-navindex__item:hover {
-  box-shadow: inset 3px 0 0 var(--gold);
+  background: var(--hover-tint);
   color: var(--accent-fg);
 }
 .jds-navindex__item[aria-pressed="true"] {
-  box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--accent-soft);
   color: var(--accent-fg);
   font-weight: var(--weight-bold);
 }
