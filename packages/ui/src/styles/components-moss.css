@@ -67,6 +67,10 @@
   max-height: calc(100dvh - var(--space-8));
   overflow-y: auto;
 }
+/* The dialog takes focus itself when it opens without a first field, so it draws no ring. */
+.jds-dialog:focus-visible {
+  outline: none;
+}
 /* The browser's own dialog element takes the same width, margin and shade. */
 dialog.jds-dialog {
   width: calc(100% - 2 * var(--space-4));
