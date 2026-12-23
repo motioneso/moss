@@ -1,5 +1,9 @@
 # People & Context
 
+## 0.1.2
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.1.1
 
 - Required modules are installed automatically after owner setup on a fresh native installation.

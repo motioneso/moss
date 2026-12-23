@@ -1,5 +1,5 @@
-/* global HTMLElement, customElements, document, matchMedia */
-import { openModuleFrame } from "/module-shared/host-bridge.mjs";
+/* global HTMLElement, customElements, document */
+import { openModuleFrame, pageTheme } from "/module-shared/host-bridge.mjs";
 
 // Only the shell owns the signed-in requests. The package owns the Goals markup.
 class GoalsToday extends HTMLElement {
@@ -37,12 +37,8 @@ class GoalsToday extends HTMLElement {
           if (!reply.ok) throw Object.assign(new Error(), { status: reply.status });
           return reply.json();
         },
-        theme: () => ({
-          theme: document.documentElement.dataset.theme ?? "park-press",
-          colorMode:
-            document.documentElement.dataset.colorMode ??
-            (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-        }),
+        themeRoot: document.documentElement,
+        theme: () => pageTheme(document.documentElement),
         navigate: async () => {
           throw new Error();
         },

@@ -4,7 +4,7 @@
   "name": "People & Context",
   "description": "People settings and legacy data component. Installed application and device qualification remain open.",
   "publisher": "Moss",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",

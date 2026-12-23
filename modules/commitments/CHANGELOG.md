@@ -1,5 +1,9 @@
 # Commitments package
 
+## 0.1.4
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.1.3
 
 - Chat can reject many suggestions with one approval card. Moss is told to use that bulk tool instead of asking once per suggestion.

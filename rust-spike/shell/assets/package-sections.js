@@ -1,6 +1,6 @@
 /* global document, location, MutationObserver */
 // The shell embeds verified package screens; the package owns its section's content and actions.
-import { openModuleFrame } from "/module-shared/host-bridge.mjs";
+import { openModuleFrame, pageTheme } from "/module-shared/host-bridge.mjs";
 
 const active = new Map();
 async function mount(slot) {
@@ -67,10 +67,8 @@ async function mount(slot) {
           if (!reply.ok) throw Object.assign(new Error(), { status: reply.status });
           return reply.status === 204 ? null : reply.json();
         },
-        theme: () => ({
-          theme: document.documentElement.dataset.theme ?? "park-press",
-          colorMode: document.documentElement.dataset.colorMode ?? "light"
-        })
+        themeRoot: document.documentElement,
+        theme: () => pageTheme(document.documentElement)
       });
       dispose = () => {
         if (surface.classList.contains("is-modal")) document.body.style.overflow = overflow;

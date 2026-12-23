@@ -5,8 +5,8 @@ body {
 iframe {
   display: block;
   width: 100%;
-  /* Screens that size to their viewport (Calendar grids) need a full-height frame. */
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   border: 0;
 }
 #failure {

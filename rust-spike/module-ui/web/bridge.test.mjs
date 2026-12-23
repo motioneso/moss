@@ -1,5 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { connectModuleFrame } from "./host-bridge.mjs";
 import { moduleClient } from "./guest-bridge.mjs";
 function setup({
@@ -12,6 +13,7 @@ function setup({
   save,
   minimumHeight,
   resized,
+  fixedHeight,
   present
 } = {}) {
   let listener;
@@ -35,6 +37,7 @@ function setup({
     },
     theme,
     minimumHeight,
+    fixedHeight,
     resized,
     present,
     ...(save ? { save } : {}),
@@ -480,6 +483,16 @@ test("embedded sections opt into zero height while keeping the upper bound", asy
   s.dispose();
 });
 
+test("a full-page screen keeps the height the page gives it", async () => {
+  const heights = [];
+  const s = setup({ fixedHeight: true, resized: (height) => heights.push(height) });
+  await s.send({ type: "resize", height: 2400 });
+  assert.equal(s.replies.at(-1).ok, true);
+  assert.equal(s.frame.style.height, undefined);
+  assert.deepEqual(heights, [2400]);
+  s.dispose();
+});
+
 test("a module can enter and leave the host's modal presentation", async () => {
   const modes = [];
   const s = setup({
@@ -527,5 +540,120 @@ test("leaving host modal presentation restores its original guest control after 
   } finally {
     client.dispose();
     transport.close();
+  }
+});
+
+const attributes = (values) => ({
+  getAttribute: (name) => values[name] ?? null,
+  setAttribute: (name, value) => {
+    values[name] = value;
+  }
+});
+
+test("the screen address carries the page theme and later changes follow on the bound port", async () => {
+  const { openModuleFrame } = await import("./host-bridge.mjs");
+  let receive, changed, watched, stopped;
+  const values = { "data-theme": "canyon", "data-color-mode": "dark" };
+  const themeRoot = attributes(values);
+  const frame = new EventTarget();
+  frame.contentWindow = {};
+  frame.style = {};
+  const hostWindow = {
+    location: new URL("https://moss.example.test/calendar"),
+    crypto: { getRandomValues: (bytes) => bytes },
+    MutationObserver: class {
+      constructor(callback) {
+        changed = callback;
+      }
+      observe(target, options) {
+        watched = { target, options };
+      }
+      disconnect() {
+        stopped = true;
+      }
+    },
+    addEventListener: (_, fn) => {
+      receive = fn;
+    },
+    removeEventListener() {}
+  };
+  const dispose = openModuleFrame(frame, "calendar", "/module-ui/calendar/d/ui/index.html", {
+    hostWindow,
+    themeRoot,
+    request: () => null,
+    theme: () => null,
+    navigate: () => null,
+    chat: () => null
+  });
+  const hash = new URLSearchParams(new URL(frame.src).hash.slice(1));
+  assert.equal(hash.get("moss-theme"), "canyon");
+  assert.equal(hash.get("moss-mode"), "dark");
+  const sent = [];
+  receive({
+    source: frame.contentWindow,
+    origin: "null",
+    data: {
+      channel: "moss.module.v1",
+      type: "connect",
+      bootstrapToken: hash.get("moss-bootstrap")
+    },
+    ports: [{ postMessage: (value) => sent.push(value), start() {}, close() {} }]
+  });
+  assert.equal(watched.target, themeRoot);
+  values["data-theme"] = "light";
+  values["data-color-mode"] = "light";
+  changed();
+  assert.deepEqual(sent.at(-1), {
+    channel: "moss.module.v1",
+    type: "theme",
+    theme: "light",
+    colorMode: "light"
+  });
+  dispose();
+  assert.equal(stopped, true);
+});
+
+test("a screen takes its theme from the address, then from the host, and refuses odd names", async () => {
+  const values = {};
+  let transport;
+  const client = moduleClient({
+    guestWindow: {
+      location: { hash: "#moss-bootstrap=a&moss-theme=canyon&moss-mode=dark" },
+      document: { documentElement: attributes(values) },
+      parent: {
+        postMessage: (_message, _origin, ports) => {
+          transport = ports[0];
+        }
+      }
+    }
+  });
+  assert.deepEqual(values, { "data-theme": "canyon", "data-color-mode": "dark" });
+  const push = async (theme, colorMode) => {
+    transport.postMessage({ channel: "moss.module.v1", type: "theme", theme, colorMode });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  await push("teal", "light");
+  assert.deepEqual(values, { "data-theme": "teal", "data-color-mode": "light" });
+  await push('x" onload="y', "sepia");
+  assert.deepEqual(values, { "data-theme": "teal", "data-color-mode": "light" });
+  client.dispose();
+  transport.close();
+});
+
+test("every module ships the shared guest bridge unchanged and sets no theme of its own", () => {
+  const shared = readFileSync(new URL("./guest-bridge.mjs", import.meta.url), "utf8");
+  const modules = new URL("../../../modules/", import.meta.url);
+  for (const name of readdirSync(modules)) {
+    const ui = new URL(`${name}/ui/`, modules);
+    if (!existsSync(ui)) continue;
+    const copy = new URL("guest-bridge.mjs", ui);
+    if (existsSync(copy)) assert.equal(readFileSync(copy, "utf8"), shared, `${name} bridge`);
+    for (const file of readdirSync(ui, { recursive: true }))
+      if (file.endsWith(".html"))
+        assert.doesNotMatch(
+          readFileSync(new URL(file, ui), "utf8"),
+          /<html[^>]*data-theme/,
+          `${name}/${file}`
+        );
   }
 });

@@ -1,5 +1,9 @@
 # Connectors package
 
+## 0.7.7
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.7.6
 
 - Live mail tools (`gmail.searchLive`, `gmail.getLiveMessage`) use whichever mail connection works, the app-password connection first, and skip a revoked or errored one. With no working connection they answer with a plain reason instead of a generic failure. The calendar live tool gives plain reasons too.

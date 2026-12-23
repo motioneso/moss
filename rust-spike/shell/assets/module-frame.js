@@ -1,7 +1,7 @@
-/* global document, location, matchMedia, window, FileReader */
+/* global document, location, window, FileReader */
 // Parent page for a module screen. The signed-in session stays here; the sandboxed frame
 // reaches its own module routes only through this bridge.
-import { openModuleFrame } from "/module-shared/host-bridge.mjs";
+import { openModuleFrame, pageTheme } from "/module-shared/host-bridge.mjs";
 
 const params = new URLSearchParams(location.search);
 const moduleId = params.get("module") ?? "";
@@ -93,7 +93,8 @@ try {
   );
   if (!reply.ok) throw new Error();
   const screen = await reply.json();
-  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  // The signed-in page around this one holds the live theme. Opened alone, this page has its own.
+  const themeRoot = topWindow.document.documentElement;
   // Screens word some hints differently for admins, so the parent passes the role along.
   let isAdmin = false;
   try {
@@ -109,10 +110,12 @@ try {
   if (moduleId === "weather") frame.setAttribute("allow", "geolocation *");
   openModuleFrame(frame, moduleId, screenUrl.href, {
     present: () => null,
+    // The page scrolls inside the frame, so dialogs and pinned bars sit in the visible area.
+    fixedHeight: true,
     request,
+    themeRoot,
     theme: () => ({
-      theme: "park-press",
-      colorMode: dark ? "dark" : "light",
+      ...pageTheme(themeRoot),
       isAdmin,
       phone: moduleId === "scratchpad" && window.parent.matchMedia("(max-width: 720px)").matches,
       ...(linkCode ? { linkCode } : {})

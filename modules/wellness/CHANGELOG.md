@@ -1,5 +1,9 @@
 # Wellness package
 
+## 0.1.2
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## Unreleased
 
 - Today shows a Wellness quick-actions rail: log a medication dose or save a mood check-in without leaving Today.

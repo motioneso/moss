@@ -1,5 +1,9 @@
 # Calendar package
 
+## 0.35.4
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.35.3
 
 - Add the `countCachedEvents` public API so Connectors can tell a person how many saved events go with a connection they remove, without reading Calendar's tables.

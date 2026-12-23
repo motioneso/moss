@@ -1,5 +1,9 @@
 # Briefings package
 
+## 0.1.6
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.1.5
 
 - Cache compiled regular expressions across mail evidence, signal derivation and morning section ordering, keeping Unicode whitespace matching while avoiding per-message Unicode word-table compilation so runs with gathered email finish well within the WebAssembly fuel budget.

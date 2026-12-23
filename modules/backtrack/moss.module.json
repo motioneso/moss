@@ -4,7 +4,7 @@
   "name": "Backtrack",
   "description": "Keeps the screen text a linked Mac sends, private to each account, for 37 days. A person can pause storing, see what is kept and delete it, with or without a Mac linked. A Mac sends its text through the upload route, which checks the Mac's clock, hides secrets again and drops anything inside a time the person already deleted. Each person's text is added to Memory's search so it can be found by meaning, and it leaves the search when it is deleted or expires. An hourly job removes old text. Your account export holds your stored text. The Backtrack screen in Settings shows the recording switch, what is kept and the delete buttons.",
   "publisher": "Moss",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",

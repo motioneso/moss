@@ -1,5 +1,9 @@
 # Goals package
 
+## 0.1.6
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.1.5
 
 A failed memory copy keeps its reason on the goal when the host includes timing in its failure notice.

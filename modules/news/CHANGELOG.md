@@ -1,5 +1,9 @@
 # News package
 
+## 0.1.4
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.1.3
 
 - Five News tools are available in chat. Refresh asks with a pinned card before queuing the work.

@@ -1,6 +1,15 @@
+/** The theme a page is showing now, read from its root element. */
+export function pageTheme(root) {
+  return {
+    theme: root.getAttribute("data-theme") || "light",
+    colorMode: root.getAttribute("data-color-mode") === "dark" ? "dark" : "light"
+  };
+}
+
 /** Supply the verified screenUrl to bind and open the initial document. Commands use its
  * document's transferred port; later frame loads revoke the connection.
  * `request` runs the signed-in own-module route;
+ * `themeRoot` is the element carrying the page theme, and the screen follows it as it changes;
  * theme/navigation/chat/open/save callbacks belong to the host. Account session credentials stay there. */
 export function connectModuleFrame(
   frame,
@@ -16,7 +25,9 @@ export function connectModuleFrame(
     screenUrl,
     hostWindow = globalThis.window,
     minimumHeight = 160,
+    fixedHeight = false,
     resized,
+    themeRoot = null,
     bootstrapToken = null
   }
 ) {
@@ -42,6 +53,7 @@ export function connectModuleFrame(
   if (![0, 160].includes(minimumHeight)) throw new Error("Invalid frame minimum");
   let live = true;
   let commandPort;
+  let themeWatch;
   let loaded = false;
   const pending = new Set();
   const hasControl = (value) => [...value].some((c) => c.charCodeAt(0) < 32);
@@ -164,7 +176,7 @@ export function connectModuleFrame(
         case "resize": {
           if (!Number.isFinite(message.height)) throw new Error();
           const height = Math.min(10000, Math.max(minimumHeight, Math.ceil(message.height)));
-          frame.style.height = `${height}px`;
+          if (!fixedHeight) frame.style.height = `${height}px`;
           if (resized) resized(height);
           result = null;
           break;
@@ -204,6 +216,16 @@ export function connectModuleFrame(
     commandPort = port;
     port.onmessage = listener;
     port.start();
+    if (themeRoot) {
+      const tell = () =>
+        port.postMessage({ channel: "moss.module.v1", type: "theme", ...pageTheme(themeRoot) });
+      themeWatch = new hostWindow.MutationObserver(tell);
+      themeWatch.observe(themeRoot, {
+        attributes: true,
+        attributeFilter: ["data-theme", "data-color-mode"]
+      });
+      tell();
+    }
     hostWindow.removeEventListener("message", connect);
   };
   const onLoad = () => {
@@ -217,6 +239,7 @@ export function connectModuleFrame(
   hostWindow.addEventListener("message", connect);
   const dispose = () => {
     live = false;
+    themeWatch?.disconnect();
     pending.clear();
     hostWindow.removeEventListener("message", connect);
     commandPort?.close();
@@ -243,7 +266,11 @@ export function openModuleFrame(frame, moduleId, verifiedSrc, callbacks) {
   const bootstrapToken = Array.from(hostWindow.crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, "0")
   ).join("");
-  url.hash = new URLSearchParams({ "moss-bootstrap": bootstrapToken }).toString();
+  const shown = callbacks.themeRoot ? pageTheme(callbacks.themeRoot) : null;
+  url.hash = new URLSearchParams({
+    "moss-bootstrap": bootstrapToken,
+    ...(shown ? { "moss-theme": shown.theme, "moss-mode": shown.colorMode } : {})
+  }).toString();
   const dispose = connectModuleFrame(frame, moduleId, { ...callbacks, bootstrapToken });
   frame.src = url.href;
   return dispose;

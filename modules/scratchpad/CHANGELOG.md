@@ -1,3 +1,7 @@
+# 0.1.6
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 # 0.1.5
 
 - The settings "Connect one" button opens the Notes folder settings.

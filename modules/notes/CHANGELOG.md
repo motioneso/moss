@@ -1,5 +1,9 @@
 # Notes package
 
+## 0.1.27
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.1.26
 
 - Notes settings opens its own folder picker instead of the mail and calendar connections screen.

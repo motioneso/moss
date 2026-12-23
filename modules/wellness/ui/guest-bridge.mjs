@@ -1,11 +1,26 @@
+/** Theme and mode names only; the parent never supplies markup or style text. */
+const THEME_NAME = /^[a-z][a-z-]{0,30}$/;
+function applyTheme(guestWindow, theme, colorMode) {
+  const root = guestWindow.document?.documentElement;
+  if (!root) return;
+  if (THEME_NAME.test(theme ?? "")) root.setAttribute("data-theme", theme);
+  if (colorMode === "light" || colorMode === "dark")
+    root.setAttribute("data-color-mode", colorMode);
+}
+
 /** Each reply uses a transferred MessagePort, which remains bound to this document after
  * navigation. An opaque frame cannot safely receive private replies with targetOrigin '*'. */
 export function moduleClient({ guestWindow = globalThis.window, timeoutMs = 30000 } = {}) {
   const transport = new MessageChannel();
-  const documentKey = new URLSearchParams(guestWindow.location?.hash?.slice(1)).get("moss-frame");
-  const bootstrapToken = new URLSearchParams(guestWindow.location?.hash?.slice(1) ?? "").get(
-    "moss-bootstrap"
-  );
+  const fragment = new URLSearchParams(guestWindow.location?.hash?.slice(1) ?? "");
+  const documentKey = fragment.get("moss-frame");
+  const bootstrapToken = fragment.get("moss-bootstrap");
+  // The address carries the first theme so a screen is never drawn in the wrong colours.
+  applyTheme(guestWindow, fragment.get("moss-theme"), fragment.get("moss-mode"));
+  transport.port1.onmessage = ({ data }) => {
+    if (data?.channel === "moss.module.v1" && data.type === "theme")
+      applyTheme(guestWindow, data.theme, data.colorMode);
+  };
   guestWindow.parent.postMessage(
     {
       channel: "moss.module.v1",
@@ -64,6 +79,7 @@ export function moduleClient({ guestWindow = globalThis.window, timeoutMs = 3000
     theme: () => call("theme"),
     navigate: (path) => call("navigate", { path }),
     chat: (text = "") => call("chat", { text }),
+    open: (url) => call("open", { url }),
     async present(modal) {
       if (modal && !modalOpener) modalOpener = guestWindow.document?.activeElement;
       const result = await call("present", { modal });

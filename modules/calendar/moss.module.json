@@ -4,7 +4,7 @@
   "name": "Calendar",
   "description": "Calendar cached-event screens and draft tools; signed-in HTTPS Calendar pages; provider execution and full shell composition remain incomplete.",
   "publisher": "Moss",
-  "version": "0.35.3",
+  "version": "0.35.4",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "callLimitMs": 30000,
@@ -1000,6 +1000,7 @@
       "id": "calendar",
       "label": "Calendar",
       "path": "/calendar",
+      "icon": "calendar-days",
       "description": "Day, Week and Month views of visible cached events in the saved account timezone. The Calendar web router supports signed-in event links at /calendar?event=<id> and installed-package read routing."
     }
   ],
