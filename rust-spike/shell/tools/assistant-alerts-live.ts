@@ -385,7 +385,10 @@ try {
   );
   await shot(section(memberPage, "Approvals"), "assistant-auto-approve-saved");
   await memberPage.goto(origin + "/settings/ai");
-  await memberPage.locator(".settings-pane .jds-brief").first().waitFor({ timeout: 30_000 });
+  await memberPage
+    .locator(".settings-pane .jds-setting-section")
+    .first()
+    .waitFor({ timeout: 30_000 });
   check(
     (await memberPage.getByLabel("Auto-approve actions", { exact: true }).count()) === 0,
     "Settings / AI no longer shows the personal auto-approve switch"

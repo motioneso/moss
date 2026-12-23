@@ -324,7 +324,10 @@ try {
   );
   await navItem(adminPage, "AI").click();
   await adminPage.waitForURL((url) => url.pathname === "/settings/ai");
-  await adminPage.locator(".settings-pane .jds-brief").first().waitFor({ timeout: 30_000 });
+  await adminPage
+    .locator(".settings-pane .jds-setting-section")
+    .first()
+    .waitFor({ timeout: 30_000 });
   check((await activeLabel(adminPage)) === "AI", "clicking AI opens AI");
   await adminPage.goBack();
   await adminPage
@@ -431,7 +434,7 @@ try {
   check(await phone.locator(".settings-nav").isVisible(), "phone shows the list first");
   await navItem(phone, "AI").click();
   await phone.waitForURL((url) => url.pathname === "/settings/ai");
-  await phone.locator(".settings-pane .jds-brief").first().waitFor({ timeout: 30_000 });
+  await phone.locator(".settings-pane .jds-setting-section").first().waitFor({ timeout: 30_000 });
   check(
     (await view()) === "pane" && !(await phone.locator(".settings-nav").isVisible()),
     "phone tap opens the pane on its own"

@@ -57,7 +57,7 @@ for (const [name, width] of [
   console.log(`[${name}] confirm`, await tail());
   await page.screenshot({ path: `${out}/${name}-confirm.png`, fullPage: true });
   await frame.locator("#bt-cancel").click();
-  await frame.getByRole("button", { name: "Everything…" }).click();
+  await frame.getByRole("button", { name: "Delete everything" }).click();
   await frame.locator("[role=alertdialog] button.jds-btn--danger").click();
   await page.waitForTimeout(2500);
   console.log(`[${name}] after delete all`, await tail());
