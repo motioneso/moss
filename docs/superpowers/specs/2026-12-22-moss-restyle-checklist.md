@@ -17,7 +17,9 @@ Tracks `2026-12-22-moss-professional-restyle-design.md`.
 | Sign in                        |     |     |     |
 | Create the owner account       |     |     |     |
 | Page not found, module missing |     |     |     |
-| Loading and offline            |     |     |     |
+| Loading, every page            |     |     |     |
+| Failed to load, every page     |     |     |     |
+| 12-hour clock                  |     |     |     |
 | Dark mode and park themes      |     |     |     |
 
 ## Main screens
@@ -28,8 +30,9 @@ Tracks `2026-12-22-moss-professional-restyle-design.md`.
 | Today, module blocks                   |     |     |     |
 | Tasks list                             |     |     |     |
 | Tasks grid                             |     |     |     |
-| Tasks, new and edit                    |     |     |     |
-| Tasks, manage lists and tags           |     |     |     |
+| Tasks, one task and new task           |     |     |     |
+| Tasks, new list, lists and tags        |     |     |     |
+| Tasks, delete and discard dialogs      |     |     |     |
 | Tasks, empty and no match              |     |     |     |
 | Calendar day, week, month              |     |     |     |
 | Calendar event, empty, not connected   |     |     |     |
@@ -66,13 +69,13 @@ Tracks `2026-12-22-moss-professional-restyle-design.md`.
 | Activity                              |     |     |     |
 | What's new                            |     |     |     |
 | AI                                    |     |     |     |
-| People                                |     |     |     |
+| People, add and remove dialogs        |     |     |     |
 | Modules, installed and browse         |     |     |     |
 | Module detail, install, trust, update |     |     |     |
 | Module registries                     |     |     |     |
 | Local modules                         |     |     |     |
-| Sharing                               |     |     |     |
-| Backups                               |     |     |     |
+| Sharing, switch dialog                |     |     |     |
+| Backups, restore and folder dialogs   |     |     |     |
 | Updates                               |     |     |     |
 | Devices                               |     |     |     |
 | Log                                   |     |     |     |
