@@ -182,6 +182,7 @@
   font-weight: var(--weight-medium);
   color: var(--text-muted);
   border-radius: var(--radius-md);
+  white-space: nowrap;
 }
 .jds-segmented__opt:hover {
   color: var(--text);

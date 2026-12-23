@@ -16,7 +16,8 @@ moss-goals-today {
   border: 0;
 }
 
-/* Module screens and Settings own their gutters, so the page area adds none. */
+/* Pages, module screens and Settings own their gutters, so the page area adds none. */
+.content-surface:has(> .jds-page),
 .content-surface:has(> .module-screen),
 .content-surface:has(> .settings-frame) {
   padding: 0;

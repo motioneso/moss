@@ -286,45 +286,39 @@ pub fn MoveFromHerdrCard(
 
     view! {
         <section
-            class="jds-card agents-move-card"
+            class="agents-move"
+            class:jds-setting-section=move || link.get().is_some_and(|l| l.linked)
             data-move-from-herdr="true"
-            aria-labelledby="move-from-herdr-title"
+            aria-label="Move from herdr"
         >
-            <div class="agents-move-card__head">
-                <div>
-                    <h2 id="move-from-herdr-title" class="agents-move-card__title">
-                        "Move from herdr"
-                    </h2>
-                    <p class="agents-move-card__sub">
-                        "Link herdr on this server to view spaces and import chat history."
-                    </p>
-                </div>
-                {move || link.get().and_then(|l| {
-                    if l.linked {
-                        let name = l.linked_account_name.unwrap_or_else(|| "Unknown account".into());
-                        Some(view! {
-                            <span class="jds-badge jds-badge--pill" data-linked-account=name.clone()>
-                                {format!("Linked to {name}")}
-                            </span>
-                        })
-                    } else {
-                        None
-                    }
-                })}
-            </div>
+            {move || link.get().filter(|l| l.linked).map(|l| {
+                let name = l.linked_account_name.unwrap_or_else(|| "Unknown account".into());
+                view! {
+                    <div class="jds-setting-section__head">
+                        <h2 class="jds-setting-section__title">"Move from herdr"</h2>
+                        <span class="jds-hint" data-linked-account=name.clone()>
+                            {format!("Linked to {name}")}
+                        </span>
+                    </div>
+                }
+            })}
 
             {move || error.get().map(|msg| view! {
-                <p class="form-error" role="alert">{msg}</p>
+                <p class="jds-hint jds-hint--error" role="alert">{msg}</p>
             })}
 
             {move || {
                 let Some(link_view) = link.get() else {
-                    return view! { <p class="agents-muted">"Checking herdr link…"</p> }.into_any();
+                    return ().into_any();
                 };
                 if !link_view.linked {
                     return view! {
-                        <div class="agents-move-card__body">
-                            <div class="agents-actions">
+                        <div class="jds-empty">
+                            <div class="jds-empty__title">"No spaces yet"</div>
+                            <div class="jds-empty__sub">
+                                "Link herdr to bring in its spaces, tasks and chats."
+                            </div>
+                            <div class="jds-empty__actions">
                                 <button
                                     type="button"
                                     class="jds-btn jds-btn--primary"
@@ -332,7 +326,7 @@ pub fn MoveFromHerdrCard(
                                     disabled=move || busy.get()
                                     on:click=on_start_link
                                 >
-                                    {move || if busy.get() { "Linking…" } else { "Start" }}
+                                    {move || if busy.get() { "Linking…" } else { "Link herdr" }}
                                 </button>
                             </div>
                         </div>
@@ -344,8 +338,8 @@ pub fn MoveFromHerdrCard(
                         .linked_account_name
                         .unwrap_or_else(|| "another account".into());
                     return view! {
-                        <p class="agents-muted" data-linked-notice="true">
-                            {format!("Linked to {who}.")}
+                        <p class="jds-hint" data-linked-notice="true">
+                            {format!("{who} linked herdr, so only that account can import from it.")}
                         </p>
                     }.into_any();
                 }
@@ -367,7 +361,7 @@ pub fn MoveFromHerdrCard(
                 let exports = exports_preview.get();
 
                 view! {
-                    <div class="agents-move-card__body">
+                    <div class="agents-move__body">
                         <p class="agents-move-found">
                             {format!(
                                 "Found {space_count} {}, {task_count} {}, {chat_count} {}.",
@@ -378,20 +372,19 @@ pub fn MoveFromHerdrCard(
                         </p>
 
                         {(!exports.is_empty()).then(|| view! {
-                            <div class="agents-export-list" data-export-previews="true">
-                                <p class="agents-section-label">"Export files per space"</p>
-                                <ul class="agents-export-rows">
-                                    {exports.into_iter().map(|ex| {
-                                        let summary = export_preview_summary(&ex);
-                                        view! {
-                                            <li class="agents-export-row" data-export-space=ex.space_id.clone()>
-                                                <span class="agents-export-row__name">{ex.name}</span>
-                                                <span class="agents-export-row__meta">{summary}</span>
-                                            </li>
-                                        }
-                                    }).collect_view()}
-                                </ul>
-                            </div>
+                            <ul class="jds-rows" data-export-previews="true" aria-label="Export files">
+                                {exports.into_iter().map(|ex| {
+                                    let summary = export_preview_summary(&ex);
+                                    view! {
+                                        <li data-export-space=ex.space_id.clone()>
+                                            <span class="jds-rows__main">
+                                                <span class="jds-rows__title">{ex.name}</span>
+                                            </span>
+                                            <span class="jds-rows__detail">{summary}</span>
+                                        </li>
+                                    }
+                                }).collect_view()}
+                            </ul>
                         })}
 
                         <div class="agents-move-controls">
@@ -405,7 +398,7 @@ pub fn MoveFromHerdrCard(
                                         import_notes.set(event_target_checked(&ev));
                                     }
                                 />
-                                <span>"Import notes into Agents/<space>/"</span>
+                                <span>"Also import notes"</span>
                             </label>
 
                             <div class="agents-actions">
@@ -457,7 +450,7 @@ pub fn MoveFromHerdrCard(
                             view! {
                                 <div class="agents-import-progress" data-import-state=r.state.clone()>
                                     <div class="agents-import-progress__head">
-                                        <span class="agents-section-label">"Import progress"</span>
+                                        <span class="jds-label">"Import progress"</span>
                                         <span class="jds-badge jds-badge--pill">{state_label}</span>
                                     </div>
                                     <dl class="agents-import-counts">
