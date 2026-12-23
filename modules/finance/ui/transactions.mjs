@@ -161,7 +161,7 @@ export function transactionsView(s) {
   const d = s.data;
   const head = toolbar(s, d);
   if (s.error && !d)
-    return `${head}${errorState("Transactions could not be loaded", button("Try again", { act: "refresh" }))}`;
+    return `${head}${errorState("Transactions could not be loaded", button("Try again", { act: "refresh", size: "md" }))}`;
   if (!d) return `${head}${loadingLine("Loading transactions")}`;
   const filtered = filterCount(s.filters) > 0 || s.search.trim() !== "";
   let body;

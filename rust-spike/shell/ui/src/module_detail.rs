@@ -112,7 +112,7 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
                         <img class="catalog-preview" on:error=move |_|preview_error.set(true) on:load=move |_|preview_error.set(false) src=move || screenshots.with_value(|s|s[preview.get()].url.clone()) alt=move || screenshots.with_value(|s|s[preview.get()].caption.clone())/>
                         <figcaption class="jds-caption" aria-live="polite">{move || screenshots.with_value(|s|format!("{} · Preview {} of {}",s[preview.get()].caption,preview.get()+1,s.len()))}</figcaption>
                     </figure>
-                    {move ||preview_error.get().then(||view!{<p class="jds-hint jds-hint--error" role="alert">"This picture could not be loaded."</p>})}
+                    {move ||preview_error.get().then(||view!{<p class="jds-hint jds-hint--error" role="alert">"This picture could not be loaded"</p>})}
                     <div class="catalog-actions">
                         <Button variant=ButtonVariant::Secondary disabled=Signal::derive(move ||preview.get()==0) on_click=Callback::new(move |_|preview.update(|p| *p-=1))>"Previous screenshot"</Button>
                         <Button variant=ButtonVariant::Secondary disabled=Signal::derive(move ||preview.get()+1>=screenshots.with_value(Vec::len)) on_click=Callback::new(move |_|preview.update(|p| *p+=1))>"Next screenshot"</Button>
@@ -122,11 +122,11 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
         }}
         {(can_manage && is_installed).then(|| view!{<crate::module_keys::ModuleKeys module=m.get_value().id/>})}
         <section class="jds-setting-section"><h2 class="jds-setting-section__title">"What it can touch"</h2>
-            {if module.permissions.is_empty() {view!{<p class="jds-hint">"No extra permissions."</p>}.into_any()} else {view!{<ul class="catalog-touch">{module.permissions.into_iter().map(|p|view!{<li>{p}</li>}).collect_view()}</ul>}.into_any()}}
+            {if module.permissions.is_empty() {view!{<p class="jds-hint">"No extra permissions"</p>}.into_any()} else {view!{<ul class="catalog-touch">{module.permissions.into_iter().map(|p|view!{<li>{p}</li>}).collect_view()}</ul>}.into_any()}}
         </section>
-        <section class="jds-setting-section"><h2 class="jds-setting-section__title">"What’s new"</h2><p class="catalog-changelog">{if module.changelog.is_empty(){"No changelog provided.".into()}else{module.changelog}}</p></section>
+        <section class="jds-setting-section"><h2 class="jds-setting-section__title">"What’s new"</h2><p class="catalog-changelog">{if module.changelog.is_empty(){"No release notes".into()}else{module.changelog}}</p></section>
         <section class="jds-setting-section"><h2 class="jds-setting-section__title">"Recently"</h2>
-            {if module.activity.is_empty(){view!{<p class="jds-hint">"No recent activity."</p>}.into_any()}else{view!{<ul class="jds-rows">{module.activity.into_iter().map(|a|view!{<li><span class="jds-rows__main"><span class="jds-rows__title">{a.label}</span><span class="jds-rows__detail">{a.source}</span></span><span class="jds-rows__detail">{crate::dates::day(&a.at)}</span></li>}).collect_view()}</ul>}.into_any()}}
+            {if module.activity.is_empty(){view!{<p class="jds-hint">"No recent activity"</p>}.into_any()}else{view!{<ul class="jds-rows">{module.activity.into_iter().map(|a|view!{<li><span class="jds-rows__main"><span class="jds-rows__title">{a.label}</span><span class="jds-rows__detail">{a.source}</span></span><span class="jds-rows__detail">{crate::dates::day(&a.at)}</span></li>}).collect_view()}</ul>}.into_any()}}
         </section>
     }
 }
@@ -143,7 +143,7 @@ pub fn ModuleSettingsPage(path: String) -> impl IntoView {
     });
     view! {{move || match target.get() {
         None => view!{<p class="jds-load" role="status">"Loading module settings"</p>}.into_any(),
-        Some(Err(error)) => view!{<crate::pane_head::LoadFailed message=error/>}.into_any(),
+        Some(Err(error)) => view!{<crate::pane_head::LoadFailed message="This page could not be loaded" detail=error/>}.into_any(),
         Some(Ok(None)) => view!{<crate::frame::NotPortedYet/>}.into_any(),
         Some(Ok(Some(module))) => view!{<iframe class="module-screen" title=format!("{} settings", module.name) src=format!("/module-frame?module={}&path={}",js_sys::encode_uri_component(&module.id),js_sys::encode_uri_component(module.settings_path.as_deref().unwrap_or_default()))></iframe>}.into_any(),
     }}}

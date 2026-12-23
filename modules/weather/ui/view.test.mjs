@@ -22,7 +22,7 @@ test("saved messages cover a place and a reset", () => {
 
 test("a blocked position and other failures read differently", () => {
   assert.match(positionFailure({ code: 1 }), /blocked/);
-  assert.match(positionFailure({ code: 2 }), /couldn't be found/);
+  assert.match(positionFailure({ code: 2 }), /could not be found/);
 });
 
 test("position reads refuse without sharing support or a secure address", async () => {

@@ -130,7 +130,7 @@ export function formView(m) {
   const problems = describeFormProblems(f);
   const started = Boolean(m.editingId || f.name.trim());
   const error = m.formFailed
-    ? "Couldn't save. Check the details and try again."
+    ? "That could not be saved. Check the details and try again."
     : started
       ? (problems[0] ?? "")
       : "";

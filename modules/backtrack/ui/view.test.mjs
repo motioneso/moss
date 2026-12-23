@@ -38,7 +38,7 @@ test("paused state, empty states and storage off", () => {
   assert.ok(screen(data({ paused: true }), ui()).includes("Paused, 1 Mac linked"));
   assert.ok(screen(data({ macs: 0, days: 0, bytes: 0 }), ui()).includes("No Mac is linked"));
   const off = screen(data({ storage: "off", days: 0, bytes: 0 }), ui());
-  assert.ok(off.includes("Backtrack isn&#39;t available") && !off.includes("Recent"));
+  assert.ok(off.includes("Backtrack is not available") && !off.includes("Recent"));
   const offKept = screen(data({ storage: "off" }), ui());
   assert.ok(offKept.includes("Recent"));
 });

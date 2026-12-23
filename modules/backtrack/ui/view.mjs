@@ -43,8 +43,8 @@ export const formatDay = (fromIso, timeZone) =>
 
 const problem = (text) => `<p class="jds-hint jds-hint--error" role="alert">${esc(text)}</p>`;
 const hint = (text) => `<p class="jds-hint" role="status">${esc(text)}</p>`;
-const button = (tone, label, act, extra = "") =>
-  `<button type="button" class="jds-btn jds-btn--${tone} jds-btn--sm" data-act="${act}"${extra}>${esc(label)}</button>`;
+const button = (tone, label, act, extra = "", size = " jds-btn--sm") =>
+  `<button type="button" class="jds-btn jds-btn--${tone}${size}" data-act="${act}"${extra}>${esc(label)}</button>`;
 const group = (title, body) =>
   `<section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">${esc(title)}</h2></div>${body}</section>`;
 const row = (name, detail, control) =>
@@ -58,7 +58,12 @@ const empty = (title, sub, action = "", role = "") =>
 
 export const loading = () => `<div class="jds-load" role="status">Loading Backtrack</div>`;
 export const broken = () =>
-  empty("Backtrack could not be loaded", "", button("secondary", "Try again", "retry"), "alert");
+  empty(
+    "Backtrack could not be loaded",
+    "",
+    button("secondary", "Try again", "retry", "", ""),
+    "alert"
+  );
 export const noMac = () =>
   empty("No Mac is linked", "Link Trail Marker on your Mac, then turn Backtrack on there.");
 
@@ -103,7 +108,7 @@ function confirmDialog(confirming) {
 }
 
 function outcome(ui) {
-  if (ui.deleteFailed) return problem("Backtrack couldn't delete that. Try again.");
+  if (ui.deleteFailed) return problem("That could not be deleted. Try again.");
   if (!ui.result) return "";
   return hint(
     ui.result.deleted === 0
@@ -147,7 +152,7 @@ function deleteGroup(ui) {
 export function screen(data, ui) {
   const hasHistory = data.days > 0 || data.bytes > 0;
   if (data.storage === "off") {
-    const off = empty("Backtrack isn't available", "Your admin hasn't turned its storage on.");
+    const off = empty("Backtrack is not available", "An admin needs to turn its storage on.");
     return hasHistory ? `${off}${deleteGroup(ui)}${confirmDialog(ui.confirming)}` : off;
   }
   if (data.macs === 0 && !hasHistory) return noMac();
@@ -158,7 +163,7 @@ export function screen(data, ui) {
   const recording = group(
     "Recording",
     `${row("Record from your Macs", data.paused ? `Paused, ${state}` : state, sw)}${
-      ui.pauseFailed ? problem("Recording couldn't change. Try again.") : ""
+      ui.pauseFailed ? problem("Recording could not be changed. Try again.") : ""
     }`
   );
   const kept = group(

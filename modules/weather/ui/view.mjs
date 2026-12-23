@@ -10,7 +10,7 @@ export const savedMessage = (location) =>
 export function positionFailure(error) {
   return error?.code === 1
     ? "Location access was blocked. Allow it in the browser, or search for a place."
-    : "Your location couldn't be found right now. Search for a place instead.";
+    : "Your location could not be found. Search for a place instead.";
 }
 
 /** Asks the browser for a position, with the same limits and messages as the current app. */

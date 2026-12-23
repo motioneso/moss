@@ -174,6 +174,11 @@ export function taskFilters(changed, searchIntent = () => null) {
   }
   return {
     captureListId,
+    active: () =>
+      $("status-filter").value !== "todo" ||
+      Boolean($("focus-filter").value || $("search").value.trim()) ||
+      tagFilter.length > 0 ||
+      Object.values(listStates).some((choice) => choice !== "included"),
     defaultListId(lists) {
       // Details falls back to the first list; quick capture lets the route choose Personal.
       return captureListId(lists) ?? lists[0]?.id ?? "";

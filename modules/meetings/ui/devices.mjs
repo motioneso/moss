@@ -1,5 +1,5 @@
 import { esc } from "./format.mjs";
-import { btn, empty, input, load as loading } from "./kit.mjs";
+import { btn, input, load as loading } from "./kit.mjs";
 import { APP_LINKS, detailLine, isAndroid, presence, renameCheck } from "./devices-logic.mjs";
 
 const mac = `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>`;
@@ -75,12 +75,11 @@ export function devicesSection({ api, draw, linked = false }) {
   function body() {
     if (s.phase === "loading") return loading("Loading devices");
     if (s.phase !== "ready")
-      return empty(
-        s.phase === "denied" ? "Devices are unavailable" : "Devices could not be loaded",
-        "",
-        btn("Try again", "devices-reload", { variant: "secondary" }),
-        "alert"
-      );
+      return `<p role="alert" class="jds-hint jds-hint--error">${
+        s.phase === "denied"
+          ? "Devices are unavailable"
+          : `Devices could not be loaded. ${btn("Try again", "devices-reload", { variant: "link" })}`
+      }</p>`;
     const problem = s.problem
       ? `<p role="alert" class="jds-hint jds-hint--error">${esc(s.problem)}</p>`
       : "";

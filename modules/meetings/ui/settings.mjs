@@ -2,7 +2,7 @@
 import { moduleClient } from "./guest-bridge.mjs";
 import { meetingsApi } from "./api.mjs";
 import { esc } from "./format.mjs";
-import { btn, empty, load, select, status, textarea } from "./kit.mjs";
+import { btn, load, select, status, textarea } from "./kit.mjs";
 import { devicesSection } from "./devices.mjs";
 import { audioOptions, checkVocabulary, languageOptions, savedMode } from "./settings-logic.mjs";
 
@@ -88,12 +88,11 @@ const row = (id, label, control, { detail = "", stack = true } = {}) =>
 function prefsSection() {
   if (s.phase === "loading") return load("Loading settings");
   if (s.phase !== "ready")
-    return empty(
-      s.phase === "denied" ? "Recording settings are unavailable" : "Settings could not be loaded",
-      "",
-      btn("Try again", "reload", { variant: "secondary" }),
-      "alert"
-    );
+    return `<section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">Recording</h2></div><p role="alert" class="jds-hint jds-hint--error">${
+      s.phase === "denied"
+        ? "Recording settings are unavailable"
+        : `Settings could not be loaded. ${btn("Try again", "reload", { variant: "link" })}`
+    }</p></section>`;
   const p = s.prefs;
   const problem = vocabularyProblem();
   const language = [["", "Automatic"], ...languages];

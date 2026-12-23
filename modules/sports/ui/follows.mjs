@@ -215,7 +215,7 @@ export function mountFollows({ api, store, onPaint = () => {} }) {
     );
 
   function renderSearch() {
-    if (search.state === "error") return [retryHint("Search isn't working right now.", runSearch)];
+    if (search.state === "error") return [retryHint("Search did not work.", runSearch)];
     if (search.state === "loading") return [loading("Searching")];
     const leagues = searchLeagueRows(debounced, search.teams, store.competitions);
     if (search.teams.length === 0 && leagues.length === 0)

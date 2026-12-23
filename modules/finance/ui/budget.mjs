@@ -191,7 +191,10 @@ export function heroHtml(s) {
 export function budgetView(s) {
   const status = s.status;
   if (s.error && !status)
-    return errorState("Your budget could not be loaded", button("Try again", { act: "refresh" }));
+    return errorState(
+      "Your budget could not be loaded",
+      button("Try again", { act: "refresh", size: "md" })
+    );
   if (!status) return `${heroHtml(s)}${loadingLine("Loading budget")}`;
   if (status.setupRequired) return setup(status, s);
   if (status.cardLedgerReviewRequired)

@@ -38,7 +38,10 @@ function trend(points, label) {
 function netWorth(r, iso) {
   const n = r.net;
   if (r.netError)
-    return errorState("Net worth could not be loaded", button("Try again", { act: "rpt-reload" }));
+    return errorState(
+      "Net worth could not be loaded",
+      button("Try again", { act: "rpt-reload", size: "md" })
+    );
   if (!n) return loadingLine("Loading net worth");
   if (n.unavailableReason)
     return `${sectionHead("Net worth")}${note("warning", "Net worth needs review. A saved balance history does not add up.")}`;
@@ -125,7 +128,7 @@ export function reportsView(r) {
     "Report period"
   )}${r.spend?.currencies?.length > 1 ? select("currency", [["", "Choose currency"], ...r.spend.currencies.map((c) => [c, c])], r.currency, "Choose currency") : ""}<span class="fnm-push">${button("Refresh", { act: "rpt-reload", variant: "quiet" })}</span></div>`;
   if (r.spendError && r.netError)
-    return `${controls}${errorState("Spending could not be loaded", button("Try again", { act: "rpt-reload" }))}`;
+    return `${controls}${errorState("Spending could not be loaded", button("Try again", { act: "rpt-reload", size: "md" }))}`;
   if (!r.spend && !r.spendError) return `${controls}${loadingLine("Loading reports")}`;
   const s = r.spend;
   if (s && s.currencySelectionRequired)
@@ -141,7 +144,10 @@ export function reportsView(r) {
   const cats = new Map((s?.categories ?? []).map((c) => [c.id, c.name]));
   const catName = (id) => cats.get(id) ?? id;
   const spending = r.spendError
-    ? errorState("Spending could not be loaded", button("Try again", { act: "rpt-reload" }))
+    ? errorState(
+        "Spending could not be loaded",
+        button("Try again", { act: "rpt-reload", size: "md" })
+      )
     : !hasActivity(months)
       ? emptyState("No transactions yet", "Add or import transactions in Accounts.")
       : (() => {

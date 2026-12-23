@@ -330,6 +330,7 @@ fn board_column_for_status(status: &str) -> &'static str {
 pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl IntoView {
     let link = RwSignal::new(None::<AgentLinkInfo>);
     let overview = RwSignal::new(None::<AgentOverviewInfo>);
+    let load_failed = RwSignal::new(false);
     let action_error = RwSignal::new(None::<String>);
     let busy_accept = RwSignal::new(HashSet::<String>::new());
     let busy_toggle = RwSignal::new(HashSet::<String>::new());
@@ -361,13 +362,15 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
     let fetch_now = move || {
         spawn_local(async move {
             let Ok(link_view) = api::get_json::<AgentLinkInfo>("/api/agents/link").await else {
+                load_failed.set(true);
                 return;
             };
             let is_owner = link_view.linked && link_view.is_linked_account;
             link.set(Some(link_view));
             if is_owner {
-                if let Ok(ov) = api::get_json::<AgentOverviewInfo>("/api/agents/overview").await {
-                    overview.set(Some(ov));
+                match api::get_json::<AgentOverviewInfo>("/api/agents/overview").await {
+                    Ok(ov) => overview.set(Some(ov)),
+                    Err(_) => load_failed.set(true),
                 }
             } else {
                 overview.set(None);
@@ -430,6 +433,10 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
         });
     });
 
+    // A later refresh that works replaces this page on its own.
+    let nothing_loaded =
+        Memo::new(move |_| load_failed.get() && (link.get().is_none() || overview.get().is_none()));
+
     view! {
         <div class="jds-page agents-page" data-agents-page="true">
             {move || action_error.get().map(|msg| view! {
@@ -437,6 +444,11 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
             })}
 
             {move || {
+                if nothing_loaded.get() {
+                    return view! {
+                        <crate::pane_head::LoadFailed message="Agents could not be loaded" />
+                    }.into_any();
+                }
                 let current_path = path.get();
                 if let Some(space_id) = parse_space_id(&current_path) {
                     view! {

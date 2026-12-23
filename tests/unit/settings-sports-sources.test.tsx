@@ -383,7 +383,7 @@ describe("Sports source coverage settings", () => {
     const error = renderer.root.findAllByProps({ role: "alert" })[0];
     expect(error?.props.className).toBe("sp-src__err");
     expect(renderedText(error)).toContain(
-      "We couldn't reach that site. Check the address and try again."
+      "That site could not be reached. Check the address and try again."
     );
   });
 

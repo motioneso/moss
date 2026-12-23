@@ -277,7 +277,7 @@ pub fn Connections() -> impl IntoView {
         <main class="jds-page jds-page--settings">
             {move || done.get().map(|text| view! { <p class="jds-hint conn-status" role="status">{text}</p> })}
             {move || action_failed.get().then(|| view! {
-                <p class="jds-hint jds-hint--error conn-status" role="alert">"That did not save. Try again."</p>
+                <p class="jds-hint jds-hint--error conn-status" role="alert">"That could not be saved. Try again."</p>
             })}
             {move || show_google.get().then(|| view! {
                 <GoogleConnect phase=phase.into() client_id client_secret redirect error=google_error.into() consent_url=consent_url.into()

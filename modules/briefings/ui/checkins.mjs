@@ -181,7 +181,7 @@ export async function mountCheckins(host, { api: client, openAi } = {}) {
         }
         throw e;
       }
-    }, "That didn't save. Try again.");
+    }, "That could not be saved. Try again.");
   function wire() {
     for (const el of host.querySelectorAll("[data-ck]")) {
       el.onchange = () => {
@@ -240,7 +240,7 @@ export async function mountCheckins(host, { api: client, openAi } = {}) {
               }
               throw e;
             }
-          }, "That didn't save. Try again.");
+          }, "That could not be saved. Try again.");
         else if (act === "qh-edit") {
           st.editQuiet = true;
           paint();

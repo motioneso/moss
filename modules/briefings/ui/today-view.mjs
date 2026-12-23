@@ -44,7 +44,7 @@ const sectionHead = (title, meta = "", level = 2) =>
 
 const VISIBLE_LIMIT = 5;
 const REASON_LABEL = { important: "Important", waiting_on_them: "Waiting on them" };
-export const CATCH_UP_FAILED = "That did not save. Try again.";
+export const CATCH_UP_FAILED = "That could not be saved. Try again.";
 
 /** One catch-up email. `mark` is its in-memory handled state, if any. */
 function entryHtml(entry, mark, pending, now, locale) {

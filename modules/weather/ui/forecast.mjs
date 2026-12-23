@@ -13,10 +13,8 @@ const esc = (s) =>
   );
 
 const unavailable = (text) => `<div class="weather-forecast" role="status">
-  <div class="jds-empty"><div class="jds-empty__icon">${icon("cloud", 24)}</div>
-  <div class="jds-empty__title">Hourly forecast unavailable</div>
-  <div class="jds-empty__desc">${esc(text)}</div></div>
-  <hr class="jds-divider" /><footer class="weather-forecast__source">Open-Meteo · Hourly forecast unavailable</footer></div>`;
+  <div class="jds-empty"><div class="jds-empty__title">Hourly forecast unavailable</div>
+  <div class="jds-empty__sub">${esc(text)}</div></div></div>`;
 
 export function card(v) {
   const p = forecastPresentation(v);

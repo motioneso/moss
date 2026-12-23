@@ -6,7 +6,10 @@ const rowHtml = (title, body, aside) =>
 
 export function startView(s) {
   if (s.error)
-    return errorState("Finance could not be loaded", button("Try again", { act: "start-reload" }));
+    return errorState(
+      "Finance could not be loaded",
+      button("Try again", { act: "start-reload", size: "md" })
+    );
   if (!s.data) return loadingLine("Loading Finance");
   const d = s.data;
   const bank = d.hasBank

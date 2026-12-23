@@ -108,7 +108,7 @@ test("a stored preview becomes the confirm body", () => {
 test("failed previews give plain copy", () => {
   assert.match(
     assignmentFailureCopy({ status: "rejected", reason: "unreachable" }),
-    /couldn't reach/
+    /could not be reached/
   );
   assert.match(assignmentFailureCopy({ status: "unavailable" }), /AI model/);
   assert.match(assignmentFailureCopy({ status: "rejected" }), /could not be verified/);

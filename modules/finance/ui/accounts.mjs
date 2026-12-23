@@ -49,7 +49,10 @@ export const accountsActions = (s) =>
 
 export function accountsView(s, now = new Date()) {
   if (s.error && !s.data)
-    return errorState("Accounts could not be loaded", button("Try again", { act: "refresh" }));
+    return errorState(
+      "Accounts could not be loaded",
+      button("Try again", { act: "refresh", size: "md" })
+    );
   if (!s.data) return loadingLine("Loading accounts");
   const own = s.data.accounts ?? [];
   const closed = own.filter((a) => a.source === "manual" && a.archivedAt);

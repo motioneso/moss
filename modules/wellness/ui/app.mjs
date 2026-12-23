@@ -776,8 +776,8 @@ async function start() {
     state.today = day.date;
     state.timeZone = day.timezone || "UTC";
   } catch {
-    $("wl-herostats").innerHTML = "";
-    $("wl-today-body").innerHTML = problem("Couldn't open Wellness", "reload-page");
+    document.querySelector(".jds-masthead").hidden = true;
+    $("wl-today-body").innerHTML = problem("Wellness could not be loaded", "reload-page");
     return;
   }
   void mountNeighbours();

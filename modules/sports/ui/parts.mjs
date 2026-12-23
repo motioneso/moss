@@ -1,4 +1,4 @@
-import { h, svg } from "./dom.mjs";
+import { h } from "./dom.mjs";
 import { formatDate } from "./locale.mjs";
 
 export function initials(name, shortName) {
@@ -61,7 +61,6 @@ export function emptyState({ title, sub, action }) {
   return h(
     "div",
     { class: "jds-empty", role: "status" },
-    h("span", { class: "jds-empty__mark" }, trophyIcon()),
     h("h2", { class: "jds-empty__title" }, title),
     sub ? h("p", { class: "jds-empty__sub" }, sub) : null,
     action ? h("div", { class: "jds-empty__actions" }, action) : null
@@ -75,20 +74,4 @@ export const sectionHead = (title, end) =>
     { class: "jds-section-head jds-section-head--rule jds-section-head--center" },
     h("h2", { class: "jds-section-head__title" }, title),
     end ? h("div", { class: "jds-section-head__meta" }, end) : null
-  );
-
-export const trophyIcon = () =>
-  svg(
-    {
-      viewBox: "0 0 24 24",
-      width: 22,
-      height: 22,
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": 2,
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true"
-    },
-    "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 4H4v2a3 3 0 0 0 3 3M17 4h3v2a3 3 0 0 1-3 3"
   );

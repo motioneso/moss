@@ -64,8 +64,7 @@ export function reviewController(api, draw, now = () => new Date()) {
           ? "Commitment accepted."
           : "Commitment rejected.";
     } catch {
-      state.error =
-        "That change couldn't be saved. The suggestion is still here. Try the action again.";
+      state.error = "That could not be saved. The suggestion is still here. Try again.";
     }
     state.busy = "";
     draw(state);

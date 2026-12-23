@@ -235,7 +235,7 @@ describe("BriefingCatchUp", () => {
     await settle();
 
     expect(textOf(rowOf("Oakridge Water"))).toContain("Add task");
-    expect(allText()).toContain("That did not save. Try again.");
+    expect(allText()).toContain("That could not be saved. Try again.");
     expect(feedback.createUsefulnessFeedback).not.toHaveBeenCalled();
   });
 
@@ -251,7 +251,7 @@ describe("BriefingCatchUp", () => {
 
     expect(feedback.undoUsefulnessFeedback).not.toHaveBeenCalled();
     expect(textOf(rowOf("Priya Raman"))).toContain("Add task");
-    expect(allText()).toContain("That did not save. Try again.");
+    expect(allText()).toContain("That could not be saved. Try again.");
   });
 
   it("keeps Undo when the task does not archive, and the retry only archives it", async () => {
@@ -263,7 +263,7 @@ describe("BriefingCatchUp", () => {
     await click(buttonIn(rowOf("Oakridge Water"), "Undo"));
     await settle();
     expect(textOf(rowOf("Oakridge Water"))).toContain("Added to your tasks");
-    expect(allText()).toContain("That did not save. Try again.");
+    expect(allText()).toContain("That could not be saved. Try again.");
 
     await click(buttonIn(rowOf("Oakridge Water"), "Undo"));
     await settle();
@@ -300,7 +300,7 @@ describe("BriefingCatchUp", () => {
     await click(buttonIn(rowOf("Oakridge Water"), "Add task"));
     await settle();
     expect(textOf(rowOf("Oakridge Water"))).toContain("Add task");
-    expect(allText()).toContain("That did not save. Try again.");
+    expect(allText()).toContain("That could not be saved. Try again.");
 
     await click(buttonIn(rowOf("Oakridge Water"), "Add task"));
     await settle();
@@ -320,6 +320,6 @@ describe("BriefingCatchUp", () => {
       await Promise.resolve();
     });
     expect(textOf(rowOf("Priya Raman"))).toContain("Add task");
-    expect(allText()).toContain("That did not save. Try again.");
+    expect(allText()).toContain("That could not be saved. Try again.");
   });
 });

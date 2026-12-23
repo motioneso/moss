@@ -334,7 +334,7 @@ pub fn ChatDrawer(
                     } else if let Some(why) = e.strip_prefix("refused:") {
                         why.to_string()
                     } else {
-                        "Your message didn't send. Try again.".to_string()
+                        "Your message could not be sent. Try again.".to_string()
                     }));
                     waiting.set(false);
                 }

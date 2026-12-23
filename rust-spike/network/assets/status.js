@@ -119,7 +119,7 @@
       return { ok: true, result };
     } catch (error) {
       if (unconfirmed(error)) status.unknown(opts.check);
-      else status.failed((error && error.message) || "That didn't work.", opts.retry);
+      else status.failed((error && error.message) || "That did not work.", opts.retry);
       return { ok: false, error };
     }
   }

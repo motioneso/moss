@@ -110,8 +110,8 @@ function bodyHtml() {
     state.phase === "failed" || detail?.state === "failed" || detail?.state === "ready";
   if (!failed) return `<div class="jds-load" role="status">Preparing your ${name}</div>`;
   return emptyShape(
-    `Your ${name} couldn't be prepared`,
-    state.retryError ? "That didn't start. Try again." : "",
+    `Your ${name} could not be prepared`,
+    state.retryError ? "That could not be started. Try again." : "",
     button("retry", "Try again", state.retrying ? " disabled" : ""),
     "alert"
   );

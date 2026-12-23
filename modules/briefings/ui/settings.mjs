@@ -169,7 +169,9 @@ async function save(type, patch) {
     await refresh();
   } catch (error) {
     state.error =
-      error instanceof Error && error.message ? error.message : "That didn't save. Try again.";
+      error instanceof Error && error.message
+        ? error.message
+        : "That could not be saved. Try again.";
   }
   state.busy = false;
   render();
@@ -184,7 +186,9 @@ async function saveSignal(key, enabled) {
     state.signals = await api.setSourceSignals({ [key]: enabled });
   } catch (error) {
     state.error =
-      error instanceof Error && error.message ? error.message : "That didn't save. Try again.";
+      error instanceof Error && error.message
+        ? error.message
+        : "That could not be saved. Try again.";
   }
   state.busy = false;
   render();

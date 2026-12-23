@@ -61,7 +61,7 @@ pub fn render_settings() -> String {
                 <p id="task-settings-save-error" class="jds-hint jds-hint--error" hidden role="alert">"Could not save. Your last saved choice is shown. Try again."</p>
                 <div id="task-settings-load-error" class="tasks-notice" hidden role="alert">
                     <p id="task-settings-load-message" class="jds-hint jds-hint--error"></p>
-                    <span id="retry-task-settings"><Button variant=ButtonVariant::Secondary size=ButtonSize::Small>"Try again"</Button></span>
+                    <span id="retry-task-settings"><Button variant=ButtonVariant::Link>"Try again"</Button></span>
                 </div>
             </section>
         </main>
@@ -82,8 +82,7 @@ pub fn render() -> String {
         </Masthead>
             <p id="notice" class="jds-hint" role="status" aria-live="polite">"Loading your tasks"</p>
             <div id="page-error" hidden role="alert">
-                <EmptyState title="Tasks could not be loaded" description="Check your connection and try again."/>
-                {action("reload", "Try again")}
+                <EmptyState title="Tasks could not be loaded">{action("reload", "Try again")}</EmptyState>
             </div>
                 <div id="discard-draft" hidden role="alert">
                     <p>"You have unsaved changes. Keep editing or discard them?"</p>
@@ -153,7 +152,7 @@ pub fn render() -> String {
                     </div>
                     <p id="search-warning" class="jds-hint" role="status" hidden></p>
                     <div id="empty" hidden>
-                        <EmptyState title="No tasks here">{action("clear-filters", "Clear filters")}</EmptyState>
+                        <EmptyState title="No tasks yet">{action("clear-filters", "Clear filters")}</EmptyState>
                     </div>
                     <div id="task-results" aria-live="polite"></div>
                     <p id="tracking-note" class="tk-foot" hidden></p>

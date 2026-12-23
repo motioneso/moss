@@ -181,9 +181,9 @@ async function run(action) {
     await action();
   } catch {
     const message = $("tags-editor").hidden
-      ? "Could not finish. Check your connection, then try again. Your unsaved changes are kept."
-      : "Could not save or load these tags. Check the connection and use a name that is unique in this list, then retry. Your unsaved names are kept.";
-    $("notice").textContent = message;
+      ? "That did not work. Your changes are kept. Try again."
+      : "The tags could not be saved. Each name must be unique in its list.";
+    $("notice").textContent = $("page-error").hidden ? message : "";
     if (!$("editor").hidden) {
       $("edit-error").textContent = message;
       show("edit-error", true);
@@ -213,6 +213,7 @@ async function run(action) {
 }
 async function load() {
   show("page-error", false);
+  document.querySelector(".jds-masthead").hidden = !state.timeZone;
   try {
     const [tasks, lists, preferences, calendar] = await Promise.all([
       api("GET", "/tasks"),
@@ -241,7 +242,8 @@ async function load() {
     render();
     $("notice").textContent = "";
   } catch (error) {
-    show("page-error", true);
+    // A failed refresh keeps the tasks already on screen.
+    show("page-error", !state.timeZone);
     throw error;
   }
 }
@@ -345,6 +347,7 @@ function renderBand() {
   const lede = document.querySelector(".jds-masthead__lede");
   lede.textContent = detail;
   lede.hidden = !detail;
+  document.querySelector(".jds-masthead").hidden = false;
 }
 function render() {
   const tasks = filters.apply(state.tasks, state.lists, state.timeZone);
@@ -355,6 +358,11 @@ function render() {
   result.replaceChildren();
   result.className = grid ? "tasks-matrix" : "tasks-groups";
   show("empty", tasks.length === 0);
+  const narrowed = filters.active() && state.tasks.length > 0;
+  document.querySelector("#empty .jds-empty__title").textContent = narrowed
+    ? "No tasks match"
+    : "No tasks yet";
+  document.querySelector("#empty .jds-empty__actions").hidden = !narrowed;
   const tracked = trackingNote(assistantTrackedCount(tasks), state.assistantName);
   $("tracking-note").textContent = tracked;
   show("tracking-note", tracked !== "");

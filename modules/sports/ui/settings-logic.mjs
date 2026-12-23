@@ -26,7 +26,7 @@ export const PREVIEW_REJECTION_COPY = {
   policy:
     "That site redirects somewhere else, so we can't add it. Try the address it sends you to.",
   invalid_input: "That doesn't look like a publication we can check — try a homepage link.",
-  unreachable: "We couldn't reach that site. Check the address and try again.",
+  unreachable: "That site could not be reached. Check the address and try again.",
   not_https: "Only HTTPS links or bare domains are accepted.",
   not_found: "That subreddit doesn't exist.",
   auth_required: "That subreddit is private or restricted, so Moss can't read it.",

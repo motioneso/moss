@@ -192,9 +192,7 @@ export function mountSportsPage({ root, api, ctx }) {
       "div",
       { class: "sp-choice" },
       h("span", { class: "sp-choice__name" }, `Saved as ${savedName}`),
-      loaded
-        ? choices
-        : h("span", { class: "jds-hint" }, "The team list isn't available right now."),
+      loaded ? choices : h("span", { class: "jds-hint" }, "The team list could not be loaded"),
       failed
     );
   }

@@ -121,9 +121,12 @@ pub fn ReadFailure(
     } else {
         "calendar"
     };
+    let retry = move || {
+        view! {<Button variant=ButtonVariant::Secondary size=if retained {ButtonSize::Small} else {ButtonSize::Medium} on_click=Callback::new(move |_|on_retry.run(()))>"Try again"</Button>}
+    };
     view! {<div class=if retained {"cal-failure cal-failure--retained"} else {"cal-failure"} role="alert">
-        {if retained {view!{<p class="jds-hint jds-hint--error">{if settings_page {"Your settings could not be refreshed."} else {"Your calendar could not be refreshed. Previously loaded events are still shown."}}</p>}.into_any()} else {view!{<EmptyState title=format!("Could not load your {name}") description=""/>}.into_any()}}
-        <Button variant=ButtonVariant::Secondary size=ButtonSize::Small on_click=Callback::new(move |_|on_retry.run(()))>"Try again"</Button>
+        {if retained {view!{<p class="jds-hint jds-hint--error">{if settings_page {"Your settings could not be refreshed."} else {"Your calendar could not be refreshed. Previously loaded events are still shown."}}</p>}.into_any()} else {view!{<EmptyState title=format!("Your {name} could not be loaded") description="">{retry()}</EmptyState>}.into_any()}}
+        {retained.then(retry)}
     </div>}
 }
 

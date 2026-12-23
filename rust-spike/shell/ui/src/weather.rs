@@ -59,7 +59,7 @@ pub fn HeroWeather() -> impl IntoView {
         Phase::Unavailable => view! {
             <div class="today-hero__weather" id="weather">
                 <p class="cmd-empty" role="status">
-                    "Weather isn't available right now. "
+                    "Weather could not be loaded. "
                     <a href=WEATHER_SETTINGS>"Weather settings"</a>
                 </p>
             </div>

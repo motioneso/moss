@@ -167,10 +167,9 @@ const meta = (headline, feedbackHtml, label = kicker(headline)) => {
 
 const titleLink = (headline) => extLink(headline, "jds-story-title", esc(headline.title));
 
-export function emptyState({ icon, title, sub, actions }) {
+export function emptyState({ title, sub, actions }) {
   return (
     `<div class="jds-empty">` +
-    (icon ? `<span class="jds-empty__mark">${icon}</span>` : "") +
     `<div class="jds-empty__title">${title}</div>` +
     (sub ? `<div class="jds-empty__sub">${esc(sub)}</div>` : "") +
     (actions ? `<div class="jds-empty__actions">${actions}</div>` : "") +
@@ -289,14 +288,12 @@ export function emptyPage({ data, filter, labelFor }) {
   const choose = `<a class="jds-btn jds-btn--secondary" href="${SETTINGS_PATH}" data-nav="${SETTINGS_PATH}">Choose sources</a>`;
   if (data.enabledSources.length === 0) {
     return emptyState({
-      icon: ICONS.paper,
       title: "<h2>No sources yet</h2>",
       sub: "Pick the publications you read.",
       actions: choose
     });
   }
   return emptyState({
-    icon: ICONS.paper,
     title: data.degraded ? "<h2>Your sources did not respond</h2>" : "<h2>No stories yet</h2>",
     actions: RETRY
   });

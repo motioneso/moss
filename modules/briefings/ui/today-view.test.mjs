@@ -45,8 +45,8 @@ test("nothing to show hides the section, a run with no rows says caught up", () 
 });
 
 test("a failed save shows the error and keeps the buttons", () => {
-  const html = sectionHtml({ ...ready([row()]), error: "Could not save that. Try again." });
-  assert.match(html, /Could not save that/);
+  const html = sectionHtml({ ...ready([row()]), error: "That could not be saved. Try again." });
+  assert.match(html, /That could not be saved/);
   assert.match(html, /data-act="accept"/);
 });
 
@@ -81,7 +81,7 @@ test("a handled email shows its state and Undo, and an error shows its text", ()
       catchState: {
         marks: { c0: { status: "added" }, c1: { status: "dismissed" } },
         expanded: true,
-        failed: "That did not save. Try again."
+        failed: "That could not be saved. Try again."
       }
     },
     "en"
@@ -89,7 +89,7 @@ test("a handled email shows its state and Undo, and an error shows its text", ()
   assert.match(html, /Added to your tasks/);
   assert.match(html, /Dismissed/);
   assert.equal((html.match(/data-catch="undo"/g) ?? []).length, 2);
-  assert.match(html, /That did not save/);
+  assert.match(html, /That could not be saved/);
   assert.doesNotMatch(html, /Show \d+ more/);
 });
 

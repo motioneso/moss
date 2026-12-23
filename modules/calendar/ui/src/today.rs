@@ -169,9 +169,9 @@ pub fn Today() -> impl IntoView {
                     <Button size=ButtonSize::Small on_click=open>{move||if state.get().is_some_and(|s|s.automatic) {"Adjust task blocks"} else {"Review task blocks"}}</Button>
                 </Show>
             </SectionHead>
-            {move||open_failed.get().then(||view! {<p class="jds-hint jds-hint--error" role="alert">"Task blocks couldn't open. Try again."</p>})}
+            {move||open_failed.get().then(||view! {<p class="jds-hint jds-hint--error" role="alert">"Task blocks could not be opened. Try again."</p>})}
             <Show when=move||state.get().is_some() fallback=move|| {
-                if failed.get() {view! {<div class="jds-empty" role="alert" data-error-code="calendar_today_unavailable"><div class="jds-empty__title">"Your day could not be loaded"</div><div class="jds-empty__actions"><Button disabled=busy on_click=Callback::new(move |_|refresh.run(()))>"Try again"</Button></div></div>}.into_any()}
+                if failed.get() {view! {<div class="jds-empty" role="alert" data-error-code="calendar_today_unavailable"><div class="jds-empty__title">"Your day could not be loaded"</div><div class="jds-empty__actions"><Button variant=ButtonVariant::Secondary disabled=busy on_click=Callback::new(move |_|refresh.run(()))>"Try again"</Button></div></div>}.into_any()}
                 else {view! {<div class="jds-load" role="status">"Loading your day"</div>}.into_any()}
             }><LoadedToday state=state busy=busy refresh=refresh /></Show>
         </section>

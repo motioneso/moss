@@ -98,7 +98,7 @@ export function padModel(api, changed = () => {}) {
           state.error =
             error.status === 413
               ? "Your pad is full. Remove some text and try again."
-              : "Couldn't save. Your text is kept here. Try again.";
+              : "That could not be saved. Your text is kept here. Try again.";
         }
       }
     })();

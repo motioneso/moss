@@ -3,7 +3,7 @@ use crate::{
     views::SettingsForm,
 };
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::EmptyState;
+use moss_module_ui::{Button, ButtonVariant, EmptyState};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -105,11 +105,15 @@ pub fn EmailSettings() -> impl IntoView {
     view! {
         <main class="jds-page jds-page--settings">
             {move || (settings.get().is_none() && !load_failed.get()).then(|| view! {
-                <p class="jds-hint" role="status">"Loading email settings"</p>
+                <p class="jds-load" role="status">"Loading email settings"</p>
             })}
             {move || load_failed.get().then(|| view! {
-                <div role="alert"><EmptyState title="Email settings could not be loaded"
-                    description="Reload the page to try again."/></div>
+                <div role="alert"><EmptyState title="Email settings could not be loaded">
+                    <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| {
+                        load_failed.set(false);
+                        refresh();
+                    })>"Try again"</Button>
+                </EmptyState></div>
             })}
             {move || refresh_failed.get().then(|| view! {
                 <p class="jds-hint jds-hint--error" role="alert">

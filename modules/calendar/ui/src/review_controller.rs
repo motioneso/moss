@@ -106,7 +106,7 @@ impl Controller {
                                 _ => "The saved plan changed. Choices kept; review and save again.",
                             }
                         } else {
-                            "Calendar changes couldn't finish. Your choices are kept. Try again."
+                            "Calendar changes could not be saved. Your choices are kept. Try again."
                         }
                         .into(),
                     );

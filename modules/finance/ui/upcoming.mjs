@@ -85,7 +85,7 @@ export function upcomingView(s) {
   const head = `<div class="jds-toolbar">${stepper({ label: monthLabel(s.month), prev: "bill-prev", next: "bill-next" })}</div>`;
   const message = s.message ? note("info", s.message) : "";
   if (s.error) {
-    return `${head}${errorState("Bills could not be loaded", button("Try again", { act: "bill-reload" }))}`;
+    return `${head}${errorState("Bills could not be loaded", button("Try again", { act: "bill-reload", size: "md" }))}`;
   }
   const v = s.data;
   if (!v) return `${head}${loadingLine("Loading bills")}`;

@@ -122,7 +122,7 @@ const PREVIEW_REJECTION_COPY = {
   redirected:
     "That site redirects somewhere else, so we can't add it. Try the address it sends you to.",
   invalid_input: "That doesn't look like a source we can check — try a homepage link.",
-  unreachable: "We couldn't reach that site. Check the address and try again.",
+  unreachable: "That site could not be reached. Check the address and try again.",
   not_https: "Only HTTPS links or bare domains are accepted.",
   blocked: "That site doesn't allow automatic access, so we can't add it.",
   rate_limited: REDDIT_RATE_LIMIT,

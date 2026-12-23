@@ -32,11 +32,6 @@
   padding-top: var(--space-1);
 }
 
-/* A settings page with nothing but one message keeps the line its sections would draw. */
-.jds-page--settings > .jds-empty:only-child {
-  border-top: 1px solid var(--accent-rule);
-}
-
 /* Home band: one live fact, one supporting line, the view control beside them. */
 .jds-masthead--field.jds-masthead--compact {
   margin: 0;

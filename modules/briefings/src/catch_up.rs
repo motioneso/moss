@@ -9,7 +9,7 @@ use moss_module_sdk::{Host, Response, Result, RouteRequest};
 use serde_json::{json, Value};
 
 /// Matches the copy the TypeScript Today screen shows for a failed save.
-pub const ACTION_FAILED: &str = "That did not save. Try again.";
+pub const ACTION_FAILED: &str = "That could not be saved. Try again.";
 const NOT_FOUND_CODE: &str = "catch_up_entry_not_found";
 
 struct Target {

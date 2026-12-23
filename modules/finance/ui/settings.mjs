@@ -40,7 +40,10 @@ function changeRow(change) {
 
 function view() {
   if (state.error)
-    return errorState("Settings could not be loaded", button("Try again", { act: "reload" }));
+    return errorState(
+      "Settings could not be loaded",
+      button("Try again", { act: "reload", size: "md" })
+    );
   if (!state.setup) return loadingLine("Loading settings");
   const { tiers, keysConfigured } = state.setup;
   const names = new Map(state.categories.map((c) => [c.id, c.name]));
