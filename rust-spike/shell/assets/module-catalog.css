@@ -192,12 +192,54 @@
 .catalog-permissions > li:last-child {
   border-bottom: 0;
 }
-.catalog-permissions strong {
-  font-weight: var(--weight-medium);
+.catalog-permissions summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  list-style: none;
+  cursor: pointer;
+}
+.catalog-permissions summary::-webkit-details-marker {
+  display: none;
+}
+.catalog-permissions summary::after {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-right: var(--space-1);
+  border: solid var(--text-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.catalog-permissions details[open] > summary::after {
+  transform: translateY(1px) rotate(-135deg);
+}
+.catalog-permissions details[open] > summary {
+  margin-bottom: var(--space-2);
+}
+.catalog-permissions details > p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
 }
 .catalog-progress {
   margin: 0;
-  padding-left: var(--space-5);
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.catalog-progress > [aria-current] {
+  color: var(--text);
+}
+.catalog-install > .jds-btn {
+  justify-self: start;
+}
+.catalog-install > .jds-setting-section__title + .jds-caption {
+  margin-top: calc(-1 * var(--space-4));
 }
 
 .catalog-trust-fields {

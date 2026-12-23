@@ -80,6 +80,19 @@ dialog.jds-dialog {
 dialog.jds-dialog::backdrop {
   background: var(--scrim);
 }
+/* A long dialog keeps its title and buttons in view. Only the middle scrolls. */
+dialog.jds-dialog[open]:has(> .jds-dialog__body) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+dialog.jds-dialog[open] > :is(.jds-dialog__head, .jds-dialog__foot) {
+  flex-shrink: 0;
+}
+dialog.jds-dialog[open] > .jds-dialog__body {
+  min-height: 0;
+  overflow-y: auto;
+}
 .jds-dialog--scroll-body {
   display: flex;
   flex-direction: column;
@@ -144,7 +157,7 @@ dialog.jds-dialog::backdrop {
   line-height: var(--leading-normal);
 }
 .jds-dialog__body {
-  padding: var(--space-1) var(--space-6) 0;
+  padding: var(--space-1) var(--space-6);
 }
 .jds-dialog__body > p {
   margin: 0;

@@ -250,7 +250,7 @@ pub fn ModuleInstall() -> impl IntoView {
                             <div class="jds-dialog__head"><h2 class="jds-dialog__title">{format!("Install {}",name)}</h2><p class="jds-dialog__desc">{meta}</p></div>
                             <div class="jds-dialog__body catalog-install">
                                 <section class="catalog-dialog-section"><h3>{format!("Allow {} to",name)}</h3>
-                                {if package.permissions.is_empty(){view!{<p>"No extra permissions."</p>}.into_any()}else{view!{<ul class="catalog-permissions">{package.permissions.into_iter().map(|p|view!{<li><strong>{p.headline}</strong>{p.details.into_iter().map(|d|view!{<p>{d}</p>}).collect_view()}</li>}).collect_view()}</ul>}.into_any()}}
+                                {if package.permissions.is_empty(){view!{<p>"No extra permissions"</p>}.into_any()}else{view!{<module_catalog::Permissions list=package.permissions/>}.into_any()}}
                                 </section>
                                 {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
                             </div>

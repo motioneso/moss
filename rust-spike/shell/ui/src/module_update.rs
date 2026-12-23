@@ -131,7 +131,7 @@ pub fn ModuleUpdate() -> impl IntoView {
                         <div class="jds-dialog__body catalog-install">
                             <div class="catalog-actions">{package.urgent.then(||view!{<Badge tone=BadgeTone::Amber>"Urgent"</Badge>})}{(!package.new_migrations.is_empty()).then(||view!{<Badge>"Data update"</Badge>})}</div>
                             <section class="catalog-dialog-section"><h3>"What’s new"</h3><p>{package.changelog}</p></section>
-                            <section class="catalog-dialog-section"><h3>"New permission"</h3>{if package.permissions.is_empty(){view!{<p>"No new permissions."</p>}.into_any()}else{view!{<ul class="catalog-permissions">{package.permissions.into_iter().map(|p|view!{<li><strong>{p.headline}</strong>{p.details.into_iter().map(|d|view!{<p>{d}</p>}).collect_view()}</li>}).collect_view()}</ul>}.into_any()}}</section>
+                            <section class="catalog-dialog-section"><h3>"New permissions"</h3>{if package.permissions.is_empty(){view!{<p>"None"</p>}.into_any()}else{view!{<module_catalog::Permissions list=package.permissions/>}.into_any()}}</section>
                             {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
                         </div>
                         <div class="jds-dialog__foot"><Button variant=ButtonVariant::Quiet disabled=pending on_click=skip>"Skip"</Button><Button disabled=pending on_click=execute>"Update"</Button></div>

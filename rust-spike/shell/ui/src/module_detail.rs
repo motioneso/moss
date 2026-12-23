@@ -95,7 +95,7 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
                 {(can_manage && is_installed && !local && module.update_available).then(||view!{<a class="jds-btn jds-btn--primary jds-btn--sm" href=format!("{}&screen=update",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Review update"</a>})}
                 {(local || module.status == "Blocked" || module.status == "Registry warning").then(||view!{<a class="jds-btn jds-btn--secondary jds-btn--sm" href=format!("{}&screen=trust",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>{if local {"Local provenance"}else{"Registry notice"}}</a>})}
                 {(can_manage && is_installed && !local).then(||view!{<Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=pending on_click=Callback::new(move |_| pin(()))>{pin_label}</Button>})}
-                {(can_manage && !local).then(||view!{<a class="jds-btn jds-btn--secondary jds-btn--sm" href=format!("{}&screen=restore",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Restore"</a>})}
+                {(can_manage && !local).then(||view!{<a class=if is_installed {"jds-btn jds-btn--secondary jds-btn--sm"} else {"jds-btn jds-btn--quiet jds-btn--sm"} href=format!("{}&screen=restore",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Restore"</a>})}
                 {(can_manage && is_installed && !local).then(||view!{<a class="jds-btn jds-btn--quiet jds-btn--sm" href=format!("{}&screen=remove",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Remove"</a>})}
             </div>
             <StoredActionStatus key=pin_key.get_value()
