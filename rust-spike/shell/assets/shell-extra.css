@@ -475,3 +475,39 @@ moss-goals-today:not([hidden]) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Sign-in, sign-up and owner setup share one centred card under the Moss mark. */
+.auth-card {
+  display: grid;
+  gap: var(--space-5);
+  width: min(400px, 100%);
+}
+.auth-brand {
+  justify-content: center;
+  padding: 0;
+}
+.auth-brand__bar {
+  fill: var(--gold);
+}
+.auth-card .auth-panel {
+  gap: var(--space-5);
+  width: 100%;
+  padding: var(--space-6);
+}
+.auth-card :is(#status, .auth-link) {
+  margin: 0;
+}
+.auth-card :is(form[hidden], .auth-link[hidden], #status:empty) {
+  display: none;
+}
+.auth-card .auth-link {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.auth-card .auth-link:not([hidden]) ~ .auth-link {
+  margin-top: calc(-1 * var(--space-3));
+  padding-top: 0;
+  border-top: 0;
+}

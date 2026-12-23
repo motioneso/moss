@@ -10,44 +10,53 @@
   </head>
   <body>
     <main class="auth-screen">
-      <section class="auth-panel" aria-labelledby="auth-title">
-        <div>
-          <p class="jds-eyebrow">Moss</p>
-          <h1 id="auth-title">Sign in</h1>
-          <p>Your Moss, wherever you are.</p>
+      <div class="auth-card">
+        <div class="brand-lockup auth-brand">
+          <span class="brand-mark"
+            ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="4" y="5.5" width="13" height="3" rx="1.5" fill="currentColor" />
+              <rect class="auth-brand__bar" x="4" y="10.5" width="16" height="3" rx="1.5" />
+              <rect x="4" y="15.5" width="9" height="3" rx="1.5" fill="currentColor" /></svg
+          ></span>
+          <span class="brand-wordmark">Moss</span>
         </div>
-        <form class="auth-form" id="sign-in">
-          <div class="jds-field">
-            <label class="jds-label" for="email">Email</label
-            ><input
-              class="jds-input"
-              id="email"
-              name="email"
-              type="email"
-              autocomplete="email"
-              required
-            />
-          </div>
-          <div class="jds-field">
-            <label class="jds-label" for="password">Password</label
-            ><input
-              class="jds-input"
-              id="password"
-              name="password"
-              type="password"
-              autocomplete="current-password"
-              maxlength="128"
-              required
-            />
-          </div>
-          <p id="status" role="status" aria-live="polite"></p>
-          <button class="jds-btn jds-btn--primary" type="submit">Sign in</button>
-        </form>
-        <p id="sign-up-link" hidden>New here? <a href="/sign-up">Create an account</a>.</p>
-        <p id="setup-link" hidden>
-          First time on this computer? <a href="/setup">Create owner account</a>.
-        </p>
-      </section>
+        <section class="auth-panel" aria-labelledby="auth-title">
+          <h1 id="auth-title">Sign in</h1>
+          <form class="jds-form" id="sign-in">
+            <div class="jds-field">
+              <label class="jds-label" for="email">Email</label
+              ><input
+                class="jds-input"
+                id="email"
+                name="email"
+                type="email"
+                autocomplete="email"
+                required
+              />
+            </div>
+            <div class="jds-field">
+              <label class="jds-label" for="password">Password</label
+              ><input
+                class="jds-input"
+                id="password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                maxlength="128"
+                required
+              />
+            </div>
+            <p class="jds-hint" id="status" role="status" aria-live="polite"></p>
+            <button class="jds-btn jds-btn--primary" type="submit">Sign in</button>
+          </form>
+          <p class="auth-link" id="sign-up-link" hidden>
+            New here? <a href="/sign-up">Create an account</a>
+          </p>
+          <p class="auth-link" id="setup-link" hidden>
+            First time on this computer? <a href="/setup">Create owner account</a>
+          </p>
+        </section>
+      </div>
     </main>
   </body>
 </html>

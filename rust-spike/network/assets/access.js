@@ -1,14 +1,13 @@
 /* global document, location, window */
 "use strict";
 const status = document.getElementById("status");
-const say = (message) => {
-  status.setAttribute("role", "status");
+const show = (role, message) => {
+  status.setAttribute("role", role);
+  status.classList.toggle("jds-hint--error", role === "alert");
   status.textContent = message;
 };
-const sayAlert = (message) => {
-  status.setAttribute("role", "alert");
-  status.textContent = message;
-};
+const say = (message) => show("status", message);
+const sayAlert = (message) => show("alert", message);
 const firewallReasons = {
   unknown: "Could not confirm the firewall change. Try again.",
   firewall_service_unavailable: "Reinstall Moss or restart the firewall.",
@@ -71,7 +70,7 @@ for (const id of ["sign-in", "setup", "sign-up"]) {
     event.preventDefault();
     const button = form.querySelector("button");
     button.disabled = true;
-    say(id === "sign-in" ? "Signing in…" : "Creating your account…");
+    say(id === "sign-in" ? "Signing in" : "Creating your account");
     try {
       await call(
         `/api/auth/${id === "sign-in" ? "sign-in" : "sign-up"}/email`,
@@ -87,7 +86,7 @@ for (const id of ["sign-in", "setup", "sign-up"]) {
         button.disabled = false;
       } else location.assign(id === "setup" ? "/settings/ai?setup=1" : "/today");
     } catch (error) {
-      say(error.message);
+      sayAlert(error.message);
       button.disabled = false;
     }
   });
@@ -106,7 +105,6 @@ if (document.getElementById("sign-up") || document.getElementById("sign-up-link"
       if (!form) return;
       if (open) {
         form.hidden = false;
-        form.classList.add("auth-form");
         say("");
       } else {
         form.remove();
@@ -123,15 +121,8 @@ if (document.getElementById("setup") || document.getElementById("setup-link")) {
       const form = document.getElementById("setup");
       if (form) {
         if (complete) form.remove();
-        else {
-          form.hidden = false;
-          form.classList.add("auth-form");
-        }
-        say(
-          complete
-            ? "Moss already has an owner. Go back and sign in."
-            : "This account will be the first administrator."
-        );
+        else form.hidden = false;
+        say(complete ? "Moss already has an owner. Go back and sign in." : "");
       }
       const link = document.getElementById("setup-link");
       if (link) link.hidden = complete;
@@ -314,9 +305,8 @@ if (sharing) {
       confirmBox.showModal();
     } else put(false);
   });
-  document.getElementById("cancel").addEventListener("click", () => {
-    confirmBox.close();
-  });
+  for (const id of ["cancel", "close-confirm"])
+    document.getElementById(id).addEventListener("click", () => confirmBox.close());
   const start = () => {
     confirmBox.close();
     put(true);
