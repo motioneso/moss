@@ -143,6 +143,19 @@ impl<'a> Run<'a> {
         if text(a, "kind") != "recipe" {
             return Err("the artifact is not a recipe");
         }
+        if let Some(t) = a["task"].as_str() {
+            if by_id(&snap, "tasks", t).is_none_or(|t| text(t, "place") != o.space) {
+                return Err("the artifact's task is outside the space");
+            }
+        }
+        // A reply goes to whichever agent published the artifact, wherever that agent works.
+        let folder = place.get("where").or_else(|| place.get("cwd")).and_then(Value::as_str).unwrap_or_default();
+        if self.selected("proof") && self.svc.kept_in(&o.artifact, folder).await != Ok(true) {
+            return Err("the artifact was not published by a scratch task's agent");
+        }
+        if self.selected("start-coordinator") && place.pointer("/assistantTab/live") == Some(&json!(true)) {
+            return Err("the coordinator is already running");
+        }
         Ok(())
     }
 
@@ -320,19 +333,25 @@ impl<'a> Run<'a> {
         until!(self, 120, "the worker was not working", (self.working(&key).await == Some(true)).then_some(()));
         let mark = format!("{} held", self.nonce);
         let words = format!("{mark}: run `sleep 300`, then reply ok.");
+        let before = ids(&self.messages(&key).await.ok_or("the chat could not be read")?);
         let sent = self.act(json!({"type": "send", "chat": key, "text": words, "hold": true})).await?;
         if sent["waiting"] != json!(true) {
             return Err("the message was not held");
         }
-        if self.delivered(&key, &mark).await.is_some() {
+        until!(self, 300, "the held message never arrived", self.delivered(&key, &mark).await);
+        if !after_the_turn(&self.messages(&key).await.ok_or("the chat could not be read")?, &before, &mark) {
             return Err("the held message went in during the turn");
         }
-        until!(self, 300, "the held message never arrived", self.delivered(&key, &mark).await);
         Ok("held while working, delivered after the turn".into())
     }
 
     async fn stop(&self) -> R {
         let key = self.worker()?;
+        // Without the held message the first sleep could end by itself and read as stopped.
+        if self.delivered(&key, &format!("{} held", self.nonce)).await.is_none() {
+            self.idle(&key).await?;
+            self.say(&key, format!("{}: run `sleep 300`, then reply ok.", self.nonce)).await?;
+        }
         until!(self, 90, "the worker was not working", (self.working(&key).await == Some(true)).then_some(()));
         self.act(json!({"type": "stop", "chat": key})).await?;
         // Well inside the worker's 300 s sleep, so the turn cannot just have ended.
@@ -376,8 +395,15 @@ impl<'a> Run<'a> {
         if file.exists() {
             return Err("the command ran before the answer");
         }
+        let before = ids(&self.messages(&key).await.ok_or("the chat could not be read")?);
         self.act(json!({"type": "answer", "question": card, "choice": 1})).await?;
         until!(self, 60, "the permission card stayed", self.card_gone(&card).await);
+        until!(self, 120, "the agent never said it was refused", {
+            let m = self.messages(&key).await.unwrap_or_default();
+            m.iter()
+                .any(|m| text(m, "who") == "agent" && !before.contains(&m["id"]) && text(m, "text").to_lowercase().contains("refused"))
+                .then_some(())
+        });
         self.idle(&key).await?;
         if file.exists() {
             return Err("the denied command ran");
@@ -456,7 +482,7 @@ impl<'a> Run<'a> {
 
     async fn proof(&self) -> R {
         let evidence = self.act(json!({"type": "evidence", "task": self.opts.accept_task})).await?;
-        if evidence.as_object().is_none_or(|o| o.is_empty()) {
+        if evidence.pointer("/evidence/summary").and_then(Value::as_str).is_none_or(str::is_empty) {
             return Err("the proof read back empty");
         }
         let id = &self.opts.artifact;
@@ -501,13 +527,28 @@ impl<'a> Run<'a> {
     }
 
     async fn close(&self) -> R {
-        let ids = [self.made()?, self.second.as_deref().ok_or("needs the reorder case")?];
-        for id in ids {
+        let mut made = vec![self.made()?];
+        made.extend(self.second.as_deref());
+        for id in &made {
             self.act(json!({"type": "close", "chat": format!("{id}/worker")})).await?;
             until!(self, 60, "a closed task is not Done", (self.status(id).await == "done").then_some(()));
         }
-        Ok(format!("{} and {} are Done", ids[0], ids[1]))
+        Ok(format!("{} Done", made.join(" and ")))
     }
+}
+
+pub(super) fn ids(messages: &[Value]) -> Vec<Value> {
+    messages.iter().map(|m| m["id"].clone()).collect()
+}
+
+/// Whether the message with `mark` sits below the agent's "done", which ends the turn it was held in.
+pub(super) fn after_the_turn(messages: &[Value], before: &[Value], mark: &str) -> bool {
+    let Some(at) = messages.iter().position(|m| text(m, "text").contains(mark) && m["waiting"] != json!(true)) else {
+        return false;
+    };
+    messages[..at]
+        .iter()
+        .any(|m| text(m, "who") == "agent" && !before.contains(&m["id"]) && text(m, "text").trim().to_lowercase().starts_with("done"))
 }
 
 /// The open card in `key`'s chat that offers every label and mentions `about`. An agent can hold

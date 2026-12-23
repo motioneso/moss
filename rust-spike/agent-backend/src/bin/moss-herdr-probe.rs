@@ -245,7 +245,7 @@ async fn main() {
                 println!("{{\"ok\":true}}");
                 Ok(true)
             }
-"headless" => headless::main(&args).await,
+            "headless" => headless::main(&args).await,
             _ => Err("usage: moss-herdr-probe overview|chat <key>|parity|stability [n] [wait]|send <key> <text> --space <id>|accept <ref> --space <id>|headless --space <id> ...".into()),
         }
     }

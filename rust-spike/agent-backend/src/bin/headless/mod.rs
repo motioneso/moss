@@ -64,6 +64,8 @@ pub trait Svc: Send + Sync {
     async fn health(&self) -> Result<Value, ()>;
     async fn snapshot(&self) -> Result<Value, ()>;
     async fn chat(&self, key: &str) -> Result<Value, ()>;
+    /// Whether the artifact was published by an agent of a task kept in `folder`.
+    async fn kept_in(&self, artifact: &str, folder: &str) -> Result<bool, ()>;
     /// Keeps `key`'s chat watched for as long as the returned value lives.
     async fn watch(&self, key: &str) -> Result<Box<dyn Any + Send>, ()>;
     async fn get(&self, path: &str) -> Result<(u16, Vec<u8>), ()>;

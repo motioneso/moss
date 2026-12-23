@@ -1,7 +1,7 @@
 //! The four controls, against a fake service.
 
-use std::any::Any;
 use super::*;
+use std::any::Any;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -10,6 +10,7 @@ struct Fake {
     /// Whether a hold really happens, and what the service claims about it.
     applies: bool,
     reply_ok: bool,
+    kept: bool,
     held: Mutex<bool>,
     title: Mutex<String>,
     writes: AtomicUsize,
@@ -17,7 +18,7 @@ struct Fake {
 
 impl Fake {
     fn new() -> Self {
-        Fake { window: Window::Closed, applies: true, reply_ok: true, held: Mutex::new(false), title: Mutex::new(String::new()), writes: AtomicUsize::new(0) }
+        Fake { window: Window::Closed, applies: true, reply_ok: true, kept: true, held: Mutex::new(false), title: Mutex::new(String::new()), writes: AtomicUsize::new(0) }
     }
 }
 
@@ -60,6 +61,10 @@ impl Svc for Fake {
 
     async fn chat(&self, _: &str) -> Result<Value, ()> {
         Err(())
+    }
+
+    async fn kept_in(&self, _: &str, _: &str) -> Result<bool, ()> {
+        Ok(self.kept)
     }
 
     async fn watch(&self, _: &str) -> Result<Box<dyn Any + Send>, ()> {
@@ -110,6 +115,31 @@ async fn a_task_from_another_space_refuses_and_changes_nothing() {
     let o = Opts { reject_task: "B-1".into(), ..opts(&[]) };
     assert_eq!(run(&fake, &o).await.err(), Some("a named task is outside the space"));
     assert_eq!(fake.writes.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn an_artifact_from_an_outside_agent_refuses_and_changes_nothing() {
+    let fake = Fake { kept: false, ..Fake::new() };
+    assert_eq!(run(&fake, &opts(&[])).await.err(), Some("the artifact was not published by a scratch task's agent"));
+    assert_eq!(fake.writes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn only_a_listed_tasks_agent_counts_as_the_publisher() {
+    let tasks = json!({"tasks": [{"agents": [{"address": "t1"}]}]});
+    assert!(live::published_by(&json!({"publisher": "t1"}), &tasks));
+    assert!(!live::published_by(&json!({"publisher": "t2"}), &tasks));
+    assert!(!live::published_by(&json!({}), &tasks));
+}
+
+#[test]
+fn a_held_message_counts_only_below_the_end_of_the_turn() {
+    let say = |id: u64, who: &str, words: &str| json!({"id": id, "who": who, "text": words});
+    let (held, done) = (say(3, "you", "m held"), say(2, "agent", "Done."));
+    assert!(cases::after_the_turn(&[done.clone(), held.clone()], &[], "m held"));
+    assert!(!cases::after_the_turn(&[held.clone(), done.clone()], &[], "m held"));
+    assert!(!cases::after_the_turn(&[say(1, "agent", "then I reply done"), held.clone()], &[], "m held"));
+    assert!(!cases::after_the_turn(&[done, held], &[json!(2)], "m held"));
 }
 
 #[tokio::test]

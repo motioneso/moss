@@ -1,4 +1,4 @@
-//! The herdr service adapter. All herdr wire shapes stay inside this module.
+//! The herdr service adapter. All herdr wire shapes stay inside this module, apart from the raw reads the headless probe uses.
 
 pub mod actions;
 pub mod chat;

@@ -2,11 +2,13 @@
 
 use super::{Svc, Window};
 use async_trait::async_trait;
+use moss_agent_backend::herdr::snapshot::absolute_folder;
 use moss_agent_backend::herdr::actions::{Actions, HttpActions};
 use moss_agent_backend::herdr::{HerdrConfig, HerdrService, Token};
 use moss_agent_backend::{AgentBackend, BackendError, ChatKey};
 use serde_json::Value;
 use std::any::Any;
+use std::path::PathBuf;
 use std::time::Duration;
 
 const CALL_LIMIT: Duration = Duration::from_secs(90);
@@ -36,6 +38,26 @@ async fn watching(key: &str) -> Result<HerdrService, ()> {
     Ok(service)
 }
 
+/// The JSON one of the person's own command-line tools prints.
+async fn tool(name: &str, args: &[&str]) -> Result<Value, ()> {
+    let bin = format!("{}/.local/bin/{name}", std::env::var("HOME").unwrap_or_default());
+    let out = tokio::process::Command::new(bin).args(args).kill_on_drop(true).output();
+    let out = tokio::time::timeout(CALL_LIMIT, out).await.map_err(drop)?.map_err(drop)?;
+    if !out.status.success() {
+        return Err(());
+    }
+    serde_json::from_slice(&out.stdout).map_err(drop)
+}
+
+/// Whether the artifact's publisher is one of the listed tasks' agents.
+pub(super) fn published_by(artifact: &Value, tasks: &Value) -> bool {
+    let Some(publisher) = artifact["publisher"].as_str().filter(|p| !p.is_empty()) else {
+        return false;
+    };
+    let agents = |t: &'_ Value| t["agents"].as_array().is_some_and(|a| a.iter().any(|a| a["address"] == publisher));
+    tasks["tasks"].as_array().is_some_and(|t| t.iter().any(agents))
+}
+
 /// Only the "no window" failure counts as closed.
 fn window_from(code: Option<i32>, stderr: &str) -> Window {
     match code {
@@ -62,6 +84,15 @@ impl Svc for Live {
     /// A new connection each time. A long-lived watch can keep saying "working" after the agent stopped.
     async fn chat(&self, key: &str) -> Result<Value, ()> {
         watching(key).await?.raw_chat(key).ok_or(())
+    }
+
+    async fn kept_in(&self, artifact: &str, folder: &str) -> Result<bool, ()> {
+        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or(())?;
+        let folder = absolute_folder(folder, &home).ok_or(())?;
+        let folder = folder.to_str().ok_or(())?;
+        let shown = tool("herdr-artifact", &["show", artifact, "--json"]).await?;
+        let tasks = tool("herdr-task", &["list", "--json", "--folder", folder]).await?;
+        Ok(published_by(&shown, &tasks))
     }
 
     async fn watch(&self, key: &str) -> Result<Box<dyn Any + Send>, ()> {
