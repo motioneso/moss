@@ -21,7 +21,7 @@ describe("app-map integrity and truthfulness", () => {
   const lifecycleErrorStates = {
     "core.modules.lifecycle_unavailable": {
       file: "module_lifecycle.rs",
-      evidence: ["Change failed", "Snapshot unavailable."],
+      evidence: ["Change failed", "This snapshot is not available."],
       remediationRef: "core.modules.lifecycle_result",
       screenId: "rust-module-restore"
     },
@@ -35,7 +35,7 @@ describe("app-map integrity and truthfulness", () => {
   const trustErrorStates = {
     "core.modules.registry_unavailable": {
       file: "module_registries.rs",
-      evidence: ["Registries unavailable.", "Trust and add"],
+      evidence: ["Registries could not be loaded", "Trust and add"],
       remediationRef: "core.modules.registry_retry",
       screenId: "rust-module-registries"
     },
@@ -47,7 +47,7 @@ describe("app-map integrity and truthfulness", () => {
     },
     "core.modules.trust_unavailable": {
       file: "module_trust.rs",
-      evidence: ["Package details unavailable."],
+      evidence: ["Package details could not be loaded"],
       remediationRef: "core.modules.trust_retry",
       screenId: "rust-module-trust-details"
     },
@@ -199,10 +199,10 @@ describe("app-map integrity and truthfulness", () => {
           "utf8"
         );
         for (const message of [
-          "Could not load notifications.",
-          "Could not refresh notifications. Showing the last loaded list.",
-          "Could not mark this notification read. Try again.",
-          "Could not mark notifications read. Try again.",
+          "Notifications could not be loaded",
+          "Notifications could not be refreshed. ",
+          "This notification could not be marked read.",
+          "The notifications could not be marked read.",
           "Try again"
         ])
           expect(reader).toContain(message);
@@ -273,9 +273,9 @@ describe("app-map integrity and truthfulness", () => {
       "utf8"
     );
     expect(catalogScreen).toContain(
-      'Some(Err(message)) => view!{<EmptyState title="Modules could not be read." description=message'
+      'Some(Err(message)) => view!{<EmptyState title="Modules could not be loaded" description=message'
     );
-    expect(catalogScreen).toMatch(/reload\.run\(\(\)\).*"Retry"/);
+    expect(catalogScreen).toMatch(/reload\.run\(\(\)\).*"Try again"/);
     expect(CORE_APP_ERRORS).toContainEqual(
       expect.objectContaining({
         code: "core.modules.catalog_unavailable",

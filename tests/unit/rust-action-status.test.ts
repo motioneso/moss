@@ -125,7 +125,7 @@ describe("sharing page confirms each change at the switch", () => {
     expect(line("logging-status").text).toMatch(/^Saved \d{1,2}:\d{2}/);
   });
 
-  it("says why logging did not change, resets the switch and offers Retry", async () => {
+  it("says why logging did not change, resets the switch and offers Try again", async () => {
     let refuse = true;
     open("sharing", {
       "GET /api/network": () => ({ body: network }),
@@ -141,7 +141,7 @@ describe("sharing page confirms each change at the switch", () => {
     expect(failed).toMatchObject({
       state: "failed",
       role: "alert",
-      text: "Moss could not change its log level. Retry"
+      text: "Moss could not change its log level. Try again"
     });
     expect((document.getElementById("detailed-logging") as HTMLInputElement).checked).toBe(false);
 
@@ -235,7 +235,7 @@ describe("backups page confirms the schedule at the schedule row", () => {
     expect(line("schedule-status")).toMatchObject({
       state: "failed",
       role: "alert",
-      text: "A restore is running. Retry"
+      text: "A restore is running. Try again"
     });
     expect((document.getElementById("schedule") as HTMLSelectElement).value).toBe("3");
     expect(document.getElementById("status")?.textContent).toBe("");
@@ -386,7 +386,7 @@ describe("backups page checks a new folder, then shows the move", () => {
     expect(line("folder-status")).toMatchObject({
       state: "failed",
       role: "alert",
-      text: "A copied backup did not match the original. Still using the old folder. Retry"
+      text: "A copied backup did not match the original. Still using the old folder. Try again"
     });
     expect(document.querySelector('#folder-status[data-state="done"]')).toBeNull();
   });

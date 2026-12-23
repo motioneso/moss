@@ -385,7 +385,7 @@ try {
       uploadThroughput: -1
     });
     await page.getByRole("button", { name: "Try again", exact: true }).click();
-    await expect(page.getByText("Modules could not be read.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Modules could not be loaded", { exact: true })).toBeVisible();
     await page.screenshot({
       path: join(out, `${role}-${width}-transport-error.png`),
       fullPage: true

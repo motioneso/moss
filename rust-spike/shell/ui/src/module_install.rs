@@ -261,7 +261,7 @@ pub fn ModuleInstall() -> impl IntoView {
                     let changed=saved.result.as_ref().is_some_and(|r| r.message.contains("changed since review"));
                     let message=saved.result.as_ref().map(|r|r.message.clone()).unwrap_or_default();
                     view!{
-                        <h2>{if saved.stage==Stage::Succeeded{format!("{} is ready",package.name)}else{format!("Installing {}",package.name)}}</h2><p class="jds-caption">{meta}</p>
+                        <h2 class="jds-setting-section__title">{if saved.stage==Stage::Succeeded{format!("{} is ready",package.name)}else{format!("Installing {}",package.name)}}</h2><p class="jds-caption">{meta}</p>
                         {if failed {view!{<div role="alert" class="catalog-install"><h3>{if changed{"This package changed. Review it again."}else if message=="The package could not be downloaded."{"Download stopped"}else if message=="The module data could not be set up."{"Data setup stopped"}else{"Install stopped"}}</h3><p>{message}</p><div class="catalog-actions"><Button disabled=pending on_click=Callback::new(move |_|review.run(()))>"Try again"</Button><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button></div></div>}.into_any()}else{
                             view!{<ol class="catalog-progress" aria-label="Install progress" aria-live="polite">{stages(&saved).into_iter().map(|(label,current)|view!{<li class="catalog-row" aria-current=current.then_some("step")><span>{label}</span></li>}).collect_view()}</ol>}.into_any()
                         }}

@@ -589,6 +589,7 @@ test("the screen address carries the page theme and later changes follow on the 
   assert.equal(hash.get("moss-theme"), "canyon");
   assert.equal(hash.get("moss-mode"), "dark");
   assert.equal(hash.get("moss-clock"), "12");
+  assert.equal(frame.style.visibility, "hidden", "nothing shows before the theme is set");
   const sent = [];
   receive({
     source: frame.contentWindow,
@@ -600,6 +601,7 @@ test("the screen address carries the page theme and later changes follow on the 
     },
     ports: [{ postMessage: (value) => sent.push(value), start() {}, close() {} }]
   });
+  assert.equal(frame.style.visibility, "");
   assert.equal(watched.target, themeRoot);
   values["data-theme"] = "light";
   values["data-color-mode"] = "light";

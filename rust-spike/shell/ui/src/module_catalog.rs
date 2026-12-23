@@ -32,7 +32,7 @@ pub async fn read() -> Result<CatalogView, String> {
             .await
             .ok()
             .and_then(|v| v["error"].as_str().map(str::to_owned))
-            .unwrap_or_else(|| "Modules could not be read".into()));
+            .unwrap_or_else(|| "Modules could not be loaded".into()));
     }
     response
         .json()

@@ -54,7 +54,7 @@ async fn write(path: &str, method: &str, body: Value) -> Result<Settings, String
     response
         .json()
         .await
-        .map_err(|_| "AI settings could not be read. Try again.".into())
+        .map_err(|_| "AI settings could not be loaded.".into())
 }
 #[component]
 pub fn AiSettings() -> impl IntoView {
@@ -86,7 +86,7 @@ pub fn AiSettings() -> impl IntoView {
                     status.set(String::new());
                 }
                 Err(_) => {
-                    error.set(Some("AI settings could not be read. Try again.".into()));
+                    error.set(Some("AI settings could not be loaded.".into()));
                     status.set(String::new());
                 }
             }

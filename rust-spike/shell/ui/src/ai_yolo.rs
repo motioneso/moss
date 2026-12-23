@@ -53,7 +53,7 @@ async fn send_json<T: for<'de> Deserialize<'de>>(
     response
         .json()
         .await
-        .map_err(|_| "Auto-approve settings could not be read.".to_string())
+        .map_err(|_| "Auto-approve settings could not be loaded.".to_string())
 }
 
 fn role_label(user: &YoloAdminUser) -> &'static str {

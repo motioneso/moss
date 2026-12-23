@@ -2,7 +2,7 @@
 //!
 //! Admin only. The server refuses members on every route this pane calls.
 
-use crate::pane_head::PaneHead;
+use crate::pane_head::{PaneHead, SectionWait};
 use crate::you_settings::{send_within, Row};
 use gloo_net::http::{Method, Request};
 use leptos::prelude::*;
@@ -435,10 +435,10 @@ pub fn UpdatesPane() -> impl IntoView {
 
     let version_row = move || {
         let Some(current) = row.get() else {
-            return load_error
-                .get()
-                .map(|message| view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> })
-                .into_any();
+            return view! {
+                <SectionWait what="the version" failed=Signal::derive(move || load_error.with(Option::is_some)) />
+            }
+            .into_any();
         };
         let Some(version) = current.version.clone() else {
             return view! {
@@ -515,10 +515,10 @@ pub fn UpdatesPane() -> impl IntoView {
 
     let health_rows = move || {
         let Some(h) = health.get() else {
-            return health_error
-                .get()
-                .map(|message| view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> })
-                .into_any();
+            return view! {
+                <SectionWait what="server health" failed=Signal::derive(move || health_error.with(Option::is_some)) />
+            }
+            .into_any();
         };
         let database = match h.database.bytes {
             Some(bytes) => indicator("ready", format!("Working, {}", size(bytes))).into_any(),

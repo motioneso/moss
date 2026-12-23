@@ -200,6 +200,9 @@ export function connectModuleFrame(
       replyPort.close();
     }
   };
+  const reveal = () => {
+    if (frame.style) frame.style.visibility = "";
+  };
   const connect = (event) => {
     if (
       !live ||
@@ -227,9 +230,11 @@ export function connectModuleFrame(
       });
       tell();
     }
+    reveal();
     hostWindow.removeEventListener("message", connect);
   };
   const onLoad = () => {
+    reveal();
     // postMessage queues a task: the initial document's load may be delivered
     // before its connect message. Either initial ordering is valid; a subsequent
     // load always revokes the one-shot bridge, even if it never connected.
@@ -240,6 +245,7 @@ export function connectModuleFrame(
   hostWindow.addEventListener("message", connect);
   const dispose = () => {
     live = false;
+    reveal();
     themeWatch?.disconnect();
     pending.clear();
     hostWindow.removeEventListener("message", connect);
@@ -279,6 +285,8 @@ export function openModuleFrame(frame, moduleId, verifiedSrc, callbacks) {
       : {})
   }).toString();
   const dispose = connectModuleFrame(frame, moduleId, { ...callbacks, bootstrapToken });
+  // Dark mode would flash light while the screen loads, so it shows once its script has the theme.
+  if (frame.style) frame.style.visibility = "hidden";
   frame.src = url.href;
   return dispose;
 }

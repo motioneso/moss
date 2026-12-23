@@ -35,7 +35,7 @@ export const RUST_MODULE_FEATURES: readonly (AppMapItem & {
     id: "rust-module-management-service",
     runtime: "rust",
     description:
-      "The module management service lists signed sources separately and lets an instance administrator review an exact package before installation. The saved review includes its source, version, digest, capabilities and migrations. Installing checks administrator permission and the reviewed package again. A saved operation reports queued, checking, downloading, verifying, setting up data, activating, success or failure and survives a server restart; repeating a completed operation returns its saved result. Source changes or changed package bytes require a fresh review. On an install that has never seen a registry, an administrator can review and install an optional module cached with the app through the same review and install routes, with the cached source name. The cached bytes must match the digest compiled into the release; a changed or missing cache entry is refused and nothing is installed. After any registry has been added, even one later removed, the review is refused with a plain reason and the module must come from a registry. The install review and result screens use the saved journal. A reload reads the same operation. Fixed failure messages distinguish download, package verification and data setup without exposing internal error details. Retry obtains a fresh review and requires explicit approval again."
+      "The module management service lists signed sources separately and lets an instance administrator review an exact package before installation. The saved review includes its source, version, digest, capabilities and migrations. Installing checks administrator permission and the reviewed package again. A saved operation reports queued, checking, downloading, verifying, setting up data, activating, success or failure and survives a server restart; repeating a completed operation returns its saved result. Source changes or changed package bytes require a fresh review. On an install that has never seen a registry, an administrator can review and install an optional module cached with the app through the same review and install routes, with the cached source name. The cached bytes must match the digest compiled into the release; a changed or missing cache entry is refused and nothing is installed. After any registry has been added, even one later removed, the review is refused with a plain reason and the module must come from a registry. The install review and result screens use the saved journal. A reload reads the same operation. Fixed failure messages distinguish download, package verification and data setup without exposing internal error details. Try again obtains a fresh review and requires explicit approval again."
   },
   {
     moduleId: "core",
@@ -121,14 +121,14 @@ export const RUST_MODULE_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] 
     runtime: "rust",
     scope: "admin",
     description:
-      "Read the saved reason. Restore registry connectivity for a download failure or ask the administrator to repair module data setup, then Retry to review and approve the current package. Changed packages require a new review. For unavailable status, Retry reads the same journal instead of starting new work.",
+      "Read the saved reason. Restore registry connectivity for a download failure or ask the administrator to repair module data setup, then Try again to review and approve the current package. Changed packages require a new review. For unavailable status, Try again reads the same journal instead of starting new work.",
     path: "/settings/modules?module={module}&source={source}&screen=install&operation={operation}"
   },
   {
     id: "core.modules.catalog_retry",
     runtime: "rust",
     description:
-      "Use Retry after a catalog read fails. Offline sources retain verified cached records and installed modules. Unreadable registry configuration shows a notice while installed modules remain usable; no registry configuration at all is a normal state and shows no notice. Ask an administrator to check the configured source if Retry keeps failing. A missing module may be private to another builder. Reopen details for unavailable settings or screenshots; a source must publish valid signed image metadata and matching bytes.",
+      "Use Try again after a catalog read fails. Offline sources retain verified cached records and installed modules. Unreadable registry configuration shows a notice while installed modules remain usable; no registry configuration at all is a normal state and shows no notice. Ask an administrator to check the configured source if Try again keeps failing. A missing module may be private to another builder. Reopen details for unavailable settings or screenshots; a source must publish valid signed image metadata and matching bytes.",
     path: "/settings/modules",
     scope: "user"
   },
@@ -230,7 +230,7 @@ export const RUST_MODULE_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Update review",
     description:
-      "Administrators open Review update from installed module details. The shared dialog shows signed source, old and new version, changelog, only added permissions, and urgent and new migration markers. Update approves the saved digest-bound operation. Skip persists the offered digest. Pin and Unpin remain on details. Reload reads the same review or result. Failed updates report confirmed snapshot restoration; Retry gets a fresh review.",
+      "Administrators open Review update from installed module details. The shared dialog shows signed source, old and new version, changelog, only added permissions, and urgent and new migration markers. Update approves the saved digest-bound operation. Skip persists the offered digest. Pin and Unpin remain on details. Reload reads the same review or result. Failed updates report confirmed snapshot restoration; Try again gets a fresh review.",
     path: "/settings/modules?module={module}&source={source}&screen=update",
     scope: "admin"
   },
@@ -239,7 +239,7 @@ export const RUST_MODULE_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Remove and delete module data",
     description:
-      "Administrators open Remove from installed module details. Remove keeps data for reinstall. Remove and delete data requires the exact module name and warns about all accounts and 30-day snapshot retention. A mismatch disables deletion and is independently refused by the host. The saved result survives reload; refused changes offer Retry.",
+      "Administrators open Remove from installed module details. Remove keeps data for reinstall. Remove and delete data requires the exact module name and warns about all accounts and 30-day snapshot retention. A mismatch disables deletion and is independently refused by the host. The saved result survives reload; refused changes offer Try again.",
     path: "/settings/modules?module={module}&source={source}&screen=remove",
     scope: "admin"
   },
@@ -248,7 +248,7 @@ export const RUST_MODULE_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Restore module snapshot",
     description:
-      "Administrators open Restore from module details, including after removal or deletion. A selector shows snapshot date, reason and version. The dialog shows expiry, the module restored for every account, and replacement of current data. Expired snapshots are unavailable and disable Restore snapshot. The saved host result survives reload; failed reads and changes offer Retry.",
+      "Administrators open Restore from module details, including after removal or deletion. A selector shows snapshot date, reason and version. The dialog shows expiry, the module restored for every account, and replacement of current data. Expired snapshots are unavailable and disable Restore snapshot. The saved host result survives reload; failed reads and changes offer Try again.",
     path: "/settings/modules?module={module}&source={source}&screen=restore",
     scope: "admin"
   },
@@ -266,7 +266,7 @@ export const RUST_MODULE_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Install progress and result",
     description:
-      "The operation URL reads the administrator’s persisted journal, including after reload. Progress advances only when the host reaches real installer boundaries. The result offers Open for modules declaring navigation, otherwise Modules. Download, verification and data setup failures show fixed safe reasons and Retry obtains a fresh review. Status failures offer Retry without starting another install.",
+      "The operation URL reads the administrator’s persisted journal, including after reload. Progress advances only when the host reaches real installer boundaries. The result offers Open for modules declaring navigation, otherwise Modules. Download, verification and data setup failures show fixed safe reasons and Try again obtains a fresh review. Status failures offer Try again without starting another install.",
     path: "/settings/modules?module={module}&source={source}&screen=install&operation={operation}",
     scope: "admin"
   },
@@ -293,7 +293,7 @@ export const RUST_MODULE_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Browse modules",
     description:
-      "Browse searches verified catalog records and filters by source, category and first-party publisher. Empty results offer Clear filters. Loading and failed catalog reads have visible states and Retry.",
+      "Browse searches verified catalog records and filters by source, category and first-party publisher. Empty results offer Clear filters. Loading and failed catalog reads have visible states and Try again.",
     path: "/settings/modules?view=browse",
     scope: "user"
   },
@@ -314,7 +314,7 @@ export const RUST_MODULE_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "On for you",
     description:
-      "The installed row changes only the signed-in account’s own saved module choice. Each change shows Saving, then what changed under the row, settling into Saved with the time until the next change. A refused save puts the switch back and says why, with Retry; a lost connection says Couldn't confirm with Check again. A result that arrives after you leave the page shows as a short notice.",
+      "The installed row changes only the signed-in account’s own saved module choice. Each change shows Saving, then what changed under the row, settling into Saved with the time until the next change. A refused save puts the switch back and says why, with Try again; a lost connection says Couldn't confirm with Check again. A result that arrives after you leave the page shows as a short notice.",
     path: "/settings/modules",
     scope: "user"
   },
@@ -377,7 +377,7 @@ export const RUST_MODULE_ERRORS: readonly CoreAppErrorDeclaration[] = [
     class: "transient",
     remediationRef: "core.modules.lifecycle_result",
     description:
-      "Module or snapshot reads failed, deletion confirmation mismatched, a snapshot expired, or a saved lifecycle change was refused. Retry reads saved status before offering a fresh change; expired snapshots stay unavailable."
+      "Module or snapshot reads failed, deletion confirmation mismatched, a snapshot expired, or a saved lifecycle change was refused. Try again reads saved status before offering a fresh change; expired snapshots stay unavailable."
   },
   {
     code: "core.modules.update_failed",
@@ -385,7 +385,7 @@ export const RUST_MODULE_ERRORS: readonly CoreAppErrorDeclaration[] = [
     class: "transient",
     remediationRef: "core.modules.update_choice_refused",
     description:
-      "An update is unavailable, its review changed, or execution failed. The saved result distinguishes confirmed snapshot recovery from other failures; Retry requests a fresh review before another approval."
+      "An update is unavailable, its review changed, or execution failed. The saved result distinguishes confirmed snapshot recovery from other failures; Try again requests a fresh review before another approval."
   },
   {
     code: "core.modules.install_failed",
@@ -401,7 +401,7 @@ export const RUST_MODULE_ERRORS: readonly CoreAppErrorDeclaration[] = [
     class: "validation",
     remediationRef: "core.modules.install_retry",
     description:
-      "This package changed. Review it again. Retry creates a new digest-bound review and does not reuse the previous approval."
+      "This package changed. Review it again. Try again creates a new digest-bound review and does not reuse the previous approval."
   },
   {
     code: "core.modules.install_status_unavailable",
@@ -409,7 +409,7 @@ export const RUST_MODULE_ERRORS: readonly CoreAppErrorDeclaration[] = [
     class: "transient",
     remediationRef: "core.modules.install_retry",
     description:
-      "Status unavailable. Check again. Retry reads the saved operation, and cannot create a duplicate installation."
+      "Status unavailable. Check again. Try again reads the saved operation, and cannot create a duplicate installation."
   },
   {
     code: "core.modules.catalog_unavailable",

@@ -140,7 +140,7 @@ pub fn ModuleUpdate() -> impl IntoView {
                 let failed=saved.stage==Stage::Failed;
                 let restored=saved.result.as_ref().and_then(|r|r.restored_version.clone());
                 let message=saved.result.map(|r|r.message).unwrap_or_else(||"Updating".into());
-                view!{<h2>{if failed{"Update failed"}else if saved.stage==Stage::Succeeded{"Updated"}else{"Updating"}}</h2><p class="jds-caption">{meta}</p>
+                view!{<h2 class="jds-setting-section__title">{if failed{"Update failed"}else if saved.stage==Stage::Succeeded{"Updated"}else{"Updating"}}</h2><p class="jds-caption">{meta}</p>
                     <div role=if failed{"alert"}else{"status"} class="catalog-install">
                         <p>{message}</p>
                         {restored.map(|version|view!{<p>{format!("{} {} was restored.",package.name,version)}</p>})}

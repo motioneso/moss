@@ -10,7 +10,7 @@ use moss_module_ui::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::pane_head::PaneHead;
+use crate::pane_head::{LoadFailed, PaneHead, SectionWait};
 use crate::you_settings::{busy, send, Row};
 
 const INSTRUCTIONS_DONE: &str = "Instructions saved.";
@@ -276,12 +276,15 @@ pub fn AssistantPane() -> impl IntoView {
             .is_some_and(|s| s.instructions.trim() == instructions.get().trim())
     });
     let yolo_busy = busy(store, "assistant:yolo");
+    let failed = Signal::derive(move || error.with(Option::is_some));
 
     view! {
         <div class="catalog-page you-pane">
             <PaneHead title="Assistant" />
-            {move || error.get().map(|message| view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> })}
-            <section class="jds-setting-section" aria-labelledby="you-voice">
+            <Show when=move || failed.get()>
+                <LoadFailed message="Assistant settings could not be loaded" />
+            </Show>
+            <section class="jds-setting-section" aria-labelledby="you-voice" hidden=failed>
                 <div class="jds-setting-section__head">
                     <h2 id="you-voice" class="jds-setting-section__title">"Name and voice"</h2>
                 </div>
@@ -316,7 +319,7 @@ pub fn AssistantPane() -> impl IntoView {
                         on_check=check />
                 </Row>
             </section>
-            <section class="jds-setting-section" aria-labelledby="you-standing">
+            <section class="jds-setting-section" aria-labelledby="you-standing" hidden=failed>
                 <div class="jds-setting-section__head">
                     <h2 id="you-standing" class="jds-setting-section__title">"Standing instructions"</h2>
                 </div>
@@ -349,7 +352,7 @@ pub fn AssistantPane() -> impl IntoView {
                         on_check=check />
                 </Row>
             </section>
-            <section class="jds-setting-section" aria-labelledby="you-approvals">
+            <section class="jds-setting-section" aria-labelledby="you-approvals" hidden=failed>
                 <div class="jds-setting-section__head">
                     <h2 id="you-approvals" class="jds-setting-section__title">"Approvals"</h2>
                 </div>
@@ -613,10 +616,10 @@ pub fn AlertsPane() -> impl IntoView {
     let loaded = Memo::new(move |_| digest.with(Option::is_some));
     let digest_rows = move || {
         if !loaded.get() {
-            return error
-                .get()
-                .map(|message| view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> })
-                .into_any();
+            return view! {
+                <SectionWait what="the email digest" failed=Signal::derive(move || error.with(Option::is_some)) />
+            }
+            .into_any();
         }
         view! {
             <Row label="Email digest">

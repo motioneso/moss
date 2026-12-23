@@ -124,7 +124,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
         spawn_local(async move {
             match crate::api::get_json::<List>("/api/onboarding/status").await {
                 Ok(v) => agents.set(Some(v.agents)),
-                Err(_) => error.set(Some("AI agents could not be read. Try again.".into())),
+                Err(_) => error.set(Some("AI agents could not be loaded.".into())),
             }
         })
     });
@@ -211,7 +211,7 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
     });
     view! {
         <section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"Sign in with a subscription"</h2></div>
-            <Show when=move ||agents.get().is_none()><p class="jds-load" role="status">"Looking for AI agents"</p></Show>
+            <Show when=move ||agents.get().is_none() && error.get().is_none()><p class="jds-load" role="status">"Looking for AI agents"</p></Show>
             <Show when=move ||agents.get().is_some_and(|v|v.is_empty())><p class="jds-hint">"No AI agents on this server yet"</p></Show>
             <ul class="jds-rows jds-rows--inline">{move ||agents.get().map(|rows|rows.into_iter().map(|agent|{
                 let ready=agent.state=="ready";let missing=agent.state=="not_installed";
@@ -228,16 +228,11 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
         </section>
         <Show when=move ||flow.get().is_some()>
             <Dialog title=move_title(name) on_close=close>
-                <div class="jds-dialog__head"><h3 class="jds-dialog__title">{move ||format!("Sign in to {}",name.get())}</h3></div>
+                <div class="jds-dialog__head"><h2 class="jds-dialog__title">{move ||format!("Sign in to {}",name.get())}</h2></div>
                 <div class="jds-dialog__body catalog-choice">
                     <Show when=move ||flow.get().is_some_and(|v|v.status=="ready") fallback=move ||view!{
-                        {move ||if flow.get().is_some_and(|v|polls(&v)) {
-                            view!{<ol><li>"Open the sign-in page"</li><li>"Enter this code and approve access"</li><li>"Moss finishes by itself"</li></ol>}.into_any()
-                        } else {
-                            view!{<ol><li>"Open the sign-in page"</li><li>"Approve access, then paste the code"</li><li>"Done"</li></ol>}.into_any()
-                        }}
-                        {move ||flow.get().and_then(|v|v.authorization_url).map(|url|view!{<a class="jds-btn jds-btn--secondary" href=url target="_blank" rel="noopener noreferrer">"Open sign-in page"</a>})}
-                        {move ||flow.get().and_then(|v|v.user_code).map(|c|view!{<p>"Your code: "<strong data-testid="device-code">{c}</strong></p>})}
+                        {move ||flow.get().and_then(|v|v.authorization_url).map(|url|view!{<div><a class="jds-btn jds-btn--secondary" href=url target="_blank" rel="noopener noreferrer">"Open sign-in page"</a></div>})}
+                        {move ||flow.get().and_then(|v|v.user_code).map(|c|view!{<div class="jds-field"><span class="jds-label">"Enter this code there"</span><strong class="catalog-code" data-testid="device-code">{c}</strong></div>})}
                         <Show when=move ||flow.get().is_some_and(|v|!polls(&v))>
                             <Field><FormLabel control_id="agent-code">"Sign-in code"</FormLabel><input id="agent-code" class="jds-input" type="password" autocomplete="off" placeholder="Paste the code here" maxlength="4096" prop:value=move ||code.get() on:input=move |e|code.set(event_target_value(&e))/></Field>
                         </Show>

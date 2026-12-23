@@ -110,7 +110,7 @@ pub fn ActivityPane() -> impl IntoView {
                     on_change=Callback::new(move |next| show.set(next)) />
             </div>
             {move || match calls.get() {
-                None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading activity"</p> }.into_any(),
                 Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
                     <EmptyState title="No model calls yet" />
@@ -151,7 +151,7 @@ pub fn WhatsNewPane() -> impl IntoView {
         <div class="catalog-page you-pane">
         <PaneHead title="What's new" />
         {move || match notes.get() {
-            None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
+            None => view! { <p class="jds-load" role="status">"Loading release notes"</p> }.into_any(),
             Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
             Some(Ok(notes)) if notes.groups.is_empty() => view! {
                 <EmptyState title="No release notes yet" />
@@ -221,7 +221,7 @@ pub fn ServerLogPane() -> impl IntoView {
                 <h2 id="server-log" class="jds-setting-section__title">"Recent"</h2>
             </div>
             {move || match events.get() {
-                None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading the server log"</p> }.into_any(),
                 Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
                     <EmptyState title="Nothing logged yet" />

@@ -10,7 +10,7 @@ use moss_module_ui::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::pane_head::{LoadFailed, PaneHead};
+use crate::pane_head::{LoadFailed, PaneHead, SectionWait};
 
 const TIMEOUT_MS: u32 = 15_000;
 
@@ -400,10 +400,10 @@ pub fn ProfilePane() -> impl IntoView {
 
     let locale_rows = move || {
         let Some(view) = locale.get() else {
-            return error
-                .get()
-                .map(|message| view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> })
-                .into_any();
+            return view! {
+                <SectionWait what="time and place" failed=Signal::derive(move || error.with(Option::is_some)) />
+            }
+            .into_any();
         };
         let zone = view.locale.timezone.clone();
         let mut zones = view.zones.clone();
@@ -565,8 +565,8 @@ fn Sessions() -> impl IntoView {
                 on_retry=Callback::new(move |_| end("sessions:others".into(), "/api/me/sessions/others".into(), "Signed out everywhere else"))
                 on_check=Callback::new(move |_| { store.set("sessions:others", ActionState::Idle); load(); }) />
             {move || match sessions.get() {
-                None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-                Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading devices"</p> }.into_any(),
+                Some(Err(_)) => view! { <LoadFailed message="Devices could not be loaded" /> }.into_any(),
                 Some(Ok(list)) => view! {
                     <ul class="jds-rows jds-rows--inline">
                         {list.into_iter().map(|s| {
@@ -759,8 +759,8 @@ pub fn AppearancePane() -> impl IntoView {
         <div class="catalog-page you-pane">
             <PaneHead title="Appearance" />
             {move || match view_state.get() {
-                None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-                Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading appearance"</p> }.into_any(),
+                Some(Err(_)) => view! { <LoadFailed message="Appearance could not be loaded" /> }.into_any(),
                 Some(Ok(state)) => view! {
                     <section class="jds-setting-section" aria-labelledby="you-theme">
                         <div class="jds-setting-section__head">

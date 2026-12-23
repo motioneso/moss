@@ -377,8 +377,8 @@ pub fn PeoplePane() -> impl IntoView {
         <div class="catalog-page you-pane">
             <PaneHead title="People" />
             {move || match split.get() {
-                None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-                Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading people"</p> }.into_any(),
+                Some(Err(_)) => view! { <LoadFailed message="People could not be loaded" /> }.into_any(),
                 Some(Ok((members, waiting))) => view! {
                     <section class="jds-setting-section" aria-labelledby="people-members">
                         <div class="jds-setting-section__head">
@@ -484,8 +484,8 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
                     <h2 id="devices-linked" class="jds-setting-section__title">"Linked"</h2>
                 </div>
                 {move || match devices.get() {
-                    None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-                    Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
+                    None => view! { <p class="jds-load" role="status">"Loading devices"</p> }.into_any(),
+                    Some(Err(_)) => view! { <LoadFailed message="Devices could not be loaded" /> }.into_any(),
                     Some(Ok(list)) if list.is_empty() => view! {
                         <p class="jds-caption">"No devices linked."</p>
                     }.into_any(),

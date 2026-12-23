@@ -74,3 +74,33 @@ pub fn LoadFailed(#[prop(into)] message: String) -> impl IntoView {
         </div>
     }
 }
+
+/// The rows of one section while they load, or a line to load them again when they did not.
+/// `what` is lower case, as in "release notes".
+#[component]
+pub fn SectionWait(what: &'static str, #[prop(into)] failed: Signal<bool>) -> impl IntoView {
+    let capital = what
+        .chars()
+        .next()
+        .map(|first| first.to_uppercase().collect::<String>() + &what[first.len_utf8()..])
+        .unwrap_or_default();
+    view! {
+        <Show
+            when=move || failed.get()
+            fallback=move || view! { <p class="jds-load" role="status">{format!("Loading {what}")}</p> }
+        >
+            <p class="jds-hint jds-hint--error" role="alert">
+                {format!("{capital} could not be loaded. ")}
+                <button
+                    type="button"
+                    class="jds-btn jds-btn--link"
+                    on:click=move |_| {
+                        let _ = window().location().reload();
+                    }
+                >
+                    "Try again"
+                </button>
+            </p>
+        </Show>
+    }
+}

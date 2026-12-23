@@ -118,7 +118,7 @@ pub(crate) fn review(
     let installer = &host.installer;
     if !installer
         .bundled_install_open(access)
-        .map_err(|_| "Modules could not be read; try again")?
+        .map_err(|_| "Modules could not be loaded; try again")?
     {
         return Err(
             "This install has used a module registry, so this module must come from a registry"
