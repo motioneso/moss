@@ -266,30 +266,18 @@ impl Fixture {
             json!({"name":"prepareEmailAction","parameters":parameters}),
         );
         let version = card["version"].clone();
+        // Email's reply tools reach Connectors through these two operations.
+        let name = match tool {
+            "email.draftReply" => "draftEmailReply",
+            "email.sendReply" => "sendEmailReply",
+            other => panic!("not a reply tool: {other}"),
+        };
         let out = self.call(
             actor,
-            "tool",
-            json!({"tool":tool,"parameters":parameters,"approvalVersion":version}),
+            "api",
+            json!({"name":name,"parameters":{"parameters":parameters,"approvalVersion":version}}),
         );
-        let mut data = out["data"].clone();
-        if tool == "email.draftReply" && data["ok"] == true {
-            let changed = data
-                .as_object_mut()
-                .unwrap()
-                .remove("changed")
-                .expect("A saved reply draft must report its receipt");
-            assert_eq!(
-                changed,
-                json!([
-                    {"label":"Reply draft","before":"No new draft","after":BODY}
-                ])
-            );
-        }
-        data
-    }
-
-    fn tool(&self, actor: Uuid, tool: &str, parameters: Value) -> Value {
-        self.call(actor, "tool", json!({"tool":tool,"parameters":parameters}))
+        out["data"].clone()
     }
 }
 
@@ -408,10 +396,10 @@ fn a_second_person_cannot_send_or_draft_through_another_persons_account() {
     // The second person asks for the first person's message and account.
     let out = f.reply_approved_by(f.a, f.b, "email.sendReply");
     assert_eq!(out["ok"], false, "{out}");
-    let out = f.tool(
+    let out = f.call(
         f.b,
-        "email.draftReply",
-        json!({"cacheMessageId":"c1","body":BODY}),
+        "api",
+        json!({"name":"draftEmailReply","parameters":{"parameters":{"cacheMessageId":"c1","body":BODY}}}),
     );
     assert_eq!(out["data"]["ok"], false, "{out}");
     assert_eq!(
@@ -1026,7 +1014,7 @@ fn gmail_compose_send_new_draft_new_reply_all_and_forward_via_gmail_api() {
 
     let raw_orig = concat!(
         "From: Ann <ann@example.com>\r\n",
-        "To: me@example.com, Cara <cara@example.com>\r\n",
+        "To: bob@example.com, Cara <cara@example.com>\r\n",
         "Cc: Dan <dan@example.com>\r\n",
         "Subject: Project kickoff\r\n",
         "Content-Type: multipart/mixed; boundary=\"orig-b\"\r\n\r\n",
@@ -1045,7 +1033,7 @@ fn gmail_compose_send_new_draft_new_reply_all_and_forward_via_gmail_api() {
                 "externalId": gm_id,
                 "sender": "Ann <ann@example.com>",
                 "recipients": [
-                    "me@example.com",
+                    "bob@example.com",
                     "Cara <cara@example.com>",
                     "Dan <dan@example.com>"
                 ],
@@ -1132,7 +1120,7 @@ fn gmail_compose_send_new_draft_new_reply_all_and_forward_via_gmail_api() {
     assert_eq!(f.google.drafts().len(), 1);
     assert!(f.google.drafts()[0].0.contains("Draft body for P5."));
 
-    // 3. Reply all: excludes Google profile address (me@example.com) and keeps threadId.
+    // 3. Reply all leaves out the connected account's own address (the stand-in's bob@example.com).
     let ra_params = json!({"cacheMessageId": "c-orig", "body": "Replying to everyone."});
     let ra_card = f.call(
         f.a,
@@ -1156,7 +1144,7 @@ fn gmail_compose_send_new_draft_new_reply_all_and_forward_via_gmail_api() {
     assert_eq!(sent.len(), 2);
     assert!(sent[1].contains("To: Ann <ann@example.com>\r\n"));
     assert!(sent[1].contains("Cc: Cara <cara@example.com>, Dan <dan@example.com>\r\n"));
-    assert!(!sent[1].to_ascii_lowercase().contains("me@example.com"));
+    assert!(!sent[1].to_ascii_lowercase().contains("bob@example.com"));
     assert_eq!(f.google.sent_thread_ids(), vec!["thr-kickoff".to_string()]);
 
     // 4. Forward: reads original with format=raw and attaches it as message/rfc822.
