@@ -93,7 +93,7 @@ for (const dirtyStatus of [false, true, null]) {
           `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#${dirtyStatus}`
         );
         await settled();
-        await click("#task-results .jds-btn");
+        await click("#task-results .tasks-row-title button");
         if (dirtyStatus !== null) {
           $("title").value = "My draft title";
           $("comment").value = "My draft comment";

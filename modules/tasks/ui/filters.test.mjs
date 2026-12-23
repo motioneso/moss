@@ -9,7 +9,8 @@ test("custom list choices keep New task on a real list, and reset restores open 
   const dom = new JSDOM(`<select id="list-filter"></select><select id="tag-filter"></select>
     <select id="status-filter"><option value="todo">Open</option><option value="all">All</option></select>
     <select id="focus-filter"><option value="">No focus</option></select><div id="active-focus"></div>
-    <input id="search"><div id="list-selection"></div><div id="active-tags"></div>`);
+    <input id="search"><div id="list-selection"></div><div id="active-tags"></div>
+    <ul id="list-index"></ul><details id="list-options"><summary>Filter</summary></details>`);
   const previous = { document: globalThis.document, Option: globalThis.Option };
   globalThis.document = dom.window.document;
   globalThis.Option = dom.window.Option;

@@ -1,5 +1,14 @@
 # Tasks package changes
 
+## 0.1.13
+
+- The Tasks screen opens with what is overdue and due today, keeps lists in an index beside the tasks, and gathers the rarer filters under one Filter button.
+- Task settings have their own page, `/settings/tasks`, inside the settings frame.
+
+## 0.1.12
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.1.11
 
 - Request the same execution budget as the other data-heavy shipped modules. Reading forty saved tasks exhausted the old default and returned an empty HTTP 400. Existing backups retain their installed Tasks version; update that package to receive the new budget.

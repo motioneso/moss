@@ -4,7 +4,7 @@
   "name": "Tasks",
   "description": "Tasks component with package screens for lists, priority views, task editing, subtasks, tags, activity, focus, at-risk, overdue and summary reads. Full legacy parity remains unfinished.",
   "publisher": "Moss",
-  "version": "0.1.11",
+  "version": "0.1.13",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "fuelLimit": 200000000,
@@ -118,10 +118,10 @@
   "settings": [
     {
       "id": "tasks.assistant-actions",
-      "label": "Task settings",
-      "path": "/tasks",
+      "label": "Tasks",
+      "path": "/settings/tasks",
       "scope": "user",
-      "description": "Open Task settings in Tasks to read or save your assistant task-change preference. Chat uses your saved task-change approval preference."
+      "description": "Open Settings, Tasks, or the settings button beside the Tasks title, to read or save whether your assistant may create and update tasks without asking. Chat uses your saved task-change approval preference."
     }
   ],
   "features": [
@@ -148,7 +148,7 @@
     },
     {
       "id": "tasks.package-screens",
-      "description": "Package screen using the shared UI kit, authored typography and parent bridge: task loading; priority groups (Critical through Someday, then No priority) and four-quadrant grid, each ordered by due date then title; status and text search; list inclusion, show-only and exclusion with counts after status and tags but before search; multiple tag filters matching any selected tag, individually removable; Clear filters resets to open tasks across all lists; quick-add a task by title with Enter or Add task in the sole Show only list, otherwise Personal, or choose Details to carry the title into the unsaved editor; create and edit tasks, including draft tags and editable subtasks before saving a new task, offering up to eight unselected tags from the chosen list and refreshing suggestions when switching lists; typed existing tags are reused in task details; retry acknowledged partial saves without recreating the parent, replaying unchanged completion or recurrence, or repeating completed child writes; completion and suggestion review; Do First, At risk and Done today focus presets in List and Grid, overriding status while retaining list, tag and search filters and updating list counts; Do First uses open high-priority tasks due within forty-eight hours, At risk uses open tasks overdue or due within two calendar days in the saved timezone, and Done today uses the saved timezone; opening the Tasks address with focus=priorities, focus=atrisk or focus=donetoday (for example /tasks?focus=atrisk) starts the screen with that preset and any other focus value is ignored; a removable focus chip, choosing a status or clearing filters leaves focus; an interpreted search that supplies a status leaves focus so the interpreted status applies; list creation and renaming; subtasks; tag creation and assignment; activity comments with Enter to post and Shift+Enter for a new line; independent subtask, list-tag and activity read retries preserving loaded details and drafts; assigned tags remain available when list tags fail to load; after detail actions, untouched editor fields follow the saved task, including parent completion from the last subtask, while unsaved fields and comments are kept; saved subtask actions do not trigger unsaved-draft prompts; saved default view. Open Choose lists for list choices; remove tag filters or clear filters to recover hidden tasks. Due and do dates use the saved account timezone. Selected dates save at local noon; unrelated edits preserve stored timestamps. Search due-day filters use the same zone. The screen waits for the saved timezone before opening a date editor. Full legacy screen and setting parity is unfinished. The task editor shows an Assigned to field with the signed-in name (plain \"You\" when the host gives none), and the assistant-created tasks footer uses the saved assistant name (Moss when none).",
+      "description": "Package screen using the shared UI kit, authored typography and parent bridge: task loading; priority groups (Critical through Someday, then No priority) and four-quadrant grid, each ordered by due date then title; status and text search; list inclusion, show-only and exclusion with counts after status and tags but before search; multiple tag filters matching any selected tag, individually removable; Clear filters resets to open tasks across all lists; quick-add a task by title with Enter or Add task in the sole Show only list, otherwise Personal, or choose Details to carry the title into the unsaved editor; create and edit tasks, including draft tags and editable subtasks before saving a new task, offering up to eight unselected tags from the chosen list and refreshing suggestions when switching lists; typed existing tags are reused in task details; retry acknowledged partial saves without recreating the parent, replaying unchanged completion or recurrence, or repeating completed child writes; completion and suggestion review; Do First, At risk and Done today focus presets in List and Grid, overriding status while retaining list, tag and search filters and updating list counts; Do First uses open high-priority tasks due within forty-eight hours, At risk uses open tasks overdue or due within two calendar days in the saved timezone, and Done today uses the saved timezone; opening the Tasks address with focus=priorities, focus=atrisk or focus=donetoday (for example /tasks?focus=atrisk) starts the screen with that preset and any other focus value is ignored; a removable focus chip, choosing a status or clearing filters leaves focus; an interpreted search that supplies a status leaves focus so the interpreted status applies; list creation and renaming; subtasks; tag creation and assignment; activity comments with Enter to post and Shift+Enter for a new line; independent subtask, list-tag and activity read retries preserving loaded details and drafts; assigned tags remain available when list tags fail to load; after detail actions, untouched editor fields follow the saved task, including parent completion from the last subtask, while unsaved fields and comments are kept; saved subtask actions do not trigger unsaved-draft prompts; saved default view. The band at the top states how many open tasks are overdue and due today, with the List or Grid layout and New task beside it. Lists sit in an index at the left with their counts, and in a picker on a narrow screen. Open Filter to set a focus, add a tag, or include, show only or hide lists; remove filter chips or use Clear filters to recover hidden tasks. Due and do dates use the saved account timezone. Selected dates save at local noon; unrelated edits preserve stored timestamps. Search due-day filters use the same zone. The screen waits for the saved timezone before opening a date editor. Full legacy screen and setting parity is unfinished. The task editor shows an Assigned to field with the signed-in name (plain \"You\" when the host gives none), and the assistant-created tasks footer uses the saved assistant name (Moss when none).",
       "remediations": [
         {
           "id": "reload-tasks",
@@ -232,7 +232,8 @@
     }
   ],
   "screens": {
-    "/tasks": "ui/index.html"
+    "/tasks": "ui/index.html",
+    "/settings/tasks": "ui/settings.html"
   },
   "icons": ["icons/tasks.svg"],
   "accounts": {

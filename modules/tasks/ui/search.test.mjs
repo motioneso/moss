@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
 import { interpretedSearch, searchChips, removeSearchChip } from "./search.mjs";
+import { filterChip } from "./filters.mjs";
 
 const empty = {
   text: null,
@@ -42,7 +43,8 @@ test("interpreted filters apply status, show removable chips, reset on typing an
         return pending;
       },
       changed: () => controller.render([]),
-      focus: (node) => node.focus()
+      focus: (node) => node.focus(),
+      chip: filterChip
     });
     const interpret = async () => {
       $("interpret-search").click();

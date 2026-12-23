@@ -2,54 +2,128 @@
 [hidden] {
   display: none !important;
 }
-.tasks-package {
-  max-width: 1220px;
-  margin: 0 auto;
-  padding: var(--space-6);
+body {
+  margin: 0;
 }
-.tasks-controls,
+
+/* Overview: the list index beside the tasks. A narrow frame swaps the index for a picker. */
+.tasks-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: var(--space-8);
+  align-items: start;
+}
+.tasks-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-width: 0;
+}
+.tasks-band-actions {
+  display: contents;
+}
+.tasks-picker {
+  display: none;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: var(--space-2);
+}
+.tasks-picker .jds-selectwrap {
+  flex: 1;
+  min-width: 0;
+}
+.tasks-main .tk-add {
+  margin: 0;
+}
+.tasks-search {
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+.tasks-filters:not(:has(button)),
+#notice:empty {
+  display: none;
+}
+.tasks-list-selection {
+  display: grid;
+  gap: var(--space-2);
+}
+.tasks-list-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.tasks-groups {
+  display: grid;
+  gap: var(--space-7);
+}
+.tasks-matrix {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-7);
+}
+.tasks-section {
+  min-width: 0;
+}
+.tasks-section__empty {
+  margin: 0;
+  padding: var(--space-3) 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.tasks-row-title .tk-task__title {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.tk-task__meta:empty {
+  display: none;
+}
+@container (max-width: 820px) {
+  .tasks-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tasks-index {
+    display: none;
+  }
+  .tasks-picker {
+    display: flex;
+  }
+}
+@container (max-width: 640px) {
+  .tasks-main .tk-add__actions > :first-child {
+    display: none;
+  }
+  .tasks-matrix {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tasks-search {
+    max-width: none;
+  }
+}
+
+/* Forms: task editor, lists and tags. */
 .tasks-actions,
-.tasks-inline {
+.tasks-inline,
+.tasks-notice {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: var(--space-3);
 }
-.tasks-controls {
-  margin-bottom: var(--space-7);
-}
-.tasks-controls .jds-field {
-  flex: 1 1 140px;
+.tasks-notice {
+  align-items: center;
 }
 .tasks-fields {
   display: grid;
   gap: var(--space-5);
   margin-block: var(--space-5);
 }
-.tasks-columns,
-.tasks-matrix {
+.tasks-columns {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-6);
-}
-.tasks-section {
-  padding-block: var(--space-4);
-}
-.tasks-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-  padding-block: var(--space-3);
-}
-.tasks-row-title {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.tasks-row-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-5);
 }
 .tasks-inline .jds-field {
   flex: 1 1 200px;
@@ -62,40 +136,13 @@
 .tasks-package select {
   max-width: 100%;
 }
-.tasks-package h2,
-.tasks-package h3 {
-  margin-block: var(--space-4);
-}
 .tasks-package ol {
   padding-left: var(--space-6);
 }
 .tasks-package li {
-  padding-block: var(--space-2);
   overflow-wrap: anywhere;
-}
-@media (max-width: 640px) {
-  .tasks-package {
-    padding: var(--space-3);
-  }
-  .tasks-matrix,
-  .tasks-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tasks-row {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .tasks-row > .tasks-actions {
-    grid-column: 2;
-  }
 }
 
 .tasks-comment-text {
   white-space: pre-wrap;
-}
-
-.tasks-row-marks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
 }
