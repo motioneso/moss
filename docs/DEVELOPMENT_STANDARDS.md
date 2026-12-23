@@ -34,7 +34,9 @@ It takes about 10 minutes with a warm Rust build cache. The Rust build folder gr
 `CARGO_TARGET_DIR` to a disk with room; the default is under `~/.cache`.
 
 The type check covers this machine's target with default features. It does not compile browser or
-module code for `wasm32`, or targets behind an optional feature. The `test:rust-*` gates build those.
+module code for `wasm32`, or targets behind an optional feature. The `test:rust-*` gates build some of
+those. No check builds the five `write-tools` tests in `modules/notes/src` or the `markup` test in
+`rust-spike/module-ui`.
 CI runs `verify:static` and the Rust format check, not the full quick check.
 
 The quick check runs no tests. `pnpm verify:foundation` adds unit and database tests, and each Rust
