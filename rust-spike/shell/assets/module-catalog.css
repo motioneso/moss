@@ -67,6 +67,11 @@
 .catalog-page > nav ~ .jds-setting-section {
   margin-top: var(--space-6);
 }
+.catalog-page > nav + .jds-setting-section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
 .catalog-row__name {
   color: inherit;
   text-decoration: none;

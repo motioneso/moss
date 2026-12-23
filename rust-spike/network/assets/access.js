@@ -314,8 +314,7 @@ if (sharing) {
       confirmBox.showModal();
     } else put(false);
   });
-  for (const id of ["cancel", "close-confirm"])
-    document.getElementById(id).addEventListener("click", () => confirmBox.close());
+  document.getElementById("cancel").addEventListener("click", () => confirmBox.close());
   const start = () => {
     confirmBox.close();
     put(true);
