@@ -384,7 +384,7 @@ try {
       downloadThroughput: -1,
       uploadThroughput: -1
     });
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByText("Modules could not be read.", { exact: true })).toBeVisible();
     await page.screenshot({
       path: join(out, `${role}-${width}-transport-error.png`),
@@ -396,7 +396,7 @@ try {
       downloadThroughput: -1,
       uploadThroughput: -1
     });
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(
       page.getByRole("checkbox", { name: "Notes on for you", exact: true }).locator("..")
     ).toBeVisible({ timeout: 60_000 });

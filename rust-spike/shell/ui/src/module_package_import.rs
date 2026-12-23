@@ -99,7 +99,7 @@ pub fn PackageImport(registries: Vec<RegistryView>) -> impl IntoView {
         {move ||review.get().map(|r|view!{<Dialog title=format!("Install {}",r.name) on_close=Callback::new(move |()|{if !pending.get_untracked(){review.set(None);}})>
             <div class="jds-dialog__head"><h2 class="jds-dialog__title">{format!("Install {}",r.name)}</h2><p class="jds-dialog__desc">{format!("{} · {}",r.source,r.version)}</p></div>
             <div class="jds-dialog__body catalog-install">{move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}<strong>"Root key fingerprint"</strong><p class="catalog-fingerprint">{r.fingerprint}</p><strong>"Package digest"</strong><p class="catalog-fingerprint">{r.digest}</p><h3>"Allow this module to"</h3>{if r.permissions.is_empty(){view!{<p>"No extra permissions."</p>}.into_any()}else{view!{<ul>{r.permissions.into_iter().map(|p|view!{<li>{p}</li>}).collect_view()}</ul>}.into_any()}}</div>
-            <div class="jds-dialog__foot"><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|review.set(None))>"Cancel"</Button><Button disabled=pending on_click=Callback::new(move |_|submit.run(true))>"Install package"</Button></div>
+            <div class="jds-dialog__foot"><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|review.set(None))>"Cancel"</Button><Button disabled=pending on_click=Callback::new(move |_|submit.run(true))>"Install package"</Button></div>
         </Dialog>})}
     </section>}
 }

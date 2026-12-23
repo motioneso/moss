@@ -1,6 +1,6 @@
 //! S11 member request/status and the explicit admin queue (admins also get a notice in the bell).
-use crate::{api, module_catalog};
 use crate::pane_head::{PaneHead, MODULES};
+use crate::{api, module_catalog};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{Badge, BadgeTone, Button, ButtonSize, ButtonVariant, EmptyState};
 use moss_shell_contract::{catalog_view::ModuleView, install_requests::InstallRequest};
@@ -33,8 +33,9 @@ pub fn RequestsPanel(admin: bool) -> impl IntoView {
     });
     reload.run(());
     // An empty queue shows nothing.
-    let quiet =
-        move || matches!(rows.get(), None) || matches!(rows.get(), Some(Ok(r)) if r.requests.is_empty());
+    let quiet = move || {
+        matches!(rows.get(), None) || matches!(rows.get(), Some(Ok(r)) if r.requests.is_empty())
+    };
     view! {<Show when=move ||!quiet()><section class="jds-setting-section" aria-label="Install requests">
         <div class="jds-setting-section__head"><h2 class="jds-setting-section__title">{if admin {"Install requests"}else{"Your requests"}}</h2><Button variant=ButtonVariant::Quiet size=ButtonSize::Small on_click=Callback::new(move |_|reload.run(()))>"Check status"</Button></div>
         {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}
@@ -97,11 +98,11 @@ pub fn RequestPage() -> impl IntoView {
         {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}
         {move ||match module.get(){
             None=>view!{<p class="jds-load" role="status">"Loading module"</p>}.into_any(),
-            Some(Err(_))=>view!{<EmptyState title="Module unavailable."/>}.into_any(),
-            Some(Ok(None))=>view!{<EmptyState title="Module unavailable."/>}.into_any(),
+            Some(Err(_))=>view!{<EmptyState title="This module is not available"/>}.into_any(),
+            Some(Ok(None))=>view!{<EmptyState title="This module is not available"/>}.into_any(),
             Some(Ok(Some(m)))=>{
                 let name=m.name.clone();
-                view!{<p class="jds-caption">{format!("{} · {} · {}",m.publisher,m.source_name,m.version)}</p><p>{m.description}</p>
+                view!{<p class="jds-caption">{format!("{} · {}",crate::module_catalog::maker(&m.publisher,&m.source_name),m.version)}</p><p>{m.description}</p>
                     {move ||match sent.get(){
                         Some(r)=>view!{<section class="jds-setting-section"><h2 class="jds-setting-section__title">{if r.status=="declined" {"Request declined"}else{"Request sent"}}</h2><p>{name.clone()}</p><Badge tone=BadgeTone::Amber>{status(&r.status).to_owned()}</Badge></section>}.into_any(),
                         None=>{let id=m.id.clone();let source=m.source.clone();view!{<Button disabled=pending on_click=Callback::new(move |_|{

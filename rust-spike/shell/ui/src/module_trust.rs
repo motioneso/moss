@@ -1,6 +1,6 @@
 //! S10 saved registry notices and builder-private provenance; local review binds exact bytes.
-use crate::{api, module_catalog};
 use crate::pane_head::{PaneHead, MODULES};
+use crate::{api, module_catalog};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{
     Badge, BadgeTone, Button, ButtonVariant, Dialog, EmptyState, Field, FormLabel,
@@ -47,14 +47,14 @@ pub fn TrustPage() -> impl IntoView {
     view! {<div class="catalog-page catalog-install"><PaneHead title=Signal::derive(move ||match trust.get(){Some(Ok(m)) if m.local=>format!("{} · Local package",m.name),Some(Ok(m)) if m.notices.iter().any(|n|n.level=="block")=>format!("{} is blocked",m.name),Some(Ok(m))=>format!("{} needs a look",m.name),_=>"Module".into()}) back=MODULES />
         {move ||match trust.get(){
             None=>view!{<p class="jds-load" role="status">"Loading registry notices"</p>}.into_any(),
-            Some(Err(_))=>view!{<EmptyState title="Package details unavailable."><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
+            Some(Err(_))=>view!{<EmptyState title="Package details could not be loaded"><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
             Some(Ok(m))=>{
                 let blocked=m.notices.iter().any(|n|n.level=="block");
                 let source=module_catalog::query("source").unwrap_or_else(||m.source.clone());let detail=module_catalog::detail_url(&m.id,&source);
-                view!{<p class="jds-caption">{format!("{} · {}",m.source_name,m.version)}</p>
+                view!{<p class="jds-caption">{format!("{} · {}",crate::module_catalog::maker("",&m.source_name),m.version)}</p>
                     {m.local.then(||view!{<section class="jds-setting-section catalog-install"><h2 class="jds-setting-section__title">"Local package"</h2><p>"Private to you · Signed on this server"</p><p>"Not registry-reviewed"</p><strong>"Install key fingerprint"</strong><p class="catalog-fingerprint">{m.fingerprint.unwrap_or_default()}</p><strong>"Package digest"</strong><p class="catalog-fingerprint">{m.digest}</p></section>})}
                     {if m.notices.is_empty()&&!m.local {view!{<p>"No registry notices."</p>}.into_any()}else{m.notices.into_iter().map(|n|view!{<section class="jds-setting-section catalog-install" role="status"><h2 class="jds-setting-section__title">{if n.level=="block" {format!("{} stopped for everyone",m.name)}else{format!("{} needs a look",m.name)}}</h2><Badge tone=if n.level=="block"{BadgeTone::Red}else{BadgeTone::Amber}>{if n.level=="block"{"Blocked"}else{"Still running"}}</Badge><p>{n.reason}</p><p class="jds-caption">{n.source}</p></section>}).collect_view().into_any()}}
-                    {(!m.local).then(||view!{<section class="jds-setting-section"><div class="jds-setting"><span class="jds-setting__label">"Data"</span><span class="jds-setting__control">"Kept"</span></div><div class="jds-setting"><span class="jds-setting__label">"Source"</span><span class="jds-setting__control">{m.source_name.clone()}</span></div><div class="jds-setting"><span class="jds-setting__label">"Package"</span><span class="jds-setting__control">{format!("{} {}",m.name,m.version)}</span></div><div class="jds-setting"><span class="jds-setting__label">"Next step"</span><span class="jds-setting__control">{if blocked {"Install a trusted replacement"}else{"Review publisher notice"}}</span></div></section>})}
+                    {(!m.local).then(||view!{<section class="jds-setting-section"><div class="jds-setting"><span class="jds-setting__label">"Data"</span><span class="jds-setting__control">"Kept"</span></div><div class="jds-setting"><span class="jds-setting__label">"Source"</span><span class="jds-setting__control">{crate::module_catalog::maker("",&m.source_name)}</span></div><div class="jds-setting"><span class="jds-setting__label">"Package"</span><span class="jds-setting__control">{format!("{} {}",m.name,m.version)}</span></div><div class="jds-setting"><span class="jds-setting__label">"Next step"</span><span class="jds-setting__control">{if blocked {"Install a trusted replacement"}else{"Review publisher notice"}}</span></div></section>})}
                     <div class="catalog-actions">{m.can_manage.then(||view!{<a class="jds-btn jds-btn--primary" href=format!("{detail}&screen=update")>"Check for update"</a><a class="jds-btn jds-btn--secondary" href=format!("{detail}&screen=remove")>"Remove"</a>})}<a class="jds-btn jds-btn--secondary" href=detail>"View details"</a></div>
                 }.into_any()
             }

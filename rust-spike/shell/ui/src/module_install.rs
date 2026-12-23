@@ -1,6 +1,6 @@
 //! S4/S5. The URL identifies the host journal; polling never invents progress.
-use crate::{api, module_catalog};
 use crate::pane_head::{PaneHead, MODULES};
+use crate::{api, module_catalog};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{Button, ButtonVariant, Dialog, EmptyState};
 use moss_shell_contract::module_management::{ModuleOperation, ModuleOperationStage as Stage};
@@ -160,7 +160,7 @@ pub fn ModuleInstall() -> impl IntoView {
             }
             if let Err(cause) = &allowed {
                 log_failure("admin check", cause);
-                error.set(Some("This package could not be checked. Retry.".into()));
+                error.set(Some("This package could not be checked. Try again.".into()));
                 pending.set(false);
                 return;
             }
@@ -180,7 +180,7 @@ pub fn ModuleInstall() -> impl IntoView {
                 }
                 Err(cause) => {
                     log_failure("package review", &cause);
-                    error.set(Some("This package could not be checked. Retry.".into()));
+                    error.set(Some("This package could not be checked. Try again.".into()));
                 }
             }
             pending.set(false);
@@ -236,14 +236,14 @@ pub fn ModuleInstall() -> impl IntoView {
     view! {
         <div class="catalog-page catalog-install">
             <PaneHead title="Install" back=MODULES />
-            {move ||error.get().map(|message|view!{<div role="alert" class="catalog-install"><p>{message}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
+            {move ||error.get().map(|message|view!{<EmptyState title=message><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
                 if let Some(saved)=operation.get_untracked() {poll(saved.id,operation,error,alive);} else if let Some(id)=module_catalog::query("operation") {poll(id,operation,error,alive);} else {review.run(());}
-            })>"Retry"</Button></div>})}
+            })>"Try again"</Button></EmptyState>})}
             {move || match operation.get() {
                 None => view!{<p class="jds-load" role="status" aria-busy=move ||pending.get()>{if reading_status {"Loading install status"}else{"Checking this package"}}</p>}.into_any(),
                 Some(saved) => {
-                    let Some(package)=saved.review.clone() else {return view!{<EmptyState title="No install running."/>}.into_any();};
-                    let meta=format!("{} · {} · {}",package.publisher,if package.source_name.is_empty(){&package.source}else{&package.source_name},package.version);
+                    let Some(package)=saved.review.clone() else {return view!{<EmptyState title="No install running"/>}.into_any();};
+                    let meta=format!("{} · {}",crate::module_catalog::maker(&package.publisher,if package.source_name.is_empty(){&package.source}else{&package.source_name}),package.version);
                     if saved.stage==Stage::Reviewed {
                         let name=package.name.clone();
                         return view!{<Dialog title=format!("Install {}",name) on_close=cancel>
@@ -254,7 +254,7 @@ pub fn ModuleInstall() -> impl IntoView {
                                 </section>
                                 {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
                             </div>
-                            <div class="jds-dialog__foot catalog-actions"><Button disabled=pending on_click=execute>{format!("Install {}",name)}</Button><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button></div>
+                            <div class="jds-dialog__foot"><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button><Button disabled=pending on_click=execute>{format!("Install {}",name)}</Button></div>
                         </Dialog>}.into_any();
                     }
                     let failed=saved.stage==Stage::Failed;
@@ -262,7 +262,7 @@ pub fn ModuleInstall() -> impl IntoView {
                     let message=saved.result.as_ref().map(|r|r.message.clone()).unwrap_or_default();
                     view!{
                         <h2>{if saved.stage==Stage::Succeeded{format!("{} is ready",package.name)}else{format!("Installing {}",package.name)}}</h2><p class="jds-caption">{meta}</p>
-                        {if failed {view!{<div role="alert" class="catalog-install"><h3>{if changed{"This package changed. Review it again."}else if message=="The package could not be downloaded."{"Download stopped"}else if message=="The module data could not be set up."{"Data setup stopped"}else{"Install stopped"}}</h3><p>{message}</p><div class="catalog-actions"><Button disabled=pending on_click=Callback::new(move |_|review.run(()))>"Retry"</Button><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button></div></div>}.into_any()}else{
+                        {if failed {view!{<div role="alert" class="catalog-install"><h3>{if changed{"This package changed. Review it again."}else if message=="The package could not be downloaded."{"Download stopped"}else if message=="The module data could not be set up."{"Data setup stopped"}else{"Install stopped"}}</h3><p>{message}</p><div class="catalog-actions"><Button disabled=pending on_click=Callback::new(move |_|review.run(()))>"Try again"</Button><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button></div></div>}.into_any()}else{
                             view!{<ol class="catalog-progress" aria-label="Install progress" aria-live="polite">{stages(&saved).into_iter().map(|(label,current)|view!{<li class="catalog-row" aria-current=current.then_some("step")><span>{label}</span></li>}).collect_view()}</ol>}.into_any()
                         }}
                         {(saved.stage==Stage::Succeeded).then(||view!{<OpenInstalled module=package.module name=package.name/>})}

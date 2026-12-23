@@ -95,7 +95,7 @@ export const RUST_CHAT_REMEDIATIONS: readonly CoreAppRemediationDeclaration[] = 
     path: "/",
     scope: "user",
     description:
-      "Could not load conversations: choose Retry in the Conversations list. Switching or starting a side chat is refused while a reply is running, so wait for the reply first."
+      "Conversations could not be loaded: choose Try again in the Conversations list. Switching or starting a side chat is refused while a reply is running, so wait for the reply first."
   },
   {
     id: "rust-chat-job-stopped",

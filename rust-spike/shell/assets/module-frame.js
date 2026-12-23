@@ -99,7 +99,11 @@ try {
   let isAdmin = false;
   try {
     const shellReply = await fetch("/api/shell", { credentials: "same-origin" });
-    if (shellReply.ok) isAdmin = (await shellReply.json())?.account?.is_admin === true;
+    if (shellReply.ok) {
+      const account = (await shellReply.json())?.account;
+      isAdmin = account?.is_admin === true;
+      themeRoot.setAttribute("data-clock", account?.twelve_hour_clock === true ? "12" : "24");
+    }
   } catch {
     isAdmin = false;
   }

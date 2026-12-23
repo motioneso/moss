@@ -61,12 +61,12 @@ pub fn ModulesPage() -> impl IntoView {
         <div class="catalog-page">
             {move || match catalog.get() {
                 None => view!{<p class="jds-load" role="status" aria-busy="true">{if selected.get_value().is_some(){"Loading module details"}else if browse.get(){"Checking registries"}else{"Loading installed modules"}}</p>}.into_any(),
-                Some(Err(message)) => view!{<EmptyState title="Modules could not be read." description=message><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
+                Some(Err(message)) => view!{<EmptyState title="Modules could not be loaded" description=message><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
                 Some(Ok(view)) => {
                     if let Some(id)=selected.get_value() {
                         return match view.modules.into_iter().find(|m|m.id==id && source.with_value(|s|s.as_deref()==Some(&m.source))) {
                             Some(module)=>view!{<ModuleDetail module=module can_manage=view.management.is_some() reload=reload/>}.into_any(),
-                            None=>view!{<EmptyState title="Module details are unavailable."><a class="jds-btn jds-btn--link" href="/settings/modules?view=browse">"Browse modules"</a><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
+                            None=>view!{<EmptyState title="This module is not available"><a class="jds-btn jds-btn--link" href="/settings/modules?view=browse">"Browse modules"</a><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
                         };
                     }
                     let can_manage = view.management.is_some();
@@ -102,8 +102,8 @@ pub fn ModulesPage() -> impl IntoView {
                                 && (registry.get().is_empty() || m.source==registry.get())
                             }).collect();
                             if rows.is_empty() {
-                                if browsing {view!{<EmptyState title="No modules match."><Button variant=ButtonVariant::Link on_click=Callback::new(clear)>"Clear filters"</Button></EmptyState>}.into_any()}
-                                else {view!{<EmptyState title="No modules installed."><a class="jds-btn jds-btn--link" href="/settings/modules?view=browse">"Browse modules"</a></EmptyState>}.into_any()}
+                                if browsing {view!{<EmptyState title="No modules match"><Button variant=ButtonVariant::Link on_click=Callback::new(clear)>"Clear filters"</Button></EmptyState>}.into_any()}
+                                else {view!{<EmptyState title="No modules installed"><a class="jds-btn jds-btn--link" href="/settings/modules?view=browse">"Browse modules"</a></EmptyState>}.into_any()}
                             }else{view!{<div aria-label=if browsing{"Available modules"}else{"Installed modules"}>{rows.into_iter().map(|m|view!{<CatalogRow module=m installed= !browsing reload=reload/>}).collect_view()}</div>}.into_any()}
                         }}
                         <Show when=move ||!browse.get()>
@@ -141,20 +141,17 @@ fn CatalogRow(module: ModuleView, installed: bool, reload: Callback<()>) -> impl
         _ => BadgeTone::Neutral,
     };
     let url = module_catalog::detail_url(&module.id, &module.source);
-    let meta = if installed {
-        format!(
-            "{} · {}",
-            module.source_name,
-            module.installed_version.clone().unwrap_or_default()
-        )
+    let maker = module_catalog::maker(&module.publisher, &module.source_name);
+    let last = if installed {
+        module.installed_version.clone().unwrap_or_default()
     } else {
-        [&module.publisher, &module.category, &module.source_name]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" · ")
+        module.category.clone()
     };
+    let meta = [maker, last]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
     let show_status = module.status != "Up to date";
     let status = module.status.clone();
     let is_installed = module.installed_version.is_some();

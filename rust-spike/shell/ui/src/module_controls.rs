@@ -2,8 +2,8 @@
 use crate::module_catalog;
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{
-    ActionFailure, ActionState, ActionStore, Badge, Button, ButtonSize, ButtonVariant, StoredActionStatus,
-    Switch,
+    ActionFailure, ActionState, ActionStore, Badge, Button, ButtonSize, ButtonVariant,
+    StoredActionStatus, Switch,
 };
 use moss_shell_contract::catalog_view::{ModuleControl, ModuleView};
 
@@ -134,7 +134,7 @@ pub fn ServerControl(
     };
     view! {
         <div class="catalog-row">
-            <div><strong>{module.name.clone()}</strong><p class="jds-caption">{format!("{} · All accounts",module.source_name)}</p></div>
+            <div><strong>{module.name.clone()}</strong><p class="jds-caption">{format!("{} · All accounts",crate::module_catalog::maker("",&module.source_name))}</p></div>
             <div class="catalog-actions">
                 <Badge>{move ||if enabled.get(){"On for everyone"}else{"Off for everyone"}}</Badge>
                 <Switch aria_label=format!("{} on for everyone",module.name) checked=enabled disabled=busy on_change=Callback::new(run)/>

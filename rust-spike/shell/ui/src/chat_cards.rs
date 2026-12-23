@@ -99,31 +99,25 @@ pub fn ApprovalCard(
                             </dl>
                             {card.content.map(|content| view! {
                                 <div class="action-request-preview">
-                                    <dl class="action-request-preview__meta">
-                                        <div class="action-request-preview__row">
-                                            <dt class="action-request-preview__label">"Content"</dt>
-                                            <dd class="action-request-preview__value">"Review before approving"</dd>
-                                        </div>
-                                    </dl>
                                     <p class="action-request-preview__body">{content}</p>
                                 </div>
                             })}
                             </div>
                         }.into_any()
                     } else {
-                        view! { <p class="jds-hint action-request-notice" role="status">"Details for this request aren’t available. Reject it and ask Moss again."</p> }.into_any()
+                        view! { <p class="jds-hint action-request-notice" role="status">"The details are not available. Reject this and ask Moss again."</p> }.into_any()
                     }}
                     <div class="action-request-actions">
                         {complete.then(|| view! {
-                            <button type="button" class=if card.danger { "jds-btn jds-btn--danger" } else { "jds-btn jds-btn--primary" }
+                            <button type="button" class=if card.danger { "jds-btn jds-btn--danger jds-btn--sm" } else { "jds-btn jds-btn--primary jds-btn--sm" }
                                 disabled=move || busy.get() on:click=move |_| resolve(Decision::Approve)>{if card.batch { "Approve entire batch" } else { "Approve" }}</button>
                         })}
                         {offer_turn.then(|| view! {
-                            <button type="button" class="jds-btn jds-btn--secondary" disabled=move || busy.get()
+                            <button type="button" class="jds-btn jds-btn--secondary jds-btn--sm" disabled=move || busy.get()
                                 data-approve-for-turn="true"
                                 on:click=move |_| resolve_with(Decision::Approve, true)>"Approve all of these this turn"</button>
                         })}
-                        <button type="button" class="jds-btn jds-btn--secondary" disabled=move || busy.get()
+                        <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" disabled=move || busy.get()
                             on:click=move |_| resolve(Decision::Reject)>{if card.batch { "Reject entire batch" } else { "Reject" }}</button>
                     </div>
                     <Show when=move || busy.get()><p class="jds-hint" role="status">"Resolving"</p></Show>
@@ -290,12 +284,6 @@ fn GroupedApprovalCard(
                                                         })}
                                                         {item.content.map(|content| view! {
                                                             <div class="action-request-preview">
-                                                                <dl class="action-request-preview__meta">
-                                                                    <div class="action-request-preview__row">
-                                                                        <dt class="action-request-preview__label">"Content"</dt>
-                                                                        <dd class="action-request-preview__value">"Review before approving"</dd>
-                                                                    </div>
-                                                                </dl>
                                                                 <p class="action-request-preview__body">{content}</p>
                                                             </div>
                                                         })}
@@ -308,13 +296,13 @@ fn GroupedApprovalCard(
                             </div>
                         }.into_any()
                     } else {
-                        view! { <p class="jds-hint action-request-notice" role="status">"Details for this request aren’t available. Reject it and ask Moss again."</p> }.into_any()
+                        view! { <p class="jds-hint action-request-notice" role="status">"The details are not available. Reject this and ask Moss again."</p> }.into_any()
                     }}
                     <div class="action-request-actions">
                         {complete.then(|| view! {
                             <button
                                 type="button"
-                                class=if danger { "jds-btn jds-btn--danger" } else { "jds-btn jds-btn--primary" }
+                                class=if danger { "jds-btn jds-btn--danger jds-btn--sm" } else { "jds-btn jds-btn--primary jds-btn--sm" }
                                 disabled=move || busy.get() || selected_count.get() == 0
                                 on:click=move |_| resolve_batch(true)
                             >
@@ -332,7 +320,7 @@ fn GroupedApprovalCard(
                         })}
                         <button
                             type="button"
-                            class="jds-btn jds-btn--secondary"
+                            class="jds-btn jds-btn--quiet jds-btn--sm"
                             disabled=move || busy.get()
                             on:click=move |_| resolve_batch(false)
                         >

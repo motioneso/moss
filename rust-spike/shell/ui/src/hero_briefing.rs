@@ -66,7 +66,7 @@ pub struct BriefingState {
     pub evening: bool,
     /// A readable morning briefing exists for today.
     pub morning_readable: bool,
-    /// "Prepared 6:58 AM" for that briefing.
+    /// "Prepared 06:58" for that briefing.
     pub prepared: Option<String>,
     /// Today's evening run has a summary.
     pub evening_summary: bool,
@@ -77,10 +77,7 @@ fn clock_text(instant: &str, zone: Option<&str>) -> Option<String> {
     if date.get_time().is_nan() {
         return None;
     }
-    let options = js_sys::Object::new();
-    for (k, v) in [("hour", "numeric"), ("minute", "2-digit")] {
-        let _ = js_sys::Reflect::set(&options, &k.into(), &v.into());
-    }
+    let options = crate::dates::time_options();
     if let Some(zone) = zone {
         let _ = js_sys::Reflect::set(&options, &"timeZone".into(), &zone.into());
     }
@@ -148,7 +145,12 @@ pub async fn load_state(zone: Option<&str>) -> BriefingState {
             .as_ref()
             .and_then(|r| clock_text(&r.created_at, zone));
     }
-    state.note = hero_note(&defs, latest.as_ref(), now_minutes);
+    state.note = hero_note(
+        &defs,
+        latest.as_ref(),
+        now_minutes,
+        crate::dates::twelve_hour(),
+    );
     if let Some(e) = evening.filter(|e| e.enabled) {
         let target = e
             .schedule_metadata

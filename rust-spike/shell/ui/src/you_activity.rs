@@ -5,7 +5,8 @@ use leptos::task::spawn_local;
 use moss_module_ui::{Button, ButtonSize, ButtonVariant, EmptyState, Segmented};
 use serde::Deserialize;
 
-use crate::pane_head::PaneHead;
+use crate::dates::moment;
+use crate::pane_head::{LoadFailed, PaneHead};
 
 /// Release-note dates shown before "Show older".
 const RECENT_GROUPS: usize = 4;
@@ -56,24 +57,6 @@ struct Notes {
     groups: Vec<NoteGroup>,
 }
 
-/// A short local date and time, or an empty string when the stamp does not parse.
-fn when(stamp: &str) -> String {
-    let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(stamp));
-    if date.get_time().is_nan() {
-        return String::new();
-    }
-    let options = js_sys::Object::new();
-    for (key, value) in [
-        ("month", "short"),
-        ("day", "numeric"),
-        ("hour", "numeric"),
-        ("minute", "2-digit"),
-    ] {
-        let _ = js_sys::Reflect::set(&options, &key.into(), &value.into());
-    }
-    date.to_locale_string("default", &options).into()
-}
-
 fn seconds(ms: i32) -> String {
     if ms < 1000 {
         format!("{ms} ms")
@@ -83,7 +66,7 @@ fn seconds(ms: i32) -> String {
 }
 
 fn call_meta(call: &Call) -> String {
-    let mut parts = vec![when(&call.at), call.model.clone()];
+    let mut parts = vec![moment(&call.at), call.model.clone()];
     if let Some(ms) = call.duration_ms {
         parts.push(seconds(ms));
     }
@@ -128,7 +111,7 @@ pub fn ActivityPane() -> impl IntoView {
             </div>
             {move || match calls.get() {
                 None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-                Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
+                Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
                     <EmptyState title="No model calls yet" />
                 }.into_any(),
@@ -169,7 +152,7 @@ pub fn WhatsNewPane() -> impl IntoView {
         <PaneHead title="What's new" />
         {move || match notes.get() {
             None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-            Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
+            Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
             Some(Ok(notes)) if notes.groups.is_empty() => view! {
                 <EmptyState title="No release notes yet" />
             }.into_any(),
@@ -183,7 +166,7 @@ pub fn WhatsNewPane() -> impl IntoView {
                     view! {
                         <section class="jds-setting-section" aria-labelledby=labelled_by>
                             <div class="jds-setting-section__head">
-                                <h2 id=id class="jds-setting-section__title">{group.label}</h2>
+                                <h2 id=id class="jds-setting-section__title">{crate::dates::day(&format!("{}T00:00:00", group.date))}</h2>
                             </div>
                             <ul class="jds-rows">
                                 {group.items.into_iter().map(|note| view! {
@@ -221,7 +204,7 @@ pub fn ServerLogPane() -> impl IntoView {
             .await
             .map(|e| e.items)
             .map_err(|error| {
-                if error.ends_with("answered 403") {
+                if error.contains("(403)") {
                     "Only administrators can see the server log.".to_string()
                 } else {
                     "The server log could not be loaded.".to_string()
@@ -239,7 +222,7 @@ pub fn ServerLogPane() -> impl IntoView {
             </div>
             {move || match events.get() {
                 None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-                Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
+                Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
                     <EmptyState title="Nothing logged yet" />
                 }.into_any(),
@@ -249,7 +232,7 @@ pub fn ServerLogPane() -> impl IntoView {
                             <li data-id=event.id>
                                 <div class="jds-rows__main">
                                     <span class="jds-rows__title">{event.text}</span>
-                                    <span class="jds-rows__detail">{when(&event.at)}</span>
+                                    <span class="jds-rows__detail">{moment(&event.at)}</span>
                                 </div>
                             </li>
                         }).collect_view()}

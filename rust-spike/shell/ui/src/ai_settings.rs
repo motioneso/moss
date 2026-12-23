@@ -1,6 +1,6 @@
 //! P1 AI connection and model settings.
-use gloo_net::http::Request;
 use crate::pane_head::PaneHead;
+use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{Button, ButtonSize, ButtonType, ButtonVariant, Field, FormLabel};
 use serde::Deserialize;

@@ -90,7 +90,7 @@ async fn send_agent_message(key: &str, text: &str) -> Result<(), String> {
     let url = format!("/api/agents/chats/{}/send", encode_key(key));
     let response = Request::post(&url)
         .json(&json!({ "text": text }))
-        .map_err(|e| e.to_string())?
+        .map_err(crate::api::unreachable)?
         .send()
         .await
         .map_err(|_| "Could not reach Moss. Try again.".to_string())?;
@@ -222,8 +222,10 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
 
         <div class="chatd__body-wrap">
             <div class="chatd__body" node_ref=body_ref>
-                {move || load_error.get().map(|e| view! {
-                    <p class="form-error">{format!("Agent chat couldn't load. {e}")}</p>
+                {move || load_error.get().map(|_| view! {
+                    <div class="jds-empty chatd-blank" role="alert">
+                        <p class="jds-empty__title">"This chat could not be loaded"</p>
+                    </div>
                 })}
                 {move || {
                     let Some(view_data) = data.get() else {
@@ -255,7 +257,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                                 </p>
                             })}
                             {visible_messages.is_empty().then(|| view! {
-                                <p class="chatd-conversations__empty" role="status">"No messages yet."</p>
+                                <p class="chatd-conversations__empty" role="status">"No messages yet"</p>
                             })}
                             {visible_messages.into_iter().map(|(_id, sender, text)| {
                                 let is_me = sender == "person";
@@ -273,7 +275,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                                     view! {
                                         <div class="chatd-msg">
                                             <span class="chatd-msg__av">
-                                                <Icon svg=icons::CPU name="cpu" size=14 />
+                                                <Icon svg=icons::BOT name="bot" size=14 />
                                             </span>
                                             <div class="chatd-agent-col">
                                                 <span class="chatd-agent-origin">{origin}</span>
@@ -312,6 +314,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                                 }
                             }
                         ></textarea>
+                        <span class="chatd-input__gap"></span>
                         <button
                             class="chatd-send"
                             aria-label="Send"

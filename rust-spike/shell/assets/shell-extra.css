@@ -101,20 +101,35 @@ moss-goals-today:not([hidden]) {
 .action-request-card {
   margin: 0 0 var(--space-4);
 }
-.action-request-card .action-request-preview__label {
-  font-size: 11px;
+.action-request-card .action-request-target:not(.action-request-summary) {
+  color: var(--text-muted);
 }
-.chatd-receipt {
+.action-request-card .action-request-preview {
+  margin: 0;
+}
+.action-request-field {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+.action-request-outcome {
   margin-bottom: var(--space-3);
+  padding-left: 36px;
 }
-.chatd-receipt .chatd-status {
-  padding: 0 0 var(--space-1);
+.action-request-outcome .chatd-status {
+  margin: 0;
+  padding: 0;
+}
+.chatd-receipt .action-request-fields {
+  gap: var(--space-1);
+  margin-top: var(--space-1);
 }
 .chatd-was {
   color: var(--text-muted);
   text-decoration: line-through;
 }
 .action-request-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   max-block-size: min(55vh, 32rem);
   overflow-y: auto;
   overflow-wrap: anywhere;
@@ -154,6 +169,7 @@ moss-goals-today:not([hidden]) {
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
+  font-weight: var(--weight-regular);
   cursor: pointer;
 }
 .action-request-batch__item:hover {
@@ -180,6 +196,7 @@ moss-goals-today:not([hidden]) {
 }
 .action-request-batch__label {
   font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -187,12 +204,6 @@ moss-goals-today:not([hidden]) {
   font-size: var(--text-xs);
 }
 @media (max-width: 600px) {
-  .action-request-details .action-request-field {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .action-request-card .action-request-actions {
-    flex-direction: column;
-  }
   .action-request-batch__item {
     min-height: 44px;
     align-items: center;
@@ -211,6 +222,18 @@ moss-goals-today:not([hidden]) {
 
 .today-hero__title {
   word-spacing: 0.12em;
+}
+
+@media (max-width: 720px) {
+  .today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__eyebrow {
+    max-width: none;
+  }
+  .today-hero__eyebrow > span {
+    display: block;
+  }
+  .today-hero__eyebrow > .today-hero__slash {
+    display: none;
+  }
 }
 
 .today-hero--pending {
@@ -352,6 +375,93 @@ moss-goals-today:not([hidden]) {
   .chatd-caret {
     animation: none;
   }
+}
+
+/* The account menu is as wide as its button. */
+.shell-account-menu .jds-menu__list {
+  right: 0;
+  min-width: 0;
+  max-width: none;
+}
+
+/* Chat drawer: one message box with its controls on a row beneath the text. */
+.chatd-input {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--surface);
+}
+.chatd-input textarea {
+  flex: 1 0 100%;
+  padding: var(--space-1) var(--space-2);
+  line-height: 1.5;
+}
+.chatd-input__gap {
+  flex: 1;
+}
+.chatd-model--locked {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatd-msg--me > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.chatd-blank {
+  margin-block: var(--space-8);
+}
+
+.chatd-md__table {
+  margin: 0 0 var(--space-3);
+  overflow-x: auto;
+}
+.chatd-md__table table {
+  margin: 0;
+  table-layout: auto;
+}
+.chatd-md__table th,
+.chatd-md__table td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+}
+.chatd-md__table th {
+  border-bottom-color: var(--border);
+  color: var(--text-muted);
+}
+
+.chatd-conversations__overlay {
+  padding: 0 var(--space-4) var(--space-5);
+}
+.chatd-conversations__head {
+  flex: none;
+  min-height: 57px;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: 0 14px 0 var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.chatd-conversations__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+.chatd-conversations__empty {
+  font-size: var(--text-sm);
 }
 
 /* Background job card (Moss chat like Claude Code, section 5 mockup 2-job-card). */

@@ -20,11 +20,18 @@ pub enum Inline {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
     Paragraph(Vec<Inline>),
-    Heading { level: u8, inlines: Vec<Inline> },
+    Heading {
+        level: u8,
+        inlines: Vec<Inline>,
+    },
     UnorderedList(Vec<Vec<Inline>>),
     OrderedList(Vec<Vec<Inline>>),
     Code(String),
     Blockquote(Vec<Inline>),
+    Table {
+        head: Vec<Vec<Inline>>,
+        rows: Vec<Vec<Vec<Inline>>>,
+    },
     Rule,
 }
 
@@ -92,6 +99,22 @@ fn render_block(block: Block, with_caret: bool) -> AnyView {
         .into_any(),
         Block::Blockquote(inlines) => view! {
             <blockquote><p>{render_inlines(inlines)}{caret_view(with_caret)}</p></blockquote>
+        }
+        .into_any(),
+        Block::Table { head, rows } => view! {
+            <div class="chatd-md__table">
+                <table>
+                    <thead>
+                        <tr>{head.into_iter().map(|cell| view! { <th scope="col">{render_inlines(cell)}</th> }).collect_view()}</tr>
+                    </thead>
+                    <tbody>
+                        {rows.into_iter().map(|row| view! {
+                            <tr>{row.into_iter().map(|cell| view! { <td>{render_inlines(cell)}</td> }).collect_view()}</tr>
+                        }).collect_view()}
+                    </tbody>
+                </table>
+            </div>
+            {caret_view(with_caret)}
         }
         .into_any(),
         Block::Rule => view! {
@@ -214,6 +237,27 @@ pub fn parse_blocks(input: &str) -> Vec<Block> {
             continue;
         }
 
+        // Pipe table: a header line, a line of dashes, then rows.
+        if is_table_start(&lines, i) {
+            let head: Vec<_> = table_cells(trimmed)
+                .iter()
+                .map(|c| parse_inlines(c))
+                .collect();
+            i += 2;
+            let mut rows = Vec::new();
+            while i < lines.len() && lines[i].contains('|') && !lines[i].trim().is_empty() {
+                let mut row: Vec<_> = table_cells(lines[i].trim())
+                    .iter()
+                    .map(|c| parse_inlines(c))
+                    .collect();
+                row.resize(head.len(), Vec::new());
+                rows.push(row);
+                i += 1;
+            }
+            blocks.push(Block::Table { head, rows });
+            continue;
+        }
+
         // Ordinary paragraph until blank line or block opener.
         let mut para_lines = Vec::new();
         while i < lines.len() {
@@ -225,6 +269,7 @@ pub fn parse_blocks(input: &str) -> Vec<Block> {
                 || t.starts_with('>')
                 || parse_unordered_item(t).is_some()
                 || parse_ordered_item(t).is_some()
+                || is_table_start(&lines, i)
             {
                 break;
             }
@@ -248,6 +293,43 @@ fn parse_inlines_multiline(lines: &[&str]) -> Vec<Inline> {
         out.extend(parse_inlines(line));
     }
     out
+}
+
+/// The trimmed cells of one table line. An escaped pipe stays inside its cell.
+fn table_cells(line: &str) -> Vec<String> {
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let mut cells = vec![String::new()];
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                chars.next();
+                cells.last_mut().unwrap().push('|');
+            }
+            '|' => cells.push(String::new()),
+            _ => cells.last_mut().unwrap().push(c),
+        }
+    }
+    if line.ends_with('|') && cells.last().is_some_and(String::is_empty) {
+        cells.pop();
+    }
+    cells.iter().map(|c| c.trim().to_owned()).collect()
+}
+
+fn is_table_start(lines: &[&str], i: usize) -> bool {
+    let Some(divider) = lines.get(i + 1).map(|l| l.trim()) else {
+        return false;
+    };
+    let head = lines[i].trim();
+    if !head.contains('|') || !divider.contains('-') {
+        return false;
+    }
+    let marks = table_cells(divider);
+    marks.len() == table_cells(head).len()
+        && marks.iter().all(|m| {
+            let dashes = m.trim_matches(':');
+            !dashes.is_empty() && dashes.chars().all(|c| c == '-')
+        })
 }
 
 fn is_rule(trimmed: &str) -> bool {
@@ -407,6 +489,33 @@ mod tests {
                 ]),
             ]
         );
+    }
+
+    #[test]
+    fn parses_a_pipe_table_after_a_paragraph() {
+        let blocks = parse_blocks(
+            "Here you go:\n| Day | Plan |\n| --- | :-: |\n| Mon | **Run** |\n| Tue |\n\nDone.",
+        );
+        let text = |s: &str| vec![Inline::Text(s.into())];
+        assert_eq!(blocks.len(), 3);
+        assert_eq!(
+            blocks[1],
+            Block::Table {
+                head: vec![text("Day"), text("Plan")],
+                rows: vec![
+                    vec![text("Mon"), vec![Inline::Strong(text("Run"))]],
+                    vec![text("Tue"), Vec::new()],
+                ],
+            }
+        );
+    }
+
+    #[test]
+    fn a_line_with_a_pipe_is_not_a_table() {
+        assert!(matches!(
+            parse_blocks("this | that\nnext line")[..],
+            [Block::Paragraph(_)]
+        ));
     }
 
     #[test]

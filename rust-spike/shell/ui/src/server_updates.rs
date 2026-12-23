@@ -116,7 +116,7 @@ async fn poll_row() -> Poll {
 
 fn clock(unix: u64) -> String {
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(unix as f64 * 1000.0));
-    format!("{:02}:{:02}", date.get_hours(), date.get_minutes())
+    crate::dates::time(&date)
 }
 
 /// The updater journals six records; the screen shows four steps.

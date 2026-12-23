@@ -174,7 +174,10 @@ pub fn App() -> impl IntoView {
     let install_failed = RwSignal::new(false);
     spawn_local(async move {
         match api::shell().await {
-            Ok(view) => shell.set(Some(Ok(view))),
+            Ok(view) => {
+                crate::dates::set_clock(view.account.twelve_hour_clock);
+                shell.set(Some(Ok(view)));
+            }
             Err(error) => {
                 shell.set(Some(Err(error)));
                 return;
@@ -201,10 +204,7 @@ pub fn App() -> impl IntoView {
             None => view! { <div class="loading-screen" aria-busy="true"></div> }.into_any(),
             Some(Err(error)) => view! {
                 <main class="auth-screen">
-                    <section class="auth-panel">
-                        <h1>"Moss can't reach its server"</h1>
-                        <p class="form-error">{error}</p>
-                    </section>
+                    <crate::pane_head::LoadFailed message=error />
                 </main>
             }.into_any(),
             Some(Ok(view)) => view! {

@@ -10,7 +10,7 @@ use moss_module_ui::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::pane_head::PaneHead;
+use crate::pane_head::{LoadFailed, PaneHead};
 
 const TIMEOUT_MS: u32 = 15_000;
 
@@ -263,24 +263,9 @@ pub fn load_appearance() {
 }
 
 fn seen_label(stamp: Option<&str>) -> String {
-    let Some(stamp) = stamp else {
-        return "Last active unknown".into();
-    };
-    let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(stamp));
-    if date.get_time().is_nan() {
-        return "Last active unknown".into();
-    }
-    let options = js_sys::Object::new();
-    for (key, value) in [
-        ("month", "short"),
-        ("day", "numeric"),
-        ("hour", "numeric"),
-        ("minute", "2-digit"),
-    ] {
-        let _ = js_sys::Reflect::set(&options, &key.into(), &value.into());
-    }
-    let text: String = date.to_locale_string("default", &options).into();
-    format!("Last active {text}")
+    stamp
+        .and_then(|stamp| crate::dates::moment_after("Last active", stamp))
+        .unwrap_or_else(|| "Last active unknown".into())
 }
 
 #[component]
@@ -288,7 +273,8 @@ pub(crate) fn Row(
     #[prop(into)] label: String,
     #[prop(optional, into)] control_id: Option<String>,
     /// Puts a tall control under its label at full width.
-    #[prop(optional)] wide: bool,
+    #[prop(optional)]
+    wide: bool,
     children: Children,
 ) -> impl IntoView {
     let label = match control_id {
@@ -374,7 +360,10 @@ pub fn ProfilePane() -> impl IntoView {
                 match field {
                     "timezone" => view.locale.timezone = next.clone(),
                     "region" => view.locale.region = next.clone(),
-                    _ => view.locale.date_format = next.clone(),
+                    _ => {
+                        view.locale.date_format = next.clone();
+                        crate::dates::set_clock(next == "12");
+                    }
                 }
             }
         });
@@ -382,6 +371,7 @@ pub fn ProfilePane() -> impl IntoView {
         spawn_local(async move {
             let outcome = send(Method::PUT, "/api/me/locale", Some(json!({ field: next }))).await;
             if let Err(ActionFailure::Refused(_)) = outcome {
+                crate::dates::set_clock(before.locale.date_format == "12");
                 locale.set(Some(before));
             }
             let done = match field {
@@ -576,7 +566,7 @@ fn Sessions() -> impl IntoView {
                 on_check=Callback::new(move |_| { store.set("sessions:others", ActionState::Idle); load(); }) />
             {move || match sessions.get() {
                 None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-                Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
+                Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
                 Some(Ok(list)) => view! {
                     <ul class="jds-rows jds-rows--inline">
                         {list.into_iter().map(|s| {
@@ -660,7 +650,7 @@ pub fn AppearancePane() -> impl IntoView {
             let done = if field == "theme" {
                 "Theme saved"
             } else {
-                "Colour mode saved"
+                "Color mode saved"
             };
             store.finish(
                 key,
@@ -701,7 +691,7 @@ pub fn AppearancePane() -> impl IntoView {
             }
             store.finish(
                 "appearance:task-colors",
-                outcome.map(|_| "Task colours saved".to_string()),
+                outcome.map(|_| "Task colors saved".to_string()),
                 "Saved",
                 true,
                 "Appearance",
@@ -733,7 +723,7 @@ pub fn AppearancePane() -> impl IntoView {
             }
             store.finish(
                 "appearance:task-colors",
-                outcome.map(|_| "Task colours reset".to_string()),
+                outcome.map(|_| "Task colors reset".to_string()),
                 "Reset",
                 true,
                 "Appearance",
@@ -770,7 +760,7 @@ pub fn AppearancePane() -> impl IntoView {
             <PaneHead title="Appearance" />
             {move || match view_state.get() {
                 None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-                Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
+                Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
                 Some(Ok(state)) => view! {
                     <section class="jds-setting-section" aria-labelledby="you-theme">
                         <div class="jds-setting-section__head">
@@ -810,10 +800,10 @@ pub fn AppearancePane() -> impl IntoView {
                     </section>
                     <section class="jds-setting-section" aria-labelledby="you-mode">
                         <div class="jds-setting-section__head">
-                            <h2 id="you-mode" class="jds-setting-section__title">"Colour mode"</h2>
+                            <h2 id="you-mode" class="jds-setting-section__title">"Color mode"</h2>
                         </div>
                         <Row label="Mode">
-                            <Segmented aria_label="Colour mode" value=mode
+                            <Segmented aria_label="Color mode" value=mode
                                 options=vec![
                                     ("light".into(), "Light".into()),
                                     ("dark".into(), "Dark".into()),
@@ -827,7 +817,7 @@ pub fn AppearancePane() -> impl IntoView {
                     </section>
                     <section class="jds-setting-section" aria-labelledby="you-task-colors">
                         <div class="jds-setting-section__head">
-                            <h2 id="you-task-colors" class="jds-setting-section__title">"Task colours"</h2>
+                            <h2 id="you-task-colors" class="jds-setting-section__title">"Task colors"</h2>
                             <Show when=move || current().is_some_and(|a| a.task_colors.is_custom())>
                                 <Button variant=ButtonVariant::Quiet size=ButtonSize::Small
                                     disabled=task_color_busy
@@ -836,7 +826,7 @@ pub fn AppearancePane() -> impl IntoView {
                                 </Button>
                             </Show>
                         </div>
-                            <div class="you-task-colors" role="group" aria-label="Task status dot colours">
+                            <div class="you-task-colors" role="group" aria-label="Task status dot colors">
                                 {move || {
                                     let _theme_trigger = current().map(|a| (a.theme, a.mode));
                                     let _mode_trigger = shown_mode();

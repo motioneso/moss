@@ -78,7 +78,7 @@ fn poll(
                 .await
                 .and_then(|v| {
                     serde_json::from_value::<Login>(v)
-                        .map_err(|_| "Sign-in response unavailable.".into())
+                        .map_err(|_| "Moss could not read the reply. Try again.".into())
                 }) {
                     Ok(next) => {
                         if flow

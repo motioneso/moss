@@ -153,7 +153,7 @@ try:
                 deadline = time.monotonic() + 60
                 while True:
                     snapshot = browse('snapshot')
-                    if visible in snapshot and "couldn't load" not in snapshot:
+                    if visible in snapshot and "could not be loaded" not in snapshot:
                         (proof / (name + '.txt')).write_text(snapshot)
                         browse('screenshot', str(proof / (name + '.png')))
                         return

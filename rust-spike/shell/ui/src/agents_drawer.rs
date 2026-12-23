@@ -265,7 +265,7 @@ pub fn AgentsDrawerSection(
                                                     })
                                                 >
                                                     <span class="chatd-agents-convo">
-                                                        <Icon svg=icons::CPU name="cpu" size=15 />
+                                                        <Icon svg=icons::BOT name="bot" size=15 />
                                                         <span class="chatd-agents-convo__main">
                                                             <span class="chatd-agents-convo__title">"Coordinator"</span>
                                                             <span class="chatd-agents-convo__sub">{sub}</span>

@@ -1,11 +1,11 @@
 //! S6 uses the added permissions in the host's digest-bound review.
+use crate::pane_head::{PaneHead, MODULES};
 use crate::{
     module_catalog,
     module_install::{go, poll, remember},
 };
-use crate::pane_head::{PaneHead, MODULES};
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Badge, BadgeTone, Button, ButtonVariant, Dialog};
+use moss_module_ui::{Badge, BadgeTone, Button, ButtonVariant, Dialog, EmptyState};
 use moss_shell_contract::module_management::{ModuleOperation, ModuleOperationStage as Stage};
 use serde_json::json;
 
@@ -116,13 +116,13 @@ pub fn ModuleUpdate() -> impl IntoView {
     });
     view! {<div class="catalog-page catalog-install">
         <PaneHead title="Update" back=MODULES />
-        {move || error.get().map(|message|view!{<div role="alert" class="catalog-install"><p>{message}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
+        {move || error.get().map(|message|view!{<EmptyState title=message><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
             if let Some(saved)=operation.get_untracked(){poll(saved.id,operation,error,alive);}else if let Some(id)=module_catalog::query("operation"){poll(id,operation,error,alive);}else{review.run(());}
-        })>"Retry"</Button></div>})}
+        })>"Try again"</Button></EmptyState>})}
         {move ||match operation.get() {
             None=>view!{<p class="jds-load" role="status">"Comparing versions"</p>}.into_any(),
             Some(saved)=> {
-                let Some(package)=saved.review else {return view!{<p class="jds-hint jds-hint--error" role="alert">"Update unavailable."</p>}.into_any();};
+                let Some(package)=saved.review else {return view!{<EmptyState title="This update is not available"/>}.into_any();};
                 let source=if package.source_name.is_empty(){package.source.clone()}else{package.source_name.clone()};
                 let meta=format!("{} · {} → {}",source,package.previous_version.clone().unwrap_or_default(),package.version);
                 if saved.stage==Stage::Reviewed {
@@ -134,7 +134,7 @@ pub fn ModuleUpdate() -> impl IntoView {
                             <section class="catalog-dialog-section"><h3>"New permission"</h3>{if package.permissions.is_empty(){view!{<p>"No new permissions."</p>}.into_any()}else{view!{<ul class="catalog-permissions">{package.permissions.into_iter().map(|p|view!{<li><strong>{p.headline}</strong>{p.details.into_iter().map(|d|view!{<p>{d}</p>}).collect_view()}</li>}).collect_view()}</ul>}.into_any()}}</section>
                             {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
                         </div>
-                        <div class="jds-dialog__foot catalog-actions"><Button disabled=pending on_click=execute>"Update"</Button><Button variant=ButtonVariant::Secondary disabled=pending on_click=skip>"Skip"</Button></div>
+                        <div class="jds-dialog__foot"><Button variant=ButtonVariant::Quiet disabled=pending on_click=skip>"Skip"</Button><Button disabled=pending on_click=execute>"Update"</Button></div>
                     </Dialog>}.into_any();
                 }
                 let failed=saved.stage==Stage::Failed;
@@ -145,7 +145,7 @@ pub fn ModuleUpdate() -> impl IntoView {
                         <p>{message}</p>
                         {restored.map(|version|view!{<p>{format!("{} {} was restored.",package.name,version)}</p>})}
                     </div>
-                    <div class="catalog-actions">{failed.then(||view!{<Button disabled=pending on_click=Callback::new(move |_|review.run(()))>"Retry"</Button>})}<a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></div>
+                    <div class="catalog-actions">{failed.then(||view!{<Button disabled=pending on_click=Callback::new(move |_|review.run(()))>"Try again"</Button>})}<a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></div>
                 }.into_any()
             }
         }}

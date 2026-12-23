@@ -60,10 +60,7 @@ pub fn TodayPage() -> impl IntoView {
                     </section>
                 }.into_any(),
                 Some(Err(_)) => view! {
-                    <section class="today-hero today-hero--pending" data-mode="day">
-                        <p class="cmd-empty" role="alert">"Today couldn't load"</p>
-                        <button type="button" class="jds-btn jds-btn--field" on:click=move |_| load()>"Try again"</button>
-                    </section>
+                    <crate::pane_head::LoadFailed message="Today could not be loaded" />
                 }.into_any(),
                 Some(Ok(d)) => view! { <Hero data=d /> }.into_any(),
             }}
@@ -98,9 +95,21 @@ fn Hero(data: TodayData) -> impl IntoView {
     let available = data.briefing.available && data.briefing.note.is_none();
     let note = data.briefing.note.map(|n| format!("Not ready yet. {n}"));
     let prepared = data.briefing.prepared;
+
+    // The slash hides on a phone, where the two halves sit on their own lines.
+    let eyebrow = match data.eyebrow.split_once(" / ") {
+        Some((who, what)) => view! {
+            <span>{who.to_string()}</span>
+            <span class="today-hero__slash">" / "</span>
+            <span>{what.to_string()}</span>
+        }
+        .into_any(),
+        None => data.eyebrow.into_any(),
+    };
+
     view! {
         <section class="today-hero" data-mode=mode>
-            <p class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--hero today-hero__eyebrow">{data.eyebrow}</p>
+            <p class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--hero today-hero__eyebrow">{eyebrow}</p>
             <h1 class="today-hero__title">
                 <span>{data.headline}</span>
                 " "

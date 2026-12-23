@@ -4,6 +4,23 @@ use moss_module_ui::ActionFailure;
 use moss_shell_contract::catalog_view::CatalogView;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
+/// Who a module comes from. The registry is named only when it is not the publisher.
+pub fn maker(publisher: &str, registry: &str) -> String {
+    let named = |name: &str| {
+        let mut letters = name.chars();
+        letters.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(letters).collect::<String>()
+        })
+    };
+    if publisher.is_empty() || publisher.eq_ignore_ascii_case(registry) {
+        named(registry)
+    } else if registry.is_empty() {
+        named(publisher)
+    } else {
+        format!("{} · {}", named(publisher), named(registry))
+    }
+}
+
 pub async fn read() -> Result<CatalogView, String> {
     let response = Request::get("/api/modules/catalog-view")
         .send()

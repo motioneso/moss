@@ -18,6 +18,9 @@ pub struct Account {
     /// old web app still shows after the server moves.
     #[serde(default)]
     pub owner_id: String,
+    /// The Clock choice in Settings, Profile. False means a 24 hour clock.
+    #[serde(default)]
+    pub twelve_hour_clock: bool,
 }
 
 /// One entry in the main navigation.

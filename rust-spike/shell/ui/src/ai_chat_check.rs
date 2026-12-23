@@ -76,7 +76,7 @@ pub fn ChatCheck(
             let outcome=crate::agent_signin::post("/api/chat/messages",serde_json::json!({"text":"Say hello in one short sentence.","fresh_conversation":true})).await;
             match outcome.and_then(|v| {
                 serde_json::from_value::<ChatThread>(v)
-                    .map_err(|_| "Chat response unavailable.".into())
+                    .map_err(|_| "Moss could not read the reply. Try again.".into())
             }) {
                 Ok(_) => wait(pending, result, before, started, passed),
                 Err(e) => {

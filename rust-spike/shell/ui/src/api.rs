@@ -4,17 +4,49 @@ use gloo_net::http::Request;
 use moss_shell_contract::{ChatThread, ChatThreadSummary, SendMessage, ShellView};
 use serde::de::DeserializeOwned;
 
+/// What a person reads when a request never got a usable answer.
+pub(crate) fn unreachable<E>(_: E) -> String {
+    "Could not reach Moss. Try again.".into()
+}
+
+/// What a person reads when Moss answered with an error it did not explain.
+fn trouble(status: u16) -> String {
+    format!("Moss had a problem ({status}). Try again.")
+}
+
+/// A read, asked again while the server is busy with other panels.
+async fn read(path: &str) -> Result<gloo_net::http::Response, String> {
+    let mut tries = 0;
+    loop {
+        let response = Request::get(path).send().await.map_err(unreachable)?;
+        if response.status() != 429 || tries == 20 {
+            return Ok(response);
+        }
+        tries += 1;
+        wait(500).await;
+    }
+}
+
+async fn wait(ms: i32) {
+    let delay = js_sys::Promise::new(&mut |resolve, _| {
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(delay).await;
+}
+
 async fn get<T: DeserializeOwned>(path: &str) -> Result<T, String> {
-    let response = Request::get(path).send().await.map_err(|e| e.to_string())?;
+    let response = read(path).await?;
     if !response.ok() {
         if response.status() == 401 {
             if let Some(window) = web_sys::window() {
                 let _ = window.location().set_href("/sign-in");
             }
         }
-        return Err(format!("{path} answered {}", response.status()));
+        return Err(trouble(response.status()));
     }
-    response.json().await.map_err(|e| e.to_string())
+    response.json().await.map_err(unreachable)
 }
 
 /// GET a JSON route on the Moss server.
@@ -60,13 +92,7 @@ pub async fn module_navigation_state() -> (Vec<ModuleNav>, bool) {
         if !list.bootstrapping {
             return (list.links, list.failed);
         }
-        let delay = js_sys::Promise::new(&mut |resolve, _| {
-            if let Some(window) = web_sys::window() {
-                let _ =
-                    window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, 1000);
-            }
-        });
-        let _ = wasm_bindgen_futures::JsFuture::from(delay).await;
+        wait(1000).await;
     }
     (vec![], false)
 }
@@ -74,7 +100,7 @@ pub async fn module_navigation_state() -> (Vec<ModuleNav>, bool) {
 /// GET a JSON route that belongs to an optional package. A 404 means the package is not
 /// installed and gives `Ok(None)`. Any other failure is an error.
 pub async fn get_optional<T: DeserializeOwned>(path: &str) -> Result<Option<T>, String> {
-    let response = Request::get(path).send().await.map_err(|e| e.to_string())?;
+    let response = Request::get(path).send().await.map_err(unreachable)?;
     if response.status() == 404 {
         return Ok(None);
     }
@@ -84,9 +110,9 @@ pub async fn get_optional<T: DeserializeOwned>(path: &str) -> Result<Option<T>, 
                 let _ = window.location().set_href("/sign-in");
             }
         }
-        return Err(format!("{path} answered {}", response.status()));
+        return Err(trouble(response.status()));
     }
-    response.json().await.map(Some).map_err(|e| e.to_string())
+    response.json().await.map(Some).map_err(unreachable)
 }
 
 /// One forecast day from the Weather package.
@@ -132,17 +158,14 @@ pub async fn chat_threads() -> Result<Vec<ChatThreadSummary>, String> {
 }
 
 async fn post_thread(path: &str) -> Result<ChatThread, String> {
-    let response = Request::post(path)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let response = Request::post(path).send().await.map_err(unreachable)?;
     if response.status() == 409 {
         return Err("busy".into());
     }
     if !response.ok() {
-        return Err(format!("{path} answered {}", response.status()));
+        return Err(trouble(response.status()));
     }
-    response.json().await.map_err(|e| e.to_string())
+    response.json().await.map_err(unreachable)
 }
 
 /// Starts a side chat and returns it as the shown conversation.
@@ -192,14 +215,14 @@ pub async fn queue_message(text: String) -> Result<ChatThread, String> {
             text,
             ..Default::default()
         })
-        .map_err(|e| e.to_string())?
+        .map_err(unreachable)?
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(unreachable)?;
     if !response.ok() {
         return Err(failure(response).await);
     }
-    response.json().await.map_err(|e| e.to_string())
+    response.json().await.map_err(unreachable)
 }
 
 /// Discards a queued follow-up message.
@@ -207,11 +230,11 @@ pub async fn discard_queued_message(id: &str) -> Result<ChatThread, String> {
     let response = Request::delete(&format!("/api/chat/queue/{id}"))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(unreachable)?;
     if !response.ok() {
         return Err(failure(response).await);
     }
-    response.json().await.map_err(|e| e.to_string())
+    response.json().await.map_err(unreachable)
 }
 
 /// Steers the running job by cleanly stopping and continuing with the updated instruction.
@@ -221,14 +244,14 @@ pub async fn steer_message(text: String) -> Result<ChatThread, String> {
             text,
             ..Default::default()
         })
-        .map_err(|e| e.to_string())?
+        .map_err(unreachable)?
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(unreachable)?;
     if !response.ok() {
         return Err(failure(response).await);
     }
-    response.json().await.map_err(|e| e.to_string())
+    response.json().await.map_err(unreachable)
 }
 
 /// Starts a turn. The reply arrives in the thread, which the drawer polls.
@@ -239,10 +262,10 @@ pub async fn send_message(text: String, attachment_ids: Vec<String>) -> Result<C
             attachment_ids,
             ..Default::default()
         })
-        .map_err(|e| e.to_string())?
+        .map_err(unreachable)?
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(unreachable)?;
     if response.status() == 409 {
         return Err("busy".into());
     }
@@ -252,12 +275,12 @@ pub async fn send_message(text: String, attachment_ids: Vec<String>) -> Result<C
                 return Err(format!("refused:{why}"));
             }
         }
-        return Err("send answered 503".into());
+        return Err(trouble(503));
     }
     if !response.ok() {
-        return Err(format!("send answered {}", response.status()));
+        return Err(trouble(response.status()));
     }
-    response.json().await.map_err(|e| e.to_string())
+    response.json().await.map_err(unreachable)
 }
 
 /// The server's own sentence when it refuses, else a plain fallback.
@@ -326,10 +349,10 @@ pub async fn has_mail_account() -> bool {
 pub async fn start_email_refresh(key: &str) -> Result<String, String> {
     let response = Request::post("/api/connectors/email-refresh")
         .json(&serde_json::json!({ "idempotencyKey": key }))
-        .map_err(|e| e.to_string())?
+        .map_err(unreachable)?
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(unreachable)?;
     if !response.ok() {
         return Err(failure(response).await);
     }
@@ -337,7 +360,7 @@ pub async fn start_email_refresh(key: &str) -> Result<String, String> {
         .json::<RefreshStarted>()
         .await
         .map(|s| s.refresh_id)
-        .map_err(|e| e.to_string())
+        .map_err(unreachable)
 }
 
 pub async fn email_refresh_state(id: &str) -> Result<RefreshState, String> {
@@ -362,7 +385,7 @@ pub async fn decide_approval(
 ) -> Result<ChatThread, String> {
     let response = Request::post(&format!("/api/chat/approvals/{id}"))
         .json(&moss_shell_contract::DecideApproval { decision, for_turn })
-        .map_err(|e| e.to_string())?
+        .map_err(unreachable)?
         .send()
         .await
         .map_err(|_| "Could not resolve. Try again.".to_string())?;
@@ -388,7 +411,7 @@ pub async fn decide_approval_batch(
             approved_ids,
             declined_ids,
         })
-        .map_err(|e| e.to_string())?
+        .map_err(unreachable)?
         .send()
         .await
         .map_err(|_| "Could not resolve. Try again.".to_string())?;
@@ -409,15 +432,15 @@ pub async fn decide_approval_batch(
 pub async fn create_mute(finding_id: &str) -> Result<moss_shell_contract::MuteView, String> {
     let response = Request::post("/api/me/heartbeat/mutes")
         .json(&serde_json::json!({ "findingId": finding_id }))
-        .map_err(|e| e.to_string())?
+        .map_err(unreachable)?
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(unreachable)?;
     if !response.ok() {
-        return Err(format!("mute answered {}", response.status()));
+        return Err(trouble(response.status()));
     }
-    let body: serde_json::Value = response.json().await.map_err(|e| e.to_string())?;
-    serde_json::from_value(body["mute"].clone()).map_err(|e| e.to_string())
+    let body: serde_json::Value = response.json().await.map_err(unreachable)?;
+    serde_json::from_value(body["mute"].clone()).map_err(unreachable)
 }
 
 /// Removes a mute. Old code: `deleteHeartbeatMute`.
@@ -425,11 +448,11 @@ pub async fn delete_mute(id: &str) -> Result<(), String> {
     let response = Request::delete(&format!("/api/me/heartbeat/mutes/{id}"))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(unreachable)?;
     if response.ok() {
         Ok(())
     } else {
-        Err(format!("unmute answered {}", response.status()))
+        Err(trouble(response.status()))
     }
 }
 
@@ -473,12 +496,9 @@ pub async fn upload_attachment(
 
 /// Mark-read writes are never retried automatically.
 pub async fn patch_notifications(path: &str) -> Result<(), String> {
-    let response = Request::patch(path)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let response = Request::patch(path).send().await.map_err(unreachable)?;
     if !response.ok() {
-        return Err(format!("{path} answered {}", response.status()));
+        return Err(trouble(response.status()));
     }
     Ok(())
 }

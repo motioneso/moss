@@ -74,6 +74,32 @@ pub struct ModuleSetting {
     pub scope: String,
 }
 
+/// The Settings menu icon for a module. A module Moss does not ship gets the package icon.
+fn module_icon(module: &str) -> &'static str {
+    match module {
+        "backtrack" => "history",
+        "briefings" => "sunrise",
+        "calendar" => "calendar-days",
+        "commitments" => "handshake",
+        "connectors" => "plug",
+        "email" => "mail",
+        "finance" => "landmark",
+        "goals" => "target",
+        "meals" => "utensils",
+        "meetings" => "mic",
+        "memory" => "brain",
+        "news" => "newspaper",
+        "notes" => "notebook-text",
+        "people" => "users",
+        "scratchpad" => "sticky-note",
+        "sports" => "trophy",
+        "tasks" => "square-check-big",
+        "weather" => "cloud-sun",
+        "wellness" => "heart-pulse",
+        _ => "package",
+    }
+}
+
 /// The Settings panes for the pages the actor's installed, enabled modules declare. A module
 /// is listed by its first page this actor may open, the one its cog opens, and its other pages
 /// sit under that one. A path is listed only when it is a settings address the shell can open
@@ -111,7 +137,7 @@ pub fn module_panes(
         panes.push(SettingsPane {
             slug: format!("module-{}", page.module),
             label: page.label.clone(),
-            icon: "package".into(),
+            icon: module_icon(&page.module).into(),
             href: page.path.clone(),
             pages: others,
         });

@@ -83,7 +83,7 @@ async function mount(slot) {
       empty.dataset.errorCode = `${moduleId}_today_unavailable`;
       const title = document.createElement("div");
       title.className = "jds-empty__title";
-      title.textContent = "This section couldn't load";
+      title.textContent = "This section could not be loaded";
       const actions = document.createElement("div");
       actions.className = "jds-empty__actions";
       const retry = document.createElement("button");

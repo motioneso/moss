@@ -15,7 +15,7 @@ use moss_module_ui::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::pane_head::PaneHead;
+use crate::pane_head::{LoadFailed, PaneHead};
 use crate::you_settings::{busy, send, Row};
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -114,24 +114,9 @@ fn run(store: ActionStore, change: Change, place: &'static str, reload: Callback
 }
 
 fn seen(stamp: Option<&str>) -> String {
-    let Some(stamp) = stamp else {
-        return "Never seen".into();
-    };
-    let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(stamp));
-    if date.get_time().is_nan() {
-        return "Never seen".into();
-    }
-    let options = js_sys::Object::new();
-    for (key, value) in [
-        ("month", "short"),
-        ("day", "numeric"),
-        ("hour", "numeric"),
-        ("minute", "2-digit"),
-    ] {
-        let _ = js_sys::Reflect::set(&options, &key.into(), &value.into());
-    }
-    let text: String = date.to_locale_string("default", &options).into();
-    format!("Seen {text}")
+    stamp
+        .and_then(|stamp| crate::dates::moment_after("Seen", stamp))
+        .unwrap_or_else(|| "Never seen".into())
 }
 
 fn kind(platform: &str) -> &'static str {
@@ -393,7 +378,7 @@ pub fn PeoplePane() -> impl IntoView {
             <PaneHead title="People" />
             {move || match split.get() {
                 None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-                Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
+                Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
                 Some(Ok((members, waiting))) => view! {
                     <section class="jds-setting-section" aria-labelledby="people-members">
                         <div class="jds-setting-section__head">
@@ -500,7 +485,7 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
                 </div>
                 {move || match devices.get() {
                     None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
-                    Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
+                    Some(Err(message)) => view! { <LoadFailed message=message /> }.into_any(),
                     Some(Ok(list)) if list.is_empty() => view! {
                         <p class="jds-caption">"No devices linked."</p>
                     }.into_any(),

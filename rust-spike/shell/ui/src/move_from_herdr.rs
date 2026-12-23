@@ -87,7 +87,7 @@ async fn post_empty(path: &str) -> Result<Value, String> {
     let response = Request::post(path)
         .header("content-type", "application/json")
         .body("{}")
-        .map_err(|e| e.to_string())?
+        .map_err(crate::api::unreachable)?
         .send()
         .await
         .map_err(|_| "Could not reach Moss. Try again.".to_string())?;
@@ -105,7 +105,7 @@ async fn post_empty(path: &str) -> Result<Value, String> {
 async fn post_json(path: &str, payload: &Value) -> Result<Value, String> {
     let response = Request::post(path)
         .json(payload)
-        .map_err(|e| e.to_string())?
+        .map_err(crate::api::unreachable)?
         .send()
         .await
         .map_err(|_| "Could not reach Moss. Try again.".to_string())?;

@@ -1,6 +1,6 @@
 //! S9 uses the host's staged-root confirmation; checking never trusts a registry.
-use crate::{api, module_catalog};
 use crate::pane_head::PaneHead;
+use crate::{api, module_catalog};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{
     Badge, BadgeTone, Button, ButtonVariant, Dialog, EmptyState, Field, FormLabel,
@@ -65,7 +65,7 @@ pub fn RegistriesPage() -> impl IntoView {
                     staged.set(None);
                     reload.run(());
                 }
-                _ => error.set(Some("Registry could not be removed. Retry.".into())),
+                _ => error.set(Some("Registry could not be removed. Try again.".into())),
             }
             pending.set(false);
         });
@@ -75,7 +75,7 @@ pub fn RegistriesPage() -> impl IntoView {
         {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}
         {move ||match registries.get(){
             None=>view!{<p class="jds-load" role="status">"Checking registries"</p>}.into_any(),
-            Some(Err(_))=>view!{<EmptyState title="Registries unavailable."><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
+            Some(Err(_))=>view!{<EmptyState title="Registries could not be loaded"><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
             Some(Ok(list))=>view!{
                 {list.registries.is_empty().then(||view!{<p class="jds-hint">"No extra registries."</p>})}
                 {list.registries.clone().into_iter().map(|r|{
@@ -88,15 +88,14 @@ pub fn RegistriesPage() -> impl IntoView {
                     <Field><FormLabel control_id="registry-key">"Root public key"</FormLabel><input id="registry-key" class="jds-input" disabled=move ||pending.get() prop:value=move ||key.get() on:input=move |e|key.set(event_target_value(&e))/></Field></div>
                     <div><Button variant=ButtonVariant::Secondary disabled=Signal::derive(move ||pending.get()||id.get().trim().is_empty()||address.get().trim().is_empty()||key.get().trim().is_empty()) on_click=check>"Check registry"</Button></div>
                 </section>
-                <crate::module_package_import::PackageImport registries=list.registries.clone()/>
-                <section class="jds-setting-section catalog-install"><h2 class="jds-setting-section__title">"Local package"</h2><p>"Private to you · Signed on this server"</p><div><a class="jds-btn jds-btn--secondary" href="/settings/modules/local">"Sign and review"</a></div></section>
+                {(!list.registries.is_empty()).then(||view!{<crate::module_package_import::PackageImport registries=list.registries.clone()/>})}
             }.into_any()
         }}
         {move ||staged.get().map(|r|{
             let cancel_id=r.id.clone();let confirm=r.clone();
             view!{<Dialog title="Confirm root fingerprint" on_close=Callback::new(move |()|{if !pending.get_untracked(){staged.set(None);}})>
                 <div class="jds-dialog__head"><h2 class="jds-dialog__title">{r.name}</h2></div><div class="jds-dialog__body catalog-install"><strong>"Root key fingerprint"</strong><p class="catalog-fingerprint">{r.fingerprint}</p>{move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}</div>
-                <div class="jds-dialog__foot"><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|remove.run(cancel_id.clone()))>"Cancel"</Button><Button disabled=pending on_click=Callback::new(move |_|{
+                <div class="jds-dialog__foot"><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|remove.run(cancel_id.clone()))>"Cancel"</Button><Button disabled=pending on_click=Callback::new(move |_|{
                     if pending.get_untracked(){return;}pending.set(true);error.set(None);let r=confirm.clone();
                     spawn_local(async move{match module_catalog::post::<Value>(&format!("/api/modules/registries/{}/confirm",js_sys::encode_uri_component(&r.id)),json!({"fingerprint":r.fingerprint})).await{Ok(_)=>{staged.set(None);reload.run(());},Err(e)=>error.set(Some(e))}pending.set(false);});
                 })>"Trust and add"</Button></div>

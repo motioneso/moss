@@ -85,6 +85,15 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
                 if let Some(name) = chat_instructions::saved_assistant_name(persona.as_ref()) {
                     shell.assistant_name = name;
                 }
+                let locale: Option<serde_json::Value> = cx
+                    .db()
+                    .query_opt(
+                        "SELECT value_json FROM app.preferences WHERE owner_user_id = $1::uuid AND key = $2",
+                        &[&access.actor_user_id(), &profile_settings::LOCALE_KEY],
+                    )
+                    .await?
+                    .map(|r| r.get(0));
+                shell.account.twelve_hour_clock = profile_settings::twelve_hour_clock(locale.as_ref());
                 shell.account.owner_id = access.actor_user_id().to_string();
                 // The account, name and admin flag are real here. The sample label and the
                 // made-up unread count belong to the stub only.

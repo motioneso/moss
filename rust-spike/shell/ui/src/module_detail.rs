@@ -1,9 +1,9 @@
 //! Detail remains display-only except for the existing pin choice and the header settings cog.
+use crate::pane_head::{PaneHead, MODULES};
 use crate::{
     frame::{Icon, Navigate},
     module_catalog,
 };
-use crate::pane_head::{PaneHead, MODULES};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{
     ActionState, ActionStore, Badge, BadgeTone, Button, ButtonSize, ButtonVariant, IconButton,
@@ -88,7 +88,7 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
                 <Badge>{if is_installed {"Installed"} else {"Available"}}</Badge>
                 {module.update_available.then(|| view!{<Badge tone=BadgeTone::Amber>"Update available"</Badge>})}
                 {module.pinned.then(||view!{<Badge>"Pinned"</Badge>})}
-                <span class="jds-caption">{format!("{} · {} · {}",module.publisher,module.source_name,module.installed_version.as_deref().unwrap_or(&module.version))}</span>
+                <span class="jds-caption">{format!("{} · {}",module_catalog::maker(&module.publisher,&module.source_name),module.installed_version.as_deref().unwrap_or(&module.version))}</span>
             </div>
             <div class="catalog-actions">
                 {(!is_installed).then(||view!{<a class="jds-btn jds-btn--primary jds-btn--sm" href=format!("{}&screen={}",module_catalog::detail_url(&m.get_value().id,&m.get_value().source),if can_manage{"install"}else{"request"})>{if can_manage{format!("Install {}",install_name)}else{"Request to install".into()}}</a>})}
@@ -112,7 +112,7 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
                         <img class="catalog-preview" on:error=move |_|preview_error.set(true) on:load=move |_|preview_error.set(false) src=move || screenshots.with_value(|s|s[preview.get()].url.clone()) alt=move || screenshots.with_value(|s|s[preview.get()].caption.clone())/>
                         <figcaption class="jds-caption" aria-live="polite">{move || screenshots.with_value(|s|format!("{} · Preview {} of {}",s[preview.get()].caption,preview.get()+1,s.len()))}</figcaption>
                     </figure>
-                    {move ||preview_error.get().then(||view!{<p class="jds-hint jds-hint--error" role="alert">"Screenshot unavailable."</p>})}
+                    {move ||preview_error.get().then(||view!{<p class="jds-hint jds-hint--error" role="alert">"This picture could not be loaded."</p>})}
                     <div class="catalog-actions">
                         <Button variant=ButtonVariant::Secondary disabled=Signal::derive(move ||preview.get()==0) on_click=Callback::new(move |_|preview.update(|p| *p-=1))>"Previous screenshot"</Button>
                         <Button variant=ButtonVariant::Secondary disabled=Signal::derive(move ||preview.get()+1>=screenshots.with_value(Vec::len)) on_click=Callback::new(move |_|preview.update(|p| *p+=1))>"Next screenshot"</Button>
@@ -126,7 +126,7 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
         </section>
         <section class="jds-setting-section"><h2 class="jds-setting-section__title">"What’s new"</h2><p class="catalog-changelog">{if module.changelog.is_empty(){"No changelog provided.".into()}else{module.changelog}}</p></section>
         <section class="jds-setting-section"><h2 class="jds-setting-section__title">"Recently"</h2>
-            {if module.activity.is_empty(){view!{<p class="jds-hint">"No recent activity."</p>}.into_any()}else{view!{<ul class="jds-rows">{module.activity.into_iter().map(|a|view!{<li><span class="jds-rows__main"><span class="jds-rows__title">{a.label}</span><span class="jds-rows__detail">{a.source}</span></span><span class="jds-rows__detail">{activity_date(&a.at)}</span></li>}).collect_view()}</ul>}.into_any()}}
+            {if module.activity.is_empty(){view!{<p class="jds-hint">"No recent activity."</p>}.into_any()}else{view!{<ul class="jds-rows">{module.activity.into_iter().map(|a|view!{<li><span class="jds-rows__main"><span class="jds-rows__title">{a.label}</span><span class="jds-rows__detail">{a.source}</span></span><span class="jds-rows__detail">{crate::dates::day(&a.at)}</span></li>}).collect_view()}</ul>}.into_any()}}
         </section>
     }
 }
@@ -143,25 +143,8 @@ pub fn ModuleSettingsPage(path: String) -> impl IntoView {
     });
     view! {{move || match target.get() {
         None => view!{<p class="jds-load" role="status">"Loading module settings"</p>}.into_any(),
-        Some(Err(error)) => view!{<p class="jds-hint jds-hint--error" role="alert">{error}</p><a class="jds-btn jds-btn--link" href="/settings/modules">"Modules"</a><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|{let _ = web_sys::window().unwrap().location().reload();})>"Retry"</Button>}.into_any(),
+        Some(Err(error)) => view!{<crate::pane_head::LoadFailed message=error/>}.into_any(),
         Some(Ok(None)) => view!{<crate::frame::NotPortedYet/>}.into_any(),
         Some(Ok(Some(module))) => view!{<iframe class="module-screen" title=format!("{} settings", module.name) src=format!("/module-frame?module={}&path={}",js_sys::encode_uri_component(&module.id),js_sys::encode_uri_component(module.settings_path.as_deref().unwrap_or_default()))></iframe>}.into_any(),
     }}}
-}
-
-fn activity_date(at: &str) -> String {
-    let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(at));
-    if date.to_date_string() == js_sys::Date::new_0().to_date_string() {
-        "Today".into()
-    } else {
-        // "Tue Dec 22 2026" becomes "Tue 22 Dec".
-        let text = String::from(date.to_date_string());
-        let mut words = text.split(' ');
-        match (words.next(), words.next(), words.next()) {
-            (Some(day), Some(month), Some(n)) => {
-                format!("{day} {} {month}", n.trim_start_matches('0'))
-            }
-            _ => text.clone(),
-        }
-    }
 }

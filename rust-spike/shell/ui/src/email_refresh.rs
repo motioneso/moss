@@ -97,7 +97,7 @@ fn status_line(phase: &Phase) -> String {
     match phase {
         Phase::Idle => String::new(),
         Phase::Running => "Refreshing email".into(),
-        Phase::Failed => "Email couldn't refresh. Try again.".into(),
+        Phase::Failed => "Email could not be refreshed. Try again.".into(),
         Phase::Done(state) if state.status == "succeeded" => "Up to date".into(),
         Phase::Done(state) => {
             let missing = state

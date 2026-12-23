@@ -257,7 +257,7 @@ pub async fn accept_task(task_ref: &str, comment: Option<&str>) -> Result<(), St
     };
     let response = Request::post(&url)
         .json(&payload)
-        .map_err(|e| e.to_string())?
+        .map_err(crate::api::unreachable)?
         .send()
         .await
         .map_err(|_| "Could not reach Moss. Try again.".to_string())?;
@@ -277,7 +277,7 @@ async fn update_learn_facts(space_id: &str, learn_facts: bool) -> Result<bool, S
     let url = format!("/api/agents/spaces/{}", encode_segment(space_id));
     let response = Request::put(&url)
         .json(&json!({ "learn_facts": learn_facts }))
-        .map_err(|e| e.to_string())?
+        .map_err(crate::api::unreachable)?
         .send()
         .await
         .map_err(|_| "Could not reach Moss. Try again.".to_string())?;

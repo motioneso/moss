@@ -1,6 +1,7 @@
 //! The title row every settings pane opens with, so they all share one size and position.
 
 use leptos::prelude::*;
+use moss_module_ui::{Button, ButtonVariant, EmptyState};
 
 use crate::frame::{Icon, Navigate};
 use crate::icons;
@@ -53,3 +54,23 @@ pub fn PaneHead(
 
 /// The module pages under Settings / Modules lead back to the module list.
 pub const MODULES: (&str, &str) = ("/settings/modules", "Modules");
+
+/// A settings page or section that could not load, with a way to load it again.
+#[component]
+pub fn LoadFailed(#[prop(into)] message: String) -> impl IntoView {
+    let title = message.trim_end_matches('.').to_string();
+    view! {
+        <div role="alert">
+            <EmptyState title=title>
+                <Button
+                    variant=ButtonVariant::Secondary
+                    on_click=Callback::new(move |_| {
+                        let _ = window().location().reload();
+                    })
+                >
+                    "Try again"
+                </Button>
+            </EmptyState>
+        </div>
+    }
+}

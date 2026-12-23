@@ -60,7 +60,7 @@ class GoalsToday extends HTMLElement {
       const text = document.createElement("p");
       text.className = "jds-hint";
       text.setAttribute("role", "status");
-      text.textContent = "Your goals couldn't load. Reload Today to try again.";
+      text.textContent = "Your goals could not be loaded. Reload Today to try again.";
       this.replaceChildren(text);
     }
   }

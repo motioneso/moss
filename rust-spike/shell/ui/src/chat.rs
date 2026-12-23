@@ -28,7 +28,7 @@ pub fn ChatDrawer(
 ) -> impl IntoView {
     let thread = RwSignal::new(None::<ChatThread>);
     let messages = RwSignal::new(Vec::<ChatMessage>::new());
-    let load_error = RwSignal::new(None::<String>);
+    let load_error = RwSignal::new(false);
     let send_error = RwSignal::new(None::<String>);
     let waiting = RwSignal::new(false);
     let stopping = RwSignal::new(false);
@@ -101,6 +101,39 @@ pub fn ChatDrawer(
         poll_soon(thread, messages, waiting, poll_gen, next);
     };
 
+    let reload = move || {
+        spawn_local(async move {
+            match api::chat_thread().await {
+                Ok(t) => {
+                    load_error.set(false);
+                    messages.set(t.messages.clone());
+                    waiting.set(t.running);
+                    let keep_polling = t.running || !t.queued.is_empty();
+                    thread.set(Some(t));
+                    if keep_polling {
+                        start_poll();
+                    }
+                }
+                Err(_) => {
+                    if thread.get_untracked().is_none() {
+                        load_error.set(true);
+                    }
+                }
+            }
+        });
+    };
+
+    let blank = Memo::new(move |_| {
+        messages.with(Vec::is_empty)
+            && !load_error.get()
+            && !waiting.get()
+            && (!connected.get()
+                || thread.with(|t| {
+                    t.as_ref()
+                        .is_some_and(|t| t.approvals.is_empty() && t.completed.is_empty())
+                }))
+    });
+
     // Refresh the thread every time the drawer opens so background jobs that kept running while
     // closed immediately show their current progress or settled result.
     Effect::new(move |_| {
@@ -112,25 +145,7 @@ pub fn ChatDrawer(
                 connected.set(value["chatReady"].as_bool().unwrap_or(false));
             }
         });
-        spawn_local(async move {
-            match api::chat_thread().await {
-                Ok(t) => {
-                    load_error.set(None);
-                    messages.set(t.messages.clone());
-                    waiting.set(t.running);
-                    let keep_polling = t.running || !t.queued.is_empty();
-                    thread.set(Some(t));
-                    if keep_polling {
-                        start_poll();
-                    }
-                }
-                Err(e) => {
-                    if thread.get_untracked().is_none() {
-                        load_error.set(Some(e));
-                    }
-                }
-            }
-        });
+        reload();
         request_animation_frame(move || {
             if let Some(input) = input_ref.get_untracked() {
                 let _ = input.focus();
@@ -448,17 +463,27 @@ pub fn ChatDrawer(
     };
 
     let status = move || {
-        let server_status = thread
-            .get()
-            .map(|t| t.status)
-            .unwrap_or_else(|| "Here when you need me".into());
+        if !connected.get() {
+            return "No AI connected".into();
+        }
+        let Some(server_status) = thread.with(|t| t.as_ref().map(|t| t.status.clone())) else {
+            return if load_error.get() {
+                "Offline"
+            } else {
+                "Loading chat"
+            }
+            .into();
+        };
         if waiting.get() && server_status == "Connected" {
             "Working".into()
         } else {
             server_status
         }
     };
-    let model_label = move || thread.get().map(|t| t.model_label).unwrap_or_default();
+    let model_label = Memo::new(move |_| {
+        let label = thread.with(|t| t.as_ref().map(|t| t.model_label.clone()));
+        label.filter(|_| connected.get()).unwrap_or_default()
+    });
     let name = assistant_name.clone();
     let thinking_label = format!("{assistant_name} is thinking");
 
@@ -484,7 +509,7 @@ pub fn ChatDrawer(
                 <div class="chatd-overlay-background">
                     <span class="chatd__mark">
                         {move || if active_agent.get().is_some() {
-                            view! { <Icon svg=icons::CPU name="cpu" size=16 /> }.into_any()
+                            view! { <Icon svg=icons::BOT name="bot" size=16 /> }.into_any()
                         } else {
                             view! { <BrandMark size=16 /> }.into_any()
                         }}
@@ -493,7 +518,12 @@ pub fn ChatDrawer(
                         <div class="chatd__name">
                             {move || active_agent.get().map(|a| a.title).unwrap_or_else(|| name.get_value())}
                         </div>
-                        <div class="chatd__status">
+                        <div class=move || if active_agent.get().is_none()
+                            && (!connected.get() || thread.with(Option::is_none)) {
+                            "chatd__status chatd__status--offline"
+                        } else {
+                            "chatd__status"
+                        }>
                             {move || active_agent.get().map(|a| a.space_name).unwrap_or_else(status)}
                         </div>
                     </div>
@@ -529,16 +559,18 @@ pub fn ChatDrawer(
                     <Show when=move || conv_open.get()>
                         <div class="chatd-conversations__overlay" id="chat-conversations" aria-label="Conversations">
                             <div class="chatd-conversations__head">
-                                <p class="jds-eyebrow">"Your conversations"</p>
+                                <h2 class="chatd-conversations__title">"Conversations"</h2>
                                 <button type="button" class="jds-iconbtn" aria-label="Close conversations" title="Close"
                                     on:click=move |_| conv_open.set(false)>
                                     <Icon svg=icons::X name="x" />
                                 </button>
                             </div>
                             {move || conv_error.get().then(|| view! {
-                                <div class="chatd-conversations__empty" role="alert">
-                                    <p>"Could not load conversations."</p>
-                                    <button type="button" class="jds-btn jds-btn--quiet" on:click=move |_| load_conversations()>"Retry"</button>
+                                <div class="jds-empty" role="alert">
+                                    <p class="jds-empty__title">"Conversations could not be loaded"</p>
+                                    <div class="jds-empty__actions">
+                                        <button type="button" class="jds-btn jds-btn--secondary" on:click=move |_| load_conversations()>"Try again"</button>
+                                    </div>
                                 </div>
                             })}
                             {move || {
@@ -554,7 +586,7 @@ pub fn ChatDrawer(
                                                     on:click={let id = m.id.clone(); move |_| choose(id.clone())}>
                                                     <span class="jds-navindex__name">
                                                         <span class="chatd-conversations__label">
-                                                            <Icon svg=icons::HOUSE name="house" />
+                                                            <Icon svg=icons::HOUSE name="house" size=15 />
                                                             {m.title.clone()}
                                                         </span>
                                                     </span>
@@ -568,14 +600,14 @@ pub fn ChatDrawer(
                                 <p class="jds-eyebrow">"Side chats"</p>
                                 <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" aria-label="New side chat"
                                     disabled=move || waiting.get() on:click=move |_| new_side()>
-                                    <Icon svg=icons::PLUS name="plus" />
+                                    <Icon svg=icons::PLUS name="plus" size=14 />
                                     "New side chat"
                                 </button>
                             </div>
                             {move || {
                                 let sides: Vec<_> = conversations.get().into_iter().filter(|c| !c.is_main).collect();
                                 if sides.is_empty() {
-                                    view! { <p class="chatd-conversations__empty" role="status">"Start a side chat to keep a topic together."</p> }.into_any()
+                                    view! { <p class="chatd-conversations__empty" role="status">"No side chats yet"</p> }.into_any()
                                 } else {
                                     view! {
                                         <nav class="jds-navindex" aria-label="Side conversations">
@@ -611,11 +643,6 @@ pub fn ChatDrawer(
                     </Show>
                 </div>
                 <div class="chatd-overlay-background">
-                    <div class="jds-menu">
-                        <button type="button" class="jds-menu__trigger" aria-label="More chat options" aria-expanded="false" disabled>
-                            <Icon svg=icons::ELLIPSIS name="ellipsis" size=15 />
-                        </button>
-                    </div>
                     <button type="button" class="jds-iconbtn" aria-label="Close chat" title="Close chat" on:click=move |_| on_close.run(())>
                         <Icon svg=icons::X name="x" />
                     </button>
@@ -640,9 +667,30 @@ pub fn ChatDrawer(
                         }
                     }
                 >
-                    {move || load_error.get().map(|e| view! { <p class="form-error">{format!("Chat couldn't load. {e}")}</p> })}
+                    {move || load_error.get().then(|| view! {
+                        <div class="jds-empty chatd-blank" role="alert">
+                            <p class="jds-empty__title">"Chat could not be loaded"</p>
+                            <div class="jds-empty__actions">
+                                <button type="button" class="jds-btn jds-btn--secondary" on:click=move |_| reload()>"Try again"</button>
+                            </div>
+                        </div>
+                    })}
                     <div class="chatd-thread">
-                        <Show when=move ||!connected.get() && messages.get().is_empty()><div class="jds-empty"><p class="jds-empty__title">"Connect an AI to start chatting"</p><div class="jds-empty__actions"><a class="jds-btn jds-btn--primary" href="/settings/ai">"Connect"</a></div></div></Show>
+                        <Show when=move || blank.get()>
+                            <div class="jds-empty chatd-blank">
+                                <Show
+                                    when=move || connected.get()
+                                    fallback=|| view! {
+                                        <p class="jds-empty__title">"Connect an AI to start chatting"</p>
+                                        <div class="jds-empty__actions">
+                                            <a class="jds-btn jds-btn--primary" href="/settings/ai">"Connect"</a>
+                                        </div>
+                                    }
+                                >
+                                    <p class="jds-empty__title">"Start a conversation"</p>
+                                </Show>
+                            </div>
+                        </Show>
                         <For each=move || messages.get() key=|m| format!("{}:{}:{}", m.id, m.steps.len(), m.job.as_ref().map_or(0, |j| j.steps.len() + 1)) let:message>
                             <MessageRow message=message />
                         </For>
@@ -702,12 +750,6 @@ pub fn ChatDrawer(
 
             <div class="chatd-overlay-background">
                 <div class="chatd__composer">
-                    <div class="chatd__modelrow">
-                        <div class="chatd-model chatd-model--locked">
-                            <Icon svg=icons::LOCK name="lock" size=13 />
-                            {model_label}
-                        </div>
-                    </div>
                     {move || send_error.get().map(|e| view! { <p class="form-error">{e}</p> })}
                     {move || attach_error.get().map(|e| view! { <p class="form-error" role="alert">{e}</p> })}
                     <Show when=move || !queued_messages.with(Vec::is_empty)>
@@ -796,9 +838,10 @@ pub fn ChatDrawer(
                         <button type="button" class="jds-iconbtn" aria-label="Attach files" title="Attach files" disabled=move || waiting.get() || pending.with(|p| p.len() >= 5) on:click=move |_| { if let Some(input) = file_input.get_untracked() { input.click(); } }>
                             <Icon svg=icons::PAPERCLIP name="paperclip" />
                         </button>
-                        <button type="button" class="jds-iconbtn" aria-label="Record voice message" title="Voice arrives with the chat port" disabled>
-                            <Icon svg=icons::MIC name="mic" />
-                        </button>
+                        <Show when=move || model_label.with(|l| !l.is_empty())>
+                            <span class="chatd-model chatd-model--locked">{model_label}</span>
+                        </Show>
+                        <span class="chatd-input__gap"></span>
                         <Show when=move || waiting.get() && !draft.with(|d| d.trim().is_empty())>
                             <button
                                 class="chatd-send"
@@ -1005,7 +1048,7 @@ fn JobCard(
             format!("Done · {}", format_elapsed(job.elapsed_secs)),
         ),
         JobState::Failed => (
-            "jds-indicator jds-indicator--danger".to_owned(),
+            "jds-indicator jds-indicator--error".to_owned(),
             job.status_text
                 .clone()
                 .unwrap_or_else(|| "Failed".to_owned()),
@@ -1118,7 +1161,7 @@ fn MessageRow(message: ChatMessage) -> impl IntoView {
             view! {
                 {message.job.map(|job| view! { <JobCard job=job /> })}
                 {(!has_job && !message.steps.is_empty()).then(|| view! { <FoldedSteps steps=message.steps.clone() /> })}
-                {(!suppress_bubble).then(|| view! {
+                {(!suppress_bubble && !message.text.trim().is_empty()).then(|| view! {
                     <div class="chatd-msg">
                         <span class="chatd-msg__av"><BrandMark size=14 /></span>
                         <div class="chatd-bubble">

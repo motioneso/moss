@@ -1,11 +1,11 @@
 //! S7/S8 keep confirmation separate from persisted host operations.
+use crate::pane_head::{PaneHead, MODULES};
 use crate::{
     api, module_catalog,
     module_install::{go, poll, remember},
 };
-use crate::pane_head::{PaneHead, MODULES};
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonVariant, Dialog, Field, FormLabel};
+use moss_module_ui::{Button, ButtonVariant, Dialog, EmptyState, Field, FormLabel};
 use moss_shell_contract::{
     catalog_view::ModuleView,
     module_management::{ModuleOperation, ModuleOperationStage as Stage, ModuleSnapshot},
@@ -14,11 +14,6 @@ use serde_json::json;
 
 fn available(snapshot: &ModuleSnapshot) -> bool {
     js_sys::Date::parse(&snapshot.expires) > js_sys::Date::now() && !snapshot.version.is_empty()
-}
-fn date(value: &str) -> String {
-    js_sys::Date::new(&wasm_bindgen::JsValue::from_str(value))
-        .to_locale_date_string("default", &js_sys::Object::new())
-        .into()
 }
 #[component]
 pub fn ModuleLifecycleScreen(restore: bool) -> impl IntoView {
@@ -105,7 +100,7 @@ pub fn ModuleLifecycleScreen(restore: bool) -> impl IntoView {
                 .into_iter()
                 .find(|s| s.id == selected.get_untracked() && available(s))
             else {
-                error.set(Some("Snapshot unavailable.".into()));
+                error.set(Some("This snapshot is not available.".into()));
                 return;
             };
             (
@@ -139,46 +134,46 @@ pub fn ModuleLifecycleScreen(restore: bool) -> impl IntoView {
     });
     view! {<div class="catalog-page catalog-install">
         <PaneHead title=if restore{"Restore"}else{"Remove"} back=MODULES />
-        {move ||error.get().map(|message|view!{<div role="alert" class="catalog-install"><p>{message}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
+        {move ||error.get().map(|message|view!{<EmptyState title=message><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
             if let Some(saved)=operation.get_untracked(){poll(saved.id,operation,error,alive);}else if let Some(id)=module_catalog::query("operation"){poll(id,operation,error,alive);}else{load.run(());}
-        })>"Retry"</Button></div>})}
+        })>"Try again"</Button></EmptyState>})}
         {move || {
             if let Some(saved)=operation.get() {
                 let failed=saved.stage==Stage::Failed;
                 return view!{<h2>{if failed{"Change failed"}else if saved.stage==Stage::Succeeded{if restore{"Snapshot restored"}else{"Module removed"}}else{if restore{"Restoring"}else{"Removing"}}}</h2>
                     <p role=if failed{"alert"}else{"status"}>{saved.result.map(|r|r.message).unwrap_or_else(||"Waiting for the host".into())}</p>
-                    <div class="catalog-actions">{failed.then(||view!{<Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|{operation.set(None);let path=format!("{}&screen={}",module_catalog::detail_url(&module_id.get_value(),&module_catalog::query("source").unwrap_or_default()),if restore{"restore"}else{"remove"});go(&path);})>"Retry"</Button>})}<a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></div>
+                    <div class="catalog-actions">{failed.then(||view!{<Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|{operation.set(None);let path=format!("{}&screen={}",module_catalog::detail_url(&module_id.get_value(),&module_catalog::query("source").unwrap_or_default()),if restore{"restore"}else{"remove"});go(&path);})>"Try again"</Button>})}<a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></div>
                 }.into_any();
             }
             if !loaded.get(){return view!{<p class="jds-load" role="status">{if restore{"Loading snapshots"}else{"Checking module"}}</p>}.into_any();}
-            let Some(m)=module.get() else {return view!{<p role="status">"Module unavailable."</p>}.into_any();};
+            let Some(m)=module.get() else {return view!{<EmptyState title="This module is not available"/>}.into_any();};
             let name=m.name.clone();
-            let meta=format!("{} · {}{}All accounts",m.source_name,m.installed_version.clone().unwrap_or_default(),if m.installed_version.is_some(){" · "}else{""});
+            let meta=format!("{} · {}{}All accounts",crate::module_catalog::maker("",&m.source_name),m.installed_version.clone().unwrap_or_default(),if m.installed_version.is_some(){" · "}else{""});
             view!{<Dialog title=format!("{} {}",if restore{"Restore"}else{"Remove"},name) on_close=cancel>
                 <div class="jds-dialog__head"><h2 class="jds-dialog__title">{format!("{} {}",if restore{"Restore"}else{"Remove"},name)}</h2><p class="jds-dialog__desc">{meta}</p></div>
                 <div class="jds-dialog__body catalog-install">
                     {if restore {view!{
                         <Field><FormLabel control_id="restore-snapshot">"Snapshot"</FormLabel><select id="restore-snapshot" class="jds-select" prop:value=move ||selected.get() disabled=pending on:change=move |e|selected.set(event_target_value(&e))>
                             <option value="">"Choose a snapshot"</option>
-                            {snapshots.get_untracked().into_iter().map(|s|{let label=format!("{} · {} · {}{}",date(&s.created),if s.reason=="delete-data"{"Before data deletion"}else{"Before update"},s.version,if available(&s){""}else{" · Unavailable"});view!{<option value=s.id.clone() disabled= !available(&s)>{label}</option>}}).collect_view()}
+                            {snapshots.get_untracked().into_iter().map(|s|{let label=format!("{} · {} · {}{}",crate::dates::day(&s.created),if s.reason=="delete-data"{"Before data deletion"}else{"Before update"},s.version,if available(&s){""}else{" · Unavailable"});view!{<option value=s.id.clone() disabled= !available(&s)>{label}</option>}}).collect_view()}
                         </select></Field>
                         {move || snapshots.get().into_iter().find(|s|s.id==selected.get()).map(|s|view!{
-                            <div><div class="catalog-row"><strong>"Available until"</strong><span>{date(&s.expires)}</span></div><div class="catalog-row"><strong>"Restores"</strong><span>{format!("{} {} · All accounts",s.name,s.version)}</span></div><div class="catalog-row"><strong>"Replaces"</strong><span>{format!("Current {} data",name)}</span></div></div>
-                            {(!available(&s)).then(||view!{<p role="status">"Snapshot unavailable."</p>})}
+                            <div><div class="catalog-row"><strong>"Available until"</strong><span>{crate::dates::day(&s.expires)}</span></div><div class="catalog-row"><strong>"Restores"</strong><span>{format!("{} {} · All accounts",s.name,s.version)}</span></div><div class="catalog-row"><strong>"Replaces"</strong><span>{format!("Current {} data",name)}</span></div></div>
+                            {(!available(&s)).then(||view!{<p class="jds-hint" role="status">"This snapshot is not available."</p>})}
                         })}
-                        {snapshots.get_untracked().is_empty().then(||view!{<p role="status">"No snapshots available."</p>})}
+                        {snapshots.get_untracked().is_empty().then(||view!{<p class="jds-hint" role="status">"No snapshots available."</p>})}
                     }.into_any()}else{view!{
-                        <section class="catalog-dialog-section"><h3>"Keep the data"</h3><div class="catalog-actions"><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|submit.run(false))>{format!("Remove {}",name)}</Button><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button></div></section>
+                        <section class="catalog-dialog-section"><h3>"Keep the data"</h3><div class="catalog-actions"><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|submit.run(false))>{format!("Remove {}",name)}</Button></div></section>
                         <section class="catalog-dialog-section"><h3>"Delete the data too"</h3><p>"All accounts. A snapshot stays for 30 days."</p><Field><FormLabel control_id="delete-name">{format!("Type {}",name)}</FormLabel><input id="delete-name" class="jds-input" autocomplete="off" disabled=pending prop:value=move ||typed.get() on:input=move |e|typed.set(event_target_value(&e))/></Field>
-                        <div class="catalog-actions"><Button variant=ButtonVariant::Danger disabled=Signal::derive({let expected=m.name.clone();move ||pending.get() || typed.get()!=expected}) on_click=Callback::new(move |_|submit.run(true))>"Remove and delete data"</Button><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button></div>
+                        <div class="catalog-actions"><Button variant=ButtonVariant::Danger disabled=Signal::derive({let expected=m.name.clone();move ||pending.get() || typed.get()!=expected}) on_click=Callback::new(move |_|submit.run(true))>"Remove and delete data"</Button></div>
                         </section>
                     }.into_any()}}
                     {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
                 </div>
-                {restore.then(||view!{<div class="jds-dialog__foot catalog-actions">
-                    <Button disabled=Signal::derive(move ||pending.get() || !snapshots.get().iter().any(|s|s.id==selected.get() && available(s))) on_click=Callback::new(move |_|submit.run(false))>"Restore snapshot"</Button>
-                    <Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button>
-                </div>})}
+                <div class="jds-dialog__foot">
+                    <Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button>
+                    {restore.then(||view!{<Button disabled=Signal::derive(move ||pending.get() || !snapshots.get().iter().any(|s|s.id==selected.get() && available(s))) on_click=Callback::new(move |_|submit.run(false))>"Restore snapshot"</Button>})}
+                </div>
             </Dialog>}.into_any()
         }}
     </div>}

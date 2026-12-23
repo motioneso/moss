@@ -348,7 +348,9 @@ try {
     await expect(
       dialog.getByRole("button", { name: "Restore snapshot", exact: true })
     ).toBeDisabled();
-    await expect(dialog.getByText("Snapshot unavailable.", { exact: true })).toBeVisible();
+    await expect(
+      dialog.getByText("This snapshot is not available.", { exact: true })
+    ).toBeVisible();
     const expired = await post("/api/modules/restore", {
       module,
       snapshot: snapshot.id,

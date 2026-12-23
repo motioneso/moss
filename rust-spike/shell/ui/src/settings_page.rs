@@ -183,6 +183,8 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         },
     };
 
+    request_animation_frame(show_current);
+
     view! {
         <div class="settings-frame" data-view=if bare { "index" } else { "pane" }>
             <nav class="settings-nav" aria-label="Settings">{nav}</nav>
@@ -192,6 +194,25 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         </div>
     }
     .into_any()
+}
+
+/// Scrolls the index just far enough to show the open pane's entry.
+fn show_current() {
+    let Some(item) = web_sys::window().and_then(|w| w.document()).and_then(|d| {
+        d.query_selector(".settings-nav__item.is-active")
+            .ok()
+            .flatten()
+    }) else {
+        return;
+    };
+    let options = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&options, &"block".into(), &"nearest".into());
+    if let Some(scroll) = js_sys::Reflect::get(&item, &"scrollIntoView".into())
+        .ok()
+        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+    {
+        let _ = scroll.call1(&item, &options);
+    }
 }
 
 /// A module's settings page under the same title every other pane has. One of its further
