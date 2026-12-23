@@ -3,9 +3,10 @@ use crate::{
     frame::{Icon, Navigate},
     module_catalog,
 };
+use crate::pane_head::{PaneHead, MODULES};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{
-    ActionState, ActionStore, Badge, BadgeTone, Button, ButtonVariant, EmptyState, IconButton,
+    ActionState, ActionStore, Badge, BadgeTone, Button, ButtonSize, ButtonVariant, IconButton,
     StoredActionStatus,
 };
 use moss_shell_contract::catalog_view::ModuleView;
@@ -25,6 +26,7 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
     });
     let m = StoredValue::new(module.clone());
     let name = module.name.clone();
+    let install_name = name.clone();
     let pin_label = if module.pinned {
         "Unpin".into()
     } else {
@@ -73,30 +75,28 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
     let is_installed = module.installed_version.is_some();
     let screenshots = StoredValue::new(module.screenshots.clone());
     view! {
-        <header class="catalog-head">
-            <div><p class="jds-eyebrow">"Settings / Modules"</p><h1>{name.clone()}</h1></div>
+        <PaneHead title=name.clone() back=MODULES>
             {module.settings_path.clone().map(|path| view! {
                 <IconButton aria_label=format!("{} settings",name) on_click=Callback::new(move |_| navigate.run(path.clone()))>
                     <Icon svg=r#"<path d="m9 3-1 3-3 1-2 3 2 2-1 3 2 3 3-1 2 3h3l1-3 3-1 2-3-2-2 1-3-2-3-3 1-2-3Z"/><circle cx="12" cy="12" r="3"/>"# name="settings" />
                 </IconButton>
             })}
-        </header>
-        <a class="jds-btn jds-btn--link" href="/settings/modules?view=browse">"Modules"</a>
+        </PaneHead>
         <div class="catalog-summary">
-            <p>{module.description}</p>
-            <p class="jds-caption">{format!("{} · {} · {}",module.publisher,module.source_name,module.installed_version.as_deref().unwrap_or(&module.version))}</p>
+            <p class="catalog-summary__text">{module.description}</p>
             <div class="catalog-actions">
-                {(!is_installed).then(||view!{<a class="jds-btn jds-btn--primary" href=format!("{}&screen={}",module_catalog::detail_url(&m.get_value().id,&m.get_value().source),if can_manage{"install"}else{"request"})>{if can_manage{format!("Install {}",name)}else{"Request to install".into()}}</a>})}
-                {(can_manage && !local).then(||view!{<a class="jds-btn jds-btn--secondary" href=format!("{}&screen=restore",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Restore"</a>})}
-                {(local || module.status == "Blocked" || module.status == "Registry warning").then(||view!{<a class="jds-btn jds-btn--secondary" href=format!("{}&screen=trust",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>{if local {"Local provenance"}else{"Registry notice"}}</a>})}
                 <Badge>{if is_installed {"Installed"} else {"Available"}}</Badge>
                 {module.update_available.then(|| view!{<Badge tone=BadgeTone::Amber>"Update available"</Badge>})}
                 {module.pinned.then(||view!{<Badge>"Pinned"</Badge>})}
-                {(can_manage && is_installed && !local).then(||view! {
-                    {module.update_available.then(||view!{<a class="jds-btn jds-btn--primary" href=format!("{}&screen=update",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Review update"</a>})}
-                    <a class="jds-btn jds-btn--secondary" href=format!("{}&screen=remove",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Remove"</a>
-                    <Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_| pin(()))>{pin_label}</Button>
-                })}
+                <span class="jds-caption">{format!("{} · {} · {}",module.publisher,module.source_name,module.installed_version.as_deref().unwrap_or(&module.version))}</span>
+            </div>
+            <div class="catalog-actions">
+                {(!is_installed).then(||view!{<a class="jds-btn jds-btn--primary jds-btn--sm" href=format!("{}&screen={}",module_catalog::detail_url(&m.get_value().id,&m.get_value().source),if can_manage{"install"}else{"request"})>{if can_manage{format!("Install {}",install_name)}else{"Request to install".into()}}</a>})}
+                {(can_manage && is_installed && !local && module.update_available).then(||view!{<a class="jds-btn jds-btn--primary jds-btn--sm" href=format!("{}&screen=update",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Review update"</a>})}
+                {(local || module.status == "Blocked" || module.status == "Registry warning").then(||view!{<a class="jds-btn jds-btn--secondary jds-btn--sm" href=format!("{}&screen=trust",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>{if local {"Local provenance"}else{"Registry notice"}}</a>})}
+                {(can_manage && is_installed && !local).then(||view!{<Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=pending on_click=Callback::new(move |_| pin(()))>{pin_label}</Button>})}
+                {(can_manage && !local).then(||view!{<a class="jds-btn jds-btn--secondary jds-btn--sm" href=format!("{}&screen=restore",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Restore"</a>})}
+                {(can_manage && is_installed && !local).then(||view!{<a class="jds-btn jds-btn--quiet jds-btn--sm" href=format!("{}&screen=remove",module_catalog::detail_url(&m.get_value().id,&m.get_value().source))>"Remove"</a>})}
             </div>
             <StoredActionStatus key=pin_key.get_value()
                 on_retry=Callback::new(move |_| pin(()))
@@ -105,14 +105,14 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
                     reload.run(());
                 })/>
         </div>
-        {if module.screenshots.is_empty() { view!{<EmptyState title="No screenshots provided."/>}.into_any() } else {
+        {if module.screenshots.is_empty() { ().into_any() } else {
             view! {
                 <section class="catalog-previews" aria-label="Screenshots">
                     <figure>
                         <img class="catalog-preview" on:error=move |_|preview_error.set(true) on:load=move |_|preview_error.set(false) src=move || screenshots.with_value(|s|s[preview.get()].url.clone()) alt=move || screenshots.with_value(|s|s[preview.get()].caption.clone())/>
                         <figcaption class="jds-caption" aria-live="polite">{move || screenshots.with_value(|s|format!("{} · Preview {} of {}",s[preview.get()].caption,preview.get()+1,s.len()))}</figcaption>
                     </figure>
-                    {move ||preview_error.get().then(||view!{<p role="alert">"Screenshot unavailable."</p>})}
+                    {move ||preview_error.get().then(||view!{<p class="jds-hint jds-hint--error" role="alert">"Screenshot unavailable."</p>})}
                     <div class="catalog-actions">
                         <Button variant=ButtonVariant::Secondary disabled=Signal::derive(move ||preview.get()==0) on_click=Callback::new(move |_|preview.update(|p| *p-=1))>"Previous screenshot"</Button>
                         <Button variant=ButtonVariant::Secondary disabled=Signal::derive(move ||preview.get()+1>=screenshots.with_value(Vec::len)) on_click=Callback::new(move |_|preview.update(|p| *p+=1))>"Next screenshot"</Button>
@@ -121,12 +121,12 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
             }.into_any()
         }}
         {(can_manage && is_installed).then(|| view!{<crate::module_keys::ModuleKeys module=m.get_value().id/>})}
-        <section class="jds-brief"><h2>"What it can touch"</h2>
-            {if module.permissions.is_empty() {view!{<p>"No extra permissions."</p>}.into_any()} else {view!{<ul>{module.permissions.into_iter().map(|p|view!{<li>{p}</li>}).collect_view()}</ul>}.into_any()}}
+        <section class="jds-setting-section"><h2 class="jds-setting-section__title">"What it can touch"</h2>
+            {if module.permissions.is_empty() {view!{<p class="jds-hint">"No extra permissions."</p>}.into_any()} else {view!{<ul class="catalog-touch">{module.permissions.into_iter().map(|p|view!{<li>{p}</li>}).collect_view()}</ul>}.into_any()}}
         </section>
-        <section class="jds-brief"><h2>"What’s new"</h2><p>{if module.changelog.is_empty(){"No changelog provided.".into()}else{module.changelog}}</p></section>
-        <section class="jds-brief"><h2>"Recently"</h2>
-            {if module.activity.is_empty(){view!{<p>"No recent activity."</p>}.into_any()}else{module.activity.into_iter().map(|a|view!{<div class="catalog-activity"><strong>{a.label}</strong><p class="jds-caption">{format!("{} · {}",activity_date(&a.at),a.source)}</p></div>}).collect_view().into_any()}}
+        <section class="jds-setting-section"><h2 class="jds-setting-section__title">"What’s new"</h2><p class="catalog-changelog">{if module.changelog.is_empty(){"No changelog provided.".into()}else{module.changelog}}</p></section>
+        <section class="jds-setting-section"><h2 class="jds-setting-section__title">"Recently"</h2>
+            {if module.activity.is_empty(){view!{<p class="jds-hint">"No recent activity."</p>}.into_any()}else{view!{<ul class="jds-rows">{module.activity.into_iter().map(|a|view!{<li><span class="jds-rows__main"><span class="jds-rows__title">{a.label}</span><span class="jds-rows__detail">{a.source}</span></span><span class="jds-rows__detail">{activity_date(&a.at)}</span></li>}).collect_view()}</ul>}.into_any()}}
         </section>
     }
 }
@@ -142,8 +142,8 @@ pub fn ModuleSettingsPage(path: String) -> impl IntoView {
         })));
     });
     view! {{move || match target.get() {
-        None => view!{<p role="status">"Reading module settings…"</p>}.into_any(),
-        Some(Err(error)) => view!{<p role="alert">{error}</p><a class="jds-btn jds-btn--link" href="/settings/modules">"Modules"</a><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|{let _ = web_sys::window().unwrap().location().reload();})>"Retry"</Button>}.into_any(),
+        None => view!{<p class="jds-load" role="status">"Reading module settings…"</p>}.into_any(),
+        Some(Err(error)) => view!{<p class="jds-hint jds-hint--error" role="alert">{error}</p><a class="jds-btn jds-btn--link" href="/settings/modules">"Modules"</a><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|{let _ = web_sys::window().unwrap().location().reload();})>"Retry"</Button>}.into_any(),
         Some(Ok(None)) => view!{<crate::frame::NotPortedYet/>}.into_any(),
         Some(Ok(Some(module))) => view!{<iframe class="module-screen" title=format!("{} settings", module.name) src=format!("/module-frame?module={}&path={}",js_sys::encode_uri_component(&module.id),js_sys::encode_uri_component(module.settings_path.as_deref().unwrap_or_default()))></iframe>}.into_any(),
     }}}
@@ -154,7 +154,14 @@ fn activity_date(at: &str) -> String {
     if date.to_date_string() == js_sys::Date::new_0().to_date_string() {
         "Today".into()
     } else {
-        date.to_locale_date_string("default", &js_sys::Object::new())
-            .into()
+        // "Tue Dec 22 2026" becomes "Tue 22 Dec".
+        let text = String::from(date.to_date_string());
+        let mut words = text.split(' ');
+        match (words.next(), words.next(), words.next()) {
+            (Some(day), Some(month), Some(n)) => {
+                format!("{day} {} {month}", n.trim_start_matches('0'))
+            }
+            _ => text.clone(),
+        }
     }
 }

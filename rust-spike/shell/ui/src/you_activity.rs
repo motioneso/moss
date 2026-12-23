@@ -2,10 +2,10 @@
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_module_ui::{Button, ButtonSize, ButtonVariant, EmptyState, Masthead, Segmented};
+use moss_module_ui::{Button, ButtonSize, ButtonVariant, EmptyState, Segmented};
 use serde::Deserialize;
 
-use crate::you_settings::PaneHead;
+use crate::pane_head::PaneHead;
 
 /// Release-note dates shown before "Show older".
 const RECENT_GROUPS: usize = 4;
@@ -115,9 +115,9 @@ pub fn ActivityPane() -> impl IntoView {
     view! {
         <div class="catalog-page you-pane">
         <PaneHead title="Activity" />
-        <section class="you-section" aria-labelledby="you-activity">
-            <div class="you-section__head">
-                <h2 id="you-activity" class="you-section__title">"Model calls"</h2>
+        <section class="jds-setting-section" aria-labelledby="you-activity">
+            <div class="jds-setting-section__head">
+                <h2 id="you-activity" class="jds-setting-section__title">"Model calls"</h2>
                 <Segmented aria_label="Show" value=Signal::from(show)
                     options=vec![
                         ("all".into(), "All".into()),
@@ -127,20 +127,20 @@ pub fn ActivityPane() -> impl IntoView {
                     on_change=Callback::new(move |next| show.set(next)) />
             </div>
             {move || match calls.get() {
-                None => ().into_any(),
-                Some(Err(message)) => view! { <p class="form-error" role="status">{message}</p> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
+                Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
                     <EmptyState title="No model calls yet" />
                 }.into_any(),
                 Some(Ok(list)) => view! {
-                    <ul class="you-items">
+                    <ul class="jds-rows">
                         {list.into_iter().map(|call| {
                             let meta = call_meta(&call);
                             view! {
-                                <li class="you-item" data-id=call.id>
-                                    <div class="you-item__main">
-                                        <span class="you-item__name">{call.label}</span>
-                                        <span class="you-item__meta">{meta}</span>
+                                <li data-id=call.id>
+                                    <div class="jds-rows__main">
+                                        <span class="jds-rows__title">{call.label}</span>
+                                        <span class="jds-rows__detail">{meta}</span>
                                     </div>
                                 </li>
                             }
@@ -168,8 +168,8 @@ pub fn WhatsNewPane() -> impl IntoView {
         <div class="catalog-page you-pane">
         <PaneHead title="What's new" />
         {move || match notes.get() {
-            None => ().into_any(),
-            Some(Err(message)) => view! { <p class="form-error" role="status">{message}</p> }.into_any(),
+            None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
+            Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
             Some(Ok(notes)) if notes.groups.is_empty() => view! {
                 <EmptyState title="No release notes yet" />
             }.into_any(),
@@ -181,16 +181,16 @@ pub fn WhatsNewPane() -> impl IntoView {
                     let id = format!("whatsnew-{}", group.date);
                     let labelled_by = id.clone();
                     view! {
-                        <section class="you-section" aria-labelledby=labelled_by>
-                            <div class="you-section__head">
-                                <h2 id=id class="you-section__title">{group.label}</h2>
+                        <section class="jds-setting-section" aria-labelledby=labelled_by>
+                            <div class="jds-setting-section__head">
+                                <h2 id=id class="jds-setting-section__title">{group.label}</h2>
                             </div>
-                            <ul class="you-items">
+                            <ul class="jds-rows">
                                 {group.items.into_iter().map(|note| view! {
-                                    <li class="you-item">
-                                        <div class="you-item__main">
-                                            <span class="you-item__name">{note.title}</span>
-                                            <span class="you-item__meta">{note.category}</span>
+                                    <li>
+                                        <div class="jds-rows__main">
+                                            <span class="jds-rows__title">{note.title}</span>
+                                            <span class="jds-rows__detail">{note.category}</span>
                                         </div>
                                     </li>
                                 }).collect_view()}
@@ -232,24 +232,24 @@ pub fn ServerLogPane() -> impl IntoView {
 
     view! {
         <div class="catalog-page you-pane">
-        <Masthead title="Server log" compact=true eyebrow="Settings / This server" />
-        <section class="you-section" aria-labelledby="server-log">
-            <div class="you-section__head">
-                <h2 id="server-log" class="you-section__title">"Recent"</h2>
+        <PaneHead title="Server log" />
+        <section class="jds-setting-section" aria-labelledby="server-log">
+            <div class="jds-setting-section__head">
+                <h2 id="server-log" class="jds-setting-section__title">"Recent"</h2>
             </div>
             {move || match events.get() {
-                None => ().into_any(),
-                Some(Err(message)) => view! { <p class="form-error" role="status">{message}</p> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
+                Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
                     <EmptyState title="Nothing logged yet" />
                 }.into_any(),
                 Some(Ok(list)) => view! {
-                    <ul class="you-items">
+                    <ul class="jds-rows">
                         {list.into_iter().map(|event| view! {
-                            <li class="you-item" data-id=event.id>
-                                <div class="you-item__main">
-                                    <span class="you-item__name">{event.text}</span>
-                                    <span class="you-item__meta">{when(&event.at)}</span>
+                            <li data-id=event.id>
+                                <div class="jds-rows__main">
+                                    <span class="jds-rows__title">{event.text}</span>
+                                    <span class="jds-rows__detail">{when(&event.at)}</span>
                                 </div>
                             </li>
                         }).collect_view()}

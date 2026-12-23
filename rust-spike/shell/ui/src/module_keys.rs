@@ -50,7 +50,7 @@ pub fn ModuleKeys(module: String) -> impl IntoView {
         }
     });
     view! {{move || (!keys.get().is_empty()).then(|| view!{
-        <section class="jds-brief"><h2>"Keys"</h2>
+        <section class="jds-setting-section"><h2 class="jds-setting-section__title">"Keys"</h2>
             <For each=move || keys.get() key=|k| (k.credential.clone(), k.field.clone(), k.saved) let:key>
                 <KeyRow module=id.get_value() key=key keys=keys />
             </For>
@@ -100,7 +100,7 @@ fn KeyRow(module: String, key: Key, keys: RwSignal<Vec<Key>>) -> impl IntoView {
                         <input id=control.get_value() class="jds-input" type="password" autocomplete="off" disabled=move || pending.get() prop:value=move || value.get() on:input=move |e| value.set(event_target_value(&e))/>
                     </Field>
                 })}
-                {move || error.get().map(|message| view!{<p role="alert">{message}</p>})}
+                {move || error.get().map(|message| view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
             </div>
             <div class="catalog-actions">
                 {move || if editing.get() { view!{

@@ -3,6 +3,7 @@ use crate::{
     api, module_catalog,
     module_install::{go, poll, remember},
 };
+use crate::pane_head::{PaneHead, MODULES};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{Button, ButtonVariant, Dialog, Field, FormLabel};
 use moss_shell_contract::{
@@ -137,7 +138,7 @@ pub fn ModuleLifecycleScreen(restore: bool) -> impl IntoView {
         });
     });
     view! {<div class="catalog-page catalog-install">
-        <header class="catalog-head"><div><p class="jds-eyebrow">"Settings / Modules"</p></div><a class="jds-btn jds-btn--quiet" href="/settings/modules">"Modules"</a></header>
+        <PaneHead title=if restore{"Restore"}else{"Remove"} back=MODULES />
         {move ||error.get().map(|message|view!{<div role="alert" class="catalog-install"><p>{message}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
             if let Some(saved)=operation.get_untracked(){poll(saved.id,operation,error,alive);}else if let Some(id)=module_catalog::query("operation"){poll(id,operation,error,alive);}else{load.run(());}
         })>"Retry"</Button></div>})}
@@ -149,7 +150,7 @@ pub fn ModuleLifecycleScreen(restore: bool) -> impl IntoView {
                     <div class="catalog-actions">{failed.then(||view!{<Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|{operation.set(None);let path=format!("{}&screen={}",module_catalog::detail_url(&module_id.get_value(),&module_catalog::query("source").unwrap_or_default()),if restore{"restore"}else{"remove"});go(&path);})>"Retry"</Button>})}<a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></div>
                 }.into_any();
             }
-            if !loaded.get(){return view!{<p role="status">{if restore{"Reading snapshots…"}else{"Checking module…"}}</p>}.into_any();}
+            if !loaded.get(){return view!{<p class="jds-load" role="status">{if restore{"Reading snapshots…"}else{"Checking module…"}}</p>}.into_any();}
             let Some(m)=module.get() else {return view!{<p role="status">"Module unavailable."</p>}.into_any();};
             let name=m.name.clone();
             let meta=format!("{} · {}{}All accounts",m.source_name,m.installed_version.clone().unwrap_or_default(),if m.installed_version.is_some(){" · "}else{""});
@@ -167,12 +168,12 @@ pub fn ModuleLifecycleScreen(restore: bool) -> impl IntoView {
                         })}
                         {snapshots.get_untracked().is_empty().then(||view!{<p role="status">"No snapshots available."</p>})}
                     }.into_any()}else{view!{
-                        <section class="jds-brief catalog-install"><h3>"Keep the data"</h3><div class="catalog-actions"><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|submit.run(false))>{format!("Remove {}",name)}</Button><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button></div></section>
-                        <section class="jds-brief catalog-install"><h3>"Delete the data too"</h3><p>"All accounts. A snapshot stays for 30 days."</p><Field><FormLabel control_id="delete-name">{format!("Type {}",name)}</FormLabel><input id="delete-name" class="jds-input" autocomplete="off" disabled=pending prop:value=move ||typed.get() on:input=move |e|typed.set(event_target_value(&e))/></Field>
+                        <section class="catalog-dialog-section"><h3>"Keep the data"</h3><div class="catalog-actions"><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|submit.run(false))>{format!("Remove {}",name)}</Button><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button></div></section>
+                        <section class="catalog-dialog-section"><h3>"Delete the data too"</h3><p>"All accounts. A snapshot stays for 30 days."</p><Field><FormLabel control_id="delete-name">{format!("Type {}",name)}</FormLabel><input id="delete-name" class="jds-input" autocomplete="off" disabled=pending prop:value=move ||typed.get() on:input=move |e|typed.set(event_target_value(&e))/></Field>
                         <div class="catalog-actions"><Button variant=ButtonVariant::Danger disabled=Signal::derive({let expected=m.name.clone();move ||pending.get() || typed.get()!=expected}) on_click=Callback::new(move |_|submit.run(true))>"Remove and delete data"</Button><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button></div>
                         </section>
                     }.into_any()}}
-                    {move ||error.get().map(|message|view!{<p role="alert">{message}</p>})}
+                    {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
                 </div>
                 {restore.then(||view!{<div class="jds-dialog__foot catalog-actions">
                     <Button disabled=Signal::derive(move ||pending.get() || !snapshots.get().iter().any(|s|s.id==selected.get() && available(s))) on_click=Callback::new(move |_|submit.run(false))>"Restore snapshot"</Button>

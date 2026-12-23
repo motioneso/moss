@@ -1,6 +1,6 @@
 //! A check is a real drawer turn, not an endpoint ping or a sample answer.
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonVariant};
+use moss_module_ui::{Button, ButtonSize, ButtonVariant};
 use moss_shell_contract::{ChatRole, ChatThread};
 
 fn wait(
@@ -86,9 +86,18 @@ pub fn ChatCheck(
             }
         });
     });
-    view! {<section class="jds-brief"><div class="jds-brief__head"><h2 class="jds-brief__title">"Check chat"</h2></div><div class="catalog-actions">
-        <Button variant=ButtonVariant::Secondary disabled=Signal::derive(move ||pending.get() ||!ready.get()) on_click=send>"Send a test message"</Button>
-        <Show when=move ||pending.get()><p role="status">"Waiting for a reply…"</p></Show>
-        {move ||result.get().map(|v|match v {Ok(text)=>view!{<p role="status">{text}</p>}.into_any(),Err(text)=>view!{<p role="alert">{text}</p>}.into_any()})}
-    </div></section>}
+    view! {
+        <div class="jds-setting">
+            <span class="jds-setting__label">"Check chat"
+                {move ||result.get().map(|v|match v {
+                    Ok(text)=>view!{<span class="jds-setting__detail" role="status">{text}</span>}.into_any(),
+                    Err(text)=>view!{<span class="jds-hint jds-hint--error" role="alert">{text}</span>}.into_any(),
+                })}
+                <Show when=move ||pending.get()><span class="jds-setting__detail" role="status">"Waiting for a reply…"</span></Show>
+            </span>
+            <div class="jds-setting__control">
+                <Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=Signal::derive(move ||pending.get() ||!ready.get()) on_click=send>"Send a test message"</Button>
+            </div>
+        </div>
+    }
 }

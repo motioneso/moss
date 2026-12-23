@@ -1,0 +1,49 @@
+//! The title row every settings pane opens with, so they all share one size and position.
+
+use leptos::prelude::*;
+
+use crate::frame::{Icon, Navigate};
+use crate::icons;
+
+/// `back` names the page this one belongs to. Without it the arrow shows only on a phone,
+/// where the settings index is its own screen.
+#[component]
+pub fn PaneHead(
+    #[prop(into)] title: Signal<String>,
+    #[prop(optional)] back: Option<(&'static str, &'static str)>,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
+    let navigate = use_context::<Navigate>().map(|n| n.0);
+    let class = if back.is_some() {
+        "pane-head pane-head--sub"
+    } else {
+        "pane-head"
+    };
+    // A module page reads its address once, when it loads, so its back link is a full load.
+    let in_place = back.is_none();
+    let (href, label) = back.unwrap_or(("/settings", "All settings"));
+    view! {
+        <header class=class>
+            <a
+                class="jds-iconbtn pane-head__back"
+                href=href
+                aria-label=label
+                on:click=move |event: leptos::ev::MouseEvent| {
+                    let Some(navigate) = navigate else { return };
+                    if !in_place || event.ctrl_key() || event.meta_key() || event.shift_key() {
+                        return;
+                    }
+                    event.prevent_default();
+                    navigate.run(href.to_string());
+                }
+            >
+                <Icon svg=icons::ARROW_LEFT name="arrow-left" size=18 />
+            </a>
+            <h1 class="pane__title pane-head__title">{move || title.get()}</h1>
+            {children.map(|actions| view! { <div class="pane-head__actions">{actions()}</div> })}
+        </header>
+    }
+}
+
+/// The module pages under Settings / Modules lead back to the module list.
+pub const MODULES: (&str, &str) = ("/settings/modules", "Modules");

@@ -184,10 +184,10 @@ if (sharing) {
     document.getElementById("fingerprint").textContent = result.fingerprint;
     const list = document.getElementById("origins");
     list.replaceChildren(
-      ...result.origins.map((origin) => {
-        const li = document.createElement("li");
-        li.textContent = origin;
-        return li;
+      ...result.origins.slice(1).map((origin) => {
+        const line = document.createElement("span");
+        line.textContent = origin;
+        return line;
       })
     );
   };

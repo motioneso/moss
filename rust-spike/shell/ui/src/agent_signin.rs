@@ -1,7 +1,7 @@
 //! P1 subscription rows and modal. Names, availability and login state come from the server.
 use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonVariant, Dialog, Field, FormLabel};
+use moss_module_ui::{Button, ButtonSize, ButtonVariant, Dialog, Field, FormLabel};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -210,26 +210,26 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
         });
     });
     view! {
-        <section class="jds-brief"><div class="jds-brief__head"><h2 class="jds-brief__title">"Sign in with a subscription"</h2></div>
-            <Show when=move ||agents.get().is_none()><p role="status">"Looking for AI agents…"</p></Show>
-            <Show when=move ||agents.get().is_some_and(|v|v.is_empty())><p>"No AI agents on this server yet"</p></Show>
-            {move ||agents.get().map(|rows|rows.into_iter().map(|agent|{
+        <section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"Sign in with a subscription"</h2></div>
+            <Show when=move ||agents.get().is_none()><p class="jds-load" role="status">"Looking for AI agents…"</p></Show>
+            <Show when=move ||agents.get().is_some_and(|v|v.is_empty())><p class="jds-hint">"No AI agents on this server yet"</p></Show>
+            <ul class="jds-rows jds-rows--inline">{move ||agents.get().map(|rows|rows.into_iter().map(|agent|{
                 let ready=agent.state=="ready";let missing=agent.state=="not_installed";
                 let available=if missing{agent.can_install}else{agent.can_sign_in};
                 let label=if missing{"Install"}else{"Sign in"};
                 let item=agent.clone();
-                view!{<div class="catalog-row ai-agent-row"><strong>{agent.name}</strong>
-                    {if ready {let again=agent.can_sign_in_again;let item=item.clone();view!{<span class="jds-badge jds-badge--forest">"Connected"</span>{again.then(||view!{<Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|act.run(item.clone()))>"Sign in again"</Button>})}}.into_any()}
-                    else if available {view!{<Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|act.run(item.clone()))>{label}</Button>}.into_any()}
-                    else{view!{<span class="jds-badge jds-badge--neutral">{if agent.can_manage {"Not available here"} else {"Ask an administrator"}}</span>}.into_any()}}
-                </div>}
-            }).collect_view())}
-            {move ||if flow.get().is_none(){error.get().map(|e|view!{<p role="alert">{e}</p><Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_|refresh.run(()))>"Retry"</Button>})}else{None}}
+                view!{<li><span class="jds-rows__main"><span class="jds-rows__title">{agent.name}</span></span>
+                    <span class="jds-rows__actions">{if ready {let again=agent.can_sign_in_again;let item=item.clone();view!{<span class="jds-badge jds-badge--forest">"Connected"</span>{again.then(||view!{<Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=pending on_click=Callback::new(move |_|act.run(item.clone()))>"Sign in again"</Button>})}}.into_any()}
+                    else if available {view!{<Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=pending on_click=Callback::new(move |_|act.run(item.clone()))>{label}</Button>}.into_any()}
+                    else{view!{<span class="jds-badge jds-badge--neutral">{if agent.can_manage {"Not available here"} else {"Ask an administrator"}}</span>}.into_any()}}</span>
+                </li>}
+            }).collect_view())}</ul>
+            {move ||if flow.get().is_none(){error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p><Button variant=ButtonVariant::Secondary size=ButtonSize::Small on_click=Callback::new(move |_|refresh.run(()))>"Try again"</Button>})}else{None}}
         </section>
         <Show when=move ||flow.get().is_some()>
             <Dialog title=move_title(name) on_close=close>
                 <div class="jds-dialog__head"><h3 class="jds-dialog__title">{move ||format!("Sign in to {}",name.get())}</h3></div>
-                <div class="jds-dialog__body ai-settings-form">
+                <div class="jds-dialog__body catalog-choice">
                     <Show when=move ||flow.get().is_some_and(|v|v.status=="ready") fallback=move ||view!{
                         {move ||if flow.get().is_some_and(|v|polls(&v)) {
                             view!{<ol><li>"Open the sign-in page"</li><li>"Enter this code and approve access"</li><li>"Moss finishes by itself"</li></ol>}.into_any()
@@ -241,9 +241,9 @@ pub fn AgentConnections(on_connected: Callback<()>) -> impl IntoView {
                         <Show when=move ||flow.get().is_some_and(|v|!polls(&v))>
                             <Field><FormLabel control_id="agent-code">"Sign-in code"</FormLabel><input id="agent-code" class="jds-input" type="password" autocomplete="off" placeholder="Paste the code here" maxlength="4096" prop:value=move ||code.get() on:input=move |e|code.set(event_target_value(&e))/></Field>
                         </Show>
-                        <p role="status">{move ||if pending.get(){"Finishing sign-in…"}else{"Waiting for sign-in…"}}</p>
+                        <p class="jds-load" role="status">{move ||if pending.get(){"Finishing sign-in…"}else{"Waiting for sign-in…"}}</p>
                     }><p role="status">"Connected. Choose a model, then check chat."</p></Show>
-                    {move ||error.get().map(|e|view!{<p role="alert">{e}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{let agent=active_agent.get_untracked();close.run(());if let Some(agent)=agent{act.run(agent);}})>"Try again"</Button>})}
+                    {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{let agent=active_agent.get_untracked();close.run(());if let Some(agent)=agent{act.run(agent);}})>"Try again"</Button>})}
                 </div>
                 <div class="jds-dialog__foot">
                     <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_|close.run(()))>{move ||if flow.get().is_some_and(|v|v.status=="ready"){"Done"}else{"Cancel"}}</Button>

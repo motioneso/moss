@@ -384,12 +384,12 @@ try {
     await target.screenshot({ path: join(shots, `${name}.png`) });
   };
   const section = (page: Page, title: string) =>
-    page.locator(".you-section").filter({
+    page.locator(".jds-setting-section").filter({
       has: page.getByRole("heading", { name: title, exact: true })
     });
   const item = (page: Page, name: string) =>
-    page.locator(".you-item").filter({
-      has: page.locator(".you-item__name", { hasText: new RegExp(`^${name}`) })
+    page.locator(".jds-rows > li").filter({
+      has: page.locator(".jds-rows__title", { hasText: new RegExp(`^${name}`) })
     });
   const says = async (scope: Locator, text: string, label: string) => {
     try {
@@ -628,7 +628,7 @@ try {
   await says(jamieRow, "Jamie Cole is an admin", "make admin reports on the row");
   check(
     await jamieRow
-      .locator(".you-item__meta", { hasText: /^Admin/ })
+      .locator(".jds-rows__detail", { hasText: /^Admin/ })
       .waitFor({ timeout: 15_000 })
       .then(
         () => true,
@@ -728,7 +728,7 @@ try {
   await item(admin, "Studio Mac").waitFor();
   const kitchenRow = item(admin, "Kitchen Mac");
   check(
-    (await kitchenRow.locator(".you-item__meta").innerText()).includes("Jamie Cole"),
+    (await kitchenRow.locator(".jds-rows__detail").innerText()).includes("Jamie Cole"),
     "admin sees each device's owner"
   );
   check(

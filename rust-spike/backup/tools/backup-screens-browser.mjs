@@ -90,7 +90,7 @@ try {
     assert.ok((await response).status() === status, "backup action returns expected status");
     await actor.locator("#back-up:not([disabled])").waitFor({ timeout });
   }
-  const folderRow = page.locator(".backup-row", { has: page.locator("#change-folder") });
+  const folderRow = page.locator(".jds-setting", { has: page.locator("#change-folder") });
   async function chooseFolder(folder) {
     await page.locator("#change-folder:not([disabled])").click();
     await page.locator("#folder-input").fill(folder);

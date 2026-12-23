@@ -4,7 +4,7 @@
  *
  * Proves each save through the real screen settles into its saved line, that saves survive a
  * reload and reach a new browser, that one person's changes never reach another, and that
- * Sign out everywhere else ends the other sessions. No request interception or rewriting.
+ * Sign out others ends the other sessions. No request interception or rewriting.
  *
  * SETTINGS_SERVER  built moss-server
  * SETTINGS_WEB     web bundle (wasm, CSS, index.html)
@@ -253,7 +253,9 @@ try {
     }
   };
   const row = (page: Page, label: string) =>
-    page.locator(".you-row").filter({ has: page.locator(".you-row__label", { hasText: label }) });
+    page
+      .locator(".jds-setting")
+      .filter({ has: page.locator(".jds-setting__label", { hasText: label }) });
   const html = (page: Page, name: string) =>
     page.evaluate((n) => document.documentElement.getAttribute(n), name);
 
@@ -277,7 +279,7 @@ try {
     (await adminPage.locator(".jds-usermenu__nm").innerText()).trim() === "Ada Lovelace",
     "account menu shows the new name"
   );
-  await shot(adminPage, "profile-name-saved", ".you-section");
+  await shot(adminPage, "profile-name-saved", ".jds-setting-section");
   await adminPage.locator("#you-name").fill("y".repeat(61));
   await nameRow.getByRole("button", { name: "Save", exact: true }).click();
   await nameRow
@@ -288,7 +290,7 @@ try {
     (await adminPage.locator("#you-name").inputValue()) === "y".repeat(61),
     "refused name stays in the field to fix"
   );
-  await shot(adminPage, "profile-name-too-long", ".you-section");
+  await shot(adminPage, "profile-name-too-long", ".jds-setting-section");
   await adminPage.locator("#you-name").fill("Ada Lovelace");
   check((await nameRow.getByRole("alert").count()) === 0, "editing the name clears the refusal");
 
@@ -304,7 +306,7 @@ try {
     "Language and region saved",
     "region"
   );
-  await shot(adminPage, "profile-locale-saved", ".you-section");
+  await shot(adminPage, "profile-locale-saved", ".jds-setting-section");
 
   await adminPage.reload();
   await adminPage.locator("#you-zone").waitFor();
@@ -338,8 +340,13 @@ try {
   await open(adminPage, "/settings/appearance", "Appearance");
   await adminPage.locator(".you-theme", { hasText: "Dusk" }).click();
   check((await html(adminPage, "data-theme")) === "dusk", "choosing Dusk changes the app at once");
-  await settles(adminPage, adminPage.locator(".you-section").first(), "Theme saved", "theme");
-  await shot(adminPage, "appearance-theme-saved", ".you-section");
+  await settles(
+    adminPage,
+    adminPage.locator(".jds-setting-section").first(),
+    "Theme saved",
+    "theme"
+  );
+  await shot(adminPage, "appearance-theme-saved", ".jds-setting-section");
   await row(adminPage, "Mode").getByRole("button", { name: "Dark" }).click();
   check(
     (await html(adminPage, "data-color-mode")) === "dark",
@@ -388,29 +395,29 @@ try {
   );
   await shot(phone, "profile-phone", "body");
 
-  // Sign out everywhere else, from the first browser.
+  // Sign out others, from the first browser.
   await open(adminPage, "/settings/profile", "Profile");
-  const items = adminPage.locator(".you-item");
+  const items = adminPage.locator(".jds-rows > li");
   await items.first().waitFor();
   const before = await items.count();
   check(before >= 3, `Where you're signed in lists every session (${before})`);
   check(
-    (await adminPage.locator(".you-item__meta", { hasText: "This device" }).count()) === 1,
+    (await adminPage.locator(".jds-rows__detail", { hasText: "This device" }).count()) === 1,
     "one session is marked This device"
   );
   check(
-    (await items.first().locator(".you-item__meta").innerText()).includes("This device"),
+    (await items.first().locator(".jds-rows__detail").innerText()).includes("This device"),
     "this device is listed first"
   );
-  await shot(adminPage, "profile-sessions-before", ".you-section >> nth=1");
-  await adminPage.getByRole("button", { name: "Sign out everywhere else" }).click();
-  const sessionSection = adminPage.locator(".you-section").nth(1);
+  await shot(adminPage, "profile-sessions-before", ".jds-setting-section >> nth=1");
+  await adminPage.getByRole("button", { name: "Sign out others" }).click();
+  const sessionSection = adminPage.locator(".jds-setting-section").nth(1);
   await sessionSection
     .locator(".jds-action-status", { hasText: "Signed out everywhere else" })
     .waitFor({ timeout: 15_000 });
-  await adminPage.waitForFunction(() => document.querySelectorAll(".you-item").length === 1);
+  await adminPage.waitForFunction(() => document.querySelectorAll(".jds-rows > li").length === 1);
   check((await items.count()) === 1, "only this device is left");
-  await shot(adminPage, "profile-sessions-signed-out", ".you-section >> nth=1");
+  await shot(adminPage, "profile-sessions-signed-out", ".jds-setting-section >> nth=1");
   await sessionSection
     .locator(".jds-action-status--settled", { hasText: /Signed out/ })
     .waitFor({ timeout: 15_000 });

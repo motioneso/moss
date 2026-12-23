@@ -35,7 +35,14 @@ const retryable = (code) =>
   code === "app_backup_busy";
 const scheduleText = (hour) =>
   hour === null ? "Daily backups off" : `Backups run daily at ${String(hour).padStart(2, "0")}:00`;
-const date = (seconds) => new Date(seconds * 1000).toLocaleString();
+const date = (seconds) => {
+  const when = new Date(seconds * 1000);
+  const part = (options) => when.toLocaleDateString("en-GB", options);
+  const year = when.getFullYear() === new Date().getFullYear() ? "" : ` ${when.getFullYear()}`;
+  const clock = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const day = `${part({ weekday: "short" })} ${when.getDate()} ${part({ month: "short" })}${year}`;
+  return `${day}, ${clock}`;
+};
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -134,14 +141,14 @@ function paint(result) {
   const list = byId("backups");
   list.replaceChildren();
   for (const backup of result.backups) {
-    const row = el("div", undefined, "backup-row");
+    const row = el("li");
     row.dataset.backup = backup.id;
-    const info = el("div");
+    const info = el("span", undefined, "jds-rows__main");
     info.append(
-      el("strong", date(backup.createdAt)),
-      el("p", `${(backup.size / (1024 * 1024)).toFixed(1)} MB`, "backup-meta")
+      el("span", date(backup.createdAt), "jds-rows__title"),
+      el("span", `${(backup.size / (1024 * 1024)).toFixed(1)} MB`, "jds-rows__detail")
     );
-    const actions = el("div", undefined, "backup-actions");
+    const actions = el("span", undefined, "jds-rows__actions");
     if (backup.pinned) actions.append(el("span", "Pinned", "jds-badge jds-badge--steel"));
     actions.append(
       el(
@@ -189,9 +196,8 @@ function paint(result) {
     list.append(row);
   }
   if (!result.backups.length) {
-    const empty = el("div", undefined, "jds-empty");
-    empty.setAttribute("role", "status");
-    empty.append(el("div", "No backups yet", "jds-empty__title"));
+    const empty = el("li", undefined, "backup-empty");
+    empty.append(el("p", "No backups yet", "jds-hint"));
     list.append(empty);
   }
   setBusy(false);

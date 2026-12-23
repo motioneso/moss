@@ -71,89 +71,90 @@
   min-height: 0;
 }
 
-.settings-module__title {
-  margin: 0;
-  padding: var(--page-top) var(--page-gutter) var(--space-5);
-}
-
 .settings-module .module-screen {
   flex: 1;
   height: auto;
   min-height: 0;
 }
 
-.settings-pane__back {
-  display: none;
-}
-
-/* You panes: hairline-ruled sections of label and control rows. */
-
-.you-pane {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.you-section {
-  border-top: 1px solid var(--border);
-  padding: var(--space-4) 0 var(--space-5);
-}
-
-.you-section__head {
+/* The title row every pane opens with. */
+.pane-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-2);
+  gap: var(--space-2) var(--space-3);
+  min-height: 36px;
+  margin-bottom: var(--space-5);
 }
-
-.you-section__title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.you-row {
-  display: grid;
-  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
-  gap: var(--space-2) var(--space-5);
-  align-items: start;
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.you-row__label {
-  padding-top: var(--space-2);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.you-row__control {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
+.pane-head__title {
+  flex: 1 1 auto;
   min-width: 0;
+  margin: 0;
+}
+.pane-head__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pane-head__back {
+  display: none;
+  flex: none;
+  margin-left: calc(-1 * var(--space-2));
+}
+.pane-head--sub .pane-head__back {
+  display: inline-flex;
+}
+.pane-head__actions > .jds-iconbtn:last-child {
+  margin-right: calc(-1 * var(--space-2));
+}
+.settings-module > .pane-head,
+.settings-pane > .pane-head {
+  margin: 0;
+  padding: var(--page-top) var(--page-gutter) var(--space-5);
+}
+.settings-fragment {
+  padding: 0 var(--page-gutter) var(--space-8);
 }
 
-.you-row__control .jds-selectwrap,
-.you-row__control .jds-select {
-  width: min(100%, 420px);
+/* Several controls or a result line in one row stay at the right end. */
+.jds-setting__control--stack {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+.jds-setting__control--stack .jds-input,
+.jds-setting__control--stack .jds-selectwrap {
+  width: 300px;
+}
+.jds-setting__control--stack .jds-action-status {
+  margin-top: 0;
+}
+
+/* A tall control goes under its label at full width. */
+.jds-setting.you-wide {
+  flex-direction: column;
+  align-items: stretch;
+  padding: var(--space-3) 0;
+}
+.you-wide > .jds-setting__control {
+  align-items: stretch;
 }
 
 .you-inline {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
-  width: min(100%, 480px);
 }
 
 .you-task-colors {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: var(--space-3);
-  width: min(100%, 560px);
+  width: 100%;
+  padding: var(--space-3) 0;
 }
 
 .you-task-color {
@@ -195,31 +196,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.you-inline .jds-input {
-  flex: 1 1 220px;
-  min-width: 0;
-}
-
-/* Updates rows hold read-outs, not form controls, so labels line up on the text. */
-
-.updates-pane .you-row {
-  align-items: baseline;
-}
-
-.updates-pane .you-row__label {
-  padding-top: 0;
-}
-
-.updates-pane .you-inline {
-  align-items: center;
-}
-
 .you-stack {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-3);
-  width: min(100%, 560px);
+  width: 100%;
 }
 
 .you-stack .jds-textarea {
@@ -228,57 +210,18 @@
 
 .you-told {
   margin: 0;
-  max-width: 64ch;
+  max-width: 72ch;
+  padding: var(--space-3) 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
   white-space: pre-wrap;
-}
-
-.you-items {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.you-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.you-item__main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.you-item__name {
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.you-item__meta {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.you-item__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
 }
 
 .you-themes {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: var(--space-3);
-  margin-bottom: var(--space-3);
+  padding-block: var(--space-2) var(--space-3);
 }
 
 .you-theme {
@@ -336,16 +279,40 @@
     display: inline-flex;
   }
 
-  .you-row {
-    grid-template-columns: minmax(0, 1fr);
+  .pane-head {
+    flex-wrap: wrap;
+    margin-bottom: var(--space-4);
+  }
+  .pane-head__back {
+    display: inline-flex;
+  }
+  .settings-module > .pane-head,
+  .settings-pane > .pane-head {
+    padding-bottom: var(--space-4);
   }
 
-  .you-row__label {
-    padding-top: 0;
+  /* Wide controls go under their label; switches and small buttons stay on the line. */
+  .settings-pane .jds-setting:has(.jds-input, .jds-select, .jds-textarea, .jds-seg) {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--space-3) 0;
   }
-
-  .settings-pane__back {
-    display: block;
-    padding: var(--space-3) var(--space-4) 0;
+  .settings-pane
+    .jds-setting:has(.jds-input, .jds-select, .jds-textarea, .jds-seg)
+    > .jds-setting__control {
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+  .settings-pane .jds-setting .jds-selectwrap,
+  .settings-pane .jds-setting__control--stack .jds-input {
+    width: 100%;
+  }
+  .you-inline {
+    justify-content: flex-start;
+  }
+  .you-inline .jds-input {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
   }
 }

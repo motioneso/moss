@@ -10,7 +10,8 @@ use moss_module_ui::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::you_settings::{busy, send, PaneHead, Row};
+use crate::pane_head::PaneHead;
+use crate::you_settings::{busy, send, Row};
 
 const INSTRUCTIONS_DONE: &str = "Instructions saved.";
 
@@ -279,10 +280,10 @@ pub fn AssistantPane() -> impl IntoView {
     view! {
         <div class="catalog-page you-pane">
             <PaneHead title="Assistant" />
-            {move || error.get().map(|message| view! { <p class="form-error">{message}</p> })}
-            <section class="you-section" aria-labelledby="you-voice">
-                <div class="you-section__head">
-                    <h2 id="you-voice" class="you-section__title">"Name and voice"</h2>
+            {move || error.get().map(|message| view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> })}
+            <section class="jds-setting-section" aria-labelledby="you-voice">
+                <div class="jds-setting-section__head">
+                    <h2 id="you-voice" class="jds-setting-section__title">"Name and voice"</h2>
                 </div>
                 <Row label="Assistant name" control_id="you-assistant-name">
                     <form class="you-inline" on:submit=move |e| { e.prevent_default(); save_name(); }>
@@ -315,22 +316,22 @@ pub fn AssistantPane() -> impl IntoView {
                         on_check=check />
                 </Row>
             </section>
-            <section class="you-section" aria-labelledby="you-standing">
-                <div class="you-section__head">
-                    <h2 id="you-standing" class="you-section__title">"Standing instructions"</h2>
+            <section class="jds-setting-section" aria-labelledby="you-standing">
+                <div class="jds-setting-section__head">
+                    <h2 id="you-standing" class="jds-setting-section__title">"Standing instructions"</h2>
                 </div>
                 <Row label="What Moss is told">
                     <DisclosureToggle expanded=Signal::from(told_open) controls="you-told"
                         on_click=Callback::new(move |_| told_open.update(|open| *open = !*open))>
                         {move || if told_open.get() { "Hide" } else { "Show" }}
                     </DisclosureToggle>
-                    <Show when=move || told_open.get()>
-                        <p id="you-told" class="you-told">
-                            {move || told.get().unwrap_or_else(|| "Unavailable right now.".into())}
-                        </p>
-                    </Show>
                 </Row>
-                <Row label="Your instructions" control_id="you-instructions">
+                <Show when=move || told_open.get()>
+                    <p id="you-told" class="you-told">
+                        {move || told.get().unwrap_or_else(|| "Unavailable right now.".into())}
+                    </p>
+                </Show>
+                <Row label="Your instructions" control_id="you-instructions" wide=true>
                     <form class="you-stack" on:submit=move |e| { e.prevent_default(); save_instructions(); }>
                         <textarea id="you-instructions" class="jds-textarea" rows="4" maxlength="4000"
                             prop:value=move || instructions.get()
@@ -348,9 +349,9 @@ pub fn AssistantPane() -> impl IntoView {
                         on_check=check />
                 </Row>
             </section>
-            <section class="you-section" aria-labelledby="you-approvals">
-                <div class="you-section__head">
-                    <h2 id="you-approvals" class="you-section__title">"Approvals"</h2>
+            <section class="jds-setting-section" aria-labelledby="you-approvals">
+                <div class="jds-setting-section__head">
+                    <h2 id="you-approvals" class="jds-setting-section__title">"Approvals"</h2>
                 </div>
                 <Show when=move || yolo.get().is_some_and(|v| v.own.allowed)>
                     <Row label="Auto-approve actions">
@@ -614,7 +615,7 @@ pub fn AlertsPane() -> impl IntoView {
         if !loaded.get() {
             return error
                 .get()
-                .map(|message| view! { <p class="form-error">{message}</p> })
+                .map(|message| view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> })
                 .into_any();
         }
         view! {
@@ -709,11 +710,11 @@ pub fn AlertsPane() -> impl IntoView {
     view! {
         <div class="catalog-page you-pane">
             <PaneHead title="Alerts" />
-            <section class="you-section" aria-labelledby="you-in-moss">
-                <div class="you-section__head">
-                    <h2 id="you-in-moss" class="you-section__title">"In Moss"</h2>
+            <section class="jds-setting-section" aria-labelledby="you-in-moss">
+                <div class="jds-setting-section__head">
+                    <h2 id="you-in-moss" class="jds-setting-section__title">"In Moss"</h2>
                 </div>
-                <Row label="How often Moss speaks up">
+                <Row label="Speaking up">
                     <Segmented aria_label="Push level" value=Signal::from(level)
                         options=vec![
                             ("quiet".into(), "Quiet".into()),
@@ -727,9 +728,9 @@ pub fn AlertsPane() -> impl IntoView {
                         on_check=check_level />
                 </Row>
             </section>
-            <section class="you-section" aria-labelledby="you-digest">
-                <div class="you-section__head">
-                    <h2 id="you-digest" class="you-section__title">"Email digest"</h2>
+            <section class="jds-setting-section" aria-labelledby="you-digest">
+                <div class="jds-setting-section__head">
+                    <h2 id="you-digest" class="jds-setting-section__title">"By email"</h2>
                 </div>
                 {digest_rows}
             </section>

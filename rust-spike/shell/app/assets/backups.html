@@ -4,76 +4,16 @@
   data-pane-styles="/backup-screen.css"
   data-pane-scripts="/status.js /backup-screen.js"
 >
-  <header class="backup-head">
-    <div>
-      <p class="jds-eyebrow">This server</p>
-      <h1>Backups</h1>
+  <div class="backup-notice">
+    <p class="jds-hint" id="status" role="status" aria-live="polite">Reading backups…</p>
+    <div id="retry" hidden>
+      <button class="jds-btn jds-btn--secondary jds-btn--sm" id="retry-button" type="button">
+        Try again
+      </button>
     </div>
-    <button class="jds-btn jds-btn--primary" id="back-up" type="button">Back up now</button>
-    <p id="backup-status" aria-live="polite"></p>
-  </header>
-  <p id="status" role="status" aria-live="polite">Reading backups…</p>
-  <div id="retry" hidden>
-    <button class="jds-btn jds-btn--primary" id="retry-button" type="button">Retry</button>
   </div>
-  <div class="backup-split">
-    <section aria-labelledby="list-title">
-      <div class="backup-head">
-        <h2 id="list-title">Backups</h2>
-        <span class="backup-meta">Newest first</span>
-      </div>
-      <div id="backups"></div>
-    </section>
-    <section aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
-      <div class="backup-row">
-        <div>
-          <strong>Folder</strong>
-          <p class="backup-meta" id="folder">—</p>
-        </div>
-        <button class="jds-btn jds-btn--secondary jds-btn--sm" id="change-folder" type="button">
-          Change
-        </button>
-        <div class="jds-action-progress" id="folder-move" hidden>
-          <div
-            class="jds-progress"
-            id="folder-bar"
-            role="progressbar"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow="0"
-          >
-            <div class="jds-progress__fill" id="folder-fill"></div>
-          </div>
-          <p id="folder-moving" aria-live="polite"></p>
-        </div>
-        <p id="folder-status" aria-live="polite"></p>
-      </div>
-      <div class="backup-row">
-        <label for="schedule">Schedule</label
-        ><select class="jds-select" id="schedule" disabled>
-          <option value="3">Daily at 03:00</option>
-          <option value="23">Daily at 23:00</option>
-          <option value="off">Off</option>
-        </select>
-        <p id="schedule-status" aria-live="polite"></p>
-      </div>
-      <div class="backup-row">
-        <div>
-          <strong>Keep</strong>
-          <p class="backup-meta">7 daily, 4 weekly</p>
-        </div>
-      </div>
-      <div class="backup-row">
-        <div>
-          <strong>Recovery key</strong>
-          <p class="backup-meta">Desktop app only</p>
-        </div>
-      </div>
-    </section>
-  </div>
-  <section id="progress" hidden aria-labelledby="progress-title">
-    <h2 id="progress-title">Restoring</h2>
+  <section class="jds-setting-section" id="progress" hidden aria-labelledby="progress-title">
+    <h2 class="jds-setting-section__title" id="progress-title">Restoring</h2>
     <ol id="restore-steps">
       <li>Checked the backup</li>
       <li>Restoring a new copy</li>
@@ -81,21 +21,81 @@
       <li>Switching over</li>
     </ol>
   </section>
-  <section id="done" hidden>
-    <h2>Done</h2>
-    <p id="restored" role="status"></p>
-    <a class="jds-btn jds-btn--primary" href="/today">Open Moss</a>
+  <section class="jds-setting-section" id="done" hidden aria-labelledby="done-title">
+    <h2 class="jds-setting-section__title" id="done-title">Restore finished</h2>
+    <div class="jds-setting">
+      <span class="jds-setting__label" id="restored" role="status"></span>
+      <span class="jds-setting__control"
+        ><a class="jds-btn jds-btn--primary jds-btn--sm" href="/today">Open Moss</a></span
+      >
+    </div>
+  </section>
+  <section class="jds-setting-section" aria-labelledby="list-title">
+    <div class="jds-setting-section__head">
+      <h2 class="jds-setting-section__title" id="list-title">Saved backups</h2>
+      <button class="jds-btn jds-btn--primary jds-btn--sm" id="back-up" type="button">
+        Back up now
+      </button>
+    </div>
+    <p id="backup-status" aria-live="polite"></p>
+    <ul class="jds-rows" id="backups"></ul>
+  </section>
+  <section class="jds-setting-section" aria-labelledby="settings-title">
+    <h2 class="jds-setting-section__title" id="settings-title">Schedule and storage</h2>
+    <div class="jds-setting jds-setting--stack">
+      <label class="jds-setting__label" for="schedule">Schedule</label>
+      <span class="jds-setting__control"
+        ><span class="jds-selectwrap"
+          ><select class="jds-select" id="schedule" disabled>
+            <option value="3">Daily at 03:00</option>
+            <option value="23">Daily at 23:00</option>
+            <option value="off">Off</option>
+          </select></span
+        ></span
+      >
+      <p id="schedule-status" aria-live="polite"></p>
+    </div>
+    <div class="jds-setting">
+      <span class="jds-setting__label"
+        >Folder<span class="jds-setting__detail" id="folder"></span
+      ></span>
+      <span class="jds-setting__control">
+        <button class="jds-btn jds-btn--secondary jds-btn--sm" id="change-folder" type="button">
+          Change
+        </button>
+      </span>
+      <div class="jds-action-progress" id="folder-move" hidden>
+        <div
+          class="jds-progress"
+          id="folder-bar"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <div class="jds-progress__fill" id="folder-fill"></div>
+        </div>
+        <p id="folder-moving" aria-live="polite"></p>
+      </div>
+      <p id="folder-status" aria-live="polite"></p>
+    </div>
+    <div class="jds-setting">
+      <span class="jds-setting__label">Keep</span>
+      <span class="jds-setting__control">7 daily, 4 weekly</span>
+    </div>
+    <div class="jds-setting">
+      <span class="jds-setting__label">Recovery key</span>
+      <span class="jds-setting__control">In the desktop app</span>
+    </div>
   </section>
   <dialog class="jds-dialog" id="restore-dialog" aria-labelledby="restore-title">
     <form id="restore-form">
       <div class="jds-dialog__head">
-        <div class="jds-dialog__heading">
-          <h2 class="jds-dialog__title" id="restore-title"></h2>
-        </div>
+        <h2 class="jds-dialog__title" id="restore-title"></h2>
       </div>
       <div class="jds-dialog__body backup-form">
         <p id="restore-warning"></p>
-        <label for="words">Recovery key</label
+        <label class="jds-label" for="words">Recovery key</label
         ><textarea
           class="jds-textarea"
           id="words"
@@ -108,7 +108,7 @@
       </div>
       <div class="jds-dialog__foot">
         <button class="jds-btn jds-btn--quiet" id="restore-cancel" type="button">Cancel</button
-        ><button class="jds-btn jds-btn--primary" type="submit">Restore</button>
+        ><button class="jds-btn jds-btn--danger" type="submit">Restore</button>
       </div>
     </form>
   </dialog>
@@ -119,17 +119,13 @@
       </div>
       <div class="jds-dialog__body backup-form">
         <div class="backup-pick" id="folder-pick" hidden>
-          <span class="backup-meta" id="folder-chosen">No folder chosen</span
-          ><button
-            class="jds-btn jds-btn--secondary jds-btn--sm"
-            id="choose-folder"
-            type="button"
-          >
+          <span class="jds-hint" id="folder-chosen">No folder chosen</span
+          ><button class="jds-btn jds-btn--secondary jds-btn--sm" id="choose-folder" type="button">
             Choose folder
           </button>
         </div>
         <div class="backup-form" id="folder-typed">
-          <label for="folder-input">Folder path</label
+          <label class="jds-label" for="folder-input">Folder path</label
           ><input
             class="jds-input"
             id="folder-input"
@@ -154,7 +150,7 @@
         <h2 class="jds-dialog__title" id="move-title"></h2>
       </div>
       <div class="jds-dialog__body">
-        <p class="backup-meta" id="move-desc"></p>
+        <p id="move-desc"></p>
       </div>
       <div class="jds-dialog__foot">
         <button class="jds-btn jds-btn--quiet" id="move-cancel" type="button">Cancel</button

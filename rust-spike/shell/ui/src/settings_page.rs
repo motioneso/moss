@@ -16,6 +16,7 @@ use wasm_bindgen::JsCast;
 
 use crate::frame::{Icon, Navigate, NotPortedYet};
 use crate::icons;
+use crate::pane_head::PaneHead;
 
 const LOADED_FLAG: &str = "mossSettingsPaneLoaded";
 
@@ -162,13 +163,19 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
                 view! { <crate::module_registries::RegistriesPage /> }.into_any()
             }
             "/settings/modules/local" => {
-                view! { <crate::module_trust::LocalPackagePage /> }.into_any()
+                view! { <crate::module_trust::LocalPackagePage is_admin=admin /> }.into_any()
             }
             _ => view! { <NotPortedYet /> }.into_any(),
         },
         Some(slug) if is_fragment(slug) => {
+            let title = groups
+                .iter()
+                .flat_map(|g| g.panes.iter())
+                .find(|p| p.slug == slug)
+                .map(|p| p.label.clone())
+                .unwrap_or_default();
             let slug = slug.to_string();
-            view! { <FragmentPane slug=slug /> }.into_any()
+            view! { <PaneHead title=title /> <FragmentPane slug=slug /> }.into_any()
         }
         _ => match module_pane {
             Some(pane) => view! { <ModulePane pane /> }.into_any(),
@@ -180,19 +187,6 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         <div class="settings-frame" data-view=if bare { "index" } else { "pane" }>
             <nav class="settings-nav" aria-label="Settings">{nav}</nav>
             <div class="settings-pane">
-                <div class="settings-pane__back">
-                    <a
-                        class="jds-iconbtn"
-                        href="/settings"
-                        aria-label="All settings"
-                        on:click=move |event: leptos::ev::MouseEvent| {
-                            event.prevent_default();
-                            go("/settings".into());
-                        }
-                    >
-                        <Icon svg=icons::ARROW_LEFT name="arrow-left" size=18 />
-                    </a>
-                </div>
                 {pane}
             </div>
         </div>
@@ -212,7 +206,7 @@ fn ModulePane(pane: SettingsPane) -> impl IntoView {
     let title = pane.label.clone();
     view! {
         <div class="settings-module">
-            <h2 class="pane__title settings-module__title">{pane.label}</h2>
+            <PaneHead title=pane.label />
             <iframe class="module-screen" title=title src=src></iframe>
         </div>
     }

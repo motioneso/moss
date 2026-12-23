@@ -389,7 +389,7 @@ try {
     "activity carries no words of the question or answer"
   );
   await open(adminPage, "/settings/activity", "Activity");
-  const items = adminPage.locator(".settings-pane .you-item");
+  const items = adminPage.locator(".settings-pane .jds-rows > li");
   await items.first().waitFor({ timeout: 30_000 });
   const firstLine = (await items.first().innerText()).replace(/\s+/g, " ").trim();
   check(
@@ -405,7 +405,7 @@ try {
   await adminPage.getByRole("button", { name: "Jobs", exact: true }).click();
   await adminPage
     .locator(".settings-pane")
-    .locator(jobs.items.length ? ".you-item" : ".jds-empty")
+    .locator(jobs.items.length ? ".jds-rows > li" : ".jds-empty")
     .first()
     .waitFor({ timeout: 15_000 });
   check(
@@ -441,8 +441,8 @@ try {
     "the owner's list shows Server log"
   );
   await open(adminPage, "/settings/log", "Server log");
-  await adminPage.locator(".settings-pane .you-item").first().waitFor({ timeout: 30_000 });
-  const shown = await adminPage.locator(".settings-pane .you-item__name").allInnerTexts();
+  await adminPage.locator(".settings-pane .jds-rows > li").first().waitFor({ timeout: 30_000 });
+  const shown = await adminPage.locator(".settings-pane .jds-rows__title").allInnerTexts();
   check(shown.includes("Basil signed in"), "the Server log screen lists the events");
   await shot(adminPage.locator(".you-pane"), "admin-server-log");
 
@@ -491,7 +491,7 @@ try {
   );
   await shot(memberPage.locator(".settings-frame"), "member-server-log-address");
   await open(memberPage, "/settings/whatsnew", "What's new");
-  await memberPage.locator(".settings-pane .you-item").first().waitFor({ timeout: 30_000 });
+  await memberPage.locator(".settings-pane .jds-rows > li").first().waitFor({ timeout: 30_000 });
   await shot(memberPage.locator(".you-pane"), "member-whats-new");
 
   // The member chats on their own runner; their line is theirs alone.
@@ -511,7 +511,7 @@ try {
     `the owner still sees only their own chat line (${chats(adminOwn)})`
   );
   await open(memberPage, "/settings/activity", "Activity");
-  await memberPage.locator(".settings-pane .you-item").first().waitFor({ timeout: 30_000 });
+  await memberPage.locator(".settings-pane .jds-rows > li").first().waitFor({ timeout: 30_000 });
   await shot(memberPage.locator(".you-pane"), "member-activity-own");
 
   // Phone width.
@@ -524,7 +524,7 @@ try {
     ["/settings/whatsnew", "What's new", "whats-new-phone"]
   ] as const) {
     await open(phone, path, heading);
-    await phone.locator(".settings-pane .you-item").first().waitFor({ timeout: 30_000 });
+    await phone.locator(".settings-pane .jds-rows > li").first().waitFor({ timeout: 30_000 });
     check(
       await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       `phone ${heading} fits the screen`

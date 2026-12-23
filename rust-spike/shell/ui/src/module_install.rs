@@ -1,5 +1,6 @@
 //! S4/S5. The URL identifies the host journal; polling never invents progress.
 use crate::{api, module_catalog};
+use crate::pane_head::{PaneHead, MODULES};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{Button, ButtonVariant, Dialog, EmptyState};
 use moss_shell_contract::module_management::{ModuleOperation, ModuleOperationStage as Stage};
@@ -234,12 +235,12 @@ pub fn ModuleInstall() -> impl IntoView {
     });
     view! {
         <div class="catalog-page catalog-install">
-            <header class="catalog-head"><div><p class="jds-eyebrow">"Settings / Modules"</p><h1>"Install"</h1></div><a class="jds-btn jds-btn--quiet" href="/settings/modules">"Modules"</a></header>
+            <PaneHead title="Install" back=MODULES />
             {move ||error.get().map(|message|view!{<div role="alert" class="catalog-install"><p>{message}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
                 if let Some(saved)=operation.get_untracked() {poll(saved.id,operation,error,alive);} else if let Some(id)=module_catalog::query("operation") {poll(id,operation,error,alive);} else {review.run(());}
             })>"Retry"</Button></div>})}
             {move || match operation.get() {
-                None => view!{<p role="status" aria-busy=move ||pending.get()>{if reading_status {"Reading install status…"}else{"Checking this package…"}}</p>}.into_any(),
+                None => view!{<p class="jds-load" role="status" aria-busy=move ||pending.get()>{if reading_status {"Reading install status…"}else{"Checking this package…"}}</p>}.into_any(),
                 Some(saved) => {
                     let Some(package)=saved.review.clone() else {return view!{<EmptyState title="No install running."/>}.into_any();};
                     let meta=format!("{} · {} · {}",package.publisher,if package.source_name.is_empty(){&package.source}else{&package.source_name},package.version);
@@ -248,10 +249,10 @@ pub fn ModuleInstall() -> impl IntoView {
                         return view!{<Dialog title=format!("Install {}",name) on_close=cancel>
                             <div class="jds-dialog__head"><h2 class="jds-dialog__title">{format!("Install {}",name)}</h2><p class="jds-dialog__desc">{meta}</p></div>
                             <div class="jds-dialog__body catalog-install">
-                                <section class="jds-brief"><h3>{format!("Allow {} to",name)}</h3>
+                                <section class="catalog-dialog-section"><h3>{format!("Allow {} to",name)}</h3>
                                 {if package.permissions.is_empty(){view!{<p>"No extra permissions."</p>}.into_any()}else{view!{<ul class="catalog-permissions">{package.permissions.into_iter().map(|p|view!{<li><strong>{p.headline}</strong>{p.details.into_iter().map(|d|view!{<p>{d}</p>}).collect_view()}</li>}).collect_view()}</ul>}.into_any()}}
                                 </section>
-                                {move ||error.get().map(|message|view!{<p role="alert">{message}</p>})}
+                                {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
                             </div>
                             <div class="jds-dialog__foot catalog-actions"><Button disabled=pending on_click=execute>{format!("Install {}",name)}</Button><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|cancel.run(()))>"Cancel"</Button></div>
                         </Dialog>}.into_any();

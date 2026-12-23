@@ -2,7 +2,7 @@
 //! `settings-yolo-admin-group.tsx`. Each person's own switch lives on You / Assistant.
 use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonVariant, Switch};
+use moss_module_ui::{Button, ButtonSize, ButtonVariant, Switch};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -136,17 +136,17 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
 
     view! {
         <Show when=move || is_admin.get()>
-            <section class="jds-brief">
-                <div class="jds-brief__head">
-                    <h2 class="jds-brief__title">"Auto-approve actions"</h2>
+            <section class="jds-setting-section">
+                <div class="jds-setting-section__head">
+                    <h2 class="jds-setting-section__title">"Auto-approve actions"</h2>
                 </div>
-                {move || error.get().map(|e| view! { <p role="alert">{e}</p> })}
+                {move || error.get().map(|e| view! { <p class="jds-hint jds-hint--error" role="alert">{e}</p> })}
 
                 <Show when=move || is_admin.get()>
                     <div class="catalog-row">
                         <div>
-                            <strong>"Instance master"</strong>
-                            <p class="jds-caption">"When off, every saved per-person auto-approve choice is ignored."</p>
+                            <strong>"Allow on this server"</strong>
+                            <p class="jds-caption">"Off overrides each person's own choice."</p>
                         </div>
                         <div class="catalog-actions">
                             <Switch
@@ -175,10 +175,10 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
                     <div class="catalog-row">
                         <div>
                             <strong>"Allow all current members"</strong>
-                            <p class="jds-caption">"Snapshot only. Future accounts still default off."</p>
+                            <p class="jds-caption">"New accounts start off."</p>
                         </div>
                         <div class="catalog-actions">
-                            <Button variant=ButtonVariant::Quiet disabled=pending on_click=allow_all>"Allow all"</Button>
+                            <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=pending on_click=allow_all>"Allow all"</Button>
                         </div>
                     </div>
                     <For
@@ -215,7 +215,7 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
                                     </div>
                                     <div class="catalog-actions">
                                         <Button
-                                            variant=ButtonVariant::Quiet
+                                            variant=ButtonVariant::Quiet size=ButtonSize::Small
                                             disabled=pending
                                             on_click=Callback::new(move |_| {
                                                 if pending.get_untracked() {

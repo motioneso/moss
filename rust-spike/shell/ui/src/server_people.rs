@@ -10,11 +10,12 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use moss_module_ui::{
     ActionState, ActionStore, Button, ButtonSize, ButtonVariant, Dialog, Field, FormLabel,
-    Masthead, StoredActionStatus, Switch,
+    StoredActionStatus, Switch,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::pane_head::PaneHead;
 use crate::you_settings::{busy, send, Row};
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -85,11 +86,6 @@ struct Change {
 const WAITING: &str = "people:waiting";
 const SIGNUP: &str = "people:signup";
 const LINKED: &str = "devices:linked";
-
-#[component]
-fn ServerHead(#[prop(into)] title: String) -> impl IntoView {
-    view! { <Masthead title=title compact=true eyebrow="Settings / This server" /> }
-}
 
 fn row_busy(store: ActionStore, key: String) -> Signal<bool> {
     Signal::derive(move || matches!(store.state(&key).get(), ActionState::Working(_)))
@@ -303,7 +299,7 @@ pub fn PeoplePane() -> impl IntoView {
             };
             let admin = p.is_instance_admin;
             view! {
-                <div class="you-item__actions">
+                <div class="jds-rows__actions">
                     {active.then(|| if admin {
                         view! { <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=disabled
                             on_click=Callback::new(move |_| ask.set(Some(demote.clone())))>"Remove admin"</Button> }.into_any()
@@ -327,10 +323,10 @@ pub fn PeoplePane() -> impl IntoView {
         });
         let k = key.clone();
         view! {
-            <li class="you-item">
-                <div class="you-item__main">
-                    <span class="you-item__name">{name}</span>
-                    <span class="you-item__meta">{meta}</span>
+            <li>
+                <div class="jds-rows__main">
+                    <span class="jds-rows__title">{name}</span>
+                    <span class="jds-rows__detail">{meta}</span>
                     <StoredActionStatus key=key
                         on_check=Callback::new(move |_| { store.set(&k, ActionState::Idle); load.run(()); }) />
                 </div>
@@ -365,12 +361,12 @@ pub fn PeoplePane() -> impl IntoView {
             )),
         };
         view! {
-            <li class="you-item">
-                <div class="you-item__main">
-                    <span class="you-item__name">{p.name.clone()}</span>
-                    <span class="you-item__meta">"Waiting for approval"</span>
+            <li>
+                <div class="jds-rows__main">
+                    <span class="jds-rows__title">{p.name.clone()}</span>
+                    <span class="jds-rows__detail">"Waiting for approval"</span>
                 </div>
-                <div class="you-item__actions">
+                <div class="jds-rows__actions">
                     <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=disabled
                         on_click=Callback::new(move |_| ask.set(Some(reject.clone())))>"Reject"</Button>
                     <Button variant=ButtonVariant::Primary size=ButtonSize::Small disabled=disabled
@@ -393,35 +389,35 @@ pub fn PeoplePane() -> impl IntoView {
     let signup_busy = busy(store, SIGNUP);
 
     view! {
-        <div class="you-pane">
-            <ServerHead title="People" />
+        <div class="catalog-page you-pane">
+            <PaneHead title="People" />
             {move || match split.get() {
-                None => ().into_any(),
-                Some(Err(message)) => view! { <p class="form-error">{message}</p> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
+                Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
                 Some(Ok((members, waiting))) => view! {
-                    <section class="you-section" aria-labelledby="people-members">
-                        <div class="you-section__head">
-                            <h2 id="people-members" class="you-section__title">"Members"</h2>
+                    <section class="jds-setting-section" aria-labelledby="people-members">
+                        <div class="jds-setting-section__head">
+                            <h2 id="people-members" class="jds-setting-section__title">"Members"</h2>
                         </div>
-                        <ul class="you-items">{members.into_iter().map(member_row).collect_view()}</ul>
+                        <ul class="jds-rows">{members.into_iter().map(member_row).collect_view()}</ul>
                     </section>
-                    <section class="you-section" aria-labelledby="people-waiting">
-                        <div class="you-section__head">
-                            <h2 id="people-waiting" class="you-section__title">"Waiting for approval"</h2>
+                    <section class="jds-setting-section" aria-labelledby="people-waiting">
+                        <div class="jds-setting-section__head">
+                            <h2 id="people-waiting" class="jds-setting-section__title">"Waiting for approval"</h2>
                         </div>
                         {if waiting.is_empty() {
                             view! { <p class="jds-caption">"No one is waiting."</p> }.into_any()
                         } else {
-                            view! { <ul class="you-items">{waiting.into_iter().map(pending_row).collect_view()}</ul> }.into_any()
+                            view! { <ul class="jds-rows">{waiting.into_iter().map(pending_row).collect_view()}</ul> }.into_any()
                         }}
                         <StoredActionStatus key=WAITING
                             on_check=Callback::new(move |_| { store.set(WAITING, ActionState::Idle); load.run(()); }) />
                     </section>
                 }.into_any(),
             }}
-            <section class="you-section" aria-labelledby="people-signup">
-                <div class="you-section__head">
-                    <h2 id="people-signup" class="you-section__title">"Sign-ups"</h2>
+            <section class="jds-setting-section" aria-labelledby="people-signup">
+                <div class="jds-setting-section__head">
+                    <h2 id="people-signup" class="jds-setting-section__title">"Sign-ups"</h2>
                 </div>
                 <Row label="New sign-ups">
                     <Switch aria_label="Allow new sign-ups"
@@ -482,12 +478,12 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
             },
         };
         view! {
-            <li class="you-item">
-                <div class="you-item__main">
-                    <span class="you-item__name">{d.display_name.clone()}</span>
-                    <span class="you-item__meta">{meta.join(" · ")}</span>
+            <li>
+                <div class="jds-rows__main">
+                    <span class="jds-rows__title">{d.display_name.clone()}</span>
+                    <span class="jds-rows__detail">{meta.join(" · ")}</span>
                 </div>
-                <div class="you-item__actions">
+                <div class="jds-rows__actions">
                     <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=disabled
                         on_click=Callback::new(move |_| ask.set(Some(remove.clone())))>"Remove"</Button>
                 </div>
@@ -496,20 +492,20 @@ pub fn DevicesPane(is_admin: bool) -> impl IntoView {
     };
 
     view! {
-        <div class="you-pane">
-            <ServerHead title="Devices" />
-            <section class="you-section" aria-labelledby="devices-linked">
-                <div class="you-section__head">
-                    <h2 id="devices-linked" class="you-section__title">"Linked"</h2>
+        <div class="catalog-page you-pane">
+            <PaneHead title="Devices" />
+            <section class="jds-setting-section" aria-labelledby="devices-linked">
+                <div class="jds-setting-section__head">
+                    <h2 id="devices-linked" class="jds-setting-section__title">"Linked"</h2>
                 </div>
                 {move || match devices.get() {
-                    None => ().into_any(),
-                    Some(Err(message)) => view! { <p class="form-error">{message}</p> }.into_any(),
+                    None => view! { <p class="jds-load" role="status">"Loading"</p> }.into_any(),
+                    Some(Err(message)) => view! { <p class="jds-hint jds-hint--error" role="alert">{message}</p> }.into_any(),
                     Some(Ok(list)) if list.is_empty() => view! {
                         <p class="jds-caption">"No devices linked."</p>
                     }.into_any(),
                     Some(Ok(list)) => view! {
-                        <ul class="you-items">{list.into_iter().map(row).collect_view()}</ul>
+                        <ul class="jds-rows">{list.into_iter().map(row).collect_view()}</ul>
                     }.into_any(),
                 }}
                 <StoredActionStatus key=LINKED

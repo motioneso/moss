@@ -3,6 +3,7 @@ use crate::{
     module_catalog,
     module_install::{go, poll, remember},
 };
+use crate::pane_head::{PaneHead, MODULES};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{Badge, BadgeTone, Button, ButtonVariant, Dialog};
 use moss_shell_contract::module_management::{ModuleOperation, ModuleOperationStage as Stage};
@@ -114,14 +115,14 @@ pub fn ModuleUpdate() -> impl IntoView {
         });
     });
     view! {<div class="catalog-page catalog-install">
-        <header class="catalog-head"><div><p class="jds-eyebrow">"Settings / Modules"</p></div><a class="jds-btn jds-btn--quiet" href="/settings/modules">"Modules"</a></header>
+        <PaneHead title="Update" back=MODULES />
         {move || error.get().map(|message|view!{<div role="alert" class="catalog-install"><p>{message}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
             if let Some(saved)=operation.get_untracked(){poll(saved.id,operation,error,alive);}else if let Some(id)=module_catalog::query("operation"){poll(id,operation,error,alive);}else{review.run(());}
         })>"Retry"</Button></div>})}
         {move ||match operation.get() {
-            None=>view!{<p role="status">"Comparing versions…"</p>}.into_any(),
+            None=>view!{<p class="jds-load" role="status">"Comparing versions…"</p>}.into_any(),
             Some(saved)=> {
-                let Some(package)=saved.review else {return view!{<p role="alert">"Update unavailable."</p>}.into_any();};
+                let Some(package)=saved.review else {return view!{<p class="jds-hint jds-hint--error" role="alert">"Update unavailable."</p>}.into_any();};
                 let source=if package.source_name.is_empty(){package.source.clone()}else{package.source_name.clone()};
                 let meta=format!("{} · {} → {}",source,package.previous_version.clone().unwrap_or_default(),package.version);
                 if saved.stage==Stage::Reviewed {
@@ -129,9 +130,9 @@ pub fn ModuleUpdate() -> impl IntoView {
                         <div class="jds-dialog__head"><h2 class="jds-dialog__title">{format!("Update {}",package.name)}</h2><p class="jds-dialog__desc">{meta}</p></div>
                         <div class="jds-dialog__body catalog-install">
                             <div class="catalog-actions">{package.urgent.then(||view!{<Badge tone=BadgeTone::Amber>"Urgent"</Badge>})}{(!package.new_migrations.is_empty()).then(||view!{<Badge>"Data update"</Badge>})}</div>
-                            <section class="jds-brief"><h3>"What’s new"</h3><p>{package.changelog}</p></section>
-                            <section class="jds-brief"><h3>"New permission"</h3>{if package.permissions.is_empty(){view!{<p>"No new permissions."</p>}.into_any()}else{view!{<ul class="catalog-permissions">{package.permissions.into_iter().map(|p|view!{<li><strong>{p.headline}</strong>{p.details.into_iter().map(|d|view!{<p>{d}</p>}).collect_view()}</li>}).collect_view()}</ul>}.into_any()}}</section>
-                            {move ||error.get().map(|message|view!{<p role="alert">{message}</p>})}
+                            <section class="catalog-dialog-section"><h3>"What’s new"</h3><p>{package.changelog}</p></section>
+                            <section class="catalog-dialog-section"><h3>"New permission"</h3>{if package.permissions.is_empty(){view!{<p>"No new permissions."</p>}.into_any()}else{view!{<ul class="catalog-permissions">{package.permissions.into_iter().map(|p|view!{<li><strong>{p.headline}</strong>{p.details.into_iter().map(|d|view!{<p>{d}</p>}).collect_view()}</li>}).collect_view()}</ul>}.into_any()}}</section>
+                            {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
                         </div>
                         <div class="jds-dialog__foot catalog-actions"><Button disabled=pending on_click=execute>"Update"</Button><Button variant=ButtonVariant::Secondary disabled=pending on_click=skip>"Skip"</Button></div>
                     </Dialog>}.into_any();

@@ -315,10 +315,12 @@ try {
     }
   };
   const row = (page: Page, label: string) =>
-    page.locator(".you-row").filter({ has: page.locator(".you-row__label", { hasText: label }) });
+    page
+      .locator(".jds-setting")
+      .filter({ has: page.locator(".jds-setting__label", { hasText: label }) });
   const section = (page: Page, title: string) =>
     page
-      .locator(".you-section")
+      .locator(".jds-setting-section")
       .filter({ has: page.getByRole("heading", { name: title, exact: true }) });
   const openChat = async (page: Page) => {
     if (
@@ -391,7 +393,7 @@ try {
 
   // Alerts.
   await open(memberPage, "/settings/alerts", "Alerts");
-  const level = row(memberPage, "How often Moss speaks up");
+  const level = row(memberPage, "Speaking up");
   await level.getByRole("button", { name: "Proactive", exact: true }).click();
   await settles(memberPage, level, "Alert level saved", "alert level");
   check(

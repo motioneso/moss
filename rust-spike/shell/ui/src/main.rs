@@ -31,6 +31,7 @@ mod modules_page;
 mod move_from_herdr;
 mod notifications;
 mod scratchpad;
+mod pane_head;
 mod server_people;
 mod server_updates;
 mod settings_page;

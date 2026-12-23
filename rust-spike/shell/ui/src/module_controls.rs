@@ -2,7 +2,7 @@
 use crate::module_catalog;
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{
-    ActionFailure, ActionState, ActionStore, Badge, Button, ButtonVariant, StoredActionStatus,
+    ActionFailure, ActionState, ActionStore, Badge, Button, ButtonSize, ButtonVariant, StoredActionStatus,
     Switch,
 };
 use moss_shell_contract::catalog_view::{ModuleControl, ModuleView};
@@ -202,7 +202,7 @@ pub fn Preferences(on_close: Callback<()>) -> impl IntoView {
     let row = move |key: &'static str, label: &'static str| {
         view! {
             <div class="catalog-row">
-                <span>{label}</span>
+                <div><strong>{label}</strong></div>
                 <Switch aria_label=label checked=checked(key) disabled=busy on_change=Callback::new(move |v| save(key, label, v))/>
                 <StoredActionStatus key=format!("modules:policy:{key}")
                     on_retry=Callback::new(move |_| save(key, label, !checked(key).get_untracked()))
@@ -214,14 +214,14 @@ pub fn Preferences(on_close: Callback<()>) -> impl IntoView {
         }
     };
     view! {
-        <section class="jds-brief" aria-label="Module management settings">
-            <div class="catalog-head"><h2>"Module management"</h2><Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_|on_close.run(()))>"Close"</Button></div>
+        <section class="jds-setting-section catalog-preferences" aria-label="Module management settings">
+            <div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"Module management"</h2><Button variant=ButtonVariant::Quiet size=ButtonSize::Small on_click=Callback::new(move |_|on_close.run(()))>"Close"</Button></div>
             {move ||loaded.get().then(|| view! {
                 {row("automatic", "Automatic updates")}
                 {row("quietTime", "Quiet time")}
             })}
-            {move || (policy.get().is_none() && error.get().is_none()).then(||view!{<p role="status">"Reading preferences…"</p>})}
-            {move ||error.get().map(|message|view!{<p role="alert">{message}</p>})}
+            {move || (policy.get().is_none() && error.get().is_none()).then(||view!{<p class="jds-load" role="status">"Reading preferences…"</p>})}
+            {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
         </section>
     }
 }
