@@ -27,11 +27,15 @@ pnpm check:quick
 ```
 
 It runs `pnpm verify:static` (lint, format, file size, repository checks, typecheck, app map) and
-then `scripts/check-rust.sh`, which format-checks and compiles every Rust workspace. While `main`
+then `scripts/check-rust.sh`, which format-checks every Rust workspace and type-checks each one. While `main`
 fails this check, only the fix for it is merged.
 
 It takes about 10 minutes with a warm Rust build cache. The Rust build folder grows past 20 GB, so set
 `CARGO_TARGET_DIR` to a disk with room; the default is under `~/.cache`.
+
+The type check covers this machine's target with default features. It does not compile browser or
+module code for `wasm32`, or targets behind an optional feature. The `test:rust-*` gates build those.
+CI runs `verify:static` and the Rust format check, not the full quick check.
 
 The quick check runs no tests. `pnpm verify:foundation` adds unit and database tests, and each Rust
 module has its own `test:rust-*` gate. Run all database tests through `scripts/run-gate.sh`.

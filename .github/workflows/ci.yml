@@ -249,6 +249,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: pnpm verify:static
 
+      # Format only. Compiling Rust stays with the rust-modules gates.
+      - name: Check Rust formatting
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt
+          bash scripts/check-rust.sh --fmt-only
+
   unit:
     name: Verify unit tests (${{ matrix.shard }}/2)
     # Pinned: Playwright does not support Chromium on the Ubuntu 26.04 that ubuntu-latest now is.

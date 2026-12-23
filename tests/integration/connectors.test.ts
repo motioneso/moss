@@ -506,6 +506,31 @@ describe("Connectors encrypted foundation", () => {
     expect(adminResponse.body).not.toContain("ciphertext");
   });
 
+  it("lets only the owner delete a connector account", async () => {
+    const account = await dataContext.withDataContext(userBContext(), (scopedDb) =>
+      repository.createAccount(scopedDb, {
+        providerId: "microsoft-calendar",
+        scopes: ["Calendars.Read"],
+        encryptedSecret: createConnectorSecretCipher().encryptJson({ accessToken: "b-only" })
+      })
+    );
+    const admin = await auth.resolveAccessContext(ids.sessionAdmin, "request:admin-delete");
+    // The delete filters by id alone, so the owner-only row policies are what protect the account.
+    const deleteAs = async (context: AccessContext) => {
+      const result = await dataContext.withDataContext(context, (scopedDb) =>
+        scopedDb.db
+          .deleteFrom("app.connector_accounts")
+          .where("id", "=", account.id)
+          .executeTakeFirst()
+      );
+      return Number(result.numDeletedRows);
+    };
+
+    expect(await deleteAs(userAContext())).toBe(0);
+    expect(await deleteAs(admin)).toBe(0);
+    expect(await deleteAs(userBContext())).toBe(1);
+  });
+
   it("exposes safe null sync-health metadata on owner and admin DTOs without leaking secrets", async () => {
     const createResponse = await server.inject({
       method: "POST",

@@ -15,6 +15,7 @@ const ignoredDirectories = new Set([
   "Jarvis Design System",
   "node_modules",
   "playwright-report",
+  "target",
   "test-results"
 ]);
 // Generated lockfiles are not hand-maintained source.
