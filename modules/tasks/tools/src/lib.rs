@@ -55,6 +55,7 @@ pub fn package_files(
         "settings-page.mjs",
         "choice.mjs",
         "model.mjs",
+        "name-row.mjs",
         "focus.mjs",
         "local-date.mjs",
         "row-marks.mjs",

@@ -107,46 +107,149 @@ body {
   }
 }
 
-/* Forms: task editor, lists and tags. */
-.tasks-actions,
-.tasks-inline,
-.tasks-notice {
+/* Pages over the overview: one task, the lists, the tags of a list. */
+.tasks-pagehead {
   display: flex;
-  flex-wrap: wrap;
-  align-items: end;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.tasks-pagehead > span:first-child {
+  flex: none;
+  margin-left: calc(-1 * var(--space-2));
+}
+.tasks-pagehead > h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tasks-pagehead__end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* The form gives its parts to the page grid, so the panels below can sit under the title. */
+.tasks-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-rows: auto auto 1fr;
+  gap: var(--space-6) var(--space-8);
+  align-items: start;
+}
+.tasks-editor__form {
+  display: contents;
+}
+.tasks-editor .tasks-pagehead {
+  grid-column: 1 / -1;
+}
+.tasks-editor__main,
+.tasks-editor .tasks-stack {
+  grid-column: 1;
+}
+.tasks-editor__rail {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+}
+.tasks-editor__main,
+.tasks-editor__rail {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+.tasks-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5) var(--space-4);
+}
+.tasks-stack {
+  display: grid;
+  gap: var(--space-7);
+  min-width: 0;
+}
+.tasks-panel {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: stretch;
+  min-width: 0;
+}
+.tasks-panel > *,
+.tasks-names > p,
+#edit-error {
+  margin: 0;
+}
+.tasks-panel > #subtasks,
+.tasks-panel > #activity {
+  margin-top: calc(-1 * var(--space-4));
+}
+.tasks-panel > div:empty,
+.tasks-panel > ul:empty,
+.tasks-names > ul:empty {
+  display: none;
+}
+.tasks-end {
+  display: flex;
+  justify-content: flex-end;
+}
+.tasks-inline {
+  display: flex;
+  align-items: center;
   gap: var(--space-3);
 }
-.tasks-notice {
+.tasks-inline .jds-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tasks-inline .jds-btn {
+  flex: none;
+}
+.tasks-names {
+  display: grid;
+  gap: var(--space-5);
+}
+.tasks-namerow {
+  display: flex;
+  flex: 1 1 auto;
   align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
 }
-.tasks-fields {
+.tasks-namerow .jds-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tasks-confirm {
+  max-width: 440px;
+}
+.tasks-confirm p {
+  margin: 0;
+}
+.tasks-confirm .jds-dialog__body {
   display: grid;
-  gap: var(--space-5);
-  margin-block: var(--space-5);
-}
-.tasks-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: var(--space-5);
-}
-.tasks-inline .jds-field {
-  flex: 1 1 200px;
+  gap: var(--space-4);
 }
 .tasks-package textarea {
   width: 100%;
   resize: vertical;
 }
-.tasks-package input,
-.tasks-package select {
-  max-width: 100%;
-}
-.tasks-package ol {
-  padding-left: var(--space-6);
-}
-.tasks-package li {
-  overflow-wrap: anywhere;
-}
-
 .tasks-comment-text {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tasks-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+@container (max-width: 820px) {
+  .tasks-editor {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+  .tasks-editor__rail {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }

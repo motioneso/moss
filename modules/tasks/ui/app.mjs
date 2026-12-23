@@ -1,5 +1,5 @@
 /* global document, window, Option */
-import { moduleClient } from "./guest-bridge.mjs";
+import { moduleClient, momentText } from "./guest-bridge.mjs";
 import { localDay } from "./local-date.mjs";
 import { overviewFacts, taskFields, taskGroups, viewMode } from "./model.mjs";
 import {
@@ -19,6 +19,7 @@ import { listDeletion } from "./delete-list.mjs";
 import { captureDraft } from "./capture.mjs";
 import { findOrCreateTag } from "./task-tags.mjs";
 import { interpretedSearch } from "./search.mjs";
+import { nameRow } from "./name-row.mjs";
 import { quickCapture } from "./quick-add.mjs";
 import { taskActivity } from "./activity.mjs";
 import { taskDetails } from "./details.mjs";
@@ -56,6 +57,7 @@ const activity = taskActivity({
   bindForm,
   saved: savedExtra,
   text,
+  when: (stamp) => momentText(stamp, { timeZone: state.timeZone }),
   focus: (node) => {
     state.focusAfter = node;
   }
@@ -68,16 +70,19 @@ const details = taskDetails({
   focus: (node) => {
     state.focusAfter = node;
   },
-  tagButton: (tag, assigned) =>
-    button(
+  tagButton: (tag, assigned) => {
+    const node = button(
       `#${tag.name}`,
       async () => {
         if (assigned) await api("DELETE", `/tasks/${state.editing.id}/tags/${tag.id}`);
         else await api("POST", `/tasks/${state.editing.id}/tags`, { tagId: tag.id });
         await refreshDetails();
       },
-      { pressed: assigned, variant: assigned ? "primary" : "secondary" }
-    )
+      { pressed: assigned }
+    );
+    node.className = "jds-chip jds-chip--toggle";
+    return node;
+  }
 });
 const labels = { done: "Done", suggested: "Suggested", archived: "Archived" };
 const priorityColours = {
@@ -140,9 +145,15 @@ const tags = tagManager({
 });
 const show = (id, visible) => {
   $(id).hidden = !visible;
-  // Layout and New task belong to the overview.
-  if (id === "overview") $("overview-actions").hidden = !visible;
+  // The band, Layout and New task belong to the overview.
+  if (id === "overview") {
+    $("overview-actions").hidden = !visible;
+    showBand();
+  }
 };
+function showBand() {
+  document.querySelector(".jds-masthead").hidden = !state.timeZone || $("overview").hidden;
+}
 function text(tag, content, className = "") {
   const node = document.createElement(tag);
   node.textContent = content;
@@ -213,7 +224,7 @@ async function run(action) {
 }
 async function load() {
   show("page-error", false);
-  document.querySelector(".jds-masthead").hidden = !state.timeZone;
+  showBand();
   if (!state.timeZone) {
     $("notice").className = "jds-load";
     $("notice").textContent = "Loading tasks";
@@ -353,7 +364,7 @@ function renderBand() {
   const lede = document.querySelector(".jds-masthead__lede");
   lede.textContent = detail;
   lede.hidden = !detail;
-  document.querySelector(".jds-masthead").hidden = false;
+  showBand();
 }
 function render() {
   const tasks = filters.apply(state.tasks, state.lists, state.timeZone);
@@ -431,7 +442,7 @@ async function editTask(id, title) {
   show("new-task-extras", !task);
   for (const [name, value] of Object.entries(editorValues(task)))
     $("task-form").elements.namedItem(name).value = value;
-  $("editor-heading").textContent = task ? "Task details" : "New task";
+  $("editor-heading").textContent = task ? "Task" : "New task";
   show("overview", false);
   show("editor", true);
   show("edit-error", false);
@@ -496,44 +507,39 @@ function manageLists() {
   show("overview", false);
   show("lists-editor", true);
   $("list-names").replaceChildren(
-    ...state.lists.map((list) => {
-      const form = text("form", "", "tasks-inline");
-      const label = text("label", `Rename ${list.name}`, "jds-label");
-      const input = text("input", "", "jds-input");
-      input.id = `rename-${list.id}`;
-      label.htmlFor = input.id;
-      input.value = state.listDrafts.get(list.id) ?? list.name;
-      input.addEventListener("input", () => {
-        if (input.value === list.name) state.listDrafts.delete(list.id);
-        else state.listDrafts.set(list.id, input.value);
-      });
-      input.required = true;
-      input.maxLength = 100;
-      const save = text("button", "Save name", "jds-btn jds-btn--secondary");
-      save.type = "submit";
-      const remove = button(`Delete ${list.name}`, () => {
-        if (state.lists.length <= 1) {
-          $("notice").textContent = "Your last list is kept. Create another list first.";
-          return;
-        }
-        leaveEditor(() => deleting.open(list));
-      });
-      remove.id = `delete-list-${list.id}`;
-      form.append(
-        label,
-        input,
-        save,
-        button(`Manage tags in ${list.name}`, () => leaveEditor(() => tags.open(list))),
-        remove
-      );
-      bindForm(form, async () => {
-        await api("PATCH", `/tasks/lists/${list.id}`, { name: input.value });
-        state.listDrafts.delete(list.id);
-        await load();
-        manageLists();
-      });
-      return form;
-    })
+    ...state.lists.map((list) =>
+      nameRow({
+        id: `rename-${list.id}`,
+        label: `Rename ${list.name}`,
+        value: list.name,
+        draft: state.listDrafts.get(list.id),
+        colour: listColours(state.lists).get(list.id),
+        drafted: (value) =>
+          value === null ? state.listDrafts.delete(list.id) : state.listDrafts.set(list.id, value),
+        save: async (value) => {
+          await api("PATCH", `/tasks/lists/${list.id}`, { name: value });
+          state.listDrafts.delete(list.id);
+          await load();
+          manageLists();
+        },
+        actions: [
+          ["Tags", `Manage tags in ${list.name}`, () => leaveEditor(() => tags.open(list))],
+          // The last list always stays.
+          ...(state.lists.length > 1
+            ? [
+                [
+                  "Delete",
+                  `Delete ${list.name}`,
+                  () => leaveEditor(() => deleting.open(list)),
+                  `delete-list-${list.id}`
+                ]
+              ]
+            : [])
+        ],
+        run,
+        bindForm
+      })
+    )
   );
   state.focusAfter = $("list-name");
 }
@@ -607,6 +613,20 @@ popover.addEventListener("keydown", (event) => {
   popover.open = false;
   popover.querySelector("summary").focus();
 });
+// Questions keep the keyboard until they are answered. Escape takes the safe answer.
+for (const scrim of document.querySelectorAll(".jds-dialog-scrim"))
+  scrim.addEventListener("keydown", (event) => {
+    const buttons = [...scrim.querySelectorAll("button, select")].filter((node) => !node.disabled);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      scrim.querySelector(".jds-dialog__foot button").click();
+    } else if (event.key === "Tab") {
+      const edge = event.shiftKey ? buttons[0] : buttons.at(-1);
+      if (document.activeElement !== edge) return;
+      event.preventDefault();
+      (event.shiftKey ? buttons.at(-1) : buttons[0]).focus();
+    }
+  });
 $("view").addEventListener("change", () =>
   run(async () => {
     await api("PATCH", "/tasks/preferences", { defaultView: $("view").value });

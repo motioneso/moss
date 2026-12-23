@@ -190,7 +190,7 @@ test("draft controls retain edits, remove items, defer writes and lock a partial
     $("new-tag-name").dispatchEvent(
       new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
     );
-    assert.equal($("new-tags").textContent, "Remove #home");
+    assert.equal($("new-tags").textContent, "#home");
     $("new-tags").querySelector("button").click();
     assert.equal($("new-tags").textContent, "");
     assert.equal(document.activeElement, $("new-tag-name"));

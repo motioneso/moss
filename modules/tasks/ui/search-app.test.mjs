@@ -73,8 +73,8 @@ test(
     try {
       let source = readFileSync(new URL("./app.mjs", import.meta.url), "utf8");
       source = source.replace(
-        'import { moduleClient } from "./guest-bridge.mjs";',
-        `const moduleClient = () => globalThis.${bridgeKey};`
+        'import { moduleClient, momentText } from "./guest-bridge.mjs";',
+        `const momentText = (stamp) => stamp; const moduleClient = () => globalThis.${bridgeKey};`
       );
       source = source.replaceAll(
         /from "(\.\/.+?\.mjs)"/g,

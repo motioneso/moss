@@ -91,6 +91,12 @@ export function captureDraft({
   let tags = [];
   let available = [];
   let firstSaveDay = null;
+  function chip(label, name, act, pressed = false) {
+    const node = button(label, act, { pressed });
+    node.className = "jds-chip jds-chip--toggle";
+    node.setAttribute("aria-label", name);
+    return node;
+  }
   function lock() {
     const locked = save.started();
     $("task-list").disabled = locked;
@@ -105,7 +111,7 @@ export function captureDraft({
     const target = $("new-tag-suggestions");
     target.replaceChildren(
       ...tagSuggestions(available, tags).map((tag) =>
-        button(`Add #${tag.name}`, () => {
+        chip(`#${tag.name}`, `Add #${tag.name}`, () => {
           // Existing names are values, not uncommitted input to normalize again.
           const name = tag.name.toLowerCase();
           if (!tags.includes(name)) tags.push(name);
@@ -140,24 +146,32 @@ export function captureDraft({
         input.addEventListener("input", () => {
           steps[index] = input.value;
         });
-        row.append(
-          input,
-          button(`Remove subtask ${index + 1}`, () => {
+        const remove = button(
+          "Remove",
+          () => {
             steps.splice(index, 1);
             render();
             focus($("add-new-subtask").querySelector("button"));
-          })
+          },
+          { variant: "quiet" }
         );
+        remove.setAttribute("aria-label", `Remove subtask ${index + 1}`);
+        row.append(input, remove);
         return row;
       })
     );
     $("new-tags").replaceChildren(
       ...tags.map((name) =>
-        button(`Remove #${name}`, () => {
-          tags = tags.filter((tag) => tag !== name);
-          render();
-          focus($("new-tag-name"));
-        })
+        chip(
+          `#${name}`,
+          `Remove #${name}`,
+          () => {
+            tags = tags.filter((tag) => tag !== name);
+            render();
+            focus($("new-tag-name"));
+          },
+          true
+        )
       )
     );
     renderSuggestions();

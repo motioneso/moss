@@ -745,11 +745,6 @@
   row-gap: var(--space-1);
   border-bottom: 1px solid var(--border);
   padding: var(--space-5) var(--space-2);
-  box-shadow: inset 3px 0 0 transparent;
-  transition: box-shadow var(--dur-fast) var(--ease-out);
-}
-.jds-index__row:hover {
-  box-shadow: inset 3px 0 0 var(--gold);
 }
 .jds-index__row:hover .jds-index__title a {
   color: var(--forest-ink);

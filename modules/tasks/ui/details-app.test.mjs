@@ -93,8 +93,8 @@ for (const failed of ["subtasks", "tags"]) {
           "utf8"
         );
         source = source.replace(
-          'import { moduleClient } from "./guest-bridge.mjs";',
-          "const moduleClient = () => globalThis.__tasksDetails;"
+          'import { moduleClient, momentText } from "./guest-bridge.mjs";',
+          "const momentText = (stamp) => stamp; const moduleClient = () => globalThis.__tasksDetails;"
         );
         source = source.replaceAll(
           /from "(\.\/.+?\.mjs)"/g,

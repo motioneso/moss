@@ -82,8 +82,8 @@ for (const dirtyStatus of [false, true, null]) {
           "utf8"
         )
           .replace(
-            'import { moduleClient } from "./guest-bridge.mjs";',
-            "const moduleClient = () => globalThis.__tasksRefresh;"
+            'import { moduleClient, momentText } from "./guest-bridge.mjs";',
+            "const momentText = (stamp) => stamp; const moduleClient = () => globalThis.__tasksRefresh;"
           )
           .replaceAll(
             /from "(\.\/.+?\.mjs)"/g,
