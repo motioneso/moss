@@ -20,16 +20,18 @@ Treat these as presumptive blockers until the author can justify them clearly.
 
 ## Required Checks
 
-Run the maintainability gate before broad feature work is considered ready:
+Every change must pass the quick check on the exact commit being merged or released:
 
 ```txt
-pnpm lint
-pnpm format:check
-pnpm check:file-size
-pnpm typecheck
+pnpm check:quick
 ```
 
-`pnpm verify:foundation` includes these checks before migrations and integration tests.
+It runs `pnpm verify:static` (lint, format, file size, repository checks, typecheck, app map) and
+then `scripts/check-rust.sh`, which format-checks and compiles every Rust workspace. While `main`
+fails this check, only the fix for it is merged.
+
+The quick check runs no tests. `pnpm verify:foundation` adds unit and database tests, and each Rust
+module has its own `test:rust-*` gate. Run all database tests through `scripts/run-gate.sh`.
 
 CI skips the browser job when a change touches only Rust (`rust-spike/`, Rust sources and Cargo files
 under `modules/`, `rust-*.yml` workflows) and docs. The "Classify changed paths" step in
