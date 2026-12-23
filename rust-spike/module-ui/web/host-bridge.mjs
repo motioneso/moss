@@ -30,6 +30,7 @@ export function connectModuleFrame(
     minimumHeight = 160,
     fixedHeight = false,
     shown = () => {},
+    failed = () => {},
     resized,
     themeRoot = null,
     bootstrapToken = null
@@ -214,6 +215,7 @@ export function connectModuleFrame(
   };
   // The screen reports its first themed frame. The timer covers one that never does.
   let revealTimer;
+  let giveUpTimer;
   const reveal = () => {
     clearTimeout(revealTimer);
     if (frame.style) frame.style.visibility = "";
@@ -237,6 +239,7 @@ export function connectModuleFrame(
     const port = event.ports?.[0];
     if (!port || typeof port.postMessage !== "function") return;
     commandPort = port;
+    clearTimeout(giveUpTimer);
     port.onmessage = listener;
     port.start();
     if (themeRoot) {
@@ -253,17 +256,23 @@ export function connectModuleFrame(
     hostWindow.removeEventListener("message", connect);
   };
   const onLoad = () => {
-    revealSoon();
     // postMessage queues a task: the initial document's load may be delivered
     // before its connect message. Either initial ordering is valid; a subsequent
     // load always revokes the one-shot bridge, even if it never connected.
     // Legacy callers without a keyed URL retain the original fail-closed timing.
     if (loaded || (!commandPort && documentKey === null && bootstrapToken === null)) dispose();
     loaded = true;
+    // A screen whose files never arrived loads but never connects. It stays hidden, then fails.
+    if (live && !commandPort)
+      giveUpTimer = setTimeout(() => {
+        dispose();
+        failed();
+      }, 15_000);
   };
   hostWindow.addEventListener("message", connect);
   const dispose = () => {
     live = false;
+    clearTimeout(giveUpTimer);
     reveal();
     themeWatch?.disconnect();
     pending.clear();

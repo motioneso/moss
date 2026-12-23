@@ -18,6 +18,17 @@ class GoalsToday extends HTMLElement {
     this.dispose?.();
     this.replaceChildren();
   }
+  fail(signal) {
+    if (signal.aborted) return;
+    this.hidden = false;
+    this.replaceChildren(
+      sectionTitle("Long-term goals"),
+      failureLine("Goals could not be loaded.", () => {
+        this.replaceChildren();
+        void this.open(signal);
+      })
+    );
+  }
   async open(signal) {
     try {
       const response = await readScreen("goals", "/goals/today", { signal });
@@ -32,6 +43,7 @@ class GoalsToday extends HTMLElement {
       this.replaceChildren(frame);
       this.dispose = openModuleFrame(frame, "goals", screen.src, {
         minimumHeight: 0,
+        failed: () => this.fail(signal),
         resized: (height) => {
           this.hidden = height === 0;
         },
@@ -62,14 +74,7 @@ class GoalsToday extends HTMLElement {
         }
       });
     } catch {
-      if (signal.aborted) return;
-      this.replaceChildren(
-        sectionTitle("Long-term goals"),
-        failureLine("Goals could not be loaded.", () => {
-          this.replaceChildren();
-          void this.open(signal);
-        })
-      );
+      this.fail(signal);
     }
   }
 }

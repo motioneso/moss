@@ -13,6 +13,14 @@ async function mount(slot) {
   const moduleId = slot.dataset.moduleSection;
   let dispose = () => {};
   active.set(slot, () => dispose());
+  function fail() {
+    dispose();
+    if (!slot.isConnected) return;
+    slot.hidden = false;
+    const line = failureLine(`${slot.dataset.sectionName} could not be loaded.`, load);
+    line.dataset.errorCode = `${moduleId}_today_unavailable`;
+    slot.replaceChildren(sectionTitle(slot.dataset.sectionName), line);
+  }
   async function load() {
     dispose();
     slot.replaceChildren();
@@ -55,6 +63,7 @@ async function mount(slot) {
       });
       const disconnect = openModuleFrame(frame, moduleId, screen.src, {
         minimumHeight: 0,
+        failed: fail,
         present,
         navigate: (path) => {
           location.href = path;
@@ -80,10 +89,7 @@ async function mount(slot) {
         surface.remove();
       };
     } catch {
-      if (!slot.isConnected) return;
-      const line = failureLine(`${slot.dataset.sectionName} could not be loaded.`, load);
-      line.dataset.errorCode = `${moduleId}_today_unavailable`;
-      slot.replaceChildren(sectionTitle(slot.dataset.sectionName), line);
+      fail();
     }
   }
   await load();

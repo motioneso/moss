@@ -140,6 +140,7 @@ try {
     shown: () => {
       loading.hidden = true;
     },
+    failed: fail,
     // The page scrolls inside the frame, so dialogs and pinned bars sit in the visible area.
     fixedHeight: true,
     request,

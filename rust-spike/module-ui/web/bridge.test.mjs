@@ -683,6 +683,57 @@ test("the screen address carries the page theme and later changes follow on the 
   assert.equal(stopped, true);
 });
 
+test("a screen whose files never arrive stays hidden, then reports failure", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { openModuleFrame } = await import("./host-bridge.mjs");
+  const open = (failed) => {
+    let receive;
+    const frame = Object.assign(new EventTarget(), { contentWindow: {}, style: {} });
+    const hostWindow = {
+      location: new URL("https://moss.example.test/calendar"),
+      crypto: { getRandomValues: (bytes) => bytes },
+      addEventListener: (_, listener) => {
+        receive = listener;
+      },
+      removeEventListener() {}
+    };
+    openModuleFrame(frame, "calendar", "/module-ui/calendar/d/ui/index.html", {
+      hostWindow,
+      failed
+    });
+    const connect = () =>
+      receive({
+        source: frame.contentWindow,
+        origin: "null",
+        data: {
+          channel: "moss.module.v1",
+          type: "connect",
+          bootstrapToken: new URLSearchParams(new URL(frame.src).hash.slice(1)).get(
+            "moss-bootstrap"
+          )
+        },
+        ports: [{ postMessage() {}, start() {}, close() {} }]
+      });
+    return { frame, connect };
+  };
+  let failures = 0;
+  const broken = open(() => (failures += 1));
+  broken.frame.dispatchEvent(new Event("load"));
+  t.mock.timers.tick(14_999);
+  assert.equal(broken.frame.style.visibility, "hidden", "an empty screen is never shown");
+  assert.equal(failures, 0);
+  t.mock.timers.tick(1);
+  assert.equal(failures, 1);
+
+  const slow = open(() => (failures += 1));
+  slow.frame.dispatchEvent(new Event("load"));
+  t.mock.timers.tick(5_000);
+  slow.connect();
+  t.mock.timers.tick(20_000);
+  assert.equal(slow.frame.style.visibility, "", "a slow screen still shows");
+  assert.equal(failures, 1);
+});
+
 test("a screen takes its theme from the address, then from the host, and refuses odd names", async () => {
   const values = {};
   let transport;
