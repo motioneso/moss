@@ -84,7 +84,7 @@ function meal(m, writes, busy) {
     const message = [failureText(m.failureReason), ...blocked].filter(Boolean).join(" ");
     const retry =
       writes && isReplaceable(m)
-        ? btn("Retry", "regen-meal", {
+        ? btn("Try again", "regen-meal", {
             variant: "secondary",
             sm: true,
             disabled: busy,
@@ -215,7 +215,7 @@ export function daySection({ day, today, planActive, showSharing, writes, busy, 
           `Moss could not finish ${esc(title.split(",")[0])}`,
           failureText(day.failureReason),
           writes
-            ? btn("Retry", "retry-day", {
+            ? btn("Try again", "retry-day", {
                 variant: "secondary",
                 sm: true,
                 data: `data-day="${esc(day.dayId)}"`

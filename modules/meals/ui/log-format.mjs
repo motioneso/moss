@@ -1,4 +1,5 @@
 /** Display helpers for the Log. A meal keeps the clock time it was eaten at. */
+import { clockText } from "./guest-bridge.mjs";
 
 export const OCCASIONS = [
   ["breakfast", "Breakfast"],
@@ -31,11 +32,8 @@ export function timeValue(entry) {
   return `${String(local.getUTCHours()).padStart(2, "0")}:${String(local.getUTCMinutes()).padStart(2, "0")}`;
 }
 
-/** "12:30 PM" */
-export function timeText(entry) {
-  const [h, m] = timeValue(entry).split(":").map(Number);
-  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
-}
+/** "12:30", or "12:30 PM" on a 12 hour clock */
+export const timeText = (entry) => clockText(timeValue(entry));
 
 /** The day before or after an ISO date. */
 export function shiftDay(iso, days) {

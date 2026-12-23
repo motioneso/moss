@@ -193,7 +193,7 @@ export function recipeScreen(ctx) {
     if (s.kind === "loading")
       return `<div class="mls-stack">${subBar()}${loading("Loading the recipe")}</div>`;
     if (s.kind === "error") {
-      return `<div class="mls-stack">${subBar()}${empty("Couldn't load this recipe", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
+      return `<div class="mls-stack">${subBar()}${empty("This recipe could not be loaded", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
     }
     const recipe = s.recipe;
     const meal = recipe.meal;

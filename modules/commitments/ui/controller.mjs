@@ -21,7 +21,7 @@ export function reviewController(api, draw, now = () => new Date()) {
       state.phase = "ready";
     } catch {
       state.phase = "error";
-      state.error = "Commitments couldn't load. Try again.";
+      state.error = "Commitments could not be loaded. Try again.";
     }
     draw(state);
   }

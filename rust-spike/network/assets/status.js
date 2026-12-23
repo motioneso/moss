@@ -3,7 +3,7 @@
 
 // ActionStatus for pages outside the Leptos frame: the same markup, states and timing.
 // One line sits under the control a person used. Working, then done, which settles into a
-// quiet "Saved 11:02" that stays until the next change; failed with Retry; unknown with
+// quiet "Saved 11:02" that stays until the next change; failed with Try again; unknown with
 // Check again when the server never answered. A failure may carry the server's error code.
 
 (() => {
@@ -98,7 +98,7 @@
       failed: (text, retry, code) =>
         paint("failed", text, {
           code,
-          ...(retry ? { action: { label: "Retry", run: retry } } : {})
+          ...(retry ? { action: { label: "Try again", run: retry } } : {})
         }),
       unknown: (check) =>
         paint(

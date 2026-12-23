@@ -245,8 +245,8 @@ export function mountSources({ api, store }) {
     const actions = [];
     if (source.healthState !== "healthy")
       actions.push(
-        small(retrying ? "Checking" : "Retry", {
-          "aria-label": `Retry ${source.label}`,
+        small(retrying ? "Checking" : "Try again", {
+          "aria-label": `Try again: ${source.label}`,
           disabled: anyWorking(),
           onClick: () =>
             run(`retry:${source.id}`, "Could not retry that source. Try again.", async () => {
@@ -426,7 +426,7 @@ export function mountSources({ api, store }) {
     if (loadFailed)
       body.append(
         errorHint(
-          "Your news sources didn't load. ",
+          "Your news sources could not be loaded. ",
           button("Try again", { variant: "link", onClick: load })
         )
       );

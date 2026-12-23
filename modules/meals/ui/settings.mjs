@@ -23,14 +23,18 @@ let state = { kind: "loading" };
 let saving = false;
 let failed = null;
 
-function row(title, control) {
-  return `<div class="jds-setting"><span class="jds-setting__label">${title}</span><div class="jds-setting__control">${control}</div></div>`;
+function row(title, control, stack = false) {
+  return `<div class="jds-setting${stack ? " jds-setting--stack" : ""}"><span class="jds-setting__label">${title}</span><div class="jds-setting__control">${control}</div></div>`;
 }
 
 function body() {
   if (state.kind === "loading") return loading("Loading settings");
   if (state.kind === "error") {
-    return empty("Couldn't load settings", "", btn("Try again", "retry", { variant: "secondary" }));
+    return empty(
+      "Settings could not be loaded",
+      "",
+      btn("Try again", "retry", { variant: "secondary" })
+    );
   }
   const k = state.kitchen;
   return `${failed ? caption(esc(failed), ' role="alert"') : ""}<section class="jds-setting-section"><h2 class="jds-setting-section__title">Kitchen</h2>${row(
@@ -41,7 +45,8 @@ function body() {
     select("pantry-mode", PANTRY, k.defaultPantryMode, {
       label: "Pantry in new plans",
       disabled: saving
-    })
+    }),
+    true
   )}</section>`;
 }
 

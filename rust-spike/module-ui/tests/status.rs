@@ -28,7 +28,7 @@ fn every_state_renders_the_shared_status_line() {
         });
         assert!(html.contains("jds-action-status--done"));
         assert!(html.contains("Calendar on for everyone"));
-        assert!(!html.contains("Retry"));
+        assert!(!html.contains("Try again"));
 
         let html = render(ActionState::Settled {
             text: "Saved".into(),
@@ -45,13 +45,13 @@ fn every_state_renders_the_shared_status_line() {
         assert!(html.contains("jds-action-status--failed"));
         assert!(html.contains("role=\"alert\""));
         assert!(html.contains("The server is restarting."));
-        assert!(html.contains(">Retry<"));
+        assert!(html.contains(">Try again<"));
 
         let html = render(ActionState::Failed {
             text: "Not allowed".into(),
             retry: false,
         });
-        assert!(!html.contains(">Retry<"));
+        assert!(!html.contains(">Try again<"));
 
         let html = render(ActionState::Unknown);
         assert!(html.contains("jds-action-status--unknown"));

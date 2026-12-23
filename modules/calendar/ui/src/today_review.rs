@@ -83,7 +83,7 @@ pub(crate) fn Review(ctl: Controller, on_close: Callback<()>) -> impl IntoView {
                         let s=state.get();(!s.report.is_null()).then(||view! {
                             <section class="plan-review__status" aria-label="Calendar changes result">
                                 <p role="status">{model::report_text(&s.report)}</p>
-                                {(!model::retry_ids(&s.report).is_empty()).then(||view! {<Button disabled=busy on_click=Callback::new(move |_|ctl.run(Action::Retry))>"Retry"</Button>})}
+                                {(!model::retry_ids(&s.report).is_empty()).then(||view! {<Button disabled=busy on_click=Callback::new(move |_|ctl.run(Action::Retry))>"Try again"</Button>})}
                             </section>
                         })
                     }}

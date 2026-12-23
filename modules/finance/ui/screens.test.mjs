@@ -68,7 +68,7 @@ test("shared months add to the person's own", () => {
 });
 
 test("settings labels and window", () => {
-  assert.equal(tierLabel("ask_each_time"), "Asks you each time");
+  assert.equal(tierLabel("ask_each_time"), "Asks each time");
   assert.equal(tierLabel(null), "Unavailable");
   assert.ok(weekWindow(new Date("2026-11-18T00:00:00Z")).from < "2026-11-12");
 });
@@ -80,7 +80,7 @@ test("Start needs no bank keys and offers a manual account", () => {
   assert.match(html, /No bank keys are needed/);
   assert.match(html, /Add a manual account/);
   assert.match(html, /Waiting on your admin/);
-  assert.match(startView({ data: null, error: true }), /Start didn.+t load/);
+  assert.match(startView({ data: null, error: true }), /Finance could not be loaded/);
 });
 
 test("Upcoming and Reports show loading, empty and broken states", () => {
@@ -95,7 +95,7 @@ test("Upcoming and Reports show loading, empty and broken states", () => {
     dialog: null
   };
   assert.match(upcomingView(base), /Loading bills/);
-  assert.match(upcomingView({ ...base, error: true }), /Your bills didn.+t load/);
+  assert.match(upcomingView({ ...base, error: true }), /bills could not be loaded/i);
   assert.match(
     upcomingView({ ...base, data: { setupRequired: true } }),
     /Choose a budget currency/
@@ -123,7 +123,10 @@ test("Upcoming and Reports show loading, empty and broken states", () => {
     detail: null
   };
   assert.match(reportsView(r), /Loading reports/);
-  assert.match(reportsView({ ...r, spendError: true, netError: true }), /Spending didn.+t load/);
+  assert.match(
+    reportsView({ ...r, spendError: true, netError: true }),
+    /Spending could not be loaded/
+  );
   const none = {
     window: ["2026-11"],
     own: [],

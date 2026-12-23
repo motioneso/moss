@@ -54,7 +54,7 @@ export function renderInsights(root, { api, onReviewNotes = () => {} }) {
         h(
           "p",
           { class: "wl-notice", role: "status" },
-          h("span", {}, "Couldn't load patterns"),
+          h("span", {}, "Patterns could not be loaded"),
           button("Try again", { variant: "quiet", size: "sm", onclick: () => void refresh() })
         )
       );

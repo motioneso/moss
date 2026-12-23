@@ -41,7 +41,7 @@ for (const [name, width] of [
   await page.goto(`${url}/module-frame?module=meetings&path=${encodeURIComponent("/meetings")}`);
   await page.waitForTimeout(3500);
   const frame = page.frames().find((f) => f !== page.mainFrame());
-  if (!frame) throw new Error(`${name}: the screen frame did not load`);
+  if (!frame) throw new Error(`${name}: the screen frame could not be loaded`);
   const text = async () => (await frame.locator("body").innerText()).replace(/\n+/g, " | ");
 
   // Home.

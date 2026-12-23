@@ -1,4 +1,5 @@
 /** Pure rendering and range maths for the Backtrack settings screen. Server text is escaped here. */
+import { momentText } from "./guest-bridge.mjs";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
@@ -12,15 +13,8 @@ export function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function formatReceived(iso, timeZone, now = new Date()) {
-  const date = new Date(iso);
-  if (!iso || Number.isNaN(date.getTime())) return "Unknown";
-  const day = (d) => d.toLocaleDateString("en-CA", { timeZone });
-  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone });
-  if (day(date) === day(now)) return `Today ${time}`;
-  if (day(date) === day(new Date(now.getTime() - 24 * HOUR_MS))) return `Yesterday ${time}`;
-  return `${date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone })}, ${time}`;
-}
+export const formatReceived = (iso, timeZone, now = new Date()) =>
+  momentText(iso, { now, timeZone }) || "Unknown";
 
 /** [from, to) for the last hour. Days come from the server in the account's time zone. */
 export const lastHourRange = (now) => ({
@@ -64,7 +58,7 @@ const empty = (title, sub, action = "", role = "") =>
 
 export const loading = () => `<div class="jds-load" role="status">Loading Backtrack</div>`;
 export const broken = () =>
-  empty("Backtrack couldn't load", "", button("secondary", "Try again", "retry"), "alert");
+  empty("Backtrack could not be loaded", "", button("secondary", "Try again", "retry"), "alert");
 export const noMac = () =>
   empty("No Mac is linked", "Link Trail Marker on your Mac, then turn Backtrack on there.");
 
@@ -138,7 +132,7 @@ function deleteGroup(ui) {
   const zone =
     ui.tz.state === "failed"
       ? row(
-          "Your time zone couldn't load",
+          "Your time zone could not be loaded",
           "Deleting by day is off",
           button("secondary", "Try again", "retry-tz")
         )

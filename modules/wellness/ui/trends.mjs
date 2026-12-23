@@ -195,10 +195,10 @@ export function trendsView(state, days) {
   const has = Boolean(t.checkins && t.adherence);
   const status = !has
     ? t.error
-      ? problem("Couldn't load trends", "trends-retry")
+      ? problem("Trends could not be loaded", "trends-retry")
       : loading("Loading trends")
     : t.error
-      ? notice("Couldn't refresh trends", "trends-retry")
+      ? notice("Trends could not be refreshed", "trends-retry")
       : "";
   const seg = `<div class="jds-segmented" role="group" aria-label="Chart range">${[14, 30].map((r) => `<button type="button" class="jds-segmented__opt" aria-pressed="${t.range === r}" data-act="range" data-range="${r}">${r} days</button>`).join("")}</div>`;
   const help = t.helpOpen

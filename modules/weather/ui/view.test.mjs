@@ -65,14 +65,19 @@ test("the card shows each hour of the window and marks a missing one", () => {
 });
 
 test("labels and icons follow the local hour", () => {
-  assert.equal(
+  const evening = () =>
     intervalLabel(
       Date.parse("2026-11-18T02:00:00Z"),
       Date.parse("2026-11-18T03:00:00Z"),
       "America/Los_Angeles"
-    ),
-    "6–7 PM"
-  );
+    );
+  assert.equal(evening(), "18:00–19:00");
+  globalThis.document = { documentElement: { getAttribute: () => "12" } };
+  try {
+    assert.equal(evening(), "6–7 PM");
+  } finally {
+    delete globalThis.document;
+  }
   assert.equal(
     conditionIcon("Clear", Date.parse("2026-11-18T02:00:00Z"), "America/Los_Angeles"),
     "moon"

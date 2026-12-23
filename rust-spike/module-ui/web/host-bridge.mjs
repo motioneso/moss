@@ -2,7 +2,8 @@
 export function pageTheme(root) {
   return {
     theme: root.getAttribute("data-theme") || "light",
-    colorMode: root.getAttribute("data-color-mode") === "dark" ? "dark" : "light"
+    colorMode: root.getAttribute("data-color-mode") === "dark" ? "dark" : "light",
+    clock: root.getAttribute("data-clock") === "12" ? "12" : "24"
   };
 }
 
@@ -222,7 +223,7 @@ export function connectModuleFrame(
       themeWatch = new hostWindow.MutationObserver(tell);
       themeWatch.observe(themeRoot, {
         attributes: true,
-        attributeFilter: ["data-theme", "data-color-mode"]
+        attributeFilter: ["data-theme", "data-color-mode", "data-clock"]
       });
       tell();
     }
@@ -269,7 +270,13 @@ export function openModuleFrame(frame, moduleId, verifiedSrc, callbacks) {
   const shown = callbacks.themeRoot ? pageTheme(callbacks.themeRoot) : null;
   url.hash = new URLSearchParams({
     "moss-bootstrap": bootstrapToken,
-    ...(shown ? { "moss-theme": shown.theme, "moss-mode": shown.colorMode } : {})
+    ...(shown
+      ? {
+          "moss-theme": shown.theme,
+          "moss-mode": shown.colorMode,
+          "moss-clock": shown.clock
+        }
+      : {})
   }).toString();
   const dispose = connectModuleFrame(frame, moduleId, { ...callbacks, bootstrapToken });
   frame.src = url.href;

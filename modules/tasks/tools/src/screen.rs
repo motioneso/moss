@@ -72,6 +72,7 @@ pub fn render_settings() -> String {
 
 pub fn render() -> String {
     let html = view! {
+        <main id="tasks-app" class="jds-page tasks-package">
         <Masthead title="Tasks" field=true compact=true lede="">
             <span id="overview-actions" class="tasks-band-actions" hidden>
                 {choice("view", "Layout", "jds-segmented jds-segmented--field", "priority",
@@ -79,10 +80,9 @@ pub fn render() -> String {
                 <span data-action="new"><Button variant=ButtonVariant::Field>"New task"</Button></span>
             </span>
         </Masthead>
-        <main id="tasks-app" class="jds-page tasks-package">
             <p id="notice" class="jds-hint" role="status" aria-live="polite">"Loading your tasks"</p>
             <div id="page-error" hidden role="alert">
-                <EmptyState title="Tasks could not load" description="Check your connection and try again."/>
+                <EmptyState title="Tasks could not be loaded" description="Check your connection and try again."/>
                 {action("reload", "Try again")}
             </div>
                 <div id="discard-draft" hidden role="alert">
@@ -205,13 +205,13 @@ pub fn render() -> String {
                         </div>
                         <div id="new-tag-suggestions" class="tasks-actions" role="group" aria-label="Suggested list tags"></div>
                         <div id="new-tags-error" hidden role="status">
-                            <p>"List tags could not load. You can still type tags, or try again."</p>
-                            {action("retry-new-tags", "Retry list tags")}
+                            <p>"List tags could not be loaded. You can still type your own."</p>
+                            {action("retry-new-tags", "Try again")}
                         </div>
                         <h3>"Subtasks"</h3>
                         <div id="new-subtasks" class="tasks-fields"></div>
                         <span id="add-new-subtask"><Button variant=ButtonVariant::Secondary>"Add subtask"</Button></span>
-                        <p id="capture-progress" hidden role="status">"The task was saved. Retry Save task to finish adding its tags and subtasks. The list, tags and subtasks are kept while you retry."</p>
+                        <p id="capture-progress" hidden role="status">"The task was saved without its tags and subtasks. Save again to add them."</p>
                     </section>
                     <p id="edit-error" hidden role="alert"></p>
                     <div class="tasks-actions">
@@ -224,8 +224,8 @@ pub fn render() -> String {
                     <section aria-labelledby="subtasks-heading"><h3 id="subtasks-heading">"Subtasks"</h3>
                         <p id="subtasks-loading" hidden role="status">"Loading subtasks"</p>
                         <div id="subtasks-error" hidden role="alert">
-                            <p>"Could not load subtasks. Previously loaded subtasks may be out of date. Retry before changing them."</p>
-                            {action("retry-subtasks", "Retry subtasks")}
+                            <p>"Subtasks could not be loaded. Any shown may be out of date."</p>
+                            {action("retry-subtasks", "Try again")}
                         </div>
                         <p id="subtasks-empty" hidden role="status">"No subtasks yet."</p>
                         <div id="subtasks"></div>
@@ -237,8 +237,8 @@ pub fn render() -> String {
                     <section aria-labelledby="tags-heading"><h3 id="tags-heading">"Tags"</h3>
                         <p id="task-tags-loading" hidden role="status">"Loading list tags"</p>
                         <div id="task-tags-error" hidden role="alert">
-                            <p>"Could not load list tags. Assigned tags and previously loaded choices are still shown."</p>
-                            {action("retry-task-tags", "Retry list tags")}
+                            <p>"List tags could not be loaded. Any shown may be out of date."</p>
+                            {action("retry-task-tags", "Try again")}
                         </div>
                         <p id="task-tags-empty" hidden role="status">"No tags in this list yet."</p>
                         <div id="task-tags" class="tasks-actions"></div>
@@ -250,8 +250,8 @@ pub fn render() -> String {
                     <section aria-labelledby="activity-heading"><h3 id="activity-heading">"Activity"</h3>
                         <p id="activity-loading" hidden role="status">"Loading activity"</p>
                         <div id="activity-error" hidden role="alert">
-                            <p>"Could not load activity. Any previously loaded comments are still shown."</p>
-                            {action("retry-activity", "Retry activity")}
+                            <p>"Activity could not be loaded. Any shown may be out of date."</p>
+                            {action("retry-activity", "Try again")}
                         </div>
                         <div id="activity-empty" hidden><EmptyState title="No activity yet. Log progress as you go."/></div>
                         <ol id="activity"></ol>

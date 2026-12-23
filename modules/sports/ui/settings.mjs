@@ -62,7 +62,7 @@ export function mountSettings({ root, api, picture }) {
     if (failed)
       status.append(
         emptyState({
-          title: "Sports settings didn't load",
+          title: "Sports settings could not be loaded",
           action: button("Try again", { variant: "secondary", onClick: load })
         })
       );

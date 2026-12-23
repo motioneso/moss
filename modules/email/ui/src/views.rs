@@ -61,7 +61,7 @@ pub fn AskFirstSection(
         <Section title="Ask me first">
             {load_failed.then(|| view! {
                 <p class="jds-hint jds-hint--error" role="alert">
-                    "Could not load your ask-first switches. Reload the page to try again."
+                    "Your ask-first switches could not be loaded. Reload the page to try again."
                 </p>
             })}
             {switches.into_iter().map(|item| {

@@ -286,7 +286,7 @@ export function logScreen(ctx) {
         : ""
     }${items}<div class="mls-line__tools">${
       hasItems ? tool(open ? "Hide foods" : "Show foods", "foods") : ""
-    }${state === "failed" ? tool("Retry", "retry", `aria-label="Retry ${esc(entry.description)}"`) : ""}${tool(
+    }${state === "failed" ? tool("Try again", "retry", `aria-label="Try again: ${esc(entry.description)}"`) : ""}${tool(
       "Edit",
       "open-edit",
       `aria-label="Edit ${esc(entry.description)}"`
@@ -334,7 +334,7 @@ export function logScreen(ctx) {
       return `<div class="mls-stack">${nav}${loading("Loading the Log")}</div>`;
     }
     if (s.kind === "error") {
-      return `<div class="mls-stack">${nav}${empty("Couldn't load the Log", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
+      return `<div class="mls-stack">${nav}${empty("The Log could not be loaded", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
     }
     return dayView();
   }

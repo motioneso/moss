@@ -124,7 +124,7 @@ function render() {
   }
   if (state.phase === "error") {
     root.innerHTML = emptyShape(
-      "Your briefing couldn't load",
+      "Your briefing could not be loaded",
       "",
       button("retry-load", "Try again"),
       "alert"

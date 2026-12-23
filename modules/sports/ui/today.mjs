@@ -75,7 +75,7 @@ export function mountTodayDesk({ root, api, ctx }) {
     if (!state.data) {
       root.append(
         state.error
-          ? emptyState({ title: "Sports didn't load", action: retry("secondary") })
+          ? emptyState({ title: "Sports could not be loaded", action: retry("secondary") })
           : h("div", { class: "jds-load", role: "status" }, "Loading Sports")
       );
       return;

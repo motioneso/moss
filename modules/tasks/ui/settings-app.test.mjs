@@ -70,7 +70,7 @@ test(
       await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
       await settled();
       assert.equal($("task-settings-load-error").hidden, false);
-      assert.match($("task-settings-load-message").textContent, /unavailable/);
+      assert.match($("task-settings-load-message").textContent, /could not be loaded/);
       assert.equal(toggle().disabled, true, "failed initial load must not enable saving a default");
       assert.equal(writes().length, 0);
       failRead = false;

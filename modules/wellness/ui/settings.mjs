@@ -85,7 +85,7 @@ export function renderSettings(root, { api }) {
           ? h(
               "div",
               { class: "jds-empty", role: "alert" },
-              h("div", { class: "jds-empty__title" }, "Couldn't load Wellness settings"),
+              h("div", { class: "jds-empty__title" }, "Wellness settings could not be loaded"),
               h("div", { class: "jds-empty__actions" }, retry())
             )
           : loading("Loading settings")

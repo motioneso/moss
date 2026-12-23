@@ -32,6 +32,11 @@
   padding-top: var(--space-1);
 }
 
+/* A settings page with nothing but one message keeps the line its sections would draw. */
+.jds-page--settings > .jds-empty:only-child {
+  border-top: 1px solid var(--accent-rule);
+}
+
 /* Home band: one live fact, one supporting line, the view control beside them. */
 .jds-masthead--field.jds-masthead--compact {
   margin: 0;
@@ -75,6 +80,10 @@
   }
   .jds-masthead--field.jds-masthead--compact .jds-masthead__aside {
     gap: var(--space-3);
+    justify-content: space-between;
+  }
+  .jds-masthead--compact .jds-masthead__aside > .jds-stepper {
+    flex: 1 1 auto;
     justify-content: space-between;
   }
 }
@@ -441,6 +450,7 @@ input[type="file"].jds-input::file-selector-button {
 }
 /* A quiet button has no edge of its own, so its words line up with the content edge. */
 .jds-rows__actions > .jds-btn--quiet.jds-btn--sm:last-child,
+.jds-section-head__actions > .jds-btn--quiet.jds-btn--sm:last-child,
 .jds-setting__control > .jds-btn--quiet.jds-btn--sm:last-child,
 .jds-setting-section__head > .jds-btn--quiet.jds-btn--sm:last-child {
   margin-right: calc(-1 * var(--space-3));

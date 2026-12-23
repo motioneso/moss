@@ -1,5 +1,5 @@
 /* global document, window */
-import { moduleClient } from "./guest-bridge.mjs";
+import { moduleClient, momentText } from "./guest-bridge.mjs";
 const client = moduleClient();
 const $ = (id) => document.getElementById(id);
 // Only fixed path failures become guidance; never display arbitrary backend text.
@@ -18,26 +18,11 @@ function say(text, error = false) {
   $("notice").textContent = text;
   $("notice").classList.toggle("jds-hint--error", error);
 }
-function whenText(iso) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const days = Math.round(
-    (new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5
-  );
-  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const day =
-    days === 0
-      ? "Today"
-      : days === 1
-        ? "Yesterday"
-        : `${date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })},`;
-  return `${day} ${time}`;
-}
 function syncText(sync) {
   if (!sync) return "Not yet";
   const counts = [`${sync.ingested} updated`, `${sync.skipped} unchanged`];
   if (sync.errors) counts.push(`${sync.errors} failed`);
-  return [whenText(sync.at), ...counts, sync.lastError].filter(Boolean).join(" · ");
+  return [momentText(sync.at), ...counts, sync.lastError].filter(Boolean).join(" · ");
 }
 function render() {
   $("loading").hidden = known || failed;

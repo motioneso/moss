@@ -108,12 +108,12 @@ pub fn EmailSettings() -> impl IntoView {
                 <p class="jds-hint" role="status">"Loading email settings"</p>
             })}
             {move || load_failed.get().then(|| view! {
-                <div role="alert"><EmptyState title="Could not load email settings."
+                <div role="alert"><EmptyState title="Email settings could not be loaded"
                     description="Reload the page to try again."/></div>
             })}
             {move || refresh_failed.get().then(|| view! {
                 <p class="jds-hint jds-hint--error" role="alert">
-                    "Could not refresh email settings. Showing the last saved choices."</p>
+                    "Email settings could not be refreshed. Showing the last saved choices."</p>
             })}
             {move || save_failed.get().then(|| view! {
                 <p class="jds-hint jds-hint--error" role="alert">"Could not save email settings. Try again."</p>

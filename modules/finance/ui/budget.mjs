@@ -6,11 +6,11 @@ import {
   emptyState,
   errorState,
   esc,
+  icons,
   loadingLine,
   masthead,
   note,
   sectionHead,
-  statTile,
   stepper
 } from "./html.mjs";
 import {
@@ -106,19 +106,26 @@ function balances(status) {
   return `<ul class="jds-rows">${rows}</ul>`;
 }
 
+const attentionRow = (text, act) =>
+  `<li><button type="button" class="jds-rows__main" data-act="${act}"><span class="jds-rows__title">${esc(text)}</span></button>${icons.next()}</li>`;
+
 function needsYou(status, groups) {
   const over = overspent(groups);
-  const tiles = [];
-  if (status.needsLookCount > 0)
-    tiles.push(
-      statTile({ label: "Needs a look", value: String(status.needsLookCount), act: "go-look" })
+  const count = status.needsLookCount;
+  const rows = [];
+  if (count > 0)
+    rows.push(
+      attentionRow(`${count} transaction${count === 1 ? " needs" : "s need"} a look`, "go-look")
     );
   if (over.length > 0)
-    tiles.push(
-      statTile({ label: "Overspent", value: String(over.length), act: "go-overspent", warn: true })
+    rows.push(
+      attentionRow(
+        `${over.length} ${over.length === 1 ? "category is" : "categories are"} overspent`,
+        "go-overspent"
+      )
     );
-  return tiles.length
-    ? `<section class="fnm-block fnm-block--tight">${sectionHead("Needs you")}<div class="fnm-stat-pair">${tiles.join("")}</div></section>`
+  return rows.length
+    ? `<section class="fnm-block fnm-block--tight">${sectionHead("Needs you")}<ul class="jds-rows">${rows.join("")}</ul></section>`
     : "";
 }
 
@@ -184,7 +191,7 @@ export function heroHtml(s) {
 export function budgetView(s) {
   const status = s.status;
   if (s.error && !status)
-    return errorState("Your budget didn't load.", button("Try again", { act: "refresh" }));
+    return errorState("Your budget could not be loaded", button("Try again", { act: "refresh" }));
   if (!status) return `${heroHtml(s)}${loadingLine("Loading budget")}`;
   if (status.setupRequired) return setup(status, s);
   if (status.cardLedgerReviewRequired)

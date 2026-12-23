@@ -55,7 +55,7 @@ function paintRail() {
   $("root").innerHTML =
     `<section class="wl-rail" aria-label="Wellness">${sectionHead("Wellness", "")}${
       state.loadFailed
-        ? notice("Couldn't load Wellness", "rail-retry")
+        ? notice("Wellness could not be loaded", "rail-retry")
         : `<ul class="jds-rows jds-rows--inline">${railRow("Medication", countLine(), button("Log", { act: "meds-open", extra: ' aria-label="Log medication"' }))}${railRow("Mood", "", button("Check in", { act: "checkin-open" }))}</ul>`
     }</section>`;
   tick();

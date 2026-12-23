@@ -77,7 +77,7 @@ function mealScreen(ctx, { title, extra, body, reset }) {
       return `<div class="mls-stack">${subBar()}${loading("Loading this meal")}</div>`;
     }
     if (s.kind === "error") {
-      return `<div class="mls-stack">${subBar()}${empty("Couldn't load this meal", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
+      return `<div class="mls-stack">${subBar()}${empty("This meal could not be loaded", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
     }
     return `<div class="mls-stack">${subBar()}${sectionHead(title, { meta: mealName(s.recipe) })}${body(s, { save, note })}</div>`;
   }

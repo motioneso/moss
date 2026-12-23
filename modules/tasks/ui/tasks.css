@@ -6,6 +6,10 @@ body {
   margin: 0;
 }
 
+.tasks-package > .jds-masthead {
+  margin-bottom: var(--space-6);
+}
+
 /* Overview: the list index beside the tasks. A narrow frame swaps the index for a picker. */
 .tasks-layout {
   display: grid;

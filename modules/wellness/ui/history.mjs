@@ -1,4 +1,5 @@
 // Check-in history.
+import { clockOptions } from "./guest-bridge.mjs";
 import {
   MOOD_BAND_LABELS,
   coreLabel,
@@ -31,9 +32,7 @@ function whenText(full, today, timeZone) {
 
 const clockText = (full, timeZone) =>
   full.length > 10
-    ? new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone }).format(
-        new Date(full)
-      )
+    ? new Intl.DateTimeFormat(undefined, { ...clockOptions(), timeZone }).format(new Date(full))
     : "";
 
 function entry(ck, open, today, timeZone) {
@@ -61,7 +60,7 @@ export function historyView(state) {
     return wrap(
       "",
       h.error
-        ? problem("Couldn't load check-in history", "history-retry")
+        ? problem("Check-in history could not be loaded", "history-retry")
         : loading("Loading check-in history")
     );
   }
@@ -81,11 +80,11 @@ export function historyView(state) {
         : "Load older check-ins";
   const more =
     hidden > 0 || h.next || h.moreError
-      ? `<div class="wl-more">${h.moreError ? `<span role="alert">Couldn't load older check-ins</span>` : ""}${button(label, { act: "history-more", disabled: h.loadingMore })}</div>`
+      ? `<div class="wl-more">${h.moreError ? `<span role="alert">Older check-ins could not be loaded</span>` : ""}${button(label, { act: "history-more", disabled: h.loadingMore })}</div>`
       : "";
   return wrap(
     filter,
-    `${h.error ? notice("Couldn't refresh check-in history", "history-retry") : ""}${
+    `${h.error ? notice("Check-in history could not be refreshed", "history-retry") : ""}${
       shown.length
         ? `<ul class="jds-rows wl-entries">${shown.map((ck) => entry(ck, h.openId === ck.id, today, timeZone)).join("")}</ul>`
         : empty

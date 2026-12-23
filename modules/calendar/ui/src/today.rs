@@ -171,7 +171,7 @@ pub fn Today() -> impl IntoView {
             </SectionHead>
             {move||open_failed.get().then(||view! {<p class="jds-hint jds-hint--error" role="alert">"Task blocks couldn't open. Try again."</p>})}
             <Show when=move||state.get().is_some() fallback=move|| {
-                if failed.get() {view! {<div class="jds-empty" role="alert" data-error-code="calendar_today_unavailable"><div class="jds-empty__title">"Your day couldn't load"</div><div class="jds-empty__actions"><Button disabled=busy on_click=Callback::new(move |_|refresh.run(()))>"Try again"</Button></div></div>}.into_any()}
+                if failed.get() {view! {<div class="jds-empty" role="alert" data-error-code="calendar_today_unavailable"><div class="jds-empty__title">"Your day could not be loaded"</div><div class="jds-empty__actions"><Button disabled=busy on_click=Callback::new(move |_|refresh.run(()))>"Try again"</Button></div></div>}.into_any()}
                 else {view! {<div class="jds-load" role="status">"Loading your day"</div>}.into_any()}
             }><LoadedToday state=state busy=busy refresh=refresh /></Show>
         </section>
@@ -190,9 +190,11 @@ fn LoadedToday(
             snapshot.get().saved.is_none(),
             snapshot.get().events.is_none(),
         ) {
-            (true, true) => Some("Your calendar and saved plan couldn't load."),
-            (true, false) => Some("Your saved plan couldn't load. These are your calendar events."),
-            (false, true) => Some("Your calendar couldn't load. This is your saved plan."),
+            (true, true) => Some("Your calendar and saved plan could not be loaded."),
+            (true, false) => {
+                Some("Your saved plan could not be loaded. These are your calendar events.")
+            }
+            (false, true) => Some("Your calendar could not be loaded. This is your saved plan."),
             _ => None,
         }
     });

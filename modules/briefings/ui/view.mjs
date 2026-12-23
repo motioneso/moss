@@ -1,4 +1,5 @@
 /** Pure helpers for the Briefings screens. No DOM, so they run under `node --test`. */
+import { clockOptions } from "./guest-bridge.mjs";
 
 export const MORNING_NEWS_TOOL = "news.topHeadlinesToday";
 export const MORNING_SPORTS_TOOL = "sports.followedFactsToday";
@@ -261,7 +262,7 @@ export function sameLocalDay(a, b) {
 }
 
 export function timeText(iso, locale) {
-  return new Date(iso).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(locale, clockOptions());
 }
 
 export function monthDay(iso, locale) {

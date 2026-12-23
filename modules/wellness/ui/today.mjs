@@ -1,4 +1,5 @@
 // Today section: the medication card and the mood card.
+import { clockText } from "./guest-bridge.mjs";
 import {
   EMOTIONS,
   MOOD_BAND_LABELS,
@@ -13,8 +14,7 @@ import { button, esc, icons, loading, notice, problem, sectionHead, signed } fro
 
 export const PRN_REASONS = ["Pain", "Anxiety", "Nausea", "Headache", "Trouble sleeping"];
 
-export const slotClock = (slot) =>
-  slot.localTime ?? (slot.scheduledFor ? slot.scheduledFor.slice(11, 16) : "");
+export const slotClock = (slot) => clockText(slot.localTime ?? slot.scheduledFor?.slice(11, 16));
 
 export function todaysCheckins(checkins, today, timeZone) {
   return checkins
@@ -100,8 +100,8 @@ export function medCard(state) {
   if (m.scheduleError) {
     parts.push(
       m.schedule
-        ? notice("Couldn't refresh the schedule", "schedule-retry")
-        : problem("Couldn't load medication", "schedule-retry")
+        ? notice("The schedule could not be refreshed", "schedule-retry")
+        : problem("Medication could not be loaded", "schedule-retry")
     );
   }
   if (m.schedule) {
@@ -131,7 +131,7 @@ export function moodCard(state) {
     return wrap(
       "",
       state.checkinsError
-        ? problem("Couldn't load check-ins", "checkins-retry")
+        ? problem("Check-ins could not be loaded", "checkins-retry")
         : loading("Loading check-ins")
     );
   }

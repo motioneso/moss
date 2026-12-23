@@ -74,7 +74,7 @@ export function mountSportsPage({ root, api, ctx }) {
     if (!data) {
       add(
         state.error
-          ? emptyState({ title: "Sports didn't load", action: retry("secondary") })
+          ? emptyState({ title: "Sports could not be loaded", action: retry("secondary") })
           : h("div", { class: "jds-load", role: "status" }, "Loading Sports")
       );
       return;

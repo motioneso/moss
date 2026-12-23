@@ -122,7 +122,7 @@ pub fn ReadFailure(
         "calendar"
     };
     view! {<div class=if retained {"cal-failure cal-failure--retained"} else {"cal-failure"} role="alert">
-        {if retained {view!{<p class="jds-hint jds-hint--error">{if settings_page {"Could not refresh your settings."} else {"Could not refresh your calendar. Previously loaded events are still shown."}}</p>}.into_any()} else {view!{<EmptyState title=format!("Could not load your {name}") description=""/>}.into_any()}}
+        {if retained {view!{<p class="jds-hint jds-hint--error">{if settings_page {"Your settings could not be refreshed."} else {"Your calendar could not be refreshed. Previously loaded events are still shown."}}</p>}.into_any()} else {view!{<EmptyState title=format!("Could not load your {name}") description=""/>}.into_any()}}
         <Button variant=ButtonVariant::Secondary size=ButtonSize::Small on_click=Callback::new(move |_|on_retry.run(()))>"Try again"</Button>
     </div>}
 }
@@ -139,7 +139,7 @@ pub fn AskFirstSection(
         <Section title="Ask me first">
             {load_failed.then(|| view! {
                 <p class="jds-hint jds-hint--error" role="alert">
-                    "Could not load these choices. Reload the page to try again."
+                    "These choices could not be loaded. Reload the page to try again."
                 </p>
             })}
             {switches.into_iter().map(|item| {

@@ -267,7 +267,7 @@ export function mountFollows({ api, store, onPaint = () => {} }) {
       expanded.state === "loading"
         ? loading("Loading teams")
         : expanded.state === "degraded"
-          ? retryHint("Teams didn't load.", () => expand(expandedKey, true))
+          ? retryHint("Teams could not be loaded.", () => expand(expandedKey, true))
           : teamList(expanded.teams);
     return [row, h("li", { class: "sp-openrow__body" }, teams)];
   }

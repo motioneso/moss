@@ -286,7 +286,7 @@ export function listScreen(ctx) {
     if (s.kind === "loading") return loading("Loading the shopping list");
     if (s.kind === "error") {
       return empty(
-        "Couldn't load the shopping list",
+        "The shopping list could not be loaded",
         "",
         btn("Try again", "retry-load", { variant: "secondary" })
       );

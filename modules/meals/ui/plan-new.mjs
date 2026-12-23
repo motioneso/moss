@@ -72,7 +72,7 @@ export function planNewScreen(ctx) {
       return `<div class="mls-stack">${subBar()}${loading("Loading")}</div>`;
     }
     if (s.kind === "error") {
-      return `<div class="mls-stack">${subBar()}${empty("Couldn't load this page", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
+      return `<div class="mls-stack">${subBar()}${empty("This page could not be loaded", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
     }
     const f = s.form;
     const modes = Object.keys(PANTRY_LABEL).map((value) => [value, PANTRY_LABEL[value]]);

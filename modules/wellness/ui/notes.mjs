@@ -129,7 +129,7 @@ export function renderTherapyNotes(root, { api, locale = {} }) {
         h(
           "p",
           { class: "wl-notice", role: "status" },
-          h("span", {}, "Couldn't load notes"),
+          h("span", {}, "Notes could not be loaded"),
           button("Try again", { variant: "quiet", size: "sm", onclick: () => void refresh() })
         )
       );

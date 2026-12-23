@@ -38,7 +38,7 @@ function trend(points, label) {
 function netWorth(r, iso) {
   const n = r.net;
   if (r.netError)
-    return errorState("Net worth didn't load.", button("Try again", { act: "rpt-reload" }));
+    return errorState("Net worth could not be loaded", button("Try again", { act: "rpt-reload" }));
   if (!n) return loadingLine("Loading net worth");
   if (n.unavailableReason)
     return `${sectionHead("Net worth")}${note("warning", "Net worth needs review. A saved balance history does not add up.")}`;
@@ -106,7 +106,7 @@ function cashFlow(months, iso, r) {
 function detail(d, iso) {
   if (!d) return "";
   const body = d.error
-    ? note("danger", "The transactions didn't load.")
+    ? note("danger", "The transactions could not be loaded.")
     : !d.data
       ? loadingLine("Loading")
       : `<p class="fnm-money">Report amount ${formatCents(d.data.totalCents, iso)}</p><ul class="fnm-feed">${d.data.rows.map((t) => `<li class="fnm-row"><span class="fnm-txmain"><strong>${esc(t.name)}</strong><span class="jds-hint">${esc(`${shortDayLabel(t.date)} · ${t.accountName}${t.pending ? " · pending" : ""}`)}</span></span><span class="fnm-money">${formatCents(t.amountCents, iso)}</span></li>`).join("")}</ul><div class="fnm-chips">${d.offset > 0 ? button("Previous page", { act: "rpt-page-prev" }) : ""}${d.data.offset + d.data.rows.length < d.data.totalCount ? button("Next page", { act: "rpt-page-next" }) : ""}</div>`;
@@ -125,7 +125,7 @@ export function reportsView(r) {
     "Report period"
   )}${r.spend?.currencies?.length > 1 ? select("currency", [["", "Choose currency"], ...r.spend.currencies.map((c) => [c, c])], r.currency, "Choose currency") : ""}<span class="fnm-push">${button("Refresh", { act: "rpt-reload", variant: "quiet" })}</span></div>`;
   if (r.spendError && r.netError)
-    return `${controls}${errorState("Spending didn't load.", button("Try again", { act: "rpt-reload" }))}`;
+    return `${controls}${errorState("Spending could not be loaded", button("Try again", { act: "rpt-reload" }))}`;
   if (!r.spend && !r.spendError) return `${controls}${loadingLine("Loading reports")}`;
   const s = r.spend;
   if (s && s.currencySelectionRequired)
@@ -141,7 +141,7 @@ export function reportsView(r) {
   const cats = new Map((s?.categories ?? []).map((c) => [c.id, c.name]));
   const catName = (id) => cats.get(id) ?? id;
   const spending = r.spendError
-    ? errorState("Spending didn't load.", button("Try again", { act: "rpt-reload" }))
+    ? errorState("Spending could not be loaded", button("Try again", { act: "rpt-reload" }))
     : !hasActivity(months)
       ? emptyState("No transactions yet", "Add or import transactions in Accounts.")
       : (() => {

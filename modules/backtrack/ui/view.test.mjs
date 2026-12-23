@@ -61,7 +61,7 @@ test("by-day deleting is off while the time zone loads and explains a failure", 
   );
   assert.ok(/data-act="hour"(?! disabled)/.test(loading));
   const failed = screen(data(), ui({ tz: { state: "failed", timezone: null, date: null } }));
-  assert.ok(failed.includes("Your time zone couldn&#39;t load"));
+  assert.ok(failed.includes("ime zone could not be loaded"));
   assert.ok(failed.includes('data-act="retry-tz"'));
 });
 

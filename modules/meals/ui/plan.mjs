@@ -196,7 +196,7 @@ export function planScreen(ctx) {
     if (s.kind === "loading") return loading("Loading your plan");
     if (s.kind === "error") {
       return empty(
-        "Couldn't load your plan",
+        "Your plan could not be loaded",
         "",
         btn("Try again", "retry-load", { variant: "secondary" })
       );

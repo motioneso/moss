@@ -76,7 +76,7 @@ function render() {
     return;
   }
   if (state.phase === "error") {
-    root.innerHTML = `<div class="jds-empty" role="alert"><div class="jds-empty__title">Briefing settings couldn't load</div>
+    root.innerHTML = `<div class="jds-empty" role="alert"><div class="jds-empty__title">Briefing settings could not be loaded</div>
       <div class="jds-empty__actions"><button type="button" class="jds-btn jds-btn--secondary" id="retry">Try again</button></div></div>`;
     document.getElementById("retry").onclick = load;
     return;

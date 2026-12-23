@@ -204,7 +204,7 @@ test("history shows loading, empty and error states", () => {
   );
   assert.ok(
     historyView({ ...base, history: { ...h, error: true }, histFilter: "" }).includes(
-      "load check-in history"
+      "Check-in history could not be loaded"
     )
   );
   assert.ok(
@@ -242,7 +242,7 @@ test("trends build one entry per day with its medication share", () => {
     trendsView(
       { ...state, trends: { ...state.trends, checkins: null, adherence: null, error: true } },
       []
-    ).includes("load trends")
+    ).includes("Trends could not be loaded")
   );
 });
 

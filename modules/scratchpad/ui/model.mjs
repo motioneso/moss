@@ -58,7 +58,7 @@ export function padModel(api, changed = () => {}) {
     } catch {
       state.error = state.loaded
         ? "Couldn't check for changes. Your text is kept here."
-        : "Couldn't load your scratchpad.";
+        : "Your scratchpad could not be loaded.";
       if (!state.loaded) state.status = "Unavailable";
     } finally {
       reading = false;

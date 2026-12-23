@@ -176,7 +176,7 @@ export function mountStandingsSettings({ api, store }) {
     if (loadFailed)
       panel.append(
         errorHint(
-          "Your league choices didn't load. ",
+          "Your league choices could not be loaded. ",
           button("Try again", { variant: "link", onClick: load })
         )
       );

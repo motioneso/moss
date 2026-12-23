@@ -179,7 +179,7 @@ export function pantryScreen(ctx) {
     if (s.kind === "loading") return loading("Loading the Pantry");
     if (s.kind === "error") {
       return empty(
-        "Couldn't load the Pantry",
+        "The Pantry could not be loaded",
         "",
         btn("Try again", "retry-load", { variant: "secondary" })
       );

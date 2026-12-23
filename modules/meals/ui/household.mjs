@@ -251,7 +251,7 @@ export function householdScreen(ctx) {
     if (s.kind === "loading") return loading("Loading the household");
     if (s.kind === "error") {
       return empty(
-        "Couldn't load the household",
+        "The household could not be loaded",
         "",
         btn("Try again", "retry-load", { variant: "secondary" })
       );

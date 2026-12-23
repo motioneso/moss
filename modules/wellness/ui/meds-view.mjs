@@ -159,7 +159,7 @@ export function formView(m) {
 
 export function listView(m) {
   if (m.loading && !m.items.length) return loading("Loading medication");
-  if (m.loadError) return problem("Couldn't load medication", "med-reload");
+  if (m.loadError) return problem("Medication could not be loaded", "med-reload");
   const failed = m.removeFailed
     ? `<p class="jds-hint jds-hint--error" role="alert">Couldn't remove that medication. Try again.</p>`
     : "";

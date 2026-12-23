@@ -142,7 +142,7 @@ fn failed_ask_first_load_shows_error_inside_section_only() {
     }
     .to_html();
     assert!(html.contains("role=\"alert\""), "{html}");
-    assert!(html.contains("Could not load your ask-first switches"), "{html}");
+    assert!(html.contains("Your ask-first switches could not be loaded"), "{html}");
 }
 
 #[test]

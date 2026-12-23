@@ -313,7 +313,7 @@
         {
           "code": "calendar_today_unavailable",
           "class": "transient",
-          "description": "The Today plan, calendar events or installed screen could not load.",
+          "description": "The Today plan, calendar events or installed screen could not be loaded.",
           "remediationRef": "retry-today-plan"
         },
         {
@@ -331,7 +331,7 @@
         },
         {
           "id": "retry-today-review",
-          "description": "Review the retained time and placement choices and use Save changes again. Use Retry for unfinished reported items. Reload Today if the latest schedule could not load.",
+          "description": "Review the retained time and placement choices and use Save changes again. Use Retry for unfinished reported items. Reload Today if the latest schedule could not be loaded.",
           "path": "/"
         }
       ]
@@ -444,7 +444,7 @@
         {
           "code": "calendar-page-unavailable",
           "class": "transient",
-          "description": "Calendar could not load. Check that its package is installed and enabled, then reload."
+          "description": "Calendar could not be loaded. Check that its package is installed and enabled, then reload."
         },
         {
           "code": "calendar-refresh-failed",

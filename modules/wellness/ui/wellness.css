@@ -8,6 +8,10 @@
   display: none;
 }
 
+.wl-page > .jds-masthead {
+  margin-bottom: calc(var(--space-6) - var(--space-8));
+}
+
 .wl-pair {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -444,6 +448,10 @@
 }
 
 @media (max-width: 720px) {
+  .wl-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .wl-entry__head {
     grid-template-columns: 84px minmax(0, 1fr) 16px 36px 16px;
     gap: var(--space-2);

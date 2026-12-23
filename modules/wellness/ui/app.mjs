@@ -67,7 +67,7 @@ const state = {
   modal: null
 };
 
-root.innerHTML = `${heroShell()}<div class="jds-page wl-page"><div id="wl-errline"></div>
+root.innerHTML = `<div class="jds-page wl-page">${heroShell()}<div id="wl-errline"></div>
   <div id="wl-today-body"></div>
   <div id="wl-trends"></div>
   <section id="wl-insights" aria-label="Patterns" hidden></section>

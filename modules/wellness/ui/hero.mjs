@@ -49,5 +49,5 @@ export function heroStats(state, avgMood, streak) {
 /** The sections say so themselves when nothing has loaded, so this covers a failed refresh only. */
 export const errorLine = (state) =>
   state.checkinsError && state.checkins
-    ? notice("Couldn't refresh check-ins", "checkins-retry")
+    ? notice("Check-ins could not be refreshed", "checkins-retry")
     : "";

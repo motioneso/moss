@@ -294,7 +294,7 @@ pub fn Connections() -> impl IntoView {
                         })>"Connect Google"</Button>
                     </div>
                     {move || failed.get().then(|| view! {
-                        <div role="alert"><EmptyState title="Couldn't load your connections">
+                        <div role="alert"><EmptyState title="Your connections could not be loaded">
                             <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| refresh())>"Try again"</Button>
                         </EmptyState></div>
                     })}

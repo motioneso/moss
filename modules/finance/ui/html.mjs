@@ -38,10 +38,10 @@ export const note = (variant, text) => `<p class="jds-note jds-note--${variant}"
 export const emptyState = (title, body = "", actions = "") =>
   `<div class="jds-empty"><div class="jds-empty__title">${esc(title)}</div>${body ? `<div class="jds-empty__sub">${esc(body)}</div>` : ""}${actions ? `<div class="jds-empty__actions">${actions}</div>` : ""}</div>`;
 
-export const loadingLine = (label) => `<p class="jds-hint" role="status">${esc(label)}</p>`;
+export const loadingLine = (label) => `<div class="jds-load" role="status">${esc(label)}</div>`;
 
 export const errorState = (message, retry) =>
-  `<div class="jds-card jds-card--sunken" role="alert"><div class="fnm-state">${eyebrow("Something went wrong")}<p>${esc(message)}</p>${retry ?? ""}</div></div>`;
+  `<div class="jds-empty" role="alert"><div class="jds-empty__title">${esc(message)}</div>${retry ? `<div class="jds-empty__actions">${retry}</div>` : ""}</div>`;
 
 export const stepper = ({ label, prev, next, prevText, nextText }) =>
   `<div class="jds-stepper"><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="${prev}" aria-label="Previous period">${prevText ?? icons.prev()}</button><span class="jds-stepper__label" aria-live="polite">${esc(label)}</span><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="${next}" aria-label="Next period">${nextText ?? icons.next()}</button></div>`;
@@ -71,9 +71,6 @@ export function showCurrentTab(root) {
 
 export const masthead = ({ eyebrowText, title, aside = "" }) =>
   `<header class="jds-masthead jds-masthead--field jds-masthead--compact"><div class="jds-masthead__row"><div class="jds-masthead__main"><p class="jds-masthead__eyebrow">${esc(eyebrowText)}</p><h1 class="jds-masthead__title">${title}</h1></div>${aside ? `<div class="jds-masthead__aside">${aside}</div>` : ""}</div></header>`;
-
-export const statTile = ({ label, value, act, warn = false, extra = "" }) =>
-  `<button type="button" class="jds-stat-tile${warn ? " jds-stat-tile--warn" : ""}" data-act="${act}"${extra}><div class="jds-stat-tile__label">${esc(label)}<span class="jds-stat-tile__go" aria-hidden="true">›</span></div><div class="jds-stat-tile__value">${esc(value)}</div></button>`;
 
 export function dialogHtml({ title, body, footer = "", closeLabel = "Close" }) {
   return `<div class="jds-dialog-scrim" data-scrim><div class="jds-dialog" tabindex="-1" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title">${esc(title)}</div><button type="button" class="jds-iconbtn" aria-label="${esc(closeLabel)}" data-act="dialog-close"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></div><div class="jds-dialog__body">${body}</div>${footer ? `<div class="jds-dialog__foot">${footer}</div>` : ""}</div></div>`;

@@ -28,8 +28,8 @@ export function taskSettings({ api }) {
     } catch {
       $("task-settings-load-message").textContent =
         confirmed === null
-          ? "Could not load task settings. Your saved preference is unavailable."
-          : "Could not refresh task settings. Your last saved preference is shown.";
+          ? "Task settings could not be loaded."
+          : "Task settings could not be refreshed. Your last saved choice is shown.";
       $("task-settings-load-error").hidden = false;
     } finally {
       pending = false;

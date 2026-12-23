@@ -553,7 +553,7 @@ const attributes = (values) => ({
 test("the screen address carries the page theme and later changes follow on the bound port", async () => {
   const { openModuleFrame } = await import("./host-bridge.mjs");
   let receive, changed, watched, stopped;
-  const values = { "data-theme": "canyon", "data-color-mode": "dark" };
+  const values = { "data-theme": "canyon", "data-color-mode": "dark", "data-clock": "12" };
   const themeRoot = attributes(values);
   const frame = new EventTarget();
   frame.contentWindow = {};
@@ -588,6 +588,7 @@ test("the screen address carries the page theme and later changes follow on the 
   const hash = new URLSearchParams(new URL(frame.src).hash.slice(1));
   assert.equal(hash.get("moss-theme"), "canyon");
   assert.equal(hash.get("moss-mode"), "dark");
+  assert.equal(hash.get("moss-clock"), "12");
   const sent = [];
   receive({
     source: frame.contentWindow,
@@ -602,12 +603,14 @@ test("the screen address carries the page theme and later changes follow on the 
   assert.equal(watched.target, themeRoot);
   values["data-theme"] = "light";
   values["data-color-mode"] = "light";
+  values["data-clock"] = "24";
   changed();
   assert.deepEqual(sent.at(-1), {
     channel: "moss.module.v1",
     type: "theme",
     theme: "light",
-    colorMode: "light"
+    colorMode: "light",
+    clock: "24"
   });
   dispose();
   assert.equal(stopped, true);
@@ -655,5 +658,22 @@ test("every module ships the shared guest bridge unchanged and sets no theme of 
           /<html[^>]*data-theme/,
           `${name}/${file}`
         );
+  }
+});
+
+test("stamps read as today, yesterday or a short date on the chosen clock", async () => {
+  const { momentText } = await import("./guest-bridge.mjs");
+  const at = { now: new Date("2026-12-23T18:00:00Z"), timeZone: "UTC" };
+  assert.equal(momentText("2026-12-23T14:05:00Z", at), "Today 14:05");
+  assert.equal(momentText("2026-12-22T09:30:00Z", at), "Yesterday 09:30");
+  assert.equal(momentText("2026-12-21T09:30:00Z", at), "Mon, Dec 21, 09:30");
+  assert.equal(momentText("2025-12-21T09:30:00Z", at), "Dec 21, 2025, 09:30");
+  assert.equal(momentText("nonsense", at), "");
+  assert.equal(momentText(null, at), "");
+  globalThis.document = { documentElement: { getAttribute: () => "12" } };
+  try {
+    assert.equal(momentText("2026-12-23T14:05:00Z", at), "Today 2:05 PM");
+  } finally {
+    delete globalThis.document;
   }
 });

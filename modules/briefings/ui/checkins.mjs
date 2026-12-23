@@ -1,3 +1,4 @@
+import { clockText, momentText } from "./guest-bridge.mjs";
 let api;
 const esc = (s) =>
   String(s).replace(
@@ -37,21 +38,7 @@ const zone = () => {
     return "";
   }
 };
-const when = (iso) => {
-  if (!iso) return "Not yet";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? "Not yet"
-    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-};
-const clock = (hhmm) => {
-  const [h, m] = String(hhmm ?? "")
-    .split(":")
-    .map(Number);
-  if (!Number.isInteger(h) || !Number.isInteger(m)) return "";
-  const d = new Date(2000, 0, 1, h, m);
-  return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-};
+const when = (iso) => momentText(iso) || "Not yet";
 
 const row = (label, control, detail = "") =>
   `<div class="jds-setting"><span class="jds-setting__label">${esc(label)}${detail ? `<span class="jds-setting__detail">${esc(detail)}</span>` : ""}</span>${control ? `<div class="jds-setting__control">${control}</div>` : ""}</div>`;
@@ -70,7 +57,7 @@ function view() {
   if (st.phase === "error")
     return section(
       "Check-ins",
-      `<div class="jds-empty" role="alert"><div class="jds-empty__title">${esc(st.error || "Check-ins couldn't load")}</div><div class="jds-empty__actions">${button("Try again", 'data-act="reload"')}</div></div>`
+      `<div class="jds-empty" role="alert"><div class="jds-empty__title">${esc(st.error || "Check-ins could not be loaded")}</div><div class="jds-empty__actions">${button("Try again", 'data-act="reload"')}</div></div>`
     );
   const d = st.draft;
   const off = st.busy ? "disabled" : "";
@@ -132,7 +119,7 @@ function quietRow(q) {
       <input class="jds-input" type="time" id="qh-end" aria-label="Quiet hours end" value="${esc(q.endLocalTime)}" />
       ${button("Cancel", 'data-act="qh-cancel"', "quiet")}${button("Save", 'data-act="qh-save"', "primary")}</div></div>`;
   }
-  const text = q.enabled ? `${clock(q.startLocalTime)} to ${clock(q.endLocalTime)}` : "Off";
+  const text = q.enabled ? `${clockText(q.startLocalTime)} to ${clockText(q.endLocalTime)}` : "Off";
   return row("Quiet hours", button("Change", 'data-act="qh-edit"', "quiet"), text);
 }
 
@@ -179,7 +166,7 @@ export async function mountCheckins(host, { api: client, openAi } = {}) {
       st.phase = "ready";
     } catch (e) {
       st.phase = "error";
-      st.error = message(e, "Check-in settings couldn't load.");
+      st.error = message(e, "Check-in settings could not be loaded.");
     }
     paint();
   };

@@ -170,7 +170,7 @@ test("the empty states say what is wrong and offer the way out", () => {
 });
 
 test("loading, a failed first load and a failed refresh each have their own shape", () => {
-  assert.match(v.loadingLine(), /jds-load.*Loading news…/);
+  assert.match(v.loadingLine(), /jds-load.*Loading news/);
   assert.match(v.failureState(), /News could not be loaded.*Try again/);
   assert.match(v.staleLine(), /News could not be refreshed\..*Try again/);
 });

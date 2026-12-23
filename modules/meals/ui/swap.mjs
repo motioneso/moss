@@ -89,7 +89,7 @@ export function swapScreen(ctx) {
       return `<div class="mls-stack">${subBar()}${loading("Loading the options")}</div>`;
     }
     if (s.kind === "error") {
-      return `<div class="mls-stack">${subBar()}${empty("Couldn't load this meal", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
+      return `<div class="mls-stack">${subBar()}${empty("This meal could not be loaded", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
     }
     const { recipe } = s;
     const choices = recipe.swapChoices;

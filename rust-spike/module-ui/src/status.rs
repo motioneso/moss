@@ -86,7 +86,7 @@ pub fn ActionStatus(
                 Some(ALERT),
                 text,
                 None,
-                on_retry.filter(|_| retry).map(|c| link("Retry", c)),
+                on_retry.filter(|_| retry).map(|c| link("Try again", c)),
             ),
             ActionState::Unknown => (
                 "unknown",

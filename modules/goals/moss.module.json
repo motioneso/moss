@@ -204,7 +204,7 @@
         {
           "code": "goals-screen-request-failed",
           "class": "transient",
-          "description": "Your goals couldn't load. Choose Try again, or reload Today if the screen itself could not open."
+          "description": "Your goals could not be loaded. Choose Try again, or reload Today if the screen itself could not open."
         }
       ]
     }

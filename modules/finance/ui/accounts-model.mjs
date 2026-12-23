@@ -29,7 +29,7 @@ export function syncedAgo(lastSyncAt, now) {
 function asOfDate(lastSyncAt) {
   const parsed = lastSyncAt ? new Date(lastSyncAt) : null;
   if (!parsed || Number.isNaN(parsed.getTime())) return null;
-  return parsed.toLocaleDateString("en-US", { month: "long", day: "numeric" });
+  return parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 const add = (map, key, cents) => map.set(key, (map.get(key) ?? 0) + cents);

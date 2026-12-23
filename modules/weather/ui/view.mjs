@@ -1,4 +1,5 @@
 /** Pure helpers for the Weather screens. */
+import { clockOptions } from "./guest-bridge.mjs";
 
 export const locationText = (location) => location?.label ?? "Found automatically";
 
@@ -37,12 +38,14 @@ export function readBrowserPosition(env = globalThis) {
 /* ---- Forecast card ---- */
 
 const clock = (at, zone) =>
-  new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: true, timeZone: zone }).format(at);
+  new Intl.DateTimeFormat("en-US", { ...clockOptions(), timeZone: zone })
+    .format(at)
+    .replace(/:00(?= [AP]M$)/, "");
 
 export function intervalLabel(start, end, zone) {
   const from = clock(start, zone);
   const to = clock(end, zone);
-  const same = from.slice(-2) === to.slice(-2);
+  const same = /[AP]M$/.test(from) && from.slice(-2) === to.slice(-2);
   return `${same ? from.slice(0, -3) : from}–${to}`;
 }
 
@@ -129,8 +132,6 @@ export function conditionIcon(condition, at, zone) {
 
 export const updatedTime = (v) =>
   new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
+    ...clockOptions(),
     timeZone: v.timeZone
   }).format(Date.parse(v.retrievedAt));

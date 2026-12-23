@@ -37,7 +37,7 @@ async function open(width, email) {
   await page.goto(`${url}/module-frame?module=meals&path=${encodeURIComponent("/meals")}`);
   await page.waitForTimeout(3500);
   const frame = page.frames().find((f) => f !== page.mainFrame());
-  if (!frame) throw new Error(`${width}: the screen frame did not load`);
+  if (!frame) throw new Error(`${width}: the screen frame could not be loaded`);
   return { context, page, frame };
 }
 const textOf = async (frame) => (await frame.locator("body").innerText()).replace(/\n+/g, " | ");
@@ -54,7 +54,11 @@ for (const [name, width] of [
   const { context, page, frame } = await open(width, "meals-owner@example.test");
   let body = await textOf(frame);
   check(`${name} plan shows the planned meal`, body.includes("Live"), body.slice(0, 300));
-  check(`${name} plan has no load error`, !body.includes("Couldn't load"), body.slice(0, 300));
+  check(
+    `${name} plan has no load error`,
+    !body.includes("could not be loaded"),
+    body.slice(0, 300)
+  );
   await page.screenshot({ path: `${out}/${name}-plan.png`, fullPage: true });
 
   await frame.locator('[data-act="open-recipe"]').first().click();
@@ -73,7 +77,7 @@ for (const [name, width] of [
   body = await textOf(frame);
   check(
     `${name} list loads`,
-    !body.includes("Couldn't load") && body.includes("Add item"),
+    !body.includes("could not be loaded") && body.includes("Add item"),
     body.slice(0, 300)
   );
   await page.screenshot({ path: `${out}/${name}-list.png`, fullPage: true });
