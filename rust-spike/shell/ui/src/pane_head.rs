@@ -5,23 +5,29 @@ use leptos::prelude::*;
 use crate::frame::{Icon, Navigate};
 use crate::icons;
 
-/// `back` names the page this one belongs to. Without it the arrow shows only on a phone,
-/// where the settings index is its own screen.
+/// `back` and `parent` name the page this one belongs to: `back` loads it afresh, `parent`
+/// opens it in place. Without either the arrow shows only on a phone, where the settings index
+/// is its own screen.
 #[component]
 pub fn PaneHead(
     #[prop(into)] title: Signal<String>,
     #[prop(optional)] back: Option<(&'static str, &'static str)>,
+    #[prop(optional)] parent: Option<(String, String)>,
     #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
     let navigate = use_context::<Navigate>().map(|n| n.0);
-    let class = if back.is_some() {
+    let class = if back.is_some() || parent.is_some() {
         "pane-head pane-head--sub"
     } else {
         "pane-head"
     };
     // A module page reads its address once, when it loads, so its back link is a full load.
     let in_place = back.is_none();
-    let (href, label) = back.unwrap_or(("/settings", "All settings"));
+    let (href, label) = back
+        .map(|(href, label)| (href.to_string(), label.to_string()))
+        .or(parent)
+        .unwrap_or_else(|| ("/settings".into(), "All settings".into()));
+    let target = href.clone();
     view! {
         <header class=class>
             <a
@@ -34,7 +40,7 @@ pub fn PaneHead(
                         return;
                     }
                     event.prevent_default();
-                    navigate.run(href.to_string());
+                    navigate.run(target.clone());
                 }
             >
                 <Icon svg=icons::ARROW_LEFT name="arrow-left" size=18 />

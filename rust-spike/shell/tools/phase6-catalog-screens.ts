@@ -232,7 +232,7 @@ try {
     const page = await context.newPage();
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
     await page.goto(`${origin}/not-yet-built-js418`);
-    await expect(page.getByText("Not built in the Rust app yet", { exact: true })).toBeVisible({
+    await expect(page.getByText("Not available yet", { exact: true })).toBeVisible({
       timeout: 60_000
     });
     await expect(page.getByText("Module settings unavailable.", { exact: true })).toHaveCount(0);

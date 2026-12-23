@@ -362,7 +362,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let in_settings = move |current: &str| {
         pane_for_path(current).is_some()
             || settings_groups.with_value(|g| {
-                crate::settings_page::module_pane(g, |p| p.href == current).is_some()
+                crate::settings_page::module_pane(g, |p| p.opens(current)).is_some()
             })
     };
     let settings_href = move || {
@@ -692,8 +692,6 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                             view! { <crate::agents_pages::AgentsPage path=path.read_only() is_admin=account_is_admin /> }.into_any()
                         } else if path.get() == "/notifications" {
                             view! { <crate::notifications::NotificationsPage assistant_name=assistant_name.clone()/> }.into_any()
-                        } else if path.get() == "/scratchpad-settings" {
-                            view! { <iframe id="scratchpad-settings-frame" class="module-screen" title="Scratchpad settings" src="/module-frame?module=scratchpad&path=%2Fscratchpad-settings"></iframe> }.into_any()
                         } else if path.get() == "/modules" {
                             view! { <crate::modules_page::ModulesPage /> }.into_any()
                         } else if let Some(m) = modules.get().into_iter().find(|m| m.path == path.get()) {
@@ -753,9 +751,13 @@ fn account_items(in_app: bool) -> Vec<(&'static str, &'static str)> {
 #[component]
 pub(crate) fn NotPortedYet() -> impl IntoView {
     view! {
-        <div class="jds-empty">
-            <div class="jds-empty__title">"Not built in the Rust app yet"</div>
-            <div class="jds-empty__sub">"Today and the chat are the first screens. This one comes in a later phase."</div>
+        <div class="jds-page">
+            <div class="jds-empty">
+                <div class="jds-empty__title">"Not available yet"</div>
+                <div class="jds-empty__actions">
+                    <a class="jds-btn jds-btn--secondary" href="/today">"Open Today"</a>
+                </div>
+            </div>
         </div>
     }
 }

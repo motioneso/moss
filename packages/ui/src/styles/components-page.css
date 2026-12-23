@@ -100,6 +100,10 @@
   }
 }
 
+.jds-tabbar + .jds-toolbar {
+  margin-block: var(--space-4) var(--space-2);
+}
+
 /* Underline tabs across the page, with the current view's actions at the end. */
 .jds-tabbar {
   display: flex;
@@ -157,6 +161,24 @@
   flex: 1 1 auto;
   gap: 2px;
   min-width: 0;
+}
+button.jds-rows__main {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button.jds-rows__main:hover .jds-rows__title {
+  color: var(--accent-fg);
+}
+button.jds-rows__main:focus-visible {
+  outline: none;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 .jds-rows__title {
   font-size: var(--text-md);

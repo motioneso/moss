@@ -13,6 +13,25 @@ pub struct SettingsPane {
     /// Icon name from the shell's icon set.
     pub icon: String,
     pub href: String,
+    /// The pane's own further pages. Each opens under it with a way back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<SettingsSubPage>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SettingsSubPage {
+    pub label: String,
+    pub href: String,
+}
+
+impl SettingsPane {
+    pub fn page(&self, path: &str) -> Option<&SettingsSubPage> {
+        self.pages.iter().find(|page| page.href == path)
+    }
+
+    pub fn opens(&self, path: &str) -> bool {
+        self.href == path || self.page(path).is_some()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -56,33 +75,45 @@ pub struct ModuleSetting {
 }
 
 /// The Settings panes for the pages the actor's installed, enabled modules declare. A module
-/// is listed by its first page this actor may open, the one its cog opens. A path is listed
-/// only when it is a settings address the shell can open (`/settings/<name>`) and no built-in
-/// pane owns it; the first module to declare an address keeps it.
+/// is listed by its first page this actor may open, the one its cog opens, and its other pages
+/// sit under that one. A path is listed only when it is a settings address the shell can open
+/// (`/settings/<name>`) and no built-in pane owns it; the first module to declare an address
+/// keeps it.
 pub fn module_panes(
     is_admin: bool,
     modules: impl IntoIterator<Item = Vec<ModuleSetting>>,
 ) -> Vec<SettingsPane> {
     let mut panes: Vec<SettingsPane> = Vec::new();
     for pages in modules {
-        let Some(page) = pages.iter().find(|s| is_admin || s.scope == "user") else {
+        let can_open = |page: &&ModuleSetting| {
+            (is_admin || page.scope == "user")
+                && page
+                    .path
+                    .strip_prefix("/settings/")
+                    .is_some_and(|name| !name.is_empty())
+                && !page.path.contains(['?', '#'])
+                && pane_for_path(&page.path).is_none()
+                && !panes.iter().any(|p| p.opens(&page.path))
+        };
+        let mut open = pages.iter().filter(can_open);
+        let Some(page) = open.next() else {
             continue;
         };
-        let Some(name) = page.path.strip_prefix("/settings/") else {
-            continue;
-        };
-        if name.is_empty()
-            || page.path.contains(['?', '#'])
-            || pane_for_path(&page.path).is_some()
-            || panes.iter().any(|p| p.href == page.path)
-        {
-            continue;
+        let mut others: Vec<SettingsSubPage> = Vec::new();
+        for other in open {
+            if other.path != page.path && !others.iter().any(|o| o.href == other.path) {
+                others.push(SettingsSubPage {
+                    label: other.label.clone(),
+                    href: other.path.clone(),
+                });
+            }
         }
         panes.push(SettingsPane {
             slug: format!("module-{}", page.module),
             label: page.label.clone(),
             icon: "package".into(),
             href: page.path.clone(),
+            pages: others,
         });
     }
     panes.sort_by_key(|p| p.label.to_lowercase());
@@ -284,6 +315,7 @@ pub fn settings_groups_with(
                         label: p.label.into(),
                         icon: p.icon.into(),
                         href: p.href.into(),
+                        pages: Vec::new(),
                     })
                     .collect()
             },
@@ -462,6 +494,42 @@ mod tests {
             .map(|p| p.href)
             .collect();
         assert_eq!(admin, ["/settings/memory/search-model", "/settings/notes"]);
+    }
+
+    #[test]
+    fn a_modules_other_pages_open_under_its_pane_for_whoever_may_see_them() {
+        let memory = || {
+            vec![vec![
+                setting("memory", "Memory", "/settings/memory", "user"),
+                setting(
+                    "memory",
+                    "Search model",
+                    "/settings/memory/search-model",
+                    "admin",
+                ),
+                setting("memory", "Profile", "/settings/profile", "user"),
+            ]]
+        };
+        let admin = module_panes(true, memory());
+        assert_eq!(admin.len(), 1);
+        assert!(admin[0].opens("/settings/memory"));
+        assert_eq!(
+            admin[0]
+                .page("/settings/memory/search-model")
+                .map(|p| p.label.as_str()),
+            Some("Search model")
+        );
+        // A built-in address stays with its own pane.
+        assert!(!admin[0].opens("/settings/profile"));
+        let member = module_panes(false, memory());
+        assert!(member[0].opens("/settings/memory"));
+        assert!(!member[0].opens("/settings/memory/search-model"));
+        // An older server sends no pages.
+        let old: SettingsPane = serde_json::from_str(
+            r#"{"slug":"module-memory","label":"Memory","icon":"package","href":"/settings/memory"}"#,
+        )
+        .unwrap();
+        assert!(old.pages.is_empty());
     }
 
     #[test]

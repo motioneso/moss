@@ -116,7 +116,7 @@ pub fn Scratchpad(
                 "close" if from_panel => close(),
                 "settings" if from_panel => {
                     close();
-                    navigate.run("/scratchpad-settings".into());
+                    navigate.run("/settings/scratchpad".into());
                 }
                 "navigate" => {
                     let path = field("path");

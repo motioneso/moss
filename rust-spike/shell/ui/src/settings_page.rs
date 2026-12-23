@@ -75,7 +75,7 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
     // Only admins are offered People, so it doubles as the admin flag for Devices.
     let admin = open.iter().any(|s| s == "people");
     // A module's settings page is a pane whose address the server lists beside the others.
-    let module_pane = module_pane(&groups, |p| p.href == path).cloned();
+    let module_pane = module_pane(&groups, |p| p.opens(&path)).cloned();
     let wanted = pane_for_path(&path).flatten();
     // Old links and panes this person cannot open settle on a real address.
     if path.trim_end_matches('/') == "/settings/export" {
@@ -178,7 +178,7 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
             view! { <PaneHead title=title /> <FragmentPane slug=slug /> }.into_any()
         }
         _ => match module_pane {
-            Some(pane) => view! { <ModulePane pane /> }.into_any(),
+            Some(pane) => view! { <ModulePane pane path=path.clone() /> }.into_any(),
             None => ().into_any(),
         },
     };
@@ -194,20 +194,30 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
     .into_any()
 }
 
-/// A module's settings page under the same title every other pane has.
+/// A module's settings page under the same title every other pane has. One of its further
+/// pages gets its own title and an arrow back to the first.
 #[component]
-fn ModulePane(pane: SettingsPane) -> impl IntoView {
+fn ModulePane(pane: SettingsPane, path: String) -> impl IntoView {
     let module = pane.slug.trim_start_matches("module-");
+    let sub = pane.page(&path).cloned();
+    let href = sub.as_ref().map_or(&pane.href, |s| &s.href);
     let src = format!(
         "/module-frame?module={}&path={}",
         js_sys::encode_uri_component(module),
-        js_sys::encode_uri_component(&pane.href)
+        js_sys::encode_uri_component(href)
     );
-    let title = pane.label.clone();
+    // The Scratchpad settings tell the shell about a new shortcut, from this frame alone.
+    let id = (module == "scratchpad").then_some("scratchpad-settings-frame");
+    let title = sub.as_ref().map_or(&pane.label, |s| &s.label).clone();
+    let head = if sub.is_some() {
+        view! { <PaneHead title=title.clone() parent=(pane.href, pane.label) /> }.into_any()
+    } else {
+        view! { <PaneHead title=title.clone() /> }.into_any()
+    };
     view! {
         <div class="settings-module">
-            <PaneHead title=pane.label />
-            <iframe class="module-screen" title=title src=src></iframe>
+            {head}
+            <iframe id=id class="module-screen" title=title src=src></iframe>
         </div>
     }
 }
