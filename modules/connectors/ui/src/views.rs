@@ -80,7 +80,7 @@ pub fn AccountList(
         .into_any();
     }
     view! {
-        <ul class="jds-rows conn-rows">
+        <ul class="jds-rows jds-rows--inline conn-rows">
             {accounts.into_iter().map(|(account, grants)| view! {
                 <AccountRow account grants busy on_switch on_revoke on_delete/>
             }).collect_view()}
