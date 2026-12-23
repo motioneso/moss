@@ -2,6 +2,10 @@ html,
 body {
   margin: 0;
 }
+/* The window around this page already draws the paper grain over it. */
+body::after {
+  content: none;
+}
 iframe {
   display: block;
   width: 100%;
@@ -9,7 +13,6 @@ iframe {
   height: 100dvh;
   border: 0;
 }
-#failure {
-  padding: 1rem;
-  font-family: sans-serif;
+[hidden] {
+  display: none !important;
 }

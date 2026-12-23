@@ -25,6 +25,8 @@ if (moduleId === "meetings") {
 const frame = document.getElementById("frame");
 const failure = document.getElementById("failure");
 
+document.getElementById("retry").addEventListener("click", () => location.reload());
+
 function fail() {
   frame.hidden = true;
   failure.hidden = false;

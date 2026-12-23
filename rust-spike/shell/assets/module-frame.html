@@ -9,7 +9,12 @@
     <link rel="stylesheet" href="/module-frame.css" />
   </head>
   <body>
-    <p id="failure" hidden>This screen could not be opened.</p>
+    <div id="failure" class="jds-empty" role="alert" hidden>
+      <div class="jds-empty__title">This screen could not be opened</div>
+      <div class="jds-empty__actions">
+        <button id="retry" type="button" class="jds-btn jds-btn--secondary">Try again</button>
+      </div>
+    </div>
     <iframe id="frame" title="Module screen" sandbox="allow-scripts allow-forms"></iframe>
     <script type="module" src="/module-frame.js"></script>
   </body>
