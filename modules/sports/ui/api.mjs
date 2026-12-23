@@ -49,12 +49,14 @@ export function sportsApi(client) {
   };
 }
 
-/** Reads the overview, and asks once more after a short wait if the first request fails. */
+/** Reads the overview. The first read after a start can fail while scores are gathered, so it asks up to three more times. */
 export async function readOverview(api, waitMs = 1000) {
-  try {
-    return await api.overview();
-  } catch {
-    await new Promise((done) => setTimeout(done, waitMs));
-    return api.overview();
+  for (let left = 3; ; left -= 1) {
+    try {
+      return await api.overview();
+    } catch (error) {
+      if (left === 0) throw error;
+      await new Promise((done) => setTimeout(done, waitMs));
+    }
   }
 }

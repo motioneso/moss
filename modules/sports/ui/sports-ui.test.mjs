@@ -241,7 +241,7 @@ test("pictures are asked for by address, and a source's own photo by headline", 
   ]);
 });
 
-test("the overview is asked for once more after a failure, and a second failure stands", async () => {
+test("the overview is asked for up to three more times, then the failure stands", async () => {
   let calls = 0;
   const failing = (times) => ({
     overview: async () => {
@@ -250,10 +250,10 @@ test("the overview is asked for once more after a failure, and a second failure 
       return { calls };
     }
   });
-  assert.deepEqual(await readOverview(failing(1), 0), { calls: 2 });
+  assert.deepEqual(await readOverview(failing(3), 0), { calls: 4 });
   calls = 0;
-  await assert.rejects(readOverview(failing(2), 0));
-  assert.equal(calls, 2);
+  await assert.rejects(readOverview(failing(4), 0));
+  assert.equal(calls, 4);
 });
 
 test("a picture reaches every part of the page that waits for it", async () => {

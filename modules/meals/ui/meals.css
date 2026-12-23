@@ -541,6 +541,12 @@ a.mls-meal__title:hover {
   .mls-bandfacts {
     text-align: left;
   }
+  .mls-progress {
+    flex: 1 1 100%;
+  }
+  .mls-progress .jds-progress {
+    flex: 1;
+  }
   .mls-choices {
     grid-template-columns: minmax(0, 1fr);
   }
