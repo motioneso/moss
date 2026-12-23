@@ -1,3 +1,9 @@
+/* The grain overlay covers the whole window. A second one on the body would make module frames
+   show as flat boxes on the page. */
+body {
+  background-image: none;
+}
+
 /* Installed module screens in the page area. */
 moss-goals-today:not([hidden]) {
   display: block;
