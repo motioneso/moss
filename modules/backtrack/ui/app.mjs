@@ -145,6 +145,17 @@ const actions = {
   }
 };
 
+root.addEventListener("keydown", (event) => {
+  if (!ui.confirming) return;
+  if (event.key === "Escape") return actions.cancel();
+  if (event.key !== "Tab") return;
+  const [first, last] = [
+    document.getElementById("bt-cancel"),
+    document.getElementById("bt-confirm")
+  ];
+  event.preventDefault();
+  (document.activeElement === first ? last : first).focus();
+});
 root.addEventListener("click", (event) => {
   const target = event.target.closest?.("[data-act]");
   if (target && !target.disabled) actions[target.dataset.act]?.();

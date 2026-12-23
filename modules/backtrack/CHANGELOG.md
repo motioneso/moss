@@ -3,6 +3,7 @@
 ## 0.1.2
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
+- The screen uses the same setting rows as every other settings page, and deleting asks in a dialog.
 
 ## 0.1.1
 
