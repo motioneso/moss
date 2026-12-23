@@ -158,6 +158,14 @@ const page = (data, extra = {}) =>
     ...extra
   });
 
+test("the page waits only while the first fetch has stored nothing", () => {
+  assert.equal(v.awaitingFirstFetch({ ...base, degraded: true }), true);
+  assert.equal(v.awaitingFirstFetch(base), false);
+  assert.equal(v.awaitingFirstFetch({ ...base, degraded: true, enabledSources: [] }), false);
+  const group = { sourceKey: "s1", label: "Wire", headlines: [story("a")] };
+  assert.equal(v.awaitingFirstFetch({ ...base, degraded: true, sourceGroups: [group] }), false);
+});
+
 test("the empty states say what is wrong and offer the way out", () => {
   const none = page({ ...base, enabledSources: [] });
   assert.match(none, /No sources yet/);

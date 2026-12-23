@@ -4,7 +4,7 @@ use crate::{
 };
 use chrono::{NaiveDate, Timelike};
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonSize};
+use moss_module_ui::{Button, ButtonSize, ButtonVariant};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;

@@ -6,6 +6,7 @@
 - The News page opens on one lead story beside four more, with picture cards, short lists and story times below. The rotating carousel is gone.
 - The News block on Today uses the same story layout.
 - News settings use the shared switches, lists and forms.
+- A new account sees News loading until its first stories arrive.
 
 ## 0.1.3
 

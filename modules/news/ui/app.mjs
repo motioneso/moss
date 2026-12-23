@@ -11,6 +11,12 @@ const root = document.getElementById("root");
 
 const STALE_MS = 10 * 60_000;
 
+/* The first fetch runs in the background. The page asks again until it lands. */
+const FIRST_FETCH_MS = 4_000;
+const FIRST_FETCH_TRIES = 15;
+let firstFetchTries = 0;
+let firstFetchTimer = 0;
+
 const state = {
   phase: "loading",
   raw: null,
@@ -69,12 +75,18 @@ function draw() {
 }
 
 async function load() {
+  window.clearTimeout(firstFetchTimer);
   try {
     const [overview, catalog] = await Promise.all([
       api.overview(),
       state.labels.size > 0 ? Promise.resolve(null) : api.catalog().catch(() => null)
     ]);
     for (const topic of catalog?.topics ?? []) state.labels.set(topic.topicKey, topic.label);
+    if (v.awaitingFirstFetch(overview) && firstFetchTries < FIRST_FETCH_TRIES) {
+      firstFetchTries += 1;
+      firstFetchTimer = window.setTimeout(() => void load(), FIRST_FETCH_MS);
+      return;
+    }
     state.raw = overview;
     state.phase = "ready";
     state.failed = false;
@@ -110,6 +122,8 @@ root.addEventListener("click", (event) => {
     return;
   }
   if (event.target.closest("[data-retry]")) {
+    if (state.raw && v.awaitingFirstFetch(state.raw)) state.raw = null;
+    firstFetchTries = 0;
     state.phase = state.raw ? state.phase : "loading";
     if (!state.raw) draw();
     void load();

@@ -277,6 +277,10 @@ export const staleLine = () =>
 export const degradedLine = () =>
   `<p class="jds-hint nw-notice" role="status">Some sources did not respond.</p>`;
 
+/* No story has been stored yet, though sources are on. */
+export const awaitingFirstFetch = (data) =>
+  data.degraded && data.enabledSources.length > 0 && data.sourceGroups.length === 0;
+
 export function emptyPage({ data, filter, labelFor }) {
   if (filter !== null) {
     return emptyState({
