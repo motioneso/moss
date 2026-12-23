@@ -75,6 +75,9 @@
   flex: 1;
   height: auto;
   min-height: 0;
+
+  /* The module page keeps this much room for a focus ring at its top. */
+  margin-top: calc(-1 * var(--space-1));
 }
 
 /* The title row every pane opens with. */
@@ -109,6 +112,7 @@
 }
 .settings-module > .pane-head,
 .settings-pane > .pane-head {
+  box-sizing: content-box;
   margin: 0;
   padding: var(--page-top) var(--page-gutter) var(--space-5);
 }
