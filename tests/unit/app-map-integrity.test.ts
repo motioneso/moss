@@ -273,7 +273,7 @@ describe("app-map integrity and truthfulness", () => {
       "utf8"
     );
     expect(catalogScreen).toContain(
-      'Some(Err(message)) => view!{<EmptyState title="Modules could not be loaded" description=message'
+      'Some(Err(message)) => view!{<PaneHead title="Modules"/><EmptyState title="Modules could not be loaded" description=message'
     );
     expect(catalogScreen).toMatch(/reload\.run\(\(\)\).*"Try again"/);
     expect(CORE_APP_ERRORS).toContainEqual(
