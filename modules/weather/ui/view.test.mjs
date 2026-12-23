@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  locationHint,
-  unitDescription,
+  locationText,
   savedMessage,
   positionFailure,
   readBrowserPosition,
@@ -11,22 +10,14 @@ import {
   intervalLabel
 } from "./view.mjs";
 
-test("the hint names the place and how it was chosen", () => {
-  const place = { label: "San Diego, California, United States" };
-  assert.equal(locationHint(place), "Using San Diego, California, United States.");
-  assert.match(locationHint(place, "auto"), /found with Use my location/);
-  assert.match(locationHint(place, "search"), /set by searching/);
-  assert.match(locationHint(null), /main city of your time zone/);
-});
-
-test("the unit text says Fahrenheit or Celsius", () => {
-  assert.equal(unitDescription("imperial"), "Temperatures are shown in Fahrenheit.");
-  assert.equal(unitDescription("metric"), "Temperatures are shown in Celsius.");
+test("the location row names the place, or the fallback when none is chosen", () => {
+  assert.equal(locationText({ label: "San Diego, California" }), "San Diego, California");
+  assert.match(locationText(null), /automatically/);
 });
 
 test("saved messages cover a place and a reset", () => {
-  assert.equal(savedMessage({ label: "Paris" }), "Weather location saved: Paris.");
-  assert.match(savedMessage(null), /automatic detection/);
+  assert.equal(savedMessage({ label: "Paris" }), "Location set to Paris.");
+  assert.match(savedMessage(null), /automatically/);
 });
 
 test("a blocked position and other failures read differently", () => {

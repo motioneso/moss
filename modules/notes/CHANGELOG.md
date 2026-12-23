@@ -3,6 +3,7 @@
 ## 0.1.27
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
+- Notes settings use the same rows as every other settings page. Choosing and unlinking a folder open in dialogs.
 
 ## 0.1.26
 

@@ -92,7 +92,7 @@
     {
       "id": "people.settings",
       "label": "People",
-      "description": "Choose your People notes folder, refresh notes, review matches and manage people. Your account notes folder is prepared when first selected; folder and suggestion choices are saved for your account.",
+      "description": "Choose your People notes folder, read it again, review suggested matches, and add, rename or archive people. Your account notes folder is prepared when first selected; folder and suggestion choices are saved for your account.",
       "path": "/settings/memory/people",
       "scope": "user",
       "entry": "ui/index.html"

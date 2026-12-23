@@ -1,21 +1,9 @@
-/** Pure helpers for the Weather screens. Wording follows the current Profile pane and chat card. */
+/** Pure helpers for the Weather screens. */
 
-export function locationHint(location, source) {
-  if (!location) {
-    return "No place chosen yet, so the forecast is for the main city of your time zone.";
-  }
-  if (source === "auto") return `Using ${location.label}, found with Use my location.`;
-  if (source === "search") return `Using ${location.label}, set by searching.`;
-  return `Using ${location.label}.`;
-}
-
-export const unitDescription = (unit) =>
-  `Temperatures are shown in ${unit === "imperial" ? "Fahrenheit" : "Celsius"}.`;
+export const locationText = (location) => location?.label ?? "Found automatically";
 
 export const savedMessage = (location) =>
-  location
-    ? `Weather location saved: ${location.label}.`
-    : "Weather location reset to automatic detection.";
+  location ? `Location set to ${location.label}.` : "Location is found automatically.";
 
 /** Message for a failed browser position request. */
 export function positionFailure(error) {

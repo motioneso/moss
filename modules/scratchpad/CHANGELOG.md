@@ -1,6 +1,7 @@
 # 0.1.6
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
+- The settings open inside Settings with the same rows as every other page.
 
 # 0.1.5
 

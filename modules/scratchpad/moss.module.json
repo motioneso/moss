@@ -135,16 +135,16 @@
   "jobs": {},
   "screens": {
     "/scratchpad": "ui/index.html",
-    "/scratchpad-settings": "ui/settings.html"
+    "/settings/scratchpad": "ui/settings.html"
   },
   "navigation": [],
   "settings": [
     {
       "id": "scratchpad.module-settings",
       "label": "Scratchpad",
-      "path": "/scratchpad-settings",
+      "path": "/settings/scratchpad",
       "scope": "user",
-      "description": "Open the cog in the Scratchpad header to change the keyboard shortcut or copy the pad to your connected notes folder."
+      "description": "Open Settings, Scratchpad, or the cog in the Scratchpad header, to change the keyboard shortcut or copy the pad to your connected notes folder."
     }
   ],
   "features": [

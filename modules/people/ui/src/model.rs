@@ -30,11 +30,21 @@ impl Candidate {
     pub fn label(&self) -> &'static str {
         match self.candidate_kind.as_str() {
             "create_person" => "New person",
-            "link_identity" => "Link identity",
+            "link_identity" => "Link to a person",
             "merge_people" => "Merge people",
-            "split_identity" => "Split identity",
+            "split_identity" => "Split a person",
             _ => "Match",
         }
+    }
+    /// What the match would do, why, and how sure Moss is.
+    pub fn detail(&self) -> String {
+        let reason = self.reason_summary.as_deref().unwrap_or_default();
+        let sure = format!("{:.0}% sure", self.confidence * 100.0);
+        [self.label(), reason, &sure]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
 }
 #[derive(Clone, Debug, Deserialize)]
@@ -80,5 +90,6 @@ mod tests {
         let c: Candidate = serde_json::from_value(serde_json::json!({"id":"id","candidateKind":"merge_people","suggestedDisplayName":null,"reasonSummary":null,"confidence":"0.75","status":"pending"})).unwrap();
         assert_eq!(c.confidence, 0.75);
         assert!(c.destructive());
+        assert_eq!(c.detail(), "Merge people · 75% sure");
     }
 }

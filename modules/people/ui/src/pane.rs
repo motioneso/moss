@@ -3,8 +3,17 @@ use crate::{
     transport,
 };
 use leptos::prelude::*;
-use moss_module_ui::{Button, ButtonSize, ButtonVariant, EmptyState, Field, FormLabel, Masthead};
+use moss_module_ui::{
+    Badge, Button, ButtonSize, ButtonType, ButtonVariant, Dialog, Field, FormLabel, Switch,
+};
 use serde_json::{json, Value};
+
+#[derive(Clone)]
+enum Open {
+    Folder,
+    Add,
+    Rename(Person),
+}
 
 #[derive(Clone, Copy)]
 struct State {
@@ -13,7 +22,7 @@ struct State {
     folder: RwSignal<ReadState<Option<String>>>,
     suggestions: RwSignal<ReadState<bool>>,
     directories: RwSignal<ReadState<Vec<Directory>>>,
-    choosing: RwSignal<bool>,
+    open: RwSignal<Option<Open>>,
     browse_path: RwSignal<String>,
     busy: RwSignal<bool>,
     notice: RwSignal<String>,
@@ -27,7 +36,7 @@ impl State {
             folder: RwSignal::new(ReadState::loading()),
             suggestions: RwSignal::new(ReadState::loading()),
             directories: RwSignal::new(ReadState::loading()),
-            choosing: RwSignal::new(false),
+            open: RwSignal::new(None),
             browse_path: RwSignal::new(String::new()),
             busy: RwSignal::new(false),
             notice: RwSignal::new(String::new()),
@@ -68,12 +77,25 @@ impl State {
             self.load(section);
         }
     }
+    fn show(self, open: Open) {
+        self.notice.set(String::new());
+        self.failed.set(false);
+        self.open.set(Some(open));
+    }
+    fn close(self) {
+        self.open.set(None);
+    }
+    fn close_when_done(self) -> Option<Callback<()>> {
+        Some(Callback::new(move |_| self.close()))
+    }
+    fn busy(self) -> Signal<bool> {
+        Signal::derive(move || self.busy.get())
+    }
     fn has_folder(self) -> bool {
         self.folder.get().value.flatten().is_some()
     }
     fn browse(self, path: String) {
         self.browse_path.set(path.clone());
-        self.choosing.set(true);
         self.directories.set(ReadState::loading());
         leptos::task::spawn_local(async move {
             let result = transport::get::<Value>(&format!(
@@ -104,12 +126,15 @@ impl State {
             match transport::request::<Value>(method, &path, body).await {
                 Ok(value) => {
                     let text = if path == "/people/notes/refresh" {
-                        let mut text = format!("Files found: {}; people synced: {}; files ignored: {}; items needing review: {}.", value["discovered"], value["projected"], value["ignored"], value["candidates"]);
-                        if value["discovered"] == 0 {
-                            text.push_str(" Choose another folder or add a person manually.");
-                        }
+                        let mut text = format!(
+                            "{} files found, {} people updated, {} files skipped, {} to review.",
+                            value["discovered"],
+                            value["projected"],
+                            value["ignored"],
+                            value["candidates"]
+                        );
                         if value["ignored"].as_u64().unwrap_or(0) > 0 {
-                            text.push_str(" Ignored files need valid People-note frontmatter.");
+                            text.push_str(" Skipped files are not People notes.");
                         }
                         text
                     } else {
@@ -123,7 +148,9 @@ impl State {
                 }
                 Err(()) => {
                     self.failed.set(true);
-                    self.notice.set("Could not finish this change. Try again. If your People folder is unavailable, choose another folder or clear it.".into());
+                    self.notice.set(
+                        "That could not be saved. Check the notes folder, then try again.".into(),
+                    );
                     if path == "/people/note-suggestions" {
                         self.load("suggestions");
                     }
@@ -139,136 +166,263 @@ pub fn PeopleSettings() -> impl IntoView {
     let state = State::new();
     Effect::new(move |_| state.reload());
     view! {
-        <main class="people-settings">
-            <Masthead title="People" eyebrow="Settings · Memory & context" lede="Keep your People notes and review suggested matches." compact=true/>
-            <Show when=move || !state.notice.get().is_empty()>
-                <p role=move || if state.failed.get() {"alert"} else {"status"}>{move || state.notice.get()}</p>
-            </Show>
-            <Show when=move || state.choosing.get() fallback=move || view!{
-                <Folder state/>
-                <Matches state/>
-                <People state/>
-                <Create state/>
-            }><FolderPicker state/></Show>
+        <main class="jds-page jds-page--settings">
+            <Folder state/>
+            <Matches state/>
+            <People state/>
+            {move || state.open.get().map(|open| match open {
+                Open::Folder => view! {<FolderPicker state/>}.into_any(),
+                Open::Add => view! {<AddPerson state/>}.into_any(),
+                Open::Rename(person) => view! {<RenamePerson state person/>}.into_any(),
+            })}
         </main>
     }
 }
 
+/// The outcome of the last change. A dialog shows it while open, the page otherwise.
+#[component]
+fn Notice(state: State, in_dialog: bool) -> impl IntoView {
+    view! {<Show when=move || state.open.get().is_some() == in_dialog && !state.notice.get().is_empty()>
+        <p class="jds-hint" class:jds-hint--error=move || state.failed.get()
+            role=move || if state.failed.get() {"alert"} else {"status"}>{move || state.notice.get()}</p>
+    </Show>}
+}
+
+#[component]
+fn Loading(text: &'static str) -> impl IntoView {
+    view! {<div class="jds-load" role="status">{text}</div>}
+}
+
 #[component]
 fn Retry(error: Signal<bool>, label: &'static str, retry: Callback<()>) -> impl IntoView {
-    view! {<Show when=move || error.get()><div class="people-row" role="status"><p>{label}</p><Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| retry.run(()))>"Try again"</Button></div></Show>}
+    view! {<Show when=move || error.get()><div class="jds-setting" role="alert">
+        <span class="jds-hint jds-hint--error">{label}</span>
+        <div class="jds-setting__control"><Button variant=ButtonVariant::Secondary size=ButtonSize::Small on_click=Callback::new(move |_| retry.run(()))>"Try again"</Button></div>
+    </div></Show>}
 }
 
 #[component]
 fn Folder(state: State) -> impl IntoView {
-    view! {<section class="people-section" aria-labelledby="people-notes-title">
-        <h2 id="people-notes-title">"People notes"</h2>
-        <Retry error=Signal::derive(move || state.folder.get().error) label="Could not load the People folder." retry=Callback::new(move |_| state.load("folder"))/>
-        <div class="people-row"><div class="people-copy"><h3>"Folder"</h3><p>{move || {
-            let folder = state.folder.get();
-            if folder.loading {"Loading your People folder…".into()} else if folder.error {"People folder unavailable.".into()} else {folder.value.flatten().unwrap_or("No People folder configured.".into())}
-        }}</p></div><div class="people-actions">
-            <Button variant=ButtonVariant::Quiet disabled=Signal::derive(move || state.busy.get()) on_click=Callback::new(move |_| state.browse(String::new()))>"Choose folder"</Button>
-            <Show when=move || state.has_folder()><Button variant=ButtonVariant::Quiet disabled=Signal::derive(move || state.busy.get()) on_click=Callback::new(move |_| state.mutate("PUT", "/people/notes-settings".into(), json!({"folder":null}), "People folder cleared.", None))>"Clear folder"</Button></Show>
-        </div></div>
-        <div class="people-row"><div class="people-copy"><h3>"Refresh from notes"</h3><p>"Read this folder and sync your People list."</p></div>
-            <Button variant=ButtonVariant::Quiet disabled=Signal::derive(move || state.busy.get() || !state.has_folder()) on_click=Callback::new(move |_| state.mutate("POST", "/people/notes/refresh".into(), json!(null), "People refreshed.", None))>"Refresh from notes"</Button>
-        </div>
-        <Retry error=Signal::derive(move || state.suggestions.get().error) label="Could not load note suggestions." retry=Callback::new(move |_| state.load("suggestions"))/>
-        <div class="people-row"><div class="people-copy"><h3>"Suggest note updates"</h3><p>"Let Moss suggest updates to your People notes."</p></div>
-            <label class="people-actions"><input type="checkbox" role="switch" aria-label="Suggest note updates"
-                prop:checked=move || state.suggestions.get().value.unwrap_or(true)
-                disabled=move || state.busy.get() || state.suggestions.get().value.is_none()
-                on:change=move |event| state.mutate("PUT", "/people/note-suggestions".into(), json!({"enabled":event_target_checked(&event)}), "Note suggestions updated.", None)/>"Suggest note updates"</label>
-        </div>
+    let save_suggestions = Callback::new(move |enabled: bool| {
+        state.mutate(
+            "PUT",
+            "/people/note-suggestions".into(),
+            json!({ "enabled": enabled }),
+            "Saved.",
+            None,
+        )
+    });
+    view! {<section class="jds-setting-section" aria-labelledby="people-notes-title">
+        <div class="jds-setting-section__head"><h2 id="people-notes-title" class="jds-setting-section__title">"People notes"</h2></div>
+        <Retry error=Signal::derive(move || state.folder.get().error) label="The notes folder could not be loaded." retry=Callback::new(move |_| state.load("folder"))/>
+        <Show when=move || !state.folder.get().error>
+            <div class="jds-setting">
+                <span class="jds-setting__label">"Notes folder"<span class="jds-setting__detail people-path">{move || {
+                    let folder = state.folder.get();
+                    if folder.loading {"Loading".into()} else {folder.value.flatten().unwrap_or("None chosen".into())}
+                }}</span></span>
+                <div class="jds-setting__control">
+                    <Show when=move || state.has_folder()><Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=state.busy() on_click=Callback::new(move |_| state.mutate("PUT", "/people/notes-settings".into(), json!({"folder":null}), "Folder cleared.", None))>"Clear"</Button></Show>
+                    <Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=Signal::derive(move || state.busy.get() || state.folder.get().loading) on_click=Callback::new(move |_| {state.browse(String::new()); state.show(Open::Folder)})>{move || if state.has_folder() {"Change"} else {"Choose"}}</Button>
+                </div>
+            </div>
+        </Show>
+        <Show when=move || state.has_folder()>
+            <div class="jds-setting">
+                <span class="jds-setting__label">"Read the folder again"</span>
+                <div class="jds-setting__control"><Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=state.busy() on_click=Callback::new(move |_| state.mutate("POST", "/people/notes/refresh".into(), json!(null), "Folder read.", None))>"Refresh"</Button></div>
+            </div>
+        </Show>
+        <Retry error=Signal::derive(move || state.suggestions.get().error) label="Note suggestions could not be loaded." retry=Callback::new(move |_| state.load("suggestions"))/>
+        <Show when=move || !state.suggestions.get().error>
+            <div class="jds-setting">
+                <span class="jds-setting__label">"Suggest note updates"</span>
+                <div class="jds-setting__control"><Switch aria_label="Suggest note updates"
+                    checked=Signal::derive(move || state.suggestions.get().value.unwrap_or(true))
+                    disabled=Signal::derive(move || state.busy.get() || state.suggestions.get().value.is_none())
+                    on_change=save_suggestions/></div>
+            </div>
+        </Show>
+        <Notice state in_dialog=false/>
     </section>}
+}
+
+#[component]
+fn DialogHead(state: State, title: &'static str) -> impl IntoView {
+    view! {<div class="jds-dialog__head"><div class="jds-dialog__heading"><h2 class="jds-dialog__title">{title}</h2>
+    <button type="button" class="jds-iconbtn" aria-label="Close" on:click=move |_| state.close()>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button></div></div>}
 }
 
 #[component]
 fn FolderPicker(state: State) -> impl IntoView {
-    view! {<section class="people-section" aria-labelledby="people-folder-title"><h2 id="people-folder-title">"Choose a People folder"</h2>
-        <div class="people-actions"><Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| state.choosing.set(false))>"Back to People"</Button>
-            <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| state.browse(String::new()))>"Allowed folders"</Button></div>
-        <p>{move || state.browse_path.get()}</p>
-        <Show when=move || !state.browse_path.get().is_empty()><Button disabled=Signal::derive(move || state.busy.get()) on_click=Callback::new(move |_| state.mutate("PUT", "/people/notes-settings".into(), json!({"folder":state.browse_path.get_untracked()}), "People folder saved.", Some(Callback::new(move |_| state.choosing.set(false)))))>"Use this folder"</Button></Show>
-        <Retry error=Signal::derive(move || state.directories.get().error) label="Could not open this folder. Choose an allowed folder or try again." retry=Callback::new(move |_| state.browse(state.browse_path.get_untracked()))/>
-        <Show when=move || state.directories.get().loading><p role="status">"Loading folders…"</p></Show>
-        <div class="people-directory">{move || state.directories.get().value.unwrap_or_default().into_iter().map(|directory| view!{
-            <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| state.browse(directory.path.clone()))>{directory.name}</Button>
-        }).collect_view()}</div>
-    </section>}
+    let at_top = Signal::derive(move || state.browse_path.get().is_empty());
+    view! {<Dialog title="Choose a notes folder" on_close=Callback::new(move |_| state.close())>
+        <DialogHead state title="Choose a notes folder"/>
+        <div class="jds-dialog__body people-picker">
+            <Show when=move || !at_top.get()><div class="people-picker__at">
+                <span class="jds-caption people-path">{move || state.browse_path.get()}</span>
+                <Button variant=ButtonVariant::Quiet size=ButtonSize::Small on_click=Callback::new(move |_| state.browse(String::new()))>"All folders"</Button>
+            </div></Show>
+            <Notice state in_dialog=true/>
+            <Retry error=Signal::derive(move || state.directories.get().error) label="That folder could not be opened." retry=Callback::new(move |_| state.browse(state.browse_path.get_untracked()))/>
+            {move || { let folders = state.directories.get();
+                if folders.loading { return view! {<Loading text="Loading folders"/>}.into_any(); }
+                if folders.error { return ().into_any(); }
+                let folders = folders.value.unwrap_or_default();
+                if folders.is_empty() { return view! {<p class="jds-hint">{if at_top.get() {"No folders are available."} else {"No folders inside this one."}}</p>}.into_any(); }
+                view! {<ul class="jds-rows">{folders.into_iter().map(|directory| view! {<li>
+                    <button type="button" class="jds-rows__main" on:click=move |_| state.browse(directory.path.clone())><span class="jds-rows__title">{directory.name}</span></button>
+                </li>}).collect_view()}</ul>}.into_any()
+            }}
+        </div>
+        <div class="jds-dialog__foot">
+            <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| state.close())>"Cancel"</Button>
+            <Button disabled=Signal::derive(move || state.busy.get() || at_top.get()) on_click=Callback::new(move |_| state.mutate("PUT", "/people/notes-settings".into(), json!({"folder":state.browse_path.get_untracked()}), "Folder saved.", state.close_when_done()))>"Use this folder"</Button>
+        </div>
+    </Dialog>}
 }
 
 #[component]
 fn Matches(state: State) -> impl IntoView {
-    view! {<section class="people-section" aria-labelledby="people-review-title"><h2 id="people-review-title">"Review matches"</h2>
-        <Retry error=Signal::derive(move || state.candidates.get().error) label="Could not load match candidates." retry=Callback::new(move |_| state.load("candidates"))/>
+    view! {<section class="jds-setting-section" aria-labelledby="people-review-title">
+        <div class="jds-setting-section__head"><h2 id="people-review-title" class="jds-setting-section__title">"To review"</h2></div>
+        <Retry error=Signal::derive(move || state.candidates.get().error) label="Suggested matches could not be loaded." retry=Callback::new(move |_| state.load("candidates"))/>
         {move || { let data = state.candidates.get();
-            if data.loading { return view!{<p role="status">"Loading match candidates…"</p>}.into_any(); }
+            if data.loading { return view! {<Loading text="Loading suggested matches"/>}.into_any(); }
+            if data.error { return ().into_any(); }
             let pending: Vec<_> = data.value.unwrap_or_default().into_iter().filter(|c| c.status == "pending").collect();
-            if pending.is_empty() && !data.error { return view!{<EmptyState title="Nothing to review" description="All match candidates are up to date."/>}.into_any(); }
-            pending.into_iter().map(|candidate| {
-                let destructive = candidate.destructive(); let label = candidate.label();
-                let description = format!("{} — {} · {:.0}%", label, candidate.reason_summary.unwrap_or_default(), candidate.confidence * 100.0);
-                let accept = format!("/people/match-candidates/{}/accept", transport::segment(&candidate.id));
-                let reject = format!("/people/match-candidates/{}/reject", transport::segment(&candidate.id));
-                view!{<div class="people-row"><div class="people-copy"><h3>{candidate.suggested_display_name.unwrap_or("Unnamed".into())}</h3><p>{description}</p>
-                    {destructive.then(||view!{<p>"This action is irreversible — confirm in chat before accepting."</p>})}</div><div class="people-actions">
-                    {if destructive {view!{<Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| transport::chat())>"Review in chat"</Button>}.into_any()} else {view!{<Button variant=ButtonVariant::AccentSoft disabled=Signal::derive(move || state.busy.get()) on_click=Callback::new(move |_| state.mutate("POST", accept.clone(), json!(null), "Match accepted.", None))>"Accept"</Button>}.into_any()}}
-                    <Button variant=ButtonVariant::Quiet disabled=Signal::derive(move || state.busy.get()) on_click=Callback::new(move |_| state.mutate("POST", reject.clone(), json!(null), "Match rejected.", None))>"Reject"</Button>
-                </div></div>}
-            }).collect_view().into_any()
+            if pending.is_empty() { return view! {<p class="jds-hint">"Nothing to review."</p>}.into_any(); }
+            view! {<ul class="jds-rows">{pending.into_iter().map(|candidate| view! {<MatchRow state candidate/>}).collect_view()}</ul>}.into_any()
         }}
     </section>}
 }
 
 #[component]
+fn MatchRow(state: State, candidate: Candidate) -> impl IntoView {
+    let destructive = candidate.destructive();
+    let detail = candidate.detail();
+    let decide = |verb: &str| {
+        format!(
+            "/people/match-candidates/{}/{verb}",
+            transport::segment(&candidate.id)
+        )
+    };
+    let (accept, reject) = (decide("accept"), decide("reject"));
+    view! {<li>
+        <div class="jds-rows__main"><span class="jds-rows__title">{candidate.suggested_display_name.unwrap_or("Unnamed".into())}</span><span class="jds-rows__detail">{detail}</span></div>
+        <div class="jds-rows__actions">
+            <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=state.busy() on_click=Callback::new(move |_| state.mutate("POST", reject.clone(), json!(null), "Match rejected.", None))>"Reject"</Button>
+            {if destructive {
+                view! {<Button variant=ButtonVariant::Secondary size=ButtonSize::Small on_click=Callback::new(move |_| transport::chat())>"Review in chat"</Button>}.into_any()
+            } else {
+                view! {<Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=state.busy() on_click=Callback::new(move |_| state.mutate("POST", accept.clone(), json!(null), "Match accepted.", None))>"Accept"</Button>}.into_any()
+            }}
+        </div>
+    </li>}
+}
+
+#[component]
 fn People(state: State) -> impl IntoView {
-    view! {<section class="people-section" aria-labelledby="people-list-title"><h2 id="people-list-title">"People"</h2>
-        <Retry error=Signal::derive(move || state.people.get().error) label="Could not load people." retry=Callback::new(move |_| state.load("people"))/>
-        {move || { let data=state.people.get();
-            if data.loading { return view!{<p role="status">"Loading people…"</p>}.into_any(); }
+    view! {<section class="jds-setting-section" aria-labelledby="people-list-title">
+        <div class="jds-setting-section__head"><h2 id="people-list-title" class="jds-setting-section__title">"Your people"</h2>
+            <Show when=move || state.has_folder()><Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=state.busy() on_click=Callback::new(move |_| state.show(Open::Add))>"Add a person"</Button></Show>
+        </div>
+        <Retry error=Signal::derive(move || state.people.get().error) label="Your people could not be loaded." retry=Callback::new(move |_| state.load("people"))/>
+        {move || { let data = state.people.get();
+            if data.loading { return view! {<Loading text="Loading your people"/>}.into_any(); }
+            if data.error { return ().into_any(); }
             let people = data.value.unwrap_or_default();
-            if people.is_empty() && !data.error { return view!{<EmptyState title="No people yet" description="Moss builds this list from your connected data sources."/>}.into_any(); }
-            people.into_iter().map(|person| view!{<PersonRow state person/>}).collect_view().into_any()
+            if people.is_empty() { return view! {<p class="jds-hint">{move || if state.has_folder() {"No people yet."} else {"No people yet. Choose a notes folder to add one."}}</p>}.into_any(); }
+            view! {<ul class="jds-rows jds-rows--inline">{people.into_iter().map(|person| view! {<PersonRow state person/>}).collect_view()}</ul>}.into_any()
         }}
     </section>}
 }
+
 #[component]
 fn PersonRow(state: State, person: Person) -> impl IntoView {
-    let editing = RwSignal::new(false);
-    let name = RwSignal::new(person.display_name.clone());
-    let path = format!("/people/{}", transport::segment(&person.id));
-    let archive = format!("{path}/archive");
-    let path = StoredValue::new(path);
-    let control_id = StoredValue::new(format!("name-{}", person.id));
-    view! {<div class="people-row"><div class="people-copy">
-        <Show when=move || editing.get() fallback=move || view!{<h3>{person.display_name.clone()}</h3>}>
-            <Field><FormLabel control_id=control_id.get_value()>"Display name"</FormLabel><input id=control_id.get_value() class="jds-input" prop:value=move || name.get() on:input=move |event| name.set(event_target_value(&event))/></Field>
-        </Show>
-        <p>{person.relationship_summary.or(person.context_summary).unwrap_or_default()}</p><p>{person.status}</p>
-    </div><div class="people-actions">
-        <Show when=move || editing.get() fallback=move || view!{<Button variant=ButtonVariant::Quiet disabled=Signal::derive(move || state.busy.get() || !state.has_folder()) on_click=Callback::new(move |_| editing.set(true))>"Edit"</Button>}>
-            <Button variant=ButtonVariant::AccentSoft disabled=Signal::derive(move || state.busy.get() || name.get().trim().is_empty()) on_click=Callback::new(move |_| state.mutate("PATCH", path.get_value(), json!({"displayName":name.get_untracked().trim()}), "Name saved.", Some(Callback::new(move |_| editing.set(false)))))>"Save name"</Button>
-            <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| editing.set(false))>"Cancel"</Button>
-        </Show>
-        <Button variant=ButtonVariant::Quiet disabled=Signal::derive(move || state.busy.get() || !state.has_folder()) on_click=Callback::new(move |_| state.mutate("POST", archive.clone(), json!(null), "Person archived.", None))>"Archive"</Button>
-    </div></div>}
+    let archive = format!("/people/{}/archive", transport::segment(&person.id));
+    let summary = person
+        .relationship_summary
+        .clone()
+        .or(person.context_summary.clone())
+        .filter(|text| !text.is_empty());
+    let archived = person.status == "archived";
+    let status = (person.status != "active").then(|| {
+        let text = person.status.replace('_', " ");
+        text[..1].to_uppercase() + &text[1..]
+    });
+    let name = person.display_name.clone();
+    let person = StoredValue::new(person);
+    view! {<li>
+        <div class="jds-rows__main"><span class="jds-rows__title">{name}</span>{summary.map(|text| view! {<span class="jds-rows__detail">{text}</span>})}</div>
+        <div class="jds-rows__actions">
+            {status.map(|status| view! {<Badge>{status}</Badge>})}
+            <Show when=move || state.has_folder()>
+                {(!archived).then(|| view! {<Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=state.busy() on_click={let archive = archive.clone(); Callback::new(move |_| state.mutate("POST", archive.clone(), json!(null), "Person archived.", None))}>"Archive"</Button>})}
+                <Button variant=ButtonVariant::Secondary size=ButtonSize::Small disabled=state.busy() on_click=Callback::new(move |_| state.show(Open::Rename(person.get_value())))>"Rename"</Button>
+            </Show>
+        </div>
+    </li>}
 }
+
 #[component]
-fn Create(state: State) -> impl IntoView {
+fn RenamePerson(state: State, person: Person) -> impl IntoView {
+    let name = RwSignal::new(person.display_name);
+    let path = format!("/people/{}", transport::segment(&person.id));
+    let unready = Signal::derive(move || state.busy.get() || name.get().trim().is_empty());
+    view! {<Dialog title="Rename this person" on_close=Callback::new(move |_| state.close())>
+        <DialogHead state title="Rename this person"/>
+        <form on:submit=move |event| {
+            event.prevent_default();
+            if unready.get_untracked() { return; }
+            state.mutate("PATCH", path.clone(), json!({"displayName":name.get_untracked().trim()}), "Name saved.", state.close_when_done());
+        }>
+            <div class="jds-dialog__body jds-form">
+                <TextField id="person-name" label="Name" value=name/>
+                <Notice state in_dialog=true/>
+            </div>
+            <DialogFoot state label="Save" disabled=unready/>
+        </form>
+    </Dialog>}
+}
+
+#[component]
+fn AddPerson(state: State) -> impl IntoView {
     let name = RwSignal::new(String::new());
     let email = RwSignal::new(String::new());
-    view! {<section class="people-section" aria-labelledby="people-create-title"><h2 id="people-create-title">"Add a person manually"</h2>
-        <p>"Creates a canonical Markdown People note in the selected Moss folder."</p>
-        <form class="people-form" on:submit=move |event| {event.prevent_default(); if !state.has_folder() || name.get_untracked().trim().is_empty() {return;}
-            let mut body=json!({"displayName":name.get_untracked().trim()}); let address=email.get_untracked();
-            if !address.trim().is_empty() {body["emails"]=json!([address.trim()]);}
-            state.mutate("POST", "/people".into(), body, "Person created.", Some(Callback::new(move |_| {name.set(String::new());email.set(String::new());})));
+    let unready = Signal::derive(move || state.busy.get() || name.get().trim().is_empty());
+    view! {<Dialog title="Add a person" on_close=Callback::new(move |_| state.close())>
+        <DialogHead state title="Add a person"/>
+        <form on:submit=move |event| {
+            event.prevent_default();
+            if unready.get_untracked() { return; }
+            let mut body = json!({"displayName":name.get_untracked().trim()});
+            let address = email.get_untracked();
+            if !address.trim().is_empty() { body["emails"] = json!([address.trim()]); }
+            state.mutate("POST", "/people".into(), body, "Person added.", state.close_when_done());
         }>
-            <Field><FormLabel control_id="create-name">"Person name"</FormLabel><input id="create-name" class="jds-input" disabled=move || !state.has_folder() prop:value=move || name.get() on:input=move |event| name.set(event_target_value(&event))/></Field>
-            <Field><FormLabel control_id="create-email">"Person email"</FormLabel><input id="create-email" class="jds-input" disabled=move || !state.has_folder() prop:value=move || email.get() on:input=move |event| email.set(event_target_value(&event))/></Field>
-            <Button kind=moss_module_ui::ButtonType::Submit size=ButtonSize::Small variant=ButtonVariant::AccentSoft disabled=Signal::derive(move || state.busy.get() || !state.has_folder() || name.get().trim().is_empty())>"Create person"</Button>
+            <div class="jds-dialog__body jds-form">
+                <TextField id="person-name" label="Name" value=name/>
+                <TextField id="person-email" label="Email" value=email/>
+                <Notice state in_dialog=true/>
+            </div>
+            <DialogFoot state label="Add" disabled=unready/>
         </form>
-    </section>}
+    </Dialog>}
+}
+
+#[component]
+fn TextField(id: &'static str, label: &'static str, value: RwSignal<String>) -> impl IntoView {
+    view! {<Field><FormLabel control_id=id>{label}</FormLabel>
+    <input id=id class="jds-input" autocomplete="off" prop:value=move || value.get() on:input=move |event| value.set(event_target_value(&event))/></Field>}
+}
+
+#[component]
+fn DialogFoot(state: State, label: &'static str, disabled: Signal<bool>) -> impl IntoView {
+    view! {<div class="jds-dialog__foot">
+        <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| state.close())>"Cancel"</Button>
+        <Button kind=ButtonType::Submit disabled=disabled>{label}</Button>
+    </div>}
 }
