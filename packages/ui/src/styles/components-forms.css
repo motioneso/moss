@@ -78,7 +78,7 @@
    The wrap pulls left by the text inset and takes one line of height, so the value sits on the
    same line as the text beside it. */
 .jds-selectwrap--quiet {
-  margin-inline-start: calc(-1 * var(--space-2));
+  margin-inline-start: calc(-1 * (var(--space-2) + var(--border-w)));
   margin-block: calc((1lh - 32px) / 2);
 }
 .jds-selectwrap .jds-select.jds-select--quiet {
