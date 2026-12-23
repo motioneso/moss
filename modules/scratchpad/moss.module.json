@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "scratchpad",
   "name": "Scratchpad",
-  "description": "One private note for each person, for quick jot-downs. Read it, save over it, add a line to the end, and change its shortcut and notes copying.",
+  "description": "One private note for quick jot-downs.",
   "publisher": "Moss",
   "version": "0.1.6",
   "requiresMoss": ">=0.1.0, <1.0.0",

@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "meals",
   "name": "Meals",
-  "description": "Private kitchen and household for meal planning, with meal plans written day by day in the background, under the host's approval rules. Shopping lists, the pantry, cooking a meal, ratings, undo and the food log work through chat, and a background job estimates each logged meal. Recipes beyond plans and the wider pantry maths are not part of this package yet. The Plan, Shopping list, Pantry, Household and Log screens work from any signed-in device; the Household, Log and settings screens, and the swap, move, eaters, text and new plan pages, work there too.",
+  "description": "Meal plans, a shopping list, your pantry and a food log for the whole household.",
   "publisher": "Moss",
   "version": "0.3.2",
   "requiresMoss": ">=0.1.0, <1.0.0",

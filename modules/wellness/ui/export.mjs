@@ -278,7 +278,7 @@ export function openExportDialog({ api, save, today = browserToday(), returnFocu
     }
     if (statusFailed) {
       return {
-        body: empty("Couldn't check your export", "alert"),
+        body: empty("Your export could not be loaded", "alert"),
         foot: [cancel(), button("Try again", { onclick: () => void poll() })]
       };
     }
@@ -288,7 +288,7 @@ export function openExportDialog({ api, save, today = browserToday(), returnFocu
           "div",
           { role: "status" },
           empty("Your export is ready"),
-          downloadFailed ? problem("Couldn't download the export. Try again.") : null
+          downloadFailed ? problem("The export could not be downloaded. Try again.") : null
         ),
         foot: [
           again(),

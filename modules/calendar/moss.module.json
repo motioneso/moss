@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "calendar",
   "name": "Calendar",
-  "description": "Calendar cached-event screens and draft tools; signed-in HTTPS Calendar pages; provider execution and full shell composition remain incomplete.",
+  "description": "Your calendars in day, week and month views, with time Moss holds for you.",
   "publisher": "Moss",
   "version": "0.35.5",
   "requiresMoss": ">=0.1.0, <1.0.0",

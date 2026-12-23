@@ -293,7 +293,7 @@ fn Matches(state: State) -> impl IntoView {
             if data.loading { return view! {<Loading text="Loading suggested matches"/>}.into_any(); }
             if data.error { return ().into_any(); }
             let pending: Vec<_> = data.value.unwrap_or_default().into_iter().filter(|c| c.status == "pending").collect();
-            if pending.is_empty() { return view! {<p class="jds-hint">"Nothing to review."</p>}.into_any(); }
+            if pending.is_empty() { return view! {<p class="jds-hint">"Nothing to review"</p>}.into_any(); }
             view! {<ul class="jds-rows">{pending.into_iter().map(|candidate| view! {<MatchRow state candidate/>}).collect_view()}</ul>}.into_any()
         }}
     </section>}

@@ -173,7 +173,7 @@ export function homeScreen(ctx) {
       );
     if (!list.items.length)
       return s.query.trim() || s.typeId
-        ? empty("No meetings match this search.")
+        ? empty("No meetings match")
         : empty(
             "No meetings yet",
             "",

@@ -69,7 +69,7 @@ function match(d, v) {
             `<li><label class="fnm-pick"><input type="radio" name="tx" data-field="transactionId" value="${esc(t.id)}"${t.id === d.transactionId ? " checked" : ""}><span class="jds-rows__main"><span class="jds-rows__title">${esc(t.name)}</span><span class="jds-rows__detail">${esc(shortDayLabel(t.date))}</span></span><span class="jds-rows__figure">${formatCents(t.amountCents, v.isoCurrency)}</span></label></li>`
         )
         .join("")}</ul>`
-    : `<p class="jds-hint">No posted charges near this date.</p>`;
+    : `<p class="jds-hint">No posted charges near this date</p>`;
   const body = `<p>Which charge paid ${esc(o?.name ?? "this bill")}?</p>${rows}${error(d)}`;
   return dialogHtml({ title: "Match posted", body, footer: foot(d, "Match", "dialog-save") });
 }

@@ -54,11 +54,7 @@ for (const [name, width] of [
   await frame.locator("#meeting-history-search").fill("zzzznothing");
   await page.waitForTimeout(1500);
   body = await text();
-  check(
-    `${name} empty search says so`,
-    body.includes("No meetings match this search."),
-    body.slice(0, 300)
-  );
+  check(`${name} empty search says so`, body.includes("No meetings match"), body.slice(0, 300));
   await frame.locator("#meeting-history-search").fill("");
   await page.waitForTimeout(1500);
 

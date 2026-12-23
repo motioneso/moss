@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "email",
   "name": "Email",
-  "description": "Keeps the cached mail messages that Connectors fills in, and the Email settings for briefings, task capture and drafted replies. It never contacts a mail service.",
+  "description": "Lets Moss read your mail for briefings, find tasks in it and draft replies.",
   "publisher": "Moss",
   "version": "0.5.7",
   "requiresMoss": ">=0.1.0, <1.0.0",

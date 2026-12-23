@@ -659,7 +659,7 @@ try {
   await frame.getByLabel("Prep tasks", { exact: true }).selectOption("auto");
   await frame
     .getByRole("alert")
-    .filter({ hasText: "Could not save calendar briefing settings" })
+    .filter({ hasText: "That could not be saved" })
     .waitFor({ timeout: 120000 });
   assert.equal(await frame.getByLabel("Prep tasks", { exact: true }).inputValue(), "off");
   await context.setOffline(false);

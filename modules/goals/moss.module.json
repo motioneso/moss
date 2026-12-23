@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "goals",
   "name": "Goals",
-  "description": "Private long-running goals and evidence, with five chat tools under the host's approval rules and an active-goals data call for Today. The Today screen shows active goals. A saved goal is copied into Moss's memory, and an archived or removed goal is forgotten there.",
+  "description": "Long-running goals with the evidence behind them, shown on Today.",
   "publisher": "Moss",
   "version": "0.1.6",
   "requiresMoss": ">=0.1.0, <1.0.0",

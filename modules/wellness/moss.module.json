@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "wellness",
   "name": "Wellness",
-  "description": "Private mood check-ins, medications with their schedules and dose records, therapy notes, a selective export of check-ins and therapy notes, and the choice of whether the assistant may use them. Insights worked out in code, two assistant tools that answer only while assistant access is on, and the choice of whether the assistant may use them.",
+  "description": "Mood check-ins, medications and therapy notes, private to you.",
   "publisher": "Moss",
   "version": "0.1.2",
   "requiresMoss": ">=0.1.0, <1.0.0",

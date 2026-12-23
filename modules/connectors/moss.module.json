@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "connectors",
   "name": "Connectors",
-  "description": "Keeps the mail and calendar connections of each account, their sign-in secrets and the Email and Calendar permissions. Gmail and Google Calendar connect through Connect Google. Existing Gmail app-password accounts keep syncing until Google connects, then stop. Yahoo, Proton Bridge, iCloud and Fastmail mail also connect with an app password and use IMAP IDLE push. Outlook calendar syncing reads the Outlook web page through a dedicated browser, calendar only and read-only. Outlook mail and sign-in are not part of this package yet.",
+  "description": "Connects your mail and calendar accounts and controls what Moss may do with them.",
   "publisher": "Moss",
   "version": "0.7.7",
   "requiresMoss": ">=0.1.0, <1.0.0",

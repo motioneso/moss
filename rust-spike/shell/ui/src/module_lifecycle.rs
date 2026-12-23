@@ -159,9 +159,9 @@ pub fn ModuleLifecycleScreen(restore: bool) -> impl IntoView {
                         </select></Field>
                         {move || snapshots.get().into_iter().find(|s|s.id==selected.get()).map(|s|view!{
                             <div><div class="catalog-row"><strong>"Available until"</strong><span>{crate::dates::day(&s.expires)}</span></div><div class="catalog-row"><strong>"Restores"</strong><span>{format!("{} {} · All accounts",s.name,s.version)}</span></div><div class="catalog-row"><strong>"Replaces"</strong><span>{format!("Current {} data",name)}</span></div></div>
-                            {(!available(&s)).then(||view!{<p class="jds-hint" role="status">"This snapshot is not available."</p>})}
+                            {(!available(&s)).then(||view!{<p class="jds-hint" role="status">"This snapshot is not available"</p>})}
                         })}
-                        {snapshots.get_untracked().is_empty().then(||view!{<p class="jds-hint" role="status">"No snapshots available."</p>})}
+                        {snapshots.get_untracked().is_empty().then(||view!{<p class="jds-hint" role="status">"No snapshots yet"</p>})}
                     }.into_any()}else{view!{
                         <section class="catalog-dialog-section"><h3>"Keep the data"</h3><div class="catalog-actions"><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|submit.run(false))>{format!("Remove {}",name)}</Button></div></section>
                         <section class="catalog-dialog-section"><h3>"Delete the data too"</h3><p>"All accounts. A snapshot stays for 30 days."</p><Field><FormLabel control_id="delete-name">{format!("Type {}",name)}</FormLabel><input id="delete-name" class="jds-input" autocomplete="off" disabled=pending prop:value=move ||typed.get() on:input=move |e|typed.set(event_target_value(&e))/></Field>

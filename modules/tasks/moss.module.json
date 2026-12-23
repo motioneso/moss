@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "tasks",
   "name": "Tasks",
-  "description": "Tasks component with package screens for lists, priority views, task editing, subtasks, tags, activity, focus, at-risk, overdue and summary reads. Full legacy parity remains unfinished.",
+  "description": "Lists, priorities, due dates and subtasks, with tasks Moss suggests.",
   "publisher": "Moss",
   "version": "0.1.13",
   "requiresMoss": ">=0.1.0, <1.0.0",

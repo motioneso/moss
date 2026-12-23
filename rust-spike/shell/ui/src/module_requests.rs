@@ -41,7 +41,7 @@ pub fn RequestsPanel(admin: bool) -> impl IntoView {
         {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}
         {move ||match rows.get() {
             None=>().into_any(),
-            Some(Err(_))=>view!{<p class="jds-hint jds-hint--error" role="alert">"Couldn't read the requests. Check again."</p>}.into_any(),
+            Some(Err(_))=>view!{<p class="jds-hint jds-hint--error" role="alert">"Requests could not be loaded. "<Button variant=ButtonVariant::Link on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></p>}.into_any(),
             Some(Ok(mut list))=>{
                 list.requests.sort_by_key(|r|r.status!="pending");
                 view!{

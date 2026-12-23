@@ -83,8 +83,7 @@ export function devicesSection({ api, draw, linked = false }) {
     const problem = s.problem
       ? `<p role="alert" class="jds-hint jds-hint--error">${esc(s.problem)}</p>`
       : "";
-    if (!s.list.length)
-      return `${problem}<p class="jds-hint">No devices linked. Open Trail Marker on a Mac or phone to link it.</p>`;
+    if (!s.list.length) return `${problem}<p class="jds-hint">No devices linked</p>`;
     return `${s.notice ? `<p class="jds-hint" role="status">${esc(s.notice)}</p>` : ""}${problem}<ul class="jds-rows">${s.list.map(row).join("")}</ul>`;
   }
 
@@ -120,7 +119,7 @@ export function devicesSection({ api, draw, linked = false }) {
       r.error =
         error?.status === 404
           ? "That device is no longer linked."
-          : "Couldn’t save the name. Try again.";
+          : "That could not be saved. Try again.";
     }
     draw();
   }

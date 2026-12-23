@@ -77,7 +77,7 @@ export function medCard(state) {
     parts.push(
       alert(
         "That dose may not have saved",
-        m.checkFailed ? "Couldn't check saved doses." : "",
+        m.checkFailed ? "Saved doses could not be loaded." : "",
         "prn-check",
         "Check saved doses",
         m.checking
@@ -88,7 +88,7 @@ export function medCard(state) {
     const what = m.failed.status === "prn" ? "an as-needed dose" : m.failed.status;
     parts.push(
       alert(
-        `Couldn't save this dose as ${what}`,
+        `The dose could not be saved as ${what}`,
         "",
         "dose-retry",
         "Try again",

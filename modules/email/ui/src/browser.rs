@@ -117,10 +117,10 @@ pub fn EmailSettings() -> impl IntoView {
             })}
             {move || refresh_failed.get().then(|| view! {
                 <p class="jds-hint jds-hint--error" role="alert">
-                    "Email settings could not be refreshed. Showing the last saved choices."</p>
+                    "Email settings could not be refreshed"</p>
             })}
             {move || save_failed.get().then(|| view! {
-                <p class="jds-hint jds-hint--error" role="alert">"Could not save email settings. Try again."</p>
+                <p class="jds-hint jds-hint--error" role="alert">"That could not be saved. Try again."</p>
             })}
             {move || settings.get().map(|value| view! {
                 <SettingsForm

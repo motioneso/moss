@@ -50,8 +50,8 @@ export function linkDialog({ api, onLinked }) {
       );
     else if (s.phase === "failed")
       host.innerHTML = frame(
-        "Couldn’t check the request",
-        `<p role="alert" class="jds-hint jds-hint--error">Something went wrong. Try again.</p>`,
+        "The request could not be checked",
+        `<p role="alert" class="jds-hint jds-hint--error">Check your connection, then try again.</p>`,
         `${btn("Close", "link-close", { variant: "quiet" })}${btn("Try again", "link-retry", { id: "link-retry" })}`
       );
     else {

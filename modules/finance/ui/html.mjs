@@ -33,7 +33,8 @@ export const sectionHead = (title, meta = "", { rule = true } = {}) =>
 export const eyebrow = (text) =>
   `<span class="jds-eyebrow jds-eyebrow--strong">${esc(text)}</span>`;
 
-export const note = (variant, text) => `<p class="jds-note jds-note--${variant}">${esc(text)}</p>`;
+export const note = (variant, text) =>
+  `<p class="jds-hint${variant === "danger" || variant === "warning" ? " jds-hint--error" : ""}" role="${variant === "danger" ? "alert" : "status"}">${esc(text)}</p>`;
 
 export const emptyState = (title, body = "", actions = "") =>
   `<div class="jds-empty"><div class="jds-empty__title">${esc(title)}</div>${body ? `<div class="jds-empty__sub">${esc(body)}</div>` : ""}${actions ? `<div class="jds-empty__actions">${actions}</div>` : ""}</div>`;

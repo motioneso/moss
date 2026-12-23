@@ -126,7 +126,7 @@ fn failed_ask_first_save_shows_error_under_section_and_keeps_saved_state() {
     }
     .to_html();
     assert!(html.contains("role=\"alert\""), "{html}");
-    assert!(html.contains("Could not save your ask-first choice"), "{html}");
+    assert!(html.contains("That could not be saved"), "{html}");
     // Both switches remain checked (the saved state).
     assert_eq!(html.matches("checked").count(), 2, "{html}");
 }

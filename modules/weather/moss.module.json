@@ -4,7 +4,7 @@
   "name": "Weather",
   "publisher": "Moss",
   "version": "0.1.2",
-  "description": "Shows today's weather and an hourly forecast for each person's saved place. With no saved place it guesses from where the request came from, then from the saved time zone. Each person's place and unit stay private account preferences. Outside services are Open-Meteo for forecasts and place search, Nominatim to name a browser position, and ipwho.is for the address guess. Forecasts are shared by everyone on the install and held for 30 minutes, with no person or place name. The package also serves the Weather settings screen and a visual hourly forecast screen.",
+  "description": "Today's weather and an hourly forecast for your place.",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",

@@ -124,7 +124,7 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
         <section class="jds-setting-section"><h2 class="jds-setting-section__title">"What it can touch"</h2>
             {if module.permissions.is_empty() {view!{<p class="jds-hint">"No extra permissions"</p>}.into_any()} else {view!{<ul class="catalog-touch">{module.permissions.into_iter().map(|p|view!{<li>{p}</li>}).collect_view()}</ul>}.into_any()}}
         </section>
-        <section class="jds-setting-section"><h2 class="jds-setting-section__title">"What’s new"</h2><p class="catalog-changelog">{if module.changelog.is_empty(){"No release notes".into()}else{module.changelog}}</p></section>
+        <section class="jds-setting-section"><h2 class="jds-setting-section__title">"What’s new"</h2>{if module.changelog.is_empty(){view!{<p class="jds-hint">"No release notes yet"</p>}.into_any()}else{view!{<p class="catalog-changelog">{module.changelog}</p>}.into_any()}}</section>
         <section class="jds-setting-section"><h2 class="jds-setting-section__title">"Recently"</h2>
             {if module.activity.is_empty(){view!{<p class="jds-hint">"No recent activity"</p>}.into_any()}else{view!{<ul class="jds-rows">{module.activity.into_iter().map(|a|view!{<li><span class="jds-rows__main"><span class="jds-rows__title">{a.label}</span><span class="jds-rows__detail">{a.source}</span></span><span class="jds-rows__detail">{crate::dates::day(&a.at)}</span></li>}).collect_view()}</ul>}.into_any()}}
         </section>

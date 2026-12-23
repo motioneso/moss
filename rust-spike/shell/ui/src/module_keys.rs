@@ -19,7 +19,7 @@ struct Keys {
 }
 
 async fn save(module: &str, key: &Key, value: String) -> Result<Vec<Key>, String> {
-    let failed = || "Couldn't save that. The old value is still in place.".to_string();
+    let failed = || "That could not be saved. Try again.".to_string();
     let response = Request::put(&format!(
         "/api/modules/{module}/keys/{}/{}",
         key.credential, key.field

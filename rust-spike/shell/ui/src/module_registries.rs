@@ -77,7 +77,7 @@ pub fn RegistriesPage() -> impl IntoView {
             None=>view!{<p class="jds-load" role="status">"Checking registries"</p>}.into_any(),
             Some(Err(_))=>view!{<EmptyState title="Registries could not be loaded"><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
             Some(Ok(list))=>view!{
-                {list.registries.is_empty().then(||view!{<p class="jds-hint">"No extra registries."</p>})}
+                {list.registries.is_empty().then(||view!{<p class="jds-hint">"No extra registries"</p>})}
                 {list.registries.clone().into_iter().map(|r|{
                     let to_remove=r.id.clone();let to_confirm=r.clone();
                     view!{<article class="catalog-row" data-registry=r.id><div><strong>{r.name.clone()}</strong><p class="jds-caption">{if r.confirmed {"Root confirmed"}else{"Awaiting fingerprint confirmation"}}</p></div><div class="catalog-actions"><Badge tone=if r.health=="healthy"{BadgeTone::Forest}else{BadgeTone::Amber}>{match r.health.as_str(){"healthy"=>"Healthy","expired"=>"Expired",_=>"Offline"}}</Badge>{(!r.confirmed).then(||view!{<Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|staged.set(Some(to_confirm.clone())))>"Confirm fingerprint"</Button>})}<Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|remove.run(to_remove.clone()))>"Remove"</Button></div></article>}

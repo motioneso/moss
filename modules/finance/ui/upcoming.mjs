@@ -76,9 +76,11 @@ function suggestionRow(s, view, busy) {
   return `<li><div class="jds-rows__main"><strong class="jds-rows__title">${esc(s.name)}</strong><span class="jds-rows__detail">${esc(`${cadenceLabel(s.cadence)} · last ${shortDayLabel(s.lastDate)} · next ${shortDayLabel(s.nextDate)} · ${s.accountName ?? ""}`)}</span></div><span class="jds-rows__figure">${formatCents(s.amountCents, view.isoCurrency)}</span><div class="jds-rows__actions">${button("Add as a bill", { act: "sug-add", extra })}${button("Dismiss", { act: "sug-dismiss", variant: "quiet", extra })}</div></li>`;
 }
 
+const hasBills = (v) => v.plans.length > 0 || v.occurrences.length > 0;
+
 export const upcomingActions = (s) =>
   s.data && !s.data.setupRequired && !s.error
-    ? `${s.blocked ? button("Check saved bills", { act: "bill-reload" }) : ""}${button("Add a bill", { act: "bill-add", variant: "primary", disabled: s.busy })}`
+    ? `${s.blocked ? button("Check saved bills", { act: "bill-reload" }) : ""}${hasBills(s.data) ? button("Add a bill", { act: "bill-add", variant: "primary", disabled: s.busy }) : ""}`
     : "";
 
 export function upcomingView(s) {
@@ -104,11 +106,10 @@ export function upcomingView(s) {
             `<section class="fnm-week"><h3 class="jds-eyebrow">${esc(w.label)}</h3><ul class="jds-rows">${w.items.map((o) => row(o, v, busy)).join("")}</ul></section>`
         )
         .join("")
-    : `<p class="jds-hint">Nothing due in ${esc(monthLabel(s.month))}.</p>`;
-  const bills =
-    v.plans.length === 0 && v.occurrences.length === 0
-      ? emptyState("No bills yet", "", addBtn)
-      : `<section>${sectionHead("Bills due", `${money(totals.due)} due · ${money(totals.paid)} paid · ${money(totals.toGo)} to go`)}<div class="fnm-weeks">${list}</div></section>`;
+    : `<p class="jds-hint">Nothing due in ${esc(monthLabel(s.month))}</p>`;
+  const bills = !hasBills(v)
+    ? emptyState("No bills yet", "", addBtn)
+    : `<section>${sectionHead("Bills due", `${money(totals.due)} due · ${money(totals.paid)} paid · ${money(totals.toGo)} to go`)}<div class="fnm-weeks">${list}</div></section>`;
   const sug = s.suggestions?.length
     ? `<section>${sectionHead("Suggested bills")}<ul class="jds-rows">${s.suggestions.map((x) => suggestionRow(x, v, busy)).join("")}</ul></section>`
     : "";

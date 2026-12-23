@@ -24,11 +24,11 @@
     try {
       res = await fetch(`/api/me/export/status/${id}`, { credentials: "same-origin" });
     } catch {
-      note("Couldn't check your export.");
+      note("Your export could not be loaded");
       return;
     }
     if (res.status === 404) return forget();
-    if (!res.ok) return note("Couldn't check your export.");
+    if (!res.ok) return note("Your export could not be loaded");
     note("");
     const job = await res.json();
     const late = job.expiresAt && Date.parse(job.expiresAt) <= Date.now();
@@ -48,7 +48,7 @@
   async function start() {
     note("");
     const res = await fetch("/api/me/export", { method: "POST", credentials: "same-origin" });
-    if (!res.ok) return note("Couldn't start the export.");
+    if (!res.ok) return note("The export could not be started");
     const { jobId } = await res.json();
     try {
       localStorage.setItem(KEY, jobId);

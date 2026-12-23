@@ -367,11 +367,30 @@ async function saveDialog() {
     state.dialog = null;
     state.tx.data = null;
     await loadAccounts();
+    if (state.tab === "transactions") await loadTransactions();
   } catch (error) {
     d.busy = false;
     d.error = error?.detail || "That could not be saved. Try again.";
     render();
   }
+}
+
+/** Without an account id the dialog asks which manual account the transaction belongs to. */
+async function openAddEntry(id) {
+  if (!state.acct.data) await loadAccounts();
+  const manual = (state.acct.data?.accounts ?? []).filter(
+    (a) => a.source === "manual" && !a.archivedAt
+  );
+  const account = manual.find((a) => a.accountId === id) ?? (id ? null : manual[0]);
+  if (!account || !(await ensureContext())) return goTab("accounts");
+  state.dialog = {
+    kind: "entry",
+    accountId: account.accountId,
+    accountName: account.name,
+    isoCurrency: account.isoCurrency,
+    ...(id ? {} : { accounts: manual })
+  };
+  render();
 }
 
 function openAddAccount() {
@@ -498,21 +517,8 @@ root.addEventListener("click", (event) => {
     case "add-account":
       return openAddAccount();
     case "add-entry":
-    case "go-add-entry": {
-      const id = target.dataset.account;
-      const account = (state.acct.data?.accounts ?? []).find((a) => a.accountId === id);
-      if (!account) return goTab("accounts");
-      return void ensureContext().then((ok) => {
-        if (!ok) return goTab("accounts");
-        state.dialog = {
-          kind: "entry",
-          accountId: id,
-          accountName: account.name,
-          isoCurrency: account.isoCurrency
-        };
-        render();
-      });
-    }
+    case "go-add-entry":
+      return void openAddEntry(target.dataset.account);
     case "dialog-close":
       state.dialog = null;
       return render();

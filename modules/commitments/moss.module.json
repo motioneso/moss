@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "commitments",
   "name": "Commitments",
-  "description": "Moss reads your email and chats and suggests things you said you would do. You review each suggestion and mark it done or dismiss it.",
+  "description": "Finds the things you said you would do in email and chat, for you to accept or dismiss.",
   "publisher": "Moss",
   "version": "0.1.4",
   "requiresMoss": ">=0.1.0, <1.0.0",

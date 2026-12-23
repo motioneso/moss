@@ -137,7 +137,10 @@ function filterPanel(d, s) {
 }
 
 export const transactionsActions = (s) =>
-  s.data ? button("Add transaction", { act: "go-add-entry", variant: "primary" }) : "";
+  s.data &&
+  (s.data.transactions.length || s.view === "look" || s.search.trim() || filterCount(s.filters))
+    ? button("Add transaction", { act: "go-add-entry", variant: "primary" })
+    : "";
 
 export function toolbar(s, d) {
   const n = filterCount(s.filters);
@@ -188,7 +191,7 @@ export function transactionsView(s) {
         : "";
     body = `${confirmAll}<div class="fnm-desktop-only">${table(d, s)}</div><div class="fnm-phone-only">${phoneRows(d, s)}</div><div class="fnm-spread"><span class="jds-hint">${d.transactions.length} of ${d.totalCount} transactions</span>${more}</div>`;
   }
-  return `${head}${s.message ? `<p role="alert" class="jds-hint">${esc(s.message)}</p>` : ""}<div class="fnm-block fnm-block--tight">${body}</div>`;
+  return `${head}${s.message ? `<p role="alert" class="jds-hint jds-hint--error">${esc(s.message)}</p>` : ""}<div class="fnm-block fnm-block--tight">${body}</div>`;
 }
 
 export { PAGE, monthLabel, icons };

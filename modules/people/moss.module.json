@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "people",
   "name": "People & Context",
-  "description": "People settings and legacy data component. Installed application and device qualification remain open.",
+  "description": "The people in your life and the context Moss should know about them.",
   "publisher": "Moss",
   "version": "0.1.2",
   "requiresMoss": ">=0.1.0, <1.0.0",

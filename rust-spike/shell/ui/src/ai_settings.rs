@@ -191,7 +191,7 @@ pub fn AiSettings() -> impl IntoView {
                         <Button kind=ButtonType::Submit variant=ButtonVariant::Secondary disabled=pending>"Add and check"</Button>
                     </form>
                 </Show>
-                <Show when=move ||settings.get().is_some_and(|s|s.can_add_provider && !s.credential_storage_ready)><p class="jds-hint">"AI connections aren't available on this install yet."</p></Show>
+                <Show when=move ||settings.get().is_some_and(|s|s.can_add_provider && !s.credential_storage_ready)><p class="jds-hint">"AI connections are not available on this server"</p></Show>
                 <Show when=move ||settings.get().is_some_and(|s|!s.can_add_provider)><p class="jds-hint">"Ask an administrator to add a provider."</p></Show>
             </section>
             <section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"Chat"</h2></div>

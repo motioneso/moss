@@ -4,7 +4,7 @@
   "name": "Briefings",
   "publisher": "Moss",
   "version": "0.1.6",
-  "description": "Keeps each person's briefing definitions and past runs, private to the owner. A definition can be shared. Saving a definition sets or removes its scheduled run in the person's time zone, and the list moves run times after a time zone change. A manual or scheduled run saves a dated briefing and, for a scheduled run, tells the person once. A run now reads the person's own open tasks, finished tasks, calendar and mail summaries through those modules, and shows a visible gap for any source that is missing, empty, cut short or not signed in. Chat of the day, commitments, saved priorities and outside contributions have no source yet and show as gaps. A morning run writes its text through the configured model, with calendar and mail signals, suggested-task rows and an email catch-up beside it, and keeps a plain digest when the model is unavailable. Evening and weekly runs are written through the model too. Chat can re-run the person's own briefing after approval and check how a run is going. The package serves the briefing settings and the briefing reader screens.",
+  "description": "A morning, evening and weekly read on your day, drawn from your tasks, calendar and mail.",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "callLimitMs": 30000,
   "fuelLimit": 200000000,

@@ -117,7 +117,7 @@ export function renderSettings(root, { api }) {
               ? h(
                   "span",
                   { class: "jds-hint jds-hint--error", role: "alert" },
-                  "Couldn't save. Try again."
+                  "That could not be saved. Try again."
                 )
               : null
           ),

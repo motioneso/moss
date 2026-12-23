@@ -164,7 +164,7 @@ pub fn AskFirstSection(
             }).collect_view()}
             {save_failed.then(|| view! {
                 <p class="jds-hint jds-hint--error" role="alert">
-                    "Could not save your ask-first choice. Try again."
+                    "That could not be saved. Try again."
                 </p>
             })}
         </Section>

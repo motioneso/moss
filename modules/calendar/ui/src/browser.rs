@@ -415,7 +415,7 @@ fn Settings(state: State) -> impl IntoView {
     view! {<main class="jds-page jds-page--settings calendar-settings">
         {move||(state.loading.get()!=Refresh::Idle && state.briefing.get()==Value::Null).then(||view!{<p class="jds-load" role="status">"Loading settings"</p>})}
         {move||state.failed.get().then(||view!{<ReadFailure settings_page=true retained=state.briefing.get()!=Value::Null on_retry=Callback::new(move |_|state.refresh(true))/>})}
-        {move||state.briefing_failed.get().then(||view!{<p class="jds-hint jds-hint--error" role="alert">"Could not save. Your last saved choices are shown."</p>})}
+        {move||state.briefing_failed.get().then(||view!{<p class="jds-hint jds-hint--error" role="alert">"That could not be saved. Try again."</p>})}
         {move||(state.briefing.get()!=Value::Null).then(||view!{
             <Section title="Briefings">
                 <div class="jds-setting jds-setting--stack">

@@ -49,7 +49,7 @@ export function renderTherapyNotes(root, { api, locale = {} }) {
       if (textarea.value.trim() === text) textarea.value = "";
       await refresh();
     } catch {
-      problem.textContent = "Couldn't save that note. Try again.";
+      problem.textContent = "That could not be saved. Try again.";
       problem.hidden = false;
     } finally {
       saving = false;
@@ -63,7 +63,7 @@ export function renderTherapyNotes(root, { api, locale = {} }) {
       await api.call("DELETE", `/wellness/therapy-notes/${encodeURIComponent(id)}`);
       await refresh();
     } catch {
-      problem.textContent = "Couldn't remove that note. Try again.";
+      problem.textContent = "That could not be removed. Try again.";
       problem.hidden = false;
     }
   }

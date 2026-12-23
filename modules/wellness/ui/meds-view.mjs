@@ -161,7 +161,7 @@ export function listView(m) {
   if (m.loading && !m.items.length) return loading("Loading medication");
   if (m.loadError) return problem("Medication could not be loaded", "med-reload");
   const failed = m.removeFailed
-    ? `<p class="jds-hint jds-hint--error" role="alert">Couldn't remove that medication. Try again.</p>`
+    ? `<p class="jds-hint jds-hint--error" role="alert">That could not be removed. Try again.</p>`
     : "";
   return `${failed}${m.items.length ? `<ul class="jds-rows jds-rows--inline">${m.items.map(medRow).join("")}</ul>` : ""}`;
 }

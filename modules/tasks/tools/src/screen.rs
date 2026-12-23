@@ -113,7 +113,7 @@ pub fn render_settings() -> String {
                 <p id="task-settings-loading" class="jds-hint" role="status">"Loading settings"</p>
                 <p id="task-settings-saving" class="jds-hint" hidden role="status">"Saving"</p>
                 <p id="task-settings-saved" class="jds-hint" hidden role="status">"Saved."</p>
-                <p id="task-settings-save-error" class="jds-hint jds-hint--error" hidden role="alert">"Could not save. Your last saved choice is shown. Try again."</p>
+                <p id="task-settings-save-error" class="jds-hint jds-hint--error" hidden role="alert">"That could not be saved. Try again."</p>
                 <div id="task-settings-load-error" class="tasks-notice" hidden role="alert">
                     <p id="task-settings-load-message" class="jds-hint jds-hint--error"></p>
                     <span id="retry-task-settings"><Button variant=ButtonVariant::Link>"Try again"</Button></span>

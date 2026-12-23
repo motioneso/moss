@@ -108,6 +108,10 @@
   margin-block: var(--space-4) var(--space-2);
 }
 
+/* A stepper that leads the row lines its chevron up with the page edge. */
+.jds-toolbar > .jds-stepper:first-child {
+  margin-inline-start: calc(-1 * var(--space-3));
+}
 /* Underline tabs across the page, with the current view's actions at the end. */
 .jds-tabbar {
   display: flex;
@@ -137,11 +141,14 @@
   }
   .jds-tabbar__actions {
     justify-content: flex-end;
-    padding: var(--space-3) 0;
+    padding: var(--space-3) 0 0;
     border-top: 1px solid var(--border-strong);
   }
   .jds-tabbar:has(.jds-tabbar__actions) {
     border-bottom: 0;
+  }
+  .jds-tabbar:has(.jds-tabbar__actions) + .jds-toolbar {
+    margin-block-start: 0;
   }
 }
 

@@ -27,9 +27,7 @@ export function taskSettings({ api }) {
       accept(await api("GET", "/tasks/agency-auto-execute"));
     } catch {
       $("task-settings-load-message").textContent =
-        confirmed === null
-          ? "Task settings could not be loaded."
-          : "Task settings could not be refreshed. Your last saved choice is shown.";
+        confirmed === null ? "Settings could not be loaded." : "Settings could not be refreshed.";
       $("task-settings-load-error").hidden = false;
     } finally {
       pending = false;
