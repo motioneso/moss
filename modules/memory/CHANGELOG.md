@@ -3,6 +3,9 @@
 ## 0.1.3
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
+- Memory uses the shared tabs, rows and dialogs. A memory opens in a dialog on every screen size, and adding, correcting, replacing, marking stale and forgetting are dialogs too.
+- Search keeps your place while results load, and a search with no results offers to clear the filters.
+- The Search model page offers the model that runs on this server and shows its download.
 
 ## 0.1.2
 

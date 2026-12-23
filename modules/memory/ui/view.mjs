@@ -22,250 +22,304 @@ const STATUS = {
   active: ["Active", "forest"],
   stale: ["Stale", "amber"],
   conflicting: ["Conflicting", "amber"],
-  superseded: ["Superseded", "neutral"],
+  superseded: ["Replaced", "neutral"],
   expired: ["Expired", "neutral"],
   rejected: ["Rejected", "neutral"]
 };
-const PIN =
-  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 7 3 3H7l3-3z"/></svg>';
+const icon = (path, size = 16) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const PIN = icon('<path d="M12 17v5M9 3h6l-1 7 3 3H7l3-3z"/>', 14);
+const CROSS = icon('<path d="M18 6 6 18M6 6l12 12"/>');
+const TICK =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg>';
 
-export function shortDate(iso) {
+/** "Nov 1", with the year when it is not this one. A `day` is a calendar date, so it never shifts. */
+export function shortDate(iso, { day = false, now = new Date() } = {}) {
   const date = new Date(iso);
   if (!iso || Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return date.toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "short",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    ...(day ? { timeZone: "UTC" } : {})
+  });
 }
 const badge = (text, tone) => `<span class="jds-badge jds-badge--${tone}">${esc(text)}</span>`;
 export const sourceName = (fact) => SOURCES[fact.sources?.[0]?.sourceKind] ?? "Unknown";
 export const kindName = (fact) => KINDS[fact.recordKind] ?? fact.recordKind;
 export const factTitle = (fact) => fact.objectText || fact.predicate || "Memory";
+const isLive = (fact) => ["active", "stale", "conflicting"].includes(fact.status);
+const isSure = (fact) => fact.confidenceTier === "confirmed";
+const line = (...parts) => parts.filter(Boolean).map(esc).join(" · ");
 
-function factBadges(fact) {
+const btn = (label, act, tone = "secondary", { size = "sm", id = "", disabled = false } = {}) =>
+  `<button type="button" class="jds-btn jds-btn--${tone}${size ? ` jds-btn--${size}` : ""}" data-act="${act}"${
+    id ? ` id="${id}"` : ""
+  }${disabled ? " disabled" : ""}>${label}</button>`;
+const menuItem = (label, act) =>
+  `<button type="button" role="menuitem" tabindex="-1" data-act="${act}">${label}</button>`;
+const row = (title, detail, end, attrs = "") =>
+  `<li${attrs}><div class="jds-rows__main"><span class="jds-rows__title">${title}</span><span class="jds-rows__detail">${detail}</span></div>${end}</li>`;
+
+/** A row carries a mark only when the memory is not plain, active and confirmed. */
+function rowMarks(fact) {
   const [label, tone] = STATUS[fact.status] ?? [fact.status, "neutral"];
-  const pin = fact.pinned ? `<span class="pin" title="Pinned">${PIN}</span>` : "";
-  const sure =
-    fact.status === "active" || fact.status === "stale" || fact.status === "conflicting"
-      ? fact.confidenceTier === "confirmed"
-        ? badge("Confirmed", "pine")
-        : badge("Unconfirmed", "outline")
-      : "";
-  return `${pin}${badge(label, tone)}${sure}`;
+  const pin = fact.pinned
+    ? `<span class="memory-pin" role="img" aria-label="Pinned" title="Pinned">${PIN}</span>`
+    : "";
+  const mark =
+    fact.status !== "active"
+      ? badge(label, tone)
+      : isSure(fact)
+        ? ""
+        : badge("Unconfirmed", "outline");
+  return pin || mark ? `<div class="jds-rows__actions">${pin}${mark}</div>` : "";
 }
 
-export function factRows(facts, selected) {
-  return facts
+export function factRows(facts) {
+  return `<ul class="jds-rows jds-rows--inline">${facts
     .map(
       (fact) =>
-        `<div class="row" role="button" tabindex="0" data-fact="${esc(fact.id)}"${
-          fact.id === selected ? ' aria-current="true"' : ""
-        }><div><p>${esc(factTitle(fact))}</p><small>${esc(sourceName(fact))} &middot; ${esc(
+        `<li><button type="button" class="jds-rows__main" aria-haspopup="dialog" id="fact-${esc(
+          fact.id
+        )}" data-fact="${esc(fact.id)}"><span class="jds-rows__title">${esc(
+          factTitle(fact)
+        )}</span><span class="jds-rows__detail">${line(
+          kindName(fact),
+          sourceName(fact),
           shortDate(fact.createdAt)
-        )}</small></div><div class="meta">${factBadges(fact)}</div></div>`
+        )}</span></button>${rowMarks(fact)}</li>`
     )
-    .join("");
+    .join("")}</ul>`;
 }
 
 export function historyRows(facts, dismissed) {
-  const old = facts.map((fact) => {
-    const [label, tone] = STATUS[fact.status] ?? [fact.status, "neutral"];
-    return `<div class="row quiet"><div><p>${esc(factTitle(fact))}</p><small>${esc(
-      shortDate(fact.updatedAt)
-    )}</small></div><div class="meta">${badge(label, tone)}</div></div>`;
-  });
-  const gone = dismissed.map(
-    (item) =>
-      `<div class="row quiet"><div><p>${esc(item.title)}</p><small>Suggestion &middot; ${esc(
-        shortDate(item.createdAt)
-      )}</small></div><div class="meta">${badge(
-        item.status === "suppressed" ? "Never suggest" : "Dismissed",
-        "neutral"
-      )}</div></div>`
-  );
-  return [...old, ...gone].join("");
+  const end = (label, tone) => `<div class="jds-rows__actions">${badge(label, tone)}</div>`;
+  const rows = [
+    ...facts.map((fact) =>
+      row(
+        esc(factTitle(fact)),
+        line(kindName(fact), shortDate(fact.updatedAt)),
+        end(...(STATUS[fact.status] ?? [fact.status, "neutral"]))
+      )
+    ),
+    ...dismissed.map((item) =>
+      row(
+        esc(item.title),
+        line("Suggestion", shortDate(item.createdAt)),
+        end(item.status === "suppressed" ? "Never suggest" : "Dismissed", "neutral")
+      )
+    )
+  ];
+  return rows.length ? `<ul class="jds-rows jds-rows--inline">${rows.join("")}</ul>` : "";
 }
 
 export function reviewRows(items) {
-  return items
-    .map((item) => {
-      const kind = KINDS[item.recordKind] ?? "Memory";
-      const why = item.provenance === "volunteered" ? "You said this" : "Moss noticed this";
-      return `<div class="row quiet" data-candidate="${esc(item.id)}"><div><p>${esc(
-        item.title
-      )}${item.titleTruncated ? "&hellip;" : ""}</p><small>${esc(kind)} &middot; ${esc(why)} &middot; ${esc(
-        shortDate(item.createdAt)
-      )}</small></div><div class="meta"><button class="jds-btn jds-btn--primary jds-btn--sm" data-act="accept">Accept</button><button class="jds-btn jds-btn--secondary jds-btn--sm" data-act="reject">Dismiss</button><button class="jds-btn jds-btn--quiet jds-btn--sm" data-act="suppress" title="Never suggest this again">Never suggest</button></div></div>`;
-    })
-    .join("");
+  return `<ul class="jds-rows">${items
+    .map((item) =>
+      row(
+        `${esc(item.title)}${item.titleTruncated ? "&hellip;" : ""}`,
+        line(
+          KINDS[item.recordKind] ?? "Memory",
+          item.provenance === "volunteered" ? "You said this" : "Moss noticed this",
+          shortDate(item.createdAt)
+        ),
+        `<div class="jds-rows__actions">${btn("Never suggest", "suppress", "quiet")}${btn(
+          "Dismiss",
+          "reject",
+          "quiet"
+        )}${btn("Accept", "accept")}</div>`,
+        ` data-candidate="${esc(item.id)}"`
+      )
+    )
+    .join("")}</ul>`;
 }
 
-function kv(fact) {
-  const row = (name, value) => `<dt>${name}</dt><dd>${esc(value)}</dd>`;
-  return `<dl class="kv">${row("Source", sourceName(fact))}${row("Kind", kindName(fact))}${row(
-    "Valid from",
-    shortDate(fact.validFrom) || "Not set"
-  )}${row("Valid to", shortDate(fact.validTo) || "Not set")}${row(
-    "Saved",
-    shortDate(fact.createdAt)
+const field = (id, label, control) =>
+  `<label class="jds-field" for="${id}"><span class="jds-label">${label}</span>${control}</label>`;
+const input = (id, label, { value = "", type = "text", placeholder = "" } = {}) =>
+  field(
+    id,
+    label,
+    `<input class="jds-input" id="${id}" type="${type}" value="${esc(value)}" placeholder="${placeholder}" autocomplete="off">`
+  );
+const area = (id, label, value = "") =>
+  field(id, label, `<textarea class="jds-textarea" id="${id}" rows="3">${esc(value)}</textarea>`);
+
+function dialog({ title, body, foot, error, close = false }) {
+  return `<div class="jds-dialog-scrim"><div class="jds-dialog" role="dialog" aria-modal="true" aria-labelledby="memory-dialog-title"><div class="jds-dialog__head"><div class="jds-dialog__heading"><h2 class="jds-dialog__title" id="memory-dialog-title">${title}</h2>${
+    close
+      ? `<button type="button" class="jds-iconbtn" data-act="close" aria-label="Close">${CROSS}</button>`
+      : ""
+  }</div></div><div class="jds-dialog__body">${body}${
+    error ? `<p class="jds-hint jds-hint--error" role="alert">${esc(error)}</p>` : ""
+  }</div><div class="jds-dialog__foot">${foot}</div></div></div>`;
+}
+const feet = (busy, label, act, tone = "primary", back = "cancel") =>
+  `${btn("Cancel", back, "quiet", { size: "", disabled: busy })}${btn(label, act, tone, { size: "", disabled: busy })}`;
+
+function facts(fact) {
+  const item = (name, value) => (value ? `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>` : "");
+  const [label] = STATUS[fact.status] ?? [fact.status];
+  return `<dl class="memory-facts">${item("Kind", kindName(fact))}${item(
+    "Source",
+    sourceName(fact)
+  )}${item("Saved", shortDate(fact.createdAt))}${item(
+    "Status",
+    isLive(fact) ? `${label}, ${isSure(fact) ? "Confirmed" : "Unconfirmed"}` : label
+  )}${item("Valid from", shortDate(fact.validFrom, { day: true }))}${item(
+    "Valid to",
+    shortDate(fact.validTo, { day: true })
   )}</dl>`;
 }
-const btn = (label, act, tone = "secondary", extra = "") =>
-  `<button class="jds-btn jds-btn--${tone} jds-btn--sm" data-act="${act}"${extra}>${label}</button>`;
-const back = (narrow) =>
-  narrow ? '<button class="back" data-act="close">&larr; Saved memories</button>' : "";
-const input = (id, label, value = "", placeholder = "Optional") =>
-  `<div class="jds-field"><label class="jds-label" for="${id}">${label}</label><input class="jds-input" id="${id}" value="${esc(value)}" placeholder="${placeholder}"></div>`;
-const area = (id, label, value = "") =>
-  `<div class="jds-field"><label class="jds-label" for="${id}">${label}</label><textarea class="jds-textarea" id="${id}" rows="3">${esc(value)}</textarea></div>`;
 
-export function detail(fact, mode, narrow) {
-  const head = `${back(narrow)}<h2>${esc(factTitle(fact))}</h2>`;
+/** The dialog for one memory. `mode` is what the person is doing to it. */
+export function detail(fact, mode, { busy = false, error = "" } = {}) {
   if (mode === "correct") {
-    return `<div class="sheet">${back(narrow)}<h2>Correct this memory</h2><div class="form">${area(
-      "text",
-      "What Moss remembers",
-      factTitle(fact)
-    )}<div class="two">${input("from", "Valid from", "", "YYYY-MM-DD")}${input(
-      "to",
-      "Valid to",
-      "",
-      "YYYY-MM-DD"
-    )}</div></div><div class="acts">${btn("Save correction", "save-correct", "primary")}${btn(
-      "Cancel",
-      "cancel",
-      "quiet"
-    )}</div></div>`;
+    return dialog({
+      title: "Correct this memory",
+      body: `<div class="jds-form">${area("text", "Memory", factTitle(fact))}<div class="memory-pair">${input(
+        "from",
+        "Valid from",
+        { type: "date" }
+      )}${input("to", "Valid to", { type: "date" })}</div></div>`,
+      foot: feet(busy, "Save", "save-correct"),
+      error
+    });
   }
   if (mode === "stale") {
-    return `<div class="sheet">${head}<div class="confirm"><p><b>Mark this memory stale?</b></p>${input(
-      "stale-from",
-      "Stale from",
-      "",
-      "Today"
-    )}<div class="acts">${btn("Mark stale", "save-stale", "primary")}${btn(
-      "Cancel",
-      "cancel",
-      "quiet"
-    )}</div></div></div>`;
+    return dialog({
+      title: "Mark this memory stale?",
+      body: `<div class="jds-form"><p>${esc(factTitle(fact))}</p>${input(
+        "stale-from",
+        "Stale from",
+        {
+          type: "date"
+        }
+      )}</div>`,
+      foot: feet(busy, "Mark stale", "save-stale"),
+      error
+    });
   }
   if (mode === "replace") {
-    return `<div class="sheet">${back(narrow)}<h2>Replace this memory</h2><dl class="kv"><dt>Old</dt><dd><s>${esc(
-      factTitle(fact)
-    )}</s></dd></dl><div class="form">${area("text", "New memory")}</div><div class="acts">${btn(
-      "Replace",
-      "save-replace",
-      "primary"
-    )}${btn("Cancel", "cancel", "quiet")}</div></div>`;
+    return dialog({
+      title: "Replace this memory",
+      body: `<div class="jds-form"><p><s>${esc(factTitle(fact))}</s></p>${area("text", "New memory")}</div>`,
+      foot: feet(busy, "Replace", "save-replace"),
+      error
+    });
   }
-  const forgetting =
-    mode === "forget"
-      ? `<div class="confirm"><p><b>Forget this memory?</b></p><div class="acts">${btn(
-          "Forget",
-          "save-forget",
-          "danger"
-        )}${btn("Cancel", "cancel", "quiet")}</div></div>`
-      : "";
-  const live = fact.status === "active" || fact.status === "stale" || fact.status === "conflicting";
-  const actions = live
-    ? `<div class="acts">${btn(`${PIN} ${fact.pinned ? "Unpin" : "Pin"}`, "pin", "quiet")}${btn(
-        "Confirm",
-        "confirm"
-      )}${btn("Correct", "correct")}${btn("Replace", "replace")}${btn("Mark stale", "stale")}${btn(
-        "Forget",
-        "forget",
-        "quiet"
-      )}</div>`
-    : "";
-  return `<div class="sheet">${head}<div class="badges">${factBadges(fact)}</div>${kv(
-    fact
-  )}${actions}${forgetting}</div>`;
+  if (mode === "forget") {
+    return dialog({
+      title: "Forget this memory?",
+      body: `<p>${esc(factTitle(fact))}</p>`,
+      foot: feet(busy, "Forget", "save-forget", "danger"),
+      error
+    });
+  }
+  const more = `<div class="jds-menu jds-menu--chip memory-more"><button type="button" class="jds-btn jds-btn--quiet" data-menu-trigger aria-haspopup="menu" aria-expanded="false">More</button><div class="jds-menu__list jds-menu__list--top" role="menu" aria-label="More" hidden>${menuItem(
+    fact.pinned ? "Unpin" : "Pin",
+    "pin"
+  )}${menuItem(
+    "Replace",
+    "replace"
+  )}${menuItem("Mark stale", "stale")}${menuItem("Forget", "forget")}</div></div>`;
+  const size = { size: "", disabled: busy };
+  return dialog({
+    title: esc(factTitle(fact)),
+    body: facts(fact),
+    foot: `${more}${
+      isSure(fact) ? "" : btn("Confirm", "confirm", "secondary", size)
+    }${btn("Correct", "correct", "primary", size)}`,
+    error,
+    close: true
+  });
 }
 
-export function addForm() {
+export function addForm({ busy = false, error = "" } = {}) {
   const kinds = Object.entries(KINDS)
     .map(([value, label]) => `<option value="${value}">${label}</option>`)
     .join("");
-  return `<div class="form add"><button class="back" data-act="cancel-add">&larr; Saved memories</button><h2>Add a memory</h2>${area(
-    "text",
-    "What should Moss remember?"
-  )}<div class="two"><div class="jds-field"><label class="jds-label" for="kind">Kind</label><select class="jds-select" id="kind">${kinds}</select></div>${input(
-    "about",
-    "About",
+  return dialog({
+    title: "Add a memory",
+    body: `<div class="jds-form">${area("text", "What should Moss remember?")}<div class="memory-pair">${field(
+      "kind",
+      "Kind",
+      `<select class="jds-select" id="kind">${kinds}</select>`
+    )}${input("about", "About", { placeholder: "Person or thing" })}</div><label class="jds-check"><input type="checkbox" id="pin"><span class="jds-check__box">${TICK}</span>Pin it</label></div>`,
+    foot: feet(busy, "Save", "save-add", "primary", "cancel-add"),
+    error
+  });
+}
+
+export const loading = () => '<div class="jds-load" role="status">Loading memories</div>';
+
+const blank = (title, sub, action, role = "") =>
+  `<div class="jds-empty"${role}><div class="jds-empty__title">${title}</div>${
+    sub ? `<div class="jds-empty__sub">${sub}</div>` : ""
+  }${action ? `<div class="jds-empty__actions">${action}</div>` : ""}</div>`;
+export const empty = () =>
+  blank("No memories yet", "", btn("Add a memory", "add", "primary", { size: "" }));
+export const noMatches = () =>
+  blank("No matches", "", btn("Clear filters", "clear-filters", "secondary", { size: "" }));
+export const nothingToReview = () => blank("Nothing to review");
+export const noHistory = () => blank("No history yet");
+export const broken = () =>
+  blank(
+    "Memories could not be loaded",
     "",
-    "Person or thing (optional)"
-  )}</div><label class="check"><input type="checkbox" class="jds-checkbox" id="pin"> Pin it</label><div class="acts">${btn(
-    "Save memory",
-    "save-add",
-    "primary"
-  )}${btn("Cancel", "cancel-add", "quiet")}</div></div>`;
-}
-
-export function skeleton() {
-  let rows = "";
-  for (let i = 0; i < 5; i += 1) {
-    rows += `<div class="row"><div><div class="sk w${i}"></div><div class="sk short"></div></div><div class="sk badge-sk"></div></div>`;
-  }
-  return `<div class="list" role="status" aria-label="Loading memories">${rows}</div>`;
-}
-
-export function empty() {
-  return '<div class="state"><div class="jds-empty"><div class="jds-empty__title">No memories yet</div><div class="jds-empty__actions"><button class="jds-btn jds-btn--primary" data-act="add">Add a memory</button></div></div></div>';
-}
-
-export function broken() {
-  return `<div class="state" role="alert"><div class="jds-empty"><div class="jds-empty__title">Memories did not load</div><div class="jds-empty__sub">The memory service is not answering.</div><div class="jds-empty__actions"><button class="jds-btn jds-btn--primary" data-act="retry">Try again</button></div></div></div>`;
-}
+    btn("Try again", "retry", "secondary", { size: "" }),
+    ' role="alert"'
+  );
 
 export function counts(c) {
-  const n = (value, label) => `<span><b>${Number(value) || 0}</b> ${label}</span>`;
-  return `<div class="counts">${n(c.saved, "saved")}${n(c.active, "active")}${n(c.stale, "stale")}${n(
-    c.pinned,
-    "pinned"
-  )}</div>`;
+  const n = (value, label) => (Number(value) > 0 ? `${Number(value)} ${label}` : "");
+  return line(`${Number(c.saved) || 0} saved`, n(c.pinned, "pinned"), n(c.stale, "stale"));
 }
 
-export function filters(f) {
-  const opts = (map, current, any) =>
-    `<option value="">${any}</option>${Object.entries(map)
+export function filters(f, c) {
+  const pick = (id, label, map, current) =>
+    `<select class="jds-select" id="${id}" aria-label="${label}"><option value="">${label}</option>${Object.entries(
+      map
+    )
       .map(([v, l]) => `<option value="${v}"${v === current ? " selected" : ""}>${l}</option>`)
-      .join("")}`;
-  return `<div class="filters"><input class="jds-input" id="q" type="search" placeholder="Search memories" value="${esc(
+      .join("")}</select>`;
+  return `<div class="jds-toolbar memory-toolbar"><input class="jds-input" id="q" type="search" placeholder="Search memories" aria-label="Search memories" value="${esc(
     f.q
-  )}"><select class="jds-select" id="f-status">${opts(
-    { active: "Active", stale: "Stale" },
-    f.status,
-    "Any status"
-  )}</select><select class="jds-select" id="f-kind">${opts(
+  )}">${pick("f-status", "Status", { active: "Active", stale: "Stale" }, f.status)}${pick(
+    "f-kind",
+    "Kind",
     KINDS,
-    f.recordKind,
-    "Any kind"
-  )}</select><select class="jds-select" id="f-source">${opts(
-    SOURCES,
-    f.sourceKind,
-    "Any source"
-  )}</select></div>`;
+    f.recordKind
+  )}${pick("f-source", "Source", SOURCES, f.sourceKind)}<div class="jds-toolbar__end"><span class="jds-hint memory-counts">${counts(
+    c
+  )}</span></div></div>`;
 }
 
-export function tabs(tab, pending) {
+export function tabs(tab, pending, admin) {
   const label = { review: "To review", saved: "Saved memories", history: "History" };
-  return `<div class="tabs" role="tablist">${["review", "saved", "history"]
+  return `<div class="jds-tabbar"><div class="jds-tabs__list" role="tablist" aria-label="Memory">${[
+    "review",
+    "saved",
+    "history"
+  ]
     .map(
       (key) =>
-        `<button role="tab" data-tab="${key}" aria-selected="${tab === key}">${label[key]}${
-          key === "review" && pending > 0
-            ? `<span class="jds-badge jds-badge--solid-amber">${pending}</span>`
-            : ""
-        }</button>`
+        `<button type="button" class="jds-tabs__tab" role="tab" id="tab-${key}" data-tab="${key}" aria-selected="${
+          tab === key
+        }">${label[key]}${key === "review" && pending > 0 ? ` (${Number(pending)})` : ""}</button>`
     )
-    .join(
-      ""
-    )}<span class="grow"></span><button class="jds-btn jds-btn--primary jds-btn--sm add" data-act="add">Add a memory</button></div>`;
+    .join("")}</div><div class="jds-tabbar__actions">${
+    admin ? btn("Search model", "search-model", "quiet") : ""
+  }${btn("Add a memory", "add", "primary", { id: "memory-add" })}</div></div>`;
 }
 
 export function pager(page, count, hasMore, total) {
-  const from = count ? page * 20 + 1 : 0;
-  const range = `${from} to ${page * 20 + count}${total != null ? ` of ${total}` : ""}`;
-  return `<div class="pager"><span>${range}</span><span><button class="jds-btn jds-btn--quiet jds-btn--sm" data-act="prev"${
-    page === 0 ? " disabled" : ""
-  }>Previous</button> <button class="jds-btn jds-btn--secondary jds-btn--sm" data-act="next"${
-    hasMore ? "" : " disabled"
-  }>Next</button></span></div>`;
+  if (page === 0 && !hasMore) return "";
+  const range = `${count ? page * 20 + 1 : 0} to ${page * 20 + count}${total != null ? ` of ${total}` : ""}`;
+  return `<div class="jds-stepper memory-pager">${btn("Previous", "prev", "quiet", {
+    disabled: page === 0
+  })}<span class="jds-stepper__label">${range}</span>${btn("Next", "next", "quiet", {
+    disabled: !hasMore
+  })}</div>`;
 }

@@ -1,12 +1,12 @@
-/* global document, window */
+/* global document */
 import { moduleClient } from "./guest-bridge.mjs";
 import { memoryApi } from "./api.mjs";
+import { bindMenus } from "./menu.mjs";
 import * as v from "./view.mjs";
 
 const client = moduleClient();
 const api = memoryApi(client);
 const root = document.getElementById("root");
-const narrowQuery = window.matchMedia("(max-width: 760px)");
 
 const state = {
   tab: "saved",
@@ -26,6 +26,7 @@ const state = {
   candidateMore: false,
   dismissed: [],
   note: "",
+  admin: false,
   busy: false
 };
 
@@ -60,9 +61,7 @@ async function loadFacts() {
     hasMore: found.hasMore,
     nextCursor: found.nextCursor
   });
-  if (!state.facts.some((f) => f.id === state.selected)) {
-    state.selected = narrowQuery.matches ? null : (state.facts[0]?.id ?? null);
-  }
+  if (!selectedFact()) state.selected = null;
 }
 
 async function loadCandidates(more) {
@@ -99,56 +98,83 @@ async function load({ keepPage = false } = {}) {
   draw();
 }
 
-function body() {
-  const head = `<div class="phead"><h1>Memory &amp; context</h1><span class="head-links"><button class="jds-btn jds-btn--quiet jds-btn--sm" data-act="search-model">Search model</button></span></div>`;
-  const top = `${head}${v.tabs(state.tab, state.counts.pending)}`;
-  if (state.adding) return v.addForm();
-  if (state.phase === "loading") return `${top}${v.skeleton()}`;
-  if (state.phase === "broken") return `${top}${v.broken()}`;
-  const note = state.note ? `<p class="note" role="status">${v.esc(state.note)}</p>` : "";
+const inDialog = () => state.adding || Boolean(selectedFact());
+
+function content() {
+  if (state.phase === "loading") return v.loading();
+  if (state.phase === "broken") return v.broken();
   if (state.tab === "review") {
-    if (!state.candidates.length) {
-      return `${top}${note}<div class="state"><div class="jds-empty"><div class="jds-empty__title">Nothing to review</div></div></div>`;
-    }
+    if (!state.candidates.length) return v.nothingToReview();
     const more = state.candidateMore
-      ? '<div class="pager"><span></span><button class="jds-btn jds-btn--secondary jds-btn--sm" data-act="more">Show more</button></div>'
+      ? '<div class="memory-pager"><button type="button" class="jds-btn jds-btn--secondary jds-btn--sm" data-act="more">Show more</button></div>'
       : "";
-    return `${top}${note}<div class="list">${v.reviewRows(state.candidates)}${more}</div>`;
+    return `${v.reviewRows(state.candidates)}${more}`;
   }
   if (state.tab === "history") {
-    const rows = v.historyRows(state.facts, state.dismissed);
-    if (!rows) {
-      return `${top}<div class="state"><div class="jds-empty"><div class="jds-empty__title">No history yet</div></div></div>`;
-    }
-    return `${top}<div class="list">${rows}</div>`;
+    return v.historyRows(state.facts, state.dismissed) || v.noHistory();
   }
-  const filtered = Object.values(state.filters).some(Boolean);
-  if (!state.facts.length && !filtered && state.page === 0) return `${top}${v.empty()}`;
-  const fact = selectedFact();
-  const narrow = narrowQuery.matches;
-  const list = `<div class="list">${v.factRows(state.facts, state.selected)}${v.pager(
+  if (!state.facts.length) return filtered() ? v.noMatches() : v.empty();
+  return `${v.factRows(state.facts)}${v.pager(
     state.page,
     state.facts.length,
     state.hasMore,
-    filtered ? null : state.counts.saved
-  )}</div>`;
-  const panel = fact ? `<div class="detail">${v.detail(fact, state.mode, narrow)}</div>` : "";
-  if (narrow) {
-    if (fact && state.detailOpen) return `${top}${note}${panel}`;
-    return `${top}${v.filters(state.filters)}${v.counts(state.counts)}${note}${list}`;
-  }
-  return `${top}${v.filters(state.filters)}${v.counts(state.counts)}${note}<div class="split">${list}${panel}</div>`;
+    filtered() ? null : state.counts.saved
+  )}`;
 }
 
+const filtered = () => Object.values(state.filters).some(Boolean);
+
+function body() {
+  const bare = state.phase === "ready" && !state.facts.length && !filtered();
+  const toolbar =
+    state.tab === "saved" && state.phase !== "broken" && !bare
+      ? v.filters(state.filters, state.counts)
+      : "";
+  const note =
+    state.note && !inDialog()
+      ? `<p class="jds-hint jds-hint--error" role="alert">${v.esc(state.note)}</p>`
+      : "";
+  const shown = { busy: state.busy, error: state.note };
+  const open = state.adding
+    ? v.addForm(shown)
+    : selectedFact()
+      ? v.detail(selectedFact(), state.mode, shown)
+      : "";
+  return `${v.tabs(state.tab, state.counts.pending, state.admin)}${toolbar}${note}<div>${content()}</div>${open}`;
+}
+
+let opened = "";
+let returnTo = null;
+const FIELDS = ["text", "from", "to", "stale-from", "kind", "about"];
+
 function draw() {
-  const focus = document.activeElement?.id;
-  const caret = document.activeElement?.selectionStart;
+  const active = document.activeElement;
+  const focus = active?.id;
+  const caret = focus === "q" ? active.selectionStart : null;
+  const typed = FIELDS.map((id) => [id, document.getElementById(id)?.value]);
+  const pinned = document.getElementById("pin")?.checked;
   root.innerHTML = body();
-  if (focus === "q") {
-    const field = document.getElementById("q");
-    field.focus();
-    if (caret != null) field.setSelectionRange(caret, caret);
+  const now = state.adding ? "add" : state.selected ? `${state.selected}:${state.mode}` : "";
+  const box = root.querySelector(".jds-dialog");
+  if (box && now === opened) {
+    for (const [id, value] of typed) {
+      const field = document.getElementById(id);
+      if (field && value !== undefined) field.value = value;
+    }
+    const pin = document.getElementById("pin");
+    if (pin && pinned !== undefined) pin.checked = pinned;
   }
+  if (box && now !== opened) {
+    if (!opened) returnTo = focus || null;
+    (box.querySelector("textarea, input") ?? box.querySelector("button"))?.focus();
+  } else if (!box && opened) {
+    document.getElementById(returnTo)?.focus();
+  } else if (focus) {
+    const field = document.getElementById(focus);
+    field?.focus();
+    if (field && caret != null) field.setSelectionRange(caret, caret);
+  }
+  opened = box ? now : "";
   void client.resize(document.documentElement.scrollHeight).catch(() => {});
 }
 
@@ -158,26 +184,26 @@ function fail(error, gone) {
       ? error.detail
       : error?.status === 404 && gone
         ? gone
-        : (FAILURES.get(error?.status) ?? "That did not work. Try again.");
+        : (FAILURES.get(error?.status) ?? "That could not be saved. Try again.");
 }
 
 async function act(work, { reload = true, gone } = {}) {
   if (state.busy) return;
   state.busy = true;
   state.note = "";
+  draw();
   try {
     await work();
     state.mode = "view";
     state.adding = false;
+    state.busy = false;
     if (reload) await load({ keepPage: true });
   } catch (error) {
     if (error?.status === 404) await load({ keepPage: true });
     fail(error, gone);
     state.busy = false;
     draw();
-    return;
   }
-  state.busy = false;
 }
 
 const value = (id) => document.getElementById(id)?.value.trim() ?? "";
@@ -189,23 +215,31 @@ const dateOrNull = (text) => {
 
 const actions = {
   add: () => {
+    state.note = "";
     state.adding = true;
     draw();
   },
   "cancel-add": () => {
+    state.note = "";
     state.adding = false;
     draw();
   },
   cancel: () => {
+    state.note = "";
     state.mode = "view";
     draw();
   },
   close: () => {
-    state.detailOpen = false;
+    state.note = "";
+    state.selected = null;
     state.mode = "view";
     draw();
   },
   retry: () => void load({ keepPage: true }),
+  "clear-filters": () => {
+    state.filters = { q: "", status: "", recordKind: "", sourceKind: "" };
+    void load();
+  },
   "search-model": () => void client.navigate("/settings/memory/search-model").catch(() => {}),
   correct: () => ((state.mode = "correct"), draw()),
   stale: () => ((state.mode = "stale"), draw()),
@@ -219,28 +253,23 @@ const actions = {
   "save-forget": () =>
     act(async () => {
       await api.forget(state.selected);
-      state.detailOpen = false;
       state.selected = null;
     }),
   "save-correct": () => {
     const text = value("text");
     const [from, to] = [dateOrNull(value("from")), dateOrNull(value("to"))];
     if (!text || from === undefined || to === undefined) {
-      state.note = "Enter the corrected text and dates as YYYY-MM-DD.";
+      state.note = "Enter the memory.";
       return draw();
     }
     return act(async () => {
       const saved = await api.correct(state.selected, text);
-      state.selected = saved.fact.id;
+      state.selected = null;
       if (from || to) await api.patch(saved.fact.id, { validFrom: from, validTo: to });
     });
   },
   "save-stale": () => {
     const at = dateOrNull(value("stale-from"));
-    if (at === undefined) {
-      state.note = "Enter the date as YYYY-MM-DD.";
-      return draw();
-    }
     return act(async () => {
       await api.markStale(state.selected);
       if (at) await api.patch(state.selected, { staleAt: at });
@@ -254,7 +283,7 @@ const actions = {
       return draw();
     }
     return act(async () => {
-      const made = await api.remember({
+      await api.remember({
         subjectEntityId: old.subjectEntityId,
         predicate: old.predicate,
         objectText: text,
@@ -271,7 +300,7 @@ const actions = {
         }
       });
       await api.supersede(old.id, null);
-      state.selected = made.fact?.id ?? null;
+      state.selected = null;
     });
   },
   "save-add": () => {
@@ -285,13 +314,12 @@ const actions = {
     const pinned = document.getElementById("pin")?.checked === true;
     state.tab = "saved";
     return act(async () => {
-      const made = await api.add({
+      await api.add({
         text,
         recordKind: kind,
         pinned,
         ...(about ? { about } : {})
       });
-      state.selected = made.fact?.id ?? null;
     });
   },
   prev: () => {
@@ -313,12 +341,11 @@ root.addEventListener("click", (event) => {
     state.tab = target.dataset.tab;
     state.adding = false;
     state.selected = null;
-    state.detailOpen = false;
     void load();
   } else if (target.dataset.fact) {
     state.selected = target.dataset.fact;
     state.mode = "view";
-    state.detailOpen = true;
+    state.note = "";
     draw();
   } else if (["accept", "reject", "suppress"].includes(target.dataset.act)) {
     const id = target.closest("[data-candidate]")?.dataset.candidate;
@@ -362,10 +389,29 @@ root.addEventListener("change", (event) => {
   }
 });
 root.addEventListener("keydown", (event) => {
-  if ((event.key === "Enter" || event.key === " ") && event.target.dataset?.fact) {
+  const box = root.querySelector(".jds-dialog");
+  if (!box || event.defaultPrevented) return;
+  if (event.key === "Escape") {
+    if (state.busy) return;
+    actions[state.adding ? "cancel-add" : state.mode === "view" ? "close" : "cancel"]();
+  } else if (event.key === "Tab") {
+    const stops = [
+      ...box.querySelectorAll("button:not(:disabled), input, select, textarea")
+    ].filter((item) => item.tabIndex >= 0 && !item.closest("[hidden]"));
+    const edge = event.shiftKey ? stops[0] : stops.at(-1);
+    if (document.activeElement !== edge) return;
     event.preventDefault();
-    event.target.click();
+    (event.shiftKey ? stops.at(-1) : stops[0]).focus();
   }
 });
-narrowQuery.addEventListener("change", draw);
-void load();
+bindMenus(root);
+
+async function loadAdmin() {
+  try {
+    state.admin = (await client.theme()).isAdmin === true;
+  } catch {
+    return;
+  }
+  if (state.admin) draw();
+}
+void load().then(loadAdmin);
