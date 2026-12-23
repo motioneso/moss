@@ -2,7 +2,7 @@
 // The "..." menu on each story, with the reason form and the saved receipt.
 import { ICONS, esc } from "./view.mjs";
 
-const SAVED = "Preference saved. Manage or remove it in News settings.";
+const SAVED = "Saved.";
 
 export function createFeedback({ api, onChange, onDismiss }) {
   const items = new Map();
@@ -30,22 +30,24 @@ export function createFeedback({ api, onChange, onDismiss }) {
         `<button type="button" role="menuitem" tabindex="-1" data-fb-item="${esc(id)}" data-kind="less_like_this"${dis}>${ICONS.down}Less like this</button></div>`
       : "";
     const form = s.reasonOpen
-      ? `<form class="nw-feedback__form" data-fb-form="${esc(id)}"><label for="fb-${esc(id)}">Why less like this?</label>` +
-        `<textarea id="fb-${esc(id)}" data-fb-reason="${esc(id)}" maxlength="500"${dis}>${esc(s.reason)}</textarea>` +
-        (s.error ? `<span role="alert">${esc(s.error)}</span>` : "") +
+      ? `<form class="nw-feedback__form" data-fb-form="${esc(id)}"><label class="jds-label" for="fb-${esc(id)}">Why less like this?</label>` +
+        `<textarea class="jds-input" id="fb-${esc(id)}" data-fb-reason="${esc(id)}" maxlength="500"${dis}>${esc(s.reason)}</textarea>` +
+        (s.error
+          ? `<span class="jds-hint jds-hint--error" role="alert">${esc(s.error)}</span>`
+          : "") +
         `<div class="nw-feedback__actions"><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-fb-cancel="${esc(id)}"${dis}>Cancel</button>` +
-        `<button type="submit" class="jds-btn jds-btn--primary jds-btn--sm"${dis}>${busy ? "Saving..." : "Save"}</button></div></form>`
+        `<button type="submit" class="jds-btn jds-btn--primary jds-btn--sm"${dis}>${busy ? "Saving…" : "Save"}</button></div></form>`
       : "";
     const receipt =
       s.phase === "idle"
         ? ""
-        : `<div class="nw-feedback__receipt"><div class="jds-note jds-note--practical"><span role="${s.phase === "error" ? "alert" : "status"}">${
+        : `<p class="nw-feedback__receipt jds-hint${s.phase === "error" ? " jds-hint--error" : ""}" role="${s.phase === "error" ? "alert" : "status"}">${
             s.phase === "pending"
-              ? "Saving feedback…"
+              ? "Saving…"
               : s.phase === "error"
-                ? "Could not save that feedback. Try again."
+                ? "Not saved. Try again."
                 : SAVED
-          }</span></div></div>`;
+          }</p>`;
     return (
       `<div class="nw-feedback"><div class="jds-menu">` +
       `<button type="button" class="jds-menu__trigger" aria-label="${esc(label)}" aria-expanded="${s.open}" aria-haspopup="menu" data-fb-trigger="${esc(id)}">${ICONS.more}</button>` +
@@ -76,7 +78,7 @@ export function createFeedback({ api, onChange, onDismiss }) {
     if (s.phase === "pending") return;
     const trimmed = s.reason.trim();
     if (!trimmed) {
-      s.error = "Tell us why before saving.";
+      s.error = "Enter a reason.";
       focusNext = { id, part: "reason" };
       onChange();
       return;

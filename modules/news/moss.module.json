@@ -430,7 +430,7 @@
     {
       "id": "news",
       "label": "News",
-      "description": "Your own front page, built from the sources and topics you chose: a top-stories carousel, a mosaic of stories, and a digest by source.",
+      "description": "Your own front page, built from the sources and topics you chose: a lead story, more stories with pictures, and short lists by source.",
       "path": "/news",
       "icon": "Newspaper",
       "order": 34
@@ -448,12 +448,12 @@
   "features": [
     {
       "id": "news.screen",
-      "description": "The News page shows your front page. A carousel of up to five top stories advances every seven seconds, pauses while the pointer or keyboard focus is inside it, and does not advance on its own when the device asks for reduced motion. Below it, a mosaic shows one feature story with a photo and summary, two larger stories with photos and up to six more, and the rest collapse into an In brief list beside a From your sources digest of up to twelve headlines per source, with a Manage link to News settings. When you follow topics, the chips under Your front page filter the page to one topic; All clears it. Each story has a menu with More like this and Less like this; Less like this asks why, saves the reason, and removes the story from the page. Stories open in a new browser tab. Pictures and publisher icons load through the package. The page shows Loading news while it loads, News is unavailable right now with a Try again button when the first load fails, and the last loaded page with a refresh warning when a later refresh fails. It shows Choose your sources when no sources are chosen, News is unavailable when sources could not be read, Nothing on the wire when they returned nothing, and No stories for a topic with Show all stories when a filter matches nothing. A note says some sources did not respond when the page may be incomplete. Opening the page after ten minutes away reads the front page again.",
+      "description": "The News page opens on one lead story with a picture beside up to four more top stories. Below it, More stories shows up to six stories with pictures, In brief lists up to twelve headlines, and From your sources lists up to five more headlines per source. No story appears twice. Each story shows its source, its topics and its age. When you follow topics, the chips at the top filter the page to one topic; All clears it. The cog beside the page title opens News settings. Each story has a menu with More like this and Less like this; Less like this asks why, saves the reason, and removes the story from the page. Stories open in a new browser tab. Pictures load through the package. The page shows Loading news while it loads, News could not be loaded with Try again when it cannot load, No sources yet with a Choose sources link when no source is on, No stories yet when the sources returned nothing, and No stories for a topic with Show all stories when a filter matches nothing. A line says some sources did not respond when the page may be incomplete. Opening the page after ten minutes away reads the stories again.",
       "errors": [
         {
           "code": "news-screen-request-failed",
           "class": "transient",
-          "description": "News could not load the front page, or a story preference could not be saved. Check the connection and use Try again, or repeat the preference.",
+          "description": "News could not load, or a story preference could not be saved. Check the connection and use Try again, or repeat the preference.",
           "remediationRef": "reload-news"
         }
       ],
@@ -467,11 +467,11 @@
     },
     {
       "id": "news.today-widget",
-      "description": "The News desk widget for Today is the package screen /news/today-widget. It shows the top story with a photo (or a drawn topic artwork when it has none or the photo fails), its source, headline, summary and a Read the story link, then up to three more top stories with a topic or publisher icon, headline and summary, and a note about your news. It draws nothing until stories exist. Each story has the same More like this and Less like this menu as the News page. The Today page does not host this widget yet.",
+      "description": "The News desk block for Today is the package screen /news/today-widget. It shows the top story with its picture, source, age, headline and summary, then up to three more headlines. It draws nothing until stories exist. Each story has the same More like this and Less like this menu as the News page. The Today page does not host this block yet.",
       "remediations": [
         {
           "id": "open-news",
-          "description": "Open the News page to see the full front page.",
+          "description": "Open the News page to see every story.",
           "path": "/news"
         }
       ]

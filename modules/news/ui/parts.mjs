@@ -1,16 +1,16 @@
-import { h, button, badge, icon, PATHS } from "./dom.mjs";
+import { h, button, badge } from "./dom.mjs";
 
 /** A prerequisite line with its fix link. The link goes through the host, so it opens in the app. */
 export function gate({ requirement, href, linkLabel }, navigate) {
   return h(
-    "span",
-    { class: "nw-set__gate" },
+    "p",
+    { class: "jds-hint" },
     requirement,
     " ",
     h(
       "a",
       {
-        class: "nw-set__gatelink",
+        class: "jds-btn jds-btn--link",
         href,
         onClick: (event) => {
           event.preventDefault();
@@ -18,55 +18,52 @@ export function gate({ requirement, href, linkLabel }, navigate) {
         }
       },
       linkLabel
-    ),
-    "."
+    )
   );
 }
 
-/** A section with a title and one sentence under it. */
-export function section(label, title, sub, ...children) {
+/** A settings section: a title, an optional action at the right end, and the content under it. */
+export function section(title, action, ...children) {
   return h(
     "section",
-    { class: "nw-set", "aria-label": label },
+    { class: "jds-setting-section", "aria-label": title },
     h(
       "div",
-      { class: "nw-set__head" },
-      h("h2", { class: "jds-section-title" }, title),
-      sub ? h("p", { class: "jds-section-sub" }, sub) : null
+      { class: "jds-setting-section__head" },
+      h("h2", { class: "jds-setting-section__title" }, title),
+      action
     ),
     ...children
   );
 }
 
-/** A sub-heading with an optional count badge. */
-export function groupHead(title, count) {
+export const rows = (items) => h("ul", { class: "jds-rows jds-rows--inline" }, items);
+
+/** One list row: a title, a quiet line under it, and the actions at the right end. */
+export function row({ title, detail, badges = [], actions = [], below = [] }) {
   return h(
-    "div",
-    { class: "nw-set__group-head" },
+    "li",
+    {},
     h(
-      "h3",
-      { class: "nw-set__subheading" },
-      h("span", {}, title),
-      count ? badge(String(count), "neutral") : null
-    )
+      "div",
+      { class: "jds-rows__main" },
+      h("span", { class: "jds-rows__title" }, title),
+      detail ? h("span", { class: "jds-rows__detail" }, detail) : null,
+      ...below
+    ),
+    h("div", { class: "jds-rows__actions" }, ...badges, ...actions)
   );
 }
 
-export const iconBox = (paths) =>
-  h("span", { class: "nw-set__item-icon", "aria-hidden": "true" }, icon(paths));
-export const newsIcon = () => iconBox(PATHS.newspaper);
-
 export function sourceHealthBadge(source) {
-  if (source.validationStatus !== "approved") return badge("Needs revalidation", "amber");
+  if (source.validationStatus !== "approved") return badge("Needs a check", "amber");
   switch (source.healthStatus) {
-    case "healthy":
-      return badge("Healthy", "pine");
     case "authentication_failed":
       return badge("Key rejected", "red");
     case "temporarily_unavailable":
-      return badge("Temporarily unavailable", "amber");
+      return badge("Unavailable", "amber");
     case "disabled":
-      return badge("Disabled", "neutral");
+      return badge("Off", "neutral");
     case "unsupported":
       return badge("Unsupported", "amber");
     default:
@@ -74,28 +71,30 @@ export function sourceHealthBadge(source) {
   }
 }
 
-export const status = (text, extra = "") =>
-  h("p", { class: `nw-set__exstatus${extra}`, role: "status" }, text);
-export const failure = (text) => h("p", { class: "nw-set__exerr", role: "alert" }, text);
+export const status = (...text) => h("p", { class: "jds-hint", role: "status" }, ...text);
+export const failure = (...text) =>
+  h("p", { class: "jds-hint jds-hint--error", role: "alert" }, ...text);
 
-/** A labelled text box next to its buttons. */
-export function textRow({ id, label, value, placeholder, disabled, onInput, buttons }) {
-  const input = h("input", {
+/** A labelled text box. */
+export function field({ id, label, value, placeholder, disabled, onInput, multiline = false }) {
+  const input = h(multiline ? "textarea" : "input", {
     id,
     class: "jds-input",
-    type: "text",
+    type: multiline ? null : "text",
     value,
     placeholder,
-    disabled
+    disabled,
+    maxlength: multiline ? "500" : null
   });
   input.addEventListener("input", () => onInput(input.value, input));
-  return {
-    input,
-    nodes: [
-      h("label", { class: "nw-set__exlabel", for: id }, label),
-      h("div", { class: "nw-set__exrow" }, input, ...(buttons ?? []))
-    ]
-  };
+  return h(
+    "label",
+    { class: "jds-field", for: id },
+    h("span", { class: "jds-label" }, label),
+    input
+  );
 }
+
+export const formActions = (...children) => h("div", { class: "nw-form__actions" }, ...children);
 
 export { button };

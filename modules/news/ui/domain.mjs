@@ -148,7 +148,7 @@ export function addSourceErrorMessage(error) {
     return "Adding sources needs a configured JSON-capable economy model.";
   }
   if (error.class === "transient") {
-    return "Source discovery is temporarily unavailable — try again shortly.";
+    return "Source discovery is temporarily unavailable. Try again shortly.";
   }
   return "This source could not be added.";
 }
@@ -169,39 +169,39 @@ export function describedTopicsGate(reason) {
       return {
         requirement: "Your chat model has no built-in search.",
         href: "/settings/assistant",
-        linkLabel: "Pick a model under Your assistant, or ask an admin to add a Brave key"
+        linkLabel: "Pick another model"
       };
     case "native-disabled":
       return {
         requirement: "Built-in web search is switched off for this instance.",
         href: "/settings/ai",
-        linkLabel: "Turn it on or add a Brave key under AI providers"
+        linkLabel: "Open AI settings"
       };
     case "no-key-no-native-model":
       return {
         requirement: "No web search is set up.",
         href: "/settings/ai",
-        linkLabel: "Add a model with built-in search or a Brave key under AI providers"
+        linkLabel: "Open AI settings"
       };
     default:
       return {
         requirement: "Described topics need an AI model and web search.",
         href: "/settings/ai",
-        linkLabel: "Set it up in AI providers"
+        linkLabel: "Open AI settings"
       };
   }
 }
 
 export const ADD_SOURCE_GATE = {
-  requirement: "Adding sources needs an AI model with structured output.",
+  requirement: "Adding sources needs an AI model.",
   href: "/settings/ai",
-  linkLabel: "Set it up in AI providers"
+  linkLabel: "Open AI settings"
 };
 
 /** Words for a failed topic save. 422 and 503 are the route's own policy and availability answers. */
 export function topicErrorMessage(error) {
   if (error?.status === 422) return "That topic isn't allowed by the content policy.";
-  if (error?.status === 503) return "Topic checking is unavailable right now — try again shortly.";
+  if (error?.status === 503) return "Topic checking is unavailable right now. Try again shortly.";
   if (error?.status && error.message && error.message !== "News request failed")
     return error.message;
   return "Could not add that topic. Try again.";

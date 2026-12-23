@@ -1,15 +1,15 @@
-import { h, button, note, fill } from "./dom.mjs";
+import { h, button, fill } from "./dom.mjs";
 import {
   PREVIEW_REQUEST_ERROR,
   addSourceErrorMessage,
   previewOutcomeMessage,
   zipPreviewCandidates
 } from "./domain.mjs";
-import { failure, newsIcon, textRow } from "./parts.mjs";
+import { failure, field, formActions, status } from "./parts.mjs";
 
 /** Add a source: type an address, check it, pick the match, confirm. */
-export function addSourceFlow({ api, refresh }) {
-  const root = h("div", { class: "nw-set__addflow" });
+export function addSourceFlow({ api, refresh, onClose }) {
+  const root = h("div", {});
   let input = "";
   let preview = null;
   let selected = null;
@@ -47,13 +47,13 @@ export function addSourceFlow({ api, refresh }) {
       input = "";
       preview = null;
       selected = null;
-      added = "Source added — it now contributes to your News page.";
+      added = "Source added.";
       await refresh();
     } catch (caught) {
       confirmError =
         caught?.status && caught.message !== "News request failed"
           ? caught.message
-          : "Could not add that source. Try again.";
+          : "That source could not be added. Try again.";
     }
     busy = null;
     paint();
@@ -70,14 +70,14 @@ export function addSourceFlow({ api, refresh }) {
     const many = candidates.length > 1;
     return h(
       "ul",
-      { class: "nw-set__list", role: many ? "radiogroup" : null },
+      { class: "jds-rows", role: many ? "radiogroup" : null },
       candidates.map(({ candidate, candidateId }) =>
         h(
           "li",
-          { class: "nw-set__item" },
+          {},
           h(
-            "div",
-            { class: "nw-set__item-row" },
+            "label",
+            { class: "nw-choice", for: `nw-cand-${candidateId}` },
             many
               ? h("input", {
                   type: "radio",
@@ -91,18 +91,15 @@ export function addSourceFlow({ api, refresh }) {
                 })
               : null,
             h(
-              "div",
-              { class: "nw-set__identity" },
-              newsIcon(),
-              h(
-                "label",
-                { class: "nw-set__item-label", for: `nw-cand-${candidateId}` },
-                candidate.label
-              ),
-              h("span", { class: "nw-set__item-meta" }, candidate.canonicalDomain)
+              "span",
+              { class: "jds-rows__main" },
+              h("span", { class: "jds-rows__title" }, candidate.label),
+              h("span", { class: "jds-rows__detail" }, candidate.canonicalDomain),
+              candidate.redirectNote
+                ? h("span", { class: "jds-rows__detail" }, candidate.redirectNote)
+                : null
             )
-          ),
-          candidate.redirectNote ? note(candidate.redirectNote) : null
+          )
         )
       )
     );
@@ -110,90 +107,57 @@ export function addSourceFlow({ api, refresh }) {
 
   function paint() {
     const checkButton = button(busy === "preview" ? "Checking…" : "Check", {
-      size: "sm",
       type: "submit",
       disabled: busy !== null || !input.trim()
     });
-    const row = textRow({
-      id: "nw-addsource-input",
-      label: "Source homepage or domain",
-      value: input,
-      placeholder: "politico.com or r/technology",
-      disabled: busy !== null,
-      onInput: (value) => {
-        input = value;
-        added = null;
-        checkButton.disabled = busy !== null || !input.trim();
-      },
-      buttons: [checkButton]
-    });
-    const message = preview ? previewOutcomeMessage(preview) : null;
-    const errorText = message ?? confirmError ?? (previewError ? PREVIEW_REQUEST_ERROR : null);
     const candidates = preview ? zipPreviewCandidates(preview) : [];
+    const problem = preview?.error
+      ? addSourceErrorMessage(preview.error)
+      : ((preview ? previewOutcomeMessage(preview) : null) ??
+        confirmError ??
+        (previewError ? PREVIEW_REQUEST_ERROR : null));
     fill(
       root,
       h(
         "form",
         {
-          class: "nw-set__exform",
+          class: "nw-form",
           onSubmit: (event) => {
             event.preventDefault();
             void check();
           }
         },
-        ...row.nodes
-      ),
-      preview?.error
-        ? h(
-            "p",
-            {
-              class: "nw-set__exerr",
-              role: "alert",
-              "data-error-code": preview.error.code,
-              "data-error-class": preview.error.class
-            },
-            addSourceErrorMessage(preview.error)
-          )
-        : errorText
-          ? failure(errorText)
-          : null,
-      candidates.length > 0
-        ? h(
-            "div",
-            { class: "nw-set__candidate" },
-            h(
-              "div",
-              { class: "jds-card jds-card--sunken jds-card--pad-lg" },
-              preview.duplicateOfSourceId
-                ? note("That source is already in your personalized sources.")
-                : null,
-              candidates.length > 1
-                ? h(
-                    "p",
-                    { class: "nw-set__hint" },
-                    "We found more than one match — pick the right one."
-                  )
-                : null,
+        field({
+          id: "nw-addsource-input",
+          label: "Website or subreddit",
+          value: input,
+          placeholder: "politico.com or r/technology",
+          disabled: busy !== null,
+          onInput: (value) => {
+            input = value;
+            added = null;
+            checkButton.disabled = busy !== null || !input.trim();
+          }
+        }),
+        problem ? failure(problem) : null,
+        candidates.length > 0
+          ? [
+              preview.duplicateOfSourceId ? status("You already have this source.") : null,
               candidateList(candidates),
-              h(
-                "div",
-                { class: "nw-set__addrow" },
-                button(busy === "confirm" ? "Adding…" : "Add this source", {
-                  size: "sm",
+              formActions(
+                button("Cancel", { variant: "quiet", disabled: busy !== null, onClick: reset }),
+                button(busy === "confirm" ? "Adding…" : "Add source", {
                   disabled: busy !== null || !selected,
                   onClick: () => void confirm()
-                }),
-                button("Cancel", {
-                  variant: "secondary",
-                  size: "sm",
-                  disabled: busy !== null,
-                  onClick: reset
                 })
               )
-            )
-          )
-        : null,
-      added ? note(added) : null
+            ]
+          : formActions(
+              button("Close", { variant: "quiet", disabled: busy !== null, onClick: onClose }),
+              checkButton
+            ),
+        added ? status(added) : null
+      )
     );
   }
 
