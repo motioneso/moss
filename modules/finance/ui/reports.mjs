@@ -61,7 +61,7 @@ function netWorth(r, iso) {
     )
     .join("");
   const pager = `<div class="fnm-chips">${r.historyPage > 0 ? button("Newer balances", { act: "rpt-hist-newer" }) : ""}${start + PAGE < n.points.length ? button("Older balances", { act: "rpt-hist-older" }) : ""}</div>`;
-  return `${sectionHead("Net worth")}<p class="fnm-money jds-display">${formatCents(n.headlineCents, iso)}</p><p class="jds-hint">As of ${esc(shortDayLabel(n.asOf))}</p>${trend(n.points, `Net worth over ${n.points.length} days`)}<p class="jds-hint">${used} of ${n.coverage.length} accounts included in this total.</p>${disclosure("sources", "Balance sources", r.open.sources, `<ul class="fnm-feed">${sources}</ul>`)}${disclosure("history", "Balance history", r.open.history, `<ul class="fnm-feed">${rows}</ul>${pager}`)}`;
+  return `${sectionHead("Net worth", `As of ${shortDayLabel(n.asOf)} · ${used} of ${n.coverage.length} accounts`)}<p class="fnm-report-figure">${formatCents(n.headlineCents, iso)}</p>${trend(n.points, `Net worth over ${n.points.length} days`)}<div class="fnm-disclosures">${disclosure("sources", "Balance sources", r.open.sources, `<ul class="fnm-feed">${sources}</ul>`)}${disclosure("history", "Balance history", r.open.history, `<ul class="fnm-feed">${rows}</ul>${pager}`)}</div>`;
 }
 
 function bars(title, caption, list, iso, nameOf, group, month, folded, open) {
@@ -77,7 +77,7 @@ function bars(title, caption, list, iso, nameOf, group, month, folded, open) {
     folded > 5
       ? `<div class="fnm-report-more">${button(open ? "Show top 5" : `Show all ${folded}`, { act: "rpt-more", extra: ` data-id="${group}"` })}</div>`
       : "";
-  return `${sectionHead(title, caption)}<ul class="fnm-report-bars${open ? " is-open" : ""}">${items}</ul>${more}`;
+  return `<section><h3 class="fnm-subhead">${esc(title)}${caption ? `<span class="jds-rows__detail">${esc(caption)}</span>` : ""}</h3><ul class="fnm-report-bars${open ? " is-open" : ""}">${items}</ul>${more}</section>`;
 }
 
 function cashFlow(months, iso, r) {
@@ -95,12 +95,12 @@ function cashFlow(months, iso, r) {
       const bw = slot * 0.3;
       const inc = y(m.cashFlow.incomeCents);
       const out = y(m.cashFlow.outflowCents);
-      const dot = y(Math.max(0, m.cashFlow.netCents));
-      return `<rect x="${x.toFixed(1)}" y="${inc.toFixed(1)}" width="${bw.toFixed(1)}" height="${(h - 8 - inc).toFixed(1)}" fill="var(--accent-fg)"/><rect x="${(x + bw + 2).toFixed(1)}" y="${out.toFixed(1)}" width="${bw.toFixed(1)}" height="${(h - 8 - out).toFixed(1)}" fill="var(--steel)"/><circle cx="${(x + bw).toFixed(1)}" cy="${dot.toFixed(1)}" r="3" fill="var(--text)"/>`;
+      const net = y(Math.max(0, m.cashFlow.netCents));
+      return `<rect x="${x.toFixed(1)}" y="${inc.toFixed(1)}" width="${bw.toFixed(1)}" height="${(h - 8 - inc).toFixed(1)}" fill="var(--accent-fg)"/><rect x="${(x + bw + 2).toFixed(1)}" y="${out.toFixed(1)}" width="${bw.toFixed(1)}" height="${(h - 8 - out).toFixed(1)}" fill="var(--border-strong)"/><rect x="${x.toFixed(1)}" y="${(net - 1).toFixed(1)}" width="${(2 * bw + 2).toFixed(1)}" height="2" fill="var(--gold)"/>`;
     })
     .join("");
   const table = `<table class="fnm-table"><thead><tr><th>Month</th><th>Income</th><th>Outflow</th><th>Net</th></tr></thead><tbody>${months.map((m) => `<tr><td>${esc(monthLabel(m.month))}</td><td><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="rpt-detail" data-group="income" data-key="" data-month="${m.month}">${formatCents(m.cashFlow.incomeCents, iso)}</button></td><td><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="rpt-detail" data-group="outflow" data-key="" data-month="${m.month}">${formatCents(m.cashFlow.outflowCents, iso)}</button></td><td>${formatCents(m.cashFlow.netCents, iso)}</td></tr>`).join("")}</tbody></table>`;
-  return `${sectionHead("Cash flow")}<svg class="fnm-report-trend" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Income and outflow by month">${cols}</svg><p class="jds-hint">The dot marks net cash flow, income minus outflow.</p><p class="jds-hint">${months.map((m) => shortMonthLabel(m.month)).join(" · ")}</p>${disclosure("monthly", "Monthly numbers", r.open.monthly, table)}`;
+  return `<section>${sectionHead("Cash flow")}<div class="fnm-legend"><span>Income</span><span class="fnm-legend__out">Outflow</span><span class="fnm-legend__net">Net</span></div><svg class="fnm-report-trend" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Income and outflow by month">${cols}</svg><div class="fnm-report-months" style="grid-template-columns:repeat(${months.length},minmax(0,1fr))" aria-hidden="true">${months.map((m) => `<span>${esc(shortMonthLabel(m.month))}</span>`).join("")}</div><div class="fnm-disclosures">${disclosure("monthly", "Monthly numbers", r.open.monthly, table)}</div></section>`;
 }
 
 function detail(d, iso) {
@@ -118,12 +118,12 @@ function detail(d, iso) {
 }
 
 export function reportsView(r) {
-  const controls = `<div class="fnm-chips">${select(
+  const controls = `<div class="jds-toolbar">${select(
     "months",
     PERIODS.map((m) => [m, `Last ${m} months`]),
     r.months,
     "Report period"
-  )}${r.spend?.currencies?.length > 1 ? select("currency", [["", "Choose currency"], ...r.spend.currencies.map((c) => [c, c])], r.currency, "Choose currency") : ""}${button("Refresh", { act: "rpt-reload" })}</div>`;
+  )}${r.spend?.currencies?.length > 1 ? select("currency", [["", "Choose currency"], ...r.spend.currencies.map((c) => [c, c])], r.currency, "Choose currency") : ""}<span class="fnm-push">${button("Refresh", { act: "rpt-reload", variant: "quiet" })}</span></div>`;
   if (r.spendError && r.netError)
     return `${controls}${errorState("Spending didn't load.", button("Try again", { act: "rpt-reload" }))}`;
   if (!r.spend && !r.spendError) return `${controls}${loadingLine("Loading reports")}`;
@@ -156,9 +156,9 @@ export function reportsView(r) {
           const body =
             c.length === 0
               ? emptyState("No spending this month")
-              : `${bars("Spending by category", "", c, iso, catName, "category", month, c.length, r.open.category)}${bars("Spending by payee", "Top 12 payees", p, iso, (k) => k, "payee", month, p.length, r.open.payee)}`;
+              : `<div class="fnm-report-grid">${bars("By category", "", c, iso, catName, "category", month, c.length, r.open.category)}${bars("By payee", "Top 12", p, iso, (k) => k, "payee", month, p.length, r.open.payee)}</div>`;
           const shared = s.shared.length ? note("info", "Includes shared household accounts") : "";
-          return `<div class="fnm-chips">${monthSelect}</div>${body}${shared}${cashFlow(months, iso, r)}`;
+          return `<section class="fnm-block fnm-block--tight"><div class="jds-section-head jds-section-head--center jds-section-head--rule"><h2 class="jds-section-head__title">Spending</h2><span class="fnm-push">${monthSelect}</span></div>${body}${shared}</section>${cashFlow(months, iso, r)}`;
         })();
-  return `${controls}${netWorth(r, iso)}${spending}${detail(r.detail, iso)}`;
+  return `${controls}<div class="fnm-sections"><section>${netWorth(r, iso)}</section>${spending}</div>${detail(r.detail, iso)}`;
 }

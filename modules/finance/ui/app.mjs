@@ -2,16 +2,16 @@
 import { moduleClient } from "./guest-bridge.mjs";
 import { financeApi } from "./api.mjs";
 import { defaultLedgerMonth, parseAmountToCents, shiftMonth, thisMonth } from "./format.mjs";
-import { segmented } from "./html.mjs";
+import { showCurrentTab, tabBar } from "./html.mjs";
 import { budgetView } from "./budget.mjs";
 import { saveFailure } from "./budget-model.mjs";
-import { accountsView } from "./accounts.mjs";
-import { transactionsView } from "./transactions.mjs";
+import { accountsActions, accountsView } from "./accounts.mjs";
+import { transactionsActions, transactionsView } from "./transactions.mjs";
 import { emptyFilters, requestParams } from "./transactions-model.mjs";
 import { startView } from "./start.mjs";
 import { reportsView } from "./reports.mjs";
 import { createReports } from "./reports-ctl.mjs";
-import { upcomingView } from "./upcoming.mjs";
+import { upcomingActions, upcomingView } from "./upcoming.mjs";
 import { createUpcoming } from "./upcoming-ctl.mjs";
 import { accountDialog, entryDialog, accountRequest, entryRequest } from "./dialogs.mjs";
 
@@ -92,10 +92,19 @@ let dialogShown = false;
 
 function render() {
   const focus = saveFocus();
-  const tabs = segmented(
+  const actions =
+    state.tab === "accounts"
+      ? accountsActions(state.acct)
+      : state.tab === "upcoming"
+        ? upcomingActions(upcoming.state)
+        : state.tab === "transactions"
+          ? transactionsActions(state.tx)
+          : "";
+  const tabs = tabBar(
     "Finance sections",
     TABS.map(([id, label]) => ({ act: "tab", data: ` data-tab="${id}"`, value: id, label })),
-    state.tab
+    state.tab,
+    actions
   );
   const body =
     state.tab === "budget"
@@ -114,7 +123,8 @@ function render() {
       ? accountDialog(state.dialog, state.context)
       : entryDialog(state.dialog, state.context)
     : "";
-  root.innerHTML = `<div class="fnm-stack"><h1 class="jds-sr-only">Finance</h1><nav class="fnm-tabs" aria-label="Finance sections">${tabs}</nav>${body}</div>${dialog}`;
+  root.innerHTML = `<div class="fnm-stack"><h1 class="jds-sr-only">Finance</h1>${tabs}${body}</div>${dialog}`;
+  showCurrentTab(root);
   if (focus) {
     const el = root.querySelector(focus.key);
     if (el instanceof HTMLInputElement) {

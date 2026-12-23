@@ -18,7 +18,7 @@ export function accountDialog(d, ctx) {
         `<option value="${esc(c)}"${(d.isoCurrency ?? ctx?.defaultCurrency ?? "USD") === c ? " selected" : ""}>${esc(c)}</option>`
     )
     .join("");
-  const body = `<form class="fnm-manual-form" data-form="account"><label>Name<input class="jds-input" name="name" required value="${esc(d.name ?? "")}"></label><label>Type<select class="jds-select" name="accountType">${TYPES.map(([v, t]) => `<option value="${v}"${d.accountType === v ? " selected" : ""}>${t}</option>`).join("")}</select></label><label>Currency<select class="jds-select" name="isoCurrency">${currencies}</select></label><label>Opening balance<input class="jds-input" name="opening" inputmode="decimal" value="${esc(d.opening ?? "0.00")}"></label>${d.error ? `<p role="alert" class="jds-hint">${esc(d.error)}</p>` : ""}</form>`;
+  const body = `<form class="jds-form" data-form="account"><label>Name<input class="jds-input" name="name" required value="${esc(d.name ?? "")}"></label><label>Type<select class="jds-select" name="accountType">${TYPES.map(([v, t]) => `<option value="${v}"${d.accountType === v ? " selected" : ""}>${t}</option>`).join("")}</select></label><label>Currency<select class="jds-select" name="isoCurrency">${currencies}</select></label><label>Opening balance<input class="jds-input" name="opening" inputmode="decimal" value="${esc(d.opening ?? "0.00")}"></label>${d.error ? `<p role="alert" class="jds-hint">${esc(d.error)}</p>` : ""}</form>`;
   return dialogHtml({
     title: "Add manual account",
     body,
@@ -30,7 +30,7 @@ export function entryDialog(d, ctx) {
   const cats = (ctx?.categories ?? [])
     .map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`)
     .join("");
-  const body = `<form class="fnm-manual-form" data-form="entry"><label>Payee<input class="jds-input" name="name" required value="${esc(d.name ?? "")}"></label><label>Amount<input class="jds-input" name="amount" inputmode="decimal" placeholder="12.50" value="${esc(d.amount ?? "")}"></label><label>Direction<select class="jds-select" name="direction"><option value="out">Money out</option><option value="in"${d.direction === "in" ? " selected" : ""}>Money in</option></select></label><label>Date<input class="jds-input" type="date" name="date" value="${esc(d.date ?? ctx?.today ?? "")}"></label><label>Category<select class="jds-select" name="categoryId"><option value="">Uncategorized</option>${cats}</select></label>${d.error ? `<p role="alert" class="jds-hint">${esc(d.error)}</p>` : ""}</form>`;
+  const body = `<form class="jds-form" data-form="entry"><label>Payee<input class="jds-input" name="name" required value="${esc(d.name ?? "")}"></label><label>Amount<input class="jds-input" name="amount" inputmode="decimal" placeholder="12.50" value="${esc(d.amount ?? "")}"></label><label>Direction<select class="jds-select" name="direction"><option value="out">Money out</option><option value="in"${d.direction === "in" ? " selected" : ""}>Money in</option></select></label><label>Date<input class="jds-input" type="date" name="date" value="${esc(d.date ?? ctx?.today ?? "")}"></label><label>Category<select class="jds-select" name="categoryId"><option value="">Uncategorized</option>${cats}</select></label>${d.error ? `<p role="alert" class="jds-hint">${esc(d.error)}</p>` : ""}</form>`;
   return dialogHtml({
     title: `Add transaction to ${d.accountName}`,
     body,

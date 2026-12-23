@@ -1,5 +1,10 @@
 # Finance package
 
+## 0.6.3
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+- Every Finance screen shares one frame: the same margins, tabs, section titles, rows and dialogs. Reports has a clearer cash flow chart, and bill actions sit in one row.
+
 ## 0.6.2
 
 - Chat can show every row of an import or transaction batch in one scrolling approval card.
