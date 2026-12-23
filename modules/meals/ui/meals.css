@@ -5,23 +5,11 @@
   gap: var(--space-6);
   min-width: 0;
 }
-.mls-tabs {
-  overflow-x: auto;
-  padding-bottom: var(--space-1);
-}
 .mls-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 270px;
-  gap: 34px;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--space-8) var(--space-10);
   align-items: start;
-}
-.mls-rail {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-5);
-  padding-left: 34px;
-  border-left: var(--border-w) solid var(--border);
 }
 .mls-stack {
   display: flex;
@@ -31,6 +19,141 @@
 }
 .mls-stack--tight {
   gap: var(--space-3);
+}
+.mls-stack--sections {
+  gap: var(--space-8);
+}
+.mls-narrow {
+  max-width: 560px;
+}
+.mls-none {
+  margin: 0;
+  color: var(--text-muted);
+}
+.mls-pad {
+  padding-block: var(--space-3);
+}
+.mls-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+  margin-left: auto;
+}
+.mls-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 40px;
+}
+.mls-block {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.mls-find {
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+.mls-shopbar {
+  flex: 1 1 120px;
+  max-width: 240px;
+}
+.mls-slotname {
+  flex: 0 0 110px;
+}
+.mls-rows--short > li {
+  min-height: 40px;
+}
+
+.mls-block > .jds-caption {
+  margin: 0;
+}
+
+/* Household */
+
+.mls-people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mls-person {
+  padding: var(--space-5) 0;
+  border-bottom: var(--border-w) solid var(--border);
+}
+.mls-person:first-child {
+  padding-top: var(--space-4);
+}
+.mls-person__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.mls-person__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-4) var(--space-6);
+  margin: var(--space-4) 0 0;
+}
+.mls-person__facts dt {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.mls-person__facts dd {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* Plan */
+
+.mls-bandfacts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  text-align: right;
+}
+.mls-share {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.mls-extra {
+  display: grid;
+  grid-template-columns: minmax(118px, 1fr) minmax(96px, 1fr) auto;
+  gap: var(--space-2);
+}
+
+/* Recipe */
+
+.mls-recipe {
+  display: grid;
+  grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
+  gap: var(--space-8) var(--space-10);
+  align-items: start;
+}
+.mls-servings {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.mls-rate {
+  display: inline-flex;
+  color: var(--accent-fg);
+}
+.mls-rate .jds-iconbtn,
+.mls-rate + .jds-iconbtn[aria-pressed="true"] {
+  color: inherit;
+}
+.mls-rate + .jds-iconbtn[aria-pressed="true"] {
+  color: var(--accent-fg);
+}
+.mls-step__n {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--accent-fg);
 }
 .mls-row {
   display: flex;
@@ -44,30 +167,10 @@
   width: auto;
   overflow-wrap: anywhere;
 }
-.mls-members,
 .mls-table {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-.mls-member {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: var(--space-4);
-  align-items: start;
-  padding: var(--space-5) 0;
-  border-bottom: var(--border-w) solid var(--border);
-}
-.mls-facts {
-  display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
-  gap: var(--space-2) var(--space-4);
-  margin: 0;
-}
-.mls-facts dt,
-.mls-facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 .mls-chips {
   display: flex;
@@ -91,15 +194,6 @@
 .mls-num {
   font-variant-numeric: tabular-nums;
 }
-.mls-planbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
-  padding-bottom: var(--space-3);
-  border-bottom: var(--border-w) solid var(--border);
-}
 .mls-progress {
   display: flex;
   flex-wrap: wrap;
@@ -109,24 +203,6 @@
 }
 .mls-progress .jds-progress {
   width: 8rem;
-}
-.mls-block-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding-bottom: var(--space-2);
-  border-bottom: 2px solid var(--accent-rule);
-}
-.mls-block-head > .jds-caption {
-  white-space: nowrap;
-}
-.mls-section {
-  display: flex;
-  flex-direction: column;
-}
-.mls-section + .mls-section {
-  margin-top: var(--space-6);
 }
 .mls-list {
   list-style: none;
@@ -187,14 +263,6 @@
 .mls-line--tools {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
-.mls-find {
-  display: grid;
-  grid-template-columns: minmax(0, 18rem) auto;
-  align-items: center;
-  gap: var(--space-3);
-  flex: 1;
-  min-width: 0;
-}
 .mls-inline-add {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -214,9 +282,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
-}
-.mls-sticky {
-  display: none;
 }
 .mls-toast-room {
   display: none;
@@ -276,8 +341,14 @@
   border-top: var(--border-w) dashed var(--border);
 }
 .mls-meal__title {
-  font-weight: 600;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
   overflow-wrap: anywhere;
+}
+a.mls-meal__title:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .mls-meal__tools {
   display: flex;
@@ -365,6 +436,7 @@
 }
 .mls-back {
   align-self: flex-start;
+  margin-left: -10px;
 }
 .mls-choices {
   list-style: none;
@@ -379,8 +451,11 @@
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
-  padding-top: var(--space-3);
-  border-top: 2px solid var(--accent-rule);
+  padding-bottom: var(--space-4);
+  border-bottom: var(--border-w) solid var(--border);
+}
+.mls-choice > .jds-btn {
+  align-self: flex-start;
 }
 .mls-ingredients,
 .mls-steps {
@@ -402,26 +477,6 @@
   gap: var(--space-1);
   overflow-wrap: anywhere;
 }
-.mls-cook {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-.mls-cook__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-.mls-cook__who {
-  min-width: 6rem;
-  font-weight: 600;
-}
-.mls-stars {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
 .mls-step {
   display: grid;
   grid-template-columns: 2.5rem minmax(0, 1fr);
@@ -429,6 +484,9 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 640px) {
+  .mls-find {
+    max-width: none;
+  }
   .mls-line {
     column-gap: var(--space-3);
     align-items: start;
@@ -446,9 +504,6 @@
     grid-column: 1 / -1;
     justify-self: end;
   }
-  .mls-find {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
   .mls-list--shop .mls-line {
     min-height: 64px;
   }
@@ -458,38 +513,17 @@
   .mls-form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .mls-hide-phone {
-    display: none;
-  }
-  .mls-sticky {
-    display: flex;
-    gap: var(--space-2);
-    position: sticky;
-    bottom: 0;
-    z-index: 4;
-    padding: var(--space-3) 0;
-    border-top: var(--border-w) solid var(--border);
-    background: var(--bg);
-  }
-  .mls-sticky > * {
-    flex: 1;
-  }
   .mls-toast {
     position: static;
     transform: none;
     order: -1;
     width: 100%;
   }
-  .mls-tabs .jds-segmented {
-    display: flex;
-    width: 100%;
-  }
-  .mls-tabs .jds-segmented__opt {
-    flex: 1 1 auto;
-    padding-inline: var(--space-2);
-  }
   .mls-slots {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .mls-bandfacts {
+    text-align: left;
   }
   .mls-choices {
     grid-template-columns: minmax(0, 1fr);
@@ -507,53 +541,17 @@
     grid-template-columns: 4.5rem minmax(0, 1fr);
   }
 }
-@media (max-width: 360px) {
-  .mls-tabs .jds-segmented__opt {
-    padding-inline: var(--space-1);
-    white-space: nowrap;
-    font-size: var(--text-sm);
+@media (max-width: 900px) {
+  .mls-recipe {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 1080px) {
   .mls-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .mls-rail {
-    padding-left: 0;
-    border-left: 0;
-    padding-top: var(--space-5);
-    border-top: var(--border-w) solid var(--border);
-  }
-}
-@media (max-width: 640px) {
-  .mls-member {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .mls-member > :last-child {
-    grid-column: 2;
-    justify-self: start;
-  }
-  .mls-facts {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-1);
-  }
-  .mls-facts dd + dt {
-    margin-top: var(--space-2);
-  }
 }
 
-.mls-page {
-  width: 100%;
-  max-width: var(--container);
-  margin: 0 auto;
-  padding: var(--space-5) var(--space-6);
-  box-sizing: border-box;
-}
-@media (max-width: 640px) {
-  .mls-page {
-    padding: var(--space-4);
-  }
-}
 [hidden] {
   display: none !important;
 }

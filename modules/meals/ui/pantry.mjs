@@ -1,6 +1,6 @@
 import { noticeFor } from "./api.mjs";
 import { amountText, esc } from "./format.mjs";
-import { btn, caption, empty, recovery } from "./kit.mjs";
+import { btn, caption, empty, loading, sectionHead } from "./kit.mjs";
 import { itemDialog, itemForm, itemInput, staplesDialog } from "./pantry-dialogs.mjs";
 
 const TOAST_MS = 8000;
@@ -164,24 +164,24 @@ export function pantryScreen(ctx) {
         ? `<span class="mls-num">${esc(amountText(item.quantity, item.unit))}</span>`
         : '<span class="jds-caption">Some</span>';
     const tools = `${btn("Edit", "edit", { variant: "quiet", sm: true, disabled: s.busy, data: `aria-label="Edit ${esc(item.name)}" data-item="${esc(item.itemId)}"` })}${btn("Remove", "remove", { variant: "quiet", sm: true, disabled: s.busy, data: `aria-label="Remove ${esc(item.name)}" data-item="${esc(item.itemId)}"` })}`;
-    return `<li class="mls-line mls-line--plain mls-line--tools"><span class="mls-line__body"><span class="mls-line__name">${esc(item.name)}</span><span class="jds-caption">${SOURCE_TEXT[item.source] ?? ""}</span></span><span class="mls-line__amount">${amount}</span><span class="mls-line__tools">${tools}</span></li>`;
+    return `<li><span class="jds-rows__main"><span class="jds-rows__title">${esc(item.name)}</span><span class="jds-rows__detail">${SOURCE_TEXT[item.source] ?? ""}</span></span><span class="jds-rows__figure">${amount}</span><span class="jds-rows__actions">${tools}</span></li>`;
   }
 
   function rail(pantry) {
     const list =
       pantry.staples.length > 0
-        ? `<ul class="mls-table">${pantry.staples.map((st) => `<li><span>${esc(st.name)}</span></li>`).join("")}</ul>`
-        : caption("No Staples yet.");
-    return `<aside class="mls-rail" aria-label="Staples"><section class="mls-stack mls-stack--tight"><p class="jds-eyebrow">Staples</p>${list}${btn("Edit Staples", "staples", { variant: "link", sm: true })}</section></aside>`;
+        ? `<ul class="jds-rows mls-rows--short">${pantry.staples.map((st) => `<li><span class="jds-rows__main">${esc(st.name)}</span></li>`).join("")}</ul>`
+        : `<p class="mls-none mls-pad">None yet</p>`;
+    return `<aside aria-label="Staples">${sectionHead("Staples", { actions: btn("Edit", "staples", { variant: "quiet", sm: true, data: 'aria-label="Edit Staples"' }) })}${list}</aside>`;
   }
 
   function render() {
-    if (s.kind === "loading") return caption("Loading the Pantry", ' role="status"');
+    if (s.kind === "loading") return loading("Loading the Pantry");
     if (s.kind === "error") {
-      return recovery(
+      return empty(
         "Couldn't load the Pantry",
-        "Check the connection, then try again.",
-        btn("Try again", "retry-load", { variant: "secondary", sm: true })
+        "",
+        btn("Try again", "retry-load", { variant: "secondary" })
       );
     }
     const pantry = s.pantry;
@@ -193,15 +193,15 @@ export function pantryScreen(ctx) {
     const add = btn("Add item", "add");
     let body;
     if (pantry.items.length === 0) {
-      body = `<div class="mls-grid">${empty("The Pantry is empty", "", add)}${rail(pantry)}</div>`;
+      body = `<div class="mls-grid"><section>${sectionHead("On hand")}${empty("The Pantry is empty", "", add)}</section>${rail(pantry)}</div>`;
     } else {
       const main =
         shown.length > 0
-          ? `<section class="mls-section" aria-label="On hand"><div class="mls-block-head"><h3 class="jds-card-title">On hand</h3><span class="jds-caption">${shown.length}</span></div><ul class="mls-list">${shown.map(row).join("")}</ul></section>`
+          ? `<ul class="jds-rows jds-rows--inline">${shown.map(row).join("")}</ul>`
           : empty("No item matches", "");
-      body = `<div class="mls-planbar"><div class="mls-find"><input id="find" type="search" class="jds-input jds-input--sm" data-in="find" value="${esc(s.find)}" aria-label="Find an item" placeholder="Find an item" /><span class="jds-caption"><strong class="mls-num">${shown.length}</strong> ${shown.length === 1 ? "item" : "items"}</span></div><div class="mls-row mls-hide-phone">${add}</div></div>${
+      body = `<div class="jds-toolbar"><input id="find" type="search" class="jds-input jds-input--sm mls-find" data-in="find" value="${esc(s.find)}" aria-label="Find an item" placeholder="Find an item" /></div>${
         s.failed && !s.dialog ? caption(esc(s.failed), ' role="alert"') : ""
-      }<div class="mls-grid"><div class="mls-stack">${main}</div>${rail(pantry)}</div><div class="mls-sticky">${add}</div>`;
+      }<div class="mls-grid"><section>${sectionHead("On hand", { meta: shown.length === 1 ? "1 item" : `${shown.length} items` })}${main}</section>${rail(pantry)}</div>`;
     }
     const toast = s.toast
       ? `<div class="jds-toast mls-toast" role="status"><div class="jds-toast__body"><div class="jds-toast__title">${esc(s.toast.text)}</div></div>${s.toast.undo ? btn("Undo", "undo", { variant: "quiet", sm: true }) : ""}</div><div class="mls-toast-room"></div>`
@@ -222,6 +222,8 @@ export function pantryScreen(ctx) {
     },
     stop: () => clearTimeout(toastTimer),
     render,
+    actions: () =>
+      s.kind === "ready" && s.pantry.items.length > 0 ? btn("Add item", "add", { sm: true }) : "",
     acts,
     input
   };

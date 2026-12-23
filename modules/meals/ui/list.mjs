@@ -1,7 +1,7 @@
 /* global window */
 import { noticeFor } from "./api.mjs";
 import { amountText, esc, PANTRY_LABEL, todayIso } from "./format.mjs";
-import { badge, btn, caption, checkbox, dialog, empty, recovery } from "./kit.mjs";
+import { badge, btn, caption, checkbox, dialog, empty, loading, sectionHead } from "./kit.mjs";
 import {
   addDialog,
   addInput,
@@ -263,16 +263,32 @@ export function listScreen(ctx) {
 
   const section = (name, lines) => {
     const done = lines.filter((l) => l.checkedAt !== null).length;
-    return `<section class="mls-section" aria-label="${esc(name)}"><div class="mls-block-head"><h3 class="jds-card-title">${esc(name)}</h3><span class="jds-caption">${done > 0 ? `${done} of ${lines.length}` : lines.length}</span></div><ul class="mls-list mls-list--shop">${lines.map(row).join("")}</ul></section>`;
+    return `<section aria-label="${esc(name)}">${sectionHead(esc(name), { meta: done > 0 ? `${done} of ${lines.length}` : String(lines.length) })}<ul class="mls-list mls-list--shop">${lines.map(row).join("")}</ul></section>`;
   };
 
+  function buildButton(sm = false) {
+    const offer =
+      s.plan !== null &&
+      s.plan.planId !== s.list.planId &&
+      s.plan.days.some((d) => d.meals.some((m) => m.status === "ready"));
+    return offer
+      ? btn("Build from the plan", "build", { variant: "secondary", sm, disabled: s.busy })
+      : "";
+  }
+
+  function actions() {
+    if (s.kind !== "ready" || open().length === 0) return "";
+    const ticked = shopping().filter((l) => l.checkedAt !== null).length;
+    return `${buildButton(true)}${btn("Clear list", "clear", { variant: "quiet", sm: true, disabled: s.busy })}${btn("Add item", "add", { variant: "secondary", sm: true })}${btn(ticked > 0 ? `Bought (${ticked})` : "Bought", "bought", { sm: true, disabled: s.busy })}`;
+  }
+
   function render() {
-    if (s.kind === "loading") return caption("Loading the shopping list", ' role="status"');
+    if (s.kind === "loading") return loading("Loading the shopping list");
     if (s.kind === "error") {
-      return recovery(
+      return empty(
         "Couldn't load the shopping list",
-        "Check the connection, then try again.",
-        btn("Try again", "retry-load", { variant: "secondary", sm: true })
+        "",
+        btn("Try again", "retry-load", { variant: "secondary" })
       );
     }
     const list = s.list;
@@ -281,17 +297,9 @@ export function listScreen(ctx) {
     const covered = lines.filter((l) => l.coveredByPantry);
     const ticked = buying.filter((l) => l.checkedAt !== null);
     const percent = buying.length > 0 ? Math.round((ticked.length / buying.length) * 100) : 0;
-    const offerBuild =
-      s.plan !== null &&
-      s.plan.planId !== list.planId &&
-      s.plan.days.some((d) => d.meals.some((m) => m.status === "ready"));
-    const build = offerBuild
-      ? btn("Build from the plan", "build", { variant: "secondary", disabled: s.busy })
-      : "";
-    const controls = `${build}${btn("Add item", "add", { variant: "secondary" })}${btn("Clear list", "clear", { variant: "quiet", disabled: s.busy || list.lines.length === 0 })}${btn(ticked.length > 0 ? `Bought (${ticked.length})` : "Bought", "bought", { disabled: s.busy || lines.length === 0 })}`;
     let body;
     if (lines.length === 0) {
-      body = empty("Nothing to buy", "", `${build}${btn("Add item", "add")}`);
+      body = empty("Nothing to buy", "", `${buildButton()}${btn("Add item", "add")}`);
     } else {
       const sections = SECTION_ORDER.map((key) => {
         const group = buying.filter((l) => l.section === key);
@@ -299,16 +307,16 @@ export function listScreen(ctx) {
       }).join("");
       const have =
         covered.length > 0
-          ? `<section class="mls-section" aria-label="You have this"><div class="mls-block-head"><h3 class="jds-card-title">You have this</h3><span class="jds-caption">${covered.length}</span></div><ul class="mls-list">${covered
+          ? `<section aria-label="You have this">${sectionHead("You have this", { meta: String(covered.length) })}<ul class="mls-list">${covered
               .map(
                 (l) =>
                   `<li class="mls-line mls-line--plain"><span class="mls-line__body"><span class="mls-line__name">${esc(l.name)}</span>${sourcesText(l) ? `<span class="jds-caption">${esc(sourcesText(l))}</span>` : ""}</span><span class="mls-line__amount"><span class="mls-num">${esc(buyText(l))}</span><span class="jds-caption">In the Pantry</span></span></li>`
               )
               .join("")}</ul></section>`
           : "";
-      body = `<div class="mls-planbar"><div class="mls-progress"><span class="jds-caption"><strong class="mls-num">${ticked.length}</strong> of ${buying.length} got</span>${badge(esc(PANTRY_LABEL[list.pantryMode]), { outline: true })}<div class="jds-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-label="Shopping progress"><div class="jds-progress__fill" style="width:${percent}%"></div></div></div><div class="mls-row mls-hide-phone">${controls}</div></div>${
+      body = `<div class="jds-toolbar"><strong class="mls-num">${ticked.length} of ${buying.length} got</strong><div class="jds-progress mls-shopbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-label="Shopping progress"><div class="jds-progress__fill" style="width:${percent}%"></div></div>${badge(esc(PANTRY_LABEL[list.pantryMode]), { outline: true })}</div>${
         s.failed ? caption(esc(s.failed), ' role="alert"') : ""
-      }<div class="mls-stack">${sections}${have}</div><div class="mls-sticky">${controls}</div>`;
+      }<div class="mls-stack mls-stack--sections">${sections}${have}</div>`;
     }
     const toast = s.toast
       ? `<div class="jds-toast mls-toast" role="status"><div class="jds-toast__body"><div class="jds-toast__title">${esc(s.toast.text)}</div></div>${s.toast.undo ? btn("Undo", "undo", { variant: "quiet", sm: true }) : ""}</div><div class="mls-toast-room"></div>`
@@ -343,6 +351,7 @@ export function listScreen(ctx) {
       wake = null;
     },
     render,
+    actions,
     acts,
     input
   };

@@ -22,27 +22,54 @@ export function indicator(status, label, live = false) {
   return `<span class="jds-indicator jds-indicator--${status}${live ? " jds-indicator--live" : ""}"><span class="jds-indicator__dot"></span><span>${label}</span></span>`;
 }
 
-export function sectionHead(title, { number, meta, level = 2, rule = false } = {}) {
-  return `<div class="jds-section-head jds-section-head--wrap${rule ? " jds-section-head--rule" : ""}">${
-    number ? `<span class="jds-section-head__number">${number}</span>` : ""
-  }<h${level} class="jds-section-head__title">${title}</h${level}>${
+export function sectionHead(title, { meta, actions, level = 2 } = {}) {
+  return `<div class="jds-section-head jds-section-head--center jds-section-head--rule"><h${level} class="jds-section-head__title">${title}</h${level}>${
     meta ? `<span class="jds-section-head__meta">${meta}</span>` : ""
-  }</div>`;
+  }${actions ? `<span class="mls-head-actions">${actions}</span>` : ""}</div>`;
 }
 
 export function masthead({ eyebrow, title, lede, aside }) {
-  return `<header class="jds-masthead jds-masthead--field"><div class="jds-masthead__row"><div class="jds-masthead__main">${
+  return `<header class="jds-masthead jds-masthead--field jds-masthead--compact"><div class="jds-masthead__row"><div class="jds-masthead__main">${
     eyebrow ? `<p class="jds-masthead__eyebrow">${eyebrow}</p>` : ""
   }<h1 class="jds-masthead__title"><span>${title}</span></h1>${
     lede ? `<p class="jds-masthead__lede">${lede}</p>` : ""
   }</div>${aside ? `<div class="jds-masthead__aside">${aside}</div>` : ""}</div></header>`;
 }
 
-export function segmented(label, options, value, act = "tab") {
+/** Underline tabs that switch the areas, with the area's own actions on the same row. */
+export function tabBar(label, options, value, actions = "") {
+  return `<div class="jds-tabbar"><nav class="jds-tabs__list" aria-label="${esc(label)}">${options
+    .map(
+      ([v, text]) =>
+        `<button type="button" class="jds-tabs__tab" data-act="tab" data-tab="${v}"${v === value ? ' aria-current="page"' : ""}>${text}</button>`
+    )
+    .join("")}</nav>${actions ? `<div class="jds-tabbar__actions">${actions}</div>` : ""}</div>`;
+}
+
+export const loading = (text) => `<div class="jds-load" role="status">${text}</div>`;
+
+/** Controls behind one button. The id keeps the panel open across redraws. */
+export function popover(
+  id,
+  label,
+  panel,
+  { menu = false, start = false, hint: name = label } = {}
+) {
+  return `<details class="jds-popover${start ? " jds-popover--start" : ""}" data-keep="${esc(id)}"><summary class="jds-btn jds-btn--quiet jds-btn--sm" aria-label="${esc(name)}">${label}</summary><div class="jds-popover__panel${menu ? " jds-popover__panel--menu" : ""}">${panel}</div></details>`;
+}
+
+const arrow = (d) =>
+  `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="${d}"/></svg>`;
+
+export function stepper(label, { prev, next, prevName, nextName, nextOff = false }) {
+  return `<div class="jds-stepper"><button type="button" class="jds-iconbtn" data-act="${prev}" aria-label="${prevName}">${arrow("m15 6-6 6 6 6")}</button><span class="jds-stepper__label" aria-live="polite">${esc(label)}</span><button type="button" class="jds-iconbtn" data-act="${next}" aria-label="${nextName}"${nextOff ? " disabled" : ""}>${arrow("m9 6 6 6-6 6")}</button></div>`;
+}
+
+export function segmented(label, options, value, { act, data = "", disabled = false }) {
   return `<div class="jds-segmented" role="group" aria-label="${esc(label)}">${options
     .map(
       ([v, text]) =>
-        `<button type="button" class="jds-segmented__opt" aria-pressed="${v === value}" data-act="${act}" data-tab="${v}">${text}</button>`
+        `<button type="button" class="jds-segmented__opt" aria-pressed="${v === value}" data-act="${act}" data-to="${v}"${data ? ` ${data}` : ""}${disabled ? " disabled" : ""}>${text}</button>`
     )
     .join("")}</div>`;
 }
@@ -108,4 +135,18 @@ export const eyebrow = (text) => `<span class="jds-eyebrow jds-eyebrow--strong">
 
 export const hint = (text) => `<p class="jds-hint jds-hint--error" role="alert">${esc(text)}</p>`;
 
-export const backLink = '<a class="mls-back" href="#" data-act="back">Back to the plan</a>';
+export const backLink = `<button type="button" class="jds-btn jds-btn--quiet jds-btn--sm mls-back" data-act="back">${arrow("m15 6-6 6 6 6")}Plan</button>`;
+
+/** The row above a page that opens from the plan: the way back, then the page's own action. */
+export const subBar = (action = "") => `<div class="mls-subbar">${backLink}${action}</div>`;
+
+const starPath = "m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.6 9.7l5.8-.8z";
+export const star = (on) =>
+  `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="${starPath}"/></svg>`;
+export const heart = (on) =>
+  `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>`;
+
+/** A button that shows only a picture. */
+export function iconBtn(icon, act, { name, pressed, disabled = false, data = "" }) {
+  return `<button type="button" class="jds-iconbtn" data-act="${act}" aria-label="${esc(name)}"${pressed === undefined ? "" : ` aria-pressed="${pressed}"`}${data ? ` ${data}` : ""}${disabled ? " disabled" : ""}>${icon}</button>`;
+}

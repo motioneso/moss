@@ -15,10 +15,10 @@ import {
   caption,
   dialog,
   empty,
-  eyebrow,
   field,
   hint,
   input,
+  loading,
   sectionHead
 } from "./kit.mjs";
 
@@ -54,7 +54,7 @@ export function householdScreen(ctx) {
     const mine = gen;
     let kitchen = null;
     try {
-      kitchen = await ctx.api.read("meals.kitchen.get", {});
+      kitchen = await ctx.api.read("meals.kitchen.get");
     } catch {
       // Keep what is on screen unless nothing has loaded yet.
     }
@@ -162,18 +162,23 @@ export function householdScreen(ctx) {
   }
 
   function facts(member) {
-    const target = dailyTarget(member);
     const never =
       member.restrictions.length > 0
         ? `<span class="mls-chips">${member.restrictions.map((item) => badge(esc(item), { tone: "red" })).join("")}</span>`
-        : "Nothing";
-    return `<dl class="mls-facts"><dt class="jds-caption">Meals</dt><dd>${
-      member.mealPattern.length > 0 ? esc(joinTitled(member.mealPattern)) : "None"
-    }</dd><dt class="jds-caption">Never serve</dt><dd>${never}</dd><dt class="jds-caption">Preferences</dt><dd>${
-      member.preferences.length > 0 ? esc(member.preferences.join(", ")) : "None yet"
-    }</dd><dt class="jds-caption">Daily target</dt><dd>${esc(target ?? "None")}</dd><dt class="jds-caption">Moss account</dt><dd>${
-      member.isSelf ? "You" : esc(member.linkedAccountEmail ?? "Not linked")
-    }</dd></dl>`;
+        : "";
+    const rows = [
+      ["Meals", esc(joinTitled(member.mealPattern))],
+      ["Never serve", never],
+      ["Preferences", esc(member.preferences.join(", "))],
+      ["Daily target", esc(dailyTarget(member) ?? "")],
+      ["Moss account", member.isSelf ? "You" : esc(member.linkedAccountEmail ?? "")]
+    ];
+    return `<dl class="mls-person__facts">${rows
+      .map(
+        ([name, value]) =>
+          `<div><dt>${name}</dt><dd>${value || '<span class="mls-none">Not set</span>'}</dd></div>`
+      )
+      .join("")}</dl>`;
   }
 
   function person(member) {
@@ -185,11 +190,11 @@ export function householdScreen(ctx) {
         disabled: s.busy,
         data: `${d} aria-label="${label} ${esc(member.name)}"`
       });
-    return `<li class="mls-member">${avatar(member.name)}<div class="mls-stack mls-stack--tight"><div class="mls-row"><h3 class="jds-card-title">${esc(member.name)}</h3>${
+    return `<li class="mls-person"><div class="mls-person__head">${avatar(member.name)}<h3 class="jds-rows__title">${esc(member.name)}</h3>${
       member.isSelf && member.name !== "You" ? badge("You") : ""
-    }</div>${facts(member)}</div>${quiet("Edit", "edit-person")}${
-      member.isSelf ? "<span></span>" : quiet("Remove", "remove-person")
-    }</li>`;
+    }<span class="mls-head-actions">${quiet("Edit", "edit-person")}${
+      member.isSelf ? "" : quiet("Remove", "remove-person")
+    }</span></div>${facts(member)}</li>`;
   }
 
   function together(kitchen) {
@@ -197,12 +202,12 @@ export function householdScreen(ctx) {
       .map((slot) => {
         const eaters = kitchen.members.filter((m) => m.mealPattern.includes(slot));
         const rule = kitchen.slotRules.find((entry) => entry.slotName === slot);
-        return `<dt class="jds-caption">${esc(titleCase(slot))}</dt><dd>${
+        return `<li><span class="jds-rows__title mls-slotname">${esc(titleCase(slot))}</span><span class="jds-rows__detail">${
           eaters.length === 1 ? `Only ${esc(eaters[0].name)}` : esc(sharingRule(rule))
-        }</dd>`;
+        }</span></li>`;
       })
       .join("");
-    return `<section class="mls-stack">${sectionHead("Who eats together", { number: "02", rule: true })}<dl class="mls-facts">${rows}</dl></section>`;
+    return `<section>${sectionHead("Who eats together")}<ul class="jds-rows">${rows}</ul></section>`;
   }
 
   function personDialog() {
@@ -237,13 +242,13 @@ export function householdScreen(ctx) {
     return dialog({
       id: "mls-remove",
       title: `Remove ${esc(s.removing.name)}`,
-      body: "<p>They are taken off the household and out of the plans they eat in. This cannot be undone here.</p>",
+      body: "<p>They leave the household and every plan they eat in. This cannot be undone.</p>",
       footer: `${btn("Cancel", "dialog-close", { variant: "secondary" })}${btn("Remove", "confirm-remove", { variant: "danger", disabled: s.busy })}`
     });
   }
 
   function render() {
-    if (s.kind === "loading") return caption("Loading the household", ' role="status"');
+    if (s.kind === "loading") return loading("Loading the household");
     if (s.kind === "error") {
       return empty(
         "Couldn't load the household",
@@ -253,25 +258,11 @@ export function householdScreen(ctx) {
     }
     const kitchen = s.kitchen;
     const count = kitchen.members.length;
-    return `<div class="mls-stack"><div class="mls-grid"><div class="mls-stack"><section class="mls-stack">${sectionHead(
-      "People",
-      {
-        number: "01",
-        meta: count === 1 ? "1 person" : `${count} people`,
-        rule: true
-      }
-    )}${s.failed ? caption(esc(s.failed), ' role="alert"') : ""}<ul class="mls-members">${kitchen.members.map(person).join("")}</ul></section>${
+    return `<div class="mls-stack mls-stack--sections"><section>${sectionHead("People", {
+      meta: count === 1 ? "1 person" : `${count} people`
+    })}${s.failed ? caption(esc(s.failed), ' role="alert"') : ""}<ul class="mls-people">${kitchen.members.map(person).join("")}</ul></section>${
       count > 1 ? together(kitchen) : ""
-    }</div><aside class="mls-rail"><div class="mls-stack mls-stack--tight">${eyebrow("At the table")}<ul class="mls-table">${kitchen.members
-      .map(
-        (m) =>
-          `<li><span>${esc(m.name)}</span><span class="jds-caption">${
-            m.mealPattern.length === 1 ? "1 meal a day" : `${m.mealPattern.length} meals a day`
-          }</span></li>`
-      )
-      .join("")}</ul></div>${btn("Add person", "add-person", { disabled: s.busy })}</aside></div>${
-      s.editing !== null ? personDialog() : ""
-    }${s.removing !== null ? removeDialog() : ""}</div>`;
+    }${s.editing !== null ? personDialog() : ""}${s.removing !== null ? removeDialog() : ""}</div>`;
   }
 
   return {
@@ -286,6 +277,8 @@ export function householdScreen(ctx) {
       gen += 1;
     },
     render,
+    actions: () =>
+      s.kind === "ready" ? btn("Add person", "add-person", { sm: true, disabled: s.busy }) : "",
     acts,
     input: input_
   };

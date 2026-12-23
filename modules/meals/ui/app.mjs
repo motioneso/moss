@@ -4,7 +4,7 @@ import { mealsApi } from "./api.mjs";
 import { esc } from "./format.mjs";
 import { eatersScreen, moveScreen, textScreen } from "./arrange.mjs";
 import { householdScreen } from "./household.mjs";
-import { caption, segmented } from "./kit.mjs";
+import { caption, tabBar } from "./kit.mjs";
 import { listScreen } from "./list.mjs";
 import { logScreen } from "./log.mjs";
 import { pantryScreen } from "./pantry.mjs";
@@ -37,9 +37,15 @@ function draw() {
   const keep = pendingFocus ?? (active && active !== document.body ? active.id : null);
   const caret = !pendingFocus && active ? caretOf(active) : null;
   const tab = PLAN_VIEWS.includes(route.view) ? "plan" : route.view;
-  root.innerHTML = `<div class="mls-tabs">${segmented("Meals areas", TABS, tab)}</div>${
+  const kept = [...root.querySelectorAll("details[open][data-keep]")].map((d) => d.dataset.keep);
+  root.innerHTML = `<h1 class="jds-sr-only">Meals</h1>${tabBar("Meals areas", TABS, tab, screen().actions?.() ?? "")}${
     notice ? caption(esc(notice), ' role="status"') : ""
   }${screen().render()}`;
+  for (const d of root.querySelectorAll("details[data-keep]")) {
+    if (kept.includes(d.dataset.keep)) d.open = true;
+  }
+  const current = root.querySelector('.jds-tabs__tab[aria-current="page"]');
+  if (current) current.parentElement.scrollLeft = current.offsetLeft - 48;
   const next = keep ? document.getElementById(keep) : null;
   if (next) next.focus({ preventScroll: true });
   if (next && caret && caret.start !== null) next.setSelectionRange?.(caret.start, caret.end);
@@ -99,6 +105,11 @@ const screens = {
 const screen = () => screens[route.view];
 
 root.addEventListener("click", (event) => {
+  // One panel at a time: a click elsewhere, or on a menu item, closes it.
+  const inside = event.target.closest?.("details[data-keep]");
+  for (const d of root.querySelectorAll("details[open][data-keep]")) {
+    if (d !== inside || event.target.closest(".jds-popover__panel--menu .jds-btn")) d.open = false;
+  }
   const scrim = event.target.dataset?.scrim;
   if (scrim) {
     screen().acts[scrim]?.(event.target);
@@ -137,6 +148,9 @@ root.addEventListener("keydown", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    for (const d of root.querySelectorAll("details[open][data-keep]")) d.open = false;
+  }
   if (event.key === "Escape" && root.querySelector(".jds-dialog")) {
     screen().acts["dialog-close"]?.(event.target);
   }
