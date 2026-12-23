@@ -136,6 +136,17 @@ fn to_do_order_follows_the_place_number_not_the_list() {
 }
 
 #[test]
+fn an_unrelated_card_is_never_answered() {
+    let need = |id: &str, words: &str| {
+        json!({"id": id, "chat": "p:s", "question": {"plan": words, "choices": [{"label": "Allow"}, {"label": "Deny"}]}})
+    };
+    let other = json!({"needs": [need("1", "hc read t1")]});
+    assert_eq!(cases::card_in(&other, "p:s", &["Allow", "Deny"], "probe-1"), None);
+    let both = json!({"needs": [need("1", "hc read t1"), need("2", "touch probe-1")]});
+    assert_eq!(cases::card_in(&both, "p:s", &["Allow", "Deny"], "probe-1").map(|c| c.0), Some("2".into()));
+}
+
+#[test]
 fn the_essential_cases_are_never_dropped() {
     for case in ESSENTIAL {
         assert!(CASES.iter().any(|(c, _)| c == case));

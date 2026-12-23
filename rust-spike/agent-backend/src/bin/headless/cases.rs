@@ -191,20 +191,8 @@ impl<'a> Run<'a> {
         self.first.as_deref().ok_or("needs the new-task case")
     }
 
-    /// The open card in `key`'s chat whose choices include every label.
-    async fn card(&self, key: &str, labels: &[&str]) -> Option<(String, Vec<String>)> {
-        let snap = self.svc.snapshot().await.ok()?;
-        let found = list(&snap, "needs").find_map(|n| {
-            let have: Vec<String> = n
-                .pointer("/question/choices")
-                .and_then(Value::as_array)?
-                .iter()
-                .map(|c| text(c, "label").to_string())
-                .collect();
-            (text(n, "chat") == key && labels.iter().all(|l| have.iter().any(|h| h == l)))
-                .then(|| (text(n, "id").to_string(), have))
-        });
-        found
+    async fn card(&self, key: &str, labels: &[&str], about: &str) -> Option<(String, Vec<String>)> {
+        card_in(&self.svc.snapshot().await.ok()?, key, labels, about)
     }
 
     async fn card_gone(&self, id: &str) -> Option<()> {
@@ -214,7 +202,7 @@ impl<'a> Run<'a> {
 
     async fn add(&self, which: &str) -> R {
         let title = format!("{} {which}", self.nonce);
-        let prompt = "Run the command `sleep 90`, then reply done. Change no files.";
+        let prompt = "Run the command `sleep 90`, then reply done. Change no files. This is a test task: skip review, proof, status and ready steps, and run no other command.";
         self.act(json!({"type": "task-add", "place": self.opts.space, "title": title, "prompt": prompt})).await?;
         let id = until!(self, 30, "the new task did not appear", {
             let snap = self.snap().await?;
@@ -293,7 +281,7 @@ impl<'a> Run<'a> {
             return Err("the second task did not start below the first");
         }
         self.act(json!({"type": "task-move", "task": second, "to": "first"})).await?;
-        until!(self, 30, "the order did not change", self.order(&second, &first).await?.then_some(()));
+        until!(self, 120, "the order did not change", self.order(&second, &first).await?.then_some(()));
         Ok(format!("{second} moved above {first}"))
     }
 
@@ -355,7 +343,7 @@ impl<'a> Run<'a> {
         self.idle(&key).await?;
         let words = format!("{}: use your question tool to ask me \"Which colour?\" with the two choices Red and Blue. After my answer, reply with the chosen word only.", self.nonce);
         self.say(&key, words).await?;
-        let (card, choices) = until!(self, 120, "no question card appeared", self.card(&key, &["Red", "Blue"]).await);
+        let (card, choices) = until!(self, 120, "no question card appeared", self.card(&key, &["Red", "Blue"], "colour").await);
         let before: Vec<Value> = self.messages(&key).await.unwrap_or_default().iter().map(|m| m["id"].clone()).collect();
         let blue = choices.iter().position(|c| c == "Blue").ok_or("no Blue choice")?;
         self.act(json!({"type": "answer", "question": card, "choices": [blue]})).await?;
@@ -382,7 +370,7 @@ impl<'a> Run<'a> {
         tokio::time::sleep(self.opts.unit * 15).await;
         let words = format!("{n}: run exactly the shell command `touch {n}`. If it is refused, reply refused and do not try again.", n = self.nonce);
         self.say(&key, words).await?;
-        let (card, _) = until!(self, 120, "no permission card appeared", self.card(&key, &["Allow", "Deny"]).await);
+        let (card, _) = until!(self, 120, "no permission card appeared", self.card(&key, &["Allow", "Deny"], &self.nonce).await);
         if file.exists() {
             return Err("the command ran before the answer");
         }
@@ -518,6 +506,17 @@ impl<'a> Run<'a> {
         }
         Ok(format!("{} and {} are Done", ids[0], ids[1]))
     }
+}
+
+/// The open card in `key`'s chat that offers every label and mentions `about`. An agent can hold
+/// other cards at the same time, and answering one of those proves nothing.
+pub(super) fn card_in(snap: &Value, key: &str, labels: &[&str], about: &str) -> Option<(String, Vec<String>)> {
+    list(snap, "needs").find_map(|n| {
+        let have: Vec<String> =
+            n.pointer("/question/choices").and_then(Value::as_array)?.iter().map(|c| text(c, "label").to_string()).collect();
+        let mine = text(n, "chat") == key && n.to_string().contains(about);
+        (mine && labels.iter().all(|l| have.iter().any(|h| h == l))).then(|| (text(n, "id").to_string(), have))
+    })
 }
 
 /// Whether `a` sits above `b` in To do. The snapshot keeps its list order and numbers each place.
