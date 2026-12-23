@@ -666,9 +666,9 @@ mod tests {
         assert!(text.starts_with("You are Juniper, Ada's personal assistant."));
         assert!(text.contains("- Answer in full."));
         assert!(!text.contains("Answer short and plain"));
-        assert!(text.ends_with(
-            "The person's own instructions:\nCall me Captain.\nUse metric units."
-        ));
+        assert!(
+            text.ends_with("The person's own instructions:\nCall me Captain.\nUse metric units.")
+        );
         let base = render_base(&StandingContext {
             assistant_name: Some("Juniper".into()),
             own_instructions: Some("Call me Captain.".into()),
@@ -695,14 +695,24 @@ mod tests {
 
     #[test]
     fn saved_values_read_like_the_old_app() {
-        let persona = serde_json::json!({ "assistantName": "  Jun   iper ", "personaText": "  Be kind. " });
-        assert_eq!(saved_assistant_name(Some(&persona)).as_deref(), Some("Jun iper"));
-        assert_eq!(saved_own_instructions(Some(&persona)).as_deref(), Some("Be kind."));
+        let persona =
+            serde_json::json!({ "assistantName": "  Jun   iper ", "personaText": "  Be kind. " });
+        assert_eq!(
+            saved_assistant_name(Some(&persona)).as_deref(),
+            Some("Jun iper")
+        );
+        assert_eq!(
+            saved_own_instructions(Some(&persona)).as_deref(),
+            Some("Be kind.")
+        );
         let blank = serde_json::json!({ "assistantName": " ", "personaText": "" });
         assert_eq!(saved_assistant_name(Some(&blank)), None);
         assert_eq!(saved_own_instructions(Some(&blank)), None);
         assert_eq!(AnswerStyle::from_saved(Some("concise")), AnswerStyle::Brief);
-        assert_eq!(AnswerStyle::from_saved(Some("weird")), AnswerStyle::Balanced);
+        assert_eq!(
+            AnswerStyle::from_saved(Some("weird")),
+            AnswerStyle::Balanced
+        );
         assert_eq!(AnswerStyle::Detailed.saved_id(), "detailed");
         assert_eq!(clean_assistant_name("<b>Jun</b>\tiper#"), "bJun/b iper");
 

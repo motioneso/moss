@@ -5,10 +5,7 @@ use leptos::ev;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_shell_contract::{
-    settings::pane_for_path,
-    NavLink, ShellView,
-};
+use moss_shell_contract::{settings::pane_for_path, NavLink, ShellView};
 use wasm_bindgen::{closure::Closure, JsCast};
 
 use crate::{api, chat::ChatDrawer, focus, icons, today::TodayPage};
@@ -414,14 +411,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let account_name = RwSignal::new(account.display_name.clone());
     provide_context(crate::you_settings::AccountName(account_name));
     crate::you_settings::load_appearance();
-    let initial = move || {
-        account_name
-            .get()
-            .chars()
-            .next()
-            .unwrap_or('?')
-            .to_string()
-    };
+    let initial = move || account_name.get().chars().next().unwrap_or('?').to_string();
 
     let on_toggle_chat = move |_| {
         if chat_open.get_untracked() {
@@ -749,7 +739,12 @@ mod tests {
 
     #[test]
     fn account_menu_holds_only_notifications_settings_and_switch_server() {
-        let labels = |app| account_items(app).into_iter().map(|i| i.0).collect::<Vec<_>>();
+        let labels = |app| {
+            account_items(app)
+                .into_iter()
+                .map(|i| i.0)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(labels(false), ["Notifications", "Settings"]);
         assert_eq!(labels(true), ["Notifications", "Settings", "Switch server"]);
     }

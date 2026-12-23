@@ -102,8 +102,12 @@ pub struct SourceMatch {
     pub preview: String,
 }
 
+/// Each path's offset and length in the pack.
+type PackIndex = BTreeMap<String, (u64, u32)>;
+
 enum Backing {
     File(PathBuf),
+    #[cfg(test)]
     Memory(Vec<u8>),
 }
 
@@ -177,7 +181,7 @@ pub fn contains_secret_excerpt(text: &str) -> bool {
 fn parse_header_and_index(
     mut reader: impl Read,
     total_len: u64,
-) -> Result<(String, BTreeMap<String, (u64, u32)>), SourcePackError> {
+) -> Result<(String, PackIndex), SourcePackError> {
     let mut magic = [0u8; 8];
     reader
         .read_exact(&mut magic)
@@ -302,6 +306,7 @@ impl SourcePack {
     fn read_raw(&self, offset: u64, length: u32) -> Result<String, SourcePackError> {
         let len = length as usize;
         match &self.backing {
+            #[cfg(test)]
             Backing::Memory(buf) => {
                 let start = offset as usize;
                 let end = start
@@ -573,7 +578,8 @@ mod tests {
     #[test]
     fn reads_real_python_generated_pack_and_searches_plain_words() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let out = std::env::temp_dir().join(format!("moss-test-source-{}.pack", std::process::id()));
+        let out =
+            std::env::temp_dir().join(format!("moss-test-source-{}.pack", std::process::id()));
         let status = std::process::Command::new("python3")
             .env("PYTHONDONTWRITEBYTECODE", "1")
             .arg(root.join("rust-spike/shell/tools/build-source-pack.py"))
@@ -640,7 +646,10 @@ mod tests {
             )
             .expect("read connectors manifest")
             .content;
-        assert!(manifest.contains("\"label\": \"Connections\""), "{manifest}");
+        assert!(
+            manifest.contains("\"label\": \"Connections\""),
+            "{manifest}"
+        );
         assert!(
             manifest.contains("\"path\": \"/settings/connections\""),
             "{manifest}"
@@ -669,7 +678,11 @@ mod tests {
         let mut next_line = 1;
         loop {
             let excerpt = pack
-                .read_excerpt("packages/shared/src/app-map-core.ts", next_line, MAX_SOURCE_LINES)
+                .read_excerpt(
+                    "packages/shared/src/app-map-core.ts",
+                    next_line,
+                    MAX_SOURCE_LINES,
+                )
                 .expect("read app-map-core.ts excerpt");
             all_lines.extend(excerpt.content.lines().map(str::to_owned));
             if excerpt.end_line >= excerpt.total_lines || excerpt.end_line < next_line {

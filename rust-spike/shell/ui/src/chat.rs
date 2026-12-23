@@ -86,11 +86,7 @@ pub fn ChatDrawer(
         thread.with(|t| t.as_ref().and_then(|t| t.active_job.clone()))
     });
     let queued_messages = Memo::new(move |_| {
-        thread.with(|t| {
-            t.as_ref()
-                .map(|t| t.queued.clone())
-                .unwrap_or_default()
-        })
+        thread.with(|t| t.as_ref().map(|t| t.queued.clone()).unwrap_or_default())
     });
     let has_active_job = Memo::new(move |_| active_job.with(Option::is_some));
     let has_live_steps = Memo::new(move |_| !live_steps.with(Vec::is_empty));
@@ -937,10 +933,7 @@ fn StepList(steps: Vec<ChatStep>) -> impl IntoView {
 }
 
 #[component]
-fn FoldedSteps(
-    steps: Vec<ChatStep>,
-    #[prop(optional, into)] extra_class: String,
-) -> impl IntoView {
+fn FoldedSteps(steps: Vec<ChatStep>, #[prop(optional, into)] extra_class: String) -> impl IntoView {
     let count = steps.len();
     let label = if count == 1 {
         "1 step".to_owned()
@@ -991,7 +984,11 @@ fn JobCard(
     let is_running = job.state == JobState::Running;
     let (ind_class, head_text) = match job.state {
         JobState::Running => {
-            let status = if job.warning.is_some() { "drift" } else { "ready" };
+            let status = if job.warning.is_some() {
+                "drift"
+            } else {
+                "ready"
+            };
             (
                 format!("jds-indicator jds-indicator--{status} jds-indicator--live"),
                 format!("Running · {}", format_elapsed(job.elapsed_secs)),
@@ -1033,7 +1030,6 @@ fn JobCard(
                         {head_text}
                     </span>
                     {is_running.then(|| {
-                        let on_stop = on_stop;
                         view! {
                             <button
                                 type="button"
@@ -1053,7 +1049,6 @@ fn JobCard(
                 </div>
                 <h2 class="chatd-job__title">{job.title}</h2>
                 {job.warning.map(|warn| {
-                    let on_keep_going = on_keep_going;
                     view! {
                         <div class="chatd-job__warn" role="status">
                             <Icon svg=icons::ALERT name="alert" size=16 />

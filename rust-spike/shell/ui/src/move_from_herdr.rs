@@ -169,10 +169,7 @@ pub fn MoveFromHerdrCard(
     let load_import = move || {
         spawn_local(async move {
             if let Ok(view) = api::get_json::<ImportStatusView>("/api/agents/import").await {
-                let running = view
-                    .run
-                    .as_ref()
-                    .is_some_and(|r| r.state == "running");
+                let running = view.run.as_ref().is_some_and(|r| r.state == "running");
                 status.set(Some(view));
                 let next = poll_gen.get_value().wrapping_add(1);
                 poll_gen.set_value(next);
@@ -185,8 +182,7 @@ pub fn MoveFromHerdrCard(
 
     let load_exports_once = move || {
         spawn_local(async move {
-            if let Ok(view) =
-                api::get_json::<ImportExportsView>("/api/agents/import/exports").await
+            if let Ok(view) = api::get_json::<ImportExportsView>("/api/agents/import/exports").await
             {
                 exports_preview.set(view.exports);
             }
@@ -194,10 +190,8 @@ pub fn MoveFromHerdrCard(
     };
 
     // Only react when linked-owner availability actually transitions, not on every 5s poll.
-    let can_read_import = Memo::new(move |_| {
-        link.get()
-            .is_some_and(|l| l.linked && l.is_linked_account)
-    });
+    let can_read_import =
+        Memo::new(move |_| link.get().is_some_and(|l| l.linked && l.is_linked_account));
 
     Effect::new(move |_| {
         if can_read_import.get() {
@@ -519,10 +513,7 @@ fn schedule_import_poll(
                     return;
                 }
                 if let Ok(view) = api::get_json::<ImportStatusView>("/api/agents/import").await {
-                    let still_running = view
-                        .run
-                        .as_ref()
-                        .is_some_and(|r| r.state == "running");
+                    let still_running = view.run.as_ref().is_some_and(|r| r.state == "running");
                     status.set(Some(view));
                     if still_running && poll_gen.try_get_value() == Some(generation) {
                         schedule_import_poll(status, poll_gen, generation);
@@ -548,7 +539,10 @@ mod tests {
             turns: 10,
             notes: 3,
         };
-        assert_eq!(export_preview_summary(&found), "2 chats · 10 turns · 3 notes");
+        assert_eq!(
+            export_preview_summary(&found),
+            "2 chats · 10 turns · 3 notes"
+        );
 
         let missing = SpaceExportPreview {
             status: "no export file".into(),

@@ -85,7 +85,7 @@ pub fn module_panes(
             href: page.path.clone(),
         });
     }
-    panes.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
+    panes.sort_by_key(|p| p.label.to_lowercase());
     panes
 }
 

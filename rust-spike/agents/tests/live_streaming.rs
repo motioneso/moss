@@ -242,7 +242,7 @@ async fn assert_streams_steps_and_text(kind: AgentKind, script: &str, expected_t
     assert_eq!(out.text, "Moved 2 tasks.");
     assert_eq!(out.tools_used, vec![expected_tool_name.to_string()]);
 
-    let evs = recorded.lock().unwrap();
+    let evs = std::mem::take(&mut *recorded.lock().unwrap());
     assert_eq!(evs.len(), 4, "expected 4 events for {kind:?}, got {evs:?}");
     match &evs[0] {
         AgentEvent::ToolStarted { id, name } => {

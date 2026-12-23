@@ -164,10 +164,7 @@ fn offline_overview_payload(spaces: &[AgentSpace], health: &Health) -> Value {
 async fn user_display_name(cx: &DataContext, user_id: Uuid) -> Result<String, Response> {
     let row = cx
         .db()
-        .query_opt(
-            "SELECT name FROM app.get_user_by_id($1::uuid)",
-            &[&user_id],
-        )
+        .query_opt("SELECT name FROM app.get_user_by_id($1::uuid)", &[&user_id])
         .await
         .map_err(|_| err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable"))?;
     Ok(row
@@ -354,7 +351,10 @@ pub async fn handle_post_import(
         Err(reply) => return reply,
     };
     let Some(queue) = api.queue.as_ref() else {
-        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Background jobs unavailable");
+        return err_reply(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Background jobs unavailable",
+        );
     };
     let Ok(cx) = DataContext::open(&api.database, access).await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
@@ -384,10 +384,7 @@ pub async fn handle_post_import(
     let run = match agents::create_import_run(cx.db(), body.import_notes).await {
         Ok(row) => row,
         Err(err) if err.code() == Some(&SqlState::UNIQUE_VIOLATION) => {
-            return err_reply(
-                StatusCode::CONFLICT,
-                "An import run is already active",
-            );
+            return err_reply(StatusCode::CONFLICT, "An import run is already active");
         }
         Err(_) => return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable"),
     };
@@ -424,7 +421,10 @@ pub async fn handle_post_import(
         }
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Could not schedule import");
     }
-    json_reply(StatusCode::ACCEPTED, json!({ "run": import_run_json(&run) }))
+    json_reply(
+        StatusCode::ACCEPTED,
+        json!({ "run": import_run_json(&run) }),
+    )
 }
 
 pub async fn handle_post_import_pause(api: &AgentsApi, access: &AccessContext) -> Response {
@@ -474,7 +474,10 @@ pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) 
         Err(reply) => return reply,
     };
     let Some(queue) = api.queue.as_ref() else {
-        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Background jobs unavailable");
+        return err_reply(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Background jobs unavailable",
+        );
     };
     let Ok(cx) = DataContext::open(&api.database, access).await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
@@ -576,24 +579,26 @@ pub async fn handle_get_import_exports(api: &AgentsApi, access: &AccessContext) 
                                 "turns": 0,
                                 "notes": 0,
                             }),
-                            Ok(Some(bytes)) => match agents_export_file::parse_export(&bytes, &space_id) {
-                                Ok(parsed) => json!({
-                                    "space_id": space_id,
-                                    "name": name,
-                                    "status": "found",
-                                    "chats": parsed.chats.len(),
-                                    "turns": parsed.turns.len(),
-                                    "notes": parsed.notes.len(),
-                                }),
-                                Err(_) => json!({
-                                    "space_id": space_id,
-                                    "name": name,
-                                    "status": agents_import::EXPORT_INVALID,
-                                    "chats": 0,
-                                    "turns": 0,
-                                    "notes": 0,
-                                }),
-                            },
+                            Ok(Some(bytes)) => {
+                                match agents_export_file::parse_export(&bytes, &space_id) {
+                                    Ok(parsed) => json!({
+                                        "space_id": space_id,
+                                        "name": name,
+                                        "status": "found",
+                                        "chats": parsed.chats.len(),
+                                        "turns": parsed.turns.len(),
+                                        "notes": parsed.notes.len(),
+                                    }),
+                                    Err(_) => json!({
+                                        "space_id": space_id,
+                                        "name": name,
+                                        "status": agents_import::EXPORT_INVALID,
+                                        "chats": 0,
+                                        "turns": 0,
+                                        "notes": 0,
+                                    }),
+                                }
+                            }
                             Err(_) => json!({
                                 "space_id": space_id,
                                 "name": name,
@@ -926,16 +931,12 @@ pub async fn handle_put_space(
 
     // Space not persisted yet; if the live backend knows it, seed and update it.
     let live_name = if let Some(backend) = api.backend.get().await {
-        backend
-            .overview(&OwnerId(owner))
-            .await
-            .ok()
-            .and_then(|ov| {
-                ov.spaces
-                    .into_iter()
-                    .find(|s| s.id.0 == space_id)
-                    .map(|s| s.name)
-            })
+        backend.overview(&OwnerId(owner)).await.ok().and_then(|ov| {
+            ov.spaces
+                .into_iter()
+                .find(|s| s.id.0 == space_id)
+                .map(|s| s.name)
+        })
     } else {
         None
     };
@@ -1213,7 +1214,8 @@ mod tests {
         let msgs = moss_chat_store::messages(cx.db(), main_id).await.unwrap();
         cx.commit().await.unwrap();
         assert!(
-            msgs.iter().any(|m| m.body.contains("herdr is now linked to Admin One")),
+            msgs.iter()
+                .any(|m| m.body.contains("herdr is now linked to Admin One")),
             "expected link notice in admin main chat, got {:?}",
             msgs.iter().map(|m| &m.body).collect::<Vec<_>>()
         );
@@ -1361,7 +1363,12 @@ mod tests {
             root.execute(
                 "INSERT INTO app.users(id, email, name, is_instance_admin, status) \
                  VALUES($1, $2, $3, $4, 'active')",
-                &[&id, &format!("p4-route-{id}@example.test"), &name, &is_admin],
+                &[
+                    &id,
+                    &format!("p4-route-{id}@example.test"),
+                    &name,
+                    &is_admin,
+                ],
             )
             .await
             .unwrap();
@@ -1448,16 +1455,24 @@ mod tests {
 
         // Non-linked account gets 403 on import routes.
         let (st, _) = read_json(
-            handle_post_import(&api, &acc_other, Ok(Json(StartImportBody { import_notes: true })))
-                .await,
+            handle_post_import(
+                &api,
+                &acc_other,
+                Ok(Json(StartImportBody { import_notes: true })),
+            )
+            .await,
         )
         .await;
         assert_eq!(st, StatusCode::FORBIDDEN);
 
         // Linked admin starts import (202), duplicate start conflicts (409), pause (200), resume (200).
         let (st, body) = read_json(
-            handle_post_import(&api, &acc_admin, Ok(Json(StartImportBody { import_notes: true })))
-                .await,
+            handle_post_import(
+                &api,
+                &acc_admin,
+                Ok(Json(StartImportBody { import_notes: true })),
+            )
+            .await,
         )
         .await;
         assert_eq!(st, StatusCode::ACCEPTED);
@@ -1465,8 +1480,14 @@ mod tests {
         assert_eq!(body["run"]["import_notes"], true);
 
         let (st, _) = read_json(
-            handle_post_import(&api, &acc_admin, Ok(Json(StartImportBody { import_notes: false })))
-                .await,
+            handle_post_import(
+                &api,
+                &acc_admin,
+                Ok(Json(StartImportBody {
+                    import_notes: false,
+                })),
+            )
+            .await,
         )
         .await;
         assert_eq!(st, StatusCode::CONFLICT);
@@ -1477,8 +1498,14 @@ mod tests {
 
         // Starting a fresh import while one is paused is also refused with 409.
         let (st, _) = read_json(
-            handle_post_import(&api, &acc_admin, Ok(Json(StartImportBody { import_notes: false })))
-                .await,
+            handle_post_import(
+                &api,
+                &acc_admin,
+                Ok(Json(StartImportBody {
+                    import_notes: false,
+                })),
+            )
+            .await,
         )
         .await;
         assert_eq!(st, StatusCode::CONFLICT);

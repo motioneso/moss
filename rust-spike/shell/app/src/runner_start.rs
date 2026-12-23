@@ -186,7 +186,11 @@ impl RunnerShellData {
                 );
             }
             message.text = format!("{}\n\n{}", recall.text, message.text);
-            let noun = if recall.count == 1 { "memory" } else { "memories" };
+            let noun = if recall.count == 1 {
+                "memory"
+            } else {
+                "memories"
+            };
             if let Some(open) = self.inner.state.lock().expect("chat lock").turn.as_mut() {
                 open.live
                     .push_done(&format!("Recalled {} {noun}", recall.count));
@@ -211,7 +215,11 @@ impl RunnerShellData {
                 &attachments.iter().map(|m| m.display()).collect::<Vec<_>>(),
             ),
             Begin::Queued(queued_thread, message_id) => {
-                match self.inner.store.promote_queued_message(message_id, &turn_id) {
+                match self
+                    .inner
+                    .store
+                    .promote_queued_message(message_id, &turn_id)
+                {
                     Ok(Some((promoted_thread, _))) if promoted_thread == queued_thread => {
                         Ok(promoted_thread)
                     }

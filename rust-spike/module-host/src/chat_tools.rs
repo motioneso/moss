@@ -21,11 +21,10 @@ pub enum ChatToolRule {
 pub fn chat_tool_rule(tool: &Tool, explicit_policy: Option<bool>) -> ChatToolRule {
     // A switched tool never runs unasked from here. Only the shell may lift this, by handing
     // `ChatApproval::SwitchOff`, and the host then re-reads the switch itself.
-    if tool.approval_switch.is_some() {
-        ChatToolRule::Card {
-            pinned: tool.approval_version,
-        }
-    } else if tool.approval_version || matches!(tool.risk.as_str(), "destructive" | "outbound") {
+    if tool.approval_switch.is_some()
+        || tool.approval_version
+        || matches!(tool.risk.as_str(), "destructive" | "outbound")
+    {
         ChatToolRule::Card {
             pinned: tool.approval_version,
         }
@@ -495,7 +494,8 @@ impl Installer {
         key: &str,
         ask: bool,
     ) -> Result<()> {
-        self.chat_services()?.set_ask_first(access, module, key, ask)
+        self.chat_services()?
+            .set_ask_first(access, module, key, ask)
     }
     /// Whether Moss must ask first for this switch key. A missing choice reads as ask.
     pub fn ask_first(&self, access: &AccessContext, module: &str, key: &str) -> Result<bool> {

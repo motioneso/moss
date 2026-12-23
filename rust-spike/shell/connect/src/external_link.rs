@@ -70,7 +70,10 @@ mod tests {
             decide("https://claude.ai/login?x=1", false),
             Decision::OpenExternally
         );
-        assert_eq!(decide("HTTP://example.com/", false), Decision::OpenExternally);
+        assert_eq!(
+            decide("HTTP://example.com/", false),
+            Decision::OpenExternally
+        );
     }
 
     #[test]

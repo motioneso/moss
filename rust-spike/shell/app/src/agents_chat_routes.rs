@@ -86,7 +86,13 @@ pub async fn post_accept(
     } else {
         serde_json::from_slice::<AcceptTaskBody>(&body).map_err(|_| ())
     };
-    handle_post_accept(&AgentsApi::from_accounts(&accounts), &access, &task_ref, parsed).await
+    handle_post_accept(
+        &AgentsApi::from_accounts(&accounts),
+        &access,
+        &task_ref,
+        parsed,
+    )
+    .await
 }
 
 async fn stored_chat_fallback(
@@ -112,14 +118,11 @@ async fn stored_chat_fallback(
     let Ok(Some(messages)) = agents::list_thread_messages(cx.db(), thread.thread_id).await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     };
-    let space_name = agents::spaces(cx.db())
-        .await
-        .ok()
-        .and_then(|list| {
-            list.into_iter()
-                .find(|s| s.space_id == thread.space_id)
-                .map(|s| s.name)
-        });
+    let space_name = agents::spaces(cx.db()).await.ok().and_then(|list| {
+        list.into_iter()
+            .find(|s| s.space_id == thread.space_id)
+            .map(|s| s.name)
+    });
     let _ = cx.commit().await;
     let is_coordinator = thread.kind == ThreadKind::Coordinator;
     let unmarked_senders = thread.kind == ThreadKind::Export
@@ -215,17 +218,15 @@ pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str)
         Err(_) => return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable"),
     };
 
-    let space_name = coordinator_space
-        .map(|s| s.name.clone())
-        .or_else(|| {
-            task_match.and_then(|t| {
-                overview
-                    .spaces
-                    .iter()
-                    .find(|s| s.id == t.space)
-                    .map(|s| s.name.clone())
-            })
-        });
+    let space_name = coordinator_space.map(|s| s.name.clone()).or_else(|| {
+        task_match.and_then(|t| {
+            overview
+                .spaces
+                .iter()
+                .find(|s| s.id == t.space)
+                .map(|s| s.name.clone())
+        })
+    });
     let unmarked_senders = chat.messages.iter().enumerate().any(|(idx, m)| {
         !(is_coordinator && idx == 0 && is_herdr_coordinator_setup(&m.text))
             && m.sender == Sender::Unmarked
@@ -400,10 +401,7 @@ pub async fn handle_post_accept(
         return err_reply(StatusCode::NOT_FOUND, "Task not found");
     };
     if task.status != Status::Ready {
-        return err_reply(
-            StatusCode::CONFLICT,
-            "Only ready tasks can be accepted",
-        );
+        return err_reply(StatusCode::CONFLICT, "Only ready tasks can be accepted");
     }
 
     match backend.accept(&OwnerId(owner), task_ref, comment).await {
@@ -421,10 +419,7 @@ pub async fn handle_post_accept(
             return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
         }
         Err(BackendError::Refused(_)) => {
-            return err_reply(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "herdr refused the accept",
-            );
+            return err_reply(StatusCode::UNPROCESSABLE_ENTITY, "herdr refused the accept");
         }
     }
 
@@ -496,7 +491,10 @@ mod tests {
 
         let owner_id = Uuid::new_v4();
         let other_id = Uuid::new_v4();
-        for (id, name, is_admin) in [(owner_id, "Linked Owner", true), (other_id, "Other User", false)] {
+        for (id, name, is_admin) in [
+            (owner_id, "Linked Owner", true),
+            (other_id, "Other User", false),
+        ] {
             root.execute(
                 "INSERT INTO app.users(id, email, name, is_instance_admin, status) \
                  VALUES($1, $2, $3, $4, 'active')",
@@ -590,9 +588,7 @@ mod tests {
                 &api,
                 &acc_other,
                 "p:alpha",
-                Ok(Json(SendAgentChatBody {
-                    text: "   ".into(),
-                })),
+                Ok(Json(SendAgentChatBody { text: "   ".into() })),
             )
             .await,
         )
@@ -601,7 +597,9 @@ mod tests {
 
         // Seed a keeper watch list and prove reading one chat never overwrites it (Review #1).
         let initial_watch = vec![ChatKey("p:alpha".into()), ChatKey("AL-1/worker".into())];
-        fake.watch(&OwnerId(owner_id), &initial_watch).await.unwrap();
+        fake.watch(&OwnerId(owner_id), &initial_watch)
+            .await
+            .unwrap();
 
         // 2. Linked owner reads coordinator chat (can_send=true), task chat (can_send=false),
         //    and gets 404 for a forged key not in live overview (Review #2).
@@ -618,7 +616,8 @@ mod tests {
         assert_eq!(body["is_coordinator"], false);
         assert_eq!(body["can_send"], false);
 
-        let (st, _) = read_json(handle_get_chat(&api, &acc_owner, "p:not-a-real-space").await).await;
+        let (st, _) =
+            read_json(handle_get_chat(&api, &acc_owner, "p:not-a-real-space").await).await;
         assert_eq!(st, StatusCode::NOT_FOUND);
 
         // 3. Linked owner gets 403 sending to a task chat key AND to a forged `p:` key not in overview.
@@ -731,7 +730,10 @@ mod tests {
 
         let owner_id = Uuid::new_v4();
         let other_id = Uuid::new_v4();
-        for (id, name, is_admin) in [(owner_id, "Linked Owner", true), (other_id, "Other User", false)] {
+        for (id, name, is_admin) in [
+            (owner_id, "Linked Owner", true),
+            (other_id, "Other User", false),
+        ] {
             root.execute(
                 "INSERT INTO app.users(id, email, name, is_instance_admin, status) \
                  VALUES($1, $2, $3, $4, 'active')",

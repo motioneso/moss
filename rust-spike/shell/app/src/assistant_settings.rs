@@ -4,7 +4,6 @@
 //! Every value is a preference row owned by the actor. Writes go through the owner-scoped data
 //! context, so row security confines them to the actor's own rows.
 
-
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
@@ -104,7 +103,10 @@ async fn current(cx: &DataContext) -> Result<Value, ApiError> {
     Ok(assistant_reply(persona.as_ref(), chat.as_ref()))
 }
 
-async fn read_assistant(State(db): Shared, Extension(access): Extension<AccessContext>) -> Response {
+async fn read_assistant(
+    State(db): Shared,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
     answer(
         async {
             let cx = DataContext::open(&db, &access).await?;
@@ -137,7 +139,9 @@ pub fn clean_name(raw: Option<&Value>) -> Result<String, ApiError> {
 /// The saved id for an answer length, or why it is refused.
 pub fn clean_answers(raw: Option<&Value>) -> Result<&'static str, ApiError> {
     match raw.and_then(Value::as_str) {
-        Some(id @ ("concise" | "balanced" | "detailed")) => Ok(AnswerStyle::from_saved(Some(id)).saved_id()),
+        Some(id @ ("concise" | "balanced" | "detailed")) => {
+            Ok(AnswerStyle::from_saved(Some(id)).saved_id())
+        }
         _ => Err(ApiError::http(400, "Choose brief, balanced or detailed")),
     }
 }
@@ -153,17 +157,31 @@ async fn save_assistant(
         async {
             let body = body_json(&body)?;
             if body.is_empty() || body.keys().any(|k| k != "name" && k != "answers") {
-                return Err(ApiError::http(400, "Only the name and answer length change here"));
+                return Err(ApiError::http(
+                    400,
+                    "Only the name and answer length change here",
+                ));
             }
             let name = body.get("name").map(|v| clean_name(Some(v))).transpose()?;
-            let answers = body.get("answers").map(|v| clean_answers(Some(v))).transpose()?;
+            let answers = body
+                .get("answers")
+                .map(|v| clean_answers(Some(v)))
+                .transpose()?;
             let cx = DataContext::open(&db, &access).await?;
             if let Some(name) = name {
-                let next = merged(preference(&cx, PERSONA_KEY).await?, "assistantName", json!(name));
+                let next = merged(
+                    preference(&cx, PERSONA_KEY).await?,
+                    "assistantName",
+                    json!(name),
+                );
                 put_preference(&cx, PERSONA_KEY, &next).await?;
             }
             if let Some(answers) = answers {
-                let next = merged(preference(&cx, CHAT_SETTINGS_KEY).await?, "responseStyle", json!(answers));
+                let next = merged(
+                    preference(&cx, CHAT_SETTINGS_KEY).await?,
+                    "responseStyle",
+                    json!(answers),
+                );
                 put_preference(&cx, CHAT_SETTINGS_KEY, &next).await?;
             }
             let reply = current(&cx).await?;
@@ -202,7 +220,11 @@ async fn save_instructions(
             }
             let text = clean_instructions(body.get("instructions"))?;
             let cx = DataContext::open(&db, &access).await?;
-            let next = merged(preference(&cx, PERSONA_KEY).await?, "personaText", json!(text));
+            let next = merged(
+                preference(&cx, PERSONA_KEY).await?,
+                "personaText",
+                json!(text),
+            );
             put_preference(&cx, PERSONA_KEY, &next).await?;
             let reply = current(&cx).await?;
             cx.commit().await?;
@@ -215,7 +237,9 @@ async fn save_instructions(
 // ----- Push level -----
 
 fn effective_sensitivity(saved: Option<&Value>) -> &'static str {
-    let saved = saved.and_then(|v| v.get("sensitivity")).and_then(Value::as_str);
+    let saved = saved
+        .and_then(|v| v.get("sensitivity"))
+        .and_then(Value::as_str);
     SENSITIVITIES
         .iter()
         .find(|s| Some(**s) == saved)
@@ -223,7 +247,10 @@ fn effective_sensitivity(saved: Option<&Value>) -> &'static str {
         .unwrap_or("balanced")
 }
 
-async fn read_sensitivity(State(db): Shared, Extension(access): Extension<AccessContext>) -> Response {
+async fn read_sensitivity(
+    State(db): Shared,
+    Extension(access): Extension<AccessContext>,
+) -> Response {
     answer(
         async {
             let cx = DataContext::open(&db, &access).await?;
@@ -279,13 +306,22 @@ mod tests {
         assert_eq!(clean_answers(Some(&json!("concise"))).unwrap(), "concise");
         assert!(clean_answers(Some(&json!("short"))).is_err());
         assert_eq!(effective_sensitivity(None), "balanced");
-        assert_eq!(effective_sensitivity(Some(&json!({ "sensitivity": "quiet" }))), "quiet");
-        assert_eq!(effective_sensitivity(Some(&json!({ "sensitivity": "loud" }))), "balanced");
+        assert_eq!(
+            effective_sensitivity(Some(&json!({ "sensitivity": "quiet" }))),
+            "quiet"
+        );
+        assert_eq!(
+            effective_sensitivity(Some(&json!({ "sensitivity": "loud" }))),
+            "balanced"
+        );
     }
 
     #[test]
     fn instructions_are_trimmed_bounded_and_clearable() {
-        assert_eq!(clean_instructions(Some(&json!("  Be kind.\n"))).unwrap(), "Be kind.");
+        assert_eq!(
+            clean_instructions(Some(&json!("  Be kind.\n"))).unwrap(),
+            "Be kind."
+        );
         assert_eq!(clean_instructions(Some(&json!(""))).unwrap(), "");
         assert!(clean_instructions(Some(&json!("x".repeat(4001)))).is_err());
         assert!(clean_instructions(None).is_err());
@@ -295,8 +331,14 @@ mod tests {
     fn saves_keep_fields_other_screens_own() {
         let chat = json!({ "responseStyle": "balanced", "frontDoorDisabled": true });
         let next = merged(Some(chat), "responseStyle", json!("detailed"));
-        assert_eq!(next, json!({ "responseStyle": "detailed", "frontDoorDisabled": true }));
+        assert_eq!(
+            next,
+            json!({ "responseStyle": "detailed", "frontDoorDisabled": true })
+        );
         let reply = assistant_reply(None, None);
-        assert_eq!(reply, json!({ "name": "Moss", "answers": "balanced", "instructions": "" }));
+        assert_eq!(
+            reply,
+            json!({ "name": "Moss", "answers": "balanced", "instructions": "" })
+        );
     }
 }

@@ -3,7 +3,6 @@ use access_context::AccessContext;
 use anyhow::{ensure, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{Duration, Utc};
-use ring::signature::KeyPair;
 use moss_module_host::{
     bundle::BundledPackage,
     lifecycle::FileLifecycle,
@@ -17,6 +16,7 @@ use moss_module_host::{
         RELEASE_REGISTRY_KEY_ID, RELEASE_REGISTRY_PUBLIC_KEY,
     },
 };
+use ring::signature::KeyPair;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -57,10 +57,7 @@ fn release_registry_trust_pins_real_production_key_and_rejects_test_keys() {
     let decoded = STANDARD.decode(RELEASE_REGISTRY_PUBLIC_KEY).unwrap();
     assert_eq!(decoded.len(), 32, "Ed25519 public key must be 32 bytes");
     assert_eq!(STANDARD.encode(&decoded), RELEASE_REGISTRY_PUBLIC_KEY);
-    assert_eq!(
-        trust::digest(&decoded),
-        EXPECTED_REGISTRY_ROOT_FINGERPRINT
-    );
+    assert_eq!(trust::digest(&decoded), EXPECTED_REGISTRY_ROOT_FINGERPRINT);
 
     // Bundled release trust pins the exact production registry id, public key, and fingerprint.
     let bundled = TrustedRegistry::bundled_release().unwrap();
@@ -184,9 +181,7 @@ fn release_registry_trust_pins_real_production_key_and_rejects_test_keys() {
         )
         .expect_err("install_bundled with release key must reject test-key signature");
     assert!(
-        install_err
-            .to_string()
-            .contains("signature does not match"),
+        install_err.to_string().contains("signature does not match"),
         "unexpected install_bundled error: {install_err:#}"
     );
 }
