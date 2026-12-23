@@ -207,7 +207,9 @@ describe("Connectors encrypted foundation", () => {
       "sql/0215_connector_sync_previous_run.sql",
       "sql/0244_email_refresh.sql",
       "sql/0248_connector_email_history_id.sql",
-      "sql/0331_outlook_browser_calendar.sql"
+      "sql/0331_outlook_browser_calendar.sql",
+      "sql/0332_connector_imap_gmail.sql",
+      "sql/0376_connector_account_delete.sql"
     ]);
     expect(manifest?.settings?.map((surface) => surface.path)).toEqual([
       "/settings?section=connections",
@@ -322,6 +324,7 @@ describe("Connectors encrypted foundation", () => {
       "microsoft-email",
       "google",
       "imap-fastmail",
+      "imap-gmail",
       "imap-icloud",
       "imap-proton",
       "imap-yahoo"

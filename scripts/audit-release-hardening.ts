@@ -66,7 +66,10 @@ const protectedTablesWithAppDelete = new Set<string>([
   // Migration 0175 (Task 2b, #1283): same keyed-upsert return-to-unread capability, app-runtime
   // side. notification_reads_delete mirrors the worker policy above verbatim -- owner-scoped plus
   // the visible-parent EXISTS guard.
-  "notification_reads"
+  "notification_reads",
+  // Migration 0376 (JS-727): a person can delete their own connection, which removes the sealed
+  // secret and cascades to its saved email and calendar copies. The DELETE policy is owner-scoped.
+  "connector_accounts"
 ]);
 
 // Transient tables: owner-only RLS required, but runtime DELETE is intentional
