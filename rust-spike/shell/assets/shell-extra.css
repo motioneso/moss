@@ -351,6 +351,10 @@ moss-goals-today:not([hidden]) {
   animation: spin 0.9s linear infinite;
 }
 
+.chatd-loading {
+  padding: 0;
+}
+
 .chatd-peek--quiet .chatd-steps {
   margin: 0;
 }

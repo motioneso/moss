@@ -25,7 +25,7 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
             include_bytes!("../../CHANGELOG.md").to_vec(),
         ),
     ]);
-    let ui: [(&str, &[u8]); 27] = [
+    let ui: [(&str, &[u8]); 26] = [
         ("index.html", include_bytes!("../../ui/index.html")),
         ("app.mjs", include_bytes!("../../ui/app.mjs")),
         ("api.mjs", include_bytes!("../../ui/api.mjs")),

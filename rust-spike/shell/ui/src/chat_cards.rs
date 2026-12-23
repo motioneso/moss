@@ -115,7 +115,7 @@ pub fn ApprovalCard(
                         {offer_turn.then(|| view! {
                             <button type="button" class="jds-btn jds-btn--secondary jds-btn--sm" disabled=move || busy.get()
                                 data-approve-for-turn="true"
-                                on:click=move |_| resolve_with(Decision::Approve, true)>"Approve all of these this turn"</button>
+                                on:click=move |_| resolve_with(Decision::Approve, true)>"Approve all this turn"</button>
                         })}
                         <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" disabled=move || busy.get()
                             on:click=move |_| resolve(Decision::Reject)>{if card.batch { "Reject entire batch" } else { "Reject" }}</button>
