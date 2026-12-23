@@ -91,6 +91,11 @@ export function moduleClient({ guestWindow = globalThis.window, timeoutMs = 3000
     "*",
     [transport.port2]
   );
+  // The second frame starts after the first themed one is drawn.
+  const nextFrame = guestWindow.requestAnimationFrame?.bind(guestWindow);
+  nextFrame?.(() =>
+    nextFrame(() => transport.port1.postMessage({ channel: "moss.module.v1", type: "painted" }))
+  );
   const pending = new Map();
   let nextId = 0;
   let live = true;

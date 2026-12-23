@@ -63,6 +63,10 @@ export function connectModuleFrame(
   const listener = async (event) => {
     if (!live) return;
     const message = event.data;
+    if (message?.channel === "moss.module.v1" && message.type === "painted") {
+      reveal();
+      return;
+    }
     if (
       !message ||
       message.channel !== "moss.module.v1" ||
@@ -207,8 +211,14 @@ export function connectModuleFrame(
       replyPort.close();
     }
   };
+  // The screen reports its first themed frame. The timer covers one that never does.
+  let revealTimer;
   const reveal = () => {
+    clearTimeout(revealTimer);
     if (frame.style) frame.style.visibility = "";
+  };
+  const revealSoon = () => {
+    revealTimer ??= setTimeout(reveal, 400);
   };
   const connect = (event) => {
     if (
@@ -237,11 +247,11 @@ export function connectModuleFrame(
       });
       tell();
     }
-    reveal();
+    revealSoon();
     hostWindow.removeEventListener("message", connect);
   };
   const onLoad = () => {
-    reveal();
+    revealSoon();
     // postMessage queues a task: the initial document's load may be delivered
     // before its connect message. Either initial ordering is valid; a subsequent
     // load always revokes the one-shot bridge, even if it never connected.
@@ -317,7 +327,7 @@ export function openModuleFrame(frame, moduleId, verifiedSrc, callbacks) {
       : {})
   }).toString();
   const dispose = connectModuleFrame(frame, moduleId, { ...callbacks, bootstrapToken });
-  // Dark mode would flash light while the screen loads, so it shows once its script has the theme.
+  // Dark mode would flash light while the screen loads, so it shows once it has painted the theme.
   if (frame.style) frame.style.visibility = "hidden";
   frame.src = url.href;
   return dispose;

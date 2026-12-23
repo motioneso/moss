@@ -584,6 +584,7 @@ test("leaving host modal presentation restores its original guest control after 
     }
   };
   const client = moduleClient({ guestWindow });
+  frames.length = 0; // the paint report
   try {
     await client.present(true);
     guestWindow.document.activeElement = {};
@@ -646,6 +647,7 @@ test("the screen address carries the page theme and later changes follow on the 
   assert.equal(hash.get("moss-clock"), "12");
   assert.equal(frame.style.visibility, "hidden", "nothing shows before the theme is set");
   const sent = [];
+  const port = { postMessage: (value) => sent.push(value), start() {}, close() {} };
   receive({
     source: frame.contentWindow,
     origin: "null",
@@ -654,8 +656,10 @@ test("the screen address carries the page theme and later changes follow on the 
       type: "connect",
       bootstrapToken: hash.get("moss-bootstrap")
     },
-    ports: [{ postMessage: (value) => sent.push(value), start() {}, close() {} }]
+    ports: [port]
   });
+  assert.equal(frame.style.visibility, "hidden", "connecting comes before the first themed frame");
+  port.onmessage({ data: { channel: "moss.module.v1", type: "painted" } });
   assert.equal(frame.style.visibility, "");
   assert.equal(watched.target, themeRoot);
   values["data-theme"] = "light";
