@@ -359,7 +359,7 @@ pub fn AssistantPane() -> impl IntoView {
                 <Show when=move || yolo.get().is_some_and(|v| v.own.allowed)>
                     <Row label="Auto-approve actions">
                         <Switch aria_label="Auto-approve actions"
-                            checked=Signal::derive(move || yolo.get().is_some_and(|v| v.own.enabled))
+                            checked=Signal::derive(move || confirm.get() || yolo.get().is_some_and(|v| v.own.enabled))
                             disabled=yolo_busy
                             on_change=Callback::new(move |next: bool| {
                                 if next { confirm.set(true) } else { set_yolo(false) }

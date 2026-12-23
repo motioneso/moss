@@ -311,6 +311,9 @@
   .settings-pane .jds-setting__control--stack .jds-input {
     width: 100%;
   }
+  .settings-pane .jds-setting .jds-selectwrap + .jds-btn--quiet {
+    margin-left: calc(-1 * var(--btn-sm-inset));
+  }
   .you-inline {
     justify-content: flex-start;
   }
