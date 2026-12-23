@@ -429,20 +429,19 @@ pub(crate) async fn watch_account(
         };
 
         // Check CAPABILITY for IDLE before entering IDLE.
-        let supports_idle = match tokio::time::timeout(imap_sync::OPEN_LIMIT, session.capabilities())
-            .await
-        {
-            Ok(Ok(caps)) => caps.has_str("IDLE"),
-            _ => {
-                let _ = tokio::time::timeout(Duration::from_secs(2), session.logout()).await;
-                had_disconnect = true;
-                if sleep_or_stop(backoff, &mut shutdown).await {
-                    return;
+        let supports_idle =
+            match tokio::time::timeout(imap_sync::OPEN_LIMIT, session.capabilities()).await {
+                Ok(Ok(caps)) => caps.has_str("IDLE"),
+                _ => {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), session.logout()).await;
+                    had_disconnect = true;
+                    if sleep_or_stop(backoff, &mut shutdown).await {
+                        return;
+                    }
+                    backoff = (backoff.saturating_mul(2)).min(policy.max_backoff);
+                    continue;
                 }
-                backoff = (backoff.saturating_mul(2)).min(policy.max_backoff);
-                continue;
-            }
-        };
+            };
 
         if !supports_idle {
             let _ = tokio::time::timeout(Duration::from_secs(2), session.logout()).await;
@@ -499,9 +498,7 @@ pub(crate) async fn watch_account(
                 Ok(Ok(())) => {
                     idle_init_failures = 0;
                 }
-                Ok(Err(
-                    async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_),
-                )) => {
+                Ok(Err(async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_))) => {
                     poll_loop(
                         account_id,
                         owner_user_id,
@@ -664,7 +661,11 @@ mod tests {
         }
     }
 
-    fn counting_trigger() -> (SyncTrigger, Arc<AtomicU32>, mpsc::UnboundedReceiver<(Uuid, Uuid)>) {
+    fn counting_trigger() -> (
+        SyncTrigger,
+        Arc<AtomicU32>,
+        mpsc::UnboundedReceiver<(Uuid, Uuid)>,
+    ) {
         let count = Arc::new(AtomicU32::new(0));
         let (tx, rx) = mpsc::unbounded_channel();
         let c = count.clone();

@@ -444,14 +444,17 @@ fn authorize_state(f: &Fixture) -> (String, std::collections::HashMap<String, St
 
 #[test]
 #[ignore = "Only through verify-gate"]
-fn google_connect_with_gmail_imap_active_asks_for_mail_and_calendar_then_revokes_the_app_password() {
+fn google_connect_with_gmail_imap_active_asks_for_mail_and_calendar_then_revokes_the_app_password()
+{
     let f = Fixture::new();
     let gmail_imap_id = seed_gmail_imap(&f);
     f.fake.issue_code("code-full");
     let (state, params) = authorize_state(&f);
     assert_eq!(
         params.get("scope").map(String::as_str),
-        Some("https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar"),
+        Some(
+            "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar"
+        ),
         "Connect Google must always ask for Gmail and Calendar"
     );
     assert_eq!(

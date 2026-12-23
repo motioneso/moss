@@ -563,7 +563,9 @@ async fn setup_status(
 
 /// Whether the sign-in page offers a sign-up. It tells a visitor only that sign-ups are open.
 async fn sign_up_status(State(n): State<Arc<Network>>) -> Result<Json<Value>, ApiError> {
-    Ok(Json(json!({"open":auth::sign_ups_open(&n.platform).await?})))
+    Ok(Json(
+        json!({"open":auth::sign_ups_open(&n.platform).await?}),
+    ))
 }
 
 async fn require_admin(n: &Network, access: &AccessContext) -> Result<(), ApiError> {

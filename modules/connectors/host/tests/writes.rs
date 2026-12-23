@@ -863,15 +863,18 @@ fn gmail_mail_actions_archive_label_mark_read_and_trash_via_gmail_api() {
     let account_id = f.connect_google(f.a, "code-mail-p4");
     let imap_id = f.connect_mail(f.a);
 
-    let m1 = f
-        .google
-        .add_message("From: Ann <ann@example.com>\r\nSubject: One\r\n\r\nHi", &["INBOX", "UNREAD", "STARRED"]);
-    let m2 = f
-        .google
-        .add_message("From: Ben <ben@example.com>\r\nSubject: Two\r\n\r\nHi", &["INBOX", "UNREAD"]);
-    let m3 = f
-        .google
-        .add_message("From: Cara <cara@example.com>\r\nSubject: Three\r\n\r\nHi", &["INBOX", "UNREAD"]);
+    let m1 = f.google.add_message(
+        "From: Ann <ann@example.com>\r\nSubject: One\r\n\r\nHi",
+        &["INBOX", "UNREAD", "STARRED"],
+    );
+    let m2 = f.google.add_message(
+        "From: Ben <ben@example.com>\r\nSubject: Two\r\n\r\nHi",
+        &["INBOX", "UNREAD"],
+    );
+    let m3 = f.google.add_message(
+        "From: Cara <cara@example.com>\r\nSubject: Three\r\n\r\nHi",
+        &["INBOX", "UNREAD"],
+    );
     {
         let mut map = f.seen.messages.lock().unwrap();
         for (cid, gid, sender, subj) in [
@@ -944,7 +947,11 @@ fn gmail_mail_actions_archive_label_mark_read_and_trash_via_gmail_api() {
         }),
     );
     assert_eq!(marked["data"]["ok"], true, "{marked}");
-    assert!(!f.google.labels_of(&m1).unwrap().contains(&"UNREAD".to_string()));
+    assert!(!f
+        .google
+        .labels_of(&m1)
+        .unwrap()
+        .contains(&"UNREAD".to_string()));
 
     // 3. New label shows "New label" on card, creates only on run, and applies by id (not name).
     let label_card = f.call(
@@ -1168,8 +1175,7 @@ fn gmail_compose_send_new_draft_new_reply_all_and_forward_via_gmail_api() {
     );
     assert_eq!(fwd_card["title"], "Forward this email?", "{fwd_card}");
     assert_eq!(
-        fwd_card["fields"][1]["value"],
-        "Fwd: Project kickoff",
+        fwd_card["fields"][1]["value"], "Fwd: Project kickoff",
         "{fwd_card}"
     );
     assert_eq!(fwd_card["fields"][3]["value"], "deck.pdf", "{fwd_card}");

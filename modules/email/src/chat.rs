@@ -117,9 +117,7 @@ mod tests {
             assert_eq!(resource, "connectors");
             let name = params["name"].as_str().unwrap_or("").to_string();
             let args = params["parameters"].clone();
-            self.calls
-                .borrow_mut()
-                .push((resource.into(), name, args));
+            self.calls.borrow_mut().push((resource.into(), name, args));
             Ok(self.reply.clone())
         }
     }
@@ -205,6 +203,9 @@ mod tests {
     #[test]
     fn failed_send_gets_no_done_receipt() {
         let failed = json!({"data":{"ok":false}});
-        assert_eq!(completed_send(&json!({"body":"hi"}), failed.clone()), failed);
+        assert_eq!(
+            completed_send(&json!({"body":"hi"}), failed.clone()),
+            failed
+        );
     }
 }

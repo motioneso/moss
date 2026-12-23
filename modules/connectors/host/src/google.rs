@@ -609,7 +609,9 @@ async fn complete(
     // runs only after Google granted gmail.modify; a calendar-only grant leaves it syncing.
     // The connect is already complete and its one-time code spent, so a failure here is logged
     // and does not fail the connect.
-    if granted.iter().any(|s| grants_gmail_modify(s)) && revoke_gmail_app_password(cx, cipher).await.is_err() {
+    if granted.iter().any(|s| grants_gmail_modify(s))
+        && revoke_gmail_app_password(cx, cipher).await.is_err()
+    {
         diag::step("connector-signin", "gmail-app-password-revoke-failed");
     }
     diag::step("connector-signin", "google-complete");

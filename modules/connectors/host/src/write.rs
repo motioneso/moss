@@ -523,10 +523,7 @@ async fn gmail_profile(
 }
 
 enum RawFetch {
-    Ok {
-        decoded: Vec<u8>,
-        thread_id: Value,
-    },
+    Ok { decoded: Vec<u8>, thread_id: Value },
     Gone,
     TooLarge,
 }
@@ -855,8 +852,7 @@ fn decode_rfc2047(input: &str) -> String {
                         buf.push(b' ');
                         i += 1;
                     } else if bytes[i] == b'=' && i + 2 < bytes.len() {
-                        if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
-                        {
+                        if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
                             buf.push((h << 4) | l);
                             i += 3;
                             continue;
@@ -1119,12 +1115,7 @@ async fn insert(
     if !p["event"].is_object() {
         bail!("Missing event");
     }
-    let url = calendar_url(
-        config,
-        calendar_id(p),
-        "/events",
-        p["sendUpdates"].as_str(),
-    )?;
+    let url = calendar_url(config, calendar_id(p), "/events", p["sendUpdates"].as_str())?;
     let sent = write(
         cx,
         cipher,

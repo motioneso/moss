@@ -25,7 +25,9 @@ impl FakeBackend {
         FakeBackend {
             owner,
             state: Mutex::new(State {
-                health: Health::Up { version: "fake".into() },
+                health: Health::Up {
+                    version: "fake".into(),
+                },
                 overview,
                 chats: chats.into_iter().map(|c| (c.key.clone(), c)).collect(),
                 watched: vec![],
@@ -78,7 +80,13 @@ impl AgentBackend for FakeBackend {
 
     async fn chat(&self, owner: &OwnerId, key: &ChatKey) -> Result<Chat, BackendError> {
         self.check(owner)?;
-        self.state.lock().unwrap().chats.get(key).cloned().ok_or(BackendError::NotFound)
+        self.state
+            .lock()
+            .unwrap()
+            .chats
+            .get(key)
+            .cloned()
+            .ok_or(BackendError::NotFound)
     }
 
     async fn watch(&self, owner: &OwnerId, keys: &[ChatKey]) -> Result<(), BackendError> {
@@ -115,7 +123,8 @@ impl AgentBackend for FakeBackend {
                 Err(BackendError::Refused("task is not ready".into()))
             }
             Some(_) => {
-                st.accepted.push((task.to_string(), comment.map(String::from)));
+                st.accepted
+                    .push((task.to_string(), comment.map(String::from)));
                 Ok(())
             }
         }

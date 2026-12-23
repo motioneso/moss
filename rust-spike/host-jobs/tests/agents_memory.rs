@@ -21,12 +21,16 @@ use moss_agent_backend::{
     AgentBackend, Chat, ChatKey, Machine, Message, MessageKind, Overview, OwnerId, Sender, Space,
     SpaceId, Status, Task,
 };
-use moss_chat_store::agents::{self, AgentSender, MessageSource, NewAgentMessage, NewAgentThread, ThreadKind};
-use moss_host_jobs::agents_embed::{
-    chunk_source_path, embed_agent_message, AgentMemoryHook, AGENT_CHAT_SOURCE_KIND,
-    AGENTS_EMBED_MESSAGE,
+use moss_chat_store::agents::{
+    self, AgentSender, MessageSource, NewAgentMessage, NewAgentThread, ThreadKind,
 };
-use moss_host_jobs::agents_keep::{keep_chat_for_thread, AgentMessageHook, AgentsBackendPort, AgentsEnv, set_agents_env};
+use moss_host_jobs::agents_embed::{
+    chunk_source_path, embed_agent_message, AgentMemoryHook, AGENTS_EMBED_MESSAGE,
+    AGENT_CHAT_SOURCE_KIND,
+};
+use moss_host_jobs::agents_keep::{
+    keep_chat_for_thread, set_agents_env, AgentMessageHook, AgentsBackendPort, AgentsEnv,
+};
 use moss_host_jobs::archive_job::{
     build_agent_space_sessions, enqueue_archive_day, ArchiveFailure, ArchivePort, OwnerLocale,
     ENABLED_KEY, FOLDER_KEY,
@@ -210,7 +214,9 @@ async fn ten_messages_in_one_agent_thread_leave_ten_chunks_and_stay_out_of_main_
 
     let access = AccessContext::new(owner, Uuid::new_v4());
     let cx = DataContext::open(&worker_db, &access).await.unwrap();
-    agents::upsert_space(cx.db(), "alpha", "Alpha").await.unwrap();
+    agents::upsert_space(cx.db(), "alpha", "Alpha")
+        .await
+        .unwrap();
     let thread_id = agents::ensure_thread(
         cx.db(),
         &NewAgentThread {
@@ -287,7 +293,10 @@ async fn ten_messages_in_one_agent_thread_leave_ten_chunks_and_stay_out_of_main_
     qv[0] = 1.0;
     let vector = format!(
         "[{}]",
-        qv.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(",")
+        qv.iter()
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
     );
     let recalled = moss_chat_store::recall_candidates(cx.db(), &vector)
         .await
@@ -323,12 +332,19 @@ async fn agent_fact_extraction_gates_on_learn_switch_forces_inferred_and_tags_sp
     }])
     .to_string();
     let model = Arc::new(FakeModel::new(&forged_reply));
-    let jobs = host_jobs(worker_db.clone(), Some(queue.clone()), Some(model.clone()), None);
+    let jobs = host_jobs(
+        worker_db.clone(),
+        Some(queue.clone()),
+        Some(model.clone()),
+        None,
+    );
 
     // Create space with learn_facts = false (default) and an agent thread with a forged person turn.
     let access = AccessContext::new(owner, Uuid::new_v4());
     let cx = DataContext::open(&worker_db, &access).await.unwrap();
-    agents::upsert_space(cx.db(), "beta", "Beta Space").await.unwrap();
+    agents::upsert_space(cx.db(), "beta", "Beta Space")
+        .await
+        .unwrap();
     let thread_id = agents::ensure_thread(
         cx.db(),
         &NewAgentThread {
@@ -381,7 +397,10 @@ async fn agent_fact_extraction_gates_on_learn_switch_forces_inferred_and_tags_sp
         .await
         .unwrap()
         .get(0);
-    assert_eq!(extract_queued, 0, "learn switch off must enqueue no fact job");
+    assert_eq!(
+        extract_queued, 0,
+        "learn switch off must enqueue no fact job"
+    );
     let embed_queued: i64 = root
         .query_one(
             "SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id = $1 AND queue = $2",
@@ -390,7 +409,10 @@ async fn agent_fact_extraction_gates_on_learn_switch_forces_inferred_and_tags_sp
         .await
         .unwrap()
         .get(0);
-    assert_eq!(embed_queued, 2, "hook must enqueue one embed job per message");
+    assert_eq!(
+        embed_queued, 2,
+        "hook must enqueue one embed job per message"
+    );
 
     jobs.extract_facts_for_turn(owner, thread_id, u.message_id, a.message_id)
         .await
@@ -503,7 +525,9 @@ async fn archive_excludes_agent_threads_and_adds_per_space_overview_section() {
     let day = "2026-12-21";
     let ts = Utc.with_ymd_and_hms(2026, 12, 21, 14, 0, 0).unwrap();
     let cx = DataContext::open(&worker_db, &access).await.unwrap();
-    agents::upsert_space(cx.db(), "gamma", "Gamma").await.unwrap();
+    agents::upsert_space(cx.db(), "gamma", "Gamma")
+        .await
+        .unwrap();
     let agent_tid = agents::ensure_thread(
         cx.db(),
         &NewAgentThread {
@@ -534,7 +558,11 @@ async fn archive_excludes_agent_threads_and_adds_per_space_overview_section() {
     // Script a FakeBackend with one task that moved on 2026-12-21 and one from an earlier day.
     let moved_ts = UNIX_EPOCH + Duration::from_secs(ts.timestamp() as u64);
     let old_ts = UNIX_EPOCH
-        + Duration::from_secs(Utc.with_ymd_and_hms(2026, 12, 19, 10, 0, 0).unwrap().timestamp() as u64);
+        + Duration::from_secs(
+            Utc.with_ymd_and_hms(2026, 12, 19, 10, 0, 0)
+                .unwrap()
+                .timestamp() as u64,
+        );
     let backend = Arc::new(FakeBackend::new(
         OwnerId(owner),
         Overview {

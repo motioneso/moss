@@ -80,7 +80,10 @@ fn ask_first_lists_every_declared_switch_once_in_spec_order_and_defaults_on() {
         parsed.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
         ["save_draft", "send_reply", "delete"]
     );
-    assert!(parsed.iter().all(|s| s.ask), "missing ask defaults on: {parsed:?}");
+    assert!(
+        parsed.iter().all(|s| s.ask),
+        "missing ask defaults on: {parsed:?}"
+    );
 }
 
 #[test]
@@ -127,7 +130,10 @@ fn failed_ask_first_save_shows_error_under_section_and_keeps_saved_state() {
     }
     .to_html();
     assert!(html.contains("role=\"alert\""), "{html}");
-    assert!(html.contains("Could not save your ask-first choice"), "{html}");
+    assert!(
+        html.contains("Could not save your ask-first choice"),
+        "{html}"
+    );
     // Both switches remain checked (the saved state).
     assert_eq!(html.matches("checked").count(), 2, "{html}");
 }
@@ -143,7 +149,10 @@ fn failed_ask_first_load_shows_error_inside_section_only() {
     }
     .to_html();
     assert!(html.contains("role=\"alert\""), "{html}");
-    assert!(html.contains("Could not load your ask-first switches"), "{html}");
+    assert!(
+        html.contains("Could not load your ask-first switches"),
+        "{html}"
+    );
 }
 
 #[test]
@@ -154,15 +163,27 @@ fn each_choice_saves_through_its_own_route() {
     );
     assert_eq!(
         model::save_request("quietHoursEnabled", &json!(true)),
-        Some(("PUT", "/alert-settings", json!({"quietHours":{"enabled":true}})))
+        Some((
+            "PUT",
+            "/alert-settings",
+            json!({"quietHours":{"enabled":true}})
+        ))
     );
     assert_eq!(
         model::save_request("quietHoursStart", &json!("21:30")),
-        Some(("PUT", "/alert-settings", json!({"quietHours":{"start":"21:30"}})))
+        Some((
+            "PUT",
+            "/alert-settings",
+            json!({"quietHours":{"start":"21:30"}})
+        ))
     );
     assert_eq!(
         model::save_request("quietHoursEnd", &json!("06:30")),
-        Some(("PUT", "/alert-settings", json!({"quietHours":{"end":"06:30"}})))
+        Some((
+            "PUT",
+            "/alert-settings",
+            json!({"quietHours":{"end":"06:30"}})
+        ))
     );
     assert_eq!(
         model::save_request("enabled", &json!(false)),

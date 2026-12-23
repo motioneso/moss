@@ -138,11 +138,28 @@ fn cross_site_page_visit_is_allowed_but_everything_else_cross_site_is_refused() 
     let nav = cross_site("navigate", Some("document"));
     assert_eq!(p.check_for(&nav, &Method::GET, peer, "/"), Ok(()));
     assert_eq!(p.check_for(&nav, &Method::HEAD, peer, "/sign-in"), Ok(()));
-    assert_eq!(p.check_for(&cross_site("navigate", None), &Method::GET, peer, "/"), Ok(()));
+    assert_eq!(
+        p.check_for(&cross_site("navigate", None), &Method::GET, peer, "/"),
+        Ok(())
+    );
     // Fetches, frames, posts, API paths and anything carrying an Origin stay refused.
-    assert_eq!(p.check_for(&cross_site("cors", Some("empty")), &Method::GET, peer, "/"), Err(403));
-    assert_eq!(p.check_for(&cross_site("no-cors", None), &Method::GET, peer, "/"), Err(403));
-    assert_eq!(p.check_for(&cross_site("navigate", Some("iframe")), &Method::GET, peer, "/"), Err(403));
+    assert_eq!(
+        p.check_for(&cross_site("cors", Some("empty")), &Method::GET, peer, "/"),
+        Err(403)
+    );
+    assert_eq!(
+        p.check_for(&cross_site("no-cors", None), &Method::GET, peer, "/"),
+        Err(403)
+    );
+    assert_eq!(
+        p.check_for(
+            &cross_site("navigate", Some("iframe")),
+            &Method::GET,
+            peer,
+            "/"
+        ),
+        Err(403)
+    );
     assert_eq!(p.check_for(&nav, &Method::POST, peer, "/"), Err(403));
     for path in [
         "/api/network",
