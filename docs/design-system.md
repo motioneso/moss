@@ -192,6 +192,7 @@ Screens differ in content. They share one frame.
 | Settings cog | Beside the title when the module has settings. No other settings link exists in the page                                        |
 | Page root    | `.jds-page`. `--page-gutter` 32px (16px on a phone), `--page-top` 24px (16px on a phone), `--page-max` 1320px, starting at left |
 | Settings     | `.jds-page--settings` inside the settings frame. The frame draws the title and, on a sub page, a link back to its parent        |
+| Band         | The dark band sits inside the page gutter on every Home screen, never edge to edge                                              |
 | Module frame | The module screen fills the area below the top bar and scrolls inside itself                                                    |
 | Narrow frame | A narrow frame on a desktop keeps pointer-sized controls. Only touch devices get the 44px sizes                                 |
 
@@ -228,19 +229,20 @@ Screens differ in content. They share one frame.
 
 ### Words and states
 
-| State             | Rule                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Empty page        | `.jds-empty`: one title without a full stop, one short line, one action                                                   |
-| Empty section     | One `.jds-hint` line, in settings and in Today blocks                                                                     |
-| Failed load       | The empty-page shape, titled "Meetings could not be loaded", with a "Try again" button. Shell settings use `LoadFailed`   |
-| Failed action     | One plain sentence in `.jds-hint--error` beside the control. Never an error code, web address or internal name on its own |
-| Date and time     | "Today 14:05", "Yesterday 09:30", "Mon, Dec 21", in the reader's own locale. No zone names                                |
-| Explanatory lines | None. Keep a line only when the person needs it to choose, or when it reports a fault                                     |
+| State             | Rule                                                                                                                                                                                                                 |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Empty page        | `.jds-empty`: one title without a full stop, one short line, one action                                                                                                                                              |
+| Empty section     | One `.jds-hint` line, in settings and in Today blocks                                                                                                                                                                |
+| Failed load       | The empty-page shape, titled "Meetings could not be loaded", with a "Try again" button. A shell settings pane uses `LoadFailed`; one section of a pane uses `SectionWait`                                            |
+| Failed action     | One plain sentence in `.jds-hint--error` beside the control. Never an error code, web address or internal name on its own                                                                                            |
+| Date and time     | "Today 14:05", "Yesterday 09:30", "Mon, Dec 21", in the reader's own locale and 12 or 24 hour clock. No zone names. Modules use `momentText` and `clockText` from the guest bridge, shell screens use `crate::dates` |
+| Explanatory lines | None. Keep a line only when the person needs it to choose, or when it reports a fault                                                                                                                                |
 
 ### Dialogs
 
 - Head, body, foot. The close button sits inside `.jds-dialog__heading`, after the title.
 - The foot starts with a quiet Cancel and ends with the primary or danger button.
+- A dialog with several parts titles each with an `h3` in the shared section style. A dangerous part comes last, under a hairline.
 - A confirmation has no close button in its head. Escape and the backdrop still close it.
 - Details of a record open in a centred dialog and never replace the page.
 - Modules use the browser's native `<dialog>` with the same classes.
@@ -248,6 +250,7 @@ Screens differ in content. They share one frame.
 ### Themes in modules
 
 - The app passes the theme and mode in the module frame's address and pushes later changes.
+- The app keeps a module frame hidden until its theme is applied, so a dark app never flashes a light page.
 - A module page sets no theme of its own.
 - A module writes layout rules only. Colour, size and weight come from the shared sheets.
 

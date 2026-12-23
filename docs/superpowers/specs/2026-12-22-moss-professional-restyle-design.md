@@ -55,6 +55,7 @@ Six routes were also opened in Canyon dark.
 | Gutter       | 32px desktop, 16px phone. The page edge lines up with the top bar title.                          |
 | Top gap      | 24px desktop, 16px phone.                                                                         |
 | Width        | Content fills the page up to 1320px and starts at the left gutter.                                |
+| Band         | It sits inside the page gutter on every Home screen.                                              |
 | Height       | A module screen fills the area below the top bar exactly.                                         |
 | Sidebar row  | 36px desktop, 44px phone.                                                                         |
 
@@ -93,9 +94,9 @@ Six routes were also opened in Canyon dark.
 | Setting           | Label on the left, control on the right. They stack on a phone.                        |
 | Empty state       | One title, one short line, one action. It replaces the content it stands in for.       |
 | Table on a phone  | Rows stack. No sideways page scroll.                                                   |
-| Dates             | "Today", "Tomorrow", "Mon 28 Dec". No zone names.                                      |
+| Dates             | "Today 14:05", "Yesterday 09:30", "Mon, Dec 21". No zone names.                        |
 | Form controls     | Every select has an arrow. Checkboxes and file pickers use the kit.                    |
-| Errors            | One plain sentence and a Retry button.                                                 |
+| Errors            | "Meetings could not be loaded" and a "Try again" button.                               |
 
 ### Copy
 
