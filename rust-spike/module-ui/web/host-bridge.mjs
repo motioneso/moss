@@ -29,6 +29,7 @@ export function connectModuleFrame(
     hostWindow = globalThis.window,
     minimumHeight = 160,
     fixedHeight = false,
+    shown = () => {},
     resized,
     themeRoot = null,
     bootstrapToken = null
@@ -216,6 +217,7 @@ export function connectModuleFrame(
   const reveal = () => {
     clearTimeout(revealTimer);
     if (frame.style) frame.style.visibility = "";
+    shown();
   };
   const revealSoon = () => {
     revealTimer ??= setTimeout(reveal, 400);

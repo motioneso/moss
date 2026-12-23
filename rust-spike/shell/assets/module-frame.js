@@ -24,10 +24,12 @@ if (moduleId === "meetings") {
 }
 const frame = document.getElementById("frame");
 const failure = document.getElementById("failure");
+const loading = document.getElementById("loading");
 
 document.getElementById("retry").addEventListener("click", () => location.reload());
 
 function fail() {
+  loading.hidden = true;
   frame.hidden = true;
   failure.hidden = false;
 }
@@ -135,6 +137,9 @@ try {
   openModuleFrame(frame, moduleId, screenUrl.href, {
     present: () => null,
     shade,
+    shown: () => {
+      loading.hidden = true;
+    },
     // The page scrolls inside the frame, so dialogs and pinned bars sit in the visible area.
     fixedHeight: true,
     request,

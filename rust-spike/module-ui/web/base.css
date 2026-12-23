@@ -69,7 +69,10 @@ body:has(.module-report-dialog[open]) {
   .jds-iconbtn {
     min-width: 0;
   }
+  :root {
+    --btn-sm-inset: var(--space-3);
+  }
   .jds-btn--sm:not(.jds-btn--link) {
-    padding-inline: var(--space-3);
+    padding-inline: var(--btn-sm-inset);
   }
 }

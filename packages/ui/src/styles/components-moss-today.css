@@ -124,6 +124,12 @@
 .jds-masthead--field .jds-masthead__eyebrow {
   color: var(--masthead-accent);
 }
+.jds-masthead--field .jds-progress {
+  background: color-mix(in srgb, var(--masthead-fg) 28%, transparent);
+}
+.jds-masthead--field .jds-progress__fill {
+  background: var(--masthead-fg);
+}
 .jds-masthead--field .jds-masthead__lede {
   color: var(--masthead-fg-muted);
   font-size: var(--text-lg);

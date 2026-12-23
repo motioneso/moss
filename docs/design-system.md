@@ -223,7 +223,7 @@ Screens differ in content. They share one frame.
 | Form              | `.jds-form`, `.jds-field`                                                        | A grid of labelled fields                                                                        |
 | Inset             | `.jds-inset`                                                                     | A quiet panel inside a section, for a form or a detail that opens in place                       |
 | Popover           | `.jds-popover`, `__panel`                                                        | A small panel tied to its button. `__panel--menu` for a list of choices                          |
-| Loading           | `.jds-load`                                                                      | "Loading tasks". No dots after it, and no spinner in the middle of a page                        |
+| Loading           | `.jds-load`                                                                      | "Loading tasks". No dots after it, and never a ring without words                                |
 | Prose             | `.jds-prose`                                                                     | Written text such as a briefing                                                                  |
 | Stories           | `.jds-story-*` in `components-stories.css`                                       | The front page shared by News and Sports: lead, cards, short lines, sources                      |
 | Sports            | `components-sports-module.css`                                                   | Score bar, team card, standings, crest                                                           |
@@ -429,7 +429,10 @@ returnFocusRef, dismissOnEscape, backdropRef})`; attach its returned onKeyDown t
   passed as `actions` (centred, 8px apart, 20px under the text).
   Buttons passed as children land in the same slot, after any `actions`; new code should pass
   `actions`.
-- No fake counts, no generic placeholder cards, no spinners in the middle of a page.
+- A page that is still loading shows one `.jds-load` line at its top, never a bare spinner.
+- A module screen appears once it has drawn its theme, so a dark page never flashes light. If that
+  takes longer than 350 ms, the page around it shows `.jds-load` until then.
+- No fake counts, no generic placeholder cards.
 - Copy is sentence case and reads like the product talking, not documentation. Don't repeat the
   section name already on screen.
 

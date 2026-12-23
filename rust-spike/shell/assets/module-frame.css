@@ -13,6 +13,19 @@ iframe {
   height: 100dvh;
   border: 0;
 }
+/* A quick screen never shows this. It sits over the empty frame, so nothing moves when it goes. */
+#loading {
+  position: fixed;
+  inset: 0 0 auto;
+  margin: 0;
+  opacity: 0;
+  animation: loading-appear 0s 350ms forwards;
+}
+@keyframes loading-appear {
+  to {
+    opacity: 1;
+  }
+}
 [hidden] {
   display: none !important;
 }

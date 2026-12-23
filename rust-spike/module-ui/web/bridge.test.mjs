@@ -609,6 +609,7 @@ const attributes = (values) => ({
 test("the screen address carries the page theme and later changes follow on the bound port", async () => {
   const { openModuleFrame } = await import("./host-bridge.mjs");
   let receive, changed, watched, stopped;
+  let shown = false;
   const values = { "data-theme": "canyon", "data-color-mode": "dark", "data-clock": "12" };
   const themeRoot = attributes(values);
   const frame = new EventTarget();
@@ -636,6 +637,9 @@ test("the screen address carries the page theme and later changes follow on the 
   const dispose = openModuleFrame(frame, "calendar", "/module-ui/calendar/d/ui/index.html", {
     hostWindow,
     themeRoot,
+    shown: () => {
+      shown = true;
+    },
     request: () => null,
     theme: () => null,
     navigate: () => null,
@@ -659,8 +663,10 @@ test("the screen address carries the page theme and later changes follow on the 
     ports: [port]
   });
   assert.equal(frame.style.visibility, "hidden", "connecting comes before the first themed frame");
+  assert.equal(shown, false);
   port.onmessage({ data: { channel: "moss.module.v1", type: "painted" } });
   assert.equal(frame.style.visibility, "");
+  assert.equal(shown, true, "the page around the screen takes its loading line away");
   assert.equal(watched.target, themeRoot);
   values["data-theme"] = "light";
   values["data-color-mode"] = "light";
