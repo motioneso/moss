@@ -1,13 +1,13 @@
 /* global document */
 import { esc } from "./format.mjs";
-import { btn } from "./kit.mjs";
+import { btn, load } from "./kit.mjs";
 import { approvalCopy, decisionBody } from "./devices-logic.mjs";
 
 const mac = `<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>`;
 const phone = `<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>`;
 
 const frame = (title, body, foot) =>
-  `<div class="jds-dialog-scrim"><div class="jds-dialog pair-dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title" id="dlg-title">${title}</div></div></div><div class="jds-dialog__body">${body}</div><div class="jds-dialog__foot">${foot}</div></div></div>`;
+  `<div class="jds-dialog-scrim"><div class="jds-dialog meetings-dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title" id="dlg-title">${title}</div></div></div><div class="jds-dialog__body">${body}</div><div class="jds-dialog__foot">${foot}</div></div></div>`;
 
 /**
  * The approval dialog that opens over Meetings when a Mac or phone asks to link. The code
@@ -27,11 +27,7 @@ export function linkDialog({ api, onLinked }) {
   function draw() {
     if (s.phase === "idle") return;
     if (s.phase === "checking") {
-      host.innerHTML = frame(
-        "Checking the request…",
-        `<p role="status" class="jds-hint">One moment.</p>`,
-        ""
-      );
+      host.innerHTML = frame("Checking the request", load("Checking"), "");
       return;
     }
     if (s.phase === "closed")
@@ -56,14 +52,14 @@ export function linkDialog({ api, onLinked }) {
       host.innerHTML = frame(
         "Couldn’t check the request",
         `<p role="alert" class="jds-hint jds-hint--error">Something went wrong. Try again.</p>`,
-        `${btn("Close", "link-close", { variant: "secondary" })}${btn("Try again", "link-retry", { id: "link-retry" })}`
+        `${btn("Close", "link-close", { variant: "quiet" })}${btn("Try again", "link-retry", { id: "link-retry" })}`
       );
     else {
       const c = approvalCopy(s.attempt);
       host.innerHTML = frame(
         esc(c.title),
-        `<div class="pair-ask"><span class="pair-icon">${s.attempt.platform === "android" ? phone : mac}</span><div><div class="pair-name">${esc(c.name)}</div><div class="pair-meta"><span>${c.os} · Asked just now</span></div></div></div><p class="pair-can-title">It will be able to</p><ul class="pair-can">${c.can.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${s.error ? `<p role="alert" class="jds-hint jds-hint--error">${esc(s.error)}</p>` : ""}`,
-        `${btn(esc(c.deny), "link-deny", { variant: "secondary", disabled: s.busy })}${btn(s.busy ? "Linking…" : esc(c.link), "link-approve", { id: "link-approve", disabled: s.busy })}`
+        `<div class="meetings-ask"><span class="meetings-device-icon">${s.attempt.platform === "android" ? phone : mac}</span><div class="jds-rows__main"><span class="jds-rows__title">${esc(c.name)}</span><span class="jds-rows__detail">${c.os} · Asked just now</span></div></div><p class="meetings-can-title">It will be able to</p><ul class="meetings-list">${c.can.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${s.error ? `<p role="alert" class="jds-hint jds-hint--error">${esc(s.error)}</p>` : ""}`,
+        `${btn(esc(c.deny), "link-deny", { variant: "quiet", disabled: s.busy })}${btn(s.busy ? "Linking…" : esc(c.link), "link-approve", { id: "link-approve", disabled: s.busy })}`
       );
     }
     host.querySelector("#link-close, #link-approve, #link-retry")?.focus();

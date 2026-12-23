@@ -3,6 +3,7 @@
 ## 0.3.1
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
+- The list, the open meeting and the settings have a new layout for desktop and phone. A meeting shows its date, type and actions in one title row.
 
 ## 0.3.0
 

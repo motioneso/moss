@@ -1,6 +1,6 @@
 /* global document */
 import { esc, randomKey, transcriptTime } from "./format.mjs";
-import { alertHint, btn, hint } from "./kit.mjs";
+import { btn } from "./kit.mjs";
 import {
   GAP_REASONS,
   captureAcknowledged,
@@ -18,7 +18,7 @@ const POLL_LIVE_MS = 1500;
 const POLL_IDLE_MS = 5000;
 
 /** The recording panel for one meeting. The record screen owns where it sits. */
-export function capturePanel({ api, draw, meeting, heading, onLive, navigate }) {
+export function capturePanel({ api, draw, meeting, onLive, navigate }) {
   const s = {
     capture: null,
     processingReady: undefined,
@@ -229,10 +229,6 @@ export function capturePanel({ api, draw, meeting, heading, onLive, navigate }) 
 
   function controls(v) {
     const c = v.c;
-    const stopped = captureStopped(c);
-    const revoked = c?.desired === "revoked";
-    if ((!c || stopped || revoked) && !s.op)
-      return stopped ? hint("Ended", ' style="margin:0"') : "";
     const label =
       s.status !== "ready"
         ? "Recording status unconfirmed"
@@ -242,51 +238,66 @@ export function capturePanel({ api, draw, meeting, heading, onLive, navigate }) 
     const recording = c?.desired === "recording";
     const sending = s.op?.phase === "sending";
     const dot = `<span aria-label="${esc(label)}" title="${esc(label)}"><span class="jds-indicator jds-indicator--${recording ? "error" : "idle"}${v.connectedNow && c?.observed?.phase === "recording" ? " jds-indicator--live" : ""}"><span class="jds-indicator__dot"></span></span></span>`;
-    return `<div class="jds-control-pill" role="group" aria-label="Recording controls">${dot}<span class="jds-label" aria-label="Recorded duration" data-capture-clock>${transcriptTime(clock())}</span>${
-      recording ? btn("Pause", "capture-pause", { variant: "quiet", disabled: sending }) : ""
+    return `<div class="jds-control-pill" role="group" aria-label="Recording controls">${dot}<span class="jds-label">${esc(label)}</span><span aria-label="Recorded duration" data-capture-clock>${transcriptTime(clock())}</span>${
+      recording
+        ? btn("Pause", "capture-pause", { variant: "quiet", sm: true, disabled: sending })
+        : ""
     }${
       c?.desired === "paused"
         ? btn("Resume", "capture-resume", {
             variant: "quiet",
+            sm: true,
             disabled:
               sending || !v.connectedNow || !captureAcknowledged(c) || s.processingReady === false
           })
         : ""
-    }${!stopped && !revoked ? btn("Stop", "capture-stop", { variant: "quiet" }) : ""}</div>`;
+    }${btn("Stop", "capture-stop", { variant: "quiet", sm: true })}</div>`;
   }
 
   function gaps(c) {
     if (!c || (!c.gaps?.length && !c.gapLimitReached)) return "";
     const n = c.gaps?.length ?? 0;
     const list = s.gapsOpen
-      ? `<ul id="meeting-capture-gaps" class="meetings-section">${c.gaps
+      ? `<ul id="meeting-capture-gaps" class="meetings-gaps">${c.gaps
           .map(
             (g) =>
-              `<li><span class="jds-label">${transcriptTime(g.startMs)}–${transcriptTime(g.endMs)}</span> <span class="jds-hint">${esc(GAP_REASONS[g.reason] ?? g.reason)}</span></li>`
+              `<li>${transcriptTime(g.startMs)} to ${transcriptTime(g.endMs)} · ${esc(GAP_REASONS[g.reason] ?? g.reason)}</li>`
           )
           .join("")}</ul>`
       : "";
-    return `<div class="jds-note jds-note--practical"><div class="meetings-section"><p>${
-      c.gapLimitReached
-        ? "The capture gap limit was reached. Additional missing ranges may not be listed."
-        : "Some audio is missing from this capture."
+    return `<div class="jds-note jds-note--practical"><p>${
+      c.gapLimitReached ? "Many parts of the audio are missing." : "Some audio is missing."
     }</p>${
       n
-        ? `<button type="button" class="jds-disclosure" data-act="capture-gaps" aria-expanded="${s.gapsOpen}" aria-controls="meeting-capture-gaps">${s.gapsOpen ? "Hide" : "Show"} ${n} capture ${n === 1 ? "gap" : "gaps"}</button>${list}`
+        ? `<button type="button" class="jds-disclosure" data-act="capture-gaps" aria-expanded="${s.gapsOpen}" aria-controls="meeting-capture-gaps">${s.gapsOpen ? "Hide" : "Show"} ${n} ${n === 1 ? "gap" : "gaps"}</button>${list}`
         : ""
-    }</div></div>`;
+    }</div>`;
   }
 
-  function render() {
+  /** The buttons for the meeting's title row. A person with no linked Mac sees none. */
+  function actions() {
     const v = view();
     const c = v.c;
-    const revoked = c?.desired === "revoked";
-    const stopped = captureStopped(c);
+    if (!c && !s.op) {
+      if (v.denied || v.loading || (!v.linked.length && s.devices.phase !== "failed")) return "";
+      return btn("Start recording", "capture-start", { disabled: !v.ready });
+    }
+    return captureStopped(c) || c?.desired === "revoked"
+      ? btn("New meeting", "capture-new", { variant: "secondary" })
+      : controls(v);
+  }
+
+  /** What went wrong with the recording, in one line under the title row. */
+  function notices() {
+    const v = view();
+    const c = v.c;
+    if (!c && !s.op && !s.error && (v.denied || (!v.linked.length && s.devices.phase !== "failed")))
+      return "";
     const message = panelHint({
       denied: v.denied,
       notFound: s.status === "notfound",
       statusFailed: s.status === "failed",
-      revoked,
+      revoked: c?.desired === "revoked",
       capture: c,
       error: s.error,
       processingReady: s.devices.processingReady ?? s.processingReady,
@@ -298,41 +309,22 @@ export function capturePanel({ api, draw, meeting, heading, onLive, navigate }) 
       sourceReady: v.sourceOk,
       linkedCount: v.linked.length
     });
-    const badge =
-      c && !revoked
-        ? `<span class="jds-badge jds-badge--${c.desired === "recording" && v.connectedNow ? "red" : "neutral"}">${esc(statusLabel(c, v.connectedNow))}</span>`
-        : !c && v.ready
-          ? '<span class="jds-badge jds-badge--forest">Ready</span>'
-          : "";
-    const start =
-      !c && !s.op ? btn("Start recording", "capture-start", { disabled: !v.ready }) : controls(v);
-    const name = c?.deviceName ?? v.device?.deviceName;
-    const link =
-      !v.denied && (c || v.device)
-        ? hint(
-            `${esc(name)} · ${(c ? v.connectedNow : s.devices.phase !== "failed") ? "Connected" : "Disconnected"}`
-          )
-        : "";
+    const failed = v.denied || s.status === "failed";
     const action =
       s.op?.phase === "retry"
         ? btn("Try again", "capture-retry", { variant: "link" })
-        : s.status === "failed" || s.devices.phase === "failed"
+        : failed || s.devices.phase === "failed"
           ? btn("Check again", "capture-check", { variant: "link" })
           : "";
     const line = message
-      ? message.startsWith("Recording access") || s.status === "failed"
-        ? `<p role="alert" class="jds-hint jds-hint--error">${esc(message)} ${action}</p>`
-        : `<p role="status" class="jds-hint">${esc(message)} ${action}</p>`
+      ? `<p role="${failed ? "alert" : "status"}" class="jds-hint${failed ? " jds-hint--error" : ""}">${esc(message)} ${action}</p>`
       : "";
-    return `<section class="meetings-capture" aria-label="Meeting recording"><div class="meetings-actions meetings-capture-heading">${
-      heading ? `<div class="meetings-capture-title">${heading}</div>` : ""
-    }${badge}${start}</div>${link}${line}${gaps(c)}${
-      stopped || revoked ? btn("New meeting", "capture-new", { variant: "link" }) : ""
-    }</section>`;
+    return `${line}${gaps(c)}`;
   }
 
   return {
-    render,
+    actions,
+    notices,
     acts,
     live,
     start() {
@@ -344,7 +336,6 @@ export function capturePanel({ api, draw, meeting, heading, onLive, navigate }) 
       alive = false;
       clearTimeout(poll);
       clearInterval(tick);
-    },
-    alert: alertHint
+    }
   };
 }

@@ -22,14 +22,24 @@ export function meetingLength(durationMs) {
   return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
 }
 
-export function meetingDate(
-  value,
-  options = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
-) {
+const dayStart = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+
+/** "Today, 9:05 AM", "Yesterday, 9:05 AM", "Mon 28 Dec, 9:05 AM", with the year when it differs. */
+export function meetingDate(value, now = new Date()) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "—"
-    : new Intl.DateTimeFormat(undefined, options).format(date);
+  if (Number.isNaN(date.getTime())) return "—";
+  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const days = Math.round((dayStart(now) - dayStart(date)) / 86_400_000);
+  const part = (options) => date.toLocaleDateString("en-GB", options);
+  const day =
+    days === 0
+      ? "Today"
+      : days === 1
+        ? "Yesterday"
+        : `${part({ weekday: "short" })} ${date.getDate()} ${part({ month: "short" })}${
+            date.getFullYear() === now.getFullYear() ? "" : ` ${date.getFullYear()}`
+          }`;
+  return `${day}, ${time}`;
 }
 
 export function utf8Length(text) {
