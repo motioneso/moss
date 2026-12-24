@@ -227,7 +227,7 @@ Screens differ in content. They share one frame.
 | Popover           | `.jds-popover`, `__panel`                                                        | A small panel tied to its button. `__panel--menu` for a list of choices                          |
 | Loading           | `.jds-load`                                                                      | "Loading tasks". No dots after it, and never a ring without words                                |
 | Prose             | `.jds-prose`                                                                     | Written text such as a briefing                                                                  |
-| Stories           | `.jds-story-*` in `components-stories.css`                                       | The front page shared by News and Sports: lead, cards, short lines, sources                      |
+| Stories           | `.jds-story-*` in `components-stories.css`                                       | The News and Sports front page: lead (large headline without a picture), cards, lines, sources   |
 | Sports            | `components-sports-module.css`                                                   | Score bar, team card, standings, crest                                                           |
 | Today             | `components-today.css`                                                           | Main column, rail and day plan rows for the Rust Today page                                      |
 

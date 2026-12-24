@@ -153,6 +153,23 @@
   -webkit-line-clamp: 3;
   line-clamp: 3;
 }
+
+/* A lead story without a picture carries the page on its headline. */
+.jds-story-lead:not(:has(.jds-story-lead__art:not([hidden]))) .jds-story-lead__title {
+  margin-top: var(--space-3);
+  font-size: clamp(32px, 4.4vw, 60px);
+  font-weight: var(--weight-black);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+}
+.jds-story-lead:not(:has(.jds-story-lead__art:not([hidden]))) .jds-story-lead__summary {
+  margin-top: var(--space-4);
+  max-width: 56ch;
+  font-size: var(--text-lg);
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+}
+
 .jds-story-top {
   margin: 0;
   padding: 0;
