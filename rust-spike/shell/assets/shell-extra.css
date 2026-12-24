@@ -403,6 +403,64 @@ moss-goals-today:not([hidden]) {
   margin-block: var(--space-8);
 }
 
+/* An empty chat opens with a line in the display face, resting just above the message box. */
+.chatd-thread:has(> .chatd-open) {
+  display: grid;
+  align-content: end;
+  min-height: 100%;
+}
+.chatd-open {
+  display: grid;
+  gap: var(--space-5);
+  justify-items: start;
+}
+.chatd-open__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  word-spacing: 0.08em;
+}
+.chatd-open__title span {
+  display: block;
+  color: var(--accent-fg);
+}
+.chatd-open__starters {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+.chatd-open__starters li {
+  border-bottom: 1px solid var(--border);
+}
+.chatd-open__starters button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--text-md);
+  text-align: left;
+}
+.chatd-open__starters button:hover {
+  color: var(--accent-fg);
+}
+.chatd-open__starters svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent-fg);
+}
+
 .chatd-md__table {
   margin: 0 0 var(--space-3);
   overflow-x: auto;

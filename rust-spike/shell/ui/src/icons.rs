@@ -173,6 +173,8 @@ pub const MONITOR: &str =
 
 pub const SERVER: &str = r##"<rect width="20" height="8" x="2" y="2" rx="2"></rect><rect width="20" height="8" x="2" y="14" rx="2"></rect><path d="M6 6h.01M6 18h.01"></path>"##;
 
+pub const ARROW_RIGHT: &str = r##"<path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path>"##;
+
 pub const ARROW_LEFT: &str = r##"<path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path>"##;
 
 pub const CHEVRON_RIGHT: &str = r##"<path d="m9 18 6-6-6-6"></path>"##;

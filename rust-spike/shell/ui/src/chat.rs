@@ -677,17 +677,33 @@ pub fn ChatDrawer(
                     })}
                     <div class="chatd-thread">
                         <Show when=move || blank.get()>
-                            <div class="jds-empty chatd-blank">
+                            <div class="chatd-open">
                                 <Show
                                     when=move || connected.get()
-                                    fallback=|| view! {
-                                        <p class="jds-empty__title">"Connect an AI to start chatting"</p>
-                                        <div class="jds-empty__actions">
-                                            <a class="jds-btn jds-btn--primary" href="/settings/ai">"Connect"</a>
-                                        </div>
+                                    fallback=move || view! {
+                                        <p class="chatd-open__title">
+                                            {format!("{} needs an AI", assistant_name.get_value())}
+                                            " "
+                                            <span>"to think with."</span>
+                                        </p>
+                                        <a class="jds-btn jds-btn--primary" href="/settings/ai">"Connect an AI"</a>
                                     }
                                 >
-                                    <p class="jds-empty__title">"Start a conversation"</p>
+                                    <p class="chatd-open__title">"What can I take" " " <span>"off your plate?"</span></p>
+                                    <ul class="chatd-open__starters" aria-label="Ways to start">
+                                        {STARTERS.map(|text| view! {
+                                            <li>
+                                                <button type="button" on:click=move |_| {
+                                                    drafts::save(&owner.get_value(), text);
+                                                    draft.set(text.to_string());
+                                                    if let Some(input) = input_ref.get_untracked() { let _ = input.focus(); }
+                                                }>
+                                                    <span>{text}</span>
+                                                    <Icon svg=icons::ARROW_RIGHT name="arrow-right" />
+                                                </button>
+                                            </li>
+                                        }).collect_view()}
+                                    </ul>
                                 </Show>
                             </div>
                         </Show>
@@ -941,6 +957,13 @@ fn poll_soon(
         POLL,
     );
 }
+
+/// Openers offered in an empty chat. Picking one fills the message box and sends nothing.
+const STARTERS: [&str; 3] = [
+    "What should I start with today?",
+    "What slipped this week?",
+    "Plan tomorrow with me",
+];
 
 const LOADING_BAR: &str = r##"<path opacity="0.8" d="M2 14 V18 H6 V14z"><animateTransform attributeName="transform" type="translate" values="0 0; 24 0; 0 0" dur="2s" begin="0" repeatCount="indefinite" keySplines="0.2 0.2 0.4 0.8;0.2 0.2 0.4 0.8" calcMode="spline"></animateTransform></path><path opacity="0.5" d="M0 14 V18 H8 V14z"><animateTransform attributeName="transform" type="translate" values="0 0; 24 0; 0 0" dur="2s" begin="0.1s" repeatCount="indefinite" keySplines="0.2 0.2 0.4 0.8;0.2 0.2 0.4 0.8" calcMode="spline"></animateTransform></path>"##;
 
