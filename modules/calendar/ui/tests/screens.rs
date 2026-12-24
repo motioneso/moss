@@ -318,9 +318,6 @@ fn calendar_ask_first_failed_save_shows_error_under_section_and_keeps_saved_stat
     }
     .to_html();
     assert!(html.contains("role=\"alert\""), "{html}");
-    assert!(
-        html.contains("That could not be saved"),
-        "{html}"
-    );
+    assert!(html.contains("That could not be saved"), "{html}");
     assert_eq!(html.matches("checked").count(), 2, "{html}");
 }
