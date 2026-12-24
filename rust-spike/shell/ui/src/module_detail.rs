@@ -6,8 +6,8 @@ use crate::{
 };
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{
-    ActionState, ActionStore, Badge, BadgeTone, Button, ButtonSize, ButtonVariant, IconButton,
-    StoredActionStatus,
+    ActionState, ActionStore, Badge, BadgeTone, Button, ButtonSize, ButtonVariant, EmptyState,
+    IconButton, StoredActionStatus,
 };
 use moss_shell_contract::catalog_view::ModuleView;
 
@@ -133,18 +133,35 @@ pub fn ModuleDetail(module: ModuleView, can_manage: bool, reload: Callback<()>) 
 
 #[component]
 pub fn ModuleSettingsPage(path: String) -> impl IntoView {
-    let target = RwSignal::new(None::<Result<Option<ModuleView>, String>>);
+    // The module, and whether this address is one of its settings pages.
+    let target = RwSignal::new(None::<Result<Option<(ModuleView, bool)>, String>>);
     spawn_local(async move {
         target.set(Some(module_catalog::read().await.map(|view| {
-            view.modules
-                .into_iter()
-                .find(|m| m.settings_path.as_deref() == Some(&path))
+            let settings = |m: &ModuleView| m.settings_path.as_deref() == Some(&path);
+            let waiting = |m: &ModuleView| {
+                m.installed_version.is_none() && path.strip_prefix('/') == Some(m.id.as_str())
+            };
+            let mut modules = view.modules;
+            let at = modules
+                .iter()
+                .position(settings)
+                .or_else(|| modules.iter().position(waiting))?;
+            let module = modules.swap_remove(at);
+            let is_settings = settings(&module);
+            Some((module, is_settings))
         })));
     });
     view! {{move || match target.get() {
         None => view!{<p class="jds-load" role="status">"Loading module settings"</p>}.into_any(),
         Some(Err(error)) => view!{<crate::pane_head::LoadFailed message="This page could not be loaded" detail=error/>}.into_any(),
         Some(Ok(None)) => view!{<crate::frame::NotPortedYet/>}.into_any(),
-        Some(Ok(Some(module))) => view!{<iframe class="module-screen" title=format!("{} settings", module.name) src=format!("/module-frame?module={}&path={}",js_sys::encode_uri_component(&module.id),js_sys::encode_uri_component(module.settings_path.as_deref().unwrap_or_default()))></iframe>}.into_any(),
+        Some(Ok(Some((module, false)))) => view!{
+            <div class="jds-page">
+                <EmptyState title=format!("{} is not installed", module.name) page=true>
+                    <a class="jds-btn jds-btn--primary" href=module_catalog::detail_url(&module.id, &module.source)>{format!("View {}", module.name)}</a>
+                </EmptyState>
+            </div>
+        }.into_any(),
+        Some(Ok(Some((module, true)))) => view!{<iframe class="module-screen" title=format!("{} settings", module.name) src=format!("/module-frame?module={}&path={}",js_sys::encode_uri_component(&module.id),js_sys::encode_uri_component(module.settings_path.as_deref().unwrap_or_default()))></iframe>}.into_any(),
     }}}
 }

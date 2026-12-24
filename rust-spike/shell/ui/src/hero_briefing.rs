@@ -59,7 +59,7 @@ pub fn local_stamp(instant: Option<&str>, zone: Option<&str>) -> Option<(u32, u3
 pub struct BriefingState {
     /// The reason there is no morning briefing yet, if any.
     pub note: Option<String>,
-    /// True when a Briefings package answered.
+    /// True when a Briefings package answered with at least one briefing set up.
     pub available: bool,
     pub morning_on: bool,
     /// True once the evening wind-down has started for the person.
@@ -116,7 +116,7 @@ pub async fn load_state(zone: Option<&str>) -> BriefingState {
         return BriefingState::default();
     };
     let mut state = BriefingState {
-        available: true,
+        available: !defs.is_empty(),
         ..BriefingState::default()
     };
     let morning = defs.iter().find(|d| d.briefing_type == "morning");

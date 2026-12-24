@@ -92,6 +92,8 @@ fn Hero(data: TodayData) -> impl IntoView {
     let note = data.briefing.note.map(|n| format!("Not ready yet. {n}"));
     let prepared = data.briefing.prepared;
     let needs_you = data.needs_you;
+    let has_foot =
+        available || data.start.is_some() || needs_you > 1 || note.is_some() || prepared.is_some();
     // Tasks opens on the same set the headline counts.
     let needs_you_href = "/tasks?focus=atrisk";
 
@@ -125,27 +127,29 @@ fn Hero(data: TodayData) -> impl IntoView {
                     </p>
                 </div>
                 <crate::weather::HeroWeather />
-                <div class="jds-band__foot">
-                    {data.start.map(|start| view! {
-                        <a class="today-start" href=needs_you_href>
-                            <span class="today-start__label">"Start here"</span>
-                            <span class="today-start__title">{start.title}</span>
-                            <span class="today-start__when">{start.when}</span>
-                        </a>
-                    })}
-                    <div class="jds-band__actions">
-                        {available.then(|| view! {
-                            <a class="jds-btn jds-band__btn" href="/briefing">"Read your briefing"</a>
-                        })}
-                        {(needs_you > 1).then(|| view! {
-                            <a class="jds-btn jds-band__btn jds-band__btn--quiet" href=needs_you_href>
-                                {format!("See all {needs_you}")}
+                {has_foot.then(|| view! {
+                    <div class="jds-band__foot">
+                        {data.start.map(|start| view! {
+                            <a class="today-start" href=needs_you_href>
+                                <span class="today-start__label">"Start here"</span>
+                                <span class="today-start__title">{start.title}</span>
+                                <span class="today-start__when">{start.when}</span>
                             </a>
                         })}
-                        {note.map(|text| view! { <span class="jds-band__note today-hero__not-ready" role="status">{text}</span> })}
-                        {prepared.map(|text| view! { <span class="jds-band__note">{text}</span> })}
+                        <div class="jds-band__actions">
+                            {available.then(|| view! {
+                                <a class="jds-btn jds-band__btn" href="/briefing">"Read your briefing"</a>
+                            })}
+                            {(needs_you > 1).then(|| view! {
+                                <a class="jds-btn jds-band__btn jds-band__btn--quiet" href=needs_you_href>
+                                    {format!("See all {needs_you}")}
+                                </a>
+                            })}
+                            {note.map(|text| view! { <span class="jds-band__note today-hero__not-ready" role="status">{text}</span> })}
+                            {prepared.map(|text| view! { <span class="jds-band__note">{text}</span> })}
+                        </div>
                     </div>
-                </div>
+                })}
             </div>
         </section>
     }
