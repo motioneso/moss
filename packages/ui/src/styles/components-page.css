@@ -191,6 +191,11 @@
   .jds-tabbar:has(.jds-tabbar__actions) + .jds-toolbar {
     margin-block-start: var(--space-3);
   }
+  /* The actions wrap under the tabs here, so the band leaves room below them. */
+  .jds-tabbar:has(.jds-tabbar__actions) ~ .jds-masthead--compact.jds-masthead--field,
+  .jds-tabbar:has(.jds-tabbar__actions) ~ * .jds-masthead--compact.jds-masthead--field {
+    margin-top: calc(-1 * var(--space-3));
+  }
 }
 
 /* Rows of one thing each: title and detail, then a figure, then quiet actions. */

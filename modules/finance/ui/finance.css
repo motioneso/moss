@@ -207,8 +207,9 @@
 .fnm-account-totals-item {
   min-width: 0;
 }
-.fnm-account-totals-item .jds-masthead {
-  margin: 0;
+/* One band per currency, stacked without a gap. */
+.fnm-account-totals-item + .fnm-account-totals-item .jds-masthead.jds-masthead--field {
+  margin-top: 0;
 }
 /* Sections of one tab, with the same gap everywhere. */
 .fnm-sections {
@@ -237,7 +238,6 @@
 }
 .fnm-account-totals {
   display: grid;
-  gap: var(--space-4);
 }
 /* Phones add a transaction from the tab bar or the account itself. */
 @media (max-width: 720px) {
