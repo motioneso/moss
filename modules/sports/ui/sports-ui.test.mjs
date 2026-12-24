@@ -6,7 +6,7 @@ import { buildStandingsPickerGroups } from "./picker.mjs";
 import { createImages } from "./images.mjs";
 import { followedTeamIndex, isFollowed } from "./ranking.mjs";
 import { hasRealPoints } from "./standings.mjs";
-import { splitStories, storyPool } from "./stories.mjs";
+import { splitStories, storySummary, storyPool } from "./stories.mjs";
 import { nextGameOf, orderFollowedCards } from "./teams.mjs";
 import {
   ELSEWHERE_SCORES_MAX,
@@ -187,6 +187,15 @@ test("the api turns failures into errors with a status and wraps the saved view"
   await api.resolveFollowTeam("f 1", "9");
   assert.deepEqual(seen[1], ["GET", "/standings?competitionKey=nfl", undefined]);
   assert.deepEqual(seen[2], ["POST", "/follows/f%201/team", { sourceTeamId: "9" }]);
+});
+
+test("a summary that repeats the title is left out", () => {
+  assert.equal(storySummary({ title: "Star returns", summary: " star returns " }), "");
+  assert.equal(
+    storySummary({ title: "Star returns", summary: "Back in January." }),
+    "Back in January."
+  );
+  assert.equal(storySummary({ title: "Star returns" }), "");
 });
 
 test("a story with a real photo leads, and a badge graphic never does", () => {

@@ -31,6 +31,17 @@ export function splitStories(pool) {
   return { lead, top, rest: pool.filter((story) => !front.has(story)) };
 }
 
+/** The summary under a title. ESPN sometimes repeats the title there, which says nothing new. */
+export function storySummary(story) {
+  const text = story.summary?.trim() ?? "";
+  return text.toLowerCase() === story.title.trim().toLowerCase() ? "" : text;
+}
+
+const summary = (story, cls) => {
+  const text = storySummary(story);
+  return text ? h("p", { class: cls }, text) : null;
+};
+
 const meta = (story, ctx) =>
   h(
     "div",
@@ -53,7 +64,7 @@ export function storyFront({ lead, top }, ctx) {
       storyArt(lead, "jds-story-lead__art"),
       meta(lead, ctx),
       h("h2", { class: "jds-story-lead__title" }, storyLink(lead)),
-      lead.summary ? h("p", { class: "jds-story-lead__summary" }, lead.summary) : null
+      summary(lead, "jds-story-lead__summary")
     ),
     top.length > 0
       ? h(
@@ -127,7 +138,7 @@ export function moreStories(stories, ctx, onPaint = () => {}, choice = {}) {
               storyArt(story, "jds-story-card__art"),
               meta(story, ctx),
               h("h3", { class: "jds-story-card__title" }, storyLink(story)),
-              story.summary ? h("p", { class: "jds-story-card__summary" }, story.summary) : null
+              summary(story, "jds-story-card__summary")
             )
           )
         )
