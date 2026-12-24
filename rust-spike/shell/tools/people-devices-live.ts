@@ -454,7 +454,7 @@ try {
   watch(phone, "second device");
   const panel = phone.locator(".auth-panel");
   await phone.goto(lanOrigin + "/sign-up");
-  await panel.getByText("Moss is not taking new accounts.").waitFor();
+  await panel.getByText("Sign-ups are closed").waitFor();
   check((await phone.locator("form#sign-up").count()) === 0, "the closed page offers no form");
   check(await fits(phone), "the closed sign-up page fits a phone");
   await shot(panel, "sign-up-closed");
