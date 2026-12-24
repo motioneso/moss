@@ -16,7 +16,13 @@ Tracks `2026-12-22-moss-professional-restyle-design.md`.
 | Chat drawer, with messages     |     |     |     |
 | Sign in                        |     |     |     |
 | Create the owner account       |     |     |     |
+| First setup, AI step           |     |     |     |
+| First setup, sharing step      |     |     |     |
+| Sign-ups closed, setup done    |     |     |     |
 | Page not found, module missing |     |     |     |
+| Screen could not be opened     |     |     |     |
+| Desktop app's own screens      |     |     |     |
+| Blank pages, large             |     |     |     |
 | Loading, every page            |     |     |     |
 | Failed to load, every page     |     |     |     |
 | 12-hour clock                  |     |     |     |

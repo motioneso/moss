@@ -77,12 +77,12 @@ Six routes were also opened in Canyon dark.
 | Role                   | Style                            |
 | ---------------------- | -------------------------------- |
 | Page title             | Archivo 20 / 700, in the top bar |
-| Band headline          | Archivo 32 / 800, 26 on a phone  |
+| Band headline          | Archivo 48 / 900                 |
 | Section and pane title | Archivo 20 / 700                 |
 | Sub-section title      | Archivo 16 / 600                 |
-| Row title              | Sans 14 / 600                    |
-| Row detail             | Sans 12, muted                   |
-| Label                  | Sans 11, caps, tracked           |
+| Row title              | Archivo 14 / 600                 |
+| Row detail             | Archivo 12, muted                |
+| Label                  | Archivo 11, caps, tracked        |
 
 ### Patterns
 
@@ -102,6 +102,28 @@ Six routes were also opened in Canyon dark.
 
 - Remove text that explains or reassures.
 - Keep a line only when the person needs it to choose, or when it reports a fault.
+
+## Brand pass (2026-12-24)
+
+Judged against `docs/brand/brand-brief.md`. Moss is composed and concise, and it helps a person
+recover without judgment.
+
+| Screen           | Was generic                         | Now                                                                     |
+| ---------------- | ----------------------------------- | ----------------------------------------------------------------------- |
+| Today            | Inset card, equal weight everywhere | Edge-to-edge band, one task to start with, Now and Next in the day plan |
+| Today wording    | Everything late read as a failure   | Slipped and due soon are separate, in plain words                       |
+| Sign-in, sign-up | Form in a box                       | Split screen, greeting by the clock                                     |
+| First setup      | Steps two and three were settings   | Three focused steps that end on Today                                   |
+| Chat             | Blank drawer                        | One line and three starters                                             |
+| Module banners   | Inset, plain                        | Edge to edge with the contour art                                       |
+| Blank pages      | Small centred note                  | Large left-aligned line with the contour art                            |
+| Briefing         | Headings of similar size            | One headline, then an article                                           |
+
+The contour art is the one repeated picture. `/textures/hero-contours.svg` is served before
+sign-in because the sign-in screen draws it. No other texture is.
+
+These ideas need their own spec: grouping tasks by time of day, a guided tour after setup, and a
+theme that follows the time of day.
 
 ## Theme delivery
 
