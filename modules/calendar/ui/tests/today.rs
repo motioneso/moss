@@ -1,5 +1,5 @@
 //! Saved-record parity: proposed placement takes priority, removal retains the actual time.
-use moss_calendar_ui::today_model::{gaps, items};
+use moss_calendar_ui::today_model::{gaps, items, phase, Phase};
 use serde_json::json;
 
 #[test]
@@ -68,6 +68,17 @@ fn completed_task_and_pending_move_are_never_first_proposals_or_flexible() {
         assert!(!result[0].first_proposal);
         assert!(!result[0].flexible);
     }
+}
+
+#[test]
+fn a_row_is_past_now_or_next_by_the_clock() {
+    let at = |start, end| phase(Some(start), end, Some(50), 30);
+    assert_eq!(at(10, Some(20)), Phase::Past);
+    assert_eq!(at(10, Some(30)), Phase::Past);
+    assert_eq!(at(30, Some(40)), Phase::Now);
+    assert_eq!(at(50, Some(60)), Phase::Next);
+    assert_eq!(at(70, Some(80)), Phase::Later);
+    assert_eq!(phase(None, None, None, 30), Phase::Later);
 }
 
 #[test]

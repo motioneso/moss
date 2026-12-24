@@ -39,9 +39,9 @@ test("a row with no live status shows no triage buttons", () => {
   assert.doesNotMatch(html, /data-act=/);
 });
 
-test("nothing to show hides the section, a run with no rows says so", () => {
+test("nothing to show hides the section, with or without a run", () => {
   assert.equal(sectionHtml(ready([], "none")), "");
-  assert.match(sectionHtml(ready([], "rows")), /No suggestions right now/);
+  assert.equal(sectionHtml(ready([], "rows")), "");
 });
 
 test("a failed save shows the error and keeps the buttons", () => {

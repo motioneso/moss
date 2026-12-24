@@ -424,13 +424,6 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let account_is_admin = account.is_admin;
     let notice_unread = RwSignal::new(account.unread_notifications);
     provide_context(crate::notifications::NotificationUnread(notice_unread));
-    let account_label = move || {
-        if notice_unread.get() > 0 {
-            format!("Account menu, {} unread notifications", notice_unread.get())
-        } else {
-            "Account menu".to_string()
-        }
-    };
     // The desktop app marks its server pages so the menu can offer Switch server.
     let in_app = js_sys::Reflect::get(&window(), &"mossApp".into())
         .map(|v| v.is_truthy())
@@ -539,7 +532,13 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                                     >
                                         <Icon svg=icons::by_name(&link.icon) name=link.icon.clone() size=17 />
                                         <span class="module-link__label">{link.label.clone()}</span>
-                                        {(link.unread > 0).then(|| view! { <span class="jds-badge-count">{link.unread}</span> })}
+                                        {if link.path == "/notifications" {
+                                            (move || (notice_unread.get() > 0).then(|| view! {
+                                                <span class="jds-badge-count">{notice_unread.get()}</span>
+                                            })).into_any()
+                                        } else {
+                                            (link.unread > 0).then(|| view! { <span class="jds-badge-count">{link.unread}</span> }).into_any()
+                                        }}
                                     </a>
                                 }
                             }).collect_view()}
@@ -556,7 +555,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                         <button
                             type="button"
                             class="jds-menu__trigger jds-menu__trigger--content"
-                            aria-label=account_label
+                            aria-label="Account menu"
                             aria-haspopup="menu"
                             aria-expanded=move || if account_menu_open.get() { "true" } else { "false" }
                             title="Account and settings"
@@ -566,9 +565,6 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                             <span class="jds-usermenu__id">
                                 <span class="jds-usermenu__nm">{move || account_name.get()}</span>
                             </span>
-                            {move || (notice_unread.get() > 0).then(|| view! {
-                                <span class="jds-badge-count" aria-hidden="true">{move || notice_unread.get()}</span>
-                            })}
                             <Icon svg=icons::CHEVRON_UP name="chevron-up" size=16 />
                         </button>
                         <Show when=move || account_menu_open.get()>

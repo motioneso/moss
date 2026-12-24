@@ -7,6 +7,12 @@ test("empty and closed goals leave Today quiet", () => {
   assert.equal(goalsHtml([{ status: "completed" }, { status: "archived" }]), "");
 });
 
+test("the usual priority shows no badge", () => {
+  const goal = (priority) => goalsHtml([{ status: "active", title: "Walk", priority }]);
+  assert.doesNotMatch(goal(3), /Priority/);
+  assert.match(goal(5), /Priority 5/);
+});
+
 test("active rows keep the response order, wording, priority and outcome", () => {
   const html = goalsHtml([
     { status: "active", title: "Walk", desiredOutcome: "Enjoy the hills", priority: 1 },

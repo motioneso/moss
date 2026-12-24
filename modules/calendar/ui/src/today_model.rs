@@ -55,6 +55,40 @@ pub fn length(minutes: Option<i64>) -> String {
         _ => String::new(),
     }
 }
+/// Where a row stands against the clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Past,
+    Now,
+    Next,
+    Later,
+}
+
+/// `next` is the start of the first row still to come.
+pub fn phase(start: Option<i64>, end: Option<i64>, next: Option<i64>, now: i64) -> Phase {
+    match (start, end) {
+        (None, _) => Phase::Later,
+        (Some(start), _) if start > now => {
+            if next == Some(start) {
+                Phase::Next
+            } else {
+                Phase::Later
+            }
+        }
+        (_, Some(end)) if end > now => Phase::Now,
+        _ => Phase::Past,
+    }
+}
+
+/// The start of the first row still to come.
+pub fn next_start(items: &[Item], now: i64) -> Option<i64> {
+    items
+        .iter()
+        .filter_map(|i| i.start)
+        .filter(|s| *s > now)
+        .min()
+}
+
 fn array(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or(&[])
 }

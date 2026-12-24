@@ -108,6 +108,32 @@
   line-height: 20px;
   color: var(--text-muted);
 }
+/* The clock: what is over goes quiet, what is on now carries the accent. */
+.jds-dayplan__row--past > .jds-dayplan__block {
+  border-color: transparent;
+  background: transparent;
+}
+.jds-dayplan__row--past :is(.jds-dayplan__title, .jds-dayplan__time) {
+  color: var(--text-muted);
+  font-weight: var(--weight-regular);
+}
+.jds-dayplan__row--now > .jds-dayplan__block {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.jds-dayplan__row--now :is(.jds-dayplan__title, .jds-dayplan__meta) {
+  color: var(--text-on-accent);
+}
+.jds-dayplan__mark {
+  float: right;
+  margin-left: var(--space-3);
+  color: var(--accent-fg);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+.jds-dayplan__row--now .jds-dayplan__mark {
+  color: inherit;
+}
 .jds-dayplan__closing {
   margin: var(--space-4) 0 0;
   font-size: var(--text-sm);

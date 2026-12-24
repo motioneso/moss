@@ -220,36 +220,6 @@ moss-goals-today:not([hidden]) {
   }
 }
 
-/* Today's band fills the page frame. */
-.jds-page > .today-hero:is([data-mode="day"], [data-mode="evening"]) {
-  margin: 0;
-}
-
-.today-hero__title {
-  word-spacing: 0.12em;
-}
-
-@media (max-width: 720px) {
-  .today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__eyebrow {
-    max-width: none;
-  }
-  .today-hero__eyebrow > span {
-    display: block;
-  }
-  .today-hero__eyebrow > .today-hero__slash {
-    display: none;
-  }
-}
-
-.today-hero--pending {
-  min-height: 340px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 16px;
-}
-
 /* P1 AI settings: shared primitives carry the visual treatment. */
 .ai-settings__status:empty {
   display: none;

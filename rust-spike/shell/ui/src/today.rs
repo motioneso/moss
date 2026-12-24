@@ -51,21 +51,22 @@ pub fn TodayPage() -> impl IntoView {
     let wellness = Memo::new(move |_| matches!(data.get(), Some(Ok(ref d)) if d.wellness));
 
     view! {
+        {move || match data.get() {
+            None => view! {
+                <section class="jds-band today-hero today-hero--pending" data-mode="day" aria-busy="true" aria-label="Loading Today">
+                    <div class="jds-band__inner"><p class="jds-band__note" role="status">"Loading Today"</p></div>
+                </section>
+            }.into_any(),
+            Some(Err(_)) => ().into_any(),
+            Some(Ok(d)) => view! { <Hero data=d /> }.into_any(),
+        }}
         <div class="jds-page">
-            {move || match data.get() {
-                None => view! {
-                    <section class="today-hero today-hero--pending" data-mode="day" aria-busy="true" aria-label="Loading Today">
-                        <p class="cmd-empty" role="status">"Loading Today"</p>
-                    </section>
-                }.into_any(),
-                Some(Err(_)) => view! {
-                    <crate::pane_head::LoadFailed
-                        message="Today could not be loaded"
-                        on_retry=Callback::new(move |_| load())
-                    />
-                }.into_any(),
-                Some(Ok(d)) => view! { <Hero data=d /> }.into_any(),
-            }}
+            {move || matches!(data.get(), Some(Err(_))).then(|| view! {
+                <crate::pane_head::LoadFailed
+                    message="Today could not be loaded"
+                    on_retry=Callback::new(move |_| load())
+                />
+            })}
             <div class="jds-today">
                 <div class="jds-today__main" id="your-day">
                     <div data-module-section="calendar" data-section-name="Your day" data-screen-path="/today"></div>
@@ -90,6 +91,9 @@ fn Hero(data: TodayData) -> impl IntoView {
     let available = data.briefing.available && data.briefing.note.is_none();
     let note = data.briefing.note.map(|n| format!("Not ready yet. {n}"));
     let prepared = data.briefing.prepared;
+    let needs_you = data.needs_you;
+    // Tasks opens on the same set the headline counts.
+    let needs_you_href = "/tasks?focus=atrisk";
 
     // The slash hides on a phone, where the two halves sit on their own lines.
     let eyebrow = match data.eyebrow.split_once(" / ") {
@@ -103,34 +107,45 @@ fn Hero(data: TodayData) -> impl IntoView {
     };
 
     view! {
-        <section class="today-hero" data-mode=mode>
-            <p class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--hero today-hero__eyebrow">{eyebrow}</p>
-            <h1 class="today-hero__title">
-                <span>{data.headline}</span>
-                " "
-                <span class="today-hero__accent">{data.accent}</span>
-            </h1>
-            <div class="today-hero__summary" id="assessment">
-                <span>
-                    {data.lede.into_iter().map(|seg| if seg.bold {
-                        view! { <strong>{seg.text}</strong> }.into_any()
-                    } else {
-                        view! { {seg.text} }.into_any()
-                    }).collect_view()}
-                </span>
-            </div>
-            <hr class="today-hero__hairline" />
-            <crate::weather::HeroWeather />
-            <div class="today-hero__prepared">
-                {note.map(|text| view! { <span class="today-hero__not-ready" role="status">{text}</span> })}
-                {available.then(|| view! {
-                    <div class="today-hero__links">
-                        <a class="jds-btn jds-btn--link" href="/briefing">
-                            "Read your briefing"
+        <section class="jds-band today-hero" data-mode=mode>
+            <div class="jds-band__inner">
+                <div class="jds-band__lead">
+                    <p class="jds-band__eyebrow today-hero__eyebrow">{eyebrow}</p>
+                    <h1 class="jds-band__title today-hero__title">
+                        <span>{data.headline}</span>
+                        " "
+                        <span class="jds-band__accent">{data.accent}</span>
+                    </h1>
+                    <p class="jds-band__lede" id="assessment">
+                        {data.lede.into_iter().map(|seg| if seg.bold {
+                            view! { <strong>{seg.text}</strong> }.into_any()
+                        } else {
+                            view! { {seg.text} }.into_any()
+                        }).collect_view()}
+                    </p>
+                </div>
+                <crate::weather::HeroWeather />
+                <div class="jds-band__foot">
+                    {data.start.map(|start| view! {
+                        <a class="today-start" href=needs_you_href>
+                            <span class="today-start__label">"Start here"</span>
+                            <span class="today-start__title">{start.title}</span>
+                            <span class="today-start__when">{start.when}</span>
                         </a>
+                    })}
+                    <div class="jds-band__actions">
+                        {available.then(|| view! {
+                            <a class="jds-btn jds-band__btn" href="/briefing">"Read your briefing"</a>
+                        })}
+                        {(needs_you > 1).then(|| view! {
+                            <a class="jds-btn jds-band__btn jds-band__btn--quiet" href=needs_you_href>
+                                {format!("See all {needs_you}")}
+                            </a>
+                        })}
+                        {note.map(|text| view! { <span class="jds-band__note today-hero__not-ready" role="status">{text}</span> })}
+                        {prepared.map(|text| view! { <span class="jds-band__note">{text}</span> })}
                     </div>
-                })}
-                {prepared.map(|text| view! { <span class="today-hero__prepared-time">{text}</span> })}
+                </div>
             </div>
         </section>
     }

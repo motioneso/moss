@@ -125,13 +125,11 @@ export function sectionHtml(
   if (phase === "error") {
     return `<section aria-label="Needs you">${sectionHead("Needs you")}<p class="jds-hint jds-hint--error" role="alert">What needs you could not be loaded. <button type="button" class="jds-btn jds-btn--link" data-act="retry">Try again</button></p></section>`;
   }
-  if (rows.length === 0 && catchUp && !error) return catchUp;
+  if (rows.length === 0 && !error) return catchUp;
   const failure = error ? `<p class="jds-hint jds-hint--error" role="alert">${esc(error)}</p>` : "";
   const body = rows.length
     ? `<ul class="jds-rows">${rows.map((r) => rowHtml(r, busy !== "", locale)).join("")}</ul>`
-    : catchUp
-      ? ""
-      : `<p class="jds-hint">No suggestions right now</p>`;
+    : "";
   const meta = rows.length ? `${waiting} ${waiting === 1 ? "needs" : "need"} you` : "";
   return `<section class="needs-you" aria-label="Needs you">${sectionHead("Needs you", meta)}${failure}${body}</section>${catchUp}`;
 }

@@ -1,7 +1,9 @@
 //! Reads the caller's real tasks, calendar events and briefings and turns them into the
 //! Today hero. Every rule lives in `moss_shell_contract::today_rules`, which tests natively.
 
-use moss_shell_contract::today_rules::{self, Clock, Counts, Mode, RawEvent, RawTask, Segment};
+use moss_shell_contract::today_rules::{
+    self, Clock, Counts, Mode, RawEvent, RawTask, Segment, Start,
+};
 use serde::Deserialize;
 use wasm_bindgen::{JsCast, JsValue};
 
@@ -15,6 +17,8 @@ pub struct TodayData {
     pub headline: String,
     pub accent: String,
     pub lede: Vec<Segment>,
+    pub needs_you: usize,
+    pub start: Option<Start>,
     pub evening: bool,
     pub briefing: BriefingState,
     pub wellness: bool,
@@ -124,6 +128,10 @@ pub async fn load() -> Result<TodayData, String> {
         headline,
         accent,
         lede: today_rules::lede(mode, &counts),
+        needs_you: counts.needs_you,
+        start: (mode == Mode::Day)
+            .then(|| today_rules::start_with(&tasks, &clock))
+            .flatten(),
         evening: mode == Mode::Evening,
         briefing,
         wellness,

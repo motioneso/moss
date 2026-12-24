@@ -2,7 +2,14 @@
    PAGE — the frame every screen shares: gutter, width, toolbar, settings
    ===================================================================== */
 
-/* The display face sets a narrow space, so headings get a little back. */
+/* Archivo sets a narrow space, so text gets a little back. Controls do not inherit it. */
+:root {
+  word-spacing: 0.07em;
+}
+:where(button, input, select, textarea) {
+  word-spacing: inherit;
+}
+
 :is(h1, h2, h3, h4),
 .jds-section-head__title,
 .jds-setting-section__title,

@@ -60,7 +60,7 @@ pub fn HeroWeather() -> impl IntoView {
         Phase::Loading => ().into_any(),
         Phase::NoPlace => view! {
             <div class="today-hero__weather" id="weather">
-                <p class="cmd-empty">
+                <p class="jds-band__note">
                     <a href=WEATHER_SETTINGS>"Choose a place for weather"</a>
                 </p>
             </div>
@@ -68,7 +68,7 @@ pub fn HeroWeather() -> impl IntoView {
         .into_any(),
         Phase::Unavailable => view! {
             <div class="today-hero__weather" id="weather">
-                <p class="cmd-empty" role="status">
+                <p class="jds-band__note" role="status">
                     "Weather could not be loaded. "
                     <a href=WEATHER_SETTINGS>"Weather settings"</a>
                 </p>

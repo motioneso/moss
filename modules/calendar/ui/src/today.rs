@@ -1,7 +1,7 @@
 //! Calendar owns Today’s saved plan and review actions.
 use crate::{
     model,
-    today_model::{self as plan, Item},
+    today_model::{self as plan, Item, Phase},
 };
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{Button, ButtonSize, DisclosureToggle, SectionHead};
@@ -215,24 +215,45 @@ fn Schedule(snapshot: Snapshot) -> impl IntoView {
     let (gaps, closing) = plan::gaps(&rows);
     let zone = snapshot.zone();
     let twelve = snapshot.twelve();
+    let now = RwSignal::new(js_sys::Date::now() as i64);
+    if let Ok(clock) = set_interval_with_handle(
+        move || now.set(js_sys::Date::now() as i64),
+        std::time::Duration::from_secs(30),
+    ) {
+        on_cleanup(move || clock.clear());
+    }
+    let starts = StoredValue::new(rows.clone());
+    let next = Memo::new(move |_| starts.with_value(|rows| plan::next_start(rows, now.get())));
     view! {
         <ol class="jds-dayplan">{rows.into_iter().map(|item| {
             let gap=gaps.iter().find(|g|g.after==item.id);
-            view! {<TimelineRow item=item zone=zone twelve=twelve />
-                {gap.map(|gap|view! {<li class="jds-dayplan__row jds-dayplan__row--gap"><div class="jds-dayplan__time">{plan::clock(gap.start,zone,twelve)}</div><div class="jds-dayplan__block">{gap.label}</div></li>})}
+            view! {<TimelineRow item=item zone=zone twelve=twelve now=now.into() next=next.into() />
+                {gap.map(|gap|view! {<li class="jds-dayplan__row jds-dayplan__row--gap" class:jds-dayplan__row--past={let end=gap.end;move||end<=now.get()}><div class="jds-dayplan__time">{plan::clock(gap.start,zone,twelve)}</div><div class="jds-dayplan__block">{gap.label}</div></li>})}
             }
         }).collect_view()}</ol>
         {closing.map(|end|view! {<p class="jds-dayplan__closing">{format!("Nothing after {}",plan::clock(end,zone,twelve))}</p>})}
     }
 }
 #[component]
-fn TimelineRow(item: Item, zone: chrono_tz::Tz, twelve: bool) -> impl IntoView {
+fn TimelineRow(
+    item: Item,
+    zone: chrono_tz::Tz,
+    twelve: bool,
+    now: Signal<i64>,
+    next: Signal<Option<i64>>,
+) -> impl IntoView {
+    let (start, end) = (item.start, item.end);
+    let phase = Memo::new(move |_| plan::phase(start, end, next.get(), now.get()));
     let event = item.state == "event";
     let length = plan::length(item.minutes);
-    view! {<li class=format!("jds-dayplan__row jds-dayplan__row--{}",item.state) data-state=item.state>
+    view! {<li class=format!("jds-dayplan__row jds-dayplan__row--{}",item.state) data-state=item.state class:jds-dayplan__row--past=move||phase.get()==Phase::Past class:jds-dayplan__row--now=move||phase.get()==Phase::Now>
         <div class="jds-dayplan__time">{item.start.map(|at|plan::clock(at,zone,twelve)).unwrap_or_else(||"No time".into())}<small>{item.end.map(|at|plan::clock(at,zone,twelve)).unwrap_or_default()}</small></div>
         <div class="jds-dayplan__block">
-            <div class="jds-dayplan__title">{item.title}</div>
+            <div class="jds-dayplan__title">{item.title}{move||match phase.get() {
+                Phase::Now=>Some("Now"),
+                Phase::Next=>Some("Next"),
+                _=>None,
+            }.map(|word|view! {<span class="jds-dayplan__mark">{word}</span>})}</div>
             <div class="jds-dayplan__meta">
                 {(!length.is_empty()).then(||view! {<span>{length}</span>})}
                 {item.location.map(|location|view! {<span>{location}</span>})}

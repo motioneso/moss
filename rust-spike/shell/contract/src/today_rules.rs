@@ -12,6 +12,8 @@ use serde::Deserialize;
 #[serde(rename_all = "camelCase")]
 pub struct RawTask {
     pub id: String,
+    #[serde(default)]
+    pub title: String,
     pub status: String,
     #[serde(default)]
     pub priority: Option<i64>,
@@ -54,6 +56,10 @@ pub enum Mode {
 pub struct Counts {
     pub priorities: usize,
     pub at_risk: usize,
+    /// Due within two days, not past its day and not already a priority.
+    pub due_soon: usize,
+    /// Past its day.
+    pub overdue: usize,
     pub needs_you: usize,
     pub done_today: usize,
     pub open_top_level: usize,
@@ -112,15 +118,19 @@ fn is_do_first(task: &RawTask, clock: &Clock) -> bool {
     task.status == "todo" && important && urgent
 }
 
-/// Due today, within two days, or overdue, by day key in the person's zone.
+/// Whole days until the task's due day in the person's zone. Negative once it is past.
+fn days_left(task: &RawTask, clock: &Clock) -> Option<i64> {
+    let due = task.due_at.as_deref().and_then(|d| (clock.day_of)(d))?;
+    Some(day_number(&due)? - day_number(&clock.today)?)
+}
+
+/// Due today, within two days, or overdue.
 fn is_at_risk(task: &RawTask, clock: &Clock) -> bool {
-    let Some(due) = task.due_at.as_deref().and_then(|d| (clock.day_of)(d)) else {
-        return false;
-    };
-    match (day_number(&due), day_number(&clock.today)) {
-        (Some(due), Some(today)) => due - today <= 2,
-        _ => false,
-    }
+    days_left(task, clock).is_some_and(|days| days <= 2)
+}
+
+fn is_overdue(task: &RawTask, clock: &Clock) -> bool {
+    days_left(task, clock).is_some_and(|days| days < 0)
 }
 
 fn is_done_today(task: &RawTask, clock: &Clock) -> bool {
@@ -182,6 +192,11 @@ pub fn count(tasks: &[RawTask], events: &[RawEvent], clock: &Clock) -> Counts {
     Counts {
         priorities,
         at_risk: risky.len(),
+        due_soon: risky
+            .iter()
+            .filter(|t| !is_overdue(t, clock) && !is_do_first(t, clock))
+            .count(),
+        overdue: risky.iter().filter(|t| is_overdue(t, clock)).count(),
         needs_you: ids.len(),
         done_today: tasks.iter().filter(|t| is_done_today(t, clock)).count(),
         open_top_level: open.len(),
@@ -189,6 +204,36 @@ pub fn count(tasks: &[RawTask], events: &[RawEvent], clock: &Clock) -> Counts {
         events_left,
         events_tomorrow,
     }
+}
+
+/// The one task to begin with, and when it is due.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub title: String,
+    pub when: &'static str,
+}
+
+/// The most important task that needs the person, then the earliest due.
+pub fn start_with(tasks: &[RawTask], clock: &Clock) -> Option<Start> {
+    let task = tasks
+        .iter()
+        .filter(|t| is_open_top_level(t) && !t.title.trim().is_empty())
+        .filter(|t| is_do_first(t, clock) || is_at_risk(t, clock))
+        .min_by_key(|t| {
+            (
+                std::cmp::Reverse(t.priority.unwrap_or(0)),
+                days_left(t, clock).unwrap_or(i64::MAX),
+            )
+        })?;
+    Some(Start {
+        title: task.title.trim().to_string(),
+        when: match days_left(task, clock)? {
+            ..=-1 => "Slipped",
+            0 => "Due today",
+            1 => "Due tomorrow",
+            _ => "Due soon",
+        },
+    })
 }
 
 const NUMBER_WORDS: [&str; 13] = [
@@ -304,33 +349,47 @@ pub fn lede(mode: Mode, counts: &Counts) -> Vec<Segment> {
         }
         return join(clauses);
     }
-    clauses.push(if counts.priorities > 0 {
-        vec![
-            plain("You have "),
+    if counts.priorities > 0 {
+        clauses.push(vec![
             bold(plural(counts.priorities, "priority", "priorities")),
             plain(" to move today"),
-        ]
-    } else {
-        vec![plain("Nothing pressing right now")]
-    });
+        ]);
+    }
+    if counts.due_soon > 0 {
+        clauses.push(vec![
+            bold(plural(counts.due_soon, "thing", "things")),
+            plain(" due soon"),
+        ]);
+    }
     if counts.events_today > 0 {
         clauses.push(vec![plain(format!(
             "{} on the calendar",
             plural(counts.events_today, "event", "events")
         ))]);
     }
-    if counts.at_risk > 0 {
-        let who = if counts.at_risk == 1 {
-            "thing has"
-        } else {
-            "things have"
-        };
-        clauses.push(vec![plain(format!(
-            "{} {who} slipped: we can reset without rushing",
-            counts.at_risk
-        ))]);
+    let mut out = Vec::new();
+    if counts.needs_you == 0 {
+        out.push(plain("Nothing pressing right now."));
     }
-    join(clauses)
+    if !clauses.is_empty() {
+        out.push(plain(if out.is_empty() {
+            "You have "
+        } else {
+            " You have "
+        }));
+        out.extend(join(clauses));
+    }
+    if counts.overdue > 0 {
+        if !out.is_empty() {
+            out.push(plain(" "));
+        }
+        out.push(bold(plural(counts.overdue, "thing", "things")));
+        out.push(plain(format!(
+            " slipped. We can reset {} without rushing.",
+            if counts.overdue == 1 { "it" } else { "them" }
+        )));
+    }
+    out
 }
 
 /// "Good morning", "Good afternoon" or "Good evening" for an hour 0 to 23.
@@ -413,6 +472,13 @@ mod tests {
         )
     }
 
+    fn day_text(counts: &Counts) -> String {
+        lede(Mode::Day, counts)
+            .into_iter()
+            .map(|s| s.text)
+            .collect()
+    }
+
     fn task(id: &str, status: &str, priority: Option<i64>, due: Option<&str>) -> RawTask {
         RawTask {
             id: id.into(),
@@ -441,7 +507,7 @@ mod tests {
         );
         assert_eq!(
             lede(Mode::Day, &counts),
-            vec![plain("Nothing pressing right now"), plain(".")]
+            vec![plain("Nothing pressing right now.")]
         );
     }
 
@@ -480,7 +546,40 @@ mod tests {
             ],
             &[],
         );
-        assert_eq!(counts.at_risk, 1);
+        assert_eq!((counts.at_risk, counts.overdue, counts.due_soon), (1, 1, 0));
+    }
+
+    #[test]
+    fn a_task_due_soon_has_not_slipped() {
+        let counts = run(&[task("a", "todo", None, Some("2027-01-16T09:00"))], &[]);
+        assert_eq!((counts.overdue, counts.due_soon), (0, 1));
+        assert_eq!(day_text(&counts), "You have 1 thing due soon.");
+    }
+
+    #[test]
+    fn start_with_takes_the_most_important_then_the_earliest() {
+        let named = |id: &str, priority, due| RawTask {
+            title: format!("Task {id}"),
+            ..task(id, "todo", priority, Some(due))
+        };
+        let (today, now_ms) = clock("2027-01-15", 8);
+        let clock = Clock {
+            now_ms,
+            today,
+            day_of: &day_of,
+            millis_of: &millis_of,
+        };
+        let late = named("late", Some(3), "2027-01-10T09:00");
+        let later = named("later", Some(3), "2027-01-12T09:00");
+        let top = named("top", Some(5), "2027-01-15T17:00");
+        let far = named("far", Some(5), "2027-02-15T17:00");
+        let start = |tasks: &[RawTask]| start_with(tasks, &clock).map(|s| (s.title, s.when));
+        assert_eq!(
+            start(&[later.clone(), late.clone(), top, far.clone()]),
+            Some(("Task top".into(), "Due today"))
+        );
+        assert_eq!(start(&[later, late]), Some(("Task late".into(), "Slipped")));
+        assert_eq!(start(&[far]), None);
     }
 
     #[test]
@@ -524,29 +623,35 @@ mod tests {
     }
 
     #[test]
-    fn the_lede_reads_like_the_old_app() {
+    fn the_lede_never_says_nothing_is_pressing_when_something_is() {
         let counts = Counts {
             priorities: 2,
+            needs_you: 3,
             at_risk: 1,
+            overdue: 1,
             events_today: 3,
             ..Counts::default()
         };
-        let text: String = lede(Mode::Day, &counts)
-            .into_iter()
-            .map(|s| s.text)
-            .collect();
         assert_eq!(
-            text,
-            "You have 2 priorities to move today, 3 events on the calendar, and 1 thing has slipped: we can reset without rushing."
+            day_text(&counts),
+            "You have 2 priorities to move today and 3 events on the calendar. 1 thing slipped. We can reset it without rushing."
         );
-        let two = Counts {
+        let slipped = Counts {
+            needs_you: 5,
+            overdue: 5,
+            ..Counts::default()
+        };
+        assert_eq!(
+            day_text(&slipped),
+            "5 things slipped. We can reset them without rushing."
+        );
+        let quiet = Counts {
             events_today: 1,
             ..Counts::default()
         };
-        let text: String = lede(Mode::Day, &two).into_iter().map(|s| s.text).collect();
         assert_eq!(
-            text,
-            "Nothing pressing right now and 1 event on the calendar."
+            day_text(&quiet),
+            "Nothing pressing right now. You have 1 event on the calendar."
         );
     }
 

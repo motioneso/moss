@@ -223,10 +223,10 @@
   --texture-blend: multiply;
 
   /* ============ TYPOGRAPHY ============ */
-  /* Body text keeps the system stack. Display headings use self-hosted Archivo
-     (see the @font-face rules at the top of this file) with that same stack
-     as its fallback, so the two can never drift apart. */
-  --font-sans: "Helvetica Neue", Helvetica, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  /* One family everywhere: self-hosted Archivo (see the @font-face rules at the top of
+     this file), with the system stack as its fallback. */
+  --font-sans:
+    "Archivo", "Helvetica Neue", Helvetica, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
   /* Display MUST share the exact fallback chain of --font-sans (Ben 2026-07-08, /sports
      annotations #1 + #4). The two tokens previously DIVERGED in fallback; on any
      device lacking the first-choice faces — e.g. Ben QA'ing over LAN from a
@@ -375,7 +375,8 @@
   --masthead-bg: var(--forest);
   --masthead-fg: var(--rail-fg);
   --masthead-fg-muted: rgba(237, 229, 210, 0.85);
-  --masthead-accent: var(--gold-soft);
+  /* Gold as full as each accent ground allows at 4.5:1 for small labels. */
+  --masthead-accent: #e9bd69;
   --masthead-rule: var(--gold);
   --masthead-line: color-mix(in srgb, var(--masthead-fg) 45%, transparent);
   --masthead-action-bg: var(--gold);
@@ -567,9 +568,7 @@
   --news-art-technology-plate: color-mix(in srgb, var(--forest-soft) 65%, #233230);
   --news-art-technology-ink: color-mix(in srgb, var(--forest-ink) 45%, #a4bdb6);
 
-  /* Dark masthead keeps the real accent field (root --masthead-bg); the eyebrow
-     takes light's --gold-soft value because dark --gold-soft is a ground. */
-  --masthead-accent: #f1e2c2;
+  /* Dark masthead keeps the real accent field (root --masthead-bg). */
   --masthead-rule: var(--gold);
   --masthead-action-bg: var(--gold);
   --masthead-action-fg: #241a06;
@@ -580,6 +579,7 @@
 /* only the --forest ramp slot + accent-derived literals.                     */
 /* ------------------------------------------------------------------------- */
 [data-theme="sage"] {
+  --masthead-accent: #f0cd85;
   --forest: #4a5d3a;
   --forest-hover: #415233;
   --forest-active: #3a492d;
@@ -592,6 +592,7 @@
 }
 
 [data-theme="canyon"] {
+  --masthead-accent: #f3d493;
   --forest: #8a4b2b;
   --forest-hover: #794226;
   --forest-active: #6c3a22;
@@ -609,6 +610,7 @@
 }
 
 [data-theme="teal"] {
+  --masthead-accent: #f8e6be;
   --forest: #2f6d6a;
   --forest-hover: #29605d;
   --forest-active: #255553;
