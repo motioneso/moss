@@ -1145,7 +1145,8 @@ fn gmail_compose_send_new_draft_new_reply_all_and_forward_via_gmail_api() {
     assert!(sent[1].contains("To: Ann <ann@example.com>\r\n"));
     assert!(sent[1].contains("Cc: Cara <cara@example.com>, Dan <dan@example.com>\r\n"));
     assert!(!sent[1].to_ascii_lowercase().contains("bob@example.com"));
-    assert_eq!(f.google.sent_thread_ids(), vec!["thr-kickoff".to_string()]);
+    // The new message above started its own thread; the reply stays on the original.
+    assert_eq!(f.google.sent_thread_ids()[1..], ["thr-kickoff".to_string()]);
 
     // 4. Forward: reads original with format=raw and attaches it as message/rfc822.
     let fwd_params = json!({
