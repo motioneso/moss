@@ -171,9 +171,11 @@
         )
       : "";
     return [
-      sectionLabel(
-        "Servers",
-        button("Add", "quiet", () => post({ do: "first-run" }))
+      el(
+        "div",
+        { class: "connect-title" },
+        heading("Servers"),
+        button("Add", "secondary", () => post({ do: "first-run" }))
       ),
       s.servers.length
         ? el("div", { class: "connect-servers" }, ...rows)
@@ -276,10 +278,11 @@
           )
         : muted("Desktop integration is unavailable on this system."),
       s.supported ? statusFor("integration") : "",
-      muted(
-        "Notifications report server connections and stops. While connected, new reminders and chat replies appear when the server page is in the background. Notification text stays in Moss."
-      ),
-      button("Quit app", "quiet", () => post({ do: "quit" }))
+      el(
+        "div",
+        { class: "connect-actions connect-actions--start" },
+        button("Quit app", "secondary", () => post({ do: "quit" }))
+      )
     ];
   }
 
@@ -321,7 +324,7 @@
       "Switching over"
     ];
     return [
-      sectionLabel(`Updating to ${s.version}`),
+      heading(`Updating to ${s.version}`),
       el(
         "ol",
         { class: "connect-progress", "aria-label": "Update progress" },

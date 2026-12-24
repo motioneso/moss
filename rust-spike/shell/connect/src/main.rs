@@ -601,7 +601,7 @@ fn asset(web: &std::path::Path, request: Request<Vec<u8>>) -> Response<Cow<'stat
         return reply(StatusCode::OK, kind, Cow::Borrowed(body));
     }
     let file = match path {
-        "/app.css" | "/boot-theme.js" | "/icon.svg" => {
+        "/app.css" | "/boot-theme.js" | "/icon.svg" | "/textures/hero-contours.svg" => {
             Some(path.trim_start_matches('/').to_owned())
         }
         p if p.starts_with("/fonts/") && !p.contains("..") && p.ends_with(".woff2") => {

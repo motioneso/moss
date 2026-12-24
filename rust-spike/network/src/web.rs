@@ -116,6 +116,10 @@ pub fn router(network: Arc<Network>, private: Router, web: PathBuf) -> Router {
         .route_service(
             "/icon.svg",
             tower_http::services::ServeFile::new(web.join("icon.svg")),
+        )
+        .route_service(
+            CONTOURS,
+            tower_http::services::ServeFile::new(web.join("textures/hero-contours.svg")),
         );
     private
         .merge(auth_routes)
@@ -125,8 +129,12 @@ pub fn router(network: Arc<Network>, private: Router, web: PathBuf) -> Router {
         .layer(middleware::from_fn_with_state(network, boundary))
 }
 
+/// The line art behind the green band, which the sign-in page also draws.
+const CONTOURS: &str = "/textures/hero-contours.svg";
+
 fn theme_asset(path: &str) -> bool {
-    matches!(path, "/app.css" | "/boot-theme.js" | "/icon.svg") || path.starts_with("/fonts/")
+    matches!(path, "/app.css" | "/boot-theme.js" | "/icon.svg" | CONTOURS)
+        || path.starts_with("/fonts/")
 }
 
 /// Static files for sandboxed module screens. They hold no account data.
@@ -152,6 +160,7 @@ fn public(path: &str) -> bool {
                 | "/app.css"
                 | "/boot-theme.js"
                 | "/icon.svg"
+                | CONTOURS
         )
         || path.starts_with("/fonts/")
         || companion_gate::before_sign_in(path)
@@ -563,7 +572,9 @@ async fn setup_status(
 
 /// Whether the sign-in page offers a sign-up. It tells a visitor only that sign-ups are open.
 async fn sign_up_status(State(n): State<Arc<Network>>) -> Result<Json<Value>, ApiError> {
-    Ok(Json(json!({"open":auth::sign_ups_open(&n.platform).await?})))
+    Ok(Json(
+        json!({"open":auth::sign_ups_open(&n.platform).await?}),
+    ))
 }
 
 async fn require_admin(n: &Network, access: &AccessContext) -> Result<(), ApiError> {
@@ -818,6 +829,14 @@ mod tests {
     use safety_core::secret::SecretCipher;
     use tower::ServiceExt;
     use uuid::Uuid;
+
+    #[test]
+    fn only_the_band_art_is_public_among_the_textures() {
+        assert!(public("/textures/hero-contours.svg"));
+        assert!(!public("/textures/"));
+        assert!(!public("/textures/hero-contours.svg/../../index.html"));
+        assert!(!public("/textures/other.svg"));
+    }
 
     fn test_app() -> (Arc<Platform>, Router) {
         let pool = |role| Database::unconnected("postgres://nobody@127.0.0.1:1/none", role);

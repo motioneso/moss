@@ -9,17 +9,27 @@
     <script src="/access.js" defer></script>
   </head>
   <body>
-    <main class="auth-screen">
-      <div class="auth-card">
-        <div class="brand-lockup auth-brand">
-          <span class="brand-mark"
-            ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <rect x="4" y="5.5" width="13" height="3" rx="1.5" fill="currentColor" />
-              <rect class="auth-brand__bar" x="4" y="10.5" width="16" height="3" rx="1.5" />
-              <rect x="4" y="15.5" width="9" height="3" rx="1.5" fill="currentColor" /></svg
-          ></span>
-          <span class="brand-wordmark">Moss</span>
+    <main class="auth-screen auth-screen--split">
+      <div class="jds-band auth-band">
+        <div class="auth-band__inner">
+          <div class="brand-lockup auth-brand">
+            <span class="brand-mark"
+              ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="4" y="5.5" width="13" height="3" rx="1.5" fill="currentColor" />
+                <rect class="auth-brand__bar" x="4" y="10.5" width="16" height="3" rx="1.5" />
+                <rect x="4" y="15.5" width="9" height="3" rx="1.5" fill="currentColor" /></svg
+            ></span>
+            <span class="brand-wordmark">Moss</span>
+          </div>
+          <div class="auth-band__words">
+            <p class="jds-band__title" id="greeting">
+              Welcome <span class="jds-band__accent">back.</span>
+            </p>
+            <p class="jds-band__lede">The chief of staff for your whole life.</p>
+          </div>
         </div>
+      </div>
+      <div class="auth-card">
         <section class="auth-panel" aria-labelledby="auth-title">
           <h1 id="auth-title">Sign in</h1>
           <form class="jds-form" id="sign-in">

@@ -55,6 +55,14 @@ async function call(path, method = "GET", body, timeout) {
   }
   return result;
 }
+// The banner greets by the clock in front of the person, as Today does.
+const greeting = document.getElementById("greeting");
+if (greeting) {
+  const hour = new Date().getHours();
+  greeting.firstChild.data = "Good ";
+  greeting.lastElementChild.textContent =
+    hour < 12 ? "morning." : hour < 18 ? "afternoon." : "evening.";
+}
 const waiting = "Your account is waiting for an admin to approve it.";
 // True when the signed-in account still waits for approval.
 const isWaiting = async () => {
@@ -108,7 +116,8 @@ if (document.getElementById("sign-up") || document.getElementById("sign-up-link"
         say("");
       } else {
         form.remove();
-        say("Moss is not taking new accounts.");
+        document.getElementById("auth-title").textContent = "Sign-ups are closed";
+        say("Ask the person who runs this Moss for an account.");
       }
     })
     .catch((error) => {
@@ -120,9 +129,11 @@ if (document.getElementById("setup") || document.getElementById("setup-link")) {
     .then(({ complete }) => {
       const form = document.getElementById("setup");
       if (form) {
-        if (complete) form.remove();
-        else form.hidden = false;
-        say(complete ? "Moss already has an owner. Go back and sign in." : "");
+        if (complete) {
+          form.remove();
+          document.getElementById("auth-title").textContent = "Moss is already set up";
+        } else form.hidden = false;
+        say(complete ? "It has an owner account. Sign in to carry on." : "");
       }
       const link = document.getElementById("setup-link");
       if (link) link.hidden = complete;

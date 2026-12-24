@@ -565,23 +565,53 @@ moss-goals-today:not([hidden]) {
   white-space: nowrap;
 }
 
-/* Sign-in, sign-up and owner setup share one centred card under the Moss mark. */
-.auth-card {
+/* Sign-in, sign-up and owner setup: the green field on one side, the form on the other. */
+.auth-screen--split {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 0;
+  place-items: stretch;
+  padding: 0;
+}
+.auth-band {
   display: grid;
-  gap: var(--space-5);
-  width: min(400px, 100%);
+  border-bottom: 0;
+}
+.auth-band__inner {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-8) clamp(2rem, 5vw, 5rem);
+}
+.auth-band :is(.auth-brand, .brand-mark) {
+  color: var(--masthead-fg);
 }
 .auth-brand {
-  justify-content: center;
   padding: 0;
 }
 .auth-brand__bar {
-  fill: var(--gold);
+  fill: var(--masthead-accent);
+}
+.auth-card {
+  display: grid;
+  place-content: center;
+  grid-template-columns: min(400px, 100%);
+  padding: var(--space-7) var(--space-6);
 }
 .auth-card .auth-panel {
   gap: var(--space-5);
   width: 100%;
-  padding: var(--space-6);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.auth-card h1 {
+  font-size: var(--text-3xl);
+}
+.auth-card .jds-btn--primary {
+  width: 100%;
+  min-height: 44px;
 }
 .auth-card :is(#status, .auth-link) {
   margin: 0;
@@ -599,6 +629,20 @@ moss-goals-today:not([hidden]) {
   margin-top: calc(-1 * var(--space-3));
   padding-top: 0;
   border-top: 0;
+}
+@media (max-width: 860px) {
+  .auth-screen--split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .auth-band__inner {
+    gap: var(--space-7);
+    padding: var(--space-6) var(--page-gutter);
+  }
+  .auth-card {
+    align-content: start;
+    padding: var(--space-7) var(--page-gutter);
+  }
 }
 
 /* Dims the window around a module screen while that screen shows a dialog. */

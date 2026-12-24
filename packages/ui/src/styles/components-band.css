@@ -57,6 +57,7 @@
   line-height: 0.96;
   letter-spacing: -0.035em;
   word-spacing: 0.08em;
+  text-wrap: balance;
   overflow-wrap: break-word;
 }
 
