@@ -39,16 +39,44 @@
   padding-top: var(--space-1);
 }
 
-/* Home band: one live fact, one supporting line, the view control beside them. */
+/* Home band: one live fact, one supporting line, the view control beside them. The green field
+   runs edge to edge and touches whatever sits above it, the top bar or the page's tabs. */
 .jds-masthead--field.jds-masthead--compact {
-  margin: 0;
-  padding: var(--space-5) var(--page-gutter);
+  position: relative;
+  isolation: isolate;
+  margin: calc(-1 * var(--page-top)) calc(-1 * var(--page-gutter)) 0;
+  padding: var(--space-7) var(--page-gutter);
+  border: 0;
+  background: none;
+}
+.jds-tabbar ~ .jds-masthead--compact.jds-masthead--field,
+.jds-tabbar ~ * .jds-masthead--compact.jds-masthead--field {
+  margin-top: calc(-1 * var(--space-6));
+}
+.jds-masthead--field.jds-masthead--compact::before,
+.jds-masthead--field.jds-masthead--compact::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  width: 100vw;
+  pointer-events: none;
+}
+.jds-masthead--field.jds-masthead--compact::before {
+  box-sizing: border-box;
+  border-bottom: 3px solid var(--masthead-rule);
+  background: var(--masthead-bg);
+}
+.jds-masthead--field.jds-masthead--compact::after {
+  background: var(--band-art) right 40% / cover no-repeat;
+  opacity: 0.22;
+  mask-image: linear-gradient(to right, transparent 25%, #000 75%);
 }
 .jds-masthead--field.jds-masthead--compact .jds-masthead__row {
   align-items: center;
 }
 .jds-masthead--field.jds-masthead--compact .jds-masthead__eyebrow {
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--space-3);
   color: var(--masthead-accent);
 }
 .jds-masthead--field .jds-stepper .jds-btn {
@@ -59,11 +87,14 @@
 }
 .jds-masthead--field.jds-masthead--compact .jds-masthead__title {
   margin: 0;
-  font-size: var(--text-3xl);
+  font-size: var(--text-5xl);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.03em;
   color: var(--masthead-fg);
 }
 .jds-masthead--field.jds-masthead--compact .jds-masthead__lede {
-  margin-top: var(--space-1);
+  margin-top: var(--space-3);
   font-size: var(--text-md);
   color: var(--masthead-fg-muted);
 }
@@ -77,8 +108,11 @@
     align-items: stretch;
     gap: var(--space-4);
   }
+  .jds-masthead--field.jds-masthead--compact {
+    padding-block: var(--space-6);
+  }
   .jds-masthead--field.jds-masthead--compact .jds-masthead__title {
-    font-size: var(--text-2xl);
+    font-size: var(--text-4xl);
   }
   .jds-masthead--field.jds-masthead--compact .jds-masthead__aside {
     gap: var(--space-3);
