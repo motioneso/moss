@@ -691,7 +691,7 @@ moss-goals-today:not([hidden]) {
 @media (max-width: 860px) {
   .auth-screen--split {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
+    grid-template-rows: max-content 1fr;
   }
   .auth-band__inner {
     gap: var(--space-7);
@@ -700,6 +700,61 @@ moss-goals-today:not([hidden]) {
   .auth-card {
     align-content: start;
     padding: var(--space-7) var(--page-gutter);
+  }
+}
+
+/* First setup, steps 2 and 3: one settings pane beside the field, with the frame out of reach. */
+body:has(.setup-screen) :is(.sidebar, .topbar, .chatd, .sidebar-scrim) {
+  display: none;
+}
+.setup-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow-y: auto;
+  background: var(--bg);
+}
+.setup-screen > .auth-band {
+  position: sticky;
+  top: 0;
+  max-height: 100dvh;
+}
+.setup-screen__body {
+  align-self: center;
+  justify-self: center;
+  width: 100%;
+  max-width: 640px;
+  padding: var(--space-8) 0;
+}
+.setup-screen__body > .ai-settings__next {
+  margin-inline: var(--page-gutter);
+}
+.setup-screen .pane-head__back {
+  display: none;
+}
+.setup-screen .pane-head {
+  margin-bottom: var(--space-6);
+}
+.setup-screen .pane-head__title {
+  font-size: var(--text-3xl);
+}
+.setup-screen .ai-settings-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.setup-screen .ai-settings-form > .jds-btn {
+  justify-self: start;
+}
+.setup-screen .sharing-page [aria-labelledby="security-title"] {
+  display: none;
+}
+@media (max-width: 860px) {
+  .setup-screen > .auth-band {
+    position: relative;
+    max-height: none;
+  }
+  .setup-screen__body {
+    align-self: start;
+    padding: var(--space-6) 0;
   }
 }
 

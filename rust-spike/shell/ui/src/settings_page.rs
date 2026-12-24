@@ -183,6 +183,11 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         },
     };
 
+    if let Some(slug) = shown.filter(|s| crate::setup_steps::is_step(s)) {
+        return view! { <crate::setup_steps::SetupScreen slug=slug>{pane}</crate::setup_steps::SetupScreen> }
+            .into_any();
+    }
+
     request_animation_frame(show_current);
 
     view! {

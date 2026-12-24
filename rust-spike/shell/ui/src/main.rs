@@ -36,6 +36,7 @@ mod scratchpad;
 mod server_people;
 mod server_updates;
 mod settings_page;
+mod setup_steps;
 mod today;
 mod today_data;
 mod weather;

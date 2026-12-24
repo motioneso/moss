@@ -58,9 +58,7 @@ async fn write(path: &str, method: &str, body: Value) -> Result<Settings, String
 }
 #[component]
 pub fn AiSettings() -> impl IntoView {
-    let setup = web_sys::window()
-        .and_then(|w| w.location().search().ok())
-        .is_some_and(|q| q.split(['?', '&']).any(|v| v == "setup=1"));
+    let setup = crate::setup_steps::active();
     let checked = RwSignal::new(false);
     let settings = RwSignal::new(None::<Settings>);
     let selected = RwSignal::new(String::new());
@@ -173,9 +171,7 @@ pub fn AiSettings() -> impl IntoView {
     });
     view! {
         <div class="catalog-page ai-settings">
-            <PaneHead title=if setup {"Connect your AI"} else {"AI"}>
-                {setup.then(||view!{<span class="jds-caption">"Step 2 of 3"</span>})}
-            </PaneHead>
+            <PaneHead title=if setup {"Connect your AI"} else {"AI"}/>
             <p role="status" aria-live="polite" class="jds-hint ai-settings__status">{move ||status.get()}</p>
             {move ||error.get().map(|e|view!{<crate::pane_head::RetryLine message=e disabled=pending on_retry=Callback::new(move |_|reload.run(()))/>})}
             <crate::agent_signin::AgentConnections on_connected=reload/>
@@ -194,7 +190,7 @@ pub fn AiSettings() -> impl IntoView {
                 <Show when=move ||settings.get().is_some_and(|s|s.can_add_provider && !s.credential_storage_ready)><p class="jds-hint">"AI connections are not available on this server"</p></Show>
                 <Show when=move ||settings.get().is_some_and(|s|!s.can_add_provider)><p class="jds-hint">"Ask an administrator to add a provider."</p></Show>
             </section>
-            <section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"Chat"</h2></div>
+            <section class="jds-setting-section" hidden=move ||setup && !settings.get().is_some_and(|s|s.chat_ready || !s.models.is_empty())><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"Chat"</h2></div>
                 <Show when=move ||settings.get().is_some_and(|s|!s.override_enabled && !s.can_add_provider)><p class="jds-hint">"Personal model choices are turned off by an administrator."</p></Show>
                 <div class="jds-setting">
                     <label class="jds-setting__label" for="ai-model">"Chat model"</label>
@@ -211,8 +207,8 @@ pub fn AiSettings() -> impl IntoView {
             </section>
             <Show when=move || !setup><crate::ai_yolo::YoloSettings is_admin=Signal::derive(move || settings.get().is_some_and(|v| v.can_add_provider))/></Show>
             <Show when=move ||setup><div class="catalog-actions ai-settings__next">
-                <a class="jds-btn jds-btn--secondary" href="/settings/sharing">"Skip for now"</a>
-                <Button disabled=Signal::derive(move ||!checked.get()) on_click=Callback::new(move |_|{if let Some(w)=web_sys::window(){let _=w.location().set_href("/settings/sharing");}})>"Continue"</Button>
+                <a class="jds-btn jds-btn--secondary" href="/settings/sharing?setup=1">"Skip for now"</a>
+                <Button disabled=Signal::derive(move ||!checked.get()) on_click=Callback::new(move |_|{if let Some(w)=web_sys::window(){let _=w.location().set_href("/settings/sharing?setup=1");}})>"Continue"</Button>
             </div></Show>
         </div>
     }
