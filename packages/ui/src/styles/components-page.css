@@ -70,7 +70,7 @@
 .jds-masthead--field.jds-masthead--compact::after {
   background: var(--band-art) right 40% / cover no-repeat;
   opacity: 0.22;
-  mask-image: linear-gradient(to right, transparent 25%, #000 75%);
+  mask-image: linear-gradient(to right, transparent 25%, black 75%);
 }
 .jds-masthead--field.jds-masthead--compact .jds-masthead__row {
   align-items: center;

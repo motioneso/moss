@@ -36,8 +36,9 @@ export const eyebrow = (text) =>
 export const note = (variant, text) =>
   `<p class="jds-hint${variant === "danger" || variant === "warning" ? " jds-hint--error" : ""}" role="${variant === "danger" ? "alert" : "status"}">${esc(text)}</p>`;
 
-export const emptyState = (title, body = "", actions = "") =>
-  `<div class="jds-empty"><div class="jds-empty__title">${esc(title)}</div>${body ? `<div class="jds-empty__sub">${esc(body)}</div>` : ""}${actions ? `<div class="jds-empty__actions">${actions}</div>` : ""}</div>`;
+/** `page` is for a screen with nothing else on it. */
+export const emptyState = (title, body = "", actions = "", page = false) =>
+  `<div class="jds-empty${page ? " jds-empty--page" : ""}"><div class="jds-empty__title">${esc(title)}</div>${body ? `<div class="jds-empty__sub">${esc(body)}</div>` : ""}${actions ? `<div class="jds-empty__actions">${actions}</div>` : ""}</div>`;
 
 export const loadingLine = (label) => `<div class="jds-load" role="status">${esc(label)}</div>`;
 

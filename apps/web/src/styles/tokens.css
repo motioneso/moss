@@ -372,6 +372,7 @@
 
   /* Masthead field (slice 1 ships the tokens only; the band itself is slice 2).
      The field follows the theme through --forest, never a named colour. */
+  --band-art: url("/textures/hero-contours.svg");
   --masthead-bg: var(--forest);
   --masthead-fg: var(--rail-fg);
   --masthead-fg-muted: rgba(237, 229, 210, 0.85);

@@ -98,5 +98,5 @@ export function renderMarkdown(text, sectionNames = []) {
   }
   flushParagraph();
   flushList();
-  return `<div class="jds-prose">${out.join("")}</div>`;
+  return `<div class="jds-prose jds-prose--report">${out.join("")}</div>`;
 }

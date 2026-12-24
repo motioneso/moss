@@ -167,9 +167,9 @@ const meta = (headline, feedbackHtml, label = kicker(headline)) => {
 
 const titleLink = (headline) => extLink(headline, "jds-story-title", esc(headline.title));
 
-export function emptyState({ title, sub, actions }) {
+export function emptyState({ title, sub, actions, page = true }) {
   return (
-    `<div class="jds-empty">` +
+    `<div class="jds-empty${page ? " jds-empty--page" : ""}">` +
     `<div class="jds-empty__title">${title}</div>` +
     (sub ? `<div class="jds-empty__sub">${esc(sub)}</div>` : "") +
     (actions ? `<div class="jds-empty__actions">${actions}</div>` : "") +
@@ -268,7 +268,7 @@ export function loadingLine() {
 const RETRY = `<button type="button" class="jds-btn jds-btn--secondary" data-retry="1">Try again</button>`;
 
 export function failureState() {
-  return emptyState({ title: "<h2>News could not be loaded</h2>", actions: RETRY });
+  return emptyState({ title: "<h2>News could not be loaded</h2>", actions: RETRY, page: false });
 }
 
 export const staleLine = () =>

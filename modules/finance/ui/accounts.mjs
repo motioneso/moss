@@ -62,7 +62,8 @@ export function accountsView(s, now = new Date()) {
     return emptyState(
       "Give your accounts a home",
       "Add a manual account or connect a bank.",
-      addButtons
+      addButtons,
+      true
     );
   const view = buildAccountsView(active, s.data.banks ?? [], now);
   const multi = view.net.length > 1;

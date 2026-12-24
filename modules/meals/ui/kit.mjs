@@ -87,8 +87,9 @@ export function recovery(title, message, action = "", role = "alert") {
   }${action ? `<div class="jds-recovery__actions">${action}</div>` : ""}</div></div>`;
 }
 
-export function empty(title, sub, actions = "") {
-  return `<div class="jds-empty"><div class="jds-empty__title">${title}</div>${
+/** `page` is for a screen with nothing else on it. */
+export function empty(title, sub, actions = "", page = false) {
+  return `<div class="jds-empty${page ? " jds-empty--page" : ""}"><div class="jds-empty__title">${title}</div>${
     sub ? `<div class="jds-empty__sub">${sub}</div>` : ""
   }${actions ? `<div class="jds-empty__actions">${actions}</div>` : ""}</div>`;
 }

@@ -108,7 +108,7 @@ export function upcomingView(s) {
         .join("")
     : `<p class="jds-hint">Nothing due in ${esc(monthLabel(s.month))}</p>`;
   const bills = !hasBills(v)
-    ? emptyState("No bills yet", "", addBtn)
+    ? emptyState("No bills yet", "", addBtn, true)
     : `<section>${sectionHead("Bills due", `${money(totals.due)} due · ${money(totals.paid)} paid · ${money(totals.toGo)} to go`)}<div class="fnm-weeks">${list}</div></section>`;
   const sug = s.suggestions?.length
     ? `<section>${sectionHead("Suggested bills")}<ul class="jds-rows">${s.suggestions.map((x) => suggestionRow(x, v, busy)).join("")}</ul></section>`

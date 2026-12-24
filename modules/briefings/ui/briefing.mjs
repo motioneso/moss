@@ -48,7 +48,7 @@ const longDate = (value) =>
   new Date(value).toLocaleDateString(locale, { weekday: "long", month: "long", day: "numeric" });
 
 const emptyShape = (title, sub, action = "", role = "status") =>
-  `<div class="jds-empty" role="${role}"><div class="jds-empty__title">${esc(title)}</div>${sub ? `<div class="jds-empty__sub">${esc(sub)}</div>` : ""}${action ? `<div class="jds-empty__actions">${action}</div>` : ""}</div>`;
+  `<div class="jds-empty${role === "alert" ? "" : " jds-empty--page"}" role="${role}"><div class="jds-empty__title">${esc(title)}</div>${sub ? `<div class="jds-empty__sub">${esc(sub)}</div>` : ""}${action ? `<div class="jds-empty__actions">${action}</div>` : ""}</div>`;
 
 const button = (id, label, attributes = "") =>
   `<button type="button" class="jds-btn jds-btn--secondary" id="${id}"${attributes}>${label}</button>`;
@@ -74,7 +74,7 @@ function reportHtml(detail, evening) {
     <div class="jds-today__main" data-briefing-surface="${evening ? "evening-read" : "automatic-read"}">
       <article class="briefing-report">
         <p class="jds-hint">${esc(longDate(run.createdAt))}, ${esc(timeText(run.createdAt, locale))}</p>
-        ${head.headline ? `<h1 class="jds-story-lead__title">${esc(head.headline)}</h1>` : ""}
+        ${head.headline ? `<h1 class="jds-report-title">${esc(head.headline)}</h1>` : ""}
         ${head.rest ? renderMarkdown(head.rest, evening ? EVENING_SECTION_NAMES : []) : ""}
         ${notes.length ? `<div class="jds-note jds-note--practical" role="note">${notes.map((note) => `<p>${esc(note)}</p>`).join("")}</div>` : ""}
       </article>
@@ -98,8 +98,7 @@ function bodyHtml() {
   if (!detail && state.runs.length === 0 && state.phase !== "failed") {
     return definition.enabled
       ? emptyShape(
-          `No ${name} yet`,
-          `The next one is due at ${clockText(targetTimeFor(definition, state.kind))}.`
+          `Your first ${name} arrives at ${clockText(targetTimeFor(definition, state.kind))}`
         )
       : emptyShape(`Your ${name} is off`, "Turn it on in Briefings settings.");
   }

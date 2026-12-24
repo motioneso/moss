@@ -208,7 +208,7 @@ pub fn render() -> String {
                     </div>
                     <p id="search-warning" class="jds-hint" role="status" hidden></p>
                     <div id="empty" hidden>
-                        <EmptyState title="No tasks yet">{action("clear-filters", "Clear filters")}</EmptyState>
+                        <EmptyState page=true title="Nothing on your plate">{action("clear-filters", "Clear filters")}</EmptyState>
                     </div>
                     <div id="task-results" aria-live="polite"></div>
                     <p id="tracking-note" class="tk-foot" hidden></p>

@@ -313,10 +313,10 @@ pub fn MoveFromHerdrCard(
                 };
                 if !link_view.linked {
                     return view! {
-                        <div class="jds-empty">
-                            <div class="jds-empty__title">"No spaces yet"</div>
+                        <div class="jds-empty jds-empty--page">
+                            <div class="jds-empty__title">"Bring your agents in"</div>
                             <div class="jds-empty__sub">
-                                "Link herdr to bring in its spaces, tasks and chats."
+                                "Link herdr to see its spaces, tasks and chats here."
                             </div>
                             <div class="jds-empty__actions">
                                 <button

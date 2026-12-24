@@ -175,9 +175,11 @@ export function homeScreen(ctx) {
       return s.query.trim() || s.typeId
         ? empty("No meetings match")
         : empty(
-            "No meetings yet",
+            "Nothing on the record yet",
             "",
-            `${btn("Add recording", "add")}${s.macLinked ? "" : btn("Link a device", "devices", { variant: "secondary" })}`
+            `${btn("Add recording", "add")}${s.macLinked ? "" : btn("Link a device", "devices", { variant: "secondary" })}`,
+            "",
+            true
           );
     return `${table(list.items)}${
       s.moreFailed

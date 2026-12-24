@@ -157,7 +157,7 @@ pub fn NotificationsPage(assistant_name: String) -> impl IntoView {
                     Some(v) => {
                         let items = v.filtered(filter.get()=="unread");
                         if items.is_empty() {
-                            return view!{<EmptyState title=if filter.get()=="unread" {"No unread notifications"} else {"No notifications"}/>}.into_any();
+                            return view!{<EmptyState page=true title=if filter.get()=="unread" {"All caught up"} else {"Nothing has needed you yet"}/>}.into_any();
                         }
                         view!{<ul class="jds-rows notifications-list">
                             {items.into_iter().map(|notice|view!{<NotificationRow notice=notice locale=v.locale.clone() name=name.get_value() pending=pending loading=loading mutation_error=mutation_error mark=mark/>}).collect_view()}

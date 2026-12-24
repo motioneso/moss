@@ -57,10 +57,10 @@ export function formPips(form, detail, locale) {
 }
 
 /** An empty or failed state in the shared shape. `action` is a button or link. */
-export function emptyState({ title, sub, action }) {
+export function emptyState({ title, sub, action, page = false }) {
   return h(
     "div",
-    { class: "jds-empty", role: "status" },
+    { class: page ? "jds-empty jds-empty--page" : "jds-empty", role: "status" },
     h("h2", { class: "jds-empty__title" }, title),
     sub ? h("p", { class: "jds-empty__sub" }, sub) : null,
     action ? h("div", { class: "jds-empty__actions" }, action) : null

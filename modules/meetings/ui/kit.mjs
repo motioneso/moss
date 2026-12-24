@@ -83,8 +83,9 @@ export function select(id, options, value, opts = {}) {
     .join("")}</select></span>`;
 }
 
-export function empty(title, sub, actions = "", role = "") {
-  return `<div class="jds-empty"${role ? ` role="${role}"` : ""}><p class="jds-empty__title">${title}</p>${
+/** `page` is for a screen with nothing else on it. */
+export function empty(title, sub, actions = "", role = "", page = false) {
+  return `<div class="jds-empty${page ? " jds-empty--page" : ""}"${role ? ` role="${role}"` : ""}><p class="jds-empty__title">${title}</p>${
     sub ? `<p class="jds-empty__sub">${sub}</p>` : ""
   }${actions ? `<div class="jds-empty__actions">${actions}</div>` : ""}</div>`;
 }

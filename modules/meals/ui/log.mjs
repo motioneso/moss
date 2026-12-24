@@ -299,7 +299,7 @@ export function logScreen(ctx) {
     const uncounted = day.totals?.entriesWithoutEstimate ?? 0;
     const body =
       day.entries.length === 0
-        ? empty("Nothing logged", "", add)
+        ? empty("Nothing logged", "", add, true)
         : `${totals(day)}${
             uncounted > 0
               ? caption(

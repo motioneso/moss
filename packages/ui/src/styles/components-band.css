@@ -3,10 +3,6 @@
    It spans the page edge to edge and touches the bar above it.
    ===================================================================== */
 
-:root {
-  --band-art: url("/textures/hero-contours.svg");
-}
-
 .jds-band {
   position: relative;
   isolation: isolate;
@@ -29,7 +25,7 @@
   z-index: -1;
   background: var(--band-art) right center / cover no-repeat;
   opacity: 0.26;
-  mask-image: linear-gradient(to right, transparent 22%, #000 72%);
+  mask-image: linear-gradient(to right, transparent 22%, black 72%);
   pointer-events: none;
 }
 

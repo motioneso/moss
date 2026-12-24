@@ -1,6 +1,6 @@
 .jds-empty {
-  text-align: center;
-  padding: var(--space-9) var(--space-5);
+  text-align: start;
+  padding: var(--space-7) 0;
 }
 .jds-empty__mark {
   width: 52px;
@@ -18,11 +18,12 @@
 .jds-empty__title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-snug);
-  line-height: var(--leading-snug);
+  font-size: var(--text-2xl);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
   color: var(--text);
+  text-wrap: balance;
 }
 .jds-empty__title > :is(h1, h2, h3) {
   margin: 0;
@@ -30,10 +31,11 @@
   letter-spacing: inherit;
 }
 .jds-empty__sub {
-  font-size: 14px;
+  margin: var(--space-2) 0 0;
+  max-width: 34rem;
+  font-size: var(--text-md);
   color: var(--text-subtle);
-  margin-top: 6px;
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 .jds-crash--page {
   min-height: 0;
@@ -46,7 +48,63 @@
 .jds-empty__actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   gap: var(--space-2);
   margin-top: var(--space-5);
+}
+
+/* A whole page with nothing on it yet. The contours sit at the far side, in the accent. */
+.jds-empty--page {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 22rem;
+  padding: var(--space-8) 0;
+}
+.jds-empty--page[hidden] {
+  display: none;
+}
+.jds-empty--page::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--accent-fg);
+  opacity: 0.2;
+  mask-image:
+    var(--band-art), radial-gradient(ellipse 56% 52% at 74% 50%, black 30%, transparent 100%);
+  mask-position:
+    right center,
+    center;
+  mask-size:
+    cover,
+    100% 100%;
+  mask-repeat: no-repeat;
+  mask-composite: intersect;
+  pointer-events: none;
+}
+.jds-empty--page > .jds-empty__title {
+  max-width: 16ch;
+  font-size: var(--text-5xl);
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.jds-empty--page > .jds-empty__sub {
+  margin-top: var(--space-4);
+  font-size: var(--text-lg);
+}
+.jds-empty--page > .jds-empty__actions {
+  margin-top: var(--space-6);
+}
+@media (max-width: 760px) {
+  .jds-empty--page {
+    min-height: 18rem;
+  }
+  .jds-empty--page > .jds-empty__title {
+    font-size: var(--text-4xl);
+  }
+  .jds-empty--page::before {
+    opacity: 0.14;
+  }
 }

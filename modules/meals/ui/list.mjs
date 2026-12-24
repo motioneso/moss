@@ -299,7 +299,7 @@ export function listScreen(ctx) {
     const percent = buying.length > 0 ? Math.round((ticked.length / buying.length) * 100) : 0;
     let body;
     if (lines.length === 0) {
-      body = empty("Nothing to buy", "", `${buildButton()}${btn("Add item", "add")}`);
+      body = empty("Nothing to buy", "", `${buildButton()}${btn("Add item", "add")}`, true);
     } else {
       const sections = SECTION_ORDER.map((key) => {
         const group = buying.filter((l) => l.section === key);

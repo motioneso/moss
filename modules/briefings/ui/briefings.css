@@ -14,11 +14,8 @@
   display: grid;
   gap: var(--space-4);
 }
-.briefing-report > .jds-story-lead__title {
-  max-width: 28ch;
-  text-wrap: balance;
-}
 .briefing-report .jds-note {
+  width: fit-content;
   max-width: 68ch;
   box-sizing: border-box;
 }

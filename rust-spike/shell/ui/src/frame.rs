@@ -762,7 +762,7 @@ fn account_items(in_app: bool) -> Vec<(&'static str, &'static str)> {
 pub(crate) fn NotPortedYet() -> impl IntoView {
     view! {
         <div class="jds-page">
-            <div class="jds-empty">
+            <div class="jds-empty jds-empty--page">
                 <div class="jds-empty__title">"Not available yet"</div>
                 <div class="jds-empty__actions">
                     <a class="jds-btn jds-btn--secondary" href="/today">"Open Today"</a>

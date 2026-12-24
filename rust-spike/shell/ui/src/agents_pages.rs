@@ -499,7 +499,7 @@ fn SpacesListView(
                         return ().into_any();
                     }
                     return view! {
-                        <div class="jds-empty">
+                        <div class="jds-empty jds-empty--page">
                             <div class="jds-empty__title">"No spaces yet"</div>
                             <div class="jds-empty__sub">"An administrator can link herdr here."</div>
                         </div>
@@ -510,7 +510,7 @@ fn SpacesListView(
                         .linked_account_name
                         .unwrap_or_else(|| "another account".into());
                     return view! {
-                        <div class="jds-empty" data-other-account-notice="true">
+                        <div class="jds-empty jds-empty--page" data-other-account-notice="true">
                             <div class="jds-empty__title">"Agents belongs to another account"</div>
                             <div class="jds-empty__sub">{format!("{who} linked herdr on this server.")}</div>
                         </div>
@@ -521,7 +521,7 @@ fn SpacesListView(
                 };
                 if ov.spaces.is_empty() {
                     return view! {
-                        <div class="jds-empty">
+                        <div class="jds-empty jds-empty--page">
                             <div class="jds-empty__title">"No spaces yet"</div>
                             <div class="jds-empty__sub">"Spaces from herdr show here."</div>
                         </div>
@@ -696,7 +696,7 @@ fn SpaceDetailView(
                 };
                 if !link_view.linked || !link_view.is_linked_account {
                     return view! {
-                        <div class="jds-empty">
+                        <div class="jds-empty jds-empty--page">
                             <div class="jds-empty__title">"Space unavailable"</div>
                             <div class="jds-empty__sub">
                                 "Only the linked account can view this space."
@@ -710,7 +710,7 @@ fn SpaceDetailView(
                 let target_id = sid_signal.get_value();
                 let Some(space) = ov.spaces.iter().find(|s| s.id == target_id).cloned() else {
                     return view! {
-                        <div class="jds-empty">
+                        <div class="jds-empty jds-empty--page">
                             <div class="jds-empty__title">"Space not found"</div>
                             <div class="jds-empty__sub">"It may have been removed from herdr."</div>
                         </div>

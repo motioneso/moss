@@ -178,6 +178,39 @@
 .jds-prose li + li {
   margin-top: var(--space-1);
 }
+/* The briefing itself: one large headline, a lede, then ruled parts. */
+.jds-report-title {
+  margin: 0;
+  max-width: 20ch;
+  font-family: var(--font-display);
+  font-size: clamp(2.125rem, 4.4vw, 3.75rem);
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  word-spacing: 0.08em;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+.jds-prose--report {
+  font-size: var(--text-md);
+}
+.jds-prose--report > p:first-child {
+  font-size: var(--text-lg);
+  color: var(--text);
+}
+.jds-prose--report > :is(h2, h3, h4) {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line-strong);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  line-height: 1.2;
+}
+.jds-prose--report > :is(h2, h3, h4) + * {
+  margin-top: var(--space-4);
+}
+.jds-prose--report > * + :is(h2, h3, h4) {
+  margin-top: var(--space-7);
+}
 .jds-prose a,
 .jds-link {
   color: var(--accent-fg);

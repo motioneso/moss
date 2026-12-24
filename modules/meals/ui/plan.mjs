@@ -202,7 +202,7 @@ export function planScreen(ctx) {
       );
     }
     if (s.kind === "empty") {
-      return `${empty("Plan your first week", "", `${btn("Plan with Moss", "ask-moss")}${btn("Start a plan", "new-plan", { variant: "secondary" })}`)}${
+      return `${empty("Plan your first week", "", `${btn("Plan with Moss", "ask-moss")}${btn("Start a plan", "new-plan", { variant: "secondary" })}`, true)}${
         s.notice ? caption(esc(s.notice), ' role="status"') : ""
       }`;
     }

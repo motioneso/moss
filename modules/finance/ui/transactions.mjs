@@ -183,7 +183,8 @@ export function transactionsView(s) {
               "",
               canAdd(d)
                 ? button("Add transaction", { act: "go-add-entry", variant: "primary" })
-                : ""
+                : "",
+              true
             );
   } else {
     const looks = d.transactions.filter((r) => needsLook(r) && r.categoryId).length;

@@ -96,7 +96,8 @@ export function mountSportsPage({ root, api, ctx }) {
         emptyState({
           title: "Follow your teams",
           sub: "Scores, standings and stories for the teams you pick.",
-          action: settingsLink(ctx, "Choose teams")
+          action: settingsLink(ctx, "Choose teams"),
+          page: true
         })
       );
     if (games.length > 0)

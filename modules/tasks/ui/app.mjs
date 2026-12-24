@@ -378,7 +378,7 @@ function render() {
   const narrowed = filters.active() && state.tasks.length > 0;
   document.querySelector("#empty .jds-empty__title").textContent = narrowed
     ? "No tasks match"
-    : "No tasks yet";
+    : "Nothing on your plate";
   document.querySelector("#empty .jds-empty__actions").hidden = !narrowed;
   const tracked = trackingNote(assistantTrackedCount(tasks), state.assistantName);
   $("tracking-note").textContent = tracked;

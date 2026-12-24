@@ -134,7 +134,7 @@ export function reportsView(r) {
   if (s && s.currencySelectionRequired)
     return `${controls}${emptyState("Choose a currency", "Your accounts use more than one currency.")}`;
   if (s && s.currencies.length === 0 && !r.net?.points?.length) {
-    return `${controls}${emptyState("Nothing to report yet", "Add an account and Moss builds your reports.", button("Add an account", { act: "rpt-add-account", variant: "primary" }))}`;
+    return `${controls}${emptyState("Nothing to report yet", "Add an account and Moss builds your reports.", button("Add an account", { act: "rpt-add-account", variant: "primary" }), true)}`;
   }
   const iso = s?.currency ?? r.currency ?? "USD";
   const months = s ? mergeSpending(s.window, s.own, s.shared) : [];
