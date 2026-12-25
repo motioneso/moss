@@ -1,0 +1,75 @@
+//! The Windows stop request: a file in the install's private run folder that names the
+//! supervisor's process id. Windows has no termination signal for a background program.
+
+use std::io;
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+pub const NAME: &str = "stop-request";
+
+/// Windows refuses to replace the request for the moment another program has it open.
+const REPLACE_WAIT: Duration = Duration::from_secs(1);
+
+/// Asks supervisor `pid` to stop. The file is written whole, then renamed into place, so the
+/// supervisor never reads it half made. Each caller writes its own pending file, because
+/// several programs may ask at once.
+pub fn write(run: &Path, pid: i32) -> io::Result<()> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let turn = NEXT.fetch_add(1, Ordering::Relaxed);
+    let pending = run.join(format!("{NAME}.{}.{turn}.tmp", std::process::id()));
+    let sent = std::fs::write(&pending, pid.to_string()).and_then(|_| replace(&pending, run));
+    if sent.is_err() {
+        let _ = std::fs::remove_file(&pending);
+    }
+    sent
+}
+
+fn replace(pending: &Path, run: &Path) -> io::Result<()> {
+    let clock = Instant::now();
+    loop {
+        match std::fs::rename(pending, run.join(NAME)) {
+            Err(e)
+                if e.kind() == io::ErrorKind::PermissionDenied
+                    && clock.elapsed() < REPLACE_WAIT =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            done => return done,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The login service and the updater can both ask the same supervisor to stop.
+    #[test]
+    fn requests_made_at_the_same_moment_all_succeed() {
+        let run = tempfile::tempdir().unwrap();
+        let failures: Vec<io::Error> = std::thread::scope(|scope| {
+            let askers: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        (0..500)
+                            .filter_map(|_| write(run.path(), 4242).err())
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            askers.into_iter().flat_map(|a| a.join().unwrap()).collect()
+        });
+        assert!(
+            failures.is_empty(),
+            "{} of 2000 stop requests failed, first: {}",
+            failures.len(),
+            failures[0]
+        );
+        assert_eq!(
+            std::fs::read_to_string(run.path().join(NAME)).unwrap(),
+            "4242"
+        );
+        assert_eq!(std::fs::read_dir(run.path()).unwrap().count(), 1);
+    }
+}

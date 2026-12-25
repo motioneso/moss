@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use bundled_db::at_rest;
 use bundled_db::cluster::{self, Bundle, Endpoint, Listen, StopMode};
 use bundled_db::layout::Layout;
+#[cfg(windows)]
+use bundled_db::stop_request;
 use bundled_db::{dump, migrate, procs, secrets, APP_DATABASE, SUPERUSER};
 use serde_json::{json, Value};
 #[cfg(unix)]
@@ -31,11 +33,6 @@ usage:
   moss-db dump    --root DIR --pg DIR --out FILE
   moss-db restore --root DIR --pg DIR --in FILE
 ";
-
-/// Windows has no termination signal for a background program, so Stop is a file in the
-/// install's private run folder that names the supervisor's process id.
-#[cfg(windows)]
-const STOP_REQUEST: &str = "stop-request";
 
 /// `up` exits with this code when Postgres stops without being asked.
 const DATABASE_EXITED: u8 = 3;
@@ -233,7 +230,7 @@ fn up(options: &Options) -> Result<ExitCode, String> {
 
     #[cfg(windows)]
     {
-        let request = layout.run.join(STOP_REQUEST);
+        let request = layout.run.join(stop_request::NAME);
         let ask_me = std::process::id().to_string();
         loop {
             if let Ok(Some(status)) = running.child.try_wait() {
@@ -299,11 +296,7 @@ fn stop(options: &Options) -> Result<ExitCode, String> {
     #[cfg(windows)]
     {
         layout.check_run().map_err(|e| e.to_string())?;
-        // Written whole, then renamed into place, so the supervisor never reads it half made.
-        let pending = layout.run.join(format!("{STOP_REQUEST}.tmp"));
-        std::fs::write(&pending, pid.to_string())
-            .and_then(|_| std::fs::rename(&pending, layout.run.join(STOP_REQUEST)))
-            .map_err(|e| format!("stop request: {e}"))?;
+        stop_request::write(&layout.run, pid).map_err(|e| format!("stop request: {e}"))?;
     }
     while cluster::holder(&layout)?.is_some() {
         if clock.elapsed() > STOP_TIMEOUT + Duration::from_secs(30) {
