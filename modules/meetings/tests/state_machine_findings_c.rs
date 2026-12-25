@@ -1,9 +1,13 @@
 //! Reproductions of the state machine findings in docs/architecture/state-machines.md, area 15.
-//! Each ignored test asserts the correct behaviour, so it fails until the finding is fixed.
+//! Each test replays one finding.
 mod common;
 use common::{Fake, A};
-use moss_meetings_module::{capture_audio::base64_encode, capture_auth::hash};
+use moss_meetings_module::{
+    capture_audio::base64_encode, capture_auth::hash, capture_maintenance, stop_summary,
+};
+use moss_module_sdk::{Host, Result, RouteRequest};
 use serde_json::{json, Value};
+use std::cell::RefCell;
 
 const K1: &str = "11111111-1111-4111-8111-111111111111";
 const CONN: &str = "44444444-4444-4444-8444-444444444444";
@@ -108,12 +112,141 @@ fn live() -> (Fake, String, String) {
     (f, meeting, grant)
 }
 
+fn read_status(host: &impl Routes, meeting: &str) -> Value {
+    let (status, body) = host.get("/records/:id/capture", meeting);
+    assert_eq!(status, 200, "{body}");
+    body["capture"].clone()
+}
+
+trait Routes {
+    fn get(&self, path: &str, id: &str) -> (u16, Value);
+}
+
+impl Routes for Fake {
+    fn get(&self, path: &str, id: &str) -> (u16, Value) {
+        self.route("GET", path, &[("id", id)], json!(null))
+    }
+}
+
+/// One clip with words in it, so the meeting has a transcript.
+fn speak(f: &Fake, meeting: &str, grant: &str) {
+    let pcm: Vec<u8> = (0..8000)
+        .flat_map(|n| (((n % 100) as i16 - 50) * 100).to_le_bytes())
+        .collect();
+    let (status, clip) = f.route(
+        "POST",
+        "/capture/audio",
+        &[],
+        json!({"meetingId": meeting, "grantId": grant, "requestKey": key(100), "generation": state(f)["generation"],
+            "epoch": 1, "sourceId": "mic", "sequence": 0, "startMs": 0, "endMs": 1000, "sampleRateHz": 8000,
+            "pcmBase64": base64_encode(&pcm)}),
+    );
+    assert_eq!(status, 200, "{clip}");
+    assert_eq!(clip["status"], "saved", "{clip}");
+}
+
+/// Moves the finalization deadline into the past.
+fn minute_passes(f: &Fake) {
+    let mut saved = state(f);
+    saved["finalizationDeadline"] = json!(PAST);
+    edit_row(f, GRANTS, "state_json", json!(saved.to_string()));
+}
+
+/// The fake host plus the one summary row the real host keeps per meeting.
+struct Summaries<'a> {
+    f: &'a Fake,
+    row: RefCell<Option<Value>>,
+}
+
+impl<'a> Summaries<'a> {
+    fn new(f: &'a Fake) -> Self {
+        Self {
+            f,
+            row: RefCell::new(None),
+        }
+    }
+
+    fn route(&self, method: &str, path: &str, id: &str, body: Value) -> (u16, Value) {
+        let response = moss_meetings_module::route(
+            self,
+            RouteRequest {
+                method: method.into(),
+                path: path.into(),
+                params: [("id".to_owned(), id.to_owned())].into_iter().collect(),
+                query: Default::default(),
+                body,
+            },
+        );
+        (response.status, response.body)
+    }
+
+    fn control(&self, meeting: &str, grant: &str, command: &str, generation: &Value) -> u16 {
+        self.route(
+            "POST",
+            "/records/:id/capture/control",
+            meeting,
+            json!({"grantId": grant, "requestKey": key(50), "expectedGeneration": generation, "command": command}),
+        )
+        .0
+    }
+
+    /// Runs the grant's next background check.
+    fn check(&self, grant: &str) {
+        let sequence = state(self.f)["maintenanceSequence"].clone();
+        capture_maintenance::run(self, &json!({"grant-id": grant, "sequence": sequence})).unwrap();
+    }
+
+    /// The summary job finds a summary to write.
+    fn assert_summary_runs(&self, meeting: &str) {
+        let row = self.row.borrow().clone().expect("no summary was planned");
+        let request = row["request_key"].as_str().unwrap().to_owned();
+        let admitted = stop_summary::admit(self, meeting, &request).unwrap();
+        let skipped = self.row.borrow().clone().unwrap()["code"].clone();
+        assert!(admitted.is_some(), "summary skipped: {skipped}");
+    }
+}
+
+impl Routes for Summaries<'_> {
+    fn get(&self, path: &str, id: &str) -> (u16, Value) {
+        self.route("GET", path, id, json!(null))
+    }
+}
+
+impl Host for Summaries<'_> {
+    fn call(&self, port: &str, operation: &str, resource: &str, p: Value) -> Result<Value> {
+        if port != "kv" || resource != "meetings.outputs" {
+            return self.f.call(port, operation, resource, p);
+        }
+        Ok(match operation {
+            "summary" => json!({"row": *self.row.borrow()}),
+            "summary-insert-capture" => {
+                assert!(self.row.borrow().is_none(), "one summary per meeting");
+                *self.row.borrow_mut() = Some(
+                    json!({"request_key": p["requestKey"], "template_id": p["templateId"],
+                    "grant_id": p["grantId"], "due_at": p["dueAt"], "status": "waiting", "manual_entry": false}),
+                );
+                json!({})
+            }
+            "summary-set" => {
+                let mut row = self.row.borrow_mut();
+                let row = row.as_mut().unwrap();
+                if !p["code"].is_null() {
+                    row["status"] = json!("skipped");
+                    row["code"] = p["code"].clone();
+                }
+                json!({})
+            }
+            "get" | "lock" => json!({"found": true, "personalNotes": "", "notesRevision": 1}),
+            _ => json!({}),
+        })
+    }
+}
+
 fn edit_row(f: &Fake, table: &str, column: &str, value: Value) {
     f.tables.borrow_mut().get_mut(table).unwrap()[0][column] = value;
 }
 
 #[test]
-#[ignore = "JS-785: F-15-3 opening a finished recording after its two hours turns it from complete to revoked"]
 fn a_complete_recording_stays_complete_after_its_grant_expires() {
     let (f, meeting, grant) = live();
     let generation = state(&f)["generation"].clone();
@@ -122,18 +255,25 @@ fn a_complete_recording_stays_complete_after_its_grant_expires() {
     assert_eq!(grant_status(&f), "complete");
 
     edit_row(&f, GRANTS, "expires_at", json!(PAST));
-    let (status, _) = f.route(
-        "GET",
-        "/records/:id/capture",
-        &[("id", &meeting)],
-        json!(null),
-    );
-    assert_eq!(status, 200);
+    let seen = read_status(&f, &meeting);
     assert_eq!(grant_status(&f), "complete");
+    assert_eq!(seen["desired"], "stopped", "{seen}");
+    assert!(seen["revocationReason"].is_null(), "{seen}");
 }
 
 #[test]
-#[ignore = "JS-785: F-15-4 a Mac that reconnects in the minute after Stop revokes the stopped recording"]
+fn a_stopped_recording_still_finishes_when_its_two_hours_end_first() {
+    let (f, meeting, grant) = live();
+    let generation = state(&f)["generation"].clone();
+    assert_eq!(control(&f, &meeting, &grant, "stop", &generation), 200);
+    edit_row(&f, GRANTS, "expires_at", json!(PAST));
+
+    let seen = read_status(&f, &meeting);
+    assert_eq!(grant_status(&f), "finalizing");
+    assert!(seen["revocationReason"].is_null(), "{seen}");
+}
+
+#[test]
 fn a_reconnecting_mac_does_not_revoke_a_recording_that_was_stopped() {
     let (f, meeting, grant) = live();
     let generation = state(&f)["generation"].clone();
@@ -145,7 +285,72 @@ fn a_reconnecting_mac_does_not_revoke_a_recording_that_was_stopped() {
 }
 
 #[test]
-#[ignore = "JS-785: F-15-5 a refused request settles an expired clip without recording the lost audio"]
+fn a_recording_stopped_before_a_reconnect_still_gets_its_summary() {
+    let (f, meeting, grant) = live();
+    let host = Summaries::new(&f);
+    speak(&f, &meeting, &grant);
+    let generation = state(&f)["generation"].clone();
+    assert_eq!(host.control(&meeting, &grant, "stop", &generation), 200);
+
+    connect(&f, NEXT_CONN);
+    minute_passes(&f);
+    assert_eq!(read_status(&host, &meeting)["finalization"], "complete");
+    assert_eq!(grant_status(&f), "complete");
+    host.assert_summary_runs(&meeting);
+}
+
+#[test]
+fn a_recording_that_reaches_the_two_hour_limit_gets_its_summary_from_the_check_job() {
+    let (f, meeting, grant) = live();
+    let host = Summaries::new(&f);
+    speak(&f, &meeting, &grant);
+    edit_row(&f, GRANTS, "expires_at", json!(PAST));
+
+    host.check(&grant);
+    assert_eq!(grant_status(&f), "revoked");
+    assert_eq!(state(&f)["revocationReason"], "expired");
+    minute_passes(&f);
+    host.assert_summary_runs(&meeting);
+}
+
+#[test]
+fn a_recording_that_reaches_the_two_hour_limit_gets_its_summary_when_a_screen_sees_it_first() {
+    let (f, meeting, grant) = live();
+    let host = Summaries::new(&f);
+    speak(&f, &meeting, &grant);
+    edit_row(&f, GRANTS, "expires_at", json!(PAST));
+
+    assert_eq!(read_status(&host, &meeting)["revocationReason"], "expired");
+    host.check(&grant);
+    minute_passes(&f);
+    host.assert_summary_runs(&meeting);
+}
+
+#[test]
+fn a_recording_whose_mac_lost_access_gets_its_summary() {
+    let (f, meeting, grant) = live();
+    let host = Summaries::new(&f);
+    speak(&f, &meeting, &grant);
+    f.capture.borrow_mut().recording = None;
+
+    host.check(&grant);
+    assert_eq!(grant_status(&f), "revoked");
+    minute_passes(&f);
+    host.assert_summary_runs(&meeting);
+}
+
+#[test]
+fn a_recording_the_owner_revokes_gets_no_summary() {
+    let (f, meeting, grant) = live();
+    let host = Summaries::new(&f);
+    speak(&f, &meeting, &grant);
+    let generation = state(&f)["generation"].clone();
+    assert_eq!(host.control(&meeting, &grant, "revoke", &generation), 200);
+    host.check(&grant);
+    assert!(host.row.borrow().is_none());
+}
+
+#[test]
 fn an_expired_clip_leaves_a_gap_even_when_the_request_that_finds_it_is_refused() {
     let (f, meeting, grant) = live();
     *f.speech.borrow_mut() =

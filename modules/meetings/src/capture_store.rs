@@ -161,7 +161,8 @@ pub fn register<H: Host + ?Sized>(host: &H, input: &Registration) -> Result<Valu
         .ok_or_else(|| Stop::Host(moss_module_sdk::Error::new("Connection not saved")))
 }
 
-/// Revokes every grant on the device that is not already finished.
+/// Revokes every grant on the device that is not stopped or already over. A stopped grant runs on
+/// to its finalization deadline.
 pub fn revoke_open<H: Host + ?Sized>(host: &H, device: &str) -> Result<(), Stop> {
     let filter = Filter::And {
         filters: vec![
@@ -175,6 +176,11 @@ pub fn revoke_open<H: Host + ?Sized>(host: &H, device: &str) -> Result<(), Stop>
                 column: "status".into(),
                 op: moss_module_sdk::query::Compare::Ne,
                 value: json!("complete"),
+            },
+            Filter::Compare {
+                column: "status".into(),
+                op: moss_module_sdk::query::Compare::Ne,
+                value: json!("finalizing"),
             },
         ],
     };
@@ -262,29 +268,31 @@ pub fn retire<H: Host + ?Sized>(host: &H, device: &str, at: DateTime<Utc>) -> Re
         }
         let unclaimed =
             status == "approved" && desired != "paused" && expired(&grant, "claim_expires_at", at);
-        if expired(&grant, "expires_at", at) || unclaimed {
+        if (status == "active" || status == "finalizing") && desired == "stopped" {
+            // A stopped recording finishes, even past the two hour limit.
+            if expired(&saved, "finalizationDeadline", at) {
+                set_status(host, &id, "complete")?;
+            }
+        } else if expired(&grant, "expires_at", at) || unclaimed {
             set_status(host, &id, "revoked")?;
-        } else if (status == "active" || status == "finalizing")
-            && desired == "stopped"
-            && expired(&saved, "finalizationDeadline", at)
-        {
-            set_status(host, &id, "complete")?;
         }
     }
     Ok(())
 }
 
-/// Writes a grant's state, deriving the status the legacy store derived.
+/// Writes a grant's state and the status that follows from it. A revoked grant stays revoked, and
+/// a complete one changes only when it is revoked.
 pub fn save<H: Host + ?Sized>(host: &H, grant: &Value, saved: &Value) -> Result<(), Stop> {
     let text = serde_json::to_string(saved)?;
     if text.len() > 500_000 {
         return Err(Failure::new(CaptureCode::Limit).into());
     }
-    let status = match saved["desired"].as_str() {
-        Some("revoked") => "revoked",
-        Some("stopped") if saved["finalized"] == json!(true) => "complete",
-        Some("stopped") => "finalizing",
-        _ => grant["status"].as_str().unwrap_or("approved"),
+    let status = match (grant["status"].as_str(), saved["desired"].as_str()) {
+        (Some("revoked"), _) | (_, Some("revoked")) => "revoked",
+        (Some("complete"), _) => "complete",
+        (_, Some("stopped")) if saved["finalized"] == json!(true) => "complete",
+        (_, Some("stopped")) => "finalizing",
+        (current, _) => current.unwrap_or("approved"),
     };
     let id = grant["id"].as_str().unwrap_or_default();
     Client(host).query(

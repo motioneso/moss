@@ -8,7 +8,7 @@ use crate::capture_ingest as ingest;
 use crate::capture_native as native;
 use crate::capture_receipts as receipts;
 use crate::capture_selection::{resolve_source, saved_selection, LEASE_MS};
-use crate::capture_state::{expire_lease, view};
+use crate::capture_state::{elapsed, expire_lease, view};
 use crate::capture_store::{self as store, new_id, now, parse, stamp};
 use crate::stop_summary;
 use chrono::{DateTime, Duration, Utc};
@@ -63,6 +63,41 @@ pub fn schedule_summary<H: Host + ?Sized>(
             )?;
         }
     }
+    Ok(())
+}
+
+/// Call before revoking a grant the owner did not end, at the two hour limit or when the Mac
+/// lost its access. A claimed recording keeps its end point and gets the automatic summary.
+pub fn keep_recording<H: Host + ?Sized>(
+    host: &H,
+    grant: &Value,
+    state: &mut Value,
+    at: DateTime<Utc>,
+) -> Result<(), Stop> {
+    if grant["status"] != "active"
+        || !matches!(state["desired"].as_str(), Some("recording" | "paused"))
+    {
+        return Ok(());
+    }
+    let meeting = grant["meeting_id"].as_str().unwrap_or_default();
+    let cutoff = elapsed(
+        state,
+        parse(&grant["expires_at"]).map_or(at, |end| end.min(at)),
+    );
+    // Clips already on their way get the same minute a Stop gives them.
+    let deadline = stamp(at + Duration::seconds(60));
+    state["stopCutoffMs"] = json!(cutoff);
+    state["finalizationDeadline"] = json!(deadline);
+    state["endedRecording"] = json!(true);
+    ingest::close(host, meeting, &new_id(host)?, Some(cutoff))?;
+    stop_summary::schedule_capture(
+        host,
+        meeting,
+        grant["id"].as_str().unwrap_or_default(),
+        &deadline,
+        false,
+        true,
+    )?;
     Ok(())
 }
 
@@ -143,7 +178,7 @@ fn source_change<H: Host + ?Sized>(host: &H, grant: Value, input: &Control) -> R
     let Some(connection) = connection.filter(|_| fresh) else {
         return Err(Failure::new(CaptureCode::SourceUnavailable).into());
     };
-    receipts::reconcile_expired(host, &grant_id, &mut state, at)?;
+    receipts::reconcile_expired(host, &grant, &mut state, at)?;
     expire_lease(
         &mut state,
         at,
@@ -228,7 +263,7 @@ fn run<H: Host + ?Sized>(
     {
         return Err(denied().into());
     }
-    receipts::reconcile_expired(host, &grant_id, &mut state, at)?;
+    receipts::reconcile_expired(host, &grant, &mut state, at)?;
     if grant["status"] != "approved" {
         expire_lease(
             &mut state,

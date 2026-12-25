@@ -100,7 +100,9 @@ pub fn admit<H: Host + ?Sized>(host: &H, meeting: &str, key: &str) -> Result<Opt
         let stopped = state
             .as_ref()
             .is_some_and(|s| s["desired"] == "stopped" && !s["stopCutoffMs"].is_null());
-        if !stopped || grant.as_ref().is_some_and(|g| g["status"] == "revoked") {
+        // A recording that ran into the limit or lost its Mac is revoked but still summarised.
+        let ended = state.as_ref().is_some_and(|s| s["endedRecording"] == true);
+        if !ended && (!stopped || grant.as_ref().is_some_and(|g| g["status"] == "revoked")) {
             return skip(host, meeting, "capture-interrupted");
         }
         let state = state.unwrap_or(Value::Null);

@@ -3,6 +3,7 @@
 //! number only.
 use crate::capture_auth as auth;
 use crate::capture_errors::Stop;
+use crate::capture_service::keep_recording;
 use crate::capture_state::{elapsed, revoke};
 use crate::capture_store::{self as store, now, parse, stamp};
 use crate::text::is_uuid;
@@ -121,6 +122,7 @@ fn step<H: Host + ?Sized>(host: &H, grant_id: &str, sequence: i64) -> Result<Str
     if let Some(reason) = reason {
         let end = at.min(expires.unwrap_or(at));
         let at_ms = elapsed(&saved, end);
+        keep_recording(host, &grant, &mut saved, at)?;
         revoke(&mut saved, at_ms, Some(reason));
         store::save(host, &grant, &saved)?;
         return Ok(json!({"status": "revoked"}).to_string());

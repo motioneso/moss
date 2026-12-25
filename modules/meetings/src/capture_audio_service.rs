@@ -93,8 +93,7 @@ pub fn audio<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop>
     let grant_id = grant["id"].as_str().unwrap_or_default().to_owned();
     let at = now(host)?;
     let mut state = store::state(&grant);
-    if receipts::reconcile_expired(host, &grant_id, &mut state, at)? {
-        store::save(host, &grant, &state)?;
+    if receipts::reconcile_expired(host, &grant, &mut state, at)? {
         // Later steps start from the saved state, so the gaps just recorded are kept.
         grant = store::grant(host, &grant_id)?.ok_or_else(native::denied_stop)?;
     }
@@ -205,7 +204,7 @@ fn save<H: Host + ?Sized>(
     let at = now(host)?;
     let grant_id = grant["id"].as_str().unwrap_or_default();
     let mut state = store::state(grant);
-    receipts::reconcile_expired(host, grant_id, &mut state, at)?;
+    receipts::reconcile_expired(host, grant, &mut state, at)?;
     let epoch = state["epochs"]
         .as_array()
         .into_iter()
@@ -286,7 +285,7 @@ fn settle_failure<H: Host + ?Sized>(
     let at = now(host)?;
     let grant_id = grant["id"].as_str().unwrap_or_default();
     let mut state = store::state(grant);
-    receipts::reconcile_expired(host, grant_id, &mut state, at)?;
+    receipts::reconcile_expired(host, grant, &mut state, at)?;
     let previous = receipts::receipt(host, grant_id, &clip.request_key, &clip.fingerprint)?;
     if let Some(done) = previous.as_ref().and_then(receipts::result) {
         return Ok(done);

@@ -100,11 +100,13 @@ pub fn denied_stop() -> Stop {
 /// Revokes a grant whose permission is gone, so the Mac and the browser both see it end.
 pub fn settle<H: Host + ?Sized>(host: &H, grant: &Value) -> Result<(), Stop> {
     let mut saved = store::state(grant);
-    if saved["desired"] == "revoked" {
+    // A finished recording has nothing left to revoke.
+    if saved["desired"] == "revoked" || grant["status"] == "complete" {
         return Ok(());
     }
     let at = now(host)?;
     let at_ms = crate::capture_state::elapsed(&saved, at);
+    crate::capture_service::keep_recording(host, grant, &mut saved, at)?;
     revoke(&mut saved, at_ms, Some("recording-permission-revoked"));
     store::save(host, grant, &saved)
 }
