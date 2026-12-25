@@ -52,6 +52,10 @@ mod socket {
     mod replay {
         include!("runner_replay_tests.rs");
     }
+    #[cfg(unix)]
+    mod restart {
+        include!("runner_restart_tests.rs");
+    }
     mod recall {
         include!("runner_recall_tests.rs");
     }

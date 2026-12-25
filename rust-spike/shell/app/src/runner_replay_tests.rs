@@ -4,7 +4,8 @@ use crate::chat_saved::{ChatStore, Memory, Outcome, Replay, View};
 use moss_shell_contract::{ChatAttachment, ChatRole, ChatThreadSummary};
 use uuid::Uuid;
 
-struct Saved(Memory);
+#[derive(Default)]
+pub(super) struct Saved(Memory);
 impl ChatStore for Saved {
     fn view(&self) -> Result<View, String> {
         self.0.view()

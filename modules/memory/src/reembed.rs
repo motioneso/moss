@@ -197,4 +197,55 @@ mod tests {
         assert_eq!(start_route(&f).unwrap()["id"], RUN);
         assert_eq!(queued(&f).len(), 1);
     }
+
+    /// A queue that keeps a job's key after the job ends, as the real one does.
+    struct KeyedQueue {
+        keys: RefCell<Vec<String>>,
+        waiting: RefCell<Vec<Value>>,
+    }
+    impl Host for KeyedQueue {
+        fn call(
+            &self,
+            port: &str,
+            _: &str,
+            _: &str,
+            params: Value,
+        ) -> std::result::Result<Value, moss_module_sdk::Error> {
+            Ok(match port {
+                "context" => json!({"now":"2026-11-11T10:00:00.000Z","id": RUN}),
+                "kv" => json!({"run": {"id": RUN, "status": "running", "staged": 16}}),
+                _ => {
+                    let key = params["idempotencyKey"]
+                        .as_str()
+                        .expect("the kick has a key")
+                        .to_owned();
+                    if !self.keys.borrow().contains(&key) {
+                        self.keys.borrow_mut().push(key);
+                        self.waiting.borrow_mut().push(params);
+                    }
+                    json!({"id": RUN})
+                }
+            })
+        }
+    }
+
+    #[test]
+    #[ignore = "JS-785: F-14-2 a rebuild is restarted once and then stays running for good"]
+    fn a_rebuild_is_kicked_again_after_the_first_kick_also_failed() {
+        let queue = KeyedQueue {
+            keys: RefCell::default(),
+            waiting: RefCell::default(),
+        };
+        retry_missing(&queue);
+        assert_eq!(queue.waiting.borrow().len(), 1);
+
+        // The kicked job fails on every try, so it ends and the staged count stays the same.
+        queue.waiting.borrow_mut().clear();
+        retry_missing(&queue);
+        assert_eq!(
+            queue.waiting.borrow().len(),
+            1,
+            "nothing is queued, and the run still says running"
+        );
+    }
 }

@@ -1060,3 +1060,86 @@ fn each_dispatch_queues_its_own_apply_job_with_metadata_only() {
         json!({"plan-id": PLAN, "operation-id": operation, "briefing-run-id": OP_RUN})
     );
 }
+
+fn removal_plan() -> Script {
+    let s = script(vec![json!({
+        "id":A,"plan_id":PLAN,"position":0,"kind":"task","title":"Write the chapter","task_id":null,
+        "actual_placement":{"startsAt":"2026-11-10T09:00:00Z","durationMinutes":30,"calendarEventRef":"jap-existing"},
+        "pending_change":{"kind":"remove"},
+    })]);
+    s.provider.events.borrow_mut().insert(
+        "jap-existing".into(),
+        json!({"start":"2026-11-10T09:00:00Z","end":"2026-11-10T09:30:00Z",
+            "provenance":{"jarvisTool":"applyAddition","jarvisActorUserId":"actor-1",
+                "jarvisPlanId":PLAN,"jarvisBlockId":A,"jarvisPlanRevision":"1","jarvisOperationId":"old"},
+            "attendeeCount":0}),
+    );
+    s
+}
+
+#[test]
+#[ignore = "JS-780: F-13-1 a removal cut off after the calendar delete can never be recovered"]
+fn a_removal_cut_off_after_the_delete_is_recovered() {
+    let s = removal_plan();
+    let (_, gated) = select_call(&s, "k1", &[A]);
+    let operation = operation_of(&s);
+    let before = s.tables.borrow().clone();
+    let (status, _) = route(
+        &s,
+        "POST",
+        "/day-plans/:id/operations/:operation_id/confirm",
+        json!({"id": PLAN, "operation_id": operation}),
+        json!({"approvalId": gated["approvalId"]}),
+    );
+    assert_eq!(status, 200);
+    assert!(s.provider.events.borrow().is_empty());
+
+    // Moss stopped before the call's database transaction was saved. The approval has its own.
+    *s.tables.borrow_mut() = before;
+    let (status, report) = route(
+        &s,
+        "POST",
+        "/day-plans/:id/operations/:operation_id/recover",
+        json!({"id": PLAN, "operation_id": operation}),
+        Value::Null,
+    );
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(report["items"][0]["outcome"], "applied", "{report}");
+    assert_eq!(block(&s, A)["pending_change"], Value::Null);
+}
+
+/// Moves the plan revision once, just before the mirror tries to advance it.
+struct DraftSavedMeanwhile<'a>(&'a Script, std::cell::Cell<bool>);
+impl Host for DraftSavedMeanwhile<'_> {
+    fn call(&self, port: &str, op: &str, resource: &str, body: Value) -> Result<Value> {
+        let advances = resource == "app.day_plans" && body.to_string().contains("\"revision\":4");
+        if advances && !self.1.replace(true) {
+            let mut tables = self.0.tables.borrow_mut();
+            tables.get_mut("app.day_plans").unwrap()[0]["revision"] = json!(4);
+        }
+        self.0.call(port, op, resource, body)
+    }
+}
+
+#[test]
+#[ignore = "JS-780: F-13-2 a draft saved during an apply leaves the applied item unresolved for good"]
+fn an_item_whose_block_was_mirrored_can_still_be_settled() {
+    let s = addition_plan();
+    let host = DraftSavedMeanwhile(&s, std::cell::Cell::new(false));
+    let payload = json!({"method":"POST","path":"/day-plans/:id/apply","params":{"id":PLAN},
+        "query":{},"body":{"expectedRevision":3,"idempotencyKey":"k1"}});
+    handle(&host, "route", &payload.to_string()).unwrap();
+    assert!(host.1.get(), "the other save happened");
+    assert_eq!(s.provider.events.borrow().len(), 1);
+    assert_eq!(block(&s, A)["pending_change"], Value::Null);
+
+    let (status, report) = route(
+        &s,
+        "POST",
+        "/day-plans/:id/operations/:operation_id/recover",
+        json!({"id": PLAN, "operation_id": operation_of(&s)}),
+        Value::Null,
+    );
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(report["items"][0]["outcome"], "applied", "{report}");
+}

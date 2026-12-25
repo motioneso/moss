@@ -158,3 +158,63 @@ pub fn unpack(path: &Path, out: &Path, artifact: &Artifact) -> Result<()> {
     }
     Ok(())
 }
+
+/// Proofs for the state machine audit. Each ignored test fails while its finding is open.
+#[cfg(test)]
+mod state_machine_findings {
+    use super::*;
+
+    fn package(path: &Path) {
+        let build = serde_json::json!({"version": "2.0.0", "os": "linux", "arch": "x86_64"});
+        let mut tar = tar::Builder::new(fs::File::create(path).unwrap());
+        for (name, body) in [
+            ("build.json".to_owned(), build.to_string()),
+            (
+                format!("moss-db{}", std::env::consts::EXE_SUFFIX),
+                "database program".repeat(100),
+            ),
+            (
+                format!("moss-server{}", std::env::consts::EXE_SUFFIX),
+                "server program".repeat(100),
+            ),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(body.len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            tar.append_data(&mut header, name, body.as_bytes()).unwrap();
+        }
+        tar.finish().unwrap();
+    }
+
+    /// F-06-2: an unpack that stops part way leaves the version folder behind.
+    #[test]
+    #[ignore = "state machine audit finding F-06-2"]
+    fn a_release_can_be_unpacked_again_after_a_failed_try() {
+        let dir = tempfile::tempdir().unwrap();
+        let artifact = Artifact {
+            os: "linux".into(),
+            arch: "x86_64".into(),
+            version: "2.0.0".into(),
+            url: String::new(),
+            digest: String::new(),
+            size: 0,
+            schema_min: 0,
+            schema_max: 0,
+            notes: String::new(),
+        };
+        let good = dir.path().join("good.tar");
+        package(&good);
+        let control = unpack(&good, &dir.path().join("control"), &artifact);
+        assert!(control.is_ok(), "the package itself is good: {control:?}");
+
+        let cut = dir.path().join("cut.tar");
+        let bytes = fs::read(&good).unwrap();
+        fs::write(&cut, &bytes[..bytes.len() / 2]).unwrap();
+        let out = dir.path().join("versions");
+        assert!(unpack(&cut, &out, &artifact).is_err());
+
+        let retry = unpack(&good, &out, &artifact);
+        assert!(retry.is_ok(), "the release must be installable: {retry:?}");
+    }
+}

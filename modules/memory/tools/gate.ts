@@ -3,8 +3,11 @@ import { getMossDatabaseUrls } from "@moss/db";
 import { memoryControlArgs } from "./control-selection.js";
 if (process.env.JARVIS_GATE_RUN !== "1") throw new Error("Use verify-gate");
 const suites = ["db", "dashboard", "recording", "reembed", "account"];
+// These proofs fail while their bugs exist, so they run only when they are asked for by name.
+const findings = "state_machine_findings_c";
 const selected = process.env.MEMORY_SUITE;
-if (selected && !suites.includes(selected)) throw new Error("Unknown Memory test suite");
+if (selected && selected !== findings && !suites.includes(selected))
+  throw new Error("Unknown Memory test suite");
 // Preserve the existing multi-suite entry point, including test:rust-memory-recording.
 const requested = selected
   ? [selected]

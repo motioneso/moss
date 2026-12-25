@@ -72,3 +72,7 @@ path = "../tests/account.rs"
 [[test]]
 name = "chat"
 path = "../tests/chat.rs"
+
+[[test]]
+name = "state_machine_findings_c"
+path = "../tests/state_machine_findings_c.rs"

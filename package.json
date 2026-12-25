@@ -63,6 +63,7 @@
     "test:rust-proactive-server": "tsx rust-spike/module-host/tools/proactive-server-gate.ts",
     "test:rust-module-host": "bash rust-spike/module-host/tools/host-suite.sh && bash rust-spike/module-host/tools/gate.sh",
     "test:rust-module-host-database": "bash rust-spike/module-host/tools/gate.sh",
+    "test:rust-state-machines": "tsx rust-spike/module-host/tools/state-machines-gate.ts",
     "test:rust-proactive-feedback": "bash rust-spike/module-host/tools/proactive-feedback-gate.sh",
     "test:rust-proactive-settings": "bash rust-spike/module-host/tools/proactive-settings-gate.sh",
     "test:rust-heartbeat-settings": "bash rust-spike/module-host/tools/heartbeat-settings-gate.sh",
@@ -453,6 +454,7 @@
     "test:rust-phase6-local-isolation": "tsx rust-spike/module-host/tools/phase6-local-isolation-gate.ts",
     "test:rust-phase6-local-trust": "tsx rust-spike/module-host/tools/phase6-local-trust-gate.ts",
     "test:rust-phase6-registry-artifacts": "bash rust-spike/module-publisher/tools/artifacts-check.sh",
+    "test:rust-state-machines-accounts": "tsx rust-spike/safety-core/tools/state-machines-gate.ts",
     "test:rust-module-publisher": "bash rust-spike/module-publisher/tools/check.sh"
   },
   "dependencies": {
