@@ -122,15 +122,15 @@ pub fn verify_inspecting(
     result
 }
 
-/// True when the archive is gone, or was read in full and is not the recorded file. An archive
-/// that cannot be read is not known to be bad.
+/// True when the archive is gone, opens but cannot be read through, or is not the recorded file.
+/// An archive that cannot be opened is not known to be bad.
 fn archive_is_bad(instance: &Path, entry: &ledger::Entry) -> bool {
     let Ok(path) = ledger::archive_path(instance, &entry.id) else {
         return false;
     };
     match std::fs::File::open(path) {
-        Ok(mut file) => archive::copy_hashed(&mut file, &mut io::sink())
-            .is_ok_and(|(size, sha256)| size != entry.size || sha256 != entry.sha256),
+        Ok(mut file) => !archive::copy_hashed(&mut file, &mut io::sink())
+            .is_ok_and(|(size, sha256)| size == entry.size && sha256 == entry.sha256),
         Err(error) => error.kind() == io::ErrorKind::NotFound,
     }
 }

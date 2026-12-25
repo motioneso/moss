@@ -118,6 +118,10 @@ fn a_check_that_could_not_run_does_not_cost_the_only_verified_backup() {
     let archive = ledger::archive_path(root.path(), "good").unwrap();
     assert!(archive.to_string_lossy().ends_with(ARCHIVE_SUFFIX));
     fs::set_permissions(&archive, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::File::open(&archive).is_ok() {
+        // Root reads any file, so this failure cannot be staged.
+        return;
+    }
     let scratch = tempfile::tempdir().unwrap();
     let check = moss_backup::drill::verify(root.path(), &bundle, "good", scratch.path(), None);
     let error = check
@@ -177,4 +181,21 @@ fn a_changed_or_missing_archive_loses_its_verified_mark() {
         assert!(!entry(root.path(), id).verified, "{id}");
         assert!(entry(root.path(), id).verify_failed, "{id}");
     }
+}
+
+/// F-07-9: a file that opens but cannot be read through cannot be restored from.
+#[cfg(unix)]
+#[test]
+fn an_archive_that_cannot_be_read_through_loses_its_verified_mark() {
+    let root = tempfile::tempdir().unwrap();
+    add_backup(root.path(), "unreadable", 100 * DAY, true);
+    let archive = ledger::archive_path(root.path(), "unreadable").unwrap();
+
+    // A directory opens like a file and fails on the first read.
+    fs::remove_file(&archive).unwrap();
+    fs::create_dir(&archive).unwrap();
+
+    check(root.path(), "unreadable");
+    assert!(!entry(root.path(), "unreadable").verified);
+    assert!(entry(root.path(), "unreadable").verify_failed);
 }
