@@ -125,3 +125,29 @@ fn a_stop_after_the_key_is_stored_loses_nothing() {
     unwrap_with_master(&read_bundle(root).unwrap(), &master)
         .expect("the stored key must still open the bundle on disk");
 }
+
+#[test]
+fn a_key_file_left_by_a_stopped_setup_is_reused_safely() {
+    use keystore::custody::{write_key_file, KeyFileStore, MasterKey};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("instance");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("credentials.json"), b"{}").unwrap();
+    let key_file = dir.path().join("master.key");
+    let mut store = KeyFileStore::new(key_file.clone());
+
+    // A setup that stopped after saving its key leaves a key file and no bundle.
+    write_key_file(&key_file, &MasterKey::generate()).unwrap();
+    prepare_instance(&root, &mut store, "headless")
+        .map(|_| ())
+        .unwrap();
+
+    // A second attempt saves the same key over the existing file.
+    let first = std::fs::read(&key_file).unwrap();
+    let prepared = prepare_instance(&root, &mut store, "headless").unwrap();
+    assert_eq!(std::fs::read(&key_file).unwrap(), first);
+    prepared
+        .commit_with(&mut store, "headless")
+        .map(|_| ())
+        .unwrap();
+}
