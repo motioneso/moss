@@ -52,3 +52,7 @@ path = "../tests/cooking.rs"
 [[test]]
 name = "arrange"
 path = "../tests/arrange.rs"
+
+[[test]]
+name = "safety_checks"
+path = "../tests/safety_checks.rs"
