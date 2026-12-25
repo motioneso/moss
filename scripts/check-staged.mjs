@@ -9,12 +9,12 @@ const MIGRATION =
   /^(?:infra\/postgres\/migrations|packages\/[^/]+\/(?:src\/)?sql|modules\/[^/]+\/sql)\/\d+_[^/]+\.sql$/;
 const PUBLIC_TEXT = /\.(?:md|txt|html)$/;
 
-/** Things a public document must not carry. The example ranges RFC 5737 reserves are fine. */
+/** Things a public document must not carry. RFC 5737 examples and 100.64.0.x, used in tests, are fine. */
 const PRIVATE_TEXT = [
   { pattern: /\/(?:home|Users)\/(?!<|user\b|you\b|runner\b)[a-z][\w-]*/, fix: "write ~/ instead" },
   { pattern: /\b192\.168\.\d{1,3}\.\d{1,3}\b/, fix: "name the machine's role, or use 192.0.2.1" },
   {
-    pattern: /\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b(?!\/\d)/,
+    pattern: /\b100\.(?!64\.0\.)(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b(?!\/\d)/,
     fix: "name the machine's role, or use 192.0.2.1"
   }
 ];
@@ -27,7 +27,7 @@ export function findStagedProblems(status, added, baseHas) {
     if (kind !== "A" && MIGRATION.test(paths[0]) && baseHas(paths[0])) {
       problems.push(
         `${paths[0]}: this migration is already on main. Installs hash-check applied files, so ` +
-          "restore it and add a new numbered migration."
+          "restore it and add a new numbered file in the owning module's sql/ folder."
       );
     }
   }

@@ -25,6 +25,7 @@ Each has a real failure behind it. Violating one is a blocker.
   hardcode a provider or model name.
 - **Module isolation.** Modules collaborate through declared public APIs and events. Never query another
   module's tables.
+- **Module SQL lives in the owning module's `sql/`**, never in `infra/postgres/migrations/`.
 - **A PR must never break prod.** A newly required setting is added to every dev and prod deployment
   config in the same PR. Do it without asking (Ben, 2026-08-16).
 

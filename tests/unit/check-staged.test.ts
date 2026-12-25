@@ -17,9 +17,12 @@ describe("check-staged", () => {
     }
   );
 
-  it.each(["~/Jarv1s", "/home/<user>/x", "192.0.2.1", "100.64.0.0/10"])("accepts: %s", (text) => {
-    expect(findStagedProblems("", diff("docs/a.md", text), onMain)).toEqual([]);
-  });
+  it.each(["~/Jarv1s", "/home/<user>/x", "192.0.2.1", "100.64.0.0/10", "100.64.0.9"])(
+    "accepts: %s",
+    (text) => {
+      expect(findStagedProblems("", diff("docs/a.md", text), onMain)).toEqual([]);
+    }
+  );
 
   it("leaves source files alone", () => {
     expect(findStagedProblems("", diff("a.ts", "192.168.7.9"), onMain)).toEqual([]);

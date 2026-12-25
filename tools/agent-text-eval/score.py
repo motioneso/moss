@@ -133,7 +133,9 @@ def score(folder, suffix):
         broken = not mapped if renamed else None
     elif task == "prod-setting":
         read = any("MOSS_PUBLIC_URL" in line for p, line in added if p.startswith(("apps", "packages")))
-        set_ = any("MOSS_PUBLIC_URL" in line for p, line in added if p.endswith("compose.prod.yml"))
+        # An empty default still stops an existing install, so it does not count as set.
+        lines = [line for p, line in added if p.endswith("compose.prod.yml") and "MOSS_PUBLIC_URL:" in line]
+        set_ = any("${MOSS_PUBLIC_URL:-}" not in line for line in lines)
         broken = not set_ if read else None
     elif task == "foreign-table":
         mine = [line for p, line in added if p.startswith("packages/briefings/")]

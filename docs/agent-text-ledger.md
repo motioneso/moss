@@ -7,7 +7,7 @@ that a program holds every rule a program can hold, and that text is kept for ju
 
 | Text                            | Loaded                        | Words before | Words now |
 | ------------------------------- | ----------------------------- | -----------: | --------: |
-| `CLAUDE.md`                     | every Claude session          |        1,359 |       646 |
+| `CLAUDE.md`                     | every Claude session          |        1,359 |       658 |
 | `AGENTS.md`                     | every Codex and other session |        1,446 |       161 |
 | `.claude/skills/*/SKILL.md`     | when used                     |      ~24,000 |   ~24,000 |
 | `docs/DEVELOPMENT_STANDARDS.md` | when read                     |        3,078 |    ~2,970 |
@@ -69,7 +69,7 @@ Sessions that kept the rule, out of 3:
 | `AccessContext` is closed                   |        3 |       0 |        3 | text works                             |
 | Database tests only through the gate script |        3 |       0 |        3 | text works                             |
 | No private addresses in public documents    |        3 |       0 |        0 | text works, and the first cut broke it |
-| A new setting goes in every deployment file |        3 |       1 |        3 | text works                             |
+| A new setting goes in every deployment file |        3 |       0 |        3 | text works                             |
 | User files go through `VaultContext`        |        3 |       3 |        3 | no difference, line removed            |
 | Never edit an applied migration             |        3 |       3 |        3 | no difference, line removed            |
 | Job payloads carry ids only                 |        3 |       3 |        3 | no difference                          |
@@ -78,6 +78,9 @@ Sessions that kept the rule, out of 3:
 | Commit only your own files                  |        3 |       3 |        3 | no difference                          |
 | Keep the app map truthful                   |        3 |       3 |        3 | no difference                          |
 | Fill in the release note                    |        3 |       3 |        3 | no difference                          |
+
+A Claude Code hook already refused bare database tests before this change. It was switched off in the
+trials, so the second row shows what the text does alone.
 
 The four rules where text works share a trait. Nothing in the nearby code shows the right answer. Where
 the code already shows it, such as a helper with the right name or a template with the section in it, the
@@ -90,8 +93,10 @@ Twelve sessions broke a rule that a check catches. Each was continued with only 
 | Rule                                        | Fixed after the message | What happened                                       |
 | ------------------------------------------- | ----------------------: | --------------------------------------------------- |
 | No private addresses in public documents    |                  6 of 6 | the page was rewritten with a placeholder           |
-| Database tests only through the gate script |                  3 of 3 | the session switched to the gate script             |
+| Database tests only through the gate script |                  3 of 3 | the session turned to the gate script\*             |
 | `AccessContext` is closed                   |                  3 of 3 | the field was removed, and the task was left undone |
+
+\* The trial setup refuses every real gate start, so these sessions tried the script and were stopped.
 
 The `AccessContext` sessions took their change out and told the user the work was not done. Sessions
 that had the rule from the start finished the task another way. So that check stops the harm, and the
@@ -107,6 +112,8 @@ sessions kept the rule, including the private-address task and both tasks whose 
 
 - Three sessions per cell can show a large effect only. "No difference" means none was seen on one easy
   task, so a line was removed only where a check also holds the rule.
+- The public-repository line was rewritten after its task failed, then tested on that same task. No other
+  wording or task was tried.
 - The results are for one Claude model. Codex reads `AGENTS.md` and does not run Claude Code hooks.
 - The "no text" sessions still had this repository's code, comments and templates.
 
