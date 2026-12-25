@@ -86,7 +86,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./rust-spike/portability/proof/windows-child.ps1 -BuildReport '.rust-locks/layout-build.jsonl' -TestTarget bundled_db -Filter 'supervisor_lock::tests' -ExpectedSummary 'test result: ok\. 8 passed; 0 failed; 0 ignored'
+          ./rust-spike/portability/proof/windows-child.ps1 -BuildReport '.rust-locks/layout-build.jsonl' -TestTarget bundled_db -Filter 'supervisor_lock::tests' -ExpectedSummary 'test result: ok\. 9 passed; 0 failed; 0 ignored'
       - name: Exercise Windows stop requests made at the same moment
         if: runner.os == 'Windows'
         shell: pwsh

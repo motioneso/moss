@@ -43,14 +43,21 @@ def server_web():
 
 def build_web():
     """The web app an installed server serves. Settings / Updates is one of its screens."""
+    env = dict(os.environ, CARGO_BUILD_JOBS='1', CARGO_PROFILE_DEV_DEBUG='0', CARGO_INCREMENTAL='0')
+
+    def run(*argv):
+        argv = list(map(str, argv))
+        print('COMMAND:', subprocess.list2cmdline(argv), flush=True)
+        subprocess.run(argv, env=env, check=True)
+
     cargo = ['cargo', '+1.95.0', 'build', '--locked', '--manifest-path']
-    command([*cargo, REPO / 'rust-spike/shell/Cargo.toml', '-p', 'moss-shell-ui', '--target', 'wasm32-unknown-unknown'])
-    command([*cargo, REPO / 'rust-spike/ui/bindgen/Cargo.toml'])
+    run(*cargo, REPO / 'rust-spike/shell/Cargo.toml', '-p', 'moss-shell-ui', '--target', 'wasm32-unknown-unknown')
+    run(*cargo, REPO / 'rust-spike/ui/bindgen/Cargo.toml')
     target, web = Path(os.environ['CARGO_TARGET_DIR']), server_web()
     shutil.rmtree(web, ignore_errors=True)
-    command([target / f'debug/ui-bindgen{EXE}', target / 'wasm32-unknown-unknown/debug/moss-shell-ui.wasm', web, 'app'])
-    command([sys.executable, REPO / 'rust-spike/shell/assets/build-assets.py', web])
-    command([sys.executable, REPO / 'rust-spike/module-ui/build-assets.py', web / 'module-shared'])
+    run(target / f'debug/ui-bindgen{EXE}', target / 'wasm32-unknown-unknown/debug/moss-shell-ui.wasm', web, 'app')
+    run(sys.executable, REPO / 'rust-spike/shell/assets/build-assets.py', web)
+    run(sys.executable, REPO / 'rust-spike/module-ui/build-assets.py', web / 'module-shared')
     shutil.copy2(REPO / 'rust-spike/shell/assets/index.html', web / 'index.html')
 
 

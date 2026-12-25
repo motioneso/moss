@@ -125,6 +125,16 @@ fn canonical_lock_is_released_after_supervisor_process_death() {
     drop((guard, layout));
 }
 
+#[test]
+fn a_new_supervisor_drops_a_stop_request_meant_for_an_earlier_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let layout = Layout::create(&temp.path().join("install")).unwrap();
+    crate::stop_request::write(&layout.run, std::process::id() as i32).unwrap();
+    let guard = lock(&layout).unwrap();
+    assert!(!layout.run.join(crate::stop_request::NAME).exists());
+    drop(guard);
+}
+
 /// `status` and `stop` hold a shared lock for a moment while they look for a supervisor.
 #[test]
 fn a_passing_status_check_does_not_stop_a_supervisor_from_starting() {

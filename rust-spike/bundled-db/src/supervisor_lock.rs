@@ -30,6 +30,9 @@ pub fn lock(layout: &Layout) -> Result<InstallLock, String> {
         }
         std::thread::sleep(Duration::from_millis(10));
     };
+    // A request already here was meant for an earlier supervisor. One for this supervisor can
+    // only come after its PID is published below.
+    let _ = std::fs::remove_file(layout.run.join(crate::stop_request::NAME));
     file.set_len(0)
         .and_then(|_| file.write_all(std::process::id().to_string().as_bytes()))
         .map_err(|e| format!("lock file: {e}"))?;
