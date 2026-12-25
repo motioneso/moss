@@ -3,6 +3,8 @@
 # Files that also have unstaged edits are only checked, so a partial stage is never widened.
 set -euo pipefail
 
+if [ -f scripts/check-staged.mjs ]; then node scripts/check-staged.mjs; fi
+
 prettier="node_modules/.bin/prettier"
 if [ ! -x "$prettier" ]; then
   echo "pre-commit: prettier is not installed, skipping formatting" >&2

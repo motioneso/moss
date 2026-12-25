@@ -222,32 +222,13 @@ feature does, and it will be rewritten.
 
 Agents working in this repository should keep project knowledge current while they work.
 
-Use CodeGraph for codebase navigation before making architectural claims or changing unfamiliar
-flows:
-
-```txt
-codegraph status .
-codegraph sync .
-```
-
-The CodeGraph index is local cache state and lives under `.codegraph/`, which is intentionally
-ignored by git. Do not commit CodeGraph database files. Run `codegraph sync .` after pulling changes
-or after making meaningful code edits so later agent queries see the current shape of the repo.
-
-Prefer CodeGraph MCP queries for:
-
-- understanding how a symbol, route, repository, module, or worker flow fits together
-- tracing callers/callees before refactors
-- checking impact before changing shared helpers, contracts, manifests, or data-context code
-- answering architecture questions that depend on current source code
-
 Use Hindsight for durable session knowledge that should survive beyond one chat. Turns are saved
 automatically; save deliberate notes with `hindsight_ingest_document`:
 
 - save decisions that affect future implementation choices
 - save architectural invariants that were clarified during the session
 - save lessons from debugging, verification failures, or release-hardening work
-- search memory (`hindsight_search_knowledge_pages`, then `hindsight_reflect`) before continuing old
+- search memory (`hindsight_search_pages`, then `hindsight_reflect`) before continuing old
   work, reviewing why code exists, or resuming a plan
 
 Do not save secrets, tokens, private user data, raw connector payloads, prompts containing private
