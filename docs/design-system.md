@@ -161,6 +161,7 @@ Page is bone paper, cards are warm white, one living accent (forest) plus decora
   | Lines inside one text block (eyebrow over title, title over meta) | `--space-1` 4px           |
   | Icon and its label; label and its control                         | `--space-2` 8px           |
   | Button, link or chip beside another, including wrapped rows       | `--space-2` 8px both ways |
+  | Date and events inside the month grid                             | 3px, so a day fits more   |
   | Button or control and the text block above or below it            | `--space-3` 12px          |
   | Separate blocks inside a section                                  | `--space-5` 20px          |
   | Sections                                                          | `--space-7` 32px          |
