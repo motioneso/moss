@@ -690,7 +690,13 @@ pub fn ChatDrawer(
                                     }
                                 >
                                     <p class="chatd-open__title">"What can I take" " " <span>"off your plate?"</span></p>
-                                    <ul class="chatd-open__starters" aria-label="Ways to start">
+                                    <ul
+                                        class="chatd-open__starters"
+                                        aria-label="Ways to start"
+                                        hidden=move || draft.with(|text| {
+                                            !text.trim().is_empty() && !STARTERS.contains(&text.as_str())
+                                        })
+                                    >
                                         {STARTERS.map(|text| view! {
                                             <li>
                                                 <button type="button" on:click=move |_| {

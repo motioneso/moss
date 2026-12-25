@@ -380,6 +380,7 @@ function render() {
     ? "No tasks match"
     : "Nothing on your plate";
   document.querySelector("#empty .jds-empty__actions").hidden = !narrowed;
+  document.querySelector("#empty .jds-empty").classList.toggle("jds-empty--page", !narrowed);
   const tracked = trackingNote(assistantTrackedCount(tasks), state.assistantName);
   $("tracking-note").textContent = tracked;
   show("tracking-note", tracked !== "");

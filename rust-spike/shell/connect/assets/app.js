@@ -368,7 +368,7 @@
               el(
                 "div",
                 { class: "connect-actions connect-actions--start" },
-                button("Retry", "primary", () => post({ do: "check-updates" }))
+                button("Try again", "primary", () => post({ do: "check-updates" }))
               )
             ]
           : [el("p", { role: "status" }, "Moss is up to date.")];

@@ -13,6 +13,13 @@ export const RUST_CHAT_FEATURES: readonly (AppMapItem & {
   },
   {
     moduleId: "core",
+    id: "rust-chat-starters",
+    runtime: "rust",
+    description:
+      "An empty chat with an AI connected asks What can I take off your plate? and offers three starters: What should I start with today?, What slipped this week? and Plan tomorrow with me. A starter fills the message box and sends nothing. The starters leave once you type a message of your own. With no AI connected, the empty chat says so and offers Connect an AI, which opens the AI settings."
+  },
+  {
+    moduleId: "core",
     id: "rust-chat-live-steps",
     runtime: "rust",
     description:

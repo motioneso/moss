@@ -259,7 +259,7 @@ export function mountSources({ api, store }) {
       actions.push(
         small(rebuilding ? "Checking" : "Rebuild", {
           "aria-label": `Rebuild ${source.label}`,
-          disabled: anyWorking(),
+          disabled: anyWorking() || editing,
           onClick: () =>
             run(`rebuild:${source.id}`, "Could not rebuild that source. Try again.", async () => {
               recipePreview = { sourceId: source.id, result: await api.previewRecipe(source.id) };
