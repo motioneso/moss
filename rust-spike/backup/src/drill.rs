@@ -78,7 +78,7 @@ impl<R: Read> Read for HashingReader<R> {
 
 /// Runs the drill for backup `id` under `scratch_parent`, then marks the ledger. A failed drill
 /// marks the backup unverified. An already verified backup keeps its mark unless its archive
-/// is gone or no longer matches the ledger.
+/// is gone, cannot be read through or no longer matches the ledger.
 pub fn verify(
     instance: &Path,
     bundle: &Bundle,

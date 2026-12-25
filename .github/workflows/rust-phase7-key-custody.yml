@@ -66,6 +66,9 @@ jobs:
           grep -q '.s.PGSQL.5432' "$RUNNER_TEMP/socket-negative.log"
       - name: Key custody unit tests
         run: cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p keystore --test custody -- --test-threads=1
+      - name: Key setup state proofs
+        if: runner.os != 'Windows'
+        run: cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p keystore --test state_machine_findings
       - name: Database supervisor custody tests
         if: runner.os != 'Windows'
         run: cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p bundled-db --lib custody_tests -- --test-threads=1
