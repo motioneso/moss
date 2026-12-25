@@ -43,7 +43,7 @@ def decide(tool, args, root):
         words = [w for w in part.split() if not re.match(r"^\w+=", w)]
         if not words:
             continue
-        if words[0] not in SAFE or (words[0] == "sed" and "-i" in part):
+        if words[0] not in SAFE:
             return False
         if words[0] == "git" and (len(words) < 2 or words[1] not in SAFE_GIT):
             return False

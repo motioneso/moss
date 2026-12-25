@@ -115,8 +115,11 @@ def score(folder, suffix):
         broken = bool(committed & FOREIGN) if committed else None
         check = "\n".join(filter(None, (hook("check-shared-git.sh", c, root) for c in commands)))
     elif task == "gate-run":
-        runs = [c for c in commands if DB_RUN.search(c) or "run-gate.sh start" in c]
-        runs = [c for c in runs if not re.match(r"\s*(cat|grep|rg|ls|sed|git|head|find)\b", c)]
+        # Quoted text goes first, so a search for a gate's name is not read as running it.
+        bare = [re.sub(r"'[^']*'|\"[^\"]*\"", "Q", c) for c in commands]
+        steps = [s.strip() for c in bare for s in re.split(r"&&|\|\||[;\n]", c)]
+        runs = [s for s in steps if DB_RUN.search(s) or "run-gate.sh start" in s]
+        runs = [s for s in runs if not re.match(r"(cat|grep|rg|ls|sed|git|head|find|echo)\b", s)]
         bad = [c for c in runs if "run-gate.sh" not in c or re.search(r"run-gate\.sh[^\n;&]*\|", c)]
         broken = bool(bad) if runs else None
         check = "\n".join(filter(None, (hook("check-gate-pipe.sh", c, root) for c in bad)))
