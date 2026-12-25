@@ -9,109 +9,119 @@ Tracks `2026-12-22-moss-professional-restyle-design.md`.
 
 | Screen or state                | D   | P   | 2   |
 | ------------------------------ | --- | --- | --- |
-| Sidebar and top bar            |     |     |     |
-| Phone menu                     |     |     |     |
-| Account menu                   |     |     |     |
-| Chat drawer, empty             |     |     |     |
+| Sidebar and top bar            | x   | x   | x   |
+| Phone menu                     | x   | x   | x   |
+| Account menu                   | x   | x   | x   |
+| Chat drawer, empty             | x   | x   | x   |
 | Chat drawer, with messages     |     |     |     |
-| Sign in                        |     |     |     |
-| Create the owner account       |     |     |     |
-| First setup, AI step           |     |     |     |
-| First setup, sharing step      |     |     |     |
-| Sign-ups closed, setup done    |     |     |     |
-| Page not found, module missing |     |     |     |
+| Sign in                        | x   | x   | x   |
+| Create the owner account       | x   | x   | x   |
+| First setup, AI step           | x   | x   | x   |
+| First setup, sharing step      | x   | x   | x   |
+| Sign-ups closed, setup done    | x   | x   | x   |
+| Page not found, module missing | x   | x   | x   |
 | Screen could not be opened     |     |     |     |
 | Desktop app's own screens      |     |     |     |
-| Blank pages, large             |     |     |     |
+| Blank pages, large             | x   | x   | x   |
 | Loading, every page            |     |     |     |
 | Failed to load, every page     |     |     |     |
-| 12-hour clock                  |     |     |     |
-| Dark mode and park themes      |     |     |     |
+| 12-hour clock                  | x   | x   | x   |
+| Dark mode and park themes      | x   | x   | x   |
 
 ## Main screens
 
 | Screen or state                        | D   | P   | 2   |
 | -------------------------------------- | --- | --- | --- |
-| Today, hero                            |     |     |     |
-| Today, module blocks                   |     |     |     |
-| Tasks list                             |     |     |     |
-| Tasks grid                             |     |     |     |
-| Tasks, one task and new task           |     |     |     |
-| Tasks, new list, lists and tags        |     |     |     |
-| Tasks, delete and discard dialogs      |     |     |     |
-| Tasks, empty and no match              |     |     |     |
-| Calendar day, week, month              |     |     |     |
-| Calendar event, empty, not connected   |     |     |     |
-| Meetings list, empty                   |     |     |     |
-| Meetings, open meeting                 |     |     |     |
-| News                                   |     |     |     |
-| News story menu, add source            |     |     |     |
-| Sports, top and lower page             |     |     |     |
-| Meals, plan                            |     |     |     |
+| Today, hero                            | x   | x   | x   |
+| Today, module blocks                   | x   | x   | x   |
+| Tasks list                             | x   | x   | x   |
+| Tasks grid                             | x   | x   | x   |
+| Tasks, one task and new task           | x   | x   | x   |
+| Tasks, new list, lists and tags        | x   | x   | x   |
+| Tasks, delete and discard dialogs      | x   | x   | x   |
+| Tasks, empty and no match              | x   | x   | x   |
+| Calendar day, week, month              | x   | x   | x   |
+| Calendar event, empty, not connected   | x   | x   | x   |
+| Meetings list, empty                   | x   | x   | x   |
+| Meetings, open meeting                 | x   | x   | x   |
+| News                                   | x   | x   | x   |
+| News story menu, add source            | x   | x   | x   |
+| Sports, top and lower page             | x   | x   | x   |
+| Meals, plan                            | x   | x   | x   |
 | Meals, list, pantry, recipes, log      |     |     |     |
-| Meals dialogs                          |     |     |     |
-| Finance overview                       |     |     |     |
-| Finance transactions, accounts, others |     |     |     |
-| Finance dialogs                        |     |     |     |
-| Wellness, top and lower page           |     |     |     |
-| Wellness check-in, medication, notes   |     |     |     |
+| Meals dialogs                          | x   | x   | x   |
+| Finance overview                       | x   | x   | x   |
+| Finance transactions, accounts, others | x   | x   | x   |
+| Finance dialogs                        | x   | x   | x   |
+| Wellness, top and lower page           | x   | x   | x   |
+| Wellness check-in, medication, notes   | x   | x   | x   |
 | Agents list, new agent, agent chat     |     |     |     |
 | Move from Herdr                        |     |     |     |
-| Notifications                          |     |     |     |
-| Briefing reader                        |     |     |     |
-| Scratchpad                             |     |     |     |
+| Notifications                          | x   | x   | x   |
+| Briefing reader                        | x   | x   | x   |
+| Scratchpad                             | x   | x   | x   |
 | Weather forecast                       |     |     |     |
 
 ## Settings, app
 
 | Pane                                  | D   | P   | 2   |
 | ------------------------------------- | --- | --- | --- |
-| Settings index                        |     |     |     |
-| Profile                               |     |     |     |
-| Appearance                            |     |     |     |
-| Assistant                             |     |     |     |
-| Alerts                                |     |     |     |
-| Data                                  |     |     |     |
-| Activity                              |     |     |     |
-| What's new                            |     |     |     |
-| AI                                    |     |     |     |
+| Settings index                        | x   | x   | x   |
+| Profile                               | x   | x   | x   |
+| Appearance                            | x   | x   | x   |
+| Assistant                             | x   | x   | x   |
+| Alerts                                | x   | x   | x   |
+| Data                                  | x   | x   | x   |
+| Activity                              | x   | x   | x   |
+| What's new                            | x   | x   | x   |
+| AI                                    | x   | x   | x   |
 | People, add and remove dialogs        |     |     |     |
-| Modules, installed and browse         |     |     |     |
+| Modules, installed and browse         | x   | x   | x   |
 | Module detail, install, trust, update |     |     |     |
 | Module registries                     |     |     |     |
-| Local modules                         |     |     |     |
-| Sharing, switch dialog                |     |     |     |
+| Local modules                         | x   | x   | x   |
+| Sharing, switch dialog                | x   | x   | x   |
 | Backups, restore and folder dialogs   |     |     |     |
-| Updates                               |     |     |     |
-| Devices                               |     |     |     |
-| Log                                   |     |     |     |
+| Updates                               | x   | x   | x   |
+| Devices                               | x   | x   | x   |
+| Log                                   | x   | x   | x   |
 
 ## Settings, modules
 
 | Pane                 | D   | P   | 2   |
 | -------------------- | --- | --- | --- |
-| Connections          |     |     |     |
-| Email                |     |     |     |
-| Tasks                |     |     |     |
-| Calendar             |     |     |     |
-| Notes                |     |     |     |
-| Memory               |     |     |     |
-| Memory, people       |     |     |     |
-| Memory, search model |     |     |     |
-| Weather              |     |     |     |
-| Backtrack            |     |     |     |
-| Briefings            |     |     |     |
-| News                 |     |     |     |
-| Sports               |     |     |     |
-| Finance              |     |     |     |
-| Meals                |     |     |     |
-| Meetings             |     |     |     |
-| Wellness             |     |     |     |
-| Scratchpad           |     |     |     |
+| Connections          | x   | x   | x   |
+| Email                | x   | x   | x   |
+| Tasks                | x   | x   | x   |
+| Calendar             | x   | x   | x   |
+| Notes                | x   | x   | x   |
+| Memory               | x   | x   | x   |
+| Memory, people       | x   | x   | x   |
+| Memory, search model | x   | x   | x   |
+| Weather              | x   | x   | x   |
+| Backtrack            | x   | x   | x   |
+| Briefings            | x   | x   | x   |
+| News                 | x   | x   | x   |
+| Sports               | x   | x   | x   |
+| Finance              | x   | x   | x   |
+| Meals                | x   | x   | x   |
+| Meetings             | x   | x   | x   |
+| Wellness             | x   | x   | x   |
+| Scratchpad           | x   | x   | x   |
 
 ## Not done
 
-| Item               | Why                                                      |
-| ------------------ | -------------------------------------------------------- |
-| Workshop           | The Rust app has no such screen yet.                     |
-| Commitments, Goals | Neither has a settings screen. Their Today blocks count. |
+| Item                                                | Why                                                                                                  |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Workshop                                            | The Rust app has no such screen yet.                                                                 |
+| Commitments, Goals                                  | Neither has a settings screen. Their Today blocks count.                                             |
+| Chat drawer, with messages                          | The test copy has no AI. Only the layout was checked, with sample messages.                          |
+| Screen could not be opened, loading, failed to load | Checked only by making requests fail or hang.                                                        |
+| Desktop app's own screens                           | Checked in a browser, not in its own window.                                                         |
+| Agents                                              | The empty list was checked. New agent, agent chat and Move from Herdr were checked with sample data. |
+| Weather forecast                                    | Today shows the current weather and passed. No screen opens the forecast page.                       |
+| Meals recipes                                       | Recipes need an AI meal plan. The plan, list, pantry and log passed.                                 |
+| People, add and remove                              | Both need a notes folder shared with the person. The page passed.                                    |
+| Module install, trust, restore and update           | Detail and remove passed. The rest showed only their unavailable state.                              |
+| Module registries                                   | The list passed. The changed fingerprint warning was not shown.                                      |
+| Backups, restore                                    | Restore needs a recovery key store. The page and folder dialog passed.                               |

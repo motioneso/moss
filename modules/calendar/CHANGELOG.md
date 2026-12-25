@@ -4,6 +4,7 @@
 
 - The Calendar screen, event details and settings share the app's page layout. The week fits a phone without scrolling sideways, and an empty calendar offers a way to connect one.
 - The day plan on Today lines up times, titles and open time, and marks events, tasks and suggestions by shape.
+- All-day events lead the day plan on every date they cover. They used to appear as timed rows, a day early in US time zones.
 
 ## 0.35.4
 
