@@ -22,23 +22,33 @@ const READER_WAIT: Duration = Duration::from_secs(2);
 pub fn lock(layout: &Layout) -> Result<InstallLock, String> {
     let clock = Instant::now();
     let mut file = loop {
-        let mut file = layout
-            .open_supervisor_lock()
-            .map_err(|e| format!("lock file: {e}"))?;
-        if portability::file_lock::try_exclusive(&file).map_err(|e| format!("lock file: {e}"))? {
+        if let Some(file) = try_lock(layout)? {
             break file;
         }
-
-        // `status` and `stop` share the lock for a moment to look for a supervisor. A shared
-        // lock succeeds beside them and fails beside a supervisor.
-        let only_readers =
-            portability::file_lock::try_shared(&file).map_err(|e| format!("lock file: {e}"))?;
-        if only_readers && clock.elapsed() < READER_WAIT {
-            drop(file);
-            std::thread::sleep(Duration::from_millis(10));
-            continue;
+        if clock.elapsed() > READER_WAIT {
+            return Err("lock file: status checks kept it busy".into());
         }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    file.set_len(0)
+        .and_then(|_| file.write_all(std::process::id().to_string().as_bytes()))
+        .map_err(|e| format!("lock file: {e}"))?;
+    Ok(InstallLock {
+        _file: file,
+        _layout: layout.clone(),
+    })
+}
 
+/// `None` means the lock is held only by `status` or `stop`, which share it for a moment to look
+/// for a supervisor. A shared lock succeeds beside them and fails beside a supervisor.
+fn try_lock(layout: &Layout) -> Result<Option<File>, String> {
+    let mut file = layout
+        .open_supervisor_lock()
+        .map_err(|e| format!("lock file: {e}"))?;
+    if !portability::file_lock::try_exclusive(&file).map_err(|e| format!("lock file: {e}"))? {
+        if portability::file_lock::try_shared(&file).map_err(|e| format!("lock file: {e}"))? {
+            return Ok(None);
+        }
         let mut holder = String::new();
         let _ = (&mut file).take(32).read_to_string(&mut holder);
         // A lock file is not an authenticated message. Only include a numeric PID in errors.
@@ -48,14 +58,8 @@ pub fn lock(layout: &Layout) -> Result<InstallLock, String> {
             pid.map(|pid| pid.to_string())
                 .unwrap_or_else(|| "unknown".into())
         ));
-    };
-    file.set_len(0)
-        .and_then(|_| file.write_all(std::process::id().to_string().as_bytes()))
-        .map_err(|e| format!("lock file: {e}"))?;
-    Ok(InstallLock {
-        _file: file,
-        _layout: layout.clone(),
-    })
+    }
+    Ok(Some(file))
 }
 
 impl InstallLock {

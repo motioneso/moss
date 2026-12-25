@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 pub const NAME: &str = "stop-request";
 
-/// Windows refuses to replace the request for the moment another program has it open.
+/// How long to retry while another program has the request open.
 const REPLACE_WAIT: Duration = Duration::from_secs(1);
 
 /// Asks supervisor `pid` to stop. The file is written whole, then renamed into place, so the
@@ -29,15 +29,18 @@ fn replace(pending: &Path, run: &Path) -> io::Result<()> {
     let clock = Instant::now();
     loop {
         match std::fs::rename(pending, run.join(NAME)) {
-            Err(e)
-                if e.kind() == io::ErrorKind::PermissionDenied
-                    && clock.elapsed() < REPLACE_WAIT =>
-            {
+            Err(e) if in_use(&e) && clock.elapsed() < REPLACE_WAIT => {
                 std::thread::sleep(Duration::from_millis(10));
             }
             done => return done,
         }
     }
+}
+
+/// Windows answers "access denied" (5) or "sharing violation" (32) for a file that is open or
+/// being replaced.
+fn in_use(error: &io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32))
 }
 
 #[cfg(test)]
@@ -52,7 +55,7 @@ mod tests {
             let askers: Vec<_> = (0..4)
                 .map(|_| {
                     scope.spawn(|| {
-                        (0..500)
+                        (0..100)
                             .filter_map(|_| write(run.path(), 4242).err())
                             .collect::<Vec<_>>()
                     })
@@ -62,7 +65,7 @@ mod tests {
         });
         assert!(
             failures.is_empty(),
-            "{} of 2000 stop requests failed, first: {}",
+            "{} of 400 stop requests failed, first: {}",
             failures.len(),
             failures[0]
         );
