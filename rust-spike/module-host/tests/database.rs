@@ -46,6 +46,7 @@ fn a_postgres_catalog_and_real_sample_install() {
     };
     catalog.commit(0, &state).unwrap();
     assert!(catalog.commit(0, &state).is_err());
+    a_settled_load_waits_for_a_commit_in_flight(&runtime, &catalog);
     let data = tempfile::tempdir().unwrap();
     let registry = tempfile::tempdir().unwrap();
     let keys = common::Keys::new();
@@ -1078,4 +1079,34 @@ fn bootstrap_sql(rt: &tokio::runtime::Runtime, sql: &'static str, key: String) -
             db.execute(sql, &[&key]).await.unwrap()
         }
     })
+}
+
+/// The server can still be saving a change when its client has lost the connection.
+fn a_settled_load_waits_for_a_commit_in_flight(
+    rt: &tokio::runtime::Runtime,
+    catalog: &Arc<PostgresCatalog>,
+) {
+    let db = rt.block_on(async {
+        let url = std::env::var("JS43_BOOTSTRAP_URL").unwrap();
+        let (db, connection) = tokio_postgres::connect(&url, NoTls).await.unwrap();
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        db.batch_execute(
+            "BEGIN;
+             SELECT pg_advisory_xact_lock(hashtext('moss:module-catalog'));
+             UPDATE moss_modules.catalog
+             SET revision=2, state=jsonb_set(state,'{revision}','2')",
+        )
+        .await
+        .unwrap();
+        db
+    });
+    assert_eq!(catalog.load().unwrap().revision, 1);
+    let reader = catalog.clone();
+    let settled = std::thread::spawn(move || reader.load_settled().unwrap().revision);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!settled.is_finished());
+    rt.block_on(db.batch_execute("COMMIT")).unwrap();
+    assert_eq!(settled.join().unwrap(), 2);
 }

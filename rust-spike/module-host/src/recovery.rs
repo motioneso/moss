@@ -23,6 +23,22 @@ struct Journal {
     before: State,
     target: Option<String>,
 }
+impl Journal {
+    /// Whether the saved catalog holds this change.
+    fn committed(&self, current: &State) -> bool {
+        current.revision == self.before.revision + 1
+            && match &self.target {
+                Some(digest) => current
+                    .installed
+                    .get(&self.module)
+                    .is_some_and(|m| &m.digest == digest),
+                None => {
+                    !current.installed.contains_key(&self.module)
+                        && !current.retained.contains_key(&self.module)
+                }
+            }
+    }
+}
 impl Installer {
     /// The caller holds the startup disk fence; no guest or worker can run yet.
     pub(crate) fn apply_cached_revocations(&self) -> Result<()> {
@@ -35,16 +51,32 @@ impl Installer {
         self.reconcile_runtime(&state)
     }
 
-    pub(crate) fn begin_change(
-        &self,
-        id: &str,
-        snapshot: &str,
-        target: Option<String>,
-    ) -> Result<()> {
+    /// Pauses jobs, takes a snapshot and opens the journal. No data has changed when a step
+    /// fails, so the module goes back to its saved state.
+    pub(crate) fn open_change(&self, id: &str, target: Option<String>) -> Result<()> {
         ensure!(
             !self.root.path().join("operation.json").exists(),
             "A module change needs recovery first"
         );
+        let opened = (|| {
+            self.lifecycle.pause_jobs(id)?;
+            let snapshot = self.lifecycle.snapshot(id)?;
+            self.begin_change(id, &snapshot, target)
+        })();
+        opened.map_err(|error: anyhow::Error| {
+            let resumed = self.clear_journal().and_then(|()| {
+                self.reconcile_module_runtime(id, self.catalog.load()?.installed.get(id))
+            });
+            match resumed {
+                Ok(()) => error,
+                Err(resume) => {
+                    error.context(format!("Resuming the queue remains pending: {resume}"))
+                }
+            }
+        })
+    }
+
+    fn begin_change(&self, id: &str, snapshot: &str, target: Option<String>) -> Result<()> {
         let before = self.catalog.load()?;
         let now = Utc::now();
         let meta = Snapshot {
@@ -89,29 +121,48 @@ impl Installer {
         )?;
         sync_directory(self.root.path())
     }
-    pub(crate) fn complete_change(
-        &self,
-        id: &str,
-        snapshot: &str,
-        result: Result<()>,
-    ) -> Result<()> {
-        let mut errors = Vec::new();
-        if let Err(error) = &result {
-            errors.push(format!("Module change failed: {error}"));
-            if let Err(restore) = self.lifecycle.restore(id, snapshot) {
-                errors.push(format!("Recovery remains pending: {restore}"));
-                // Keep jobs fenced when data recovery is incomplete.
-                return Err(anyhow::anyhow!(errors.join("; ")));
+    /// Ends an open change. An error can arrive after the catalog saved the change, so the
+    /// catalog decides whether the change stands or the snapshot returns.
+    pub(crate) fn complete_change(&self, id: &str, result: Result<()>) -> Result<()> {
+        let Err(error) = result else {
+            self.reconcile_module_runtime(id, self.catalog.load()?.installed.get(id))
+                .context("Resuming the queue remains pending")?;
+            return self.clear_journal();
+        };
+        match self.settle_journal() {
+            Ok(Some(true)) => Ok(()),
+            Ok(_) => Err(error),
+
+            // The open journal keeps calls and jobs fenced until recovery succeeds.
+            Err(pending) => Err(anyhow::anyhow!(
+                "Module change failed: {error}; Recovery remains pending: {pending}"
+            )),
+        }
+    }
+
+    /// Ends a removal which keeps its data. It has no snapshot, so only the catalog can have
+    /// changed.
+    pub(crate) fn complete_removal(&self, id: &str, before: u64, result: Result<()>) -> Result<()> {
+        let Err(error) = result else {
+            return self.lifecycle.resume_jobs(id);
+        };
+        let settled = self.catalog.load_settled().and_then(|state| {
+            self.reconcile_module_runtime(id, state.installed.get(id))?;
+            Ok(state)
+        });
+        match settled {
+            Ok(state)
+                if state.revision == before + 1
+                    && !state.installed.contains_key(id)
+                    && state.retained.contains_key(id) =>
+            {
+                Ok(())
+            }
+            Ok(_) => Err(error),
+            Err(resume) => {
+                Err(error.context(format!("Resuming the queue remains pending: {resume}")))
             }
         }
-        if let Err(error) =
-            self.reconcile_module_runtime(id, self.catalog.load()?.installed.get(id))
-        {
-            errors.push(format!("Resuming the queue remains pending: {error}"));
-            return Err(anyhow::anyhow!(errors.join("; ")));
-        }
-        self.clear_journal()?;
-        result
     }
     fn clear_journal(&self) -> Result<()> {
         let path = self.root.path().join("operation.json");
@@ -123,9 +174,14 @@ impl Installer {
     }
     /// Called under the data-folder lock before startup accepts any guest calls.
     pub(crate) fn recover_locked(&self) -> Result<()> {
+        self.settle_journal().map(drop)
+    }
+    /// Settles an open journal from the saved catalog. Returns whether the change committed,
+    /// or `None` without a journal. Data stays untouched while the catalog cannot answer.
+    fn settle_journal(&self) -> Result<Option<bool>> {
         let bytes = match self.root.read("operation.json") {
             Ok(bytes) => bytes,
-            Err(vault::VaultError::NotFound(_)) => return Ok(()),
+            Err(vault::VaultError::NotFound(_)) => return Ok(None),
             Err(e) => return Err(e.into()),
         };
         let journal: Journal = serde_json::from_slice(&bytes)?;
@@ -134,18 +190,8 @@ impl Installer {
                 && uuid::Uuid::parse_str(&journal.snapshot).is_ok(),
             "Invalid lifecycle journal"
         );
-        let current = self.catalog.load()?;
-        let committed = current.revision == journal.before.revision + 1
-            && match &journal.target {
-                Some(digest) => current
-                    .installed
-                    .get(&journal.module)
-                    .is_some_and(|m| &m.digest == digest),
-                None => {
-                    !current.installed.contains_key(&journal.module)
-                        && !current.retained.contains_key(&journal.module)
-                }
-            };
+        let current = self.catalog.load_settled()?;
+        let committed = journal.committed(&current);
         ensure!(
             committed || current.revision == journal.before.revision,
             "The catalog changed while recovery was pending; keep this module fenced"
@@ -155,7 +201,8 @@ impl Installer {
             self.lifecycle.restore(&journal.module, &journal.snapshot)?;
         }
         self.reconcile_module_runtime(&journal.module, current.installed.get(&journal.module))?;
-        self.clear_journal()
+        self.clear_journal()?;
+        Ok(Some(committed))
     }
     /// Finish recovery before a service reports a failed change. Leave the journal intact
     /// when recovery is still unavailable so the next trusted child can try again.
@@ -402,18 +449,7 @@ impl Installer {
         {
             module.disabled = current.disabled.clone();
         }
-        self.lifecycle.pause_jobs(&snapshot.module)?;
-        let backup = match self.lifecycle.snapshot(&snapshot.module) {
-            Ok(s) => s,
-            Err(e) => {
-                self.reconcile_module_runtime(
-                    &snapshot.module,
-                    self.catalog.load()?.installed.get(&snapshot.module),
-                )?;
-                return Err(e);
-            }
-        };
-        self.begin_change(&snapshot.module, &backup, Some(module.digest.clone()))?;
+        self.open_change(&snapshot.module, Some(module.digest.clone()))?;
         let outcome = (|| {
             self.lifecycle.restore(&snapshot.module, &snapshot.id)?;
             let package = self.read_package_trusted(&module.digest)?;
@@ -425,7 +461,7 @@ impl Installer {
             state.revision += 1;
             self.catalog.commit(revision, &state)
         })();
-        self.complete_change(&snapshot.module, &backup, outcome)
+        self.complete_change(&snapshot.module, outcome)
     }
 }
 pub(crate) fn sync_tree(path: &std::path::Path) -> Result<()> {

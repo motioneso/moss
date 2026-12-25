@@ -57,6 +57,10 @@ pub struct Installed {
 pub trait CatalogStore: Send + Sync {
     fn load(&self) -> Result<State>;
     fn commit(&self, expected: u64, next: &State) -> Result<()>;
+    /// Loads the state after any commit whose reply was lost has landed or failed.
+    fn load_settled(&self) -> Result<State> {
+        self.load()
+    }
 }
 /// This trusted service composes existing queue and migration services with the host. A
 /// module can never obtain it through the guest linker. A snapshot precedes any data change.
@@ -709,20 +713,8 @@ impl Installer {
                 "Type the module name to delete every account's data"
             );
         }
-        self.lifecycle.pause_jobs(id)?;
-        let snapshot = if delete_data.is_some() {
-            match self.lifecycle.snapshot(id) {
-                Ok(snapshot) => Some(snapshot),
-                Err(error) => {
-                    self.reconcile_module_runtime(id, self.catalog.load()?.installed.get(id))?;
-                    return Err(error);
-                }
-            }
-        } else {
-            None
-        };
-        if let Some(snapshot) = &snapshot {
-            self.begin_change(id, snapshot, None)?;
+        if delete_data.is_some() {
+            self.open_change(id, None)?;
         }
         let outcome = (|| -> Result<()> {
             if delete_data.is_some() {
@@ -730,6 +722,7 @@ impl Installer {
                 self.lifecycle.purge(id)?;
                 state.retained.remove(id);
             } else {
+                self.lifecycle.pause_jobs(id)?;
                 let mut retained = module.clone();
                 retained.pin = None;
                 state.retained.insert(id.into(), retained);
@@ -739,11 +732,10 @@ impl Installer {
             self.catalog.commit(revision, &state)?;
             Ok(())
         })();
-        if let Some(snapshot) = &snapshot {
-            self.complete_change(id, snapshot, outcome)?;
+        if delete_data.is_some() {
+            self.complete_change(id, outcome)?;
         } else {
-            outcome?;
-            self.lifecycle.resume_jobs(id)?;
+            self.complete_removal(id, revision, outcome)?;
         }
         match self.root.subdir("installed")?.subdir(id) {
             Ok(path) => {

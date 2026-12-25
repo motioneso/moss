@@ -39,6 +39,16 @@ impl PostgresCatalog {
         self.codec = crate::catalog_storage::Codec::new(cipher);
         self
     }
+    async fn read(cx: &DataContext, codec: &crate::catalog_storage::Codec) -> Result<State> {
+        let row = cx
+            .db()
+            .query_opt("SELECT state FROM moss_modules.catalog WHERE id=true", &[])
+            .await?;
+        match row {
+            Some(row) => codec.decode(row.get(0)),
+            None => Ok(State::default()),
+        }
+    }
     async fn context(&self) -> Result<DataContext> {
         let cx = DataContext::open(&self.database, &self.access)
             .await
@@ -66,14 +76,27 @@ impl CatalogStore for PostgresCatalog {
     fn load(&self) -> Result<State> {
         wait_on(&self.runtime, async {
             let cx = self.context().await?;
-            let row = cx
-                .db()
-                .query_opt("SELECT state FROM moss_modules.catalog WHERE id=true", &[])
+            let state = Self::read(&cx, &self.codec).await?;
+            cx.commit()
+                .await
+                .map_err(|_| anyhow::anyhow!("Could not commit the configuration data context"))?;
+            Ok(state)
+        })
+    }
+    fn load_settled(&self) -> Result<State> {
+        wait_on(&self.runtime, async {
+            let cx = self.context().await?;
+            // `commit` holds this lock until its transaction ends, also after its client is gone.
+            cx.db()
+                .batch_execute("SET LOCAL lock_timeout='10s'")
                 .await?;
-            let state = match row {
-                Some(row) => self.codec.decode(row.get(0))?,
-                None => State::default(),
-            };
+            cx.db()
+                .query_one(
+                    "SELECT pg_advisory_xact_lock(hashtext('moss:module-catalog'))",
+                    &[],
+                )
+                .await?;
+            let state = Self::read(&cx, &self.codec).await?;
             cx.commit()
                 .await
                 .map_err(|_| anyhow::anyhow!("Could not commit the configuration data context"))?;
