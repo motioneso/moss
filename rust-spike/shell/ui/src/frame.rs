@@ -514,6 +514,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                                         let current = path.get();
                                         current == p
                                             || (p == "/agents" && current.starts_with("/agents/"))
+                                            || (p == "/today" && current == BRIEFING)
                                             || (p == "/settings" && in_settings(&current))
                                     }
                                 };
@@ -748,10 +749,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
 
 /// The account menu. Settings panes (data, sharing, backups, updates) open from inside Settings.
 fn account_items(in_app: bool) -> Vec<(&'static str, &'static str)> {
-    let mut items = vec![
-        ("Notifications", "/notifications"),
-        ("Settings", "/settings"),
-    ];
+    let mut items = vec![("Settings", "/settings")];
     if in_app {
         items.push(("Switch server", "moss-app://servers"));
     }
@@ -787,14 +785,14 @@ mod tests {
     }
 
     #[test]
-    fn account_menu_holds_only_notifications_settings_and_switch_server() {
+    fn account_menu_holds_only_settings_and_switch_server() {
         let labels = |app| {
             account_items(app)
                 .into_iter()
                 .map(|i| i.0)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(labels(false), ["Notifications", "Settings"]);
-        assert_eq!(labels(true), ["Notifications", "Settings", "Switch server"]);
+        assert_eq!(labels(false), ["Settings"]);
+        assert_eq!(labels(true), ["Settings", "Switch server"]);
     }
 }

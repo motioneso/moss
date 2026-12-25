@@ -314,7 +314,7 @@ export const RUST_MODULE_SETTINGS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "On for you",
     description:
-      "The installed row changes only the signed-in account’s own saved module choice. Each change shows Saving, then what changed under the row, settling into Saved with the time until the next change. A refused save puts the switch back and says why, with Try again; a lost connection says Couldn't confirm with Check again. A result that arrives after you leave the page shows as a short notice.",
+      "The installed row changes only the signed-in account’s own saved module choice. A module that cannot be switched off for one account shows Always on instead of a switch. Each change shows Saving, then what changed under the row, settling into Saved with the time until the next change. A refused save puts the switch back and says why, with Try again; a lost connection says Couldn't confirm with Check again. A result that arrives after you leave the page shows as a short notice.",
     path: "/settings/modules",
     scope: "user"
   },

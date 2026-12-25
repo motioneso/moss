@@ -193,7 +193,7 @@ export function pantryScreen(ctx) {
     const add = btn("Add item", "add");
     let body;
     if (pantry.items.length === 0) {
-      body = `<div class="mls-grid"><section>${sectionHead("On hand")}${empty("The Pantry is empty", "", add)}</section>${rail(pantry)}</div>`;
+      body = `<div class="mls-grid"><section>${sectionHead("On hand")}${empty("The pantry is empty", "", add)}</section>${rail(pantry)}</div>`;
     } else {
       const main =
         shown.length > 0

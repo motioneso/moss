@@ -135,7 +135,7 @@ for (const [name, width] of [
   await other.page.screenshot({ path: `${out}/${name}-empty-plan.png`, fullPage: true });
   await tab(other.page, other.frame, "Pantry");
   body = await textOf(other.frame);
-  check(`${name} empty Pantry says so`, body.includes("The Pantry is empty"), body.slice(0, 300));
+  check(`${name} empty Pantry says so`, body.includes("The pantry is empty"), body.slice(0, 300));
   check(`${name} second person sees no milk`, !/milk/i.test(body));
   await other.page.screenshot({ path: `${out}/${name}-empty-pantry.png`, fullPage: true });
   await other.context.close();

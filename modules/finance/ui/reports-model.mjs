@@ -25,9 +25,14 @@ export function mergeSpending(window, own, shared) {
   });
 }
 
-/** The last full month, or the only month when the window has one. */
-export const defaultBarMonth = (window) =>
-  window.length > 1 ? window[window.length - 2] : (window[0] ?? "");
+/** The last full month, or the newest month with spending when that one is empty. */
+export function defaultBarMonth(months) {
+  const last = months.length > 1 ? months[months.length - 2] : months[0];
+  if (!last || spent(last)) return last?.month ?? "";
+  return (months.findLast(spent) ?? last).month;
+}
+
+const spent = (m) => Object.values(m.byCategory).some((v) => v > 0);
 
 export const ranked = (map, limit = Infinity) =>
   Object.entries(map)

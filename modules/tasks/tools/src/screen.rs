@@ -257,7 +257,10 @@ pub fn render() -> String {
                         <section class="tasks-panel" aria-labelledby="new-subtasks-heading">
                             {section_head("new-subtasks-heading", "Subtasks")}
                             <div id="new-subtasks" class="tasks-panel"></div>
-                            <span id="add-new-subtask"><Button variant=ButtonVariant::Secondary>"Add subtask"</Button></span>
+                            <div class="tasks-inline">
+                                <input id="new-subtask-title" class="jds-input" maxlength="500" aria-label="New subtask" placeholder="New subtask"/>
+                                <span id="add-new-subtask"><Button variant=ButtonVariant::Secondary>"Add subtask"</Button></span>
+                            </div>
                         </section>
                         <section class="tasks-panel" aria-labelledby="new-tags-heading">
                             {section_head("new-tags-heading", "Tags")}

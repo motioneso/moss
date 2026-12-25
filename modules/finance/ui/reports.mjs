@@ -28,11 +28,31 @@ function disclosure(id, title, open, inner) {
   return `<div class="fnm-disclosure"><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm fnm-disclosure-head" data-act="rpt-toggle" data-id="${id}" aria-expanded="${open}">${esc(title)}<span class="jds-details__arrow" aria-hidden="true"></span></button>${open ? inner : ""}</div>`;
 }
 
-function trend(points, label) {
+/** A chart with its highest and lowest amount on the left and its dates or months below. */
+function chart(svg, hi, lo, below) {
+  return `<div class="fnm-chart"><div class="fnm-chart__scale" aria-hidden="true"><span>${hi}</span><span>${lo}</span></div>${svg}${below}</div>`;
+}
+
+const chartDays = (points) => {
+  const last = points.length - 1;
+  return [...new Set([0, Math.round(last / 2), last])]
+    .map((i) => `<span>${esc(shortDayLabel(points[i].date))}</span>`)
+    .join("");
+};
+
+function trend(points, label, iso) {
   if (points.length < 2) return "";
   const w = 600;
   const h = 128;
-  return `<svg class="fnm-report-trend" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}"><path d="${trendPath(points, w, h)}" fill="none" stroke="var(--accent-fg)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  const cents = points.map((p) => p.totalCents);
+  const hi = Math.max(...cents);
+  const lo = Math.min(...cents);
+  return chart(
+    `<svg class="fnm-report-trend" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}"><path d="${trendPath(points, w, h)}" fill="none" stroke="var(--accent-fg)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`,
+    formatCents(hi, iso),
+    hi === lo ? "" : formatCents(lo, iso),
+    `<div class="fnm-chart__days" aria-hidden="true">${chartDays(points)}</div>`
+  );
 }
 
 function netWorth(r, iso) {
@@ -64,7 +84,7 @@ function netWorth(r, iso) {
     )
     .join("");
   const pager = `<div class="fnm-chips">${r.historyPage > 0 ? button("Newer balances", { act: "rpt-hist-newer" }) : ""}${start + PAGE < n.points.length ? button("Older balances", { act: "rpt-hist-older" }) : ""}</div>`;
-  return `${sectionHead("Net worth", `As of ${shortDayLabel(n.asOf)} · ${used} of ${n.coverage.length} accounts`)}<p class="fnm-report-figure">${formatCents(n.headlineCents, iso)}</p>${trend(n.points, `Net worth over ${n.points.length} days`)}<div class="fnm-disclosures">${disclosure("sources", "Balance sources", r.open.sources, `<ul class="fnm-feed">${sources}</ul>`)}${disclosure("history", "Balance history", r.open.history, `<ul class="fnm-feed">${rows}</ul>${pager}`)}</div>`;
+  return `${sectionHead("Net worth", `As of ${shortDayLabel(n.asOf)} · ${used} of ${n.coverage.length} accounts`)}<p class="fnm-report-figure">${formatCents(n.headlineCents, iso)}</p>${trend(n.points, `Net worth over ${n.points.length} days`, iso)}<div class="fnm-disclosures">${disclosure("sources", "Balance sources", r.open.sources, `<ul class="fnm-feed">${sources}</ul>`)}${disclosure("history", "Balance history", r.open.history, `<ul class="fnm-feed">${rows}</ul>${pager}`)}</div>`;
 }
 
 function bars(title, caption, list, iso, nameOf, group, month, folded, open) {
@@ -102,8 +122,14 @@ function cashFlow(months, iso, r) {
       return `<rect x="${x.toFixed(1)}" y="${inc.toFixed(1)}" width="${bw.toFixed(1)}" height="${(h - 8 - inc).toFixed(1)}" fill="var(--accent-fg)"/><rect x="${(x + bw + 2).toFixed(1)}" y="${out.toFixed(1)}" width="${bw.toFixed(1)}" height="${(h - 8 - out).toFixed(1)}" fill="var(--border-strong)"/><rect x="${x.toFixed(1)}" y="${(net - 1).toFixed(1)}" width="${(2 * bw + 2).toFixed(1)}" height="2" fill="var(--gold)"/>`;
     })
     .join("");
+  const plot = chart(
+    `<svg class="fnm-report-trend" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Income and outflow by month">${cols}</svg>`,
+    formatCents(peak, iso),
+    formatCents(0, iso),
+    `<div class="fnm-report-months" style="grid-template-columns:repeat(${months.length},minmax(0,1fr))" aria-hidden="true">${months.map((m) => `<span>${esc(shortMonthLabel(m.month))}</span>`).join("")}</div>`
+  );
   const table = `<table class="fnm-table"><thead><tr><th>Month</th><th>Income</th><th>Outflow</th><th>Net</th></tr></thead><tbody>${months.map((m) => `<tr><td>${esc(monthLabel(m.month))}</td><td><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="rpt-detail" data-group="income" data-key="" data-month="${m.month}">${formatCents(m.cashFlow.incomeCents, iso)}</button></td><td><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="rpt-detail" data-group="outflow" data-key="" data-month="${m.month}">${formatCents(m.cashFlow.outflowCents, iso)}</button></td><td>${formatCents(m.cashFlow.netCents, iso)}</td></tr>`).join("")}</tbody></table>`;
-  return `<section>${sectionHead("Cash flow")}<div class="fnm-legend"><span>Income</span><span class="fnm-legend__out">Outflow</span><span class="fnm-legend__net">Net</span></div><svg class="fnm-report-trend" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Income and outflow by month">${cols}</svg><div class="fnm-report-months" style="grid-template-columns:repeat(${months.length},minmax(0,1fr))" aria-hidden="true">${months.map((m) => `<span>${esc(shortMonthLabel(m.month))}</span>`).join("")}</div><div class="fnm-disclosures">${disclosure("monthly", "Monthly numbers", r.open.monthly, table)}</div></section>`;
+  return `<section>${sectionHead("Cash flow")}<div class="fnm-legend"><span>Income</span><span class="fnm-legend__out">Outflow</span><span class="fnm-legend__net">Net</span></div>${plot}<div class="fnm-disclosures">${disclosure("monthly", "Monthly numbers", r.open.monthly, table)}</div></section>`;
 }
 
 function detail(d, iso) {
@@ -138,8 +164,7 @@ export function reportsView(r) {
   }
   const iso = s?.currency ?? r.currency ?? "USD";
   const months = s ? mergeSpending(s.window, s.own, s.shared) : [];
-  const month =
-    r.barMonth && s?.window.includes(r.barMonth) ? r.barMonth : defaultBarMonth(s?.window ?? []);
+  const month = r.barMonth && s?.window.includes(r.barMonth) ? r.barMonth : defaultBarMonth(months);
   const picked = months.find((m) => m.month === month);
   const cats = new Map((s?.categories ?? []).map((c) => [c.id, c.name]));
   const catName = (id) => cats.get(id) ?? id;

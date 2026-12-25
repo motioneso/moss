@@ -59,7 +59,10 @@ test("shared months add to the person's own", () => {
   const out = mergeSpending(["2026-11"], [m(100)], [{ months: [m(50)] }]);
   assert.equal(out[0].byCategory.food, 150);
   assert.equal(out[0].cashFlow.outflowCents, 150);
-  assert.equal(defaultBarMonth(["2026-10", "2026-11"]), "2026-10");
+  const older = { ...m(20), month: "2026-10" };
+  const none = { ...m(0), month: "2026-10", byCategory: {} };
+  assert.equal(defaultBarMonth([older, m(100)]), "2026-10");
+  assert.equal(defaultBarMonth([none, m(100)]), "2026-11");
   assert.deepEqual(ranked({ a: 1, b: 5, c: 0 }), [
     ["b", 5],
     ["a", 1]

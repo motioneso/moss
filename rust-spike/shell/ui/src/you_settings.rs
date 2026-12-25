@@ -275,11 +275,21 @@ pub(crate) fn Row(
     /// Puts a tall control under its label at full width.
     #[prop(optional)]
     wide: bool,
+    /// Says under the label why the control cannot be used yet.
+    #[prop(optional, into)]
+    reason: Signal<Option<&'static str>>,
     children: Children,
 ) -> impl IntoView {
+    let detail = move || {
+        reason
+            .get()
+            .map(|text| view! { <span class="jds-setting__detail">{text}</span> })
+    };
     let label = match control_id {
-        Some(id) => view! { <label class="jds-setting__label" for=id>{label}</label> }.into_any(),
-        None => view! { <span class="jds-setting__label">{label}</span> }.into_any(),
+        Some(id) => {
+            view! { <label class="jds-setting__label" for=id>{label}{detail}</label> }.into_any()
+        }
+        None => view! { <span class="jds-setting__label">{label}{detail}</span> }.into_any(),
     };
     view! {
         <div class="jds-setting" class:you-wide=wide>

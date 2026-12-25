@@ -263,6 +263,29 @@
   height: 180px;
   border-bottom: var(--border-w) solid var(--border-strong);
 }
+.fnm-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-3);
+}
+.fnm-chart__scale,
+.fnm-chart__days {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fnm-chart__scale {
+  flex-direction: column;
+  text-align: right;
+}
+.fnm-chart > :nth-child(3) {
+  grid-column: 2;
+}
+.fnm-chart__days {
+  margin-top: var(--space-2);
+}
 .fnm-report-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));

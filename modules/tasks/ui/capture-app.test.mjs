@@ -1,4 +1,4 @@
-/* global document, window */
+/* global document */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -79,11 +79,9 @@ test(
       document.querySelector('[data-action="new"] button').click();
       await settled();
       $("title").value = "Partially saved parent";
+      $("new-subtask-title").value = "Child to retry";
       click("add-new-subtask");
       await settled();
-      const step = $("new-subtasks").querySelector("input");
-      step.value = "Child to retry";
-      step.dispatchEvent(new window.Event("input"));
       $("task-form").querySelector('button[type="submit"]').click();
       await settled();
       assert.equal(parents.length, 1);

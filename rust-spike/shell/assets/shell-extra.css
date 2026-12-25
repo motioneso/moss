@@ -361,6 +361,7 @@ moss-goals-today:not([hidden]) {
   right: 0;
   min-width: 0;
   max-width: none;
+  box-shadow: var(--shadow-xl);
 }
 
 /* Chat drawer: one message box with its controls on a row beneath the text. */
@@ -408,6 +409,9 @@ moss-goals-today:not([hidden]) {
   display: grid;
   align-content: end;
   min-height: 100%;
+}
+.chatd-thread:has(> .chatd-open--off) {
+  align-content: center;
 }
 .chatd-open {
   display: grid;

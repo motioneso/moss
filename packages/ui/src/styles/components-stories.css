@@ -144,7 +144,9 @@
 .jds-story-front--single {
   grid-template-columns: minmax(0, 760px);
 }
+/* The headline shows without scrolling, so a tall picture is cropped. */
 .jds-story-lead__art {
+  max-height: min(26rem, 50vh);
   margin-bottom: var(--space-3);
 }
 .jds-story-lead__summary {

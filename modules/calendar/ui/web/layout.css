@@ -51,3 +51,13 @@ body {
 .today-day > .today-day__notice {
   margin-top: var(--space-4);
 }
+
+/* Six-week months scroll rather than squeeze their rows. */
+.cal-wrap .cal-month {
+  min-height: calc(42px + var(--cal-rows, 5) * 144px);
+}
+@container (max-width: 560px) {
+  .cal-wrap .cal-month {
+    min-height: 0;
+  }
+}

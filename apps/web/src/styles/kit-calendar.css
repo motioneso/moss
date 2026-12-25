@@ -176,6 +176,7 @@
 }
 
 .cal-tg__allday-lbl {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -299,7 +300,7 @@
 
 .cal-now__line {
   position: absolute;
-  left: 5px;
+  left: 8px;
   right: 0;
   top: 0;
   height: 2px;
@@ -307,7 +308,7 @@
 
 .cal-now__dot {
   position: absolute;
-  left: 0;
+  left: 4px;
   top: -4px;
   width: 9px;
   height: 9px;
@@ -584,18 +585,47 @@
     padding-inline: var(--space-0-5);
   }
   .cal-mcell__date .mo,
-  .cal-mchip__dot,
-  .cal-mchip__t {
+  .cal-mchip__t,
+  .cal-mchip__title,
+  .cal-mmore {
     display: none;
   }
-  .cal-mchip {
-    padding-inline: var(--space-0-5);
+
+  /* A day is one tap target with a dot for each event. */
+  .cal-mcell {
+    position: relative;
+    align-items: center;
+  }
+  .cal-mcell__date {
+    align-self: center;
+  }
+  .cal-mcell__date::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .cal-mcell__evs {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-1);
+  }
+  .cal-wrap .cal-mchip,
+  .cal-wrap .cal-mchip.is-block {
+    width: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    pointer-events: none;
   }
   .cal-body {
     padding-bottom: var(--space-4);
   }
   .cal-tg {
     --cal-gutter: 44px;
+  }
+  .cal-tg__allday-lbl {
+    padding-inline: 0 var(--space-1);
   }
   .cal-tg--week .cal-ev {
     padding: 2px 3px;

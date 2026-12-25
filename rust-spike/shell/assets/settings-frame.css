@@ -17,7 +17,19 @@
   height: calc(100dvh - var(--topbar-h));
   overflow-y: auto;
   padding: var(--page-top) var(--space-3) var(--space-6) var(--space-5);
-  border-right: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border);
+
+  /* A shade at the edge shows there are more items above or below. */
+  background:
+    linear-gradient(var(--bg) 40%, transparent) top / 100% 48px local,
+    linear-gradient(transparent, var(--bg) 60%) bottom / 100% 48px local,
+    linear-gradient(var(--border), transparent) top / 100% 16px scroll,
+    linear-gradient(transparent, var(--border)) bottom / 100% 16px scroll;
+  background-repeat: no-repeat;
+}
+.you-failed {
+  color: var(--danger-fg);
+  font-weight: var(--weight-semibold);
 }
 
 .settings-nav__group {
@@ -146,6 +158,17 @@
   align-items: stretch;
 }
 
+/* A name box and its Save fill the same width as the lists under them. */
+form.you-inline {
+  flex-wrap: nowrap;
+  width: 300px;
+  max-width: 100%;
+}
+form.you-inline .jds-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
 .you-inline {
   display: flex;
   flex-wrap: wrap;
@@ -259,6 +282,7 @@
     height: auto;
     overflow: visible;
     border-right: 0;
+    background: none;
     padding: var(--space-4);
   }
 

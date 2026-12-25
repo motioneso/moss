@@ -168,7 +168,7 @@ export function chartView(days, chart) {
         <text x="0" y="${moodY(-5) + 4}" class="wl-axis">Heavy</text>
         ${band}<path d="${line}" fill="none" stroke="var(--text-faint)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>${dots}
         <line x1="${LEFT}" y1="${DIVIDER}" x2="${VW - RIGHT}" y2="${DIVIDER}" stroke="var(--border)" stroke-width="1"/>
-        <text x="0" y="${MARK_MID + 4}" class="wl-axis">Doses</text>
+        ${days.some((d) => d.medDenom) ? `<text x="0" y="${MARK_MID + 4}" class="wl-axis">Doses</text>` : ""}
         ${marks}${labels}${cols}
       </svg>${active != null && days[active] ? tooltip(days[active]) : ""}</div>
     <div class="wl-plotfoot"><div class="wl-legend">${EMOTIONS.map((e) => `<span><span class="wl-dot" style="${emoVars(e.core)}"></span>${coreLabel(e.core)}</span>`).join("")}</div>

@@ -244,8 +244,8 @@ export function listScreen(ctx) {
     return `<li class="mls-line${ticked ? " mls-line--done" : ""}">${checkbox(`Got ${line.name}`, ticked, "tick", `data-line="${esc(line.lineId)}"`, s.busy)}<span class="mls-line__body mls-line__hit" ${hit}><span class="mls-line__name">${esc(line.name)}</span>${
       meta ? `<span class="jds-caption">${esc(meta)}</span>` : ""
     }${line.sources.length > 0 && line.convertedFrom.length > 0 ? `<span class="jds-caption">${esc(line.convertedFrom.join(", "))}</span>` : ""}${
-      line.manual || line.notInPlan
-        ? `<span class="mls-row">${line.manual ? badge("Added") : ""}${line.notInPlan ? badge("Not in the plan", { tone: "amber" }) : ""}</span>`
+      line.notInPlan
+        ? `<span class="mls-row">${badge("Not in the plan", { tone: "amber" })}</span>`
         : ""
     }</span><span class="mls-line__amount mls-line__hit" ${hit}><span class="mls-num">${esc(buy)}</span>${
       need !== "" && need !== buy ? `<span class="jds-caption">Needs ${esc(need)}</span>` : ""

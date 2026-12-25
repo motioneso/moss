@@ -623,14 +623,13 @@ pub fn AlertsPane() -> impl IntoView {
             .into_any();
         }
         view! {
-            <Row label="Email digest">
+            <Row label="Email digest" reason=reason>
                 <Switch aria_label="Email digest" checked=on
                     disabled=Signal::derive(move || blocked.get() || digest_busy.get())
                     on_change=Callback::new(move |next: bool| {
                         save_digest("alerts:digest", if next { "Digest on" } else { "Digest off" },
                             set_on, if next { "on".into() } else { "off".into() })
                     }) />
-                {move || reason.get().map(|text| view! { <p class="jds-caption">{text}</p> })}
                 <StoredActionStatus key="alerts:digest"
                     on_retry=Callback::new(move |_| {
                         let next = if on.get_untracked() { "on" } else { "off" };

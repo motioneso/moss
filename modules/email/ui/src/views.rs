@@ -132,7 +132,7 @@ pub fn SettingsForm(
                 on_toggle=toggle("alertsEnabled")/>
             <Switch label="Quiet hours" checked=qh_enabled busy
                 on_toggle=toggle("quietHoursEnabled")/>
-            <div class="jds-setting jds-setting--stack">
+            <div class="jds-setting jds-setting--stack" class:email-off=!qh_enabled>
                 <span class="jds-setting__label">"Quiet between"</span>
                 <span class="jds-setting__control">
                     <Time id="email-quiet-start" label="Start" value=qh_start disabled=times_off

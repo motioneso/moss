@@ -144,6 +144,10 @@
 .catalog-admin {
   margin-block: var(--space-7);
 }
+.catalog-fixed {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
 .catalog-choice {
   display: grid;
   gap: var(--space-3);

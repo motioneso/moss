@@ -70,9 +70,6 @@ fn call_meta(call: &Call) -> String {
     if let Some(ms) = call.duration_ms {
         parts.push(seconds(ms));
     }
-    if call.failed {
-        parts.push("Failed".into());
-    }
     parts.retain(|p| !p.is_empty());
     parts.join(" · ")
 }
@@ -123,7 +120,10 @@ pub fn ActivityPane() -> impl IntoView {
                                 <li data-id=call.id>
                                     <div class="jds-rows__main">
                                         <span class="jds-rows__title">{call.label}</span>
-                                        <span class="jds-rows__detail">{meta}</span>
+                                        <span class="jds-rows__detail">
+                                            {meta}
+                                            {call.failed.then(|| view! { " · " <span class="you-failed">"Failed"</span> })}
+                                        </span>
                                     </div>
                                 </li>
                             }

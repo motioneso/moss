@@ -151,7 +151,7 @@ export function captureDraft({
           () => {
             steps.splice(index, 1);
             render();
-            focus($("add-new-subtask").querySelector("button"));
+            focus($("new-subtask-title"));
           },
           { variant: "quiet" }
         );
@@ -177,6 +177,15 @@ export function captureDraft({
     renderSuggestions();
     lock();
   }
+  function addStep({ moveFocus = true } = {}) {
+    const step = $("new-subtask-title").value.trim();
+    $("new-subtask-title").value = "";
+    if (step) {
+      steps.push(step);
+      render();
+    }
+    if (moveFocus) focus($("new-subtask-title"));
+  }
   function addTag({ moveFocus = true } = {}) {
     const name = normalizeTagName($("new-tag-name").value);
     if (!name) return;
@@ -185,13 +194,13 @@ export function captureDraft({
     render();
     if (moveFocus) focus($("new-tag-name"));
   }
-  $("add-new-subtask").addEventListener("click", () =>
-    run(() => {
-      steps.push("");
-      render();
-      focus($("new-subtasks").lastElementChild.querySelector("input"));
-    })
-  );
+  $("add-new-subtask").addEventListener("click", () => run(addStep));
+  $("new-subtask-title").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      if (!save.started()) void run(addStep);
+    }
+  });
   $("add-new-tag").addEventListener("click", () => run(addTag));
   $("new-tag-name").addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === ",") {
@@ -217,11 +226,15 @@ export function captureDraft({
       $("new-tags-error").hidden = true;
       save.reset();
       $("new-tag-name").value = "";
+      $("new-subtask-title").value = "";
       render();
     },
     async save(fields) {
-      // Include a tag still in the input when Save task is clicked.
-      if (!save.started()) addTag({ moveFocus: false });
+      // Include a subtask and a tag still in their inputs when Save task is clicked.
+      if (!save.started()) {
+        addStep({ moveFocus: false });
+        addTag({ moveFocus: false });
+      }
       try {
         return await save.save(fields, { steps, tags });
       } catch (error) {

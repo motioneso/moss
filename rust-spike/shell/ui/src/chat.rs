@@ -677,7 +677,7 @@ pub fn ChatDrawer(
                     })}
                     <div class="chatd-thread">
                         <Show when=move || blank.get()>
-                            <div class="chatd-open">
+                            <div class="chatd-open" class:chatd-open--off=move || !connected.get()>
                                 <Show
                                     when=move || connected.get()
                                     fallback=move || view! {
@@ -771,7 +771,7 @@ pub fn ChatDrawer(
             </div>
 
             <div class="chatd-overlay-background">
-                <div class="chatd__composer">
+                <div class="chatd__composer" hidden=move || blank.get() && !connected.get()>
                     {move || send_error.get().map(|e| view! { <p class="form-error">{e}</p> })}
                     {move || attach_error.get().map(|e| view! { <p class="form-error" role="alert">{e}</p> })}
                     <Show when=move || !queued_messages.with(Vec::is_empty)>

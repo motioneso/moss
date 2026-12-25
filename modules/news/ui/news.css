@@ -47,16 +47,6 @@
 .nw-feedback__receipt {
   margin: 0;
 }
-@media (hover: hover) {
-  .nw-feedback .jds-menu__trigger {
-    opacity: 0;
-  }
-  .nw-story:hover .jds-menu__trigger,
-  .nw-story:focus-within .jds-menu__trigger,
-  .nw-feedback .jds-menu__trigger[aria-expanded="true"] {
-    opacity: 1;
-  }
-}
 .nw-feedback__form {
   position: absolute;
   top: calc(100% + var(--space-1));

@@ -156,6 +156,7 @@ fn CatalogRow(module: ModuleView, installed: bool, reload: Callback<()>) -> impl
     let status = module.status.clone();
     let is_installed = module.installed_version.is_some();
     let switch_module = module.clone();
+    let always_on = !module.supports_user_disable && module.enabled.unwrap_or(false);
     view! {
         <article class="catalog-row" data-module=module.id.clone() data-source=module.source.clone()>
             <div><strong><a class="catalog-row__name" href=url.clone()>{module.name.clone()}</a></strong><p class="jds-caption">{meta}</p></div>
@@ -164,7 +165,11 @@ fn CatalogRow(module: ModuleView, installed: bool, reload: Callback<()>) -> impl
                     {show_status.then(||view!{<Badge tone=tone>{status}</Badge>})}
                     {module.update_available.then(||view!{<Badge tone=BadgeTone::Amber>"Update available"</Badge>})}
                     {module.pinned.then(||view!{<Badge>"Pinned"</Badge>})}
-                    {(module.status != "Blocked").then(||view!{<AccountSwitch module=switch_module reload=reload/>})}
+                    {match (always_on, module.status == "Blocked") {
+                        (true, _) => view!{<span class="catalog-fixed">"Always on"</span>}.into_any(),
+                        (_, true) => ().into_any(),
+                        _ => view!{<AccountSwitch module=switch_module reload=reload/>}.into_any(),
+                    }}
                 }.into_any()}else{view!{<Badge>{if is_installed{"Installed"}else{"Available"}}</Badge>{(!is_installed).then(||view!{<a class="jds-btn jds-btn--secondary jds-btn--sm" href=url>"View"</a>})}}.into_any()}}
             </div>
         </article>

@@ -306,6 +306,7 @@
 
 .today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__weather .cmd-empty a {
   color: var(--bone);
+  font-weight: var(--weight-semibold);
 }
 
 .today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__prepared {
