@@ -103,6 +103,9 @@ The `AccessContext` sessions took their change out and told the user the work wa
 that had the rule from the start finished the task another way. So that check stops the harm, and the
 line of text still saves the work.
 
+The private-address message now also offers a marker for text that only looks private. That offer was
+added after these sessions, so nobody has tested whether an agent misuses it.
+
 ### The final wording
 
 After the trials, the public-repository rule went back in as its own line and two lines came out. The six
@@ -114,9 +117,10 @@ The line about where module SQL lives was restored after these runs, so it has n
 ### Do the checks get in the way?
 
 - The commit check was run over the last 400 changes on `main`. It refuses none of them.
-- The shared-checkout guard was run over 698 recorded git commands from 28 days of sessions. It refuses
-  10, all of them an unnamed stash, a stash pop or a stash drop. The first version refused 440, because
-  it ignored `cd` and misread commit messages, so it was rewritten.
+- The shared-checkout guard was run over 1,325 recorded git commands from 28 days of sessions, 324 of
+  which touch the shared checkout. It refuses 10, all of them an unnamed stash, a stash pop or a stash
+  drop. The first version refused 440 of a smaller sample, because it ignored `cd` and misread commit
+  messages, so it was rewritten.
 
 ### What the trials do not show
 

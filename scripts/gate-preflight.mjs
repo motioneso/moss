@@ -71,6 +71,10 @@ export const NOTES = [
     note: "sync_speed is a long fuel search. --nocapture shows progress, and it checks fuel, not time."
   },
   {
+    gates: /^test:rust-connectors-chat-live$/,
+    note: "On a shared machine, set MOSS_BUILD_LOCK to the common lock file so its builds queue."
+  },
+  {
     gates: /^test:rust-connectors/,
     note: "The greenmail reply helper hardcodes ports 3143 and 3025, whatever GREENMAIL_*_PORT says."
   },

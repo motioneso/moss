@@ -29,7 +29,7 @@ Each has a real failure behind it. Violating one is a blocker.
 - **A PR must never break prod.** A newly required setting is added to every dev and prod deployment
   config in the same PR. Do it without asking (Ben, 2026-08-16).
 
-Checks enforce `AccessContext`, job payloads, cross-package imports, user files going through
+Checks enforce `AccessContext`, how jobs are queued, cross-package imports, user files going through
 `VaultContext`, and applied migrations staying unedited. Their messages say how to fix a failure.
 Nothing checks the other rules above, so they rest on you.
 
