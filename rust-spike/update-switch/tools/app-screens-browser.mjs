@@ -190,11 +190,8 @@ const cases = {
       assert.ok(reply.ok(), "the generated account signs in");
       await page.goto(config.server.origin + "/settings/updates");
       await heading(page, "Updates").waitFor();
-      await page.locator("#version-row").waitFor({ state: "visible" });
-      assert.match(
-        await page.locator("#version").innerText(),
-        new RegExp(config.versions.old.replaceAll(".", "\\."))
-      );
+      const version = page.getByRole("region", { name: "Version", exact: true });
+      await version.getByText(config.versions.old, { exact: true }).waitFor();
       await page.shot("server-updates");
       await page.context().close();
     }

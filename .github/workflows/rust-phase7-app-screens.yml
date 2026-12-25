@@ -99,7 +99,7 @@ jobs:
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/app-screens-target" >> "$GITHUB_ENV"
           echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
-      - run: rustup toolchain install 1.95.0 --profile minimal
+      - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown
       - name: Python runner syntax
         run: python -m py_compile rust-spike/update-switch/tools/phase7_app_screens.py rust-spike/update-switch/tools/app_screens_negative_controls.py
       - name: phase7_app_screens
