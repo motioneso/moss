@@ -55,12 +55,36 @@ def build():
         done.check_returncode()
 
 
+# Product error text that names a cause. Only these fixed words and an OS error number are printed.
+CAUSES = ['stop request:', 'lock file:', 'names no running supervisor', 'is still running',
+          'another supervisor', 'no free port', 'migrations:', 'database-exited', 'access is denied']
+
+
+def causes(*texts):
+    found = []
+    for text in texts:
+        if isinstance(text, bytes):
+            text = text.decode(errors='replace')
+        found += [cause for cause in CAUSES if cause in text.lower()]
+        found += ['os error ' + code for code in re.findall(r'os error (\d+)', text)]
+    return ', '.join(dict.fromkeys(found)) or 'no known cause'
+
+
+def child_causes(process):
+    argv = list(map(str, process.args))
+    logs = [Path(process.moss_log)] if hasattr(process, 'moss_log') else []
+    if argv[1:2] == ['service-run']:
+        logs.append(Path(argv[2]) / 'database.log')
+    return causes(*[log.read_bytes() for log in logs if log.exists()])
+
+
 def wait_until(check, label, process=None, seconds=240):
     until = time.monotonic() + seconds
     while time.monotonic() < until:
         if check():
             return
         if process is not None and process.poll() is not None:
+            print('CHILD EXIT:', process.returncode, child_causes(process), flush=True)
             raise AssertionError(label + f' (process exited {process.returncode})')
         time.sleep(.05)
     raise AssertionError(label + ' (deadline)')
@@ -108,6 +132,7 @@ class Runner:
         log = open(self.root / f'child-{len(self.children)}.log', 'wb')
         self.log_handles.append(log)
         child = subprocess.Popen(list(map(str, argv)), stdin=subprocess.DEVNULL, stdout=log, stderr=log, **kwargs)
+        child.moss_log = log.name
         self.children.append(child)
         return child
 
@@ -405,13 +430,17 @@ class Runner:
                     (folder / 'service-stopped').write_text('fixture cleanup')
                     (folder / 'stop-request').write_text(str(json.loads(running.read_text())['pid']))
                     wait_until(lambda: not running.exists(), 'cleanup stops HTTPS', seconds=15)
-                except (OSError, ValueError, AssertionError):
+                except (OSError, ValueError, AssertionError) as error:
+                    print('STOP FIXTURE: HTTPS server,', type(error).__name__, getattr(error, 'errno', None), flush=True)
                     stopped = False
             if (folder / 'database').exists():
                 try:
                     done = subprocess.run([self.tool('moss-db'), 'stop', '--root', folder / 'database'], capture_output=True, timeout=15)
-                    stopped = stopped and done.returncode == 0
-                except (OSError, subprocess.TimeoutExpired):
+                    if done.returncode:
+                        print('STOP FIXTURE: database, exit', done.returncode, causes(done.stdout), flush=True)
+                        stopped = False
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    print('STOP FIXTURE: database,', type(error).__name__, flush=True)
                     stopped = False
         return stopped
 
