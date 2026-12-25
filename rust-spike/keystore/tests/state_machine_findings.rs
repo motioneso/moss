@@ -15,6 +15,7 @@ const CREDS: &[u8] = br#"{"app_url":"postgres://app:test-app-secret-1234@127.0.0
 struct CutOff {
     inner: MemoryStore,
     cut: bool,
+    cut_after: bool,
 }
 
 impl OsKeyStore for CutOff {
@@ -22,7 +23,11 @@ impl OsKeyStore for CutOff {
         if std::mem::take(&mut self.cut) {
             panic!("cut off before the key reached the key store");
         }
-        self.inner.store_master(service, master)
+        self.inner.store_master(service, master)?;
+        if std::mem::take(&mut self.cut_after) {
+            panic!("cut off after the key reached the key store");
+        }
+        Ok(())
     }
     fn load_master(&self, service: &str) -> Result<MasterKey, CustodyError> {
         self.inner.load_master(service)
@@ -37,7 +42,6 @@ impl OsKeyStore for CutOff {
 
 /// F-08-1: the bundle reaches the disk before its key reaches the key store.
 #[test]
-#[ignore = "state machine audit finding F-08-1"]
 fn setup_can_be_retried_after_a_stop_between_bundle_and_key() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -46,6 +50,7 @@ fn setup_can_be_retried_after_a_stop_between_bundle_and_key() {
     let mut store = CutOff {
         inner: MemoryStore::new(FakeMode::Working),
         cut: true,
+        cut_after: false,
     };
 
     let first = catch_unwind(AssertUnwindSafe(|| {
@@ -60,7 +65,6 @@ fn setup_can_be_retried_after_a_stop_between_bundle_and_key() {
 
 /// F-08-1: a second preparation cut off at the same point also loses the finished first one.
 #[test]
-#[ignore = "state machine audit finding F-08-1"]
 fn a_stopped_second_setup_leaves_a_bundle_the_stored_key_opens() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -69,6 +73,7 @@ fn a_stopped_second_setup_leaves_a_bundle_the_stored_key_opens() {
     let mut store = CutOff {
         inner: MemoryStore::new(FakeMode::Working),
         cut: false,
+        cut_after: false,
     };
     prepare_instance(root, &mut store, "svc")
         .map(|_| ())
@@ -88,4 +93,35 @@ fn a_stopped_second_setup_leaves_a_bundle_the_stored_key_opens() {
         opened.is_ok(),
         "the stored key must open the bundle on disk: {opened:?}"
     );
+}
+
+/// F-08-1: the key is stored and the process stops before the bundle is written.
+#[test]
+fn a_stop_after_the_key_is_stored_loses_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("credentials.json"), CREDS).unwrap();
+    fs::create_dir_all(root.join("database")).unwrap();
+    let mut store = CutOff {
+        inner: MemoryStore::new(FakeMode::Working),
+        cut: false,
+        cut_after: true,
+    };
+    let mut cut_off = |store: &mut CutOff| {
+        store.cut_after = true;
+        catch_unwind(AssertUnwindSafe(|| {
+            prepare_instance(root, store, "svc").map(|_| ())
+        }))
+        .is_err()
+    };
+
+    assert!(cut_off(&mut store), "the first setup must be cut off");
+    prepare_instance(root, &mut store, "svc")
+        .map(|_| ())
+        .expect("a first setup cut off here must be repeatable");
+
+    assert!(cut_off(&mut store), "the second setup must be cut off");
+    let master = store.load_master("svc").unwrap();
+    unwrap_with_master(&read_bundle(root).unwrap(), &master)
+        .expect("the stored key must still open the bundle on disk");
 }

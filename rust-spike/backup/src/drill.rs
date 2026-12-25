@@ -77,7 +77,8 @@ impl<R: Read> Read for HashingReader<R> {
 }
 
 /// Runs the drill for backup `id` under `scratch_parent`, then marks the ledger. A failed drill
-/// marks the backup unverified.
+/// marks the backup unverified. An already verified backup keeps its mark unless its archive
+/// is gone or no longer matches the ledger.
 pub fn verify(
     instance: &Path,
     bundle: &Bundle,
@@ -114,8 +115,24 @@ pub fn verify_inspecting(
         inspect,
     );
     let _ = std::fs::remove_dir_all(&folder);
-    ledger::set_verified(&instance, id, result.is_ok())?;
+    // These exact bytes restored before, so a failure on them says nothing about the backup.
+    if result.is_ok() || !entry.verified || archive_is_bad(&instance, &entry) {
+        ledger::set_verified(&instance, id, result.is_ok())?;
+    }
     result
+}
+
+/// True when the archive is gone, or was read in full and is not the recorded file. An archive
+/// that cannot be read is not known to be bad.
+fn archive_is_bad(instance: &Path, entry: &ledger::Entry) -> bool {
+    let Ok(path) = ledger::archive_path(instance, &entry.id) else {
+        return false;
+    };
+    match std::fs::File::open(path) {
+        Ok(mut file) => archive::copy_hashed(&mut file, &mut io::sink())
+            .is_ok_and(|(size, sha256)| size != entry.size || sha256 != entry.sha256),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
 }
 
 /// Restore and verify a snapshot in a new instance for an update. The cluster is stopped on

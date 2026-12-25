@@ -96,7 +96,6 @@ fn a_stopped_import_activation_can_be_finished() {
 /// F-07-9: a check that could not read the archive once removes its verified mark.
 #[cfg(unix)]
 #[test]
-#[ignore = "state machine audit finding F-07-9"]
 fn a_check_that_could_not_run_does_not_cost_the_only_verified_backup() {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
@@ -132,4 +131,50 @@ fn a_check_that_could_not_run_does_not_cost_the_only_verified_backup() {
         archive.exists(),
         "the last verified backup was removed after a check that never read it"
     );
+}
+
+fn check(instance: &Path, id: &str) -> String {
+    let programs = tempfile::tempdir().unwrap();
+    fs::create_dir(programs.path().join("bin")).unwrap();
+    for tool in ["postgres", "initdb"] {
+        fs::write(programs.path().join("bin").join(tool), b"").unwrap();
+    }
+    let bundle = bundled_db::cluster::Bundle::new(programs.path()).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    moss_backup::drill::verify(instance, &bundle, id, scratch.path(), None)
+        .err()
+        .expect("a fixture archive never passes a check")
+}
+
+fn entry(instance: &Path, id: &str) -> Entry {
+    ledger::find(instance, id).unwrap()
+}
+
+/// F-07-9: a check that fails on unchanged bytes keeps the mark those bytes earned.
+#[test]
+fn a_failed_check_of_an_unchanged_archive_keeps_its_verified_mark() {
+    let root = tempfile::tempdir().unwrap();
+    add_backup(root.path(), "good", 100 * DAY, true);
+    let error = check(root.path(), "good");
+    assert!(!error.contains("ledger"), "{error}");
+    assert!(entry(root.path(), "good").verified);
+    assert!(!entry(root.path(), "good").verify_failed);
+}
+
+#[test]
+fn a_changed_or_missing_archive_loses_its_verified_mark() {
+    let root = tempfile::tempdir().unwrap();
+    add_backup(root.path(), "changed", 100 * DAY, true);
+    add_backup(root.path(), "missing", 101 * DAY, true);
+    fs::write(
+        ledger::archive_path(root.path(), "changed").unwrap(),
+        b"other bytes",
+    )
+    .unwrap();
+    fs::remove_file(ledger::archive_path(root.path(), "missing").unwrap()).unwrap();
+    for id in ["changed", "missing"] {
+        check(root.path(), id);
+        assert!(!entry(root.path(), id).verified, "{id}");
+        assert!(entry(root.path(), id).verify_failed, "{id}");
+    }
 }

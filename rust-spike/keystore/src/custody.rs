@@ -840,8 +840,8 @@ pub struct Prepared {
     secrets: Vec<Vec<u8>>,
     payload: Vec<u8>,
     database_secrets: std::collections::BTreeMap<String, String>,
-    /// The bundle and master this attempt replaced, if an earlier attempt
-    /// left one. A rolled-back finish puts them back, not a deletion.
+    /// The bundle this attempt replaced and the master both share, if an earlier
+    /// attempt left one. A rolled-back finish puts them back, not a deletion.
     previous: Option<(Vec<u8>, [u8; 32])>,
 }
 
@@ -1157,9 +1157,22 @@ fn prepare(
             let _ = store.delete_master(service);
         }
     };
-    let master = MasterKey::generate();
+    // An earlier bundle's master is kept, so the stored key opens the bundle on disk
+    // both before and after the replacement.
+    let master = match &previous {
+        Some((_, bytes)) => MasterKey::from_bytes(*bytes),
+        None => MasterKey::generate(),
+    };
     let recovery = RecoveryKey::generate();
     let bundle = wrap_bundle(&master, &recovery, &payload);
+    if unwrap_with_master(&bundle, &master)? != payload {
+        return Err(CustodyError::Damaged(
+            "the new bundle does not hold the credentials".into(),
+        ));
+    }
+    // The key is stored before the bundle is written. A stop between the two leaves
+    // an unused key, never a bundle without its key.
+    store.store_master(service, &master)?;
     write_private(&bundle_path, &serde_json::to_vec_pretty(&bundle).unwrap())?;
     if leak_plaintext {
         // Negative control only. The runner must catch this copy.
@@ -1167,21 +1180,6 @@ fn prepare(
             instance_root.join("credentials-plaintext-copy.json"),
             &payload,
         );
-    }
-    // Everything is checked while the old file still stands, so a failure can
-    // be retried and loses nothing.
-    let opened = unwrap_with_master(&bundle, &master)?;
-    if opened != payload {
-        restore_previous(store);
-        return Err(CustodyError::Damaged(
-            "the new bundle does not hold the credentials".into(),
-        ));
-    }
-    // Only now, with the new bundle verified on disk, does its master
-    // replace the old one in the store.
-    if let Err(error) = store.store_master(service, &master) {
-        restore_previous(store);
-        return Err(error);
     }
     // The written leak copy, or a copy written since the first check, still
     // fails the attempt, with the earlier bundle and master put back.
