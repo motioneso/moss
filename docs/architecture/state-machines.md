@@ -544,15 +544,15 @@ Invariants:
 - Pruning keeps 7 daily, 4 weekly, all pinned and the newest verified copy. Enforced by `retention.rs`.
 - Every archive on disk has a ledger row. Not enforced.
 
-| From       | Event           | To              | Guard                   | Where          |
-| ---------- | --------------- | --------------- | ----------------------- | -------------- |
-| none       | capture         | `.partial`      | operation lock          | `capture.rs`   |
-| `.partial` | copy complete   | saved           | rename, then ledger row | `capture.rs`   |
-| saved      | test restore ok | `verified`      | opens, loads and reads  | `drill.rs`     |
-| saved      | test fails      | `verify_failed` | any error               | `drill.rs`     |
-| `verified` | test fails      | `verify_failed` | archive gone or changed | `drill.rs`     |
-| `verified` | test fails      | `verified`      | archive not known bad   | `drill.rs`     |
-| any saved  | prune           | removed         | retention rules         | `retention.rs` |
+| From       | Event           | To              | Guard                                        | Where          |
+| ---------- | --------------- | --------------- | -------------------------------------------- | -------------- |
+| none       | capture         | `.partial`      | operation lock                               | `capture.rs`   |
+| `.partial` | copy complete   | saved           | rename, then ledger row                      | `capture.rs`   |
+| saved      | test restore ok | `verified`      | opens, loads and reads                       | `drill.rs`     |
+| saved      | test fails      | `verify_failed` | any error                                    | `drill.rs`     |
+| `verified` | test fails      | `verify_failed` | archive gone, changed or unreadable part-way | `drill.rs`     |
+| `verified` | test fails      | `verified`      | archive not known bad                        | `drill.rs`     |
+| any saved  | prune           | removed         | retention rules                              | `retention.rs` |
 
 ### 7.2 Schedule (`last_day`, `problem`)
 
@@ -648,6 +648,7 @@ States:
 | State    | Bundle  | Master key in the store | Plain file |
 | -------- | ------- | ----------------------- | ---------- |
 | plain    | absent  | absent                  | present    |
+| keyed    | absent  | holds a key             | present    |
 | prepared | present | opens the bundle        | present    |
 | done     | present | opens the bundle        | removed    |
 | locked   | present | store locked            | removed    |
@@ -658,13 +659,15 @@ Invariants:
 - The plain file goes only after both keys open the bundle that is on disk. Enforced by `commit_with`.
 - One place always holds the only copy of the database passwords. Code only.
 
-| From     | Event                    | To       | Guard                                                   | Where                           |
-| -------- | ------------------------ | -------- | ------------------------------------------------------- | ------------------------------- |
-| plain    | prepare                  | prepared | store works, no stray copies; key, then bundle          | `custody.rs` `prepare`          |
-| prepared | app quits, prepare again | prepared | the old bundle opens with the stored key; same key kept | `custody.rs` `prepare`          |
-| prepared | owner types the words    | done     | both keys open the bundle                               | `custody.rs` `commit_with`      |
-| prepared | finish fails             | plain    | puts files, bundle and key back                         | `custody.rs` `commit_with`      |
-| locked   | recovery words           | done     | the words open the bundle                               | `custody.rs` `restore_to_store` |
+| From     | Event                                | To       | Guard                                                   | Where                           |
+| -------- | ------------------------------------ | -------- | ------------------------------------------------------- | ------------------------------- |
+| plain    | prepare                              | prepared | store works, no stray copies; key, then bundle          | `custody.rs` `prepare`          |
+| plain    | stopped before the bundle is written | keyed    | the stored key is unused                                | `custody.rs` `prepare`          |
+| keyed    | prepare again                        | prepared | a new key replaces the unused one                       | `custody.rs` `prepare`          |
+| prepared | app quits, prepare again             | prepared | the old bundle opens with the stored key; same key kept | `custody.rs` `prepare`          |
+| prepared | owner types the words                | done     | both keys open the bundle                               | `custody.rs` `commit_with`      |
+| prepared | finish fails                         | plain    | puts files, bundle and key back                         | `custody.rs` `commit_with`      |
+| locked   | recovery words                       | done     | the words open the bundle                               | `custody.rs` `restore_to_store` |
 
 Writers: the desktop app and `moss-server migrate-keys`, restore and import.
 
@@ -1785,7 +1788,7 @@ The proofs fail while their bugs exist. Run the ones that need a database only t
 | F-01, F-04, F-05, F-15-1, F-16-1                         | gate `test:rust-state-machines`                                                                                                              |
 | F-10, F-11, F-12                                         | gate `test:rust-state-machines-accounts`                                                                                                     |
 | F-14-1                                                   | gate `test:rust-memory` with `MEMORY_SUITE=state_machine_findings_c`                                                                         |
-| F-06-1, F-07-2, F-07-5                                   | `cargo test --test state_machine_findings -- --ignored` in `rust-spike/app-update`, `rust-spike/backup` and `rust-spike/keystore`            |
+| F-06-1, F-07-2, F-07-5                                   | `cargo test --test state_machine_findings -- --ignored` in `rust-spike/app-update` and `rust-spike/backup`                                   |
 | F-06-2                                                   | `cargo test state_machine_findings -- --ignored` in `rust-spike/update-switch`                                                               |
 | F-07-1, F-08-2                                           | `cargo test --test state_machine_findings -- --ignored` in `rust-spike/shell/launcher`                                                       |
 | F-13                                                     | `cargo test --test execution -- --ignored` in `modules/calendar/src`                                                                         |
