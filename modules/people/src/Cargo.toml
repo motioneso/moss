@@ -29,3 +29,7 @@ wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macr
 [[test]]
 name = "note_edits"
 path = "tests/note_edits.rs"
+
+[[test]]
+name = "state_machine_findings_c"
+path = "tests/state_machine_findings_c.rs"
