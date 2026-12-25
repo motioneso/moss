@@ -40,6 +40,7 @@ while IFS= read -r seg; do
   if grep -qE '^git commit([[:space:]]|$)' <<< "$seg" && ! grep -qE '^git commit.*[[:space:]](--[[:space:]]+)?[^-[:space:]][^[:space:]]*[/.][^[:space:]]*' <<< "$seg"; then
     block "this checkout is shared, and a commit without paths takes whatever is staged. Use: git commit <paths> -m \"...\""
   fi
+  grep -qE '^git stash[[:space:]]+(list|show)([[:space:]]|$)' <<< "$seg" && continue
   if grep -qE '^git (reset[[:space:]].*--hard|checkout|switch|stash|clean)([[:space:]]|$)' <<< "$seg"; then
     block "this checkout is shared, and this changes the tree under other sessions. Use a separate worktree, or prefix MOSS_ALLOW_TREE_GIT=1 once no other session is working here."
   fi

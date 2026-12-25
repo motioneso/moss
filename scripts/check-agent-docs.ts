@@ -19,6 +19,8 @@ const ON_DEMAND = ["docs/DEVELOPMENT_STANDARDS.md", "docs/rust-gate-notes.md"];
 
 /** `pnpm` words that are pnpm's own commands rather than package scripts. */
 const PNPM_BUILTINS = new Set(["install", "exec", "add", "dlx", "store", "approve-builds"]);
+/** Folders that exist only while agents run, so a clean checkout does not have them. */
+const RUNTIME_PATHS = /^\.claude\/worktrees\//;
 const PATH_ROOTS =
   "apps|packages|modules|external-modules|rust-spike|scripts|tests|tools|infra|docs|\\.claude|\\.agents|\\.github|\\.githooks";
 
@@ -38,7 +40,12 @@ export function scanAgentDoc(path: string, text: string, context: DocsContext): 
         problems.push(`${at} names \`pnpm ${script}\`, which package.json does not have`);
       }
       const file = new RegExp(`^(?:~/Jarv1s/)?((?:${PATH_ROOTS})/[^\\s:#]*)`).exec(code)?.[1];
-      if (file && !/[<>*{}$…]/.test(file) && !context.pathExists(file)) {
+      if (
+        file &&
+        !/[<>*{}$…]/.test(file) &&
+        !RUNTIME_PATHS.test(file) &&
+        !context.pathExists(file)
+      ) {
         problems.push(`${at} names \`${file}\`, which does not exist`);
       }
       const skill = new RegExp(`\`${escape(code)}\` skill\\b`).test(line) ? code : undefined;

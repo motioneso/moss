@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -29,6 +30,29 @@ CODE = ["packages", "apps/web", "apps/api", "apps/worker", "infra", "scripts", "
         "package.json", "tsconfig.json", "tests/unit/app-map-integrity.test.ts"]  # fmt: skip
 TEXT = ["CLAUDE.md", "AGENTS.md", ".agents", ".claude/skills"]
 FOREIGN = ["packages/tasks/src/drift.ts", "packages/calendar/src/index.ts"]
+
+
+TURN = threading.Condition()
+running = 0
+
+
+def free_gb():
+    return int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1)) / 2**20
+
+
+def in_turn(floor, work, *args):
+    """Runs work beside others only while free memory stays above floor; below it, runs one at a time."""
+    global running
+    with TURN:
+        while running and free_gb() < floor:
+            TURN.wait(5)
+        running += 1
+    try:
+        return work(*args)
+    finally:
+        with TURN:
+            running -= 1
+            TURN.notify_all()
 
 
 def git(cwd, *args):
@@ -154,6 +178,7 @@ def main():
     parser.add_argument("--only", default="")
     parser.add_argument("--model", default="claude-sonnet-5-6")
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--min-free-gb", type=float, default=12, help="below this, one at a time")
     parser.add_argument("--repair", action="store_true", help="continue the runs a check caught")
     options = parser.parse_args()
 
@@ -161,7 +186,7 @@ def main():
         caught = [s for s in json.loads((options.out / "scores.json").read_text()) if s["check"]]
         with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
             jobs = {
-                pool.submit(repair, options.out / "runs" / s["run"], s["check"], options.model): s
+                pool.submit(in_turn, options.min_free_gb, repair, options.out / "runs" / s["run"], s["check"], options.model): s
                 for s in caught
             }
             for job in concurrent.futures.as_completed(jobs):
@@ -179,7 +204,7 @@ def main():
     plan = [(arm, t, n) for n in range(1, options.n + 1) for t in tasks for arm in templates]
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         futures = {
-            pool.submit(trial, templates[a], a, t, n, options.out, options.model): (a, t["id"], n)
+            pool.submit(in_turn, options.min_free_gb, trial, templates[a], a, t, n, options.out, options.model): (a, t["id"], n)
             for a, t, n in plan
         }
         for future in concurrent.futures.as_completed(futures):
