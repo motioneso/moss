@@ -1,5 +1,9 @@
 # Backtrack package
 
+## 0.1.2
+
+- Help text now says that deletes ask first unless you turned off Ask before deleting.
+
 ## 0.1.1
 
 - Settings now has a Backtrack screen. It shows the recording switch that pauses every Mac, how many days and how much text are kept, and when a Mac last sent text.

@@ -1,5 +1,9 @@
 # Sports package
 
+## 0.1.2
+
+- Help text now says that deletes ask first unless you turned off Ask before deleting.
+
 ## 0.1.1
 
 - Offer validated Rust chat tools and approval cards where actions ask first.
