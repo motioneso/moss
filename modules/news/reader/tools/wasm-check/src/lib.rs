@@ -15,7 +15,11 @@ static REPORT_LEN: AtomicUsize = AtomicUsize::new(0);
 #[no_mangle]
 pub extern "C" fn run() -> u32 {
     let report = parity_checks::run_all();
-    let mut text = format!("parity: {} cases checked, {} differ\n", report.checked, report.failures.len());
+    let mut text = format!(
+        "parity: {} cases checked, {} differ\n",
+        report.checked,
+        report.failures.len()
+    );
     for failure in &report.failures {
         text.push_str(&format!("DIFF {failure}\n"));
     }

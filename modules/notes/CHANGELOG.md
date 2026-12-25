@@ -1,5 +1,13 @@
 # Notes package
 
+## 0.1.27
+
+- Help text now says that deletes ask first unless you turned off Ask before deleting.
+
+## 0.1.26
+
+- Notes settings opens its own folder picker instead of the mail and calendar connections screen.
+
 ## 0.1.25
 
 - Required modules are installed automatically after owner setup on a fresh native installation.

@@ -1,5 +1,9 @@
 # Meals package
 
+## 0.3.2
+
+- Help text now says that deletes ask first unless you turned off Ask before deleting.
+
 ## 0.3.1
 
 - Offer validated chat tools and code-built approval fields. Normal writes show their returned result; deleting asks first.

@@ -3,8 +3,8 @@
   "id": "sports",
   "name": "Sports",
   "publisher": "Moss",
-  "version": "0.1.1",
-  "description": "Keeps each person's followed leagues and teams, private to the owner. A whole league can be followed once, and following it again returns the saved follow. A followed team is tied to the provider's permanent team number. The standings picker remembers the leagues a person chose and the standings view they last opened, under the same saved settings as before. Account export and deletion cover all six Sports tables. The package reads ESPN's public data for the league catalog, each league's team list and club search, and keeps a shared copy so one person's lookup serves everyone. The copy holds only public sports data, never a person's follows or searches. Following a team checks the live team list and is refused, with the same fail-closed messages the old app gave, when ESPN is down. Scoreboard, standings and news reading are built but not yet offered as routes. A person can add news sources of their own, up to ten, each a website with a news feed or a subreddit, and choose which sports and followed teams each one covers, up to twenty choices in all. Adding a source shows a preview first, which names the reason when a site cannot be used, and a source saves only after the person confirms it. Two subreddits that differ only by letter case are one source. The package reads those public sites itself, and keeps unconfirmed previews for ten minutes under the person's own saved settings. A site with no feed can get a recipe that the person's chosen AI model proposes. The recipe is a strict description of one public address and where the headlines sit in it, it may only name sites the person already confirmed, and it is saved only after a real replay finds headlines. Sources are read again on a schedule without a browser or article text, each source shows whether it is healthy, drifted or missing its recipe, and a person can retry a source or rebuild its recipe after confirming a preview. Nine chat tools list, preview, confirm, retry, rebuild and remove sources. Every change asks the person first, showing a card built from the saved source and the stored preview, and removing a source asks before it deletes. When a site shows no headlines until its scripts run, adding or rebuilding a source from the screen can open the page in a sandboxed browser, and the AI model proposes the recipe from what the browser saw. A machine that cannot run the browser safely, or a chat tool, keeps the plain reading. Each refresh also looks for a photo for the newest stories of every source, from the feed, then from a saved page rule, then from the page's share picture. Pictures are re-encoded as plain JPEG with no hidden camera or location data and kept in the person's own private folder for fourteen days after they were last shown. A person can stop photos for a source, which forgets its page rule and clears its saved pictures (feed and share pictures come back at the next refresh), and deleting the source deletes them for good. The followed-team chat tools are offered in chat; the story preferences list is not part of this package yet. The Sports screen, the Sports desk page and the Sports settings page are.",
+  "version": "0.1.2",
+  "description": "Keeps each person's followed leagues and teams, private to the owner. A whole league can be followed once, and following it again returns the saved follow. A followed team is tied to the provider's permanent team number. The standings picker remembers the leagues a person chose and the standings view they last opened, under the same saved settings as before. Account export and deletion cover all six Sports tables. The package reads ESPN's public data for the league catalog, each league's team list and club search, and keeps a shared copy so one person's lookup serves everyone. The copy holds only public sports data, never a person's follows or searches. Following a team checks the live team list and is refused, with the same fail-closed messages the old app gave, when ESPN is down. Scoreboard, standings and news reading are built but not yet offered as routes. A person can add news sources of their own, up to ten, each a website with a news feed or a subreddit, and choose which sports and followed teams each one covers, up to twenty choices in all. Adding a source shows a preview first, which names the reason when a site cannot be used, and a source saves only after the person confirms it. Two subreddits that differ only by letter case are one source. The package reads those public sites itself, and keeps unconfirmed previews for ten minutes under the person's own saved settings. A site with no feed can get a recipe that the person's chosen AI model proposes. The recipe is a strict description of one public address and where the headlines sit in it, it may only name sites the person already confirmed, and it is saved only after a real replay finds headlines. Sources are read again on a schedule without a browser or article text, each source shows whether it is healthy, drifted or missing its recipe, and a person can retry a source or rebuild its recipe after confirming a preview. Nine chat tools list, preview, confirm, retry, rebuild and remove sources. Every change asks the person first, showing a card built from the saved source and the stored preview, and removing a source asks before it deletes unless they turned off Ask before deleting. When a site shows no headlines until its scripts run, adding or rebuilding a source from the screen can open the page in a sandboxed browser, and the AI model proposes the recipe from what the browser saw. A machine that cannot run the browser safely, or a chat tool, keeps the plain reading. Each refresh also looks for a photo for the newest stories of every source, from the feed, then from a saved page rule, then from the page's share picture. Pictures are re-encoded as plain JPEG with no hidden camera or location data and kept in the person's own private folder for fourteen days after they were last shown. A person can stop photos for a source, which forgets its page rule and clears its saved pictures (feed and share pictures come back at the next refresh), and deleting the source deletes them for good. The followed-team chat tools are offered in chat; the story preferences list is not part of this package yet. The Sports screen, the Sports desk page and the Sports settings page are.",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 250000000,
   "callLimitMs": 30000,
@@ -145,137 +145,34 @@
       }
     }
   },
+  "chatDefaults": {"content": "outside"},
   "routes": [
-    {
-      "method": "GET",
-      "path": "/follows",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/follows",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/follows/:id/team",
-      "signIn": true
-    },
-    {
-      "method": "DELETE",
-      "path": "/follows/:id",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/catalog",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/leagues/:competition_key/teams",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/teams/search",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/standings-preferences",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/standings-preferences",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/overview",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/standings",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/results/latest",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/sources",
-      "signIn": true
-    },
-    {
-      "method": "PUT",
-      "path": "/sources/espn/coverage",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/sources/preview",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/tools/run",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/sources",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/sources/:id/assignments/preview",
-      "signIn": true
-    },
-    {
-      "method": "PATCH",
-      "path": "/sources/:id/assignments",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/sources/:id/retry",
-      "signIn": true
-    },
-    {
-      "method": "POST",
-      "path": "/sources/:id/rebuild/preview",
-      "signIn": true
-    },
-    {
-      "method": "PATCH",
-      "path": "/sources/:id/rebuild",
-      "signIn": true
-    },
-    {
-      "method": "DELETE",
-      "path": "/sources/:id/photos",
-      "signIn": true
-    },
-    {
-      "method": "DELETE",
-      "path": "/sources/:id",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/headlines/:headline_id/photo",
-      "signIn": true
-    },
-    {
-      "method": "GET",
-      "path": "/sources/:id/icon",
-      "signIn": true
-    }
+    {"method": "GET", "path": "/follows", "signIn": true, "chat": {"class": "read", "title": "List followed sports teams and leagues", "content": "own"}},
+    {"method": "POST", "path": "/follows", "signIn": true, "chat": {"class": "write", "title": "Follow sports team or league", "content": "own"}},
+    {"method": "POST", "path": "/follows/:id/team", "signIn": true, "chat": {"class": "write", "title": "Update followed sports team", "content": "own"}},
+    {"method": "DELETE", "path": "/follows/:id", "signIn": true, "chat": {"class": "destructive", "title": "Unfollow sports team or league", "content": "own"}},
+    {"method": "GET", "path": "/catalog", "signIn": true, "chat": {"class": "read", "title": "Browse sports leagues catalog"}},
+    {"method": "GET", "path": "/leagues/:competition_key/teams", "signIn": true, "chat": {"class": "read", "title": "List teams in sports league"}},
+    {"method": "GET", "path": "/teams/search", "signIn": true, "chat": {"class": "read", "title": "Search sports teams", "outbound": true}},
+    {"method": "GET", "path": "/standings-preferences", "signIn": true, "chat": {"class": "read", "title": "Read sports standings display preferences", "content": "own"}},
+    {"method": "PUT", "path": "/standings-preferences", "signIn": true, "chat": {"class": "write", "title": "Update sports standings display preferences", "content": "own"}},
+    {"method": "GET", "path": "/overview", "signIn": true, "chat": {"class": "read", "title": "Read sports scores and schedule overview"}},
+    {"method": "GET", "path": "/standings", "signIn": true, "chat": {"class": "read", "title": "Read sports league standings"}},
+    {"method": "GET", "path": "/results/latest", "signIn": true, "chat": {"class": "read", "title": "Read latest sports results"}},
+    {"method": "GET", "path": "/sources", "signIn": true, "chat": {"class": "read", "title": "List sports news and score sources"}},
+    {"method": "PUT", "path": "/sources/espn/coverage", "signIn": true, "chat": {"class": "write", "title": "Update ESPN sports coverage settings", "content": "own"}},
+    {"method": "POST", "path": "/sources/preview", "signIn": true, "chat": {"class": "write", "title": "Preview custom sports source", "outbound": true}},
+    {"method": "POST", "path": "/tools/run", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "internal_transport"}},
+    {"method": "POST", "path": "/sources", "signIn": true, "chat": {"class": "write", "title": "Add custom sports source", "outbound": true}},
+    {"method": "POST", "path": "/sources/:id/assignments/preview", "signIn": true, "chat": {"class": "write", "title": "Preview sports source league assignments"}},
+    {"method": "PATCH", "path": "/sources/:id/assignments", "signIn": true, "chat": {"class": "write", "title": "Update sports source league assignments"}},
+    {"method": "POST", "path": "/sources/:id/retry", "signIn": true, "chat": {"class": "write", "title": "Retry sports source fetch", "outbound": true}},
+    {"method": "POST", "path": "/sources/:id/rebuild/preview", "signIn": true, "chat": {"class": "write", "title": "Preview sports source rebuild"}},
+    {"method": "PATCH", "path": "/sources/:id/rebuild", "signIn": true, "chat": {"class": "write", "title": "Rebuild sports source items"}},
+    {"method": "DELETE", "path": "/sources/:id/photos", "signIn": true, "chat": {"class": "destructive", "title": "Clear cached sports source photos"}},
+    {"method": "DELETE", "path": "/sources/:id", "signIn": true, "chat": {"class": "destructive", "title": "Remove custom sports source"}},
+    {"method": "GET", "path": "/headlines/:headline_id/photo", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "binary_stream"}},
+    {"method": "GET", "path": "/sources/:id/icon", "signIn": true, "chat": {"class": "blocked", "blockedBecause": "binary_stream"}}
   ],
   "requires": {},
   "provides": {
@@ -464,7 +361,7 @@
     },
     {
       "id": "sports.source_tools",
-      "description": "Nine chat tools manage added sources. Listing, previewing a new source, previewing new coverage and previewing a recipe rebuild only read. Confirming a source, new coverage or a rebuilt recipe, retrying a source and removing a source each ask the person first. Removing asks before it deletes. The approval card is built from the saved source, the saved follows and the stored preview, never from the model's text, and the approval is tied to that card: if the source, a follow or the preview changed since, the tool refuses and asks again. A confirm uses its preview once and a preview lasts ten minutes. A tool refusal carries the same wording the routes give.",
+      "description": "Nine chat tools manage added sources. Listing, previewing a new source, previewing new coverage and previewing a recipe rebuild only read. Confirming a source, new coverage or a rebuilt recipe, and retrying a source each ask the person first. Removing a source asks before it deletes unless the person has turned off Ask before deleting. The approval card is built from the saved source, the saved follows and the stored preview, never from the model's text, and the approval is tied to that card: if the source, a follow or the preview changed since, the tool refuses and asks again. A confirm uses its preview once and a preview lasts ten minutes. A tool refusal carries the same wording the routes give.",
       "errors": [
         {
           "code": "sports_source_approval_stale",
@@ -490,7 +387,7 @@
     },
     {
       "id": "sports.chat-tools",
-      "description": "Moss can read sports facts and sources, follow teams and preview source changes. Adding, changing, retrying or removing a source asks against the saved card version. Follow changes show Done; they ask first when the person enables asking."
+      "description": "Moss can read sports facts and sources, follow teams and preview source changes. Adding, changing, retrying or removing a source asks against the saved card version, except that removing runs without asking for a person who has turned off Ask before deleting. Follow changes show Done; they ask first when the person enables asking."
     }
   ],
   "optionalRequires": {},

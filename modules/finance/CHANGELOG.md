@@ -1,5 +1,9 @@
 # Finance package
 
+## 0.6.3
+
+- Help text now says that deletes ask first unless you turned off Ask before deleting.
+
 ## 0.6.2
 
 - Chat can show every row of an import or transaction batch in one scrolling approval card.
