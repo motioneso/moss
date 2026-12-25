@@ -107,7 +107,7 @@ fn a_stop_after_the_key_is_stored_loses_nothing() {
         cut: false,
         cut_after: true,
     };
-    let mut cut_off = |store: &mut CutOff| {
+    let cut_off = |store: &mut CutOff| {
         store.cut_after = true;
         catch_unwind(AssertUnwindSafe(|| {
             prepare_instance(root, store, "svc").map(|_| ())
