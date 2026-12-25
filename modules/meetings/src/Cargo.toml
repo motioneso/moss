@@ -98,3 +98,7 @@ path = "../tests/capture_audio.rs"
 [[test]]
 name = "chat_read"
 path = "../tests/chat_read.rs"
+
+[[test]]
+name = "state_machine_findings_c"
+path = "../tests/state_machine_findings_c.rs"

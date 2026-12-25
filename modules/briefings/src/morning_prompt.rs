@@ -54,6 +54,10 @@ pub fn trusted_instructions() -> String {
 /// One user turn. The trusted block comes first, then one outside block per section.
 pub fn build_prompt(sections: &[Section]) -> String {
     let mut parts = vec![trusted_instructions()];
-    parts.extend(sections.iter().map(|s| render_external_block(s.key, &s.lines)));
+    parts.extend(
+        sections
+            .iter()
+            .map(|s| render_external_block(s.key, &s.lines)),
+    );
     parts.join("\n\n")
 }

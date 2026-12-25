@@ -57,9 +57,14 @@ impl PostgresCatalog {
         Ok(cx)
     }
 }
+/// Runs on the store's own runtime, also for a caller that is serving a request.
+fn wait_on<F: std::future::Future>(runtime: &Runtime, work: F) -> F::Output {
+    tokio::task::block_in_place(|| runtime.block_on(work))
+}
+
 impl CatalogStore for PostgresCatalog {
     fn load(&self) -> Result<State> {
-        self.runtime.block_on(async {
+        wait_on(&self.runtime, async {
             let cx = self.context().await?;
             let row = cx
                 .db()
@@ -80,14 +85,52 @@ impl CatalogStore for PostgresCatalog {
             next.revision == expected + 1,
             "The catalog revision must advance once"
         );
-        self.runtime.block_on(async {
-            let cx=self.context().await?;
-            cx.db().query_one("SELECT pg_advisory_xact_lock(hashtext('moss:module-catalog'))",&[]).await?;
-            let row=cx.db().query_opt("SELECT revision FROM moss_modules.catalog WHERE id=true FOR UPDATE",&[]).await?;
-            ensure!(row.as_ref().map_or(0,|row|row.get::<_,i64>(0) as u64)==expected,"Another module change finished first; try again");
-            let state=self.codec.encode(next)?;
+        wait_on(&self.runtime, async {
+            let cx = self.context().await?;
+            cx.db()
+                .query_one(
+                    "SELECT pg_advisory_xact_lock(hashtext('moss:module-catalog'))",
+                    &[],
+                )
+                .await?;
+            let row = cx
+                .db()
+                .query_opt(
+                    "SELECT revision FROM moss_modules.catalog WHERE id=true FOR UPDATE",
+                    &[],
+                )
+                .await?;
+            ensure!(
+                row.as_ref().map_or(0, |row| row.get::<_, i64>(0) as u64) == expected,
+                "Another module change finished first; try again"
+            );
+            let state = self.codec.encode(next)?;
             cx.db().execute("INSERT INTO moss_modules.catalog(id,revision,state) VALUES(true,$1,$2) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,state=excluded.state",&[&(next.revision as i64),&state]).await?;
-            cx.commit().await.map_err(|_|anyhow::anyhow!("Could not commit the configuration data context"))?;Ok(())
+            cx.commit()
+                .await
+                .map_err(|_| anyhow::anyhow!("Could not commit the configuration data context"))?;
+            Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use safety_core::db::RuntimeRole;
+
+    #[test]
+    fn the_catalog_can_be_read_while_serving_a_request() {
+        let server = Runtime::new().unwrap();
+        // Nothing listens here, so the read ends in an error once it tries to connect.
+        let database = Database::unconnected("postgres://none@127.0.0.1:1/none", RuntimeRole::App);
+        let access = AccessContext::new(Default::default(), "test");
+        let catalog = PostgresCatalog::new(database, access).unwrap();
+        let serving = server.spawn(async move {
+            let refused = catalog.load().is_err();
+            (catalog, refused)
+        });
+        let (_catalog, refused) = server.block_on(serving).expect("the request did not crash");
+        assert!(refused);
     }
 }

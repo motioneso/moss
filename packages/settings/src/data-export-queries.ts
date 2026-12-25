@@ -447,6 +447,7 @@ export function memoryFactsQuery(userId: string) {
       object_text AS "objectText",
       recording_side AS "recordingSide",
       record_kind AS "recordKind",
+      agent_space_id AS "agentSpaceId",
       confidence,
       provenance,
       status,

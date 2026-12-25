@@ -4,6 +4,9 @@ use crate::runner::plain_facts;
 use crate::turn_tools::TurnTools;
 use tokio::time::{timeout, Duration};
 
+type Waiters =
+    std::sync::Arc<std::sync::Mutex<Vec<(String, tokio::sync::oneshot::Sender<Answer>)>>>;
+
 fn deny() -> Confirm {
     Arc::new(|_, _| Box::pin(async { Ok(Answer::Deny) }))
 }
@@ -121,6 +124,57 @@ async fn wrong_gateway_lease_cannot_list_tools() {
     task.await.unwrap();
 }
 
+// The Windows transport. It runs everywhere so the same checks guard it on Linux.
+#[tokio::test]
+async fn loopback_gateway_serves_a_list_only_after_the_right_lease() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Arc::new(TurnTools::new(
+        "alice",
+        vec![current_time()],
+        Arc::new(BuiltinTools),
+    ));
+    let gateway =
+        GatewayHost::start_on("alice", dir.path(), host, deny(), plain_facts(), true).unwrap();
+    let address = gateway.socket.to_string_lossy().into_owned();
+    assert!(address.starts_with(crate::ipc::TCP_PREFIX), "{address}");
+    let lease = std::fs::read_to_string(&gateway.lease_file).unwrap();
+    assert!(
+        !address.contains(&lease[..12]),
+        "the lease must not be derivable from the address"
+    );
+
+    // A wrong lease is closed with nothing said, even though the port accepts anyone local.
+    let wrong = crate::ipc::Stream::connect(&address).await.unwrap();
+    let (read, mut write) = tokio::io::split(wrong);
+    write
+        .write_all(b"{\"op\":\"hello\",\"lease\":\"wrong\"}\n{\"op\":\"list\",\"id\":1}\n")
+        .await
+        .unwrap();
+    let mut lines = BufReader::new(read).lines();
+    assert!(
+        lines.next_line().await.unwrap().is_none(),
+        "a wrong lease opened the gateway"
+    );
+
+    let right = crate::ipc::Stream::connect(&address).await.unwrap();
+    let (read, mut write) = tokio::io::split(right);
+    write
+        .write_all(
+            format!(
+                "{}\n{{\"op\":\"list\",\"id\":5}}\n",
+                json!({"op":"hello","lease":lease})
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut lines = BufReader::new(read).lines();
+    assert_eq!(lines.next_line().await.unwrap().unwrap(), "{\"ok\":true}");
+    let listed: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+    assert_eq!(listed["id"], 5);
+    assert_eq!(listed["tools"][0]["name"], "current_time");
+}
+
 fn probe_tool(risk: crate::approvals::Risk) -> ToolDef {
     let mut def = current_time();
     def.name = "probe".into();
@@ -224,4 +278,80 @@ async fn preparation_failure_reaches_the_model_without_execution_or_a_false_deni
         model_text(&reply),
         "Read the current revision and try again."
     );
+}
+
+#[tokio::test]
+async fn concurrent_calls_reach_confirm_together_without_head_of_line_blocking() {
+    use std::sync::Arc as StdArc;
+    let dir = tempfile::tempdir().unwrap();
+    let host = StdArc::new(ProbeHost(probe_tool(crate::approvals::Risk::Write)));
+    let waiters: Waiters = StdArc::default();
+    let notify = StdArc::new(tokio::sync::Notify::new());
+    let waiters_cb = waiters.clone();
+    let notify_cb = notify.clone();
+    let confirm: Confirm = StdArc::new(move |name, args| {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let label = format!("{name}:{}", args["n"]);
+        waiters_cb.lock().unwrap().push((label, tx));
+        notify_cb.notify_one();
+        Box::pin(async move { Ok(rx.await.unwrap_or(Answer::Deny)) })
+    });
+    let gateway = GatewayHost::start("alice", dir.path(), host, confirm, plain_facts()).unwrap();
+    let stream = tokio::net::UnixStream::connect(&gateway.socket)
+        .await
+        .unwrap();
+    let (read, mut write) = stream.into_split();
+    let mut lines = BufReader::new(read).lines();
+    let lease = std::fs::read_to_string(&gateway.lease_file).unwrap();
+    write
+        .write_all(format!("{}\n", json!({"op":"hello", "lease":lease})).as_bytes())
+        .await
+        .unwrap();
+    assert_eq!(lines.next_line().await.unwrap().unwrap(), "{\"ok\":true}");
+
+    // Send 10 calls back-to-back before answering any confirmation.
+    for n in 1..=10 {
+        let req = json!({"op": "call", "id": n, "name": "probe", "arguments": {"n": n}});
+        write
+            .write_all(format!("{req}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+
+    // All 10 confirmations must arrive simultaneously without waiting on call #1.
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if waiters.lock().unwrap().len() == 10 {
+                break;
+            }
+            notify.notified().await;
+        }
+    })
+    .await
+    .expect("calls serialized behind the first pending confirmation");
+
+    // Approve odd calls, deny even calls.
+    let pending: Vec<_> = waiters.lock().unwrap().drain(..).collect();
+    for (label, tx) in pending {
+        let n: u64 = label.split(':').nth(1).unwrap().parse().unwrap();
+        let _ = tx.send(if n % 2 == 1 {
+            Answer::Allow
+        } else {
+            Answer::Deny
+        });
+    }
+
+    let mut replies = std::collections::HashMap::new();
+    for _ in 0..10 {
+        let line = timeout(Duration::from_secs(5), lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let v: Value = serde_json::from_str(&line).unwrap();
+        replies.insert(v["id"].as_u64().unwrap(), v);
+    }
+    for n in 1..=10 {
+        assert_eq!(replies[&n]["isError"], n % 2 == 0, "call {n}");
+    }
 }
