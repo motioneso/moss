@@ -6,6 +6,7 @@ mod registry;
 mod support;
 use moss_meetings_host::capture::{Browser, CaptureAuthority, Native};
 use moss_module_host::runtime::{CallScope, Request};
+use safety_core::secret::Secret;
 use serde_json::{json, Value};
 use sha2::Digest;
 use std::sync::{Arc, Mutex};
@@ -497,4 +498,61 @@ fn the_mac_sends_status_control_and_audio_with_its_credential_against_the_real_d
     *w.auth.credential.lock().unwrap() = Some((w.f.b, format!("mm1_{a}.{grant}.{SECRET}")));
     let theirs = w.call(w.f.b, "POST", "/capture/status", json!({"meetingId": meeting, "grantId": grant, "inventory": inventory, "observed": {"generation": generation, "phase": "recording"}}));
     assert_eq!(theirs["status"], 401, "{theirs}");
+}
+
+#[test]
+#[ignore = "run through scripts/run-gate.sh"]
+fn a_recording_ended_by_its_time_limit_plans_its_summary_against_the_real_database() {
+    let w = World::new();
+    let a = w.f.a;
+    w.link(a);
+    let start_and_expire = |title: &str, key: &str| {
+        let meeting = w.meeting(a, title);
+        let started = w.call(
+            a,
+            "POST",
+            &format!("/records/{meeting}/capture/start"),
+            json!({"requestKey": key}),
+        );
+        assert_eq!(started["status"], 200, "{started}");
+        let grant = started["body"]["capture"]["grantId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        w.pair_credential(a, &grant);
+        w.f.rt
+            .block_on(w.f.root.execute(
+                &format!("UPDATE app.meeting_capture_grants SET expires_at = clock_timestamp() WHERE id = '{grant}'"),
+                &[],
+            ))
+            .unwrap();
+        (meeting, grant)
+    };
+    let planned = |grant: &str| {
+        w.count(&format!("SELECT count(*) FROM app.meeting_stop_summaries WHERE grant_id = '{grant}' AND status = 'waiting'"))
+    };
+    let revoked = |grant: &str| {
+        w.count(&format!("SELECT count(*) FROM app.meeting_capture_grants WHERE id = '{grant}' AND status = 'revoked'"))
+    };
+    // A screen reads the status first.
+    let (meeting, grant) = start_and_expire("Read by a screen", K1);
+    let read = w.call(
+        a,
+        "GET",
+        &format!("/records/{meeting}/capture"),
+        Value::Null,
+    );
+    assert_eq!(read["status"], 200, "{read}");
+    assert_eq!((revoked(&grant), planned(&grant)), (1, 1), "{read}");
+    // The check job finds it with no screen open. It is due five seconds after the claim.
+    let (_, grant) = start_and_expire("Found by the check job", K2);
+    std::thread::sleep(std::time::Duration::from_secs(6));
+    let worker = Secret::new(std::env::var("JS48_WORKER_URL").unwrap());
+    for _ in 0..10 {
+        if revoked(&grant) == 1 {
+            break;
+        }
+        w.app.app.installer.run_job(&worker).unwrap();
+    }
+    assert_eq!((revoked(&grant), planned(&grant)), (1, 1));
 }
