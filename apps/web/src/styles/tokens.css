@@ -426,6 +426,12 @@
   --provenance-confirmed: var(--steel-ink);
   --provenance-confirmed-bg: var(--steel-soft);
   --provenance-confirmed-border: var(--steel);
+
+  /* Task status dot tokens (steady; user-customisable in Appearance). */
+  --jds-task-working: #d4961a;
+  --jds-task-needs-you: #c93b2b;
+  --jds-task-ready: #2f8f4e;
+  --jds-task-waiting: #8b8678;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -518,6 +524,12 @@
      on that track over every dark ground. */
   --accent-rule: #5b7f6b;
   --accent-meter: #6d917c;
+
+  /* Task status dot tokens (dark mode defaults; steady). */
+  --jds-task-working: #eab338;
+  --jds-task-needs-you: #e26455;
+  --jds-task-ready: #49b86b;
+  --jds-task-waiting: #8a8576;
 
   /* A faint wash of the accent text tint; light's pale --sage glares on dark. */
   --hover-tint: rgb(121 166 141 / 0.12);

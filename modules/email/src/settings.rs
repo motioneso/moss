@@ -72,7 +72,12 @@ pub fn put_task_mode(host: &impl Host, body: &Value) -> Result<Value> {
     let body = fastify::object(body)?;
     fastify::required(body, &["mode"])?;
     let mode = fastify::one_of(&body["mode"], "mode", &TASK_MODES)?;
-    kv(host, "set", "email.preferences", json!({"values":{TASK_MODE:mode}}))?;
+    kv(
+        host,
+        "set",
+        "email.preferences",
+        json!({"values":{TASK_MODE:mode}}),
+    )?;
     Ok(json!({"mode":mode}))
 }
 
@@ -87,7 +92,12 @@ pub fn put_source(host: &impl Host, body: &Value) -> Result<Value> {
     let body = fastify::object(body)?;
     fastify::required(body, &["enabled"])?;
     let enabled = fastify::boolean(&body["enabled"], "enabled")?;
-    kv(host, "set", "email.source-behaviors", json!({"enabled":enabled}))?;
+    kv(
+        host,
+        "set",
+        "email.source-behaviors",
+        json!({"enabled":enabled}),
+    )?;
     Ok(json!({"enabled":enabled}))
 }
 
@@ -110,3 +120,73 @@ pub fn put_draft_policy(host: &impl Host, body: &Value) -> Result<Value> {
     Ok(json!({"tier":tier}))
 }
 
+fn valid_hhmm(value: &str) -> bool {
+    let b = value.as_bytes();
+    b.len() == 5
+        && b[2] == b':'
+        && matches!(
+            (b[0], b[1]),
+            (b'0' | b'1', b'0'..=b'9') | (b'2', b'0'..=b'3')
+        )
+        && matches!(b[3], b'0'..=b'5')
+        && b[4].is_ascii_digit()
+}
+
+/// Email chat alert toggle (default on) and canonical account quiet hours.
+pub fn alert_settings(host: &impl Host) -> Result<Value> {
+    kv(host, "get", "email.alert-settings", json!({}))
+}
+
+pub fn put_alert_settings(host: &impl Host, body: &Value) -> Result<Value> {
+    let body = fastify::object(body)?;
+    let mut payload = Map::new();
+    if let Some(enabled) = body.get("enabled") {
+        payload.insert(
+            "enabled".into(),
+            json!(fastify::boolean(enabled, "enabled")?),
+        );
+    }
+    if let Some(qh_val) = body.get("quietHours") {
+        let qh = fastify::object(qh_val)?;
+        let mut qh_out = Map::new();
+        if let Some(v) = qh.get("enabled") {
+            qh_out.insert(
+                "enabled".into(),
+                json!(fastify::boolean(v, "quietHours.enabled")?),
+            );
+        }
+        let start = if let Some(v) = qh.get("start") {
+            let s = v.as_str().filter(|s| valid_hhmm(s)).ok_or_else(|| {
+                crate::Error::new(400, "quietHours.start must be HH:MM (00:00-23:59)")
+            })?;
+            qh_out.insert("start".into(), json!(s));
+            Some(s)
+        } else {
+            None
+        };
+        let end = if let Some(v) = qh.get("end") {
+            let s = v.as_str().filter(|s| valid_hhmm(s)).ok_or_else(|| {
+                crate::Error::new(400, "quietHours.end must be HH:MM (00:00-23:59)")
+            })?;
+            qh_out.insert("end".into(), json!(s));
+            Some(s)
+        } else {
+            None
+        };
+        if let (Some(s), Some(e)) = (start, end) {
+            if s == e {
+                return Err(crate::Error::new(
+                    400,
+                    "Quiet hours must start and end at different times",
+                ));
+            }
+        }
+        if !qh_out.is_empty() {
+            payload.insert("quietHours".into(), Value::Object(qh_out));
+        }
+    }
+    if payload.is_empty() {
+        return alert_settings(host);
+    }
+    kv(host, "set", "email.alert-settings", Value::Object(payload))
+}

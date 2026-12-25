@@ -120,3 +120,66 @@ fn trust_list_cannot_use_wildcards_paths_credentials_or_plaintext() {
         assert!(Policy::new(&[origin], false).is_err(), "accepted {origin}");
     }
 }
+
+fn cross_site(mode: &str, dest: Option<&str>) -> HeaderMap {
+    let mut h = headers("localhost:5180", None);
+    h.insert("sec-fetch-site", "cross-site".parse().unwrap());
+    h.insert("sec-fetch-mode", mode.parse().unwrap());
+    if let Some(d) = dest {
+        h.insert("sec-fetch-dest", d.parse().unwrap());
+    }
+    h
+}
+
+#[test]
+fn cross_site_page_visit_is_allowed_but_everything_else_cross_site_is_refused() {
+    let p = Policy::new(&["https://localhost:5180"], false).unwrap();
+    let peer = "127.0.0.1".parse().unwrap();
+    let nav = cross_site("navigate", Some("document"));
+    assert_eq!(p.check_for(&nav, &Method::GET, peer, "/"), Ok(()));
+    assert_eq!(p.check_for(&nav, &Method::HEAD, peer, "/sign-in"), Ok(()));
+    assert_eq!(
+        p.check_for(&cross_site("navigate", None), &Method::GET, peer, "/"),
+        Ok(())
+    );
+    // Fetches, frames, posts, API paths and anything carrying an Origin stay refused.
+    assert_eq!(
+        p.check_for(&cross_site("cors", Some("empty")), &Method::GET, peer, "/"),
+        Err(403)
+    );
+    assert_eq!(
+        p.check_for(&cross_site("no-cors", None), &Method::GET, peer, "/"),
+        Err(403)
+    );
+    assert_eq!(
+        p.check_for(
+            &cross_site("navigate", Some("iframe")),
+            &Method::GET,
+            peer,
+            "/"
+        ),
+        Err(403)
+    );
+    assert_eq!(p.check_for(&nav, &Method::POST, peer, "/"), Err(403));
+    for path in [
+        "/api/network",
+        "/api",
+        "/api/auth/get-session",
+        "//api/network",
+        "/API/network",
+        "/%61pi/network",
+        "/api%2fnetwork",
+        "/x/../api/network",
+        "/./api/network",
+        "/x\\api",
+    ] {
+        assert_eq!(p.check_for(&nav, &Method::GET, peer, path), Err(403));
+    }
+    let mut with_origin = nav.clone();
+    with_origin.insert("origin", "https://evil.example".parse().unwrap());
+    assert_eq!(p.check_for(&with_origin, &Method::GET, peer, "/"), Err(403));
+    // Host and sharing rules still apply to a page visit.
+    let mut bad_host = nav.clone();
+    bad_host.insert("host", "rebind.example:5180".parse().unwrap());
+    assert_eq!(p.check_for(&bad_host, &Method::GET, peer, "/"), Err(421));
+}

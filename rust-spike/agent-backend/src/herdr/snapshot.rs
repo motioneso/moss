@@ -1,0 +1,144 @@
+//! Pure parsing of the service's snapshot into seam types.
+
+use crate::*;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
+
+pub(crate) fn time_ms(v: &Value) -> Option<SystemTime> {
+    v.as_u64().map(|ms| UNIX_EPOCH + Duration::from_millis(ms))
+}
+
+fn s(v: &Value, k: &str) -> Option<String> {
+    v.get(k).and_then(Value::as_str).map(String::from)
+}
+
+/// One word per status, one to one. An unknown word is an error.
+pub fn status_from_word(w: &str) -> Result<Status, BackendError> {
+    Ok(match w {
+        "todo" => Status::ToDo,
+        "queued" => Status::Queued,
+        "hold" => Status::OnHold,
+        "work" => Status::Working,
+        "need" => Status::NeedsYou,
+        "ready" => Status::Ready,
+        "merging" => Status::Merging,
+        "done" => Status::Done,
+        other => {
+            return Err(BackendError::Refused(format!(
+                "unknown status word '{other}'"
+            )))
+        }
+    })
+}
+
+/// The machine key the snapshot marks as this one.
+pub fn local_machine(snap: &Value) -> Option<String> {
+    snap.get("machines")?
+        .as_array()?
+        .iter()
+        .find(|m| m.get("here").and_then(Value::as_bool) == Some(true))
+        .and_then(|m| s(m, "machine"))
+}
+
+/// Home-relative ("~/x") to absolute. Anything else absolute stays; the rest is unset.
+pub fn absolute_folder(raw: &str, home: &Path) -> Option<PathBuf> {
+    if raw == "~" {
+        return Some(home.to_path_buf());
+    }
+    if let Some(rest) = raw.strip_prefix("~/") {
+        return Some(home.join(rest));
+    }
+    raw.starts_with('/').then(|| PathBuf::from(raw))
+}
+
+pub fn parse_snapshot(snap: &Value, home: &Path) -> Result<Overview, BackendError> {
+    let local = local_machine(snap);
+    let arr = |k: &str| {
+        snap.get(k)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+
+    let machines = arr("machines")
+        .iter()
+        .map(|m| Machine {
+            id: s(m, "machine").unwrap_or_default(),
+            label: s(m, "name").unwrap_or_default(),
+            online: s(m, "status").as_deref() != Some("off"),
+        })
+        .collect();
+
+    let spaces = arr("places")
+        .iter()
+        .map(|p| {
+            let machine = s(p, "machine").unwrap_or_default();
+            let here = local.as_deref() == Some(machine.as_str());
+            let raw = s(p, "where").or_else(|| s(p, "cwd"));
+            Space {
+                id: SpaceId(s(p, "id").unwrap_or_default()),
+                name: s(p, "name").unwrap_or_default(),
+                folder: if here {
+                    raw.and_then(|r| absolute_folder(&r, home))
+                } else {
+                    None
+                },
+                machine,
+                coordinator: s(p, "chat").map(ChatKey),
+                coordinator_running: p
+                    .pointer("/assistantTab/live")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            }
+        })
+        .collect();
+
+    let mut tasks = vec![];
+    for t in arr("tasks") {
+        let status = status_from_word(&s(&t, "status").unwrap_or_default())?;
+        let sub = s(&t, "sub");
+        tasks.push(Task {
+            reference: s(&t, "id").unwrap_or_default(),
+            title: s(&t, "name").unwrap_or_default(),
+            space: SpaceId(s(&t, "place").unwrap_or_default()),
+            needs: if status == Status::NeedsYou {
+                sub.clone()
+            } else {
+                None
+            },
+            status,
+            status_line: sub,
+            progress: t
+                .pointer("/report/progress")
+                .and_then(Value::as_u64)
+                .map(|p| p.min(100) as u8),
+            chat: t
+                .pointer("/agent/chat")
+                .and_then(Value::as_str)
+                .map(|c| ChatKey(c.into())),
+            updated_at: t.get("at").and_then(time_ms),
+            done_at: t.get("doneAt").and_then(time_ms),
+            // The only served text that sums a task up is its facts line (O5).
+            summary: s(&t, "facts"),
+        });
+    }
+
+    let artifacts = arr("artifacts")
+        .iter()
+        .map(|a| Artifact {
+            id: s(a, "id").unwrap_or_default(),
+            title: s(a, "title").unwrap_or_default(),
+            space: SpaceId(s(a, "place").unwrap_or_default()),
+            at: a.get("at").and_then(time_ms).unwrap_or(UNIX_EPOCH),
+            by: s(a, "by").unwrap_or_default(),
+        })
+        .collect();
+
+    Ok(Overview {
+        machines,
+        spaces,
+        tasks,
+        artifacts,
+    })
+}

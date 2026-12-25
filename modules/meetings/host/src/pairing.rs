@@ -36,7 +36,10 @@ fn random_b64(bytes: usize) -> String {
 /// True when `value` is a credential of the given prefix: prefix plus 43 url-safe characters.
 pub fn credential_shape(value: &str, prefix: &str) -> bool {
     value.strip_prefix(prefix).is_some_and(|rest| {
-        rest.len() == 43 && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        rest.len() == 43
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     })
 }
 
@@ -102,6 +105,20 @@ pub struct Issued {
 pub enum Redeemed {
     Issued(Box<Issued>),
     Not(Pending),
+}
+
+/// One linked device as an administrator sees it: what it is and whose, never its credential
+/// or what it recorded.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedDevice {
+    pub id: Uuid,
+    pub owner_id: Uuid,
+    pub owner_name: String,
+    pub display_name: String,
+    pub platform: String,
+    pub created_at: String,
+    pub last_contact_at: Option<String>,
 }
 
 pub struct RingSession {
@@ -216,7 +233,11 @@ impl PairingStore {
                 &[&hash],
             )
             .await?;
-        Ok(if seen.is_some() { Decision::NotPending } else { Decision::Unknown })
+        Ok(if seen.is_some() {
+            Decision::NotPending
+        } else {
+            Decision::Unknown
+        })
     }
 
     pub async fn redeem(&self, attempt: Uuid, verifier: &str) -> Result<Redeemed> {
@@ -235,11 +256,26 @@ impl PairingStore {
             tx.rollback().await?;
             return Ok(Redeemed::Not(self.explain(attempt, verifier).await?));
         };
-        let (user, name, proof, consent, platform): (Uuid, String, Option<String>, Option<i32>, String) =
-            (claim.get(0), claim.get(1), claim.get(2), claim.get(3), claim.get(4));
+        let (user, name, proof, consent, platform): (
+            Uuid,
+            String,
+            Option<String>,
+            Option<i32>,
+            String,
+        ) = (
+            claim.get(0),
+            claim.get(1),
+            claim.get(2),
+            claim.get(3),
+            claim.get(4),
+        );
         let credential = format!(
             "{}{}",
-            if platform == "android" { RING_PREFIX } else { MAC_PREFIX },
+            if platform == "android" {
+                RING_PREFIX
+            } else {
+                MAC_PREFIX
+            },
             random_b64(32)
         );
         let sql = format!(
@@ -255,7 +291,14 @@ impl PairingStore {
         let device = tx
             .query_one(
                 &sql,
-                &[&user, &digest(&credential), &name, &INACTIVITY_DAYS, &ABSOLUTE_DAYS, &attempt],
+                &[
+                    &user,
+                    &digest(&credential),
+                    &name,
+                    &INACTIVITY_DAYS,
+                    &ABSOLUTE_DAYS,
+                    &attempt,
+                ],
             )
             .await?;
         let device_id: Uuid = device.get(0);
@@ -268,7 +311,9 @@ impl PairingStore {
             )
             .await?;
         }
-        let account = tx.query_opt("SELECT name, email FROM app.users WHERE id = $1", &[&user]).await?;
+        let account = tx
+            .query_opt("SELECT name, email FROM app.users WHERE id = $1", &[&user])
+            .await?;
         let Some(account) = account else {
             tx.rollback().await?;
             return Ok(Redeemed::Not(Pending::Unknown));
@@ -296,7 +341,9 @@ impl PairingStore {
                 &[&attempt, &digest(verifier)],
             )
             .await?;
-        let Some(row) = row else { return Ok(Pending::Unknown) };
+        let Some(row) = row else {
+            return Ok(Pending::Unknown);
+        };
         let (status, expired, matches): (String, bool, bool) = (row.get(0), row.get(1), row.get(2));
         Ok(if !matches {
             Pending::Unknown
@@ -341,8 +388,11 @@ impl PairingStore {
     /// Deletes the device a credential belongs to. Revoked means the row is gone.
     pub async fn logout(&self, credential: &str) -> Result<()> {
         let c = self.client().await?;
-        c.execute("DELETE FROM app.companion_devices WHERE credential_hash = $1", &[&digest(credential)])
-            .await?;
+        c.execute(
+            "DELETE FROM app.companion_devices WHERE credential_hash = $1",
+            &[&digest(credential)],
+        )
+        .await?;
         Ok(())
     }
 
@@ -351,9 +401,62 @@ impl PairingStore {
     pub async fn unlink(&self, owner: Uuid, device: Uuid) -> Result<bool> {
         let c = self.client().await?;
         let removed = c
-            .execute("DELETE FROM app.companion_devices WHERE id = $1 AND user_id = $2", &[&device, &owner])
+            .execute(
+                "DELETE FROM app.companion_devices WHERE id = $1 AND user_id = $2",
+                &[&device, &owner],
+            )
             .await?;
         Ok(removed > 0)
+    }
+
+    /// Every account's linked devices, for the administrator's Devices list. The caller checks
+    /// the actor is an admin first. Empty when Meetings has never created the table.
+    pub async fn list_all(&self) -> Result<Vec<LinkedDevice>> {
+        let c = self.client().await?;
+        let present: bool = c
+            .query_one(
+                "SELECT to_regclass('app.companion_devices') IS NOT NULL",
+                &[],
+            )
+            .await?
+            .get(0);
+        if !present {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT d.id, d.user_id, u.name, d.display_name, d.platform, {}, {} \
+               FROM app.companion_devices d JOIN app.users u ON u.id = d.user_id \
+              ORDER BY d.created_at",
+            iso("d.created_at"),
+            iso("d.last_contact_at"),
+        );
+        let rows = c.query(&sql, &[]).await?;
+        Ok(rows
+            .iter()
+            .map(|r| LinkedDevice {
+                id: r.get(0),
+                owner_id: r.get(1),
+                owner_name: r.get(2),
+                display_name: r.get(3),
+                platform: r.get(4),
+                created_at: r.get(5),
+                last_contact_at: r.get(6),
+            })
+            .collect())
+    }
+
+    /// An administrator removes any account's device. The caller checks the actor is an admin
+    /// first. Returns the owner, or `None` when no such device exists. Its credential stops
+    /// working at once.
+    pub async fn remove_any(&self, device: Uuid) -> Result<Option<Uuid>> {
+        let c = self.client().await?;
+        let row = c
+            .query_opt(
+                "DELETE FROM app.companion_devices WHERE id = $1 RETURNING user_id",
+                &[&device],
+            )
+            .await?;
+        Ok(row.map(|r| r.get(0)))
     }
 
     /// The ring (Android) credential's owner and device, refreshing its expiry like any call.
@@ -375,10 +478,16 @@ impl PairingStore {
             .query_opt("SELECT status FROM app.get_user_by_id($1::uuid)", &[&owner])
             .await?
             .map(|u| u.get(0));
-        if matches!(status.as_deref(), None | Some("pending") | Some("deactivated")) {
+        if matches!(
+            status.as_deref(),
+            None | Some("pending") | Some("deactivated")
+        ) {
             return Ok(None);
         }
-        Ok(Some(RingSession { owner, device_id: r.get(1) }))
+        Ok(Some(RingSession {
+            owner,
+            device_id: r.get(1),
+        }))
     }
 
     /// Meetings data removal: delete devices for every account, including expired ones, and
@@ -391,7 +500,9 @@ impl PairingStore {
         // inserted by a redeem while DELETE waits on its attempt could escape the purge.
         tx.batch_execute("LOCK TABLE app.companion_pair_attempts, app.companion_devices IN ACCESS EXCLUSIVE MODE").await?;
         let devices = tx.execute("DELETE FROM app.companion_devices", &[]).await?;
-        let attempts = tx.execute("DELETE FROM app.companion_pair_attempts", &[]).await?;
+        let attempts = tx
+            .execute("DELETE FROM app.companion_pair_attempts", &[])
+            .await?;
         tx.commit().await?;
         Ok(devices + attempts)
     }
@@ -402,13 +513,28 @@ impl PairingStore {
         let mut c = self.client().await?;
         let tx = c.transaction().await?;
         // If the core device table is absent, there cannot be any device rows to revoke.
-        let present: bool = tx.query_one("SELECT to_regclass('app.companion_devices') IS NOT NULL", &[]).await?.get(0);
+        let present: bool = tx
+            .query_one(
+                "SELECT to_regclass('app.companion_devices') IS NOT NULL",
+                &[],
+            )
+            .await?
+            .get(0);
         let devices = if present {
-            tx.execute("DELETE FROM app.companion_devices WHERE user_id = $1", &[&user]).await?
+            tx.execute(
+                "DELETE FROM app.companion_devices WHERE user_id = $1",
+                &[&user],
+            )
+            .await?
         } else {
             0
         };
-        let sessions = tx.execute("DELETE FROM app.better_auth_sessions WHERE user_id = $1", &[&user]).await?;
+        let sessions = tx
+            .execute(
+                "DELETE FROM app.better_auth_sessions WHERE user_id = $1",
+                &[&user],
+            )
+            .await?;
         tx.commit().await?;
         Ok(devices + sessions)
     }

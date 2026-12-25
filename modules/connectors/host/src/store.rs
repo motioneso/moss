@@ -35,7 +35,8 @@ fn account_select(from: &str) -> String {
     )
 }
 
-const OWN: &str = "app.connector_accounts a JOIN app.connector_definitions d ON d.provider_id = a.provider_id";
+const OWN: &str =
+    "app.connector_accounts a JOIN app.connector_definitions d ON d.provider_id = a.provider_id";
 const ORDER: &str = "ORDER BY a.created_at DESC, a.id";
 
 const COUNT_KEYS: [&str; 7] = [
@@ -67,7 +68,10 @@ fn scrub_counts(account: &mut Value) {
         // The response schema allows an integer or null status and string or null text fields.
         let mut inner = Map::new();
         for (key, allowed) in [
-            ("status", (|v: &Value| v.is_i64() || v.is_u64()) as fn(&Value) -> bool),
+            (
+                "status",
+                (|v: &Value| v.is_i64() || v.is_u64()) as fn(&Value) -> bool,
+            ),
             ("reason", Value::is_string),
             ("operation", Value::is_string),
         ] {
@@ -80,7 +84,11 @@ fn scrub_counts(account: &mut Value) {
     account["lastSyncCounts"] = Value::Object(kept);
 }
 
-pub(crate) async fn accounts(cx: &DataContext, filter: &str, id: Option<&str>) -> Result<Vec<Value>> {
+pub(crate) async fn accounts(
+    cx: &DataContext,
+    filter: &str,
+    id: Option<&str>,
+) -> Result<Vec<Value>> {
     let sql = format!("{} {filter} {ORDER}", account_select(OWN));
     let rows = match id {
         Some(id) => cx.db().query(&sql, &[&id]).await?,
@@ -130,7 +138,9 @@ pub async fn run(cx: &DataContext, cipher: &JsonSecretCipher, request: &Request)
         ("set", "connectors.outlook-health") => set_outlook_health(cx, p).await,
         ("set", "connectors.monitor-status") => monitor_status(cx, p).await,
         ("get", "connectors.admin-accounts") => admin(cx).await,
-        ("get", "connectors.diagnostics") => diagnostics(cx, p["limit"].as_i64().unwrap_or(11)).await,
+        ("get", "connectors.diagnostics") => {
+            diagnostics(cx, p["limit"].as_i64().unwrap_or(11)).await
+        }
         ("get", "connectors.work-mail-cursor") => preference(cx, "outlook_mail.cursor").await,
         ("set", "connectors.work-mail-cursor") => {
             cx.db()
@@ -170,6 +180,7 @@ async fn write(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Result
         "create" => create(cx, cipher, p).await,
         "update" => update(cx, cipher, p).await,
         "revoke" => revoke(cx, cipher, p).await,
+        "delete" => delete(cx, p).await,
         _ => bail!("Unknown connector write"),
     };
     match outcome {
@@ -196,7 +207,11 @@ async fn visible(cx: &DataContext, id: Uuid) -> Result<Value> {
         .ok_or_else(|| anyhow::anyhow!("Connector account is not visible after write"))
 }
 
-pub(crate) async fn create(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Result<Value> {
+pub(crate) async fn create(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    p: &Value,
+) -> Result<Value> {
     let id = Uuid::new_v4();
     let scopes: Vec<String> = serde_json::from_value(p["scopes"].clone())?;
     let secret = seal(cipher, &p["tokenPayload"])?;
@@ -215,11 +230,15 @@ pub(crate) async fn create(cx: &DataContext, cipher: &JsonSecretCipher, p: &Valu
 /// pass the database lookup but miss the route's text lookups and guards, so it counts as not found.
 fn canonical_id(p: &Value) -> Result<Option<Uuid>> {
     let raw = text(p, "id")?;
-    let id: Uuid = raw.parse()?;
-    Ok((id.to_string() == raw).then_some(id))
+    // Anything that is not a canonical id is no account, not a server error.
+    Ok(raw.parse::<Uuid>().ok().filter(|id| id.to_string() == raw))
 }
 
-pub(crate) async fn update(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Result<Value> {
+pub(crate) async fn update(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    p: &Value,
+) -> Result<Value> {
     let Some(id) = canonical_id(p)? else {
         return Ok(Value::Null);
     };
@@ -252,7 +271,11 @@ pub(crate) async fn update(cx: &DataContext, cipher: &JsonSecretCipher, p: &Valu
     visible(cx, id).await
 }
 
-async fn revoke(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Result<Value> {
+pub(crate) async fn revoke(
+    cx: &DataContext,
+    cipher: &JsonSecretCipher,
+    p: &Value,
+) -> Result<Value> {
     let Some(id) = canonical_id(p)? else {
         return Ok(Value::Null);
     };
@@ -272,10 +295,38 @@ async fn revoke(cx: &DataContext, cipher: &JsonSecretCipher, p: &Value) -> Resul
     visible(cx, id).await
 }
 
+/// Deletes the account row and with it the sealed secret, the saved emails and calendar events
+/// (foreign keys cascade) and the refresh bookkeeping. The account's saved settings go too.
+async fn delete(cx: &DataContext, p: &Value) -> Result<Value> {
+    let Some(id) = canonical_id(p)? else {
+        return Ok(Value::Null);
+    };
+    let removed = cx
+        .db()
+        .execute("DELETE FROM app.connector_accounts WHERE id = $1", &[&id])
+        .await?;
+    if removed == 0 {
+        return Ok(Value::Null);
+    }
+    let id = id.to_string();
+    let keys = vec![
+        moss_connectors::grants::key(&id),
+        moss_connectors::health::outlook_key(&id),
+        format!("connector.{id}.monitor_status"),
+    ];
+    cx.db()
+        .execute("DELETE FROM app.preferences WHERE key = ANY($1)", &[&keys])
+        .await?;
+    Ok(json!({"deleted":true,"id":id}))
+}
+
 pub(crate) async fn preference(cx: &DataContext, key: &str) -> Result<Value> {
     let row = cx
         .db()
-        .query_opt("SELECT value_json FROM app.preferences WHERE key = $1", &[&key])
+        .query_opt(
+            "SELECT value_json FROM app.preferences WHERE key = $1",
+            &[&key],
+        )
         .await?;
     Ok(row.map(|row| row.get(0)).unwrap_or(Value::Null))
 }
@@ -419,7 +470,10 @@ async fn monitor_status(cx: &DataContext, p: &Value) -> Result<Value> {
     let account = text(p, "accountId")?;
     let found = cx
         .db()
-        .query_opt("SELECT 1 FROM app.connector_accounts WHERE id::text = $1::text", &[&account])
+        .query_opt(
+            "SELECT 1 FROM app.connector_accounts WHERE id::text = $1::text",
+            &[&account],
+        )
         .await?;
     if found.is_none() {
         return Ok(Value::Null);
