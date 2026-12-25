@@ -46,11 +46,12 @@ async function snapshot(page, tag) {
   const hero = page.locator("section.today-hero");
   await hero.locator("h1").waitFor({ timeout: 60000 });
   await shoot(page, tag);
+  const headline = (await hero.locator("h1").innerText()).trim();
   return {
     eyebrow: (await hero.locator(".today-hero__eyebrow").innerText()).trim(),
-    headline: (await hero.locator("h1").innerText()).trim(),
+    headline,
     lede: (await hero.locator("#assessment").innerText()).trim(),
-    quietLine: (await page.locator(".today-quiet-line").count()) > 0,
+    quietLine: /all clear/i.test(headline),
     text: (await page.locator("main, body").first().innerText()).slice(0, 4000)
   };
 }

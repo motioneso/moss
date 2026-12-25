@@ -154,7 +154,8 @@ def run_browser(vm, out, negative):
                 page.get_by_role('link', name=re.compile('Briefings')).first.click()
                 page.get_by_role('button', name='Briefings settings').click()
                 frame = page.frame_locator('iframe.module-screen[src*="module=briefings"]').frame_locator('iframe#frame')
-                frame.get_by_role('heading', name='Check-ins').wait_for(timeout=60000)
+                # The heading also shows while loading, so wait for a control that needs the loaded data.
+                frame.get_by_label('Check in automatically', exact=True).wait_for(state='attached', timeout=60000)
                 return frame
 
             def flip(frame, label, want):
@@ -171,13 +172,13 @@ def run_browser(vm, out, negative):
             # settings-saved
             flip(f, 'Check in automatically', True)
             f.get_by_role('button', name='Every hour').click()
-            flip(f, 'Memory', False)
+            flip(f, 'Check memory', False)
             if negative != 'source-not-saved':
                 f.get_by_role('button', name='Save', exact=True).first.click()
-                f.get_by_role('button', name='Save', exact=True).first.wait_for(state='visible')
-                page.wait_for_timeout(1500)
+                # Save leaves the page once nothing is unsaved.
+                f.get_by_role('button', name='Save', exact=True).wait_for(state='detached', timeout=15000)
             f = open_page()
-            same = (checked(f, 'Check in automatically') and not checked(f, 'Memory')
+            same = (checked(f, 'Check in automatically') and not checked(f, 'Check memory')
                     and f.get_by_role('button', name='Every hour').get_attribute('aria-pressed') == 'true')
             stored = sql(f"SELECT enabled || ',' || cadence_minutes || ',' || (sources->>'memory') FROM app.heartbeat_settings WHERE owner_user_id = {OWNER}")
             rows['settings-saved'] = core.PASS if same and stored == 'true,60,false' else core.FAIL
@@ -217,7 +218,7 @@ def run_browser(vm, out, negative):
             flip(f, 'Check in automatically', False)
             if negative != 'off-not-saved':
                 f.get_by_role('button', name='Save', exact=True).first.click()
-                page.wait_for_timeout(1500)
+                f.get_by_role('button', name='Save', exact=True).wait_for(state='detached', timeout=15000)
             f = open_page()
             shows_off = not checked(f, 'Check in automatically')
             page.screenshot(path=str(out / 'checkins-off.png'))

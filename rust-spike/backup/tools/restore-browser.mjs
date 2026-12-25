@@ -128,6 +128,7 @@ try {
   assert.equal(session.session.user.email, config.email, "the restored account signs in");
   console.log("ok: the restored server authenticated the original account");
   await page.getByRole("navigation", { name: "Main", exact: true }).waitFor();
+  await page.locator("section.today-hero h1").waitFor();
   await page.getByText(config.name, { exact: true }).waitFor();
   await shot("signed-in");
   await sourceServes("after successful restore");
