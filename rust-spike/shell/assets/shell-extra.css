@@ -697,6 +697,9 @@ moss-goals-today:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: max-content 1fr;
   }
+  .auth-band {
+    border-bottom: 2px solid var(--gold);
+  }
   .auth-band__inner {
     gap: var(--space-7);
     padding: var(--space-6) var(--page-gutter);

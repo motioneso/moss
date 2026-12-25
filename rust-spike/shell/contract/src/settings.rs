@@ -90,7 +90,7 @@ fn module_icon(module: &str) -> &'static str {
         "memory" => "brain",
         "news" => "newspaper",
         "notes" => "notebook-text",
-        "people" => "users",
+        "people" => "contact",
         "scratchpad" => "sticky-note",
         "sports" => "trophy",
         "tasks" => "square-check-big",

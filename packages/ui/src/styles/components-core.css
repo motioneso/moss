@@ -732,6 +732,10 @@
 .jds-indicator--idle .jds-indicator__dot {
   background: var(--ink-4);
 }
+.jds-indicator--drift,
+.jds-indicator--error {
+  color: var(--text);
+}
 .jds-indicator--live .jds-indicator__dot::after {
   content: "";
   position: absolute;

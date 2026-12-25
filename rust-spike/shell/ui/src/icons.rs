@@ -63,6 +63,8 @@ pub const LIST: &str = r##"<path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8
 /// Lucide icon by the name the server uses in navigation entries.
 pub const USERS: &str = r##"<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>"##;
 
+pub const CONTACT: &str = r##"<path d="M16 2v2"></path><path d="M7 22v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"></path><path d="M8 2v2"></path><circle cx="12" cy="11" r="3"></circle><rect x="3" y="4" width="18" height="18" rx="2"></rect>"##;
+
 pub const SMARTPHONE: &str = r##"<rect width="14" height="20" x="5" y="2" rx="2" ry="2"></rect><path d="M12 18h.01"></path>"##;
 
 pub const BOT: &str = r##"<path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path>"##;
@@ -115,6 +117,7 @@ pub fn by_name(name: &str) -> &'static str {
         "server" => SERVER,
         "user" => USER,
         "users" => USERS,
+        "contact" => CONTACT,
         "smartphone" => SMARTPHONE,
         "palette" => PALETTE,
         "activity" => ACTIVITY,
