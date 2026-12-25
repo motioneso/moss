@@ -5,7 +5,7 @@ description: Safety rules for the shared ~/Jarv1s working tree, which several ag
 
 # Working in the shared checkout
 
-`.claude/hooks/check-shared-git.sh` blocks the commands that sweep up or destroy another session's
+`.claude/hooks/check-shared-git.mjs` blocks the commands that sweep up or destroy another session's
 work, and says what to run instead. It covers Claude Code only. Other agents hold the same rules
 themselves: no `git add -A`, no commit without paths, no checkout, switch, reset or stash here.
 

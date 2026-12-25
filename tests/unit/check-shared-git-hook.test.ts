@@ -5,58 +5,118 @@ import { join, resolve } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const HOOK = resolve(__dirname, "../../.claude/hooks/check-shared-git.sh");
+const HOOK = resolve(__dirname, "../../.claude/hooks/check-shared-git.mjs");
 let root: string;
 
-/** A main checkout has a .git folder; a worktree has a .git file. */
+function git(folder: string, ...args: string[]) {
+  const run = spawnSync("git", [
+    "-C",
+    folder,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    ...args
+  ]);
+  expect(run.status, String(run.stderr)).toBe(0);
+}
+
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "shared-git-"));
-  spawnSync("git", ["init", "-q", join(root, "main")]);
-  mkdirSync(join(root, "lane"));
-  writeFileSync(join(root, "lane/.git"), `gitdir: ${join(root, "main/.git")}\n`);
+  mkdirSync(join(root, "main/docs"), { recursive: true });
+  mkdirSync(join(root, "other"));
+  git(join(root, "other"), "init", "-q");
+  git(join(root, "main"), "init", "-q");
+  git(join(root, "main"), "commit", "-q", "--allow-empty", "-m", "start");
+  git(join(root, "main"), "worktree", "add", "-q", join(root, "lane"));
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-function run(command: string, where: "main" | "lane") {
-  const input = JSON.stringify({
-    tool_name: "Bash",
-    cwd: join(root, where),
-    tool_input: { command }
-  });
-  return spawnSync("bash", [HOOK], { input, encoding: "utf8" }).status;
+function run(command: string, where: "main" | "lane" | "other") {
+  return spawnSync("node", [HOOK], {
+    input: JSON.stringify({
+      tool_name: "Bash",
+      cwd: join(root, where),
+      tool_input: { command: command.replaceAll("ROOT", root) }
+    }),
+    env: { ...process.env, CLAUDE_PROJECT_DIR: join(root, "lane") },
+    encoding: "utf8"
+  }).status;
 }
 
-describe("check-shared-git.sh", () => {
+describe("check-shared-git", () => {
   it.each([
     "git add -A",
     "git add .",
-    "cd x && git add --all",
+    "git add *",
+    "git add ':/'",
+    "git add -Av",
+    "git add -u",
+    "git restore .",
+    "git reset",
+    "cd docs && git add --all",
     'git commit -m "docs/x.md changed"',
     "git commit -F /tmp/message",
     "git reset --hard HEAD~1",
     "git checkout other",
-    "git -C . switch main"
-  ])("blocks in the shared checkout only: %s", (command) => {
+    "git checkout -- .",
+    "git checkout -- docs/",
+    "git -C docs switch main"
+  ])("refuses in the main checkout only: %s", (command) => {
     expect(run(command, "main")).toBe(2);
     expect(run(command, "lane")).toBe(0);
+    expect(run(command, "other")).toBe(0);
   });
 
-  it.each(["git stash", "git stash pop", "git status && git stash push"])(
-    "blocks a bare stash everywhere: %s",
-    (command) => {
-      expect(run(command, "main")).toBe(2);
-      expect(run(command, "lane")).toBe(2);
-    }
-  );
+  it.each([
+    "git stash",
+    "git stash pop",
+    "git status && git stash push",
+    "git stash -q",
+    "git stash -u",
+    "git stash push -u",
+    "git stash drop"
+  ])("refuses a bare stash everywhere: %s", (command) => {
+    expect(run(command, "main")).toBe(2);
+    expect(run(command, "lane")).toBe(2);
+  });
 
   it.each([
     "git add docs/x.md",
     'git commit docs/x.md -m "never git add -A"',
+    'git commit -m "x" -- docs/x.md',
+    "git checkout -q -- docs/x.md Cargo.lock 2>/dev/null",
+    "git commit Makefile -m x",
+    "git reset -- docs/x.md",
+    "git restore docs/x.md",
     "git stash list",
     "git status",
     'git log --grep "git stash"',
+    "cat > note <<'EOF'\ndon't run\ngit add -A\nEOF",
+    'git commit docs/x.md -m "first line\n; git add -A"',
+    "git commit docs/x.md -F - <<'EOF'\nFix (git stash pop)\nEOF",
     "MOSS_ALLOW_TREE_GIT=1 git checkout main"
-  ])("allows: %s", (command) => {
+  ])("allows in the main checkout: %s", (command) => {
     expect(run(command, "main")).toBe(0);
+  });
+
+  it("allows a stash that can be told apart, in a worktree", () => {
+    expect(run("git stash push -u -m lane-7", "lane")).toBe(0);
+    expect(run("git stash drop stash@{2}", "lane")).toBe(0);
+  });
+
+  it("follows a command into the folder it works in", () => {
+    expect(run('cd ROOT/lane && git add -A && git commit -qm "x"', "main")).toBe(0);
+    expect(run("git -C ROOT/lane checkout -q --detach", "main")).toBe(0);
+    expect(run("cd ROOT/main && git add -A", "lane")).toBe(2);
+    expect(run("git -C ROOT/main add -A", "lane")).toBe(2);
+  });
+
+  it("allows the commit that ends a merge, which git refuses to split", () => {
+    expect(run('git merge --no-ff --no-commit lane && git commit -m "Merge"', "main")).toBe(0);
+    expect(run('git commit -m "Merge"', "main")).toBe(2);
+    writeFileSync(join(root, "main/.git/MERGE_HEAD"), "");
+    expect(run('git commit -m "Merge"', "main")).toBe(0);
+    rmSync(join(root, "main/.git/MERGE_HEAD"));
   });
 });

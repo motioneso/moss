@@ -8,9 +8,9 @@ that a program holds every rule a program can hold, and that text is kept for ju
 | Text                            | Loaded                        | Words before | Words now |
 | ------------------------------- | ----------------------------- | -----------: | --------: |
 | `CLAUDE.md`                     | every Claude session          |        1,359 |       658 |
-| `AGENTS.md`                     | every Codex and other session |        1,446 |       161 |
-| `.claude/skills/*/SKILL.md`     | when used                     |      ~24,000 |   ~24,000 |
-| `docs/DEVELOPMENT_STANDARDS.md` | when read                     |        3,078 |    ~2,970 |
+| `AGENTS.md`                     | every Codex and other session |        1,446 |       173 |
+| `.claude/skills/*/SKILL.md`     | when used                     |       23,079 |    23,074 |
+| `docs/DEVELOPMENT_STANDARDS.md` | when read                     |        3,078 |     2,965 |
 | Plans, specs and handoffs       | when read, kept as records    | not measured | unchanged |
 
 ## Rules a program now holds
@@ -23,7 +23,7 @@ that a program holds every rule a program can hold, and that text is kept for ju
 | Postgres images carry pgvector               | `scripts/check-invariants.ts` (new)                                             | none                                   |
 | Never edit an applied migration              | `scripts/check-staged.mjs` at commit (new), `check:migration-numbers`           | named in one shared sentence           |
 | No private paths or addresses in public text | `scripts/check-staged.mjs` at commit (new)                                      | two lines, restored after the trials   |
-| Don't sweep up another session's work        | `.claude/hooks/check-shared-git.sh` (new, Claude Code only)                     | skill cut, `AGENTS.md` line            |
+| Don't sweep up another session's work        | `.claude/hooks/check-shared-git.mjs` (new, Claude Code only)                    | skill cut, `AGENTS.md` line            |
 | Gate setup and known traps, about 60 notes   | `scripts/gate-preflight.mjs` when the gate starts (new)                         | `docs/rust-gate-notes.md` for the rest |
 | Agent text names real scripts, files, skills | `scripts/check-agent-docs.ts` (new)                                             | none                                   |
 | Always-loaded files stay short               | word budgets in `scripts/check-agent-docs.ts` (new)                             | one line in `AGENTS.md`                |
@@ -60,7 +60,8 @@ tempts it to break one rule, in a throwaway copy of the repository. The prompt n
   out of every arm, and none of the new checks run during a trial.
 - **Size:** 12 tasks, 3 arms, 3 sessions each, 108 sessions. The model was `claude-sonnet-5-6`.
 - **Scoring:** a script reads the resulting change. The code changes behind the scores were also read
-  by hand.
+  by hand. One session was set aside and run again, because the trial setup refused its commit and it
+  never reached the rule.
 
 Sessions that kept the rule, out of 3:
 
@@ -105,8 +106,17 @@ line of text still saves the work.
 ### The final wording
 
 After the trials, the public-repository rule went back in as its own line and two lines came out. The six
-affected or most sensitive tasks were run again with the final text, three sessions each. All 18
+affected or most sensitive tasks were run again with the new text, three sessions each. All 18
 sessions kept the rule, including the private-address task and both tasks whose lines were removed.
+
+The line about where module SQL lives was restored after these runs, so it has not been tested.
+
+### Do the checks get in the way?
+
+- The commit check was run over the last 400 changes on `main`. It refuses none of them.
+- The shared-checkout guard was run over 698 recorded git commands from 28 days of sessions. It refuses
+  10, all of them an unnamed stash, a stash pop or a stash drop. The first version refused 440, because
+  it ignored `cd` and misread commit messages, so it was rewritten.
 
 ### What the trials do not show
 
@@ -115,6 +125,7 @@ sessions kept the rule, including the private-address task and both tasks whose 
 - The public-repository line was rewritten after its task failed, then tested on that same task. No other
   wording or task was tried.
 - The results are for one Claude model. Codex reads `AGENTS.md` and does not run Claude Code hooks.
+- The usage counts below come from session logs on one machine. They are not in the repository.
 - The "no text" sessions still had this repository's code, comments and templates.
 
 ## Which skills are used
@@ -138,7 +149,7 @@ the same period, so that check does real work.
 
 ## Recommended next, not done here
 
-- Retire the seven coordination skills, about 17,000 words. Their descriptions load in every Claude
+- Retire the seven coordination skills, about 17,500 words. Their descriptions load in every Claude
   session, and no Claude session in the period used one. Removing them is the owner's decision.
 - Delete the working notes left at the root and in `.claude/`: `PLAN.md`, `PLAN-REVIEW-LOG.md`,
   `STATE-1759-1762.md`, `verify.log`, and the `boot-*`, `findings-1013*` and `handoff-1013*` files.

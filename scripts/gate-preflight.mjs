@@ -32,7 +32,7 @@ export const REQUIREMENTS = [
   { gates: /^test:rust-calendar-server$/, env: [CARGO, TARGET] },
   { gates: /^test:rust-phase6-offline-bundle$/, env: [RUSTUP, TARGET] },
   { gates: /^test:rust-phase6-install-requests$/, env: [CARGO, RUSTUP, TARGET] },
-  { gates: /browser-live/, env: [BROWSER] }
+  { gates: /^test:rust-browser-live$/, env: [CARGO, RUSTUP, TARGET, BROWSER] }
 ];
 
 /** Advice for one gate family. Each entry earned its place by costing someone a failed run. */
@@ -40,8 +40,9 @@ export const NOTES = [
   {
     gates: /^test:rust-/,
     note:
-      "Use one CARGO_TARGET_DIR per source snapshot, and run gates that share one in sequence. " +
-      "A shared one mixes crate builds and fails with type errors."
+      "Use one CARGO_TARGET_DIR per source snapshot, and one each for builds that overlap. A shared " +
+      "one mixes crate builds and fails with type errors. Gates and doctests that share a target " +
+      "folder or module.wasm run in sequence."
   },
   {
     gates: /^test:rust-/,
@@ -77,7 +78,7 @@ export const NOTES = [
     gates: /^test:rust-calendar/,
     note:
       "Date fixtures anchor to America/Los_Angeles, never UTC's today. Deadline fault fixtures set " +
-      "deadline_ceiling as well as deadline."
+      "deadline_ceiling as well as deadline, and a call budget in the manifest overrides both."
   },
   {
     gates: /^test:rust-(chat|agents)/,

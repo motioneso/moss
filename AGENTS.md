@@ -8,9 +8,10 @@ It applies to you except where it names a Claude Code tool.
 - **Gates:** start them with `scripts/run-gate.sh start --gate <name>`. It refuses in the first second
   when setup is missing, and prints what is known about that gate.
 - **Rust fixtures, Windows and browser proof:** read the matching section of `docs/rust-gate-notes.md`.
-- **Claude Code hooks do not run for you.** You must hold three rules yourself: never pipe a gate into
+- **Claude Code hooks do not run for you.** Hold these rules yourself: never pipe a gate into
   another command, never run a database test or migration outside `scripts/run-gate.sh`, and never use
-  `git add -A`, a bare `git commit` or `git stash` in the main checkout.
+  `git add -A` or a `git commit` without paths in the main checkout.
+- **Never use a bare `git stash`,** in any checkout. All worktrees share one stash.
 
 A new setup note goes in `scripts/gate-preflight.mjs` when it concerns a gate, or in
 `docs/rust-gate-notes.md`. This file has a word limit that `pnpm check:agent-docs` enforces.

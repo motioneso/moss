@@ -10,8 +10,11 @@ Read the section for the platform or proof you are working on. Notes that belong
   makes rustc see two `moss_module_sdk` crates.
 - A script that copies the tree for a protection check also copies `modules/` and uses its own
   `CARGO_TARGET_DIR`.
-- Module UI markup tests need `--features ssr`. Notes component builds need the `wasm32-wasip2` target.
+- Module UI markup tests need `--features ssr`.
+- Notes component builds need the `wasm32-wasip2` target. Without it, tests fail on a missing file, so
+  check that the file was built before looking for a defect.
 - The module publisher is `cargo run --bin moss --manifest-path rust-spike/module-publisher/Cargo.toml`.
+  Its artifact gate is `test:rust-phase6-registry-artifacts`.
 - CI compares first-party package digests across Linux, macOS and Windows, so package builds stay
   byte-identical on all three.
 - Real signing keys are made only by Ben with `moss-signing-keys`. Agents run it against a throwaway
@@ -51,8 +54,8 @@ Read the section for the platform or proof you are working on. Notes that belong
   debug-windows-fixtures artifact has `paired-build.json` for checking source and installer hashes.
 - Mutation controls fail child tests on purpose and keep source bytes exact. Judge them by whether the
   driver finishes every mutant.
-- Service gates write Task Scheduler XML as UTF-16LE with a BOM, resolve exported account names to SIDs
-  and read default privileges through COM.
+- Service gates keep checkout bytes exact, write Task Scheduler XML as UTF-16LE with a BOM, resolve
+  exported account names to SIDs and read default privileges through COM.
 - Supervisor fixtures write instance records as their standard-user owner. The elevated parent only
   changes marked OS rules.
 - Alternate-user tests use `rust-spike/portability/proof/windows-child.ps1`, which rebuilds the child's
