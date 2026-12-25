@@ -352,7 +352,7 @@ try {
     (await html(adminPage, "data-color-mode")) === "dark",
     "choosing Dark changes the app at once"
   );
-  await settles(adminPage, row(adminPage, "Mode"), "Colour mode saved", "colour mode");
+  await settles(adminPage, row(adminPage, "Mode"), "Color mode saved", "colour mode");
   await shot(adminPage, "appearance-mode-saved", ".you-pane");
 
   // A fresh browser picks up the saved look from the account, not from local storage.

@@ -257,7 +257,7 @@ try {
       await remotePage.getByRole("button", { name: "Sign in", exact: true }).click();
       await remotePage.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
       await remotePage.goto(config.remote + "/settings/backups");
-      await remotePage.getByText("Desktop app only", { exact: true }).waitFor();
+      await remotePage.getByText("In the desktop app", { exact: true }).waitFor();
       for (const route of [
         "/settings-pane/backups",
         "/api/backups",
@@ -291,7 +291,7 @@ try {
   // The independent signed-in browser sees the same projection and no recovery display control.
   for (const item of contexts) {
     await open(item.page);
-    assert.ok((await item.page.getByText("Desktop app only", { exact: true }).count()) === 1);
+    assert.ok((await item.page.getByText("In the desktop app", { exact: true }).count()) === 1);
     assert.ok((await item.page.locator('[aria-label="Recovery words"]').count()) === 0);
     for (const route of [
       "/api/backups",
@@ -438,7 +438,7 @@ try {
     await shotAll("restore-failed");
     checkpoint = "dismiss stale restore result";
     const retried = page.waitForResponse((r) => r.url() === config.origin + "/api/backups");
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.locator("#retry-button").click();
     assert.equal((await retried).status(), 200);
     await page.locator("#back-up:not([disabled])").waitFor();
     assert.equal((await listing()).operation, null, "retry dismisses the failed restore result");
@@ -451,7 +451,9 @@ try {
     console.log("ok: retry clears a real failed restore across desktop, phone and reload");
     throw complete;
   }
-  await page.getByRole("heading", { name: "Done", exact: true }).waitFor({ timeout: 600_000 });
+  await page
+    .getByRole("heading", { name: "Restore finished", exact: true })
+    .waitFor({ timeout: 600_000 });
   current = await listing();
   assert.ok(current.operation.step === "done", "same-instance restore reaches done after restart");
   assert.ok(current.backups.length === 2, "default backup folder and ledger survive cutover");

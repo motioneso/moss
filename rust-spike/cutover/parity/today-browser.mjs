@@ -93,7 +93,7 @@ try {
     await page.reload();
     const frame = page.frameLocator('[data-module-section="wellness"] iframe').first();
     await frame.getByRole("button", { name: "Log medication" }).click();
-    const meds = frame.getByRole("dialog", { name: "Medications" });
+    const meds = frame.getByRole("dialog", { name: "Manage medications" });
     await meds.waitFor({ timeout: 30000 });
     await meds
       .getByRole("button", { name: new RegExp(`Parity ${marker}`) })

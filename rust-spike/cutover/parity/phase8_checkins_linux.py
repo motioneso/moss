@@ -154,7 +154,7 @@ def run_browser(vm, out, negative):
                 page.get_by_role('link', name=re.compile('Briefings')).first.click()
                 page.get_by_role('button', name='Briefings settings').click()
                 frame = page.frame_locator('iframe.module-screen[src*="module=briefings"]').frame_locator('iframe#frame')
-                frame.get_by_role('heading', name=re.compile('Moss check-ins')).wait_for(timeout=60000)
+                frame.get_by_role('heading', name='Check-ins').wait_for(timeout=60000)
                 return frame
 
             def flip(frame, label, want):

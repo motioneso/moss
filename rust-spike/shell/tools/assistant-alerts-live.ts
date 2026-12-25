@@ -408,7 +408,7 @@ try {
   await digestRow.locator(".jds-caption").first().waitFor({ timeout: 15_000 });
   check(
     (await digestRow.getByLabel("Email digest", { exact: true }).isDisabled()) &&
-      (await digestRow.innerText()).includes("Connect an email account first."),
+      (await digestRow.innerText()).includes("Connect an email account first"),
     "digest switch is off with its reason when no email account is connected"
   );
   await shot(memberPage.locator(".you-pane"), "alerts-level-saved");

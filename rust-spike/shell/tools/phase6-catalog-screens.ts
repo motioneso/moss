@@ -211,7 +211,7 @@ try {
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("Garden planner");
     await page.getByLabel("Search", { exact: true }).fill("nothing-matches-js418");
-    await expect(page.getByText("No modules match.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No modules match", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(rows).toHaveCount(2);
     await page.getByLabel("Source", { exact: true }).selectOption("community-fixture");

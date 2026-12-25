@@ -456,7 +456,9 @@ try {
       const hidden = await actor.newPage();
       await hidden.setViewportSize({ width: pixels, height: 1000 });
       await hidden.goto(`${origin}/settings/modules?module=${localId}&screen=trust`);
-      await expect(hidden.getByText("Package details unavailable.", { exact: true })).toBeVisible();
+      await expect(
+        hidden.getByText("Package details could not be loaded", { exact: true })
+      ).toBeVisible();
       assert(!(await hidden.locator("main").innerText()).includes(`Private ${width}`));
       await hidden.close();
     }
