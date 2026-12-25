@@ -1,97 +1,17 @@
-# AGENTS.md — Jarv1s
+# AGENTS.md
 
-Project-scoped guidance for Codex (and other non-Claude agents) working in **this repo only**.
-Full project rules, invariants, commands, and GitHub-tracking conventions live in
-**`CLAUDE.md`** — read it for anything about the codebase itself (architecture, migrations,
-RLS, testing, scope guardrails). This file adds agent-coordination capabilities.
+For Codex and other non-Claude agents. The project's rules are in `CLAUDE.md`, so read that file first.
+It applies to you except where it names a Claude Code tool.
 
-## Skill map
+- **Skills** are plain files. When `CLAUDE.md` names one, read `.claude/skills/<name>/SKILL.md`.
+- **Messaging another agent:** read `docs/agents/herdr-pane-message.md`.
+- **Gates:** start them with `scripts/run-gate.sh start --gate <name>`. It refuses in the first second
+  when setup is missing, and prints what is known about that gate.
+- **Rust fixtures, Windows and browser proof:** read the matching section of `docs/rust-gate-notes.md`.
+- **Claude Code hooks do not run for you.** Hold these rules yourself: never pipe a gate into
+  another command, never run a database test or migration outside `scripts/run-gate.sh`, and never use
+  `git add -A` or a `git commit` without paths in the main checkout.
+- **Never use a bare `git stash`,** in any checkout. All worktrees share one stash.
 
-Capabilities available while working in this repo. When a request matches a row, read the
-linked doc **in full** and follow it.
-
-| When you need to…                                                                                           | Skill                                                                    |
-| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Message or read **another Herdr pane / agent** in this workspace (e.g. the Coordinator or a Claude session) | [`docs/agents/herdr-pane-message.md`](docs/agents/herdr-pane-message.md) |
-
-## Documentation Standards
-
-- Always use `~/Jarv1s` instead of absolute paths (like `/home/<user>/Jarv1s`) in all documentation, specs, and handoff files to prevent exposing local usernames and system architecture.
-- Every product change must keep Moss's app map truthful in the same PR. Add, change, or remove the
-  matching core declarations in `packages/shared/src/app-map-core.ts` or the owning module
-  manifest's `navigation`, `settings`, and `features` metadata, including errors and remediations.
-
-## Finishing Work
-
-- **Leave your worktree clean when you finish.** Commit and push anything worth keeping (docs,
-  plans, handoffs), delete everything else you created (scratch scripts, logs, screenshots, test
-  output), and stop any server or browser you started. An hourly sweeper removes worktrees whose
-  work is merged and whose tree is clean; one stray untracked file keeps the whole worktree alive.
-  This applies however you were launched: Claude, Codex, Muse, OpenCode, a pane or a headless run.
-
-## Rust Gate Notes
-
-- Calendar server test fixtures anchor dates to the account zone (`America/Los_Angeles` by
-  default), never UTC's today. A UTC anchor fails in Los Angeles evening hours.
-- The Sports installed gate reads live ESPN data, so a red run can depend on that night's game
-  volume. Rerun near the failing hour before blaming the code.
-- `pnpm test:rust-connectors-live` and `pnpm test:rust-calendar-server` need `RUSTUP_HOME` set
-  explicitly (`export RUSTUP_HOME=$HOME/.rustup`), or the gate refuses after the whole build.
-- Live chat fixture runners need `gateway_bin` pointing at the built `moss-tool-gateway` binary.
-- A script that copies the tree for a protection check must also copy `modules/` and use its own
-  `CARGO_TARGET_DIR`.
-- Guest module cargo tests build under their own `CARGO_TARGET_DIR` subfolder. Sharing the host's
-  target folder makes rustc see two `moss_module_sdk` crates.
-- Calendar deadline fault fixtures set `deadline_ceiling` as well as `deadline`. A manifest call
-  budget overrides the fixture default.
-- The module publisher CLI is `cargo run --bin moss --manifest-path
-rust-spike/module-publisher/Cargo.toml`. Its artifact gate is `pnpm test:rust-phase6-registry-artifacts`.
-- `pnpm test:rust-phase6-offline-bundle` removes and restores refusal guards, and refuses to start
-  without explicit `RUSTUP_HOME` and an isolated `CARGO_TARGET_DIR`. Never run it beside another
-  cargo build.
-- CI compares first-party package digests across Linux, macOS and Windows. A package build change
-  must stay byte-identical on all three.
-- Format Rust with `cargo +1.95.0 fmt` (rustfmt 1.95.0), not the default toolchain's rustfmt.
-- Finance import previews return the ledger revision as `view.revision`.
-- Browser proof on this box runs `herdr-browser` with
-  `AGENT_BROWSER_ARGS='--no-sandbox,--force-prefers-reduced-motion'`.
-- Catalog metadata checks read through the signed-in `DataContext`.
-- Bundle bootstrap cipher keys must match the host keyring.
-- Signed registry fixture files need an `NNN_` numeric prefix.
-- On a memory-limited box run cargo with `-j 1` and `--test-threads=1`. An earlyoom SIGTERM
-  shows up as cargo exit 101, not as a kill message.
-- Each real-server fixture needs a fresh gate database. Backtrack installed tests share one, so
-  each test world resets its module jobs and schedules first.
-- The phase6-install-requests gate needs a task-owned `CARGO_HOME`, `RUSTUP_HOME` and
-  `CARGO_TARGET_DIR`. Copy the registry cache into that `CARGO_HOME` for offline runs.
-- Format only the files you changed. A tree-wide format rewrites other lanes' files.
-- Browser proof of an opened module enters `iframe.module-screen`, then `iframe#frame`. The
-  outer frame is the host bridge.
-- A new Rust screen also goes in the expected Rust route list in
-  `tests/unit/app-map-integrity.test.ts` ("builds a separate Rust map"). Run that file before
-  marking ready.
-- `pnpm test:rust-phase6-exit-journey` needs `EXIT_LAN_HOST` when the first non-loopback IPv4 is
-  not the LAN or tailnet interface. Owner setup stays on localhost.
-- A new CI workflow needs the exact concurrency group that `tests/unit/ci-phase-deadlines.test.ts`
-  checks: `${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{
-github.event_name == 'pull_request' && 'pr' || github.run_id }}`.
-- Module server CI jobs run on PRs only when their paths change. A change to shared server
-  behaviour must make those jobs run on its own PR.
-- Tests that need LAN sharing turn it on through the authenticated settings route. Writing
-  `"sharing":true` into `network.json` now starts the server loopback-only and paused.
-- The `phase7_pg_bundle` runner takes `--postgres` and `--scratch`. Windows CI installs only the
-  hash-locked Meson and Ninja requirements; never install them on this box.
-- Windows `pg_ctl` proof commands need file-backed output. Inherited capture pipes keep the
-  caller waiting after startup.
-- Keep one task-owned `CARGO_HOME` for the update-feed negative controls and the real-server
-  gate, or shared dependencies rebuild from different registry paths.
-- OS-trust fixtures are built before Linux certificate roots are isolated. Windows mutation
-  controls keep the source bytes exact.
-- Windows service gates keep checkout bytes exact, write Task Scheduler XML as UTF-16LE with a
-  BOM, resolve exported account names to SIDs and read default privileges through COM.
-- Windows supervisor fixtures write instance records as their standard-user owner. The elevated
-  parent only changes marked OS rules.
-- Windows alternate-user tests use `rust-spike/portability/proof/windows-child.ps1`, which
-  rebuilds the child's profile so known-folder lookup and DPAPI use that account.
-- Linux restart-limit checks assert the unit reaches the failed state with a stable
-  `NRestarts`. `Result` can stay `exit-code`.
+A new setup note goes in `scripts/gate-preflight.mjs` when it concerns a gate, or in
+`docs/rust-gate-notes.md`. This file has a word limit that `pnpm check:agent-docs` enforces.

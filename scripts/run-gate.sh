@@ -305,12 +305,14 @@ launch_gate_postgres() {
   die "could not launch the gate database server (image $GATE_IMAGE) after 10 attempts"
 }
 
-# Waits until the throwaway server accepts connections. Returns nonzero on
-# timeout; the caller removes the container and fails the launch loudly.
+# Waits for TCP: the image's temporary init server accepts Unix-socket
+# connections before provisioning finishes, but never listens on TCP.
+# Returns nonzero on timeout; the caller removes the container and fails the
+# launch loudly.
 wait_gate_postgres_ready() {
   local name="$1" waited=0
   while [ "$waited" -lt "$GATE_READY_SECS" ]; do
-    if docker exec "$name" pg_isready -U postgres >/dev/null 2>&1; then
+    if docker exec "$name" pg_isready -h 127.0.0.1 -p 5432 -U postgres >/dev/null 2>&1; then
       return 0
     fi
     sleep 2
@@ -434,6 +436,10 @@ cmd_start() {
   root="$(repo_root)"
   slug="$(slug_for "$root")"
   [ -n "$slug" ] || die "could not derive a slug from $root"
+  # Before the pointer and the log: a refusal here records no run at all.
+  if [ -f "$root/scripts/gate-preflight.mjs" ]; then
+    (cd "$root" && node scripts/gate-preflight.mjs "$gate") || die "$gate is not ready to run (see above)"
+  fi
   gatedb="jarvis_gate_${slug}"
 
   mkdir -p "$STATE_DIR"

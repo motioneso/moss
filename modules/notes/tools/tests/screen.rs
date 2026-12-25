@@ -1,7 +1,8 @@
 #[test]
-fn connections_screen_uses_shared_controls_and_offers_sync_now() {
+fn notes_settings_screen_uses_shared_controls_and_offers_sync_now() {
     let page = moss_notes_checks::screen::render();
-    assert!(page.contains("Connections"));
+    assert!(page.contains("Notes settings"));
+    assert!(!page.contains("Connections"));
     for text in [
         "Notes folder",
         "Choose a folder",

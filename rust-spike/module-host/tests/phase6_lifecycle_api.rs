@@ -184,6 +184,28 @@ fn phase6_lifecycle_api() {
         assert_eq!(status, 200, "{value}");
     };
     install();
+    // Startup refresh runs asynchronously after installation makes the host ready.
+    // Join that pass before measuring changes caused by a lifecycle refusal.
+    let refresh_deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        let (status, value) = api(Method::POST, "/api/modules/refresh", None, Some(&cookie));
+        if status == 200 {
+            assert!(
+                value["sources"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|source| source["error"].is_null()),
+                "startup refresh: {value}"
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < refresh_deadline,
+            "startup refresh deadline: {status} {value}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let (mut db, connection) = runtime
         .block_on(tokio_postgres::connect(

@@ -83,6 +83,9 @@ permit it:
 - **`pnpm test:unit` trap:** the module-sdk-worker suite fails locally but is green in CI — do
   not bisect your branch over it.
 
-Other skills (wrap-up, coordinated-wrap-up, coordinated-qa, start) must invoke this skill rather
+`start` prints what is known about the chosen gate and refuses at once when a variable it needs is
+missing. Add a new setup lesson to `scripts/gate-preflight.mjs`, so the next run gets it too.
+
+Other skills (wrap-up, coordinated-wrap-up, coordinated-qa) must invoke this skill rather
 than restating any gate recipe. If you see an inlined gate procedure elsewhere that contradicts
 this file, this file wins.

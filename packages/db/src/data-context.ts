@@ -9,6 +9,12 @@ export interface AccessContext {
   readonly requestId?: string;
 }
 
+// Compile-time lock on the closed Slice 1f design: a field added to AccessContext fails here.
+// Scope a query by passing the id as an argument, and let RLS decide what the actor may see.
+type ClosedAccessContext = keyof AccessContext extends "actorUserId" | "requestId" ? true : never;
+const closedAccessContext: ClosedAccessContext = true;
+void closedAccessContext;
+
 // The RLS principal is injected into the `app.actor_user_id` GUC, which every RLS policy
 // reads back as `current_setting('app.actor_user_id')::uuid`. A non-UUID value would surface
 // as a `22P02 invalid_text_representation` deep inside an unrelated query (failing open in
