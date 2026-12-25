@@ -1,5 +1,5 @@
 //! Saved-record parity: proposed placement takes priority, removal retains the actual time.
-use moss_calendar_ui::today_model::{gaps, items, phase, Phase};
+use moss_calendar_ui::today_model::{gaps, items, next_start, phase, Phase};
 use serde_json::json;
 
 #[test]
@@ -102,4 +102,27 @@ fn overlapping_calendar_events_do_not_invent_gaps_and_filter_by_account_day() {
     assert_eq!(rows[0].after, "event:short");
     assert_eq!(rows[0].label, "Open time");
     assert_eq!(closing, result[2].end);
+}
+
+#[test]
+fn all_day_events_lead_their_own_dates_and_leave_the_clock_alone() {
+    let events = json!({"events":[
+        {"id":"call","title":"Call","startsAt":"2030-05-26T17:00:00Z","endsAt":"2030-05-26T18:00:00Z"},
+        {"id":"trip","title":"Trip","allDay":true,"startsAt":"2030-05-25T00:00:00Z","endsAt":"2030-05-28T00:00:00Z"},
+        {"id":"holiday","title":"Holiday","allDay":true,"startsAt":"2030-05-26T00:00:00Z","endsAt":"2030-05-27T00:00:00Z"},
+        {"id":"yesterday","title":"Yesterday","allDay":true,"startsAt":"2030-05-25T00:00:00Z","endsAt":"2030-05-26T00:00:00Z"},
+        {"id":"tomorrow","title":"Tomorrow","allDay":true,"startsAt":"2030-05-27T00:00:00Z","endsAt":"2030-05-28T00:00:00Z"}
+    ]});
+    let result = items(
+        &json!({"plan":null}),
+        &events,
+        "2030-05-26".parse().unwrap(),
+        chrono_tz::America::Los_Angeles,
+        false,
+    );
+    let titles = result.iter().map(|i| i.title.as_str()).collect::<Vec<_>>();
+    assert_eq!(titles, ["Trip", "Holiday", "Call"]);
+    assert!(result[..2].iter().all(|i| i.all_day && i.start.is_none()));
+    assert_eq!(gaps(&result), (vec![], result[2].end));
+    assert_eq!(next_start(&result, 0), result[2].start);
 }

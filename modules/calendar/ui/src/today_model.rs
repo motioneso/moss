@@ -20,6 +20,7 @@ pub struct Item {
     pub label: &'static str,
     pub start: Option<i64>,
     pub end: Option<i64>,
+    pub all_day: bool,
     pub minutes: Option<i64>,
     pub unavailable: bool,
     pub first_proposal: bool,
@@ -92,30 +93,47 @@ pub fn next_start(items: &[Item], now: i64) -> Option<i64> {
 fn array(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or(&[])
 }
+fn date(at: i64, zone: Tz) -> Option<NaiveDate> {
+    DateTime::<Utc>::from_timestamp_millis(at).map(|d| d.with_timezone(&zone).date_naive())
+}
+/// All-day events run from midnight to midnight UTC, whatever the account's timezone.
+fn covers(start: i64, end: Option<i64>, day: NaiveDate) -> bool {
+    let first = date(start, Tz::UTC);
+    let after = end.filter(|e| *e > start).and_then(|e| date(e, Tz::UTC));
+    first == Some(day) || first < Some(day) && after > Some(day)
+}
 pub fn items(saved: &Value, events: &Value, day: NaiveDate, zone: Tz, twelve: bool) -> Vec<Item> {
     let mut calendar = vec![];
     for event in array(&events["events"]) {
         let Some(start) = instant(&event["startsAt"]) else {
             continue;
         };
-        if DateTime::<Utc>::from_timestamp_millis(start)
-            .unwrap()
-            .with_timezone(&zone)
-            .date_naive()
-            != day
-        {
+        let end = instant(&event["endsAt"]);
+        let all_day = event["allDay"] == true;
+        let shown = if all_day {
+            covers(start, end, day)
+        } else {
+            date(start, zone) == Some(day)
+        };
+        if !shown {
             continue;
         }
-        let end = instant(&event["endsAt"]);
+        // An all-day event has no place on the clock, so it opens no gaps and is never Now or Next.
+        let (start, end) = if all_day {
+            (None, None)
+        } else {
+            (Some(start), end)
+        };
         calendar.push(Item {
             id: format!("event:{}", event["id"].as_str().unwrap_or_default()),
             title: text(&event["title"]).unwrap_or_default(),
             task_id: None,
             state: "event",
             label: "",
-            start: Some(start),
+            start,
             end,
-            minutes: end.map(|e| ((e - start) / 60000).max(0)),
+            all_day,
+            minutes: start.zip(end).map(|(s, e)| ((e - s) / 60000).max(0)),
             unavailable: false,
             first_proposal: false,
             flexible: false,
@@ -200,6 +218,7 @@ pub fn items(saved: &Value, events: &Value, day: NaiveDate, zone: Tz, twelve: bo
             label,
             start,
             end,
+            all_day: false,
             minutes,
             first_proposal: state == "pending" && actual.is_none() && start.is_some(),
             flexible: state == "committed" && !block["taskId"].is_null(),
@@ -231,8 +250,8 @@ pub fn items(saved: &Value, events: &Value, day: NaiveDate, zone: Tz, twelve: bo
         });
     }
     out.extend(calendar);
-    // Stable order preserves saved block positions and puts untimed blocks last.
-    out.sort_by_key(|item| item.start.unwrap_or(i64::MAX));
+    // Stable order preserves saved block positions, with all-day events first and untimed blocks last.
+    out.sort_by_key(|item| (!item.all_day, item.start.unwrap_or(i64::MAX)));
     out
 }
 

@@ -247,7 +247,7 @@ fn TimelineRow(
     let event = item.state == "event";
     let length = plan::length(item.minutes);
     view! {<li class=format!("jds-dayplan__row jds-dayplan__row--{}",item.state) data-state=item.state class:jds-dayplan__row--past=move||phase.get()==Phase::Past class:jds-dayplan__row--now=move||phase.get()==Phase::Now>
-        <div class="jds-dayplan__time">{item.start.map(|at|plan::clock(at,zone,twelve)).unwrap_or_else(||"No time".into())}<small>{item.end.map(|at|plan::clock(at,zone,twelve)).unwrap_or_default()}</small></div>
+        <div class="jds-dayplan__time">{item.start.map(|at|plan::clock(at,zone,twelve)).unwrap_or_else(||if item.all_day {"All day"} else {"No time"}.into())}<small>{item.end.map(|at|plan::clock(at,zone,twelve)).unwrap_or_default()}</small></div>
         <div class="jds-dayplan__block">
             <div class="jds-dayplan__title">{item.title}{move||match phase.get() {
                 Phase::Now=>Some("Now"),
@@ -286,7 +286,7 @@ pub(crate) fn ReviewSchedule(snapshot: Signal<Snapshot>) -> impl IntoView {
                         <section class="jds-brief brief-snapshot"><div class="day-list">{move||snapshot.get().items().into_iter().map(|item| {
                             let caption=if item.first_proposal {"Proposed"} else if item.state=="committed" {"On calendar"} else if item.state=="event" {"Calendar"} else {item.label};
                             view! {<div class=if item.state=="event" {"day-ev brief-snapshot__row"} else {"jds-task brief-snapshot__row brief-snapshot__row--task"} data-state=item.state>
-                                <span class="brief-snapshot__time">{item.start.map(|s|plan::clock(s,zone,twelve)).unwrap_or_else(||"No time yet".into())}</span>
+                                <span class="brief-snapshot__time">{item.start.map(|s|plan::clock(s,zone,twelve)).unwrap_or_else(||if item.all_day {"All day"} else {"No time yet"}.into())}</span>
                                 <div class="brief-snapshot__main"><span class="jds-task__title">{item.title}</span><small class="jds-task__state">{format!("{}{caption}{}",item.end.map(|e|format!("{} · ",plan::clock(e,zone,twelve))).unwrap_or_default(),if item.unavailable {" · Task no longer visible"} else {""})}</small></div>
                             </div>}
                         }).collect_view()}</div></section>
