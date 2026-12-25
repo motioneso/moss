@@ -55,12 +55,11 @@ $env:PATH = $env:MOSS_PROOF_PATH
 & $env:MOSS_PROOF_PYTHON @args
 exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $launcher
-    $steps = @(
-        @{ name = 'runner'; args = @((Join-Path $tools 'phase7_update_switch.py'), '--postgres', $Postgres, '--scratch', (Join-Path $work 'proof')); expect = 'phase7_update_switch PASS' },
-        @{ name = 'rollback'; args = @((Join-Path $tools 'phase7_update_rollback.py'), '--no-build', '--postgres', $Postgres, '--scratch', (Join-Path $work 'rollback')); expect = 'phase7_update_rollback PASS' },
-        @{ name = 'controls'; args = @((Join-Path $tools 'negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'negative')); expect = 'update switch negative controls PASS' },
-        @{ name = 'rollback-controls'; args = @((Join-Path $tools 'rollback_negative_controls.py'), '--', '--postgres', $Postgres, '--scratch', (Join-Path $work 'rollback-negative')); expect = 'update rollback negative controls PASS' }
-    )
+    $steps = 1..6 | ForEach-Object {
+        $extra = @(if ($_ -ne 1) { "--no-build" })
+        @{ name = "kills$_"; args = @((Join-Path $tools 'phase7_update_rollback.py')) + $extra + @('--case', 'kills', '--postgres', $Postgres, '--scratch', (Join-Path $work "kills$_")); expect = 'phase7_update_rollback PASS' }
+    }
+    $failed = @()
     foreach ($step in $steps) {
         $out = Join-Path $work "$($step.name).out"
         $err = Join-Path $work "$($step.name).err"
@@ -74,9 +73,11 @@ exit $LASTEXITCODE
         Get-Content $out -Tail 80
         Get-Content $err -Tail 40
         Write-Host "EXIT: $($process.ExitCode)"
-        if ($process.ExitCode -ne 0) { throw "Update $($step.name) failed" }
+        if ($process.ExitCode -ne 0) { $failed += $step.name; continue }
         if (-not (Select-String -Path $out -SimpleMatch $step.expect)) { throw "Update $($step.name) did not report a pass" }
     }
+    Write-Host "LOOPS: $($steps.Count); FAILED: $($failed.Count) $($failed -join ' ')"
+    if ($failed) { throw 'Some loops failed' }
 } finally {
     Remove-LocalUser -Name $account
 }

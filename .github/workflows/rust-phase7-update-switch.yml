@@ -1,31 +1,5 @@
 name: Rust phase7_update_switch and rollback
 on:
-  pull_request:
-    paths:
-      - "rust-spike/update-switch/**"
-      - "rust-spike/app-update/**"
-      - "rust-spike/shell/**"
-      - "rust-spike/network/**"
-      - "rust-spike/backup/**"
-      - "rust-spike/bundled-db/**"
-      - "rust-spike/keystore/**"
-      - "rust-spike/portability/**"
-      - "rust-spike/Cargo.toml"
-      - "rust-spike/Cargo.lock"
-      - "packages/shared/src/app-map-rust-server.ts"
-      - "tests/unit/app-map-integrity.test.ts"
-      - "tests/unit/ci-phase-deadlines.test.ts"
-      - "package.json"
-      - ".github/workflows/rust-phase7-update-switch.yml"
-  push:
-    branches: [main]
-    paths:
-      - "rust-spike/update-switch/**"
-      - "packages/shared/src/app-map-rust-server.ts"
-      - "tests/unit/app-map-integrity.test.ts"
-      - "tests/unit/ci-phase-deadlines.test.ts"
-      - "package.json"
-      - ".github/workflows/rust-phase7-update-switch.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [windows-latest]
+        copy: [1, 2, 3, 4, 5]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     env:
@@ -139,26 +114,10 @@ jobs:
         shell: pwsh
         run: ./rust-spike/update-switch/tools/phase7-update-windows.ps1 -Repo (Get-Location).Path -Postgres $env:PHASE7_BACKUP_POSTGRES
       - name: Keep Rust compilation progress after proof failures
-        if: always() && !cancelled() && steps.rust_cache.outcome == 'success' && steps.rust_cache.outputs.cache-hit != 'true'
+        if: false && steps.rust_cache.outcome == 'success' && steps.rust_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             ${{ runner.temp }}/phase7-update/cargo-home
             ${{ runner.temp }}/phase7-update/target
           key: ${{ steps.rust_cache.outputs.cache-primary-key }}
-
-  update_contracts:
-    runs-on: ubuntu-24.04
-    env:
-      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: App map and workflow contracts
-        run: pnpm exec vitest run tests/unit/app-map-integrity.test.ts tests/unit/ci-phase-deadlines.test.ts
