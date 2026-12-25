@@ -20,18 +20,17 @@ Each has a real failure behind it. Violating one is a blocker.
   and AI secrets are AES-256-GCM at rest.
 - **Job payloads carry ids and small command parameters**, never private content. Don't widen the
   allowed keys to fit content; read it again inside the worker.
-- **User files go through `VaultContext`**, never raw `fs`.
 - **`AccessContext` is closed.** `workspaceId` was removed on purpose.
 - **Provider-agnostic AI.** Features request capabilities and the router picks the user's model. Never
   hardcode a provider or model name.
 - **Module isolation.** Modules collaborate through declared public APIs and events. Never query another
   module's tables.
-- **Never edit an applied migration.** Add a new file in the owning module's `sql/`.
 - **A PR must never break prod.** A newly required setting is added to every dev and prod deployment
   config in the same PR. Do it without asking (Ben, 2026-08-16).
 
-Checks enforce the raw `fs`, `AccessContext`, job payload, cross-package import and applied-migration
-rules, and their messages say how to fix a failure. Nothing checks the others, so they rest on you.
+Checks enforce `AccessContext`, job payloads, cross-package imports, user files going through
+`VaultContext`, and applied migrations staying unedited. Their messages say how to fix a failure.
+Nothing checks the other rules above, so they rest on you.
 
 ## Process gates
 
@@ -44,8 +43,9 @@ rules, and their messages say how to fix a failure. Nothing checks the others, s
 - **Live-path gate.** A user-facing change needs proof through the real UI on a live dev instance,
   recorded on the PR, with no faked data. Without it the status is _code-complete, unverified_: don't
   merge.
-- **Plans and specs are committed** in the PR that creates them, before any lane starts. This repository
-  is public, so read each document for credentials and personal data first.
+- **Plans and specs are committed** in the PR that creates them, before any lane starts.
+- **This repository is public.** Never write credentials, private hostnames, LAN addresses, home folder
+  paths or personal data in a document. Use a placeholder.
 - **Fill in the PR template's "Release note" section**, in words a non-technical user understands. Use
   `Category: N/A` when no user would notice.
 
