@@ -1,4 +1,4 @@
-/** Reproductions for the state machine audit, part C. Each test fails until its finding is fixed. */
+/** Reproductions for the state machine audit, part C. A skipped test has an unfixed finding. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { capturePanel } from "./capture.mjs";
@@ -53,55 +53,124 @@ test("F-19-1 a start that worked is not called unconfirmed for ever", proof, asy
   assert.doesNotMatch(html, /The command is unconfirmed/);
 });
 
-test(
-  "F-19-2 text typed while a save runs is kept when the person opens another meeting",
-  proof,
-  async () => {
-    const saves = [];
-    const waiting = [];
-    const meeting = (id) => ({
-      id,
-      title: id,
-      personalNotes: "",
-      notesRevision: 1,
-      updatedAt: "2026-11-18T10:00:00Z"
-    });
-    const never = () => new Promise(() => {});
-    const known = {
-      record: async (id) => ({ meeting: meeting(id) }),
-      putNotes: (id, body) => {
-        saves.push({ id, text: body.personalNotes });
-        return new Promise((resolve) => waiting.push(resolve));
-      }
-    };
-    const api = new Proxy(known, { get: (target, name) => target[name] ?? never });
-    const oldInterval = globalThis.setInterval;
-    globalThis.setInterval = () => 0;
-    let screen;
-    try {
-      screen = recordScreen({
-        api,
-        draw: () => {},
-        go: () => {},
-        focus: () => {},
-        navigate: () => {}
-      });
-      screen.start("m-1", null);
-      await settle();
+const meeting = (id, personalNotes = "", notesRevision = 1) => ({
+  id,
+  title: id,
+  personalNotes,
+  notesRevision,
+  createdAt: "2026-11-18T10:00:00Z",
+  updatedAt: "2026-11-18T10:00:00Z"
+});
 
-      screen.input("notes", "first");
-      await new Promise((resolve) => setTimeout(resolve, 700));
-      assert.deepEqual(saves, [{ id: "m-1", text: "first" }]);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-      // The save is still running when more text is typed and another meeting opens.
-      screen.input("notes", "first and second");
-      screen.start("m-2", null);
-      waiting[0]({ meeting: { ...meeting("m-1"), personalNotes: "first", notesRevision: 2 } });
-      await new Promise((resolve) => setTimeout(resolve, 900));
-      assert.equal(saves.at(-1).text, "first and second", "the later text was never sent");
-    } finally {
-      screen?.leave();
-      globalThis.setInterval = oldInterval;
-    }
+/** A record screen whose note saves stay open until the test settles them. */
+async function notesScreen(run) {
+  const saves = [];
+  const stored = new Map();
+  const known = {
+    record: async (id) => ({ meeting: stored.get(id) ?? meeting(id) }),
+    putNotes: (id, body) =>
+      new Promise((resolve, reject) => {
+        saves.push({
+          id,
+          text: body.personalNotes,
+          revision: body.expectedRevision,
+          ok: () => {
+            stored.set(id, meeting(id, body.personalNotes, body.expectedRevision + 1));
+            resolve({ meeting: stored.get(id) });
+          },
+          fail: (status) => reject(Object.assign(new Error("save failed"), { status }))
+        });
+      })
+  };
+  const never = () => new Promise(() => {});
+  const api = new Proxy(known, { get: (target, name) => target[name] ?? never });
+  const oldInterval = globalThis.setInterval;
+  globalThis.setInterval = () => 0;
+  const screen = recordScreen({
+    api,
+    draw: () => {},
+    go: () => {},
+    focus: () => {},
+    navigate: () => {}
+  });
+  const sent = () => saves.map(({ id, text, revision }) => ({ id, text, revision }));
+  try {
+    screen.start("m-1", null);
+    await settle();
+    await run({ screen, saves, sent, stored });
+  } finally {
+    screen.leave();
+    globalThis.setInterval = oldInterval;
   }
-);
+}
+
+/** Types a first edit and waits for its save to be on the way. */
+async function typeFirst({ screen, sent }) {
+  screen.input("notes", "first");
+  await wait(700);
+  assert.deepEqual(sent(), [{ id: "m-1", text: "first", revision: 1 }]);
+}
+
+const later = { id: "m-1", text: "first and second", revision: 2 };
+
+test("F-19-2 text typed while a save runs is kept when the person opens another meeting", () =>
+  notesScreen(async (t) => {
+    await typeFirst(t);
+    // The save is still running when more text is typed and another meeting opens.
+    t.screen.input("notes", "first and second");
+    t.screen.start("m-2", null);
+    t.saves[0].ok();
+    await settle();
+    assert.deepEqual(t.sent().slice(1), [later], "the later text was never sent");
+  }));
+
+test("F-19-2 a save that fails after the switch is retried on return without losing text", () =>
+  notesScreen(async (t) => {
+    await typeFirst(t);
+    t.screen.input("notes", "first and second");
+    t.screen.start("m-2", null);
+    t.saves[0].fail(500);
+    await settle();
+    assert.equal(t.screen.ws.notes.text, "");
+
+    t.screen.start("m-1", null);
+    await settle();
+    assert.equal(t.screen.ws.notes.text, "first and second");
+    assert.match(t.screen.render(), /Couldn’t save\. Your edits are kept here\./);
+
+    t.screen.acts["notes-retry"]();
+    t.saves[1].ok();
+    await wait(700);
+    assert.deepEqual(t.sent().at(-1), later);
+  }));
+
+test("F-19-2 returning while the save still runs shows the newer text and saves it", () =>
+  notesScreen(async (t) => {
+    await typeFirst(t);
+    t.screen.input("notes", "first and second");
+    t.screen.start("m-2", null);
+    t.screen.start("m-1", null);
+    await settle();
+    assert.equal(t.screen.ws.notes.text, "first and second");
+    t.saves[0].ok();
+    await wait(700);
+    assert.deepEqual(t.sent().slice(1), [later]);
+  }));
+
+test("F-19-2 a conflict met after the switch is offered on return, and keeping my version saves", () =>
+  notesScreen(async (t) => {
+    await typeFirst(t);
+    t.screen.start("m-2", null);
+    t.stored.set("m-1", meeting("m-1", "from elsewhere", 5));
+    t.saves[0].fail(409);
+    await settle();
+
+    t.screen.start("m-1", null);
+    await settle();
+    assert.match(t.screen.render(), /from elsewhere/);
+    t.screen.acts["notes-keep"]();
+    await wait(700);
+    assert.deepEqual(t.sent().at(-1), { id: "m-1", text: "first", revision: 5 });
+  }));

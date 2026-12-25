@@ -30,6 +30,8 @@ export function recordScreen(ctx) {
   const transcript = transcriptPane(ctx, ws);
   const summary = summaryPane(ctx, ws);
   let panel = null;
+  // Notes not yet saved, by meeting, so they outlive a switch to another meeting.
+  const unsaved = new Map();
   let captureLive = false;
   ctx.refreshRecord = () => void loadRecord(true);
   ctx.notesDirty = () => dirty();
@@ -93,7 +95,7 @@ export function recordScreen(ctx) {
         !n.base ||
         (n.phase === "idle" && !dirty() && meeting.notesRevision > n.base.notesRevision)
       ) {
-        ws.notes = { ...ws.notes, base: meeting, text: meeting.personalNotes };
+        Object.assign(n, { base: meeting, text: meeting.personalNotes });
       }
     } catch (error) {
       if (ws.id !== id) return;
@@ -117,16 +119,20 @@ export function recordScreen(ctx) {
     draw();
   }
 
-  function dirty() {
-    const n = ws.notes;
+  function dirty(n = ws.notes) {
     return !!n.base && (n.text !== n.base.personalNotes || n.pending !== null);
   }
 
   function start(id, params) {
     // Leaving a meeting sends any pending note edit first.
     clearTimeout(noteTimer);
-    if (ws.id && ws.id !== id && ws.notes) void saveNotes();
+    if (ws.id) {
+      void saveNotes();
+      if (dirty()) unsaved.set(ws.id, ws.notes);
+      else unsaved.delete(ws.id);
+    }
     Object.assign(ws, newWorkspace(), { id });
+    ws.notes = unsaved.get(id) ?? ws.notes;
     ws.transcript.evidence = params;
     ws.tab = params && ws.narrow ? "transcript" : "notes";
     void loadRecord(false);
@@ -145,6 +151,9 @@ export function recordScreen(ctx) {
       }
     });
     panel.start();
+    scheduleNotes();
+    const n = ws.notes;
+    if (n.phase === "conflict" && !n.latest && !n.loading) void loadCurrentNotes();
   }
 
   function leave() {
@@ -217,55 +226,56 @@ export function recordScreen(ctx) {
 
   async function loadCurrentNotes() {
     const id = ws.id;
-    ws.notes.loading = true;
-    ws.notes.loadFailed = false;
+    const n = ws.notes;
+    n.loading = true;
+    n.loadFailed = false;
     draw();
     try {
       const { meeting } = await api.record(id);
-      if (ws.id !== id) return;
-      if (ws.notes.phase === "conflict") ws.notes.latest = meeting;
+      if (n.phase === "conflict") n.latest = meeting;
     } catch {
-      if (ws.id === id) ws.notes.loadFailed = true;
+      n.loadFailed = true;
     }
-    ws.notes.loading = false;
-    draw();
+    n.loading = false;
+    if (ws.notes === n) draw();
   }
 
-  async function saveNotes() {
-    const n = ws.notes;
+  /** Saves one meeting's notes, whether or not that meeting is still open. */
+  async function saveNotes(n = ws.notes, id = ws.id) {
     if (!n.base || n.phase === "saving" || n.phase === "conflict") return;
-    if (!n.pending && (notesProblem(n.text) || !dirty())) return;
-    const id = ws.id;
+    if (!n.pending && (notesProblem(n.text) || !dirty(n))) return;
     n.pending ??= {
       expectedRevision: n.base.notesRevision,
       personalNotes: n.text,
       requestKey: randomKey()
     };
     n.phase = "saving";
-    const sent = n.pending;
     draw();
+    let result;
     try {
-      const result = await api.putNotes(id, sent);
-      if (ws.id !== id) return;
-      if (ws.notes.pending?.requestKey !== sent.requestKey) {
-        if (ws.notes.phase === "saving") ws.notes.phase = "idle";
-        draw();
-        return;
-      }
-      ws.notes = { ...ws.notes, base: result.meeting, pending: null, phase: "idle", latest: null };
+      result = await api.putNotes(id, n.pending);
+    } catch (error) {
+      const conflict = error?.status === 409;
+      if (error?.status === 400) n.pending = null;
+      n.phase = conflict ? "conflict" : "failed";
+      if (ws.notes !== n) return;
+      draw();
+      if (conflict) await loadCurrentNotes();
+      return;
+    }
+    Object.assign(n, { base: result.meeting, pending: null, phase: "idle", latest: null });
+    if (ws.notes !== n) {
+      // Send what was typed while that save ran.
+      if (dirty(n)) await saveNotes(n, id);
+      else unsaved.delete(id);
+      return;
+    }
+    if (ws.meeting) {
       ws.meeting = {
         ...ws.meeting,
         personalNotes: result.meeting.personalNotes,
         notesRevision: result.meeting.notesRevision
       };
-    } catch (error) {
-      if (ws.id !== id) return;
-      const conflict = error?.status === 409;
-      ws.notes.pending = error?.status === 400 ? null : ws.notes.pending;
-      ws.notes.phase = conflict ? "conflict" : "failed";
-      draw();
-      if (conflict) await loadCurrentNotes();
-      return;
     }
     draw();
     scheduleNotes();
@@ -296,9 +306,12 @@ export function recordScreen(ctx) {
   async function removeMeeting() {
     if (ws.del.busy) return;
     ws.del = { busy: true, error: "" };
+    const notes = ws.notes;
     draw();
     try {
       await api.remove(ws.id);
+      // A deleted meeting has no notes left to save.
+      Object.assign(notes, { base: null, pending: null });
       ws.showDelete = false;
       go({ view: "home" });
     } catch (error) {
@@ -551,7 +564,9 @@ ${ws.showDelete ? dialog() : ""}
     "notes-load": () => void loadCurrentNotes(),
     "notes-keep": () => {
       const n = ws.notes;
-      if (n.latest) ws.notes = { ...n, base: n.latest, phase: "idle", latest: null };
+      // The refused save names the old revision, so it is dropped.
+      if (n.latest)
+        Object.assign(n, { base: n.latest, pending: null, phase: "idle", latest: null });
       draw();
       scheduleNotes();
     },
