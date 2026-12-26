@@ -108,6 +108,38 @@ pub fn check_safety(
         .collect())
 }
 
+/// Judges each eater on their own. `check_safety` stops at the first rule failure, which is
+/// enough to reject a draft but leaves the other eaters unseen by the model.
+pub fn judge_each(
+    model: &mut dyn Model,
+    draft: &Draft,
+    restrictions: &[Vec<String>],
+) -> Result<Vec<Verdict>, Reason> {
+    let lines: Vec<Line> = draft
+        .ingredients
+        .iter()
+        .map(|i| Line {
+            name: &i.name,
+            original_text: &i.original_text,
+        })
+        .collect();
+    let mut verdicts: Vec<Verdict> = restrictions
+        .iter()
+        .map(|r| deterministic_safety(&lines, r))
+        .collect();
+    let open: Vec<usize> = (0..verdicts.len())
+        .filter(|i| matches!(verdicts[*i], Verdict::Pass))
+        .collect();
+    if open.is_empty() {
+        return Ok(verdicts);
+    }
+    let lists: Vec<Vec<String>> = open.iter().map(|i| restrictions[*i].clone()).collect();
+    for (i, verdict) in open.into_iter().zip(check_safety(model, draft, &lists)?) {
+        verdicts[i] = verdict;
+    }
+    Ok(verdicts)
+}
+
 pub fn draft_safe_recipe(model: &mut dyn Model, ask: &Ask) -> Outcome {
     let restrictions: Vec<Vec<String>> = ask
         .people
@@ -266,12 +298,11 @@ mod tests {
             pantry: None,
         }
     }
+    type CapturedPrompts = std::rc::Rc<std::cell::RefCell<Vec<String>>>;
+
     fn scripted(
         answers: Vec<Result<String, Reason>>,
-    ) -> (
-        impl FnMut(&str) -> Result<String, Reason>,
-        std::rc::Rc<std::cell::RefCell<Vec<String>>>,
-    ) {
+    ) -> (impl FnMut(&str) -> Result<String, Reason>, CapturedPrompts) {
         let prompts = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
         let seen = prompts.clone();
         let mut it = answers.into_iter();

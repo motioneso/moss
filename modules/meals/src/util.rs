@@ -88,7 +88,11 @@ pub fn epoch_ms(stamp: &str) -> Option<i64> {
         Some(b'+' | b'-') => {
             let (h, m) = zone[1..].split_once(':').unwrap_or((&zone[1..], "0"));
             let minutes = h.parse::<i64>().ok()? * 60 + m.parse::<i64>().ok()?;
-            if zone.starts_with('-') { -minutes } else { minutes }
+            if zone.starts_with('-') {
+                -minutes
+            } else {
+                minutes
+            }
         }
         _ => 0,
     };
@@ -105,6 +109,7 @@ mod tests {
         assert_eq!(weekday("2026-11-15"), Some(0));
         let a = epoch_ms("2026-11-11T10:00:00.250+00:00").unwrap();
         assert_eq!(epoch_ms("2026-11-11T10:00:00.250Z"), Some(a));
+        assert_eq!(epoch_ms("2026-11-11T10:00:00.250123+00:00"), Some(a));
         assert_eq!(epoch_ms("2026-11-11T02:00:00.250-08:00"), Some(a));
         assert_eq!(epoch_ms("2026-11-12T10:00:00.250Z"), Some(a + 86_400_000));
         assert_eq!(jnum(250.0), json!(250));

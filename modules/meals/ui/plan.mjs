@@ -3,6 +3,7 @@ import { noticeFor } from "./api.mjs";
 import {
   dateRange,
   esc,
+  isChecking,
   isWriting,
   PANTRY_LABEL,
   PAUSE_TEXT,
@@ -14,6 +15,9 @@ import { badge, btn, caption, dialog, empty, field, input, masthead, recovery } 
 import { daySection } from "./plan-day.mjs";
 
 const POLL_MS = 4000;
+/** A Safety check that takes this many reads is refreshed at the slower pace. */
+const QUICK_CHECK_READS = 30;
+const SLOW_POLL_MS = 60000;
 
 /** The Plan area: tonight's dinner, then the plan day by day as Moss writes it. */
 export function planScreen(ctx) {
@@ -29,8 +33,10 @@ export function planScreen(ctx) {
     notice: null
   };
   let timer = null;
+  let checkReads = 0;
 
-  async function load() {
+  async function load(polled = false) {
+    checkReads = polled ? checkReads + 1 : 0;
     try {
       const result = await ctx.api.read("meals.plan.current", { date: todayIso() });
       if (result.plan === null) {
@@ -49,11 +55,16 @@ export function planScreen(ctx) {
 
   function schedule() {
     clearTimeout(timer);
-    if (s.kind === "ready" && isWriting(s.plan)) {
-      timer = setTimeout(() => {
-        if (document.visibilityState === "visible" && ctx.current() === "plan") void load();
-        else schedule();
-      }, POLL_MS);
+    const writing = s.kind === "ready" && isWriting(s.plan);
+    if (writing) checkReads = 0;
+    if (writing || (s.kind === "ready" && isChecking(s.plan))) {
+      timer = setTimeout(
+        () => {
+          if (document.visibilityState === "visible" && ctx.current() === "plan") void load(true);
+          else schedule();
+        },
+        checkReads > QUICK_CHECK_READS ? SLOW_POLL_MS : POLL_MS
+      );
     }
   }
 

@@ -88,6 +88,63 @@ fn open(path: &Path, directory: bool) -> io::Result<File> {
     Ok(file)
 }
 
+/// True when this user owns the opened object.
+fn owned_by_current_user(file: &File) -> io::Result<bool> {
+    let expected = Security::current(false)?;
+    let (expected_owner, _) = expected.owner_and_acl()?;
+    let mut owner = null_mut();
+    let mut descriptor = null_mut();
+    // SAFETY: output pointers are initialized and the handle stays open. GetSecurityInfo
+    // allocates the descriptor with LocalAlloc; owner points inside it.
+    let code = unsafe {
+        GetSecurityInfo(
+            file.as_raw_handle(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut descriptor,
+        )
+    };
+    if code != 0 {
+        return Err(io::Error::from_raw_os_error(code as i32));
+    }
+    let _descriptor = LocalMemory::new(descriptor)?;
+    Ok(!owner.is_null() && unsafe { EqualSid(owner, expected_owner) } != 0)
+}
+
+/// Make an existing directory satisfy the private policy. A directory that already does is
+/// left alone. Otherwise it must belong to this user, and its DACL is replaced by the private
+/// one (protected, so nothing is inherited). The handle needs write-DAC access.
+fn make_directory_private(file: &File) -> io::Result<()> {
+    if validate(file, true).is_ok() {
+        return Ok(());
+    }
+    if !owned_by_current_user(file)? {
+        return Err(refused("directory belongs to another user"));
+    }
+    let expected = Security::current(true)?;
+    let (_, acl) = expected.owner_and_acl()?;
+    // SAFETY: the handle is open with WRITE_DAC and acl lives as long as `expected`.
+    let code = unsafe {
+        SetSecurityInfo(
+            file.as_raw_handle(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            acl,
+            null_mut(),
+        )
+    };
+    if code != 0 {
+        return Err(io::Error::from_raw_os_error(code as i32));
+    }
+    validate(file, true)
+}
+
 /// Validate the opened object, rather than checking a path and then reopening a different object.
 /// The exact two-ACE policy deliberately rejects broader or inherited ACLs, even if they happen
 /// to be equivalent. It also rejects file hard links and all final-component reparse points.

@@ -72,13 +72,34 @@ fn the_package_serves_the_meals_screen() {
     assert_eq!(manifest.screens["/settings/meals"], "ui/settings.html");
     let files = moss_meals_host::package::files(&root(), &component()).unwrap();
     for name in [
-        "index.html", "app.mjs", "api.mjs", "format.mjs", "kit.mjs", "plan.mjs", "plan-day.mjs",
-        "recipe.mjs", "list.mjs", "list-dialogs.mjs", "pantry.mjs", "pantry-dialogs.mjs",
-        "household.mjs", "log.mjs", "log-dialogs.mjs", "log-format.mjs", "plan-new.mjs",
-        "swap.mjs", "arrange.mjs", "settings.html", "settings.mjs", "guest-bridge.mjs",
+        "index.html",
+        "app.mjs",
+        "api.mjs",
+        "format.mjs",
+        "kit.mjs",
+        "plan.mjs",
+        "plan-day.mjs",
+        "recipe.mjs",
+        "list.mjs",
+        "list-dialogs.mjs",
+        "pantry.mjs",
+        "pantry-dialogs.mjs",
+        "household.mjs",
+        "log.mjs",
+        "log-dialogs.mjs",
+        "log-format.mjs",
+        "plan-new.mjs",
+        "swap.mjs",
+        "arrange.mjs",
+        "settings.html",
+        "settings.mjs",
+        "guest-bridge.mjs",
         "meals.css",
     ] {
-        assert!(files.contains_key(&format!("ui/{name}")), "ui/{name} missing");
+        assert!(
+            files.contains_key(&format!("ui/{name}")),
+            "ui/{name} missing"
+        );
     }
     let nav = &manifest.navigation[0];
     assert_eq!(nav["path"], "/meals");
@@ -108,6 +129,30 @@ fn the_package_asks_only_for_its_own_resources() {
     assert!(ask("db", "query", "app.users").is_err());
     assert!(ask("db", "query", "app.tasks").is_err());
     assert!(ask("kv", "get", "meals.store").is_err());
+    let job = |operation: &str, resource: &str, parameters: serde_json::Value| {
+        let request = Request {
+            operation: operation.into(),
+            resource: resource.into(),
+            parameters,
+        };
+        authorize(&manifest, "jobs", &request)
+    };
+    let id = "00000000-0000-4000-8000-000000000001";
+    let check = json!({
+        "params": {"meal-id": id, "generation": 1, "mode": "safety-recheck"},
+        "idempotencyKey": id,
+        "availableAt": "2026-11-09T10:00:00.000Z",
+    });
+    job("enqueue-after-commit", "meals-meal-job", check).unwrap();
+    let repeat = json!({
+        "cron": "*/15 * * * *",
+        "timezone": "UTC",
+        "key": "meals-safety-sweep",
+        "keepExisting": true,
+        "params": {},
+    });
+    job("schedule", "meals-safety-sweep", repeat.clone()).unwrap();
+    assert!(job("schedule", "tasks-sweep", repeat).is_err());
 }
 
 #[test]

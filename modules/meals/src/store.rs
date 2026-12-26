@@ -41,6 +41,9 @@ pub fn text(row: &Value, key: &str) -> String {
     row[key].as_str().unwrap_or_default().to_owned()
 }
 
+/// The host's limit on the rows one query returns.
+const PAGE: u32 = 1000;
+
 fn and(filters: Vec<Filter>) -> Filter {
     Filter::And { filters }
 }
@@ -56,10 +59,37 @@ pub(crate) fn select<H: Host + ?Sized>(host: &H, table: &str, query: Query) -> R
     Client(host).query(table, &query)
 }
 
-pub(crate) fn find<H: Host + ?Sized>(host: &H, table: &str, filter: Filter) -> Result<Option<Value>> {
+pub(crate) fn find<H: Host + ?Sized>(
+    host: &H,
+    table: &str,
+    filter: Filter,
+) -> Result<Option<Value>> {
     let mut query = Query::select(filter);
     query.limit = Some(1);
     Ok(select(host, table, query)?.into_iter().next())
+}
+
+/// Every row that matches, however many pages that takes. `key` names the columns that together
+/// are unique, so no page repeats or skips a row.
+pub(crate) fn select_all<H: Host + ?Sized>(
+    host: &H,
+    table: &str,
+    filter: Filter,
+    key: &[&str],
+) -> Result<Vec<Value>> {
+    let mut rows = vec![];
+    loop {
+        let mut query = Query::select(filter.clone());
+        query.order = key.iter().map(|column| asc(column)).collect();
+        query.limit = Some(PAGE);
+        query.offset = rows.len() as u32;
+        let page = select(host, table, query)?;
+        let full = page.len() as u32 == PAGE;
+        rows.extend(page);
+        if !full {
+            return Ok(rows);
+        }
+    }
 }
 
 /// True when the update touched a row, so a guard that no longer holds reads as false.
@@ -162,7 +192,10 @@ pub fn create_plan<H: Host + ?Sized>(host: &H, plan: &NewPlan) -> Result<(String
                 ("slot_name", json!(meal.slot_name)),
                 ("slot_position", json!(meal.slot_position)),
                 ("kind", json!("recipe")),
-                ("sharing", json!(if meal.shared { "shared" } else { "solo" })),
+                (
+                    "sharing",
+                    json!(if meal.shared { "shared" } else { "solo" }),
+                ),
             ],
         )?;
         for member in &meal.eater_ids {
@@ -227,7 +260,10 @@ pub fn set_plan_state<H: Host + ?Sized>(
         host,
         PLANS,
         Filter::eq("plan_id", plan_id),
-        vec![("state", json!(state)), ("paused_reason", json!(paused_reason))],
+        vec![
+            ("state", json!(state)),
+            ("paused_reason", json!(paused_reason)),
+        ],
     )?;
     Ok(())
 }
@@ -289,7 +325,10 @@ pub fn bump_day<H: Host + ?Sized>(host: &H, day_id: &str) -> Result<Option<i64>>
                     Filter::eq("day_id", day_id),
                     Filter::eq("status", "failed"),
                 ]),
-                vec![("status", json!("pending")), ("failure_reason", Value::Null)],
+                vec![
+                    ("status", json!("pending")),
+                    ("failure_reason", Value::Null),
+                ],
             )?;
             return Ok(Some(next));
         }
@@ -339,7 +378,10 @@ pub fn finish_day<H: Host + ?Sized>(
             Filter::eq("day_id", day_id),
             Filter::eq("generation", generation),
         ]),
-        vec![("status", json!(status)), ("failure_reason", json!(failure))],
+        vec![
+            ("status", json!(status)),
+            ("failure_reason", json!(failure)),
+        ],
     )
 }
 
@@ -420,7 +462,10 @@ pub fn claim_meal<H: Host + ?Sized>(
                 Filter::eq("status", status),
                 Filter::eq("locked", false),
             ]),
-            vec![("status", json!("writing")), ("failure_reason", Value::Null)],
+            vec![
+                ("status", json!("writing")),
+                ("failure_reason", Value::Null),
+            ],
         )? {
             return Ok(true);
         }
@@ -447,7 +492,11 @@ pub struct NewRecipe {
     pub ingredients: Vec<crate::recipe::Ingredient>,
 }
 
-pub(crate) fn store_recipe<H: Host + ?Sized>(host: &H, kitchen_id: &str, r: &NewRecipe) -> Result<()> {
+pub(crate) fn store_recipe<H: Host + ?Sized>(
+    host: &H,
+    kitchen_id: &str,
+    r: &NewRecipe,
+) -> Result<()> {
     insert_ignore(
         host,
         RECIPES,
@@ -484,7 +533,11 @@ pub(crate) fn store_recipe<H: Host + ?Sized>(host: &H, kitchen_id: &str, r: &New
     Ok(())
 }
 
-pub(crate) fn write_eaters<H: Host + ?Sized>(host: &H, meal_id: &str, eaters: &[EaterRow]) -> Result<()> {
+pub(crate) fn write_eaters<H: Host + ?Sized>(
+    host: &H,
+    meal_id: &str,
+    eaters: &[EaterRow],
+) -> Result<()> {
     for eater in eaters {
         update(
             host,
@@ -504,19 +557,29 @@ pub(crate) fn write_eaters<H: Host + ?Sized>(host: &H, meal_id: &str, eaters: &[
     Ok(())
 }
 
+pub struct ReadyMeal<'a> {
+    pub day_id: &'a str,
+    pub meal_id: &'a str,
+    pub generation: i64,
+    pub attempts: i64,
+    pub kitchen_id: &'a str,
+    pub recipe: &'a NewRecipe,
+    pub eaters: &'a [EaterRow],
+}
+
 /// Saves the recipe, its ingredients, the eaters and the ready meal. The meal row flips last,
 /// guarded by the day's generation and the writing status, so a stale job saves nothing that
 /// the meal points to. The recipe rows a stale job stored are orphans and are deleted.
-pub fn save_meal_ready<H: Host + ?Sized>(
-    host: &H,
-    day_id: &str,
-    meal_id: &str,
-    generation: i64,
-    attempts: i64,
-    kitchen_id: &str,
-    recipe: &NewRecipe,
-    eaters: &[EaterRow],
-) -> Result<bool> {
+pub fn save_meal_ready<H: Host + ?Sized>(host: &H, ready: ReadyMeal<'_>) -> Result<bool> {
+    let ReadyMeal {
+        day_id,
+        meal_id,
+        generation,
+        attempts,
+        kitchen_id,
+        recipe,
+        eaters,
+    } = ready;
     let current = get_day(host, day_id)?.and_then(|d| d["generation"].as_i64());
     if current != Some(generation) {
         return Ok(false);
@@ -591,7 +654,10 @@ pub fn reset_meals<H: Host + ?Sized>(host: &H, meal_ids: &[String]) -> Result<us
                         not: false,
                     },
                 ]),
-                vec![("status", json!("pending")), ("failure_reason", Value::Null)],
+                vec![
+                    ("status", json!("pending")),
+                    ("failure_reason", Value::Null),
+                ],
             )? {
                 count += 1;
                 break;

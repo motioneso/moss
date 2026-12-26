@@ -1,7 +1,13 @@
-//! Markup for the Google connect flow. Pure rendering, so tests can render it on the server.
+//! Markup for the Personal-mode Google connect flow. Pure rendering, so tests can render it on the server.
 use crate::model;
 use leptos::prelude::*;
 use moss_module_ui::{Button, ButtonSize, ButtonVariant, Field, FormLabel};
+
+pub const GOOGLE_PERSONAL_APP_URL: &str = "https://console.cloud.google.com/auth/overview/personal";
+pub const GOOGLE_CALENDAR_API_URL: &str =
+    "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com";
+pub const GOOGLE_GMAIL_API_URL: &str =
+    "https://console.cloud.google.com/apis/library/gmail.googleapis.com";
 
 /// Which part of the flow is showing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -24,15 +30,32 @@ pub fn GoogleConnect(
     on_cancel: Callback<()>,
     on_file: Callback<()>,
 ) -> impl IntoView {
-    let steps = model::GOOGLE_STEPS.iter().map(|s| view! { <li>{*s}</li> }).collect_view();
     let can_open = Signal::derive(move || {
         busy.get() || !model::google_credentials_ok(&client_id.get(), &client_secret.get())
     });
-    let can_finish = Signal::derive(move || busy.get() || !model::google_redirect_ok(&redirect.get()));
+    let can_finish =
+        Signal::derive(move || busy.get() || !model::google_redirect_ok(&redirect.get()));
     view! {
         <section class="conn-google" aria-label="Connect Google">
             <h2 class="conn-google__title">"Connect Google"</h2>
-            <ol class="conn-google__steps">{steps}</ol>
+            <ol class="conn-google__steps">
+                <li>
+                    "Open Google's "
+                    <a href=GOOGLE_PERSONAL_APP_URL target="_blank" rel="noopener noreferrer">"Personal app page"</a>
+                    " while signed in as the Google account you are connecting."
+                </li>
+                <li>"Pick Desktop app, accept the terms, and press Continue."</li>
+                <li>"Copy the Client ID and Client secret below, or load the downloaded client JSON file. Google shows the secret once."</li>
+                <li>
+                    "Turn on the "
+                    <a href=GOOGLE_CALENDAR_API_URL target="_blank" rel="noopener noreferrer">"Google Calendar API"</a>
+                    " and the "
+                    <a href=GOOGLE_GMAIL_API_URL target="_blank" rel="noopener noreferrer">"Gmail API"</a>
+                    " for this project."
+                </li>
+                <li>"On Google Auth Platform, Audience, if Publishing status says Testing, press Publish app and skip verification. Google then shows an unverified-app warning when you sign in. That is expected for your own account. Sign in to Moss again after publishing."</li>
+                <li>"Press Open consent screen and approve access. The browser ends on a localhost page that will not load (expected) \u{2014} copy that full address and paste it below."</li>
+            </ol>
             <Field>
                 <FormLabel control_id="google-client-id">"Client ID"</FormLabel>
                 <input id="google-client-id" class="jds-input" autocomplete="off"
@@ -50,6 +73,10 @@ pub fn GoogleConnect(
                     on_click=Callback::new(move |_| on_file.run(()))>"Use client JSON file"</Button>
                 <Button variant=ButtonVariant::Primary disabled=can_open
                     on_click=Callback::new(move |_| on_open.run(()))>"Open consent screen"</Button>
+                {move || (phase.get() == Phase::Credentials).then(|| view! {
+                    <Button variant=ButtonVariant::Quiet disabled=busy
+                        on_click=Callback::new(move |_| on_cancel.run(()))>"Cancel"</Button>
+                })}
             </div>
             {move || (phase.get() == Phase::Redirect).then(|| view! {
                 <h3 class="conn-google__sub">"Finish the connection"</h3>
@@ -74,7 +101,9 @@ pub fn GoogleConnect(
                 </div>
             })}
             {move || error.get().map(|text| view! { <p class="conn-google__error" role="alert">{text}</p> })}
-            <p class="conn-google__hint">"Stored encrypted on this server."</p>
+            <p class="conn-google__hint">
+                "Personal apps only allow the Google account that created them to sign in, and do not expire every 7 days. Existing Testing apps cannot be switched \u{2014} create a new Personal app once. Stored encrypted on this server."
+            </p>
         </section>
     }
 }

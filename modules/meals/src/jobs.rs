@@ -7,8 +7,11 @@ use crate::plans::{enqueue_day, PLAN_DAY_QUEUE};
 use crate::rules::{add_days, portion_for};
 use crate::safety::Verdict;
 use crate::store::{self, num, text, EaterRow, NewRecipe};
-use crate::{input, kitchen, view};
-use moss_module_sdk::{query::{Filter, Order, Query}, Client, Error, Host, Result};
+use crate::{input, kitchen, recheck, view};
+use moss_module_sdk::{
+    query::{Filter, Order, Query},
+    Client, Error, Host, Result,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -72,7 +75,10 @@ pub(crate) fn verdict_row(eater: &Value, verdict: Option<&Verdict>) -> EaterRow 
 pub(crate) fn read_pantry<H: Host + ?Sized>(host: &H, mode: &str) -> Result<PantryInput> {
     let client = Client(host);
     let mut query = Query::select(Filter::All);
-    query.order = vec![Order { column: "name_key".into(), descending: false }];
+    query.order = vec![Order {
+        column: "name_key".into(),
+        descending: false,
+    }];
     let items = client.query(PANTRY_ITEMS, &query)?;
     let staples = client.query(STAPLES, &query)?;
     Ok(PantryInput {
@@ -97,6 +103,8 @@ struct DayContext<'a> {
     avoid_titles: Vec<String>,
     recent_keys: HashSet<String>,
     pantry: Option<PantryInput>,
+    /// Each meal this run saved, with the lists its verdicts were judged against.
+    written: Vec<(String, recheck::Judged)>,
 }
 
 enum MealOutcome {
@@ -115,7 +123,12 @@ fn write_meal<H: Host + ?Sized>(host: &H, c: &DayContext, meal: &Value) -> Resul
         .map(|e| {
             let member = members.get(e["member_id"].as_str().unwrap_or_default())?;
             let list = |key: &str| -> Vec<String> {
-                member[key].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect()
+                member[key]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
             };
             Some(Person {
                 restrictions: list("restrictions"),
@@ -141,25 +154,51 @@ fn write_meal<H: Host + ?Sized>(host: &H, c: &DayContext, meal: &Value) -> Resul
     let meal_id = text(meal, "meal_id");
     let day_id = text(c.day, "day_id");
     match draft_safe_recipe(&mut AiModel(host), &ask) {
-        Outcome::Failed { reason, attempts, verdicts } => {
+        Outcome::Failed {
+            reason,
+            attempts,
+            verdicts,
+        } => {
             let rows: Option<Vec<EaterRow>> = verdicts.as_ref().map(|v| {
-                eaters.iter().enumerate().map(|(i, e)| verdict_row(e, v.get(i))).collect()
+                eaters
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| verdict_row(e, v.get(i)))
+                    .collect()
             });
             store::fail_meal(host, &meal_id, attempts as i64, reason, rows.as_deref())?;
-            Ok(if reason == "safety_cap" { MealOutcome::SafetyCap } else { MealOutcome::ProviderFailure(reason) })
+            Ok(if reason == "safety_cap" {
+                MealOutcome::SafetyCap
+            } else {
+                MealOutcome::ProviderFailure(reason)
+            })
         }
-        Outcome::Ready { draft, key, verdicts, attempts } => {
+        Outcome::Ready {
+            draft,
+            key,
+            verdicts,
+            attempts,
+        } => {
             // Calories per serving stay empty until the estimator part, so every portion is 1.
             let rows: Vec<EaterRow> = eaters
                 .iter()
                 .enumerate()
                 .map(|(i, e)| {
-                    let share = people.get(i).and_then(Option::as_ref).and_then(|p| p.share_kcal);
-                    EaterRow { portion: portion_for(share, None), ..verdict_row(e, verdicts.get(i)) }
+                    let share = people
+                        .get(i)
+                        .and_then(Option::as_ref)
+                        .and_then(|p| p.share_kcal);
+                    EaterRow {
+                        portion: portion_for(share, None),
+                        ..verdict_row(e, verdicts.get(i))
+                    }
                 })
                 .collect();
             let recipe = NewRecipe {
-                recipe_id: host.call("context", "uuid", "new", json!({}))?["id"].as_str().unwrap_or_default().to_owned(),
+                recipe_id: host.call("context", "uuid", "new", json!({}))?["id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
                 title: draft.title.clone(),
                 title_key: key.clone(),
                 steps: draft.steps.clone(),
@@ -169,10 +208,25 @@ fn write_meal<H: Host + ?Sized>(host: &H, c: &DayContext, meal: &Value) -> Resul
                 ingredients: draft.ingredients.clone(),
             };
             let saved = store::save_meal_ready(
-                host, &day_id, &meal_id, c.generation, attempts as i64,
-                &text(c.plan, "kitchen_id"), &recipe, &rows,
+                host,
+                store::ReadyMeal {
+                    day_id: &day_id,
+                    meal_id: &meal_id,
+                    generation: c.generation,
+                    attempts: attempts as i64,
+                    kitchen_id: &text(c.plan, "kitchen_id"),
+                    recipe: &recipe,
+                    eaters: &rows,
+                },
             )?;
-            Ok(if saved { MealOutcome::Ready { title: draft.title, key } } else { MealOutcome::Lost })
+            Ok(if saved {
+                MealOutcome::Ready {
+                    title: draft.title,
+                    key,
+                }
+            } else {
+                MealOutcome::Lost
+            })
         }
     }
 }
@@ -192,13 +246,26 @@ fn write_day<H: Host + ?Sized>(host: &H, c: &mut DayContext) -> Result<DayWrite>
         if meal["status"] == "ready" || meal["locked"] == true {
             continue;
         }
-        if !store::claim_meal(host, &plan_id, &text(&meal, "meal_id"), &day_id, c.generation)? {
+        if !store::claim_meal(
+            host,
+            &plan_id,
+            &text(&meal, "meal_id"),
+            &day_id,
+            c.generation,
+        )? {
             let active = store::get_plan(host, &plan_id)?.is_some_and(|p| p["state"] == "active");
-            return Ok(if active { DayWrite::Stale } else { DayWrite::Stopped });
+            return Ok(if active {
+                DayWrite::Stale
+            } else {
+                DayWrite::Stopped
+            });
         }
         match write_meal(host, c, &meal)? {
             MealOutcome::Lost => return Ok(DayWrite::Stale),
             MealOutcome::Ready { title, key } => {
+                let eaters = meal["eaters"].as_array().cloned().unwrap_or_default();
+                let judged = recheck::lists_of(&eaters, &c.kitchen);
+                c.written.push((text(&meal, "meal_id"), judged));
                 c.recent_keys.insert(key);
                 c.avoid_titles.push(title);
             }
@@ -212,12 +279,17 @@ fn write_day<H: Host + ?Sized>(host: &H, c: &mut DayContext) -> Result<DayWrite>
 
 pub fn run_plan_day<H: Host + ?Sized>(host: &H, params: &Value) -> Result<DayOutcome> {
     let id = |key: &str| params[key].as_str().filter(|s| input::is_uuid(s));
-    let (Some(plan_id), Some(day_id), Some(generation)) =
-        (id("plan-id"), id("day-id"), params["generation"].as_i64().filter(|g| *g >= 1))
-    else {
+    let (Some(plan_id), Some(day_id), Some(generation)) = (
+        id("plan-id"),
+        id("day-id"),
+        params["generation"].as_i64().filter(|g| *g >= 1),
+    ) else {
         return Err(Error::new("Invalid plan-day job"));
     };
-    let (Some(plan), Some(day)) = (store::get_plan(host, plan_id)?, store::get_day(host, day_id)?) else {
+    let (Some(plan), Some(day)) = (
+        store::get_plan(host, plan_id)?,
+        store::get_day(host, day_id)?,
+    ) else {
         return Ok(DayOutcome::Missing);
     };
     if day["plan_id"] != plan_id {
@@ -239,7 +311,11 @@ pub fn run_plan_day<H: Host + ?Sized>(host: &H, params: &Value) -> Result<DayOut
         let recent = if plan["allow_repeats"] == true {
             vec![]
         } else {
-            store::recent_titles(host, &add_days(&date, -NO_REPEAT_DAYS).unwrap_or(date.clone()), &date)?
+            store::recent_titles(
+                host,
+                &add_days(&date, -NO_REPEAT_DAYS).unwrap_or(date.clone()),
+                &date,
+            )?
         };
         // A regenerated meal keeps its old recipe until the new one is saved. Writing the same
         // dish again would make Regenerate look like it did nothing.
@@ -261,9 +337,17 @@ pub fn run_plan_day<H: Host + ?Sized>(host: &H, params: &Value) -> Result<DayOut
             kitchen: kitchen::view(host)?,
             avoid_titles: avoid.iter().map(|e| e.0.clone()).collect(),
             recent_keys: avoid.iter().map(|e| e.1.clone()).collect(),
-            pantry: if mode == "ignore" { None } else { Some(read_pantry(host, &mode)?) },
+            pantry: if mode == "ignore" {
+                None
+            } else {
+                Some(read_pantry(host, &mode)?)
+            },
+            written: vec![],
         };
-        match write_day(host, &mut context)? {
+        let outcome = write_day(host, &mut context)?;
+        // Last, because it holds the members until the job ends.
+        recheck::reopen_outdated(host, &context.written)?;
+        match outcome {
             DayWrite::Stale => return Ok(DayOutcome::Stale),
             DayWrite::Stopped => {
                 store::finish_day(host, day_id, generation, "pending", None)?;
@@ -272,7 +356,13 @@ pub fn run_plan_day<H: Host + ?Sized>(host: &H, params: &Value) -> Result<DayOut
             DayWrite::Done(failure) => {
                 ready = failure.is_none();
                 provider_down = failure == Some("provider_error");
-                store::finish_day(host, day_id, generation, if ready { "ready" } else { "failed" }, failure)?;
+                store::finish_day(
+                    host,
+                    day_id,
+                    generation,
+                    if ready { "ready" } else { "failed" },
+                    failure,
+                )?;
                 crate::shopping::on_plan_change(host, plan_id)?;
             }
         }
@@ -301,6 +391,7 @@ pub fn handle<H: Host + ?Sized>(host: &H, payload: &str) -> Result<String> {
         crate::swap::MEAL_JOB_QUEUE => {
             crate::swap::run_meal_job(host, &job.parameters)?;
         }
+        recheck::SAFETY_SWEEP_QUEUE => recheck::sweep(host)?,
         _ => return Err(Error::new("Unknown Meals job")),
     }
     Ok("{}".into())

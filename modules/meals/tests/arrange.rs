@@ -34,7 +34,10 @@ fn mine(f: &Fake) {
 }
 
 fn meal_row(f: &Fake, id: &str) -> Value {
-    f.rows(MEALS).into_iter().find(|m| m["meal_id"] == id).expect("meal row")
+    f.rows(MEALS)
+        .into_iter()
+        .find(|m| m["meal_id"] == id)
+        .expect("meal row")
 }
 
 #[test]
@@ -45,18 +48,27 @@ fn a_meal_reads_as_a_recipe_and_only_for_its_owner() {
     assert_eq!(got["meal"]["title"], "Rice and eggs");
     assert_eq!(got["recipeId"], RECIPE);
     f.as_actor(B);
-    assert_eq!(f.refused("meals.meal.get", json!({"mealId":MEAL})).1, "No meal with that id");
+    assert_eq!(
+        f.refused("meals.meal.get", json!({"mealId":MEAL})).1,
+        "No meal with that id"
+    );
 }
 
 #[test]
 fn servings_change_in_halves_and_clear_with_null() {
     let f = Fake::new();
     mine(&f);
-    assert_eq!(f.ok("meals.meal.servings", json!({"mealId":MEAL,"servings":3}))["servingsOverride"], 3);
+    assert_eq!(
+        f.ok("meals.meal.servings", json!({"mealId":MEAL,"servings":3}))["servingsOverride"],
+        3
+    );
     assert_eq!(meal_row(&f, MEAL)["servings_override"], 3);
     f.refused("meals.meal.servings", json!({"mealId":MEAL,"servings":2.3}));
     f.refused("meals.meal.servings", json!({"mealId":MEAL,"servings":25}));
-    f.ok("meals.meal.servings", json!({"mealId":MEAL,"servings":null}));
+    f.ok(
+        "meals.meal.servings",
+        json!({"mealId":MEAL,"servings":null}),
+    );
     assert!(meal_row(&f, MEAL)["servings_override"].is_null());
     f.as_actor(B);
     f.refused("meals.meal.servings", json!({"mealId":MEAL,"servings":4}));
@@ -73,7 +85,10 @@ fn a_meal_locks_unlocks_and_moves_to_another_day() {
     assert_eq!(meal_row(&f, MEAL)["locked"], true);
     f.ok("meals.meal.edit", json!({"mealId":MEAL,"action":"unlock"}));
     assert_eq!(meal_row(&f, MEAL)["locked"], false);
-    f.ok("meals.meal.edit", json!({"mealId":MEAL,"action":"move","targetDayId":DAY2}));
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"move","targetDayId":DAY2}),
+    );
     assert_eq!(meal_row(&f, MEAL)["day_id"], DAY2);
     f.as_actor(B);
     f.refused("meals.meal.edit", json!({"mealId":MEAL,"action":"lock"}));
@@ -85,15 +100,30 @@ fn a_meal_locks_unlocks_and_moves_to_another_day() {
 fn a_day_turns_a_slot_into_text_and_back_and_takes_a_cook_limit() {
     let f = Fake::new();
     mine(&f);
-    f.ok("meals.day.edit", json!({"action":"set_text","mealId":MEAL,"text":"Eating out"}));
+    f.ok(
+        "meals.day.edit",
+        json!({"action":"set_text","mealId":MEAL,"text":"Eating out"}),
+    );
     let row = meal_row(&f, MEAL);
-    assert_eq!((row["kind"].as_str(), row["plain_text"].as_str()), (Some("text"), Some("Eating out")));
-    f.ok("meals.day.edit", json!({"action":"clear_text","mealId":MEAL}));
+    assert_eq!(
+        (row["kind"].as_str(), row["plain_text"].as_str()),
+        (Some("text"), Some("Eating out"))
+    );
+    f.ok(
+        "meals.day.edit",
+        json!({"action":"clear_text","mealId":MEAL}),
+    );
     assert_eq!(meal_row(&f, MEAL)["kind"], "recipe");
-    f.ok("meals.day.edit", json!({"action":"set_cook_limit","dayId":DAY,"minutes":45}));
+    f.ok(
+        "meals.day.edit",
+        json!({"action":"set_cook_limit","dayId":DAY,"minutes":45}),
+    );
     let day = f.rows("app.meals_plan_days")[0].clone();
     assert_eq!(day["cook_time_limit_minutes"], 45);
-    f.refused("meals.day.edit", json!({"action":"set_cook_limit","dayId":DAY,"minutes":2}));
+    f.refused(
+        "meals.day.edit",
+        json!({"action":"set_cook_limit","dayId":DAY,"minutes":2}),
+    );
 }
 
 #[test]
@@ -101,11 +131,27 @@ fn deleting_a_plan_removes_it_and_never_touches_another_persons_plan() {
     let f = Fake::new();
     mine(&f);
     let b_plan = "00000000-0000-4000-8000-00000000e001";
-    dinner(&f, B, [b_plan, "00000000-0000-4000-8000-00000000e002", "00000000-0000-4000-8000-00000000e003", "00000000-0000-4000-8000-00000000e004", "00000000-0000-4000-8000-00000000e005"]);
+    dinner(
+        &f,
+        B,
+        [
+            b_plan,
+            "00000000-0000-4000-8000-00000000e002",
+            "00000000-0000-4000-8000-00000000e003",
+            "00000000-0000-4000-8000-00000000e004",
+            "00000000-0000-4000-8000-00000000e005",
+        ],
+    );
     f.as_actor(A);
-    assert_eq!(f.refused("meals.plan.delete", json!({"planId":b_plan})).1, "No plan with that id");
+    assert_eq!(
+        f.refused("meals.plan.delete", json!({"planId":b_plan})).1,
+        "No plan with that id"
+    );
     assert_eq!(f.rows("app.meals_plans").len(), 2);
-    assert_eq!(f.ok("meals.plan.delete", json!({"planId":PLAN}))["deleted"], true);
+    assert_eq!(
+        f.ok("meals.plan.delete", json!({"planId":PLAN}))["deleted"],
+        true
+    );
     assert_eq!(f.rows("app.meals_plans").len(), 1);
     assert_eq!(f.rows("app.meals_plans")[0]["plan_id"], b_plan);
 }
@@ -118,19 +164,34 @@ fn replan_resets_only_meals_still_to_come_and_raises_an_ignore_plan_to_prefer() 
     let past_meal = "00000000-0000-4000-8000-00000000f023";
     f.seed("app.meals_plan_days", A, json!({"day_id":past,"plan_id":PLAN,"day_date":"2026-11-01","status":"ready","generation":1,"cook_time_limit_minutes":null,"sharing_overrides":{}}));
     f.seed(MEALS, A, json!({"meal_id":past_meal,"day_id":past,"slot_position":0,"slot_name":"dinner","kind":"recipe","sharing":"shared","status":"ready","recipe_id":RECIPE,"servings_override":null,"cooked_at":null,"locked":false,"job_generation":0,"generation":1,"attempts":0,"one_off_for":null,"favourite_of":null,"plain_text":null,"failure_reason":null,"quick_max_minutes":null}));
-    f.ok("meals.plan.control", json!({"planId":PLAN,"action":"replan"}));
+    f.ok(
+        "meals.plan.control",
+        json!({"planId":PLAN,"action":"replan"}),
+    );
     assert_eq!(meal_row(&f, MEAL)["status"], "pending");
     assert_eq!(meal_row(&f, past_meal)["status"], "ready");
     assert_eq!(f.rows("app.meals_plans")[0]["pantry_mode"], "prefer");
     assert_eq!(f.queued.borrow().len(), 1);
     // Nothing is left to replace now.
-    assert_eq!(f.refused("meals.plan.control", json!({"planId":PLAN,"action":"replan"})).1, "There is nothing to re-plan");
+    assert_eq!(
+        f.refused(
+            "meals.plan.control",
+            json!({"planId":PLAN,"action":"replan"})
+        )
+        .1,
+        "There is nothing to re-plan"
+    );
     let bad = f.refused("meals.plan.control", json!({"planId":PLAN,"action":"nope"}));
-    assert_eq!(bad.1, "action must be stop, resume, retry_day, regenerate or replan");
+    assert_eq!(
+        bad.1,
+        "action must be stop, resume, retry_day, regenerate or replan"
+    );
 }
 
 fn passing(n: usize) -> String {
-    let e: Vec<Value> = (1..=n).map(|i| json!({"eater":i,"verdict":"pass","reason":null})).collect();
+    let e: Vec<Value> = (1..=n)
+        .map(|i| json!({"eater":i,"verdict":"pass","reason":null}))
+        .collect();
     json!({"eaters":e}).to_string()
 }
 
@@ -155,18 +216,31 @@ fn favourites_add_remove_and_place_with_a_safety_check() {
     f.seed("app.meals_recipes", A, json!({"recipe_id":other,"kitchen_id":KITCHEN,"title":"Lentil soup","title_key":"lentil soup","base_servings":2,"cook_minutes":20,"kcal_per_serving":400,"steps":["Cook"]}));
     f.seed("app.meals_recipe_ingredients", A, json!({"recipe_id":other,"position":0,"original_text":"lentils","name":"lentils","quantity":1,"unit":null,"store_section":"pantry","check_label":false}));
     let who = me(A);
-    f.ok("meals.favourites.edit", json!({"action":"add","memberId":who,"recipeId":other}));
+    f.ok(
+        "meals.favourites.edit",
+        json!({"action":"add","memberId":who,"recipeId":other}),
+    );
     assert_eq!(f.rows("app.meals_favourites").len(), 1);
     f.model.borrow_mut().push_back(Ok(passing(1)));
-    let placed = f.ok("meals.favourites.edit", json!({"action":"place","memberId":who,"recipeId":other,"mealId":MEAL}));
+    let placed = f.ok(
+        "meals.favourites.edit",
+        json!({"action":"place","memberId":who,"recipeId":other,"mealId":MEAL}),
+    );
     assert_eq!(placed["meal"]["meal"]["title"], "Lentil soup");
     assert_eq!(meal_row(&f, MEAL)["recipe_id"], other);
     assert_eq!(meal_row(&f, MEAL)["favourite_of"], who.as_str());
     assert_eq!(f.rows(EATERS)[0]["estimated_kcal"], 400);
-    f.ok("meals.favourites.edit", json!({"action":"remove","memberId":who,"recipeId":other}));
+    f.ok(
+        "meals.favourites.edit",
+        json!({"action":"remove","memberId":who,"recipeId":other}),
+    );
     assert!(f.rows("app.meals_favourites").is_empty());
     assert_eq!(
-        f.refused("meals.favourites.edit", json!({"action":"place","memberId":who,"recipeId":other,"mealId":MEAL})).1,
+        f.refused(
+            "meals.favourites.edit",
+            json!({"action":"place","memberId":who,"recipeId":other,"mealId":MEAL})
+        )
+        .1,
         "That recipe is not one of this person's favourites"
     );
 }
@@ -176,13 +250,28 @@ fn placing_a_favourite_is_refused_for_a_locked_meal_and_when_the_check_cannot_ru
     let f = Fake::new();
     mine(&f);
     let who = me(A);
-    f.ok("meals.favourites.edit", json!({"action":"add","memberId":who,"recipeId":RECIPE}));
+    f.ok(
+        "meals.favourites.edit",
+        json!({"action":"add","memberId":who,"recipeId":RECIPE}),
+    );
     f.ok("meals.meal.edit", json!({"mealId":MEAL,"action":"lock"}));
-    let locked = f.refused("meals.favourites.edit", json!({"action":"place","memberId":who,"recipeId":RECIPE,"mealId":MEAL}));
-    assert_eq!(locked.1, "That meal is locked. Unlock it to place a favourite");
+    let locked = f.refused(
+        "meals.favourites.edit",
+        json!({"action":"place","memberId":who,"recipeId":RECIPE,"mealId":MEAL}),
+    );
+    assert_eq!(
+        locked.1,
+        "That meal is locked. Unlock it to place a favourite"
+    );
     f.ok("meals.meal.edit", json!({"mealId":MEAL,"action":"unlock"}));
-    let down = f.refused("meals.favourites.edit", json!({"action":"place","memberId":who,"recipeId":RECIPE,"mealId":MEAL}));
-    assert_eq!(down.1, "The Safety check could not run, so nothing was placed");
+    let down = f.refused(
+        "meals.favourites.edit",
+        json!({"action":"place","memberId":who,"recipeId":RECIPE,"mealId":MEAL}),
+    );
+    assert_eq!(
+        down.1,
+        "The Safety check could not run, so nothing was placed"
+    );
 }
 
 fn run_job(f: &Fake, queue: &str, params: Value) -> String {
@@ -194,7 +283,10 @@ fn run_job(f: &Fake, queue: &str, params: Value) -> String {
 fn swap_choices_queue_a_job_with_ids_only_and_the_job_fills_three_choices() {
     let f = Fake::new();
     mine(&f);
-    let shown = f.ok("meals.meal.swap", json!({"mealId":MEAL,"action":"request_choices"}));
+    let shown = f.ok(
+        "meals.meal.swap",
+        json!({"mealId":MEAL,"action":"request_choices"}),
+    );
     assert_eq!(shown["swapChoices"].as_array().unwrap().len(), 3);
     let queued = f.queued.borrow().clone();
     assert_eq!(queued.len(), 1);
@@ -210,13 +302,28 @@ fn swap_choices_queue_a_job_with_ids_only_and_the_job_fills_three_choices() {
     }
     run_job(&f, queue, params.clone());
     let again = f.ok("meals.meal.get", json!({"mealId":MEAL}));
-    let ready: Vec<&Value> = again["swapChoices"].as_array().unwrap().iter().filter(|c| c["status"] == "ready").collect();
+    let ready: Vec<&Value> = again["swapChoices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["status"] == "ready")
+        .collect();
     assert_eq!(ready.len(), 3);
     // The recipe makes two servings, so 400 kcal for the whole recipe is 200 for each.
-    let saved: Vec<Value> = f.rows("app.meals_recipes").into_iter().filter(|r| r["recipe_id"] != RECIPE).collect();
-    assert!(saved.iter().all(|r| r["kcal_per_serving"] == 200), "{saved:?}");
+    let saved: Vec<Value> = f
+        .rows("app.meals_recipes")
+        .into_iter()
+        .filter(|r| r["recipe_id"] != RECIPE)
+        .collect();
+    assert!(
+        saved.iter().all(|r| r["kcal_per_serving"] == 200),
+        "{saved:?}"
+    );
     let choice = ready[0]["choiceId"].as_str().unwrap().to_owned();
-    f.ok("meals.meal.swap", json!({"mealId":MEAL,"action":"choose","choiceId":choice}));
+    f.ok(
+        "meals.meal.swap",
+        json!({"mealId":MEAL,"action":"choose","choiceId":choice}),
+    );
     assert_ne!(meal_row(&f, MEAL)["recipe_id"], RECIPE);
 }
 
@@ -224,10 +331,16 @@ fn swap_choices_queue_a_job_with_ids_only_and_the_job_fills_three_choices() {
 fn a_stale_swap_job_saves_nothing() {
     let f = Fake::new();
     mine(&f);
-    f.ok("meals.meal.swap", json!({"mealId":MEAL,"action":"request_choices"}));
+    f.ok(
+        "meals.meal.swap",
+        json!({"mealId":MEAL,"action":"request_choices"}),
+    );
     let (queue, params, _) = f.queued.borrow()[0].clone();
     // A newer request bumps the generation, so the first job no longer owns the meal.
-    f.ok("meals.meal.swap", json!({"mealId":MEAL,"action":"request_choices"}));
+    f.ok(
+        "meals.meal.swap",
+        json!({"mealId":MEAL,"action":"request_choices"}),
+    );
     let recipes_before = f.rows("app.meals_recipes").len();
     run_job(&f, &queue, params);
     assert_eq!(f.rows("app.meals_recipes").len(), recipes_before);
@@ -237,7 +350,13 @@ fn a_stale_swap_job_saves_nothing() {
 fn the_account_export_and_delete_cover_every_table_for_the_caller_only() {
     let f = Fake::new();
     mine(&f);
-    let b_ids = ["00000000-0000-4000-8000-00000000e001", "00000000-0000-4000-8000-00000000e002", "00000000-0000-4000-8000-00000000e003", "00000000-0000-4000-8000-00000000e004", "00000000-0000-4000-8000-00000000e005"];
+    let b_ids = [
+        "00000000-0000-4000-8000-00000000e001",
+        "00000000-0000-4000-8000-00000000e002",
+        "00000000-0000-4000-8000-00000000e003",
+        "00000000-0000-4000-8000-00000000e004",
+        "00000000-0000-4000-8000-00000000e005",
+    ];
     dinner(&f, B, b_ids);
     f.as_actor(A);
     let call = |name: &str| -> Value {
@@ -250,34 +369,66 @@ fn the_account_export_and_delete_cover_every_table_for_the_caller_only() {
     assert_eq!(export["planned_meals"][0]["meal_id"], MEAL);
     let deleted = call("deleteMealsAccountData");
     assert!(deleted["deleted"].as_i64().unwrap() >= 5);
-    assert_eq!(call("collectMealsExportSection")["plans"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        call("collectMealsExportSection")["plans"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
     f.as_actor(B);
     assert_eq!(f.rows("app.meals_plans").len(), 1);
-    assert_eq!(f.rows(MEALS).iter().filter(|m| m["owner_user_id"] == B).count(), 1);
-    assert_eq!(f.rows("app.meals_recipes").iter().filter(|m| m["owner_user_id"] == B).count(), 1);
+    assert_eq!(
+        f.rows(MEALS)
+            .iter()
+            .filter(|m| m["owner_user_id"] == B)
+            .count(),
+        1
+    );
+    assert_eq!(
+        f.rows("app.meals_recipes")
+            .iter()
+            .filter(|m| m["owner_user_id"] == B)
+            .count(),
+        1
+    );
 }
 
 #[test]
 fn the_export_returns_every_row_of_a_large_table() {
     let f = Fake::new();
     for i in 0..1200 {
-        f.seed("app.meals_log_entries", A, json!({"entry_id": format!("00000000-0000-4000-8000-{i:012}")}));
+        f.seed(
+            "app.meals_log_entries",
+            A,
+            json!({"entry_id": format!("00000000-0000-4000-8000-{i:012}")}),
+        );
     }
     f.as_actor(A);
     let payload = json!({"name":"collectMealsExportSection","parameters":{}}).to_string();
-    let export: Value = serde_json::from_str(&moss_meals_module::handle(&f, "api", &payload).expect("api")).unwrap();
+    let export: Value =
+        serde_json::from_str(&moss_meals_module::handle(&f, "api", &payload).expect("api"))
+            .unwrap();
     assert_eq!(export["log_entries"].as_array().unwrap().len(), 1200);
 }
 
 fn add_member(f: &Fake, name: &str) -> String {
     let saved = f.ok("meals.household.save", json!({"name":name}));
-    saved["members"].as_array().unwrap_or(&vec![]).iter().find(|m| m["name"] == name).map(|m| m["memberId"].as_str().unwrap().to_owned())
+    saved["members"]
+        .as_array()
+        .unwrap_or(&vec![])
+        .iter()
+        .find(|m| m["name"] == name)
+        .map(|m| m["memberId"].as_str().unwrap().to_owned())
         .or_else(|| saved["memberId"].as_str().map(str::to_owned))
         .expect("the new member")
 }
 
 fn eaters_of(f: &Fake, meal: &str) -> Vec<Value> {
-    f.rows(EATERS).into_iter().filter(|e| e["meal_id"] == meal).collect()
+    f.rows(EATERS)
+        .into_iter()
+        .filter(|e| e["meal_id"] == meal)
+        .collect()
 }
 
 #[test]
@@ -285,7 +436,10 @@ fn changing_eaters_sets_safety_to_pending_and_the_recheck_job_settles_it() {
     let f = Fake::new();
     mine(&f);
     let sam = add_member(&f, "Sam");
-    f.ok("meals.meal.edit", json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(A), sam]}));
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(A), sam]}),
+    );
     let rows = eaters_of(&f, MEAL);
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|e| e["safety"] == "pending"));
@@ -295,29 +449,56 @@ fn changing_eaters_sets_safety_to_pending_and_the_recheck_job_settles_it() {
     run_job(&f, &queue, params);
     assert!(eaters_of(&f, MEAL).iter().all(|e| e["safety"] == "pass"));
     // Dropping a person removes only that person.
-    f.ok("meals.meal.edit", json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[sam]}));
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[sam]}),
+    );
     assert_eq!(eaters_of(&f, MEAL).len(), 1);
     f.refused("meals.meal.edit", json!({"mealId":MEAL,"action":"set_eaters","eaterIds":["00000000-0000-4000-8000-0000000000ff"]}));
 }
 
 #[test]
-fn a_safety_recheck_queued_before_a_newer_change_saves_nothing() {
+fn a_recheck_saves_no_verdict_for_a_list_that_changed_while_it_ran() {
     let f = Fake::new();
     mine(&f);
     let sam = add_member(&f, "Sam");
-    f.ok("meals.meal.edit", json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(A), sam]}));
-    let (queue, old, _) = f.queued.borrow().last().cloned().unwrap();
-    f.ok("meals.meal.edit", json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(A), sam]}));
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(A), sam]}),
+    );
+    let (queue, params, _) = f.queued.borrow_mut().pop().unwrap();
+    let saved = sam.clone();
+    *f.during_model.borrow_mut() = Some(Box::new(move |f| {
+        f.ok(
+            "meals.household.save",
+            json!({"memberId":saved,"restrictions":["rice"]}),
+        );
+    }));
     f.model.borrow_mut().push_back(Ok(passing(2)));
-    run_job(&f, &queue, old);
-    assert!(eaters_of(&f, MEAL).iter().all(|e| e["safety"] == "pending"));
+    run_job(&f, &queue, params);
+    let safety = |id: &str| {
+        eaters_of(&f, MEAL)
+            .into_iter()
+            .find(|e| e["member_id"] == id)
+            .unwrap()["safety"]
+            .clone()
+    };
+    assert_eq!(safety(&me(A)), "pass");
+    assert_eq!(safety(&sam), "pending");
+    let (queue, params, _) = f.queued.borrow().last().cloned().unwrap();
+    run_job(&f, &queue, params);
+    assert_eq!(safety(&sam), "fail");
+    assert_eq!(safety(&me(A)), "pass");
 }
 
 #[test]
 fn a_quick_swap_replaces_the_recipe_inside_the_time_limit() {
     let f = Fake::new();
     mine(&f);
-    f.ok("meals.meal.swap", json!({"mealId":MEAL,"action":"quick","maxMinutes":30}));
+    f.ok(
+        "meals.meal.swap",
+        json!({"mealId":MEAL,"action":"quick","maxMinutes":30}),
+    );
     assert_eq!(meal_row(&f, MEAL)["quick_max_minutes"], 30);
     let (queue, params, _) = f.queued.borrow().last().cloned().unwrap();
     assert_eq!(params["mode"], "quick-swap");
@@ -328,7 +509,10 @@ fn a_quick_swap_replaces_the_recipe_inside_the_time_limit() {
     let row = meal_row(&f, MEAL);
     assert_ne!(row["recipe_id"], RECIPE);
     assert_eq!(row["status"], "ready");
-    f.refused("meals.meal.swap", json!({"mealId":MEAL,"action":"quick","maxMinutes":3}));
+    f.refused(
+        "meals.meal.swap",
+        json!({"mealId":MEAL,"action":"quick","maxMinutes":3}),
+    );
 }
 
 #[test]
@@ -336,13 +520,35 @@ fn a_solo_slot_splits_into_one_meal_per_eater_and_a_shared_slot_joins_them_again
     let f = Fake::new();
     mine(&f);
     let sam = add_member(&f, "Sam");
-    f.ok("meals.meal.edit", json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(A), sam]}));
-    f.ok("meals.day.edit", json!({"action":"set_sharing","dayId":DAY,"slotName":"dinner","sharing":"solo"}));
-    let dinners: Vec<Value> = f.rows(MEALS).into_iter().filter(|m| m["day_id"] == DAY).collect();
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(A), sam]}),
+    );
+    f.ok(
+        "meals.day.edit",
+        json!({"action":"set_sharing","dayId":DAY,"slotName":"dinner","sharing":"solo"}),
+    );
+    let dinners: Vec<Value> = f
+        .rows(MEALS)
+        .into_iter()
+        .filter(|m| m["day_id"] == DAY)
+        .collect();
     assert_eq!(dinners.len(), 2);
-    assert!(dinners.iter().all(|m| eaters_of(&f, m["meal_id"].as_str().unwrap()).len() == 1));
-    f.ok("meals.day.edit", json!({"action":"set_sharing","dayId":DAY,"slotName":"dinner","sharing":"shared"}));
-    let joined: Vec<Value> = f.rows(MEALS).into_iter().filter(|m| m["day_id"] == DAY).collect();
+    assert!(dinners
+        .iter()
+        .all(|m| eaters_of(&f, m["meal_id"].as_str().unwrap()).len() == 1));
+    f.ok(
+        "meals.day.edit",
+        json!({"action":"set_sharing","dayId":DAY,"slotName":"dinner","sharing":"shared"}),
+    );
+    let joined: Vec<Value> = f
+        .rows(MEALS)
+        .into_iter()
+        .filter(|m| m["day_id"] == DAY)
+        .collect();
     assert_eq!(joined.len(), 1);
-    assert_eq!(eaters_of(&f, joined[0]["meal_id"].as_str().unwrap()).len(), 2);
+    assert_eq!(
+        eaters_of(&f, joined[0]["meal_id"].as_str().unwrap()).len(),
+        2
+    );
 }

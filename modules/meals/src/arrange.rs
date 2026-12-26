@@ -4,7 +4,7 @@
 use crate::input::{self, invalid, Checked, Fields};
 use crate::store::{self, text, DAYS, EATERS, MEALS};
 use crate::util::{jopt, new_id};
-use crate::{cooking, kitchen, plans, shopping};
+use crate::{cooking, kitchen, plans, recheck, shopping};
 use moss_module_sdk::{
     query::{Filter, Query},
     Client, Host, Result,
@@ -66,7 +66,9 @@ pub fn recipe_screen<H: Host + ?Sized>(host: &H, meal_id: &str) -> Result<Checke
         return Ok(invalid(NO_MEAL));
     };
     let recipe = match meal["recipe_id"].as_str() {
-        Some(id) => store::get_recipes(host, &[id.to_owned()])?.into_iter().next(),
+        Some(id) => store::get_recipes(host, &[id.to_owned()])?
+            .into_iter()
+            .next(),
         None => None,
     };
     Ok(Ok(cooking::recipe_view(host, &meal, recipe.as_ref())?))
@@ -92,7 +94,11 @@ pub fn meal_servings<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Check
         let servings = match input.get("servings") {
             Some(Value::Null) => None,
             Some(Value::Number(n)) if n.as_f64().is_some_and(valid_servings) => n.as_f64(),
-            _ => return invalid("servings must be a multiple of 0.5 from 0.5 to 24, or null to reset"),
+            _ => {
+                return invalid(
+                    "servings must be a multiple of 0.5 from 0.5 to 24, or null to reset",
+                )
+            }
         };
         Ok((meal_id, servings))
     })();
@@ -129,7 +135,13 @@ fn slot_position(meals: &[Value], slot: &str) -> i64 {
         .iter()
         .find(|m| m["slot_name"] == slot)
         .and_then(|m| m["slot_position"].as_i64())
-        .unwrap_or_else(|| meals.iter().filter_map(|m| m["slot_position"].as_i64()).max().map_or(0, |m| m + 1))
+        .unwrap_or_else(|| {
+            meals
+                .iter()
+                .filter_map(|m| m["slot_position"].as_i64())
+                .max()
+                .map_or(0, |m| m + 1)
+        })
 }
 
 fn target_slot(input: &Fields) -> Checked<Option<String>> {
@@ -139,12 +151,19 @@ fn target_slot(input: &Fields) -> Checked<Option<String>> {
     }
 }
 
-fn move_meal<H: Host + ?Sized>(host: &H, meal: &Value, plan_id: &str, input: &Fields) -> Result<Checked<()>> {
+fn move_meal<H: Host + ?Sized>(
+    host: &H,
+    meal: &Value,
+    plan_id: &str,
+    input: &Fields,
+) -> Result<Checked<()>> {
     if !meal["cooked_at"].is_null() {
         return Ok(invalid("A cooked meal cannot be moved"));
     }
     if meal["status"] == "writing" {
-        return Ok(invalid("Wait for this meal to finish writing before moving it"));
+        return Ok(invalid(
+            "Wait for this meal to finish writing before moving it",
+        ));
     }
     let days = store::list_days(host, plan_id)?;
     let by_id = input.get("targetDayId").and_then(Value::as_str);
@@ -191,7 +210,11 @@ fn move_meal<H: Host + ?Sized>(host: &H, meal: &Value, plan_id: &str, input: &Fi
 pub fn meal_edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>> {
     let parsed = (|| {
         let meal_id = id_field(input, "mealId")?;
-        let action = input.get("action").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let action = input
+            .get("action")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         if !["lock", "unlock", "move", "set_eaters"].contains(&action.as_str()) {
             return invalid("action must be lock, unlock, move or set_eaters");
         }
@@ -241,7 +264,8 @@ pub fn meal_edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<V
 
 // ---- day.edit ----
 
-const ACTIONS: &str = "action must be set_text, clear_text, add_one_off, set_cook_limit or set_sharing";
+const ACTIONS: &str =
+    "action must be set_text, clear_text, add_one_off, set_cook_limit or set_sharing";
 
 fn day_screen<H: Host + ?Sized>(host: &H, plan_id: &str, day_id: &str) -> Result<Checked<Value>> {
     let Some(plan) = store::get_plan(host, plan_id)? else {
@@ -275,7 +299,12 @@ fn resolve_day<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Val
 }
 
 fn set_text<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>> {
-    let parsed = (|| Ok((id_field(input, "mealId")?, input::text(input, "text", true, 200)?.unwrap_or_default())))();
+    let parsed = (|| {
+        Ok((
+            id_field(input, "mealId")?,
+            input::text(input, "text", true, 200)?.unwrap_or_default(),
+        ))
+    })();
     let (meal_id, words) = match parsed {
         Ok(parts) => parts,
         Err(e) => return Ok(Err(e)),
@@ -284,7 +313,9 @@ fn set_text<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
         return Ok(invalid(NO_MEAL));
     };
     if meal["locked"] == true {
-        return Ok(invalid("Unlock that meal first. A text slot would drop its recipe"));
+        return Ok(invalid(
+            "Unlock that meal first. A text slot would drop its recipe",
+        ));
     }
     if !meal["cooked_at"].is_null() {
         return Ok(invalid("A cooked meal cannot become text"));
@@ -308,7 +339,9 @@ fn set_text<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
         ],
     )?;
     if !set {
-        return Ok(invalid("Wait for this meal to finish writing before changing it to text"));
+        return Ok(invalid(
+            "Wait for this meal to finish writing before changing it to text",
+        ));
     }
     let day_id = text(&meal, "day_id");
     let plan_id = plan_of_day(host, &day_id)?.unwrap_or_default();
@@ -357,13 +390,21 @@ fn add_one_off<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Val
         Ok(Err(e)) => return Ok(Err(e)),
         Err(e) => return Err(e),
     };
-    let parsed = (|| Ok((input::text(input, "slotName", true, 40)?.unwrap_or_default(), id_field(input, "memberId")?)))();
+    let parsed = (|| {
+        Ok((
+            input::text(input, "slotName", true, 40)?.unwrap_or_default(),
+            id_field(input, "memberId")?,
+        ))
+    })();
     let (slot, member) = match parsed {
         Ok(parts) => parts,
         Err(e) => return Ok(Err(e)),
     };
     let kitchen_view = kitchen::view(host)?;
-    if !kitchen_view["members"].as_array().is_some_and(|m| m.iter().any(|p| p["memberId"] == member)) {
+    if !kitchen_view["members"]
+        .as_array()
+        .is_some_and(|m| m.iter().any(|p| p["memberId"] == member))
+    {
         return Ok(invalid("That person is not in the household"));
     }
     let day_id = text(&day, "day_id");
@@ -410,7 +451,11 @@ fn set_cook_limit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<
     let minutes = match input.get("minutes") {
         Some(Value::Null) => None,
         Some(Value::Number(n)) if n.as_i64().is_some_and(|m| (5..=240).contains(&m)) => n.as_i64(),
-        _ => return Ok(invalid("minutes must be a whole number from 5 to 240, or null to clear")),
+        _ => {
+            return Ok(invalid(
+                "minutes must be a whole number from 5 to 240, or null to clear",
+            ))
+        }
     };
     let day_id = text(&day, "day_id");
     if !store::set_day_cook_limit(host, &day_id, minutes)? {
@@ -422,10 +467,34 @@ fn set_cook_limit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<
 /// Copies of a shared meal for each eater after the first, then the original goes solo with
 /// its first eater. Copies go in first and are guarded by their own ids, so a rerun adds none.
 fn split_meal<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Checked<()>> {
-    let eaters: Vec<Value> = meal["eaters"].as_array().cloned().unwrap_or_default();
     let meal_id = text(meal, "meal_id");
+    let refused = || invalid("That slot's sharing cannot change");
+    let guard = || {
+        and(vec![
+            Filter::eq("meal_id", meal_id.as_str()),
+            Filter::eq("sharing", "shared"),
+            is_null("cooked_at"),
+            ne("status", "writing"),
+        ])
+    };
+    // The copies carry the verdicts over, so the meal and its eaters are held and read again.
+    if !store::update(host, MEALS, guard(), vec![])? {
+        return Ok(refused());
+    }
+    let ids: Vec<String> = meal["eaters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| text(e, "member_id"))
+        .collect();
+    recheck::lock_lists(host, &ids)?;
+    let Some(meal) = &store::get_meal(host, &meal_id)? else {
+        return Ok(refused());
+    };
+    let eaters: Vec<Value> = meal["eaters"].as_array().cloned().unwrap_or_default();
     let kitchen_id = text(meal, "kitchen_id");
     let mut copies = vec![];
+    let mut unchecked = vec![];
     for eater in eaters.iter().skip(1) {
         let copy_id = new_id(host)?;
         let mut fields = vec![
@@ -461,24 +530,25 @@ fn split_meal<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Checked<()>> {
                 ("safety_reason", eater["safety_reason"].clone()),
             ],
         )?;
+        if eater["safety"] == "pending" && meal["status"] == "ready" {
+            unchecked.push(copy_id.clone());
+        }
         copies.push(copy_id);
     }
     let flipped = store::update(
         host,
         MEALS,
-        and(vec![
-            Filter::eq("meal_id", meal_id.as_str()),
-            Filter::eq("sharing", "shared"),
-            is_null("cooked_at"),
-            ne("status", "writing"),
-        ]),
-        vec![("sharing", json!("solo")), ("servings_override", Value::Null)],
+        guard(),
+        vec![
+            ("sharing", json!("solo")),
+            ("servings_override", Value::Null),
+        ],
     )?;
     if !flipped {
         for id in &copies {
             Client(host).query(MEALS, &Query::delete(Filter::eq("meal_id", id.as_str())))?;
         }
-        return Ok(invalid("That slot's sharing cannot change"));
+        return Ok(refused());
     }
     for eater in eaters.iter().skip(1) {
         Client(host).query(
@@ -489,6 +559,7 @@ fn split_meal<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Checked<()>> {
             ])),
         )?;
     }
+    recheck::queue_checks(host, &unchecked)?;
     Ok(Ok(()))
 }
 
@@ -521,9 +592,14 @@ fn set_sharing<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Val
         return Ok(invalid("A cooked meal's sharing cannot change"));
     }
     if meals.iter().any(|m| m["status"] == "writing") {
-        return Ok(invalid("Wait for that slot to finish writing before changing its sharing"));
+        return Ok(invalid(
+            "Wait for that slot to finish writing before changing its sharing",
+        ));
     }
-    let mut overrides = day["sharing_overrides"].as_object().cloned().unwrap_or_default();
+    let mut overrides = day["sharing_overrides"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     overrides.insert(slot.clone(), json!(sharing));
     store::update(
         host,
@@ -532,7 +608,9 @@ fn set_sharing<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Val
         vec![("sharing_overrides", Value::Object(overrides))],
     )?;
     if sharing == "solo" {
-        for meal in meals.iter().filter(|m| m["sharing"] == "shared" && m["eaters"].as_array().is_some_and(|e| !e.is_empty())) {
+        for meal in meals.iter().filter(|m| {
+            m["sharing"] == "shared" && m["eaters"].as_array().is_some_and(|e| !e.is_empty())
+        }) {
             if let Err(e) = split_meal(host, meal)? {
                 return Ok(Err(e));
             }
