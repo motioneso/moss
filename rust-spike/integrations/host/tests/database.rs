@@ -523,18 +523,25 @@ fn connection_changes_commit_sort_and_prepare_jobs_in_the_same_transaction() {
                 .await
                 .unwrap(),
         );
-        let killed: i64 = f
+        // Look the backend up first. In one statement Postgres may call pg_terminate_backend on
+        // every row, including the connection that runs it.
+        let pid: i32 = f
             .root
             .query_one(
-                "SELECT count(*) FROM pg_stat_activity \
-                 WHERE application_name = 'integrations-dead-producer' \
-                   AND pg_terminate_backend(pid)",
+                "SELECT pid FROM pg_stat_activity \
+                 WHERE application_name = 'integrations-dead-producer'",
                 &[],
             )
             .await
             .unwrap()
             .get(0);
-        assert_eq!(killed, 1, "must terminate the standalone producer backend");
+        let killed: bool = f
+            .root
+            .query_one("SELECT pg_terminate_backend($1, 5000)", &[&pid])
+            .await
+            .unwrap()
+            .get(0);
+        assert!(killed, "must terminate the standalone producer backend");
         router(Arc::new(Integrations {
             db: f.state.db.clone(),
             cipher: f.state.cipher.clone(),
