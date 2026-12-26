@@ -103,11 +103,13 @@ pub async fn routes(
         .await
         .map_err(|_| "integrations worker queue".to_owned())?;
     let worker_db = Database::connect(&wiring.worker_url, 4, RuntimeRole::Worker).await?;
+    let worker_url = wiring.worker_url;
     let model: Arc<dyn SortModel> = match wiring.model {
         Some(port) => Arc::new(RouterModel(port)),
         None => Arc::new(NoModel),
     };
     let producer = Arc::new(producer);
+    let sweep_queue = producer.clone();
     let jobs = IntegrationJobs {
         sort: SortJobs {
             db: worker_db.clone(),
@@ -122,6 +124,13 @@ pub async fn routes(
         },
     };
     tokio::spawn(async move {
+        // Tools that were never sorted get a job, in case an earlier one was lost.
+        if SortJobs::sweep_at_start(&sweep_queue, &worker_url)
+            .await
+            .is_err()
+        {
+            eprintln!("integrations: could not look for unsorted tools at start-up");
+        }
         while !stop.load(Ordering::Relaxed) {
             match worker.run_one(&jobs).await {
                 Ok(true) => continue,

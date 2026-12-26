@@ -1,18 +1,19 @@
 //! Tool sorting as a background job. The payload holds a connection id and an operation name,
 //! never tool text or a credential. Each model call runs in two transactions, as the old job did.
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use access_context::AccessContext;
 use async_trait::async_trait;
 use chrono::{SecondsFormat, Utc};
 use moss_integrations::{
+    attempt_live,
     names::readable_tool_names,
     sort::{
         call_prompt, call_results, failed_results, plan_calls, results_without_call,
         sorting_targets, with_sorted_by, CallTool, CredentialMatcher, TargetsInput,
         MAX_OUTPUT_TOKENS,
     },
-    sortmap::{SortFailure, SortedBy},
+    sortmap::{tool_sort_state, SortFailure, SortedBy, ToolSort},
     tool::Tool,
 };
 use moss_platform_contracts::{Actor, Error as QueueError, Metadata};
@@ -25,7 +26,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
-    manifest::{manifest_hash, MODULE_ID, SORT_QUEUE},
+    manifest::{manifest_hash, queue_specs, MODULE_ID, SORT_QUEUE},
     ports::{parse_model_reply, ModelFailure, SortModel},
     store,
 };
@@ -55,6 +56,46 @@ impl Op {
     }
 }
 
+/// The queue envelope for one job. It holds ids and names only.
+pub(crate) fn payload(
+    queue: &str,
+    actor: Uuid,
+    connection_id: &str,
+    op: &str,
+) -> serde_json::Value {
+    json!({
+        "actorUserId": actor,
+        "moduleId": MODULE_ID,
+        "jobKind": queue,
+        "manifestHash": manifest_hash(),
+        "params": { "connectionId": connection_id, "op": op },
+    })
+}
+
+/// Adds one job on the caller's open transaction, so it commits with the rows it is about.
+pub(crate) async fn save_job(
+    db: &tokio_postgres::Client,
+    queue: &str,
+    actor: Uuid,
+    connection_id: &str,
+    op: &str,
+) -> Result<(), QueueError> {
+    let spec = queue_specs()
+        .into_iter()
+        .find(|spec| spec.name == queue)
+        .ok_or(QueueError::InvalidDeclaration)?;
+    moss_platform_jobs::enqueue_in_transaction(
+        db,
+        &spec,
+        Actor::from_authenticated_session(actor, Uuid::new_v4()),
+        payload(queue, actor, connection_id, op),
+        Uuid::new_v4(),
+        Utc::now(),
+    )
+    .await
+    .map(|_| ())
+}
+
 /// Queues one sort for a connection. Fails only when the queue refuses.
 pub async fn enqueue_sort(
     queue: &Queue,
@@ -62,18 +103,11 @@ pub async fn enqueue_sort(
     connection_id: &str,
     op: Op,
 ) -> Result<(), QueueError> {
-    let payload = json!({
-        "actorUserId": actor,
-        "moduleId": MODULE_ID,
-        "jobKind": SORT_QUEUE,
-        "manifestHash": manifest_hash(),
-        "params": { "connectionId": connection_id, "op": op.name() },
-    });
     queue
         .enqueue(
             Actor::from_authenticated_session(actor, Uuid::new_v4()),
             SORT_QUEUE,
-            payload,
+            payload(SORT_QUEUE, actor, connection_id, op.name()),
             Uuid::new_v4(),
             Utc::now(),
         )
@@ -102,14 +136,32 @@ fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
+/// The tools this job sorts. A plain sort also takes up a tool whose earlier call never came
+/// back, once that call can no longer be running. Every other failed tool waits for Try again.
 fn targets_for(row: &store::Row, op: Op) -> Vec<Tool> {
-    sorting_targets(&TargetsInput {
+    let now_ms = Utc::now().timestamp_millis();
+    let abandoned = |tool: &Tool| {
+        matches!(
+            tool_sort_state(&row.classifier_sort, tool),
+            ToolSort::Failed { failure: SortFailure::Interrupted, failed_at }
+                if !attempt_live(&failed_at, now_ms)
+        )
+    };
+    let chosen: BTreeSet<String> = sorting_targets(&TargetsInput {
         tools: &row.discovered_tools,
         sort: &row.classifier_sort,
         retry_failed: op == Op::Retry,
         retry_no_model: op == Op::ModelReady,
-        now_ms: Utc::now().timestamp_millis(),
+        now_ms,
     })
+    .into_iter()
+    .map(|tool| tool.name)
+    .collect();
+    row.discovered_tools
+        .iter()
+        .filter(|tool| chosen.contains(&tool.name) || (op == Op::Sort && abandoned(tool)))
+        .cloned()
+        .collect()
 }
 
 struct Prepared {
@@ -302,6 +354,20 @@ impl SortJobs {
         }
         Ok(rows.len())
     }
+
+    /// The start-up sweep, on its own connection as the worker role.
+    pub async fn sweep_at_start(queue: &Queue, worker_url: &str) -> Result<usize, QueueError> {
+        let (client, connection) = tokio_postgres::connect(worker_url, tokio_postgres::NoTls)
+            .await
+            .map_err(|_| QueueError::Database)?;
+        let connection = tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        let swept = Self::sweep(queue, &client).await;
+        drop(client);
+        let _ = connection.await;
+        swept
+    }
 }
 
 #[async_trait]
@@ -317,15 +383,16 @@ impl JobHandler for SortJobs {
             .ok_or(QueueError::InvalidPayload)?;
         let op = Op::parse(params["op"].as_str().unwrap_or("sort"));
         self.run(actor.user_id(), id, op).await?;
-        // Every finished sort queues a preparation. A failure to queue it is not the sort's.
+        // Every finished sort queues a preparation. When that fails the job runs again, finds
+        // the tools already sorted and only queues the preparation.
         if let Some(queue) = &self.queue {
-            let _ = crate::prepare_jobs::enqueue_prepare(
+            crate::prepare_jobs::enqueue_prepare(
                 queue,
                 actor.user_id(),
                 id,
                 crate::prepare_jobs::PrepareOp::Prepare,
             )
-            .await;
+            .await?;
         }
         Ok(())
     }

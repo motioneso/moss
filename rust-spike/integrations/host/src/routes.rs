@@ -22,7 +22,8 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use crate::{
-    jobs::{enqueue_sort, Op},
+    jobs::{enqueue_sort, save_job, Op},
+    manifest::{PREPARE_QUEUE, SORT_QUEUE},
     ports::{DiscoverRequest, Discoverer, SortModel},
     prepare_jobs::{enqueue_prepare, PrepareOp},
     store::{self, KeptOutOutcome, NewConnection, Patch, Row, SendOutcome},
@@ -96,20 +97,32 @@ impl Integrations {
             .ok_or_else(|| ApiError::http(503, PAUSED))
     }
 
-    /// Queues a sort after the request's transaction committed. The row is already saved, so a
-    /// refusal is logged with the connection id and nothing else.
-    async fn queue_sort(&self, actor: Uuid, id: &str, op: Op) {
-        let Some(queue) = &self.queue else { return };
-        if enqueue_sort(queue, actor, id, op).await.is_err() {
-            eprintln!("integrations: could not queue tool sorting for {id}");
+    /// Adds a job on the request's open transaction. The change and its job are saved together,
+    /// or the request fails and neither is.
+    async fn save_job(
+        &self,
+        cx: &DataContext,
+        queue: &str,
+        actor: Uuid,
+        id: &str,
+        op: &str,
+    ) -> Result<(), ApiError> {
+        if self.queue.is_none() {
+            return Ok(());
         }
+        save_job(cx.db(), queue, actor, id, op)
+            .await
+            .map_err(|e| ApiError::Internal(format!("queue: {e}")))
     }
 
-    async fn queue_prepare(&self, actor: Uuid, id: &str, op: PrepareOp) {
-        let Some(queue) = &self.queue else { return };
-        if enqueue_prepare(queue, actor, id, op).await.is_err() {
-            eprintln!("integrations: could not queue tool preparation for {id}");
-        }
+    async fn save_sort(&self, cx: &DataContext, actor: Uuid, id: &str) -> Result<(), ApiError> {
+        self.save_job(cx, SORT_QUEUE, actor, id, Op::Sort.name())
+            .await
+    }
+
+    async fn save_prepare(&self, cx: &DataContext, actor: Uuid, id: &str) -> Result<(), ApiError> {
+        self.save_job(cx, PREPARE_QUEUE, actor, id, PrepareOp::Prepare.name())
+            .await
     }
 
     async fn queue_prepare_strict(
@@ -210,9 +223,9 @@ async fn create(
         .await?
         .unwrap_or(created);
     let detail = detail_of(&refreshed, false);
+    app.save_sort(&cx, access.actor_user_id(), &refreshed.id)
+        .await?;
     cx.commit().await?;
-    app.queue_sort(access.actor_user_id(), &refreshed.id, Op::Sort)
-        .await;
     Ok(json_reply(201, detail))
 }
 
@@ -277,13 +290,22 @@ async fn read(
     if app.queue.is_some() && (waiting.sort || waiting.preparation) {
         model_ready = app.model.select(access.actor_user_id()).await.is_some();
         if model_ready {
+            // The connection still opens if the queue refuses. Opening it again retries.
             if waiting.sort {
-                app.queue_sort(access.actor_user_id(), &row.id, Op::ModelReady)
+                let queued = app
+                    .queue_sort_strict(access.actor_user_id(), &row.id, Op::ModelReady)
                     .await;
+                if queued.is_err() {
+                    eprintln!("integrations: could not queue tool sorting for {id}");
+                }
             }
             if waiting.preparation {
-                app.queue_prepare(access.actor_user_id(), &row.id, PrepareOp::ModelReady)
+                let queued = app
+                    .queue_prepare_strict(access.actor_user_id(), &row.id, PrepareOp::ModelReady)
                     .await;
+                if queued.is_err() {
+                    eprintln!("integrations: could not queue tool preparation for {id}");
+                }
             }
         }
     }
@@ -344,14 +366,13 @@ async fn update(
     let body = validate::object(&bytes, false)?;
     let cx = DataContext::open(&app.db, &access).await?;
     let patch = build_patch(&body, app.cipher()?)?;
-    let updated = store::update(cx.db(), &id, &patch).await?;
-    cx.commit().await?;
-    let Some(updated) = updated else {
+    let Some(updated) = store::update(cx.db(), &id, &patch).await? else {
+        cx.commit().await?;
         return Ok(json_reply(404, json!({ "error": NOT_FOUND })));
     };
     if body.get("classifierEnabled") == Some(&Value::Bool(true)) {
-        app.queue_sort(access.actor_user_id(), &updated.id, Op::Sort)
-            .await;
+        app.save_sort(&cx, access.actor_user_id(), &updated.id)
+            .await?;
     }
     let tool_choice = [
         "enabledGroups",
@@ -360,9 +381,10 @@ async fn update(
         "unsuppressedTools",
     ];
     if updated.classifier_enabled && tool_choice.iter().any(|key| body.contains_key(*key)) {
-        app.queue_prepare(access.actor_user_id(), &updated.id, PrepareOp::Prepare)
-            .await;
+        app.save_prepare(&cx, access.actor_user_id(), &updated.id)
+            .await?;
     }
+    cx.commit().await?;
     Ok(json_reply(200, detail_of(&updated, false)))
 }
 
@@ -424,8 +446,9 @@ async fn refresh(
     }
     let refreshed = store::get(cx.db(), &row.id, false).await?.unwrap_or(row);
     let detail = detail_of(&refreshed, false);
+    app.save_sort(&cx, access.actor_user_id(), &refreshed.id)
+        .await?;
     cx.commit().await?;
-    app.queue_sort(access.actor_user_id(), &id, Op::Sort).await;
     Ok(json_reply(200, detail))
 }
 
@@ -452,7 +475,6 @@ async fn kept_out(
     let (kept, names) = validate::kept_out(&validate::object(&bytes, false)?)?;
     let cx = DataContext::open(&app.db, &access).await?;
     let outcome = store::set_kept_out(cx.db(), &id, &names, kept).await?;
-    cx.commit().await?;
     let row = match outcome {
         KeptOutOutcome::NotFound => return Err(not_found()),
         KeptOutOutcome::UnknownTool => return Err(bad("That tool is not on this connection.")),
@@ -467,13 +489,13 @@ async fn kept_out(
                 )
         });
         if needs_sort {
-            app.queue_sort(access.actor_user_id(), &row.id, Op::Sort)
-                .await;
+            app.save_sort(&cx, access.actor_user_id(), &row.id).await?;
         } else {
-            app.queue_prepare(access.actor_user_id(), &row.id, PrepareOp::Prepare)
-                .await;
+            app.save_prepare(&cx, access.actor_user_id(), &row.id)
+                .await?;
         }
     }
+    cx.commit().await?;
     Ok(json_reply(200, detail_of(&row, false)))
 }
 
