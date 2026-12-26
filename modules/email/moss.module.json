@@ -809,7 +809,7 @@
       "label": "Email",
       "path": "/settings/email",
       "scope": "user",
-      "description": "Chat alerts and quiet hours for important mail, briefings, task capture, reply suggestions, and Ask me first switches for saving drafts, sending replies, sending new emails, forwarding, archiving, labeling or moving, marking read or unread, and deleting Gmail messages. Briefings can also change the Include in briefings switch, and only for your own account."
+      "description": "Chat alerts and quiet hours for important mail, briefings, task capture, reply suggestions, and Ask me first switches for saving drafts, sending replies, sending new emails, forwarding, archiving, labeling or moving, marking read or unread, and deleting Gmail messages. Briefings can also change the Include important email in briefings switch, and only for your own account."
     }
   ],
   "optionalRequires": {

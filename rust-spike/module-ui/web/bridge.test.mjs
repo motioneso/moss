@@ -734,6 +734,45 @@ test("a screen whose files never arrive stays hidden, then reports failure", asy
   assert.equal(failures, 1);
 });
 
+test("a plain screen without a script shows as it is, and a missing page still fails", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { openModuleFrame } = await import("./host-bridge.mjs");
+  const open = async (reply) => {
+    const seen = { failures: 0, asked: [] };
+    const frame = Object.assign(new EventTarget(), { contentWindow: {}, style: {} });
+    openModuleFrame(frame, "notes", "/module-ui/notes/d/ui/overview.html", {
+      hostWindow: {
+        location: new URL("https://moss.example.test/notes"),
+        crypto: { getRandomValues: (bytes) => bytes },
+        addEventListener() {},
+        removeEventListener() {},
+        fetch: async (address) => {
+          seen.asked.push(address);
+          return reply;
+        }
+      },
+      failed: () => (seen.failures += 1)
+    });
+    frame.dispatchEvent(new Event("load"));
+    await new Promise((done) => setImmediate(done));
+    seen.visibility = frame.style.visibility;
+    t.mock.timers.tick(15_000);
+    return seen;
+  };
+  const plain = await open(new Response("<!doctype html><main><h1>Notes</h1></main>"));
+  assert.equal(plain.visibility, "", "a plain page shows as soon as it loads");
+  assert.equal(plain.failures, 0);
+  assert.deepEqual(plain.asked, ["https://moss.example.test/module-ui/notes/d/ui/overview.html"]);
+
+  const scripted = await open(new Response('<main></main><SCRIPT src="boot.mjs"></SCRIPT>'));
+  assert.equal(scripted.visibility, "hidden", "a page with a script waits for it");
+  assert.equal(scripted.failures, 1);
+
+  const missing = await open(new Response("Not found", { status: 404 }));
+  assert.equal(missing.visibility, "hidden");
+  assert.equal(missing.failures, 1);
+});
+
 test("a screen takes its theme from the address, then from the host, and refuses odd names", async () => {
   const values = {};
   let transport;

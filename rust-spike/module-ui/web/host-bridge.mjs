@@ -262,12 +262,24 @@ export function connectModuleFrame(
     // Legacy callers without a keyed URL retain the original fail-closed timing.
     if (loaded || (!commandPort && documentKey === null && bootstrapToken === null)) dispose();
     loaded = true;
+    if (!live || commandPort) return;
     // A screen whose files never arrived loads but never connects. It stays hidden, then fails.
-    if (live && !commandPort)
-      giveUpTimer = setTimeout(() => {
-        dispose();
-        failed();
-      }, 15_000);
+    giveUpTimer = setTimeout(() => {
+      dispose();
+      failed();
+    }, 15_000);
+    showPlainPage();
+  };
+  // A page without a script has nothing to connect, so it shows as it is.
+  const showPlainPage = async () => {
+    try {
+      const page = await hostWindow.fetch(frame.src.split("#")[0]);
+      if (!page.ok || /<script/i.test(await page.text()) || !live || commandPort) return;
+      clearTimeout(giveUpTimer);
+      reveal();
+    } catch {
+      // The timer above reports the failure.
+    }
   };
   hostWindow.addEventListener("message", connect);
   const dispose = () => {

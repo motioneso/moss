@@ -230,7 +230,10 @@ try {
     memberPage.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`${origin}/settings/modules`);
     await page.getByRole("link", { name: "Registries", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Registries", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Registries", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
     await page.getByLabel("Registry ID", { exact: true }).fill(`folder-${width}`);
     await page
       .getByLabel("Address or folder", { exact: true })
@@ -339,7 +342,7 @@ try {
     await expect(memberPage.getByText("Waiting for an admin", { exact: true })).toBeVisible();
     await page.goto(`${origin}/settings/modules`);
     const row = page.locator(`[data-request="${requested.id}"]`);
-    await expect(page.getByText("1 pending request", { exact: true })).toBeVisible();
+    await expect(row).toContainText("Waiting for an admin");
     await expect(row).toContainText(module);
     await row.getByRole("link", { name: "Review", exact: true }).click();
     dialog = page.getByRole("dialog");

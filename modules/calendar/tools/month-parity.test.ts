@@ -1,6 +1,7 @@
 /** Compare Month presentation with the shipped React screen, not a copied model. */
 import assert from "node:assert/strict";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -12,11 +13,19 @@ import type { CalendarEventDto } from "@moss/shared";
 
 const binary = process.env.CALENDAR_UI_ORACLE;
 assert(binary, "Build Calendar UI model first");
+
+// The Rust month sends its row count and the stylesheet turns it into a height.
+const layout = readFileSync(new URL("../ui/web/layout.css", import.meta.url), "utf8");
+const heightRule = /min-height: calc\((\d+)px \+ var\(--cal-rows, \d+\) \* (\d+)px\)/.exec(layout);
+assert(heightRule, "layout.css sets the month height from --cal-rows");
+const [headerHeight, rowHeight] = heightRule.slice(1).map(Number) as [number, number];
+
 function presentation(html: string) {
   const text = (markup: string, name: string) =>
     new RegExp(`<span class="${name}">([\\s\\S]*?)<\\/span>`).exec(markup)?.[1] ?? null;
   return {
     height: /min-height:([^;" ]+)/.exec(html)?.[1],
+    rowCount: /--cal-rows:(\d+)/.exec(html)?.[1],
     rows: /grid-template-rows:([^;"]+)/.exec(html)?.[1]?.replaceAll(" ", ""),
     headers: [...html.matchAll(/class="cal-month__dow">([^<]+)/g)].map((m) => m[1]),
     cells: html
@@ -118,10 +127,21 @@ test("rendered Month dates, rows and chips match production React", () => {
               );
               assert(expectedMonth.cells.some((cell) => cell.more !== null));
             }
-            const { height: rustMinimum, ...actualMonth } = presentation(JSON.parse(result.stdout));
-            const { height: productionMinimum, ...expectedPresentation } = expectedMonth;
+            const {
+              height: _unset,
+              rowCount,
+              ...actualMonth
+            } = presentation(JSON.parse(result.stdout));
+            const {
+              height: productionMinimum,
+              rowCount: _absent,
+              ...expectedPresentation
+            } = expectedMonth;
+            assert.equal(Number(rowCount), expectedMonth.cells.length / 7);
             // Rust deliberately reserves more room so three chips and More remain clickable.
-            assert(parseFloat(rustMinimum ?? "0") >= parseFloat(productionMinimum ?? "0"));
+            assert(
+              headerHeight + Number(rowCount) * rowHeight >= parseFloat(productionMinimum ?? "NaN")
+            );
             assert.deepEqual(
               actualMonth,
               expectedPresentation,

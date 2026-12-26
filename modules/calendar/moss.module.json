@@ -338,7 +338,7 @@
     },
     {
       "id": "calendar.source-switches",
-      "description": "The Calendar settings screen has two switches, Include in briefings and Use for planning, both on by default. They save to the account's source-behavior preferences and change nothing for other modules. The Briefings module reads them: it leaves tomorrow's calendar out of the evening briefing when the first is off, and plans no day blocks when the second is off."
+      "description": "The Calendar settings screen has two switches, Show events in briefings and Add meetings to the day plan, both on by default. They save to the account's source-behavior preferences and change nothing for other modules. The Briefings module reads them: it leaves tomorrow's calendar out of the evening briefing when the first is off, and plans no day blocks when the second is off."
     },
     {
       "id": "calendar.cache-api",
@@ -459,7 +459,7 @@
         {
           "code": "calendar-startup-failed",
           "class": "transient",
-          "description": "Calendar could not start. Use Reload page above to retry. If Opening Calendar takes too long, use the same control."
+          "description": "Calendar could not be loaded. Use Reload page above to retry. If Loading Calendar takes too long, use the same control."
         }
       ]
     },
@@ -480,7 +480,7 @@
         {
           "code": "calendar-startup-failed",
           "class": "transient",
-          "description": "Calendar could not start. Use Reload page above to retry. If Opening Calendar takes too long, use the same control."
+          "description": "Calendar could not be loaded. Use Reload page above to retry. If Loading Calendar takes too long, use the same control."
         }
       ]
     },
@@ -1009,7 +1009,7 @@
       "id": "calendar.automation",
       "label": "Calendar",
       "path": "/settings/calendar",
-      "description": "Saved account lookahead, prep-task, time-block, and Ask me first choices (Add an event, Change an event, Cancel an event, Reply to an invite, all on by default). Time-block mode also saves the matching writeback permission. Auto grants standing permission, which lets scheduled briefings write time blocks to the calendar without asking. Briefings can also change the Include in briefings and Use for planning switches, and only for your own account.",
+      "description": "Saved account lookahead, prep-task, time-block, and Ask me first choices (Add an event, Change an event, Cancel an event, Reply to an invite, all on by default). Time-block mode also saves the matching writeback permission. Auto grants standing permission, which lets scheduled briefings write time blocks to the calendar without asking. Briefings can also change the Show events in briefings and Add meetings to the day plan switches, and only for your own account.",
       "scope": "user"
     }
   ],
