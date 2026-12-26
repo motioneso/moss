@@ -149,8 +149,14 @@ impl GoogleStandIn {
                 "/gmail/v1/users/me/messages/batchDelete",
                 post(batch_delete),
             )
-            .route("/gmail/v1/users/me/messages/{id}/modify", post(modify_message))
-            .route("/gmail/v1/users/me/messages/{id}/trash", post(trash_message))
+            .route(
+                "/gmail/v1/users/me/messages/{id}/modify",
+                post(modify_message),
+            )
+            .route(
+                "/gmail/v1/users/me/messages/{id}/trash",
+                post(trash_message),
+            )
             .route("/calendar/v3/freeBusy", post(free_busy))
             .route(
                 "/gmail/v1/users/me/messages/{id}",
@@ -312,7 +318,12 @@ impl GoogleStandIn {
 
     /// Current label ids of a message, or `None` when it does not exist.
     pub fn labels_of(&self, id: &str) -> Option<Vec<String>> {
-        self.with(|s| s.messages.iter().find(|m| m.id == id).map(|m| m.labels.clone()))
+        self.with(|s| {
+            s.messages
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| m.labels.clone())
+        })
     }
 
     /// Drafts saved through the drafts endpoint, as decoded RFC 822 text with the thread id sent.
@@ -367,7 +378,11 @@ impl GoogleStandIn {
         let id = self.add_event(summary, start, end);
         self.with(|s| {
             let me = s.cfg.email.clone();
-            let ev = s.events.iter_mut().find(|e| e["id"] == id.as_str()).unwrap();
+            let ev = s
+                .events
+                .iter_mut()
+                .find(|e| e["id"] == id.as_str())
+                .unwrap();
             ev["creator"] = json!({"email": organizer});
             ev["organizer"] = json!({"email": organizer});
             let mut guests = vec![
@@ -822,8 +837,16 @@ fn apply_labels(s: &mut State_, id: &str, add: &[String], remove: &[String]) -> 
     let Some(m) = s.messages.iter_mut().find(|m| m.id == id) else {
         return false;
     };
-    let added: Vec<String> = add.iter().filter(|l| !m.labels.contains(l)).cloned().collect();
-    let removed: Vec<String> = remove.iter().filter(|l| m.labels.contains(l)).cloned().collect();
+    let added: Vec<String> = add
+        .iter()
+        .filter(|l| !m.labels.contains(l))
+        .cloned()
+        .collect();
+    let removed: Vec<String> = remove
+        .iter()
+        .filter(|l| m.labels.contains(l))
+        .cloned()
+        .collect();
     m.labels.retain(|l| !removed.contains(l));
     m.labels.extend(added.iter().cloned());
     if !added.is_empty() {
@@ -843,7 +866,11 @@ fn apply_labels(s: &mut State_, id: &str, add: &[String], remove: &[String]) -> 
 fn string_list(v: &Value, key: &str) -> Vec<String> {
     v.get(key)
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -889,11 +916,7 @@ async fn batch_modify(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Re
     json_response(200, String::new())
 }
 
-async fn trash_message(
-    State(st): State<Shared>,
-    h: HeaderMap,
-    Path(id): Path<String>,
-) -> Response {
+async fn trash_message(State(st): State<Shared>, h: HeaderMap, Path(id): Path<String>) -> Response {
     guarded!(st, "POST", "/gmail/v1/users/me/messages/{id}/trash", h);
     let mut s = st.lock().unwrap();
     if !apply_labels(&mut s, &id, &["TRASH".into()], &["INBOX".into()]) {

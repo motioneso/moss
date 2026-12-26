@@ -279,7 +279,10 @@ pub fn build_agent_space_sessions(
                 .map(redact_text);
             match summary {
                 Some(summary) => {
-                    lines.push(format!("- **{}** — {} ({}): {}", task.reference, title, status, summary));
+                    lines.push(format!(
+                        "- **{}** — {} ({}): {}",
+                        task.reference, title, status, summary
+                    ));
                 }
                 None => {
                     lines.push(format!("- **{}** — {} ({})", task.reference, title, status));
