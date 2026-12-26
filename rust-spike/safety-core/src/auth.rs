@@ -716,7 +716,8 @@ pub async fn sign_ups_open(platform: &Platform) -> Result<bool, ApiError> {
 }
 
 /// `registrationGate`: the first sign-up makes the owner; later ones need sign-ups open. Returns
-/// whether sign-ups are open, for the check [`create_account`] repeats under its lock.
+/// whether sign-ups are open. [`create_account`] looks for an owner again under its lock, but uses
+/// this answer for the setting.
 async fn registration_gate(platform: &Platform) -> Result<bool, Failure> {
     let client = platform.app.client().await?;
     let open = read_flag(&client, SIGN_UPS_OPEN).await?;

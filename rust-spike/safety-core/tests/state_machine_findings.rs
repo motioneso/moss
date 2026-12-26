@@ -1,5 +1,5 @@
-//! Ignored proofs for the state machine audit. Run only through scripts/run-gate.sh, on a fresh
-//! database with no accounts. Each asserts the correct outcome, so it fails while its bug exists.
+//! Ignored tests that a sign-up is saved whole or not at all. Run only through
+//! scripts/run-gate.sh, on a fresh database with no accounts.
 use axum::{body::Body, http::Request, Router};
 use portability::secrets::Env;
 use safety_core::{
@@ -11,6 +11,7 @@ use safety_core::{
 };
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
+use tokio::task::JoinHandle;
 use tokio_postgres::{Client, NoTls};
 use tower::ServiceExt;
 
@@ -104,12 +105,8 @@ async fn refused_sign_up(root: &Client, server: &Router, table: &str, email: &st
     status
 }
 
-/// F-10-2: a sign-up cut off while the account waits for its role must not hold the email.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the gate database"]
-async fn sign_up_cut_off_half_way_can_be_tried_again() {
-    let root = root().await;
-    // Sign-ups are open, so an owner made by another proof does not refuse this one.
+/// Opens sign-ups, so an owner made by another test does not refuse the ones that follow.
+async fn open_sign_ups(root: &Client) {
     root.execute(
         "INSERT INTO app.instance_settings(key, value) VALUES ('registration.open', '{\"value\": true}') \
          ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -117,47 +114,59 @@ async fn sign_up_cut_off_half_way_can_be_tried_again() {
     )
     .await
     .unwrap();
-    let server = server().await;
-    let email = "cut-off@example.test";
-    root.batch_execute("SELECT pg_advisory_lock(hashtext('jarv1s:first-user-bootstrap')::bigint)")
-        .await
-        .unwrap();
-    let first = tokio::spawn({
-        let server = server.clone();
-        async move { post(&server, "/api/auth/sign-up/email", person(email)).await }
-    });
-    // Cut the sign-up off while it waits for the lock, whatever it has saved by then.
-    let mut waiting = false;
+}
+
+/// Starts a sign-up that the test can cut off, as when the browser goes away.
+fn start_sign_up(server: &Router, email: &'static str) -> JoinHandle<(u16, String)> {
+    let server = server.clone();
+    tokio::spawn(async move { post(&server, "/api/auth/sign-up/email", person(email)).await })
+}
+
+/// Waits until `count` sign-ups are held up on a lock of this type.
+async fn until_waiting(root: &Client, lock_type: &str, count: i64) {
     for _ in 0..200 {
-        waiting = root
+        let waiting: i64 = root
             .query_one(
-                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted)",
-                &[],
+                "SELECT count(*) FROM pg_locks WHERE locktype = $1 AND NOT granted",
+                &[&lock_type],
             )
             .await
             .unwrap()
             .get(0);
-        if waiting {
-            break;
+        if waiting == count {
+            return;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    assert!(waiting, "fixture: the first try never reached the lock");
-    // The browser goes away, so the server drops the request.
+    panic!("fixture: {count} sign-ups never waited on the {lock_type} lock");
+}
+
+const HOLD_SIGN_UPS: &str =
+    "SELECT pg_advisory_lock(hashtext('jarv1s:first-user-bootstrap')::bigint)";
+const RELEASE_SIGN_UPS: &str =
+    "SELECT pg_advisory_unlock(hashtext('jarv1s:first-user-bootstrap')::bigint)";
+
+/// A sign-up cut off while the account waits for its role must not hold the email.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the gate database"]
+async fn sign_up_cut_off_half_way_can_be_tried_again() {
+    let root = root().await;
+    open_sign_ups(&root).await;
+    let server = server().await;
+    let email = "cut-off@example.test";
+    root.batch_execute(HOLD_SIGN_UPS).await.unwrap();
+    let first = start_sign_up(&server, email);
+    until_waiting(&root, "advisory", 1).await;
     first.abort();
     assert!(first.await.is_err(), "fixture: the first try finished");
-    root.batch_execute(
-        "SELECT pg_advisory_unlock(hashtext('jarv1s:first-user-bootstrap')::bigint)",
-    )
-    .await
-    .unwrap();
+    root.batch_execute(RELEASE_SIGN_UPS).await.unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     let (status, body) = post(&server, "/api/auth/sign-up/email", person(email)).await;
     assert_eq!(status, 200, "second try: {body}");
 }
 
-/// F-10-1: a first sign-up that fails while saving the password must leave a way in.
+/// A first sign-up that fails while saving the password must leave a way in.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the gate database"]
 async fn a_failed_first_sign_up_leaves_a_way_to_become_the_owner() {
@@ -175,20 +184,14 @@ async fn a_failed_first_sign_up_leaves_a_way_to_become_the_owner() {
         json!({"email": email, "password": PASSWORD}),
     )
     .await;
-    let (other, _) = post(
-        &server,
-        "/api/auth/sign-up/email",
-        person("someone-else@example.test"),
-    )
-    .await;
-    assert!(
-        [again, sign_in, other].contains(&200),
-        "owners: {}, same person again: {again}, sign in: {sign_in}, another person: {other}",
-        owners(&root).await
+    assert_eq!(
+        (again, sign_in, owners(&root).await),
+        (200, 200, 1),
+        "same person again, sign in, owners"
     );
 }
 
-/// F-10-1: the owner's audit entry is part of the same step, so refusing it refuses the sign-up.
+/// The owner's audit entry is part of the same step, so refusing it refuses the sign-up.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the gate database"]
 async fn a_first_sign_up_that_fails_on_its_audit_entry_leaves_nothing() {
@@ -228,5 +231,73 @@ async fn a_first_sign_up_that_fails_on_its_audit_entry_leaves_nothing() {
         ),
         ("active".into(), true, 1),
         "status, owner and admin, audit entries"
+    );
+}
+
+/// A first sign-up cut off after it wrote the account and the password must undo both.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the gate database"]
+async fn a_first_sign_up_cut_off_after_its_writes_leaves_nothing() {
+    let root = root().await;
+    let server = server().await;
+    remove_owner(&root).await;
+    let email = "cut-off-late@example.test";
+    // Reads still work, but the audit entry has to wait. It is the last write.
+    root.batch_execute("BEGIN; LOCK TABLE app.admin_audit_events IN SHARE MODE")
+        .await
+        .unwrap();
+    let first = start_sign_up(&server, email);
+    until_waiting(&root, "relation", 1).await;
+    first.abort();
+    assert!(first.await.is_err(), "fixture: the first try finished");
+    root.batch_execute("COMMIT").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let left: i64 = root
+        .query_one("SELECT count(*) FROM app.users WHERE email = $1", &[&email])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(left, 0, "the cut-off sign-up left an account");
+
+    let (status, body) = post(&server, "/api/auth/sign-up/email", person(email)).await;
+    assert_eq!(status, 200, "second try: {body}");
+    assert_eq!(owners(&root).await, 1);
+}
+
+/// Two first sign-ups at once make one owner. The other person waits for approval.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the gate database"]
+async fn two_first_sign_ups_at_once_make_one_owner() {
+    let root = root().await;
+    open_sign_ups(&root).await;
+    let server = server().await;
+    remove_owner(&root).await;
+    // Both pass the early check with no owner saved, then go one at a time.
+    root.batch_execute(HOLD_SIGN_UPS).await.unwrap();
+    let one = start_sign_up(&server, "race-one@example.test");
+    let two = start_sign_up(&server, "race-two@example.test");
+    until_waiting(&root, "advisory", 2).await;
+    root.batch_execute(RELEASE_SIGN_UPS).await.unwrap();
+    assert_eq!((one.await.unwrap().0, two.await.unwrap().0), (200, 200));
+
+    let rows = root
+        .query(
+            "SELECT status, is_instance_admin, is_bootstrap_owner FROM app.users \
+             WHERE email LIKE 'race-%@example.test' ORDER BY status",
+            &[],
+        )
+        .await
+        .unwrap();
+    let saved: Vec<(String, bool, bool)> = rows
+        .iter()
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .collect();
+    assert_eq!(
+        saved,
+        [
+            ("active".into(), true, true),
+            ("pending".into(), false, false)
+        ],
+        "status, admin, owner"
     );
 }
