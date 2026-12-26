@@ -124,6 +124,11 @@ async fn ensure_schema(db: &tokio_postgres::Client) {
             db.batch_execute(sql).await.unwrap();
         }
     }
+
+    // The tests share one database, but each has its own module folder.
+    db.batch_execute("DELETE FROM moss_queue.jobs; DELETE FROM moss_modules.catalog")
+        .await
+        .unwrap();
 }
 
 #[test]
