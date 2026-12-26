@@ -4,7 +4,7 @@
 
 - Changing someone's Never serve list checks their planned meals again. Until a check is done the meal shows as being written.
 - Swap choices written for an old list or for other eaters are cleared. Ask for new ones.
-- A Safety check no longer gets lost when you ask for swap choices, and one that could not finish runs again later.
+- A Safety check no longer gets lost when you ask for swap choices, and one that could not finish runs again later, at longer and longer intervals.
 - The package asks for two more job permissions, to queue a check after a change is saved and to run the repeating check.
 
 ## 0.3.1

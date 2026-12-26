@@ -480,3 +480,141 @@ fn both_eaters_settle_in_one_check() {
     assert_eq!(safety(&f), ["pass", "pass"]);
     assert_eq!(model_calls(&f), 1);
 }
+
+#[test]
+fn someone_who_joins_while_a_favourite_is_placed_is_checked_for_the_new_recipe() {
+    let f = dinner();
+    let sam = with_sam(&f);
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me()]}),
+    );
+    f.queued.borrow_mut().clear();
+    const OTHER: &str = "00000000-0000-4000-8000-00000000f006";
+    f.seed("app.meals_recipes", A, json!({"recipe_id":OTHER,"kitchen_id":KITCHEN,"title":"Lentil soup","title_key":"lentil soup","base_servings":2,"cook_minutes":30,"kcal_per_serving":300,"steps":["Cook it"]}));
+    f.ok(
+        "meals.favourites.edit",
+        json!({"action":"add","memberId":me(),"recipeId":OTHER}),
+    );
+    answer(&f, passing());
+    let joined = sam.clone();
+    // Sam joins and passes for the old recipe before the favourite lands.
+    *f.during_model.borrow_mut() = Some(Box::new(move |f| {
+        f.ok(
+            "meals.meal.edit",
+            json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(), joined]}),
+        );
+        f.queued.borrow_mut().clear();
+        for e in f.tables.borrow_mut().get_mut(EATERS).unwrap() {
+            e["safety"] = json!("pass");
+        }
+    }));
+    f.ok(
+        "meals.favourites.edit",
+        json!({"action":"place","memberId":me(),"recipeId":OTHER,"mealId":MEAL}),
+    );
+    assert_eq!(meal(&f)["recipe_id"], OTHER);
+    assert_eq!(safety_of(&f, &me()), "pass");
+    assert_eq!(safety_of(&f, &sam), "pending");
+    assert_eq!(f.queued.borrow().len(), 1);
+    answer(&f, passing());
+    drain(&f);
+    assert_eq!(safety_of(&f, &sam), "pass");
+}
+
+#[test]
+fn a_recipe_replaced_while_its_check_runs_is_checked_again() {
+    let f = dinner();
+    save_list(&f, &me(), json!(["peanuts"]));
+    let (queue, params, _) = f.queued.borrow_mut().remove(0);
+    answer(&f, passing());
+    *f.during_model.borrow_mut() = Some(Box::new(|f| {
+        set_meal(
+            f,
+            "recipe_id",
+            json!("00000000-0000-4000-8000-00000000f006"),
+        )
+    }));
+    let payload = json!({"queue":queue,"parameters":params}).to_string();
+    moss_meals_module::handle(&f, "job", &payload).unwrap();
+    assert_eq!(safety(&f), ["pending"]);
+    assert_eq!(f.queued.borrow().len(), 1);
+}
+
+#[test]
+fn a_check_that_keeps_failing_runs_less_and_less_often() {
+    let f = dinner();
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me()]}),
+    );
+    let mut tries = vec![];
+    // Two days of the repeating job, with no model at all.
+    for quarter in 1..=2 * 24 * 4 {
+        f.queued.borrow_mut().clear();
+        later(&f, 15);
+        if !f.queued.borrow().is_empty() {
+            tries.push(quarter * 15);
+        }
+        run_queued(&f);
+    }
+    assert_eq!(tries[..6], [15, 30, 60, 120, 240, 480]);
+    assert!(tries.windows(2).skip(5).all(|w| w[1] - w[0] == 360));
+    assert_eq!(safety(&f), ["pending"]);
+}
+
+#[test]
+fn meals_that_keep_failing_do_not_hold_back_the_others() {
+    let f = dinner();
+    let ids: Vec<String> = (0..60)
+        .map(|n| format!("00000000-0000-4000-8000-0000000a{n:04}"))
+        .collect();
+    let plain = meal(&f);
+    for id in &ids {
+        let mut row = plain.clone();
+        row["meal_id"] = json!(id);
+        f.seed(MEALS, A, row);
+        f.seed(EATERS, A, json!({"kitchen_id":KITCHEN,"meal_id":id,"member_id":me(),"portion":1,"estimated_kcal":null,"safety":"pending","safety_reason":null,"updated_at":"2026-11-01T00:00:00.000Z"}));
+    }
+    save_list(&f, &me(), json!(["peanuts"]));
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..2 {
+        f.queued.borrow_mut().clear();
+        later(&f, 15);
+        assert!(f.queued.borrow().len() <= 50);
+        seen.extend(
+            f.queued
+                .borrow()
+                .iter()
+                .map(|(_, p, _)| p["meal-id"].as_str().unwrap().to_owned()),
+        );
+    }
+    assert_eq!(seen.len(), 61);
+}
+
+#[test]
+fn the_repeating_job_leaves_old_plans_alone() {
+    let f = dinner();
+    save_list(&f, &me(), json!(["peanuts"]));
+    f.queued.borrow_mut().clear();
+    // A newer plan is on the screen, and the old one is out of reach.
+    f.seed("app.meals_plans", A, json!({"plan_id":KITCHEN,"kitchen_id":KITCHEN,"start_date":"2026-12-20","pantry_mode":"ignore","state":"active","allow_repeats":false,"request_text":null}));
+    f.seed("app.meals_plan_days", A, json!({"day_id":RECIPE,"plan_id":KITCHEN,"day_date":"2026-12-20","status":"ready","generation":1,"cook_time_limit_minutes":null,"sharing_overrides":{}}));
+    later(&f, 60 * 24 * 42);
+    assert!(f.queued.borrow().is_empty());
+}
+
+#[test]
+fn a_list_change_reaches_every_meal_of_a_very_large_plan() {
+    let f = dinner();
+    let plain = meal(&f);
+    for n in 0..1100 {
+        let id = format!("00000000-0000-4000-8000-0000000b{n:04}");
+        let mut row = plain.clone();
+        row["meal_id"] = json!(id);
+        f.seed(MEALS, A, row);
+        f.seed(EATERS, A, json!({"kitchen_id":KITCHEN,"meal_id":id,"member_id":me(),"portion":1,"estimated_kcal":null,"safety":"pass","safety_reason":null}));
+    }
+    save_list(&f, &me(), json!(["eggs"]));
+    assert!(safety(&f).iter().all(|s| s == "pending"));
+}

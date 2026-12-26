@@ -147,9 +147,21 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
     if !placed {
         return Ok(invalid(LOCKED));
     }
-    let outdated = recheck::outdated(host, &recheck::lists_of(&eaters, &kitchen_view))?;
+    let judged = recheck::lists_of(&eaters, &kitchen_view);
+    // This call holds the meal now. Whoever joined it since the check has no verdict on this
+    // recipe.
+    let eaters = store::get_meal(host, &meal_id)?
+        .and_then(|m| m["eaters"].as_array().cloned())
+        .unwrap_or_default();
+    let mut unchecked = recheck::outdated(host, &judged)?;
+    unchecked.extend(
+        eaters
+            .iter()
+            .map(|e| text(e, "member_id"))
+            .filter(|id| !judged.contains_key(id)),
+    );
     for eater in &eaters {
-        let changed = outdated.contains(&text(eater, "member_id"));
+        let open = unchecked.contains(&text(eater, "member_id"));
         let portion = store::num(&eater["portion"]).unwrap_or(1.0);
         store::update(
             host,
@@ -159,7 +171,7 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
                 Filter::eq("member_id", text(eater, "member_id").as_str()),
             ]),
             vec![
-                ("safety", json!(if changed { "pending" } else { "pass" })),
+                ("safety", json!(if open { "pending" } else { "pass" })),
                 ("safety_reason", Value::Null),
                 (
                     "estimated_kcal",
@@ -168,7 +180,7 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
             ],
         )?;
     }
-    if !outdated.is_empty() {
+    if !unchecked.is_empty() {
         recheck::queue_checks(host, std::slice::from_ref(&meal_id))?;
     }
     if let Some(plan_id) = crate::arrange::plan_of_day(host, &text(&meal, "day_id"))? {

@@ -4,7 +4,9 @@
 //!
 //! One tool call or job is one database transaction. Everything here that locks rows takes them
 //! in the order meal, household members by id, eaters, swap choices, so two calls cannot wait
-//! for each other.
+//! for each other. Two paths differ. The day job writes eaters before it locks their members,
+//! and the sweep touches eaters of several meals. Postgres ends one side of such a wait, and a
+//! job that lost runs again.
 use crate::draft::judge_each;
 use crate::jobs::AiModel;
 use crate::rules::add_days;
@@ -24,10 +26,10 @@ pub const SAFETY_SWEEP_QUEUE: &str = "meals-safety-sweep";
 const SWEEP_CRON: &str = "*/15 * * * *";
 /// A younger pending check still has its own job.
 const SWEEP_AGE_MS: i64 = 10 * 60_000;
+/// The longest wait between two checks of a meal that keeps failing.
+const SWEEP_WAIT_MS: i64 = 6 * 60 * 60_000;
 const SWEEP_CHECKS: usize = 50;
-/// The host's limit on the rows one query returns.
-const PAGE: u32 = 1000;
-const DAYS_PER_QUERY: usize = 20;
+const IDS_PER_QUERY: usize = 200;
 /// The longest plan has 28 days, so this reaches the first day of any plan that covers today.
 const DAYS_BACK: i64 = 27;
 
@@ -178,45 +180,43 @@ pub fn drop_choices<H: Host + ?Sized>(host: &H, meal_id: Option<&str>) -> Result
     Ok(())
 }
 
-/// A member's Never serve list changed, and this call holds that member's row. Every written,
-/// uncooked meal of theirs in a plan the household can still use is checked again.
-pub fn after_list_change<H: Host + ?Sized>(host: &H, member_id: &str) -> Result<()> {
+/// Every written, uncooked recipe meal in a plan the household can still use.
+fn usable_meals<H: Host + ?Sized>(host: &H) -> Result<Vec<Value>> {
     let today = crate::plans::local_now(host)?.0;
     let from = add_days(&today, -DAYS_BACK).unwrap_or_else(|| today.clone());
-    let mut query = Query::select(Filter::Compare {
+    let recent = Filter::Compare {
         column: "day_date".into(),
         op: Compare::Ge,
         value: json!(from),
-    });
-    query.order = vec![store::asc("day_date")];
-    let mut days = store::select(host, store::DAYS, query)?;
+    };
+    let mut days = store::select_all(host, store::DAYS, recent, &["day_id"])?;
     // With no plan for today the screen shows the next or the newest one, however old.
     if let Some(plan_id) = store::find_current_plan(host, &today)? {
         days.extend(store::list_days(host, &plan_id)?);
     }
     let days: BTreeSet<String> = days.iter().map(|d| text(d, "day_id")).collect();
     let days: Vec<String> = days.into_iter().collect();
+    let mut meals = vec![];
+    for some in days.chunks(IDS_PER_QUERY) {
+        let ready = and(vec![in_list("day_id", some), Filter::eq("status", "ready")]);
+        meals.extend(store::select_all(host, MEALS, ready, &["meal_id"])?);
+    }
+    meals.retain(checkable);
+    Ok(meals)
+}
+
+fn meal_ids(meals: &[Value]) -> Vec<String> {
+    meals.iter().map(|m| text(m, "meal_id")).collect()
+}
+
+/// A member's Never serve list changed, and this call holds that member's row. Every usable
+/// meal of theirs is checked again.
+pub fn after_list_change<H: Host + ?Sized>(host: &H, member_id: &str) -> Result<()> {
     let mut reopened = vec![];
-    for some in days.chunks(DAYS_PER_QUERY) {
-        let meals = store::select(
-            host,
-            MEALS,
-            Query::select(and(vec![
-                in_list("day_id", some),
-                Filter::eq("status", "ready"),
-            ])),
-        )?;
-        let ids: Vec<String> = meals
-            .iter()
-            .filter(|m| checkable(m))
-            .map(|m| text(m, "meal_id"))
-            .collect();
-        if ids.is_empty() {
-            continue;
-        }
+    for ids in meal_ids(&usable_meals(host)?).chunks(IDS_PER_QUERY) {
         let theirs = and(vec![
             Filter::eq("member_id", member_id),
-            in_list("meal_id", &ids),
+            in_list("meal_id", ids),
         ]);
         let mut set = pending();
         set.push(("updated_at", json!(context(host)?.1)));
@@ -300,43 +300,58 @@ pub fn run<H: Host + ?Sized>(host: &H, meal_id: &str) -> Result<MealJobOutcome> 
     Ok(MealJobOutcome::Done)
 }
 
-/// The repeating job. It calls no model: it queues a fresh check for each shown meal whose
-/// check has been pending for a while.
+/// True when an eater who is still pending is due for another check. Each wait is as long as
+/// the eater has been waiting so far, up to a limit, so a check that keeps failing gets rare.
+/// The wait started at the last change of the meal or of the member.
+fn is_due(eater: &Value, meal: &Value, member: Option<&Value>, now: i64) -> bool {
+    let changed = |row: &Value| crate::util::epoch_ms(&text(row, "updated_at"));
+    let Some(queued) = changed(eater) else {
+        return true;
+    };
+    let started = changed(meal).max(member.and_then(changed));
+    let waited = started.map_or(0, |at| queued - at);
+    now - queued >= waited.clamp(SWEEP_AGE_MS, SWEEP_WAIT_MS)
+}
+
+/// The repeating job. It calls no model: it queues a fresh check for each usable meal whose
+/// check has been pending for a while, those that waited longest first.
 pub fn sweep<H: Host + ?Sized>(host: &H) -> Result<()> {
-    let mut query = Query::select(and(vec![
-        Filter::eq("kind", "recipe"),
-        Filter::eq("status", "ready"),
-        Filter::Null {
-            column: "cooked_at".into(),
-            not: false,
-        },
-    ]));
-    query.order = vec![store::desc("updated_at"), store::asc("meal_id")];
-    query.limit = Some(PAGE);
-    let meals: Vec<String> = store::select(host, MEALS, query)?
-        .iter()
-        .filter(|m| checkable(m))
-        .map(|m| text(m, "meal_id"))
-        .collect();
-    if meals.is_empty() {
-        return Ok(());
-    }
+    let meals = usable_meals(host)?;
     let now = crate::util::epoch_ms(&context(host)?.1)
         .ok_or_else(|| moss_module_sdk::Error::new("Host clock unreadable"))?;
-    let mut query = Query::select(and(vec![
+    let members = store::select_all(host, kitchen::MEMBERS, Filter::Owned, &["member_id"])?;
+    let members: BTreeMap<String, &Value> =
+        members.iter().map(|m| (text(m, "member_id"), m)).collect();
+    let by_id: BTreeMap<String, &Value> = meals.iter().map(|m| (text(m, "meal_id"), m)).collect();
+    let mut due: Vec<(String, String)> = vec![];
+    for ids in meal_ids(&meals).chunks(IDS_PER_QUERY) {
+        let waiting = and(vec![
+            Filter::eq("safety", "pending"),
+            in_list("meal_id", ids),
+        ]);
+        for eater in store::select_all(host, EATERS, waiting, &["meal_id", "member_id"])? {
+            let meal_id = text(&eater, "meal_id");
+            let member = members.get(&text(&eater, "member_id"));
+            if is_due(&eater, by_id[&meal_id], member.copied(), now) {
+                due.push((text(&eater, "updated_at"), meal_id));
+            }
+        }
+    }
+    due.sort();
+    let mut chosen: Vec<String> = vec![];
+    for (_, meal_id) in due {
+        if chosen.len() < SWEEP_CHECKS && !chosen.contains(&meal_id) {
+            chosen.push(meal_id);
+        }
+    }
+    if chosen.is_empty() {
+        return Ok(());
+    }
+    // The touch starts the next wait and moves these meals behind the others.
+    let queued = and(vec![
         Filter::eq("safety", "pending"),
-        in_list("meal_id", &meals),
-        Filter::Compare {
-            column: "updated_at".into(),
-            op: Compare::Lt,
-            value: json!(crate::moments::iso_from_ms(now - SWEEP_AGE_MS)),
-        },
-    ]));
-    query.order = vec![store::asc("updated_at"), store::asc("meal_id")];
-    let waiting: BTreeSet<String> = store::select(host, EATERS, query)?
-        .iter()
-        .map(|e| text(e, "meal_id"))
-        .collect();
-    let waiting: Vec<String> = waiting.into_iter().take(SWEEP_CHECKS).collect();
-    queue_checks(host, &waiting)
+        in_list("meal_id", &chosen),
+    ]);
+    store::update(host, EATERS, queued, vec![])?;
+    queue_checks(host, &chosen)
 }

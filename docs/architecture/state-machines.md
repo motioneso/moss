@@ -1524,19 +1524,26 @@ States: `pending`, `pass`, `fail`. The code is in `modules/meals/src/recheck.rs`
 | A verdict covers the eater's current Never serve list and recipe | `after_list_change`, and `outdated` before each verdict is saved |
 | `pending` has a job that will settle it                          | `queue_checks`, and `sweep` every 15 minutes                     |
 
-| From      | Event                                  | To               | Guard                                       | Where                            |
-| --------- | -------------------------------------- | ---------------- | ------------------------------------------- | -------------------------------- |
-| any       | who eats this meal changes             | `pending`        | meal written, not cooked                    | `swap.rs` `set_eaters`           |
-| any       | the eater's Never serve list changes   | `pending`        | meal written, not cooked, plan still in use | `recheck.rs` `after_list_change` |
-| any       | the meal is uncooked by Undo           | `pending`        | the eater's entry changed since cooking     | `undo.rs`                        |
-| `pending` | safety job finishes                    | `pass` or `fail` | same recipe, same list, still `pending`     | `recheck.rs` `run`               |
-| `pending` | list or recipe changed during that job | `pending`        | a new check is queued                       | `recheck.rs` `run`               |
-| `pending` | waited more than 10 minutes            | `pending`        | a new check is queued, at most 50 per run   | `recheck.rs` `sweep`             |
-| any       | meal written or swapped                | `pass` or `fail` | generation, and the list is the judged one  | meal writer                      |
-| any       | meal written, list changed meanwhile   | `pending`        | a new check is queued                       | meal writer                      |
+| From      | Event                                     | To               | Guard                                        | Where                            |
+| --------- | ----------------------------------------- | ---------------- | -------------------------------------------- | -------------------------------- |
+| any       | who eats this meal changes                | `pending`        | meal written, not cooked                     | `swap.rs` `set_eaters`           |
+| any       | the eater's Never serve list changes      | `pending`        | meal written, not cooked, plan still in use  | `recheck.rs` `after_list_change` |
+| any       | the meal is uncooked by Undo              | `pending`        | the eater's member row changed since cooking | `undo.rs`                        |
+| `pending` | safety job finishes                       | `pass` or `fail` | same recipe, same list, still `pending`      | `recheck.rs` `run`               |
+| `pending` | list or recipe changed during that job    | `pending`        | a new check is queued                        | `recheck.rs` `run`               |
+| `pending` | waited long enough, see below             | `pending`        | a new check is queued, at most 50 per run    | `recheck.rs` `sweep`             |
+| any       | meal written or swapped                   | `pass` or `fail` | generation, and the list is the judged one   | meal writer                      |
+| any       | meal written, list changed meanwhile      | `pending`        | a new check is queued                        | meal writer                      |
+| any       | eater joined while a favourite was put in | `pending`        | a new check is queued                        | `favourites.rs`                  |
 
 A plan is still in use when it covers today or later, or when it is the plan the screen shows. Older plans keep
-their verdicts. A cooked meal keeps its verdict too.
+their verdicts, and `sweep` leaves them alone. A cooked meal keeps its verdict too.
+
+`sweep` waits at least 10 minutes before it queues a check again. Each further wait is as long as the time since the
+meal or the member last changed, up to 6 hours, so a check that always fails runs about 4 times a day. The member
+row also changes when a check of another meal is saved, so Undo can recheck a meal whose list is the same.
+
+The plan screen reads the plan every 4 seconds while a check is pending, and every minute after 30 such reads.
 
 ### 16.13 Food log estimate (`estimate_state`, `revision`) and undo
 
