@@ -518,8 +518,11 @@ fn connection_changes_commit_sort_and_prepare_jobs_in_the_same_transaction() {
         let mut url = env("JS48_APP_URL");
         url.push_str(if url.contains('?') { "&" } else { "?" });
         url.push_str("application_name=integrations-dead-producer");
-        let dead_producer =
-            Arc::new(Queue::connect(&url, Role::Producer, queue_specs()).await.unwrap());
+        let dead_producer = Arc::new(
+            Queue::connect(&url, Role::Producer, queue_specs())
+                .await
+                .unwrap(),
+        );
         let killed: i64 = f
             .root
             .query_one(
@@ -586,8 +589,10 @@ fn connection_changes_commit_sort_and_prepare_jobs_in_the_same_transaction() {
     let (status, body) = call(
         "POST",
         "/api/integrations",
-        Some(json!({"name": "atomic-sort", "kind": "mcp", "url": "http://127.0.0.1:9/mcp",
-            "credential": CREDENTIAL, "credentialPlacement": {"kind": "bearer"}})),
+        Some(
+            json!({"name": "atomic-sort", "kind": "mcp", "url": "http://127.0.0.1:9/mcp",
+            "credential": CREDENTIAL, "credentialPlacement": {"kind": "bearer"}}),
+        ),
     );
     assert_eq!(status, 201, "{body}");
     let id = body["id"].as_str().unwrap().to_owned();
@@ -624,81 +629,111 @@ fn connection_changes_commit_sort_and_prepare_jobs_in_the_same_transaction() {
     );
 }
 
+/// Reports that a call has started, then never answers. Dropping the job is Moss stopping.
+#[derive(Default)]
+struct NeverAnswers {
+    started: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl SortModel for NeverAnswers {
+    async fn select(&self, _: Uuid) -> Option<SortedBy> {
+        Some(SortedBy {
+            model: "stand-in".into(),
+            provider: "test".into(),
+        })
+    }
+    async fn run(&self, _: Uuid, _: &str, _: u32) -> Result<String, ModelFailure> {
+        self.started.notify_one();
+        std::future::pending().await
+    }
+}
+
 #[test]
 #[ignore]
-fn an_interrupted_sort_job_retries_after_its_lease_expires() {
+fn an_interrupted_sort_job_runs_again_and_sorts_its_tools() {
     let f = Fixture::new(false);
     let id = f.create(f.a, "interrupted-sort");
-    f.rt.block_on(async {
-        let mut claimed = None;
-        for _ in 0..200 {
-            let Some(job) = f.worker.claim().await.unwrap() else {
-                break;
-            };
-            if job.metadata.params().and_then(|p| p["connectionId"].as_str()) == Some(id.as_str()) {
-                claimed = Some(job);
-                break;
-            }
-            f.worker.finish(&job, true).await.unwrap();
-        }
-        let job = claimed.expect("sort job for the new connection");
-        // Simulate Moss stopping while the sort job was running, then its lease expiring.
-        drop(job);
+    let sort_jobs = |model: Arc<dyn SortModel>| SortJobs {
+        db: f.worker_db.clone(),
+        cipher: f.state.cipher.clone(),
+        model,
+        queue: None,
+    };
+    let job_state = || async {
         f.root
-            .execute(
-                "UPDATE moss_queue.jobs SET lease_until = now() - interval '1 second' \
-                 WHERE payload->'params'->>'connectionId' = $1 AND state = 'running'",
-                &[&id],
-            )
-            .await
-            .unwrap();
-        let jobs = SortJobs {
-            db: f.worker_db.clone(),
-            cipher: f.state.cipher.clone(),
-            model: f.model.clone(),
-            queue: None,
-        };
-        let mut ran = false;
-        for _ in 0..20 {
-            f.root
-                .execute(
-                    "UPDATE moss_queue.jobs SET run_at = now() - interval '1 second' \
-                     WHERE payload->'params'->>'connectionId' = $1 AND state = 'pending'",
-                    &[&id],
-                )
-                .await
-                .unwrap();
-            if f.worker.run_one(&jobs).await.unwrap() {
-                ran = true;
-            }
-            let state: String = f
-                .root
-                .query_one(
-                    "SELECT state FROM moss_queue.jobs WHERE payload->'params'->>'connectionId' = $1 \
-                     ORDER BY id LIMIT 1",
-                    &[&id],
-                )
-                .await
-                .unwrap()
-                .get(0);
-            if state == "completed" {
-                break;
-            }
-        }
-        assert!(ran, "the interrupted sort job must be claimed again");
-        let state: String = f
-            .root
             .query_one(
-                "SELECT state FROM moss_queue.jobs WHERE payload->'params'->>'connectionId' = $1 \
-                 ORDER BY id LIMIT 1",
+                "SELECT state FROM moss_queue.jobs WHERE payload->'params'->>'connectionId' = $1",
                 &[&id],
             )
             .await
             .unwrap()
-            .get(0);
+            .get::<_, String>(0)
+    };
+    let tool_entry = || async {
+        f.root
+            .query_one(
+                "SELECT classifier_sort->'entries'->'list_things' \
+                 FROM app.integration_connections WHERE id::text = $1",
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .get::<_, Value>(0)
+    };
+    f.rt.block_on(async {
+        // Jobs left by the other tests share this queue.
+        f.root
+            .execute(
+                "UPDATE moss_queue.jobs SET run_at = now() + interval '1 day' \
+                 WHERE payload->'params'->>'connectionId' <> $1 AND state = 'pending'",
+                &[&id],
+            )
+            .await
+            .unwrap();
+
+        // Moss stops while the model is working on the call.
+        let silent = Arc::new(NeverAnswers::default());
+        let stopped = sort_jobs(silent.clone());
+        tokio::select! {
+            result = f.worker.run_one(&stopped) => panic!("the job ended early: {result:?}"),
+            _ = silent.started.notified() => {}
+        }
+        assert_eq!(job_state().await, "running");
+        assert_eq!(tool_entry().await["failure"], "interrupted");
+
+        // An hour passes.
+        f.root
+            .execute(
+                "UPDATE app.integration_connections SET classifier_sort = jsonb_set( \
+                 classifier_sort, '{entries,list_things,sortedAt}', '\"2020-01-01T00:00:00.000Z\"') \
+                 WHERE id::text = $1",
+                &[&id],
+            )
+            .await
+            .unwrap();
+        let jobs = sort_jobs(f.model.clone());
+        for _ in 0..4 {
+            f.root
+                .execute(
+                    "UPDATE moss_queue.jobs SET run_at = now() - interval '1 second', \
+                     lease_until = CASE WHEN state = 'running' THEN now() - interval '1 second' END \
+                     WHERE payload->'params'->>'connectionId' = $1 AND state IN ('pending', 'running')",
+                    &[&id],
+                )
+                .await
+                .unwrap();
+            f.worker.run_one(&jobs).await.unwrap();
+        }
         assert_eq!(
-            state, "completed",
-            "an interrupted sort job must retry and complete instead of failing on lease expiry"
+            job_state().await,
+            "completed",
+            "a sort job cut off by a stop must run again"
+        );
+        assert_eq!(
+            tool_entry().await["status"],
+            "current",
+            "the job that ran again must sort the tool left half done"
         );
     });
 }

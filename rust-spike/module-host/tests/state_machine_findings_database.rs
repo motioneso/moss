@@ -96,7 +96,10 @@ fn publish(keys: &common::Keys, folder: &Path, version: &str, serial: u64) -> (A
 
 async fn ensure_schema(db: &tokio_postgres::Client) {
     let catalog_exists: bool = db
-        .query_one("SELECT to_regclass('moss_modules.catalog') IS NOT NULL", &[])
+        .query_one(
+            "SELECT to_regclass('moss_modules.catalog') IS NOT NULL",
+            &[],
+        )
         .await
         .unwrap()
         .get(0);
@@ -246,8 +249,8 @@ fn a_job_cut_off_by_an_update_runs_on_the_new_version() {
     );
 }
 
-/// Builds a component whose route inserts a DB row and calls `jobs/enqueue-after-commit`.
-/// The first byte of the route payload chooses 200 (`"s"` -> save) vs 409 (`"f"` -> fail/rollback).
+/// A module whose routes insert a row, then call `jobs/enqueue-after-commit`. The `/save` route
+/// answers 200 and the `/rollback-test` route answers 409.
 fn deferred_component(
     table: &str,
     save_key: Uuid,
@@ -299,10 +302,7 @@ fn deferred_component(
     let (o_df, l_df) = (3072usize, db_fail.len());
     let (o_jf, l_jf) = (4096usize, job_fail.len());
 
-    // Route payload is JSON `{"method":"POST","path":"/save" or "/fail",...}`; byte 26 is `'s'` or `'f'`
-    // after `{"method":"POST","path":"/`, or we simply match on `path` length:
-    // Actually use `kind`: route has `kind[0]=='r'` (114), job has `kind[0]=='j'` (106).
-    // For route, dispatch sends body `"save"` vs `"fail"` inside payload JSON; simpler: pass two routes `/save` (len != `/rollback`) -> check payload length!
+    // The kind starts with "r" for a route. The longer `/rollback-test` path makes the payload longer.
     wat::parse_str(format!(
         r#"(component
       (type $t (func (param "request" string) (result (result string (error string)))))
@@ -335,7 +335,6 @@ fn deferred_component(
           i32.const 36 i32.const {o_h} i32.store
           i32.const 40 i32.const {l_h} i32.store
           local.get $kind i32.load8_u i32.const 114 i32.eq if
-            ;; Route: "/save" has smaller payload than "/rollback-test"
             local.get $plen i32.const 65 i32.lt_u if
               i32.const {o_ds} i32.const {l_ds} i32.const 64 call $db
               i32.const {o_js} i32.const {l_js} i32.const 64 call $jobs

@@ -5,16 +5,11 @@ const suites = ["installed", "state_machine_findings"];
 const selected = process.env.MEALS_SUITE;
 if (selected && !suites.includes(selected)) throw new Error("Unknown Meals test suite");
 const urls = getMossDatabaseUrls();
-const wasm =
-  process.env.MEALS_COMPONENT_WASM ??
-  `${process.env.CARGO_TARGET_DIR ?? "/tmp/moss-meals-host"}/module.wasm`;
-if (!process.env.MEALS_COMPONENT_WASM) {
-  const checks = spawnSync("modules/meals/tools/check.sh", {
-    stdio: "inherit",
-    env: process.env
-  });
-  if (checks.status !== 0) process.exit(checks.status ?? 1);
-}
+const checks = spawnSync("modules/meals/tools/check.sh", {
+  stdio: "inherit",
+  env: process.env
+});
+if (checks.status !== 0) process.exit(checks.status ?? 1);
 for (const suite of selected ? [selected] : suites) {
   const run = spawnSync(
     "cargo",
@@ -39,13 +34,12 @@ for (const suite of selected ? [selected] : suites) {
         JS48_APP_URL: urls.app,
         JS48_BOOTSTRAP_URL: urls.bootstrap,
         JS48_WORKER_URL: urls.worker,
-        MEALS_COMPONENT_WASM: wasm
+        MEALS_COMPONENT_WASM: `${process.env.CARGO_TARGET_DIR ?? "/tmp/moss-meals-host"}/module.wasm`
       }
     }
   );
   if (run.status !== 0) process.exit(run.status ?? 1);
 }
-if (selected && selected !== "installed") process.exit(0);
 // Run security assertions with each guard removed, then restore and run the protected tests.
 const controls = spawnSync("python3", ["modules/meals/tools/privacy-controls.py"], {
   stdio: "inherit",
@@ -54,7 +48,7 @@ const controls = spawnSync("python3", ["modules/meals/tools/privacy-controls.py"
     JS48_APP_URL: urls.app,
     JS48_BOOTSTRAP_URL: urls.bootstrap,
     JS48_WORKER_URL: urls.worker,
-    MEALS_COMPONENT_WASM: wasm
+    MEALS_COMPONENT_WASM: `${process.env.CARGO_TARGET_DIR ?? "/tmp/moss-meals-host"}/module.wasm`
   }
 });
 process.exit(controls.status ?? 1);
