@@ -27,6 +27,12 @@ pub struct Fake {
     pub queue_refuses: Cell<bool>,
     /// Jobs taken as (queue, parameters, idempotency key).
     pub queued: RefCell<Vec<(String, Value, String)>>,
+    /// Repeating jobs as (queue, key, parameters). A known key keeps its first entry.
+    pub schedules: RefCell<Vec<(String, String, Value)>>,
+    /// The host clock in milliseconds.
+    pub now_ms: Cell<i64>,
+    /// Runs once, just before the model answers, as another call that commits meanwhile.
+    pub during_model: RefCell<Option<Box<dyn FnOnce(&Fake)>>>,
     /// Minutes east of UTC at an instant, for the person's time zone.
     pub zone: Cell<fn(i64) -> i64>,
     ids: Cell<u32>,
@@ -60,6 +66,9 @@ impl Fake {
             model: RefCell::new(VecDeque::new()),
             queue_refuses: Cell::new(false),
             queued: RefCell::new(vec![]),
+            schedules: RefCell::new(vec![]),
+            now_ms: Cell::new(1_794_000_000_000),
+            during_model: RefCell::new(None),
             zone: Cell::new(pacific_standard),
             ids: Cell::new(0),
         }
@@ -256,7 +265,7 @@ impl Host for Fake {
         match (port, operation) {
             ("db", "query") => {}
             ("context", "read") => {
-                let at = chrono::DateTime::from_timestamp_millis(1_794_000_000_000).unwrap();
+                let at = chrono::DateTime::from_timestamp_millis(self.now_ms.get()).unwrap();
                 return Ok(
                     json!({"actorUserId": actor, "now": at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)}),
                 );
@@ -275,12 +284,24 @@ impl Host for Fake {
                 return Ok(json!({"date": &local[..10], "offsetMinutes": offset}));
             }
             ("ai", "generate") => {
+                let meanwhile = self.during_model.borrow_mut().take();
+                if let Some(change) = meanwhile {
+                    change(self);
+                }
                 return match self.model.borrow_mut().pop_front() {
                     Some(Ok(text)) => Ok(json!({"text": text})),
                     _ => Err(Error::new("The model is unavailable")),
                 };
             }
-            ("jobs", "enqueue-options") => {
+            ("jobs", "schedule") => {
+                let key = parameters["key"].as_str().unwrap_or_default().to_owned();
+                let mut schedules = self.schedules.borrow_mut();
+                if !schedules.iter().any(|s| s.0 == resource && s.1 == key) {
+                    schedules.push((resource.to_owned(), key, parameters["params"].clone()));
+                }
+                return Ok(json!({"id": self.next_id()}));
+            }
+            ("jobs", "enqueue-options" | "enqueue-after-commit") => {
                 if self.queue_refuses.get() {
                     return Err(Error::new("The job queue is unavailable"));
                 }

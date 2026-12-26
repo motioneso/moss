@@ -4,7 +4,7 @@
 use crate::input::{self, invalid, Checked, Fields};
 use crate::store::{self, text, DAYS, EATERS, MEALS};
 use crate::util::{jopt, new_id};
-use crate::{cooking, kitchen, plans, shopping};
+use crate::{cooking, kitchen, plans, recheck, shopping};
 use moss_module_sdk::{
     query::{Filter, Query},
     Client, Host, Result,
@@ -467,10 +467,34 @@ fn set_cook_limit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<
 /// Copies of a shared meal for each eater after the first, then the original goes solo with
 /// its first eater. Copies go in first and are guarded by their own ids, so a rerun adds none.
 fn split_meal<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Checked<()>> {
-    let eaters: Vec<Value> = meal["eaters"].as_array().cloned().unwrap_or_default();
     let meal_id = text(meal, "meal_id");
+    let refused = || invalid("That slot's sharing cannot change");
+    let guard = || {
+        and(vec![
+            Filter::eq("meal_id", meal_id.as_str()),
+            Filter::eq("sharing", "shared"),
+            is_null("cooked_at"),
+            ne("status", "writing"),
+        ])
+    };
+    // The copies carry the verdicts over, so the meal and its eaters are held and read again.
+    if !store::update(host, MEALS, guard(), vec![])? {
+        return Ok(refused());
+    }
+    let ids: Vec<String> = meal["eaters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| text(e, "member_id"))
+        .collect();
+    recheck::lock_lists(host, &ids)?;
+    let Some(meal) = &store::get_meal(host, &meal_id)? else {
+        return Ok(refused());
+    };
+    let eaters: Vec<Value> = meal["eaters"].as_array().cloned().unwrap_or_default();
     let kitchen_id = text(meal, "kitchen_id");
     let mut copies = vec![];
+    let mut unchecked = vec![];
     for eater in eaters.iter().skip(1) {
         let copy_id = new_id(host)?;
         let mut fields = vec![
@@ -506,17 +530,15 @@ fn split_meal<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Checked<()>> {
                 ("safety_reason", eater["safety_reason"].clone()),
             ],
         )?;
+        if eater["safety"] == "pending" && meal["status"] == "ready" {
+            unchecked.push(copy_id.clone());
+        }
         copies.push(copy_id);
     }
     let flipped = store::update(
         host,
         MEALS,
-        and(vec![
-            Filter::eq("meal_id", meal_id.as_str()),
-            Filter::eq("sharing", "shared"),
-            is_null("cooked_at"),
-            ne("status", "writing"),
-        ]),
+        guard(),
         vec![
             ("sharing", json!("solo")),
             ("servings_override", Value::Null),
@@ -526,7 +548,7 @@ fn split_meal<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Checked<()>> {
         for id in &copies {
             Client(host).query(MEALS, &Query::delete(Filter::eq("meal_id", id.as_str())))?;
         }
-        return Ok(invalid("That slot's sharing cannot change"));
+        return Ok(refused());
     }
     for eater in eaters.iter().skip(1) {
         Client(host).query(
@@ -537,6 +559,7 @@ fn split_meal<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Checked<()>> {
             ])),
         )?;
     }
+    recheck::queue_checks(host, &unchecked)?;
     Ok(Ok(()))
 }
 

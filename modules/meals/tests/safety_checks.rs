@@ -1,6 +1,6 @@
-//! JS-785 audit proofs. Each ignored test states the wanted behaviour and fails today.
+//! When the Safety check of a planned meal runs again, and which verdicts it may save.
 mod common;
-use common::{Fake, A};
+use common::{Fake, A, B};
 use moss_meals_module::md5::uuid_of;
 use serde_json::{json, Value};
 
@@ -47,7 +47,6 @@ fn run_queued(f: &Fake) {
 }
 
 #[test]
-#[ignore = "JS-785: F-16-3 asking for swap ideas drops a waiting safety check for good"]
 fn a_waiting_safety_check_survives_a_request_for_swap_ideas() {
     let f = dinner();
     f.ok(
@@ -75,7 +74,6 @@ fn a_waiting_safety_check_survives_a_request_for_swap_ideas() {
 }
 
 #[test]
-#[ignore = "JS-785: F-16-4 a new Never serve entry leaves planned meals marked as checked"]
 fn a_new_never_serve_entry_reopens_the_check_of_planned_meals() {
     let f = dinner();
     assert_eq!(safety(&f), ["pass"]);
@@ -85,4 +83,400 @@ fn a_new_never_serve_entry_reopens_the_check_of_planned_meals() {
     );
     run_queued(&f);
     assert_ne!(safety(&f), ["pass"], "the meal holds eggs");
+}
+
+/// Runs one queued job at a time until none is left, as the worker does.
+fn drain(f: &Fake) {
+    for _ in 0..20 {
+        let jobs = std::mem::take(&mut *f.queued.borrow_mut());
+        if jobs.is_empty() {
+            return;
+        }
+        for (queue, parameters, _) in jobs {
+            let payload = json!({"queue":queue,"parameters":parameters}).to_string();
+            let _ = moss_meals_module::handle(f, "job", &payload);
+        }
+    }
+    panic!("the jobs never stopped queueing more jobs");
+}
+
+/// Moves the clock on and runs every repeating job once, as the scheduler does.
+fn later(f: &Fake, minutes: i64) {
+    f.now_ms.set(f.now_ms.get() + minutes * 60_000);
+    let schedules = f.schedules.borrow().clone();
+    for (queue, _, parameters) in schedules {
+        let payload = json!({"queue":queue,"parameters":parameters}).to_string();
+        moss_meals_module::handle(f, "job", &payload).expect("a repeating job");
+    }
+}
+
+#[test]
+fn a_check_that_failed_on_every_try_is_picked_up_later() {
+    let f = dinner();
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me()]}),
+    );
+    // The first run and its three retries find no model.
+    for _ in 0..4 {
+        run_queued(&f);
+    }
+    f.queued.borrow_mut().clear();
+    assert_eq!(safety(&f), ["pending"]);
+
+    later(&f, 30);
+    f.model.borrow_mut().push_back(Ok(passing()));
+    drain(&f);
+    assert_eq!(safety(&f), ["pass"]);
+}
+
+const MEALS: &str = "app.meals_planned_meals";
+const CHOICES: &str = "app.meals_swap_choices";
+
+fn answer(f: &Fake, text: String) {
+    f.model.borrow_mut().push_back(Ok(text));
+}
+
+/// Two eaters who both pass.
+fn both_passing() -> String {
+    json!({"eaters":[{"eater":1,"verdict":"pass","reason":null},{"eater":2,"verdict":"pass","reason":null}]})
+        .to_string()
+}
+
+fn soup(title: &str) -> String {
+    json!({"title":title,"cookMinutes":20,"baseServings":2,"steps":["Cook"],
+      "ingredients":[{"originalText":"lentils","name":"lentils","quantity":1,"unit":null,"section":"pantry","checkLabel":false}]})
+    .to_string()
+}
+
+fn estimate() -> String {
+    json!({"outcome":"estimated","items":[{"label":"Recipe","portionNote":null,"caloriesKcal":400,"proteinG":10,
+        "carbohydratesG":20,"fatG":5,"fiberG":2,"sugarG":3,"sodiumMg":null}],"missingDetails":null,
+        "clarificationQuestion":null})
+    .to_string()
+}
+
+fn save_list(f: &Fake, member: &str, list: Value) {
+    f.ok(
+        "meals.household.save",
+        json!({"memberId":member,"restrictions":list}),
+    );
+}
+
+/// The list of the self member changes while the next model call runs.
+fn list_changes_during_the_model_call(f: &Fake, list: Value) {
+    *f.during_model.borrow_mut() = Some(Box::new(move |f| save_list(f, &me(), list)));
+}
+
+fn model_calls(f: &Fake) -> usize {
+    f.calls.borrow().iter().filter(|c| c.0 == "ai").count()
+}
+
+fn meal(f: &Fake) -> Value {
+    f.rows(MEALS)
+        .into_iter()
+        .find(|m| m["meal_id"] == MEAL)
+        .unwrap()
+}
+
+fn set_meal(f: &Fake, column: &str, value: Value) {
+    for m in f.tables.borrow_mut().get_mut(MEALS).unwrap() {
+        m[column] = value.clone();
+    }
+}
+
+fn safety_of(f: &Fake, member: &str) -> Value {
+    f.rows(EATERS)
+        .into_iter()
+        .find(|e| e["member_id"] == member)
+        .expect("an eater row")["safety"]
+        .clone()
+}
+
+/// Adds Sam to the household and to the dinner. Both eaters start as passed.
+fn with_sam(f: &Fake) -> String {
+    let saved = f.ok("meals.household.save", json!({"name":"Sam"}));
+    let sam = f
+        .rows("app.meals_household_members")
+        .iter()
+        .find(|m| m["name"] == "Sam")
+        .unwrap_or_else(|| panic!("{saved}"))["member_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    f.seed(EATERS, A, json!({"kitchen_id":KITCHEN,"meal_id":MEAL,"member_id":sam,"portion":1,"estimated_kcal":null,"safety":"pass","safety_reason":null}));
+    sam
+}
+
+#[test]
+fn a_new_entry_that_the_meal_breaks_ends_as_a_failed_check() {
+    let f = dinner();
+    save_list(&f, &me(), json!(["eggs"]));
+    assert_eq!(safety(&f), ["pending"]);
+    drain(&f);
+    assert_eq!(safety(&f), ["fail"]);
+    assert!(f.rows(EATERS)[0]["safety_reason"].is_string());
+    // Taking the entry away makes the meal safe again.
+    save_list(&f, &me(), json!([]));
+    assert_eq!(safety(&f), ["pending"]);
+    assert!(f.rows(EATERS)[0]["safety_reason"].is_null());
+    answer(&f, passing());
+    drain(&f);
+    assert_eq!(safety(&f), ["pass"]);
+}
+
+#[test]
+fn a_new_entry_that_the_meal_respects_ends_as_a_passed_check() {
+    let f = dinner();
+    save_list(&f, &me(), json!(["peanuts"]));
+    assert_eq!(safety(&f), ["pending"]);
+    answer(&f, passing());
+    drain(&f);
+    assert_eq!(safety(&f), ["pass"]);
+}
+
+#[test]
+fn saving_the_same_list_or_another_field_checks_nothing_again() {
+    let f = dinner();
+    save_list(&f, &me(), json!([]));
+    f.ok(
+        "meals.household.save",
+        json!({"memberId":me(),"preferences":["rice"]}),
+    );
+    assert_eq!(safety(&f), ["pass"]);
+    assert!(f.queued.borrow().is_empty());
+}
+
+#[test]
+fn a_list_change_reopens_only_that_person_and_never_a_cooked_meal() {
+    let f = dinner();
+    let sam = with_sam(&f);
+    save_list(&f, &sam, json!(["peanuts"]));
+    assert_eq!(safety_of(&f, &sam), "pending");
+    assert_eq!(safety_of(&f, &me()), "pass");
+
+    let f = dinner();
+    set_meal(&f, "cooked_at", json!("2026-11-06T20:00:00.000Z"));
+    save_list(&f, &me(), json!(["eggs"]));
+    assert_eq!(safety(&f), ["pass"]);
+    assert!(f.queued.borrow().is_empty());
+}
+
+#[test]
+fn a_list_change_leaves_another_account_alone() {
+    let f = dinner();
+    f.as_actor(B);
+    f.ok("meals.kitchen.get", json!({}));
+    let theirs = uuid_of(&format!("meals.self:{B}"));
+    save_list(&f, &theirs, json!(["eggs"]));
+    assert_eq!(safety(&f), ["pass"]);
+    assert!(f.queued.borrow().is_empty());
+}
+
+#[test]
+fn an_eater_who_fails_the_rule_does_not_hide_the_verdict_on_another() {
+    let f = dinner();
+    let sam = with_sam(&f);
+    save_list(&f, &sam, json!(["eggs"]));
+    save_list(&f, &me(), json!(["shellfish"]));
+    f.queued.borrow_mut().truncate(1);
+    // The model sees only the eater whom the rule let through.
+    answer(
+        &f,
+        json!({"eaters":[{"eater":1,"verdict":"fail","reason":"May hold shellfish"}]}).to_string(),
+    );
+    drain(&f);
+    assert_eq!(safety_of(&f, &sam), "fail");
+    assert_eq!(safety_of(&f, &me()), "fail");
+}
+
+#[test]
+fn a_list_change_while_a_day_is_written_checks_the_new_meal_again() {
+    let f = dinner();
+    set_meal(&f, "status", json!("pending"));
+    set_meal(&f, "recipe_id", Value::Null);
+    f.tables
+        .borrow_mut()
+        .get_mut("app.meals_plan_days")
+        .unwrap()[0]["status"] = json!("pending");
+    answer(&f, soup("Lentil soup"));
+    answer(&f, passing());
+    list_changes_during_the_model_call(&f, json!(["lentils"]));
+    let day =
+        json!({"queue":"meals-plan-day","parameters":{"plan-id":PLAN,"day-id":DAY,"generation":1}});
+    moss_meals_module::handle(&f, "job", &day.to_string()).unwrap();
+    assert_eq!(meal(&f)["status"], "ready");
+    assert_eq!(safety(&f), ["pending"]);
+    drain(&f);
+    assert_eq!(safety(&f), ["fail"]);
+}
+
+#[test]
+fn a_list_change_during_a_quick_swap_checks_the_new_meal_again() {
+    let f = dinner();
+    f.ok(
+        "meals.meal.swap",
+        json!({"mealId":MEAL,"action":"quick","maxMinutes":30}),
+    );
+    answer(&f, soup("Lentil soup"));
+    answer(&f, passing());
+    answer(&f, estimate());
+    list_changes_during_the_model_call(&f, json!(["lentils"]));
+    let (queue, params, _) = f.queued.borrow_mut().remove(0);
+    let payload = json!({"queue":queue,"parameters":params}).to_string();
+    moss_meals_module::handle(&f, "job", &payload).unwrap();
+    assert_ne!(meal(&f)["recipe_id"], RECIPE);
+    assert_eq!(safety(&f), ["pending"]);
+    drain(&f);
+    assert_eq!(safety(&f), ["fail"]);
+}
+
+#[test]
+fn a_list_change_while_a_favourite_is_placed_checks_the_meal_again() {
+    let f = dinner();
+    f.ok(
+        "meals.favourites.edit",
+        json!({"action":"add","memberId":me(),"recipeId":RECIPE}),
+    );
+    answer(&f, passing());
+    list_changes_during_the_model_call(&f, json!(["eggs"]));
+    f.ok(
+        "meals.favourites.edit",
+        json!({"action":"place","memberId":me(),"recipeId":RECIPE,"mealId":MEAL}),
+    );
+    assert_eq!(safety(&f), ["pending"]);
+    drain(&f);
+    assert_eq!(safety(&f), ["fail"]);
+}
+
+fn ready_choices(f: &Fake) -> usize {
+    f.rows(CHOICES)
+        .iter()
+        .filter(|c| c["status"] == "ready")
+        .count()
+}
+
+/// Asks for swap ideas and answers for all three. The caller runs the job.
+fn ask_for_ideas(f: &Fake) {
+    f.ok(
+        "meals.meal.swap",
+        json!({"mealId":MEAL,"action":"request_choices"}),
+    );
+    for title in ["Lentil soup", "Bean chili", "Veg curry"] {
+        answer(f, soup(title));
+        answer(f, passing());
+        answer(f, estimate());
+    }
+}
+
+#[test]
+fn swap_ideas_checked_for_an_old_list_or_old_eaters_are_dropped() {
+    let f = dinner();
+    ask_for_ideas(&f);
+    drain(&f);
+    assert_eq!(ready_choices(&f), 3);
+    save_list(&f, &me(), json!(["lentils"]));
+    assert_eq!(ready_choices(&f), 0);
+
+    let f = dinner();
+    ask_for_ideas(&f);
+    drain(&f);
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me()]}),
+    );
+    assert_eq!(ready_choices(&f), 0);
+
+    // The list changes while the ideas are being written.
+    let f = dinner();
+    ask_for_ideas(&f);
+    list_changes_during_the_model_call(&f, json!(["lentils"]));
+    let (queue, params, _) = f.queued.borrow_mut().remove(0);
+    let payload = json!({"queue":queue,"parameters":params}).to_string();
+    moss_meals_module::handle(&f, "job", &payload).unwrap();
+    assert_eq!(ready_choices(&f), 0);
+}
+
+#[test]
+fn splitting_a_meal_that_waits_for_its_check_checks_every_copy() {
+    let f = dinner();
+    let sam = with_sam(&f);
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(), sam]}),
+    );
+    f.ok(
+        "meals.day.edit",
+        json!({"action":"set_sharing","dayId":DAY,"slotName":"dinner","sharing":"solo"}),
+    );
+    assert_eq!(f.rows(MEALS).len(), 2);
+    assert!(safety(&f).iter().all(|s| s == "pending"));
+    answer(&f, passing());
+    answer(&f, passing());
+    drain(&f);
+    assert_eq!(safety(&f), ["pass", "pass"]);
+}
+
+#[test]
+fn a_meal_that_is_uncooked_again_is_checked_against_the_new_list() {
+    let f = dinner();
+    let done = f.ok("meals.meal.cooked", json!({"mealId":MEAL}));
+    f.now_ms.set(f.now_ms.get() + 60_000);
+    save_list(&f, &me(), json!(["eggs"]));
+    assert_eq!(safety(&f), ["pass"]);
+    f.ok(
+        "meals.undo",
+        json!({"actionId":done["undo"]["actionId"].clone()}),
+    );
+    assert!(meal(&f)["cooked_at"].is_null());
+    assert_eq!(safety(&f), ["pending"]);
+    drain(&f);
+    assert_eq!(safety(&f), ["fail"]);
+}
+
+#[test]
+fn the_repeating_job_leaves_new_and_cooked_meals_alone_and_calls_no_model() {
+    let f = dinner();
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me()]}),
+    );
+    f.queued.borrow_mut().clear();
+    later(&f, 5);
+    assert!(f.queued.borrow().is_empty(), "its own job may still run");
+    later(&f, 10);
+    assert_eq!(f.queued.borrow().len(), 1);
+    assert_eq!(model_calls(&f), 0);
+    f.queued.borrow_mut().clear();
+    set_meal(&f, "cooked_at", json!("2026-11-06T20:00:00.000Z"));
+    later(&f, 30);
+    assert!(f.queued.borrow().is_empty());
+}
+
+#[test]
+fn a_second_check_of_a_settled_meal_calls_no_model() {
+    let f = dinner();
+    save_list(&f, &me(), json!(["peanuts"]));
+    let job = f.queued.borrow()[0].clone();
+    answer(&f, passing());
+    drain(&f);
+    let before = model_calls(&f);
+    f.queued.borrow_mut().push(job);
+    drain(&f);
+    assert_eq!(model_calls(&f), before);
+    assert_eq!(safety(&f), ["pass"]);
+}
+
+#[test]
+fn both_eaters_settle_in_one_check() {
+    let f = dinner();
+    let sam = with_sam(&f);
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(), sam]}),
+    );
+    answer(&f, both_passing());
+    drain(&f);
+    assert_eq!(safety(&f), ["pass", "pass"]);
+    assert_eq!(model_calls(&f), 1);
 }

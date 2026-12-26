@@ -340,7 +340,7 @@ fn regenerate<H: Host + ?Sized>(host: &H, plan_id: &str, input: &Fields) -> Resu
 }
 
 /// The household's local date and "HH:MM", from the host clock and the account's zone.
-fn local_now<H: Host + ?Sized>(host: &H) -> Result<(String, String)> {
+pub(crate) fn local_now<H: Host + ?Sized>(host: &H) -> Result<(String, String)> {
     let (_, now) = crate::util::context(host)?;
     let answer: Value = host.call("context", "local-date", "account", json!({"instant": now}))?;
     let date = answer["date"].as_str().unwrap_or_default().to_owned();

@@ -2,10 +2,10 @@
 //! and marks the record undone last. Every restore is guarded by what the write left behind, so
 //! a repeat after a crash, or a later edit of the same row, is skipped and never doubled.
 use crate::input::{self, invalid, Checked, Fields};
-use crate::kitchen;
 use crate::shopping::{self, ITEMS, PANTRY_ITEMS, UNDO};
-use crate::store::{self, in_list, insert_ignore};
+use crate::store::{self, in_list, insert_ignore, text};
 use crate::util::{context, values};
+use crate::{kitchen, recheck};
 use moss_module_sdk::{
     query::{Filter, Query},
     Client, Host, Result,
@@ -125,6 +125,41 @@ fn same_instant(a: &str, b: &str) -> bool {
     }
 }
 
+/// A change of a Never serve list leaves cooked meals alone. A meal that is uncooked again is
+/// checked for each eater whose household entry changed since it was cooked.
+fn check_if_lists_changed<H: Host + ?Sized>(host: &H, meal_id: &str, cooked: &str) -> Result<()> {
+    let Some(meal) = store::get_meal(host, meal_id)? else {
+        return Ok(());
+    };
+    let eaters = meal["eaters"].as_array().cloned().unwrap_or_default();
+    let ids: Vec<String> = eaters.iter().map(|e| text(e, "member_id")).collect();
+    if ids.is_empty() || meal["kind"] != "recipe" {
+        return Ok(());
+    }
+    let members = store::select(
+        host,
+        kitchen::MEMBERS,
+        Query::select(in_list("member_id", &ids)),
+    )?;
+    let judged = members
+        .iter()
+        .map(|m| (text(m, "member_id"), recheck::strings(&m["restrictions"])))
+        .collect();
+    let mut changed = recheck::outdated(host, &judged)?;
+    let cooked = crate::util::epoch_ms(cooked);
+    changed.extend(
+        members
+            .iter()
+            .filter(|m| crate::util::epoch_ms(&text(m, "updated_at")) >= cooked)
+            .map(|m| text(m, "member_id")),
+    );
+    if changed.is_empty() {
+        return Ok(());
+    }
+    recheck::reopen(host, meal_id, &changed)?;
+    recheck::queue_checks(host, &[meal_id.to_owned()])
+}
+
 fn undo_cooked<H: Host + ?Sized>(host: &H, state: &Value) -> Result<Option<(Value, bool)>> {
     let (Some(meal_id), Some(at), Some(changes)) = (
         state["mealId"].as_str(),
@@ -134,7 +169,7 @@ fn undo_cooked<H: Host + ?Sized>(host: &H, state: &Value) -> Result<Option<(Valu
         return Ok(None);
     };
     let (_, now) = context(host)?;
-    Client(host).query(
+    let uncooked = Client(host).query(
         store::MEALS,
         &Query::update(
             Filter::And {
@@ -143,6 +178,9 @@ fn undo_cooked<H: Host + ?Sized>(host: &H, state: &Value) -> Result<Option<(Valu
             values(vec![("cooked_at", Value::Null), ("updated_at", json!(now))]),
         ),
     )?;
+    if !uncooked.is_empty() {
+        check_if_lists_changed(host, meal_id, at)?;
+    }
     let mut restored = 0;
     for change in changes {
         let Some(item_id) = change["itemId"].as_str() else {

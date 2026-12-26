@@ -1,23 +1,23 @@
 //! Swap choices, quick swaps and Safety re-checks. The tools set a meal up and queue a job;
 //! the job writes the recipes. A job carries the meal id, a generation and a mode. Every save
-//! is guarded by that generation, so a job that runs after a newer request saves nothing.
+//! of a swap is guarded by that generation, so a job that runs after a newer request saves
+//! nothing. Safety re-checks live in `recheck` and do not use the generation.
 use crate::arrange::{ne, recipe_screen};
-use crate::draft::{check_safety, draft_safe_recipe, Ask, Outcome, Person};
+use crate::draft::{draft_safe_recipe, Ask, Outcome, Person};
 use crate::input::{self, invalid, Checked, Fields};
 use crate::jobs::{read_pantry, verdict_row, AiModel};
 use crate::pantry::Input as PantryInput;
 use crate::recipe::{Draft, Ingredient};
 use crate::rules::{add_days, portion_for, title_key};
-use crate::safety::Verdict;
 use crate::store::{self, num, text, EaterRow, NewRecipe, EATERS, MEALS, SWAP_CHOICES};
 use crate::util::{new_id, number};
-use crate::{cooking, estimate, kitchen, md5, shopping, view};
+use crate::{cooking, estimate, kitchen, md5, recheck, shopping, view};
 use moss_module_sdk::{
     query::{Filter, Query},
     Client, Error, Host, Result,
 };
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 pub const MEAL_JOB_QUEUE: &str = "meals-meal-job";
 const SWAP_CHOICE_COUNT: i64 = 3;
@@ -91,15 +91,6 @@ fn enqueue<H: Host + ?Sized>(host: &H, meal_id: &str, mode: &str, generation: i6
         .is_ok())
 }
 
-/// Queues a Safety re-run for a meal whose eaters or recipe changed.
-pub fn enqueue_safety_recheck<H: Host + ?Sized>(host: &H, meal_id: &str) -> Result<()> {
-    let Some(generation) = start_meal_job(host, meal_id, None)? else {
-        return Ok(());
-    };
-    enqueue(host, meal_id, "safety-recheck", generation)?;
-    Ok(())
-}
-
 // ---- meal.edit set_eaters and sharing merge ----
 
 fn eater_ids(input: &Fields) -> Checked<Vec<String>> {
@@ -121,6 +112,15 @@ fn eater_ids(input: &Fields) -> Checked<Vec<String>> {
         }
     }
     Ok(ids)
+}
+
+/// Locks the members a meal has now. A job that is judging swap choices for them does the same
+/// before it saves, so it sees the change or this call sees its choices.
+fn hold_eaters<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<()> {
+    let eaters = meal["eaters"].as_array().cloned().unwrap_or_default();
+    let ids: Vec<String> = eaters.iter().map(|e| text(e, "member_id")).collect();
+    recheck::lock_lists(host, &ids)?;
+    Ok(())
 }
 
 /// Replaces who eats a written meal. Each new eater starts with Safety pending, and the
@@ -172,6 +172,7 @@ pub fn set_eaters<H: Host + ?Sized>(
     if !store::update(host, MEALS, guard, vec![("servings_override", Value::Null)])? {
         return Ok(invalid("That meal's eaters cannot change"));
     }
+    hold_eaters(host, meal)?;
     let kitchen_id = text(meal, "kitchen_id");
     for id in &ids {
         let portion = portion_for(
@@ -211,7 +212,8 @@ pub fn set_eaters<H: Host + ?Sized>(
             )?;
         }
     }
-    enqueue_safety_recheck(host, &meal_id)?;
+    recheck::drop_choices(host, Some(&meal_id))?;
+    recheck::queue_checks(host, std::slice::from_ref(&meal_id))?;
     shopping::on_plan_change(host, plan_id)?;
     Ok(Ok(()))
 }
@@ -260,6 +262,7 @@ pub fn merge_slot<H: Host + ?Sized>(
     )? {
         return Ok(invalid("That slot's sharing cannot change"));
     }
+    hold_eaters(host, keeper)?;
     for eater in &union {
         let rows = [EaterRow {
             member_id: text(eater, "member_id"),
@@ -285,7 +288,8 @@ pub fn merge_slot<H: Host + ?Sized>(
             &Query::delete(Filter::eq("meal_id", text(meal, "meal_id"))),
         )?;
     }
-    enqueue_safety_recheck(host, &keeper_id)?;
+    recheck::drop_choices(host, Some(&keeper_id))?;
+    recheck::queue_checks(host, &[keeper_id])?;
     Ok(Ok(()))
 }
 
@@ -365,6 +369,23 @@ fn choose<H: Host + ?Sized>(
 ) -> Result<Checked<()>> {
     let meal_id = text(meal, "meal_id");
     let not_ready = || invalid("That choice is not ready");
+    let guard = || {
+        and(vec![
+            Filter::eq("meal_id", meal_id.as_str()),
+            Filter::eq("kind", "recipe"),
+            uncooked(),
+            in_status(&["ready", "failed"]),
+        ])
+    };
+    // A change of eaters or of a Never serve list drops the meal's finished choices. Holding
+    // the meal and its eaters first means a choice that is still there was checked for them.
+    if !store::update(host, MEALS, guard(), vec![])? {
+        return Ok(invalid("That choice can no longer be used"));
+    }
+    hold_eaters(host, meal)?;
+    let Some(meal) = &store::get_meal(host, &meal_id)? else {
+        return Ok(not_ready());
+    };
     let choices = store::list_swap_choices(host, &meal_id)?;
     let Some(choice) = choices.iter().find(|c| c["choice_id"] == choice_id) else {
         return Ok(not_ready());
@@ -393,19 +414,13 @@ fn choose<H: Host + ?Sized>(
                 safety_reason: None,
             })
             .collect();
-    let guard = and(vec![
-        Filter::eq("meal_id", meal_id.as_str()),
-        Filter::eq("kind", "recipe"),
-        uncooked(),
-        in_status(&["ready", "failed"]),
-    ]);
     let set = vec![
         ("recipe_id", json!(recipe_id)),
         ("status", json!("ready")),
         ("failure_reason", Value::Null),
         ("attempts", json!(0)),
     ];
-    if !store::update(host, MEALS, guard, set)? {
+    if !store::update(host, MEALS, guard(), set)? {
         return Ok(invalid("That choice can no longer be used"));
     }
     store::write_eaters(host, &meal_id, &rows)?;
@@ -783,70 +798,26 @@ fn swap_choices<H: Host + ?Sized>(
         avoid_titles.push(draft.title);
         recent_keys.insert(key);
     }
-    Ok(MealJobOutcome::Done)
-}
-
-fn safety_recheck<H: Host + ?Sized>(
-    host: &H,
-    meal_id: &str,
-    generation: i64,
-) -> Result<MealJobOutcome> {
-    let Some(meal) = store::get_meal(host, meal_id)? else {
-        return Ok(MealJobOutcome::Missing);
-    };
-    let Some(recipe_id) = meal["recipe_id"].as_str().map(str::to_owned) else {
-        return Ok(MealJobOutcome::Missing);
-    };
-    let Some(recipe) = store::get_recipes(host, std::slice::from_ref(&recipe_id))?
-        .into_iter()
-        .next()
-    else {
-        return Ok(MealJobOutcome::Missing);
-    };
-    let kitchen_view = kitchen::view(host)?;
-    let members = view::members_by_id(&kitchen_view);
+    // Last, because it holds the members until the job ends.
     let eaters = meal["eaters"].as_array().cloned().unwrap_or_default();
-    let restrictions: Vec<Vec<String>> = eaters
+    let judged = recheck::lists_of(&eaters, &work.kitchen);
+    let outdated = !recheck::outdated(host, &judged)?.is_empty();
+    let eats_now: BTreeSet<String> = store::get_meal(host, meal_id)?
+        .and_then(|m| m["eaters"].as_array().cloned())
+        .unwrap_or_default()
         .iter()
-        .map(|e| {
-            e["member_id"]
-                .as_str()
-                .and_then(|id| members.get(id))
-                .map(|m| {
-                    m["restrictions"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default()
-        })
+        .map(|e| text(e, "member_id"))
         .collect();
-    let verdicts: Vec<Verdict> =
-        check_safety(&mut AiModel(host), &draft_of(&recipe), &restrictions)
-            .map_err(|reason| Error::new(format!("meal-job: safety check failed ({reason})")))?;
-    let rows: Vec<EaterRow> = eaters
-        .iter()
-        .enumerate()
-        .map(|(i, e)| verdict_row(e, verdicts.get(i)))
-        .collect();
-    // A re-check queued before a newer job, or before the recipe was replaced, must not
-    // overwrite newer verdicts. Touching the meal under both guards is the check.
-    let current = store::update(
-        host,
-        MEALS,
-        and(vec![
-            Filter::eq("meal_id", meal_id),
-            Filter::eq("job_generation", generation),
-            Filter::eq("recipe_id", recipe_id.as_str()),
-        ]),
-        vec![],
-    )?;
-    if !current {
+    if outdated || !eats_now.iter().eq(judged.keys()) {
+        Client(host).query(
+            SWAP_CHOICES,
+            &Query::delete(and(vec![
+                Filter::eq("meal_id", meal_id),
+                Filter::eq("generation", generation),
+            ])),
+        )?;
         return Ok(MealJobOutcome::Stale);
     }
-    store::write_eaters(host, meal_id, &rows)?;
     Ok(MealJobOutcome::Done)
 }
 
@@ -939,7 +910,7 @@ fn quick_swap<H: Host + ?Sized>(
         } => {
             let kcal = kcal_per_serving(host, &draft);
             let recipe = new_recipe(host, &draft, &key, kcal)?;
-            let rows: Vec<EaterRow> = eaters
+            let mut rows: Vec<EaterRow> = eaters
                 .iter()
                 .enumerate()
                 .map(|(i, e)| {
@@ -975,7 +946,16 @@ fn quick_swap<H: Host + ?Sized>(
                 )?;
                 return Ok(MealJobOutcome::Stale);
             }
+            let judged = recheck::lists_of(&eaters, &work.kitchen);
+            let outdated = recheck::outdated(host, &judged)?;
+            for row in rows.iter_mut().filter(|r| outdated.contains(&r.member_id)) {
+                row.safety = "pending".into();
+                row.safety_reason = None;
+            }
             store::write_eaters(host, meal_id, &rows)?;
+            if !outdated.is_empty() {
+                recheck::queue_checks(host, &[meal_id.to_owned()])?;
+            }
             shopping::on_plan_change(host, &text(&work.plan, "plan_id"))?;
             Ok(MealJobOutcome::Done)
         }
@@ -995,7 +975,7 @@ pub fn run_meal_job<H: Host + ?Sized>(host: &H, params: &Value) -> Result<MealJo
     match params["mode"].as_str() {
         Some("swap-choices") => swap_choices(host, meal_id, generation),
         Some("quick-swap") => quick_swap(host, meal_id, generation),
-        Some("safety-recheck") => safety_recheck(host, meal_id, generation),
+        Some("safety-recheck") => recheck::run(host, meal_id),
         _ => Err(Error::new("meal-job: bad mode")),
     }
 }

@@ -6,7 +6,7 @@ use crate::input::{self, invalid, Checked, Fields};
 use crate::jobs::AiModel;
 use crate::safety::Verdict;
 use crate::store::{self, text, EATERS, MEALS};
-use crate::{kitchen, shopping, swap, view};
+use crate::{kitchen, recheck, shopping, swap, view};
 use moss_module_sdk::{
     query::{Filter, Query},
     Client, Host, Result,
@@ -147,7 +147,9 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
     if !placed {
         return Ok(invalid(LOCKED));
     }
+    let outdated = recheck::outdated(host, &recheck::lists_of(&eaters, &kitchen_view))?;
     for eater in &eaters {
+        let changed = outdated.contains(&text(eater, "member_id"));
         let portion = store::num(&eater["portion"]).unwrap_or(1.0);
         store::update(
             host,
@@ -157,7 +159,7 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
                 Filter::eq("member_id", text(eater, "member_id").as_str()),
             ]),
             vec![
-                ("safety", json!("pass")),
+                ("safety", json!(if changed { "pending" } else { "pass" })),
                 ("safety_reason", Value::Null),
                 (
                     "estimated_kcal",
@@ -165,6 +167,9 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
                 ),
             ],
         )?;
+    }
+    if !outdated.is_empty() {
+        recheck::queue_checks(host, std::slice::from_ref(&meal_id))?;
     }
     if let Some(plan_id) = crate::arrange::plan_of_day(host, &text(&meal, "day_id"))? {
         shopping::on_plan_change(host, &plan_id)?;
