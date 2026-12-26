@@ -490,8 +490,10 @@ pub fn run(install: &Path, folder: &Path) -> Result<(), String> {
         .stderr(log)
         .spawn()
         .map_err(|_| REMEDY)?;
+    let mut database = crate::database::DatabaseWatch::new(install, &folder);
     let result = loop {
-        if folder.join(STOPPED).exists() {
+        let stopping = folder.join(STOPPED).exists();
+        if stopping {
             if let Ok(running) = Running::read(&folder) {
                 request_stop(&folder, running.pid);
             }
@@ -500,11 +502,15 @@ pub fn run(install: &Path, folder: &Path) -> Result<(), String> {
             Ok(Some(status)) => break Ok(status),
             Err(error) => break Err(error),
             Ok(None) => {
-                runner.tick();
+                if !stopping {
+                    database.tick();
+                    runner.tick();
+                }
                 std::thread::sleep(Duration::from_millis(100));
             }
         }
     };
+    drop(database);
     runner.stop();
     crate::database::stop_database(install, &folder).map_err(|_| REMEDY)?;
     if result.is_ok_and(|s| s.success()) {

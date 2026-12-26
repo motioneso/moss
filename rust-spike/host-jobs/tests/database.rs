@@ -288,3 +288,83 @@ async fn schedules_are_saved_once_and_fire_when_due() {
     handle.abort();
     assert_eq!(done, scheduled);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn host_queue_works_again_after_its_connection_drops() {
+    use access_context::AccessContext;
+    use safety_core::db::DataContext;
+
+    let f = fixture().await;
+    assert!(f.worker.claim().await.unwrap().is_none());
+    let dropped: i64 = f
+        .root
+        .query_one(
+            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+              WHERE usename='jarvis_worker_runtime' AND datname=current_database()",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(dropped > 0);
+
+    let mut last = None;
+    for _ in 0..20 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        last = Some(f.worker.claim().await.map(|_| ()));
+        if last == Some(Ok(())) {
+            break;
+        }
+    }
+
+    // The pooled client in the same process recovers, so the database is reachable.
+    DataContext::open(&f.jobs.db, &AccessContext::new(f.owner, Uuid::new_v4()))
+        .await
+        .expect("the pool reconnects");
+    assert_eq!(last, Some(Ok(())), "the queue never reconnects");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn producer_and_worker_queues_deliver_jobs_after_connections_drop() {
+    let f = fixture().await;
+    // Exercise both handles before the drop so each holds a live backend session.
+    ensure_schedules(&f.producer, f.owner).await.unwrap();
+    assert!(f.worker.claim().await.unwrap().is_none());
+
+    let dropped: i64 = f
+        .root
+        .query_one(
+            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+              WHERE usename IN ('jarvis_app_runtime', 'jarvis_worker_runtime')
+                AND datname = current_database()",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(dropped >= 2, "expected both producer and worker sessions");
+
+    // Enqueue a job on the producer after its backend was killed, then run it on the worker.
+    enqueue_now(&f.producer, f.owner, moss_host_jobs::DIAGNOSTICS_LOG_PURGE)
+        .await
+        .expect("producer reconnects after its connection drops");
+    let mut completed = false;
+    for _ in 0..20 {
+        let _ = f.worker.run_one(&f.jobs).await;
+        let count = f
+            .count(&format!(
+                "SELECT count(*) FROM moss_queue.jobs WHERE actor_user_id='{}' AND queue='{}' AND state='completed'",
+                f.owner,
+                moss_host_jobs::DIAGNOSTICS_LOG_PURGE
+            ))
+            .await;
+        if count > 0 {
+            completed = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(completed, "worker reconnects and finishes the queued job");
+}

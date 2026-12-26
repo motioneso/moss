@@ -412,7 +412,7 @@ pub fn start(
                 let pid = child.id() as i32;
                 let socket_dir = matches!(listen, Listen::SocketOnly).then(|| layout.run.clone());
                 let endpoint = Endpoint { socket_dir, port };
-                write_state(layout, pid, &endpoint)?;
+                write_state(layout, pid, &endpoint, false)?;
                 return Ok(Running {
                     child,
                     #[cfg(windows)]
@@ -625,19 +625,20 @@ pub fn stop(
     running: &mut Running,
     timeout: Duration,
 ) -> Result<(StopMode, ExitStatus), String> {
+    // Clear the running state before signalling Postgres so `moss-db status` stops reporting
+    // `ready: true` the moment shutdown begins.
+    let _ = std::fs::remove_file(layout.state_file());
     let steps = [
         (Ask::Fast, timeout, StopMode::Clean),
         (Ask::Immediate, Duration::from_secs(10), StopMode::Immediate),
         (Ask::Kill, Duration::from_secs(10), StopMode::Killed),
     ];
     if let Some(status) = running.child.try_wait().map_err(|e| e.to_string())? {
-        let _ = std::fs::remove_file(layout.state_file());
         return Ok((StopMode::AlreadyExited, status));
     }
     for (step, wait, mode) in steps {
         ask(running, step);
         if let Some(status) = wait_exit(&mut running.child, wait) {
-            let _ = std::fs::remove_file(layout.state_file());
             return Ok((mode, status));
         }
     }
@@ -748,7 +749,12 @@ fn wait_gone(layout: &Layout, timeout: Duration) -> bool {
     false
 }
 
-fn write_state(layout: &Layout, pid: i32, endpoint: &Endpoint) -> Result<(), String> {
+/// Records that migrations finished and the database is ready for callers.
+pub fn mark_ready(layout: &Layout, running: &Running) -> Result<(), String> {
+    write_state(layout, running.pid, &running.endpoint, true)
+}
+
+fn write_state(layout: &Layout, pid: i32, endpoint: &Endpoint, ready: bool) -> Result<(), String> {
     let started = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -757,6 +763,7 @@ fn write_state(layout: &Layout, pid: i32, endpoint: &Endpoint) -> Result<(), Str
         "supervisor_pid": std::process::id(),
         "postgres_pid": pid,
         "endpoint": endpoint.to_json(),
+        "ready": ready,
         "started_unix": started,
     });
     layout
@@ -968,5 +975,31 @@ mod tests {
         let tcp =
             Endpoint::from_json(&json!({ "socket_dir": null, "port": 5194 }), &layout.run).unwrap();
         assert_eq!(tcp.socket_dir, None);
+    }
+
+    #[test]
+    fn state_file_tracks_not_ready_until_marked_ready() {
+        let dir = private_tempdir();
+        let run = dir.path().join("run");
+        std::fs::create_dir(&run).unwrap();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let layout = layout_with_run(dir.path(), run.clone());
+        let endpoint = Endpoint {
+            socket_dir: Some(run),
+            port: 5432,
+        };
+
+        write_state(&layout, 1234, &endpoint, false).unwrap();
+        let starting = read_state(&layout).unwrap();
+        assert_eq!(starting["ready"].as_bool(), Some(false));
+        assert_eq!(
+            starting["supervisor_pid"].as_u64(),
+            Some(u64::from(std::process::id()))
+        );
+
+        write_state(&layout, 1234, &endpoint, true).unwrap();
+        let ready = read_state(&layout).unwrap();
+        assert_eq!(ready["ready"].as_bool(), Some(true));
+        assert_eq!(ready["postgres_pid"].as_i64(), Some(1234));
     }
 }

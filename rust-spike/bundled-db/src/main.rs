@@ -213,6 +213,8 @@ fn up(options: &Options) -> Result<ExitCode, String> {
     };
     let migrate_ms = ms(clock);
 
+    cluster::mark_ready(&layout, &running)?;
+
     emit(&json!({
         "event": "ready",
         "supervisor_pid": std::process::id(),
@@ -320,8 +322,17 @@ fn status(options: &Options) -> Result<ExitCode, String> {
     let supervisor = cluster::holder(&layout)?;
     let postmaster = cluster::read_postmaster_pid(&layout);
     let state = cluster::read_state(&layout).ok();
+    let ready = supervisor.is_some()
+        && state.as_ref().is_some_and(|s| {
+            s["ready"].as_bool() == Some(true)
+                && s["supervisor_pid"].as_u64() == supervisor.map(|p| p as u64)
+        })
+        && postmaster
+            .as_ref()
+            .is_some_and(|p| p.status == "ready" && procs::alive(p.pid));
     emit(&json!({
         "supervisor_pid": supervisor,
+        "ready": ready,
         "postgres": postmaster.map(|p| json!({ "pid": p.pid, "status": p.status, "alive": procs::alive(p.pid) })),
         "endpoint": state.as_ref().map(|s| s["endpoint"].clone()),
     }));
