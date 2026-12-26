@@ -5,8 +5,11 @@ use std::alloc::{alloc, realloc, Layout};
 
 #[link(wasm_import_module = "ports")]
 extern "C" {
+    fn context(ptr: *const u8, len: usize, out: *mut usize);
     fn kv(ptr: *const u8, len: usize, out: *mut usize);
     fn ai(ptr: *const u8, len: usize, out: *mut usize);
+    fn jobs(ptr: *const u8, len: usize, out: *mut usize);
+    fn api(ptr: *const u8, len: usize, out: *mut usize);
 }
 struct Bridge;
 impl Host for Bridge {
@@ -22,8 +25,11 @@ impl Host for Bridge {
         let mut out = [0usize; 3];
         unsafe {
             let call = match port {
+                "context" => context,
                 "kv" => kv,
                 "ai" => ai,
+                "jobs" => jobs,
+                "api" => api,
                 _ => return Err(Error::new("Undeclared Email port")),
             };
             call(request.as_ptr(), request.len(), out.as_mut_ptr());

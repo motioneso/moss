@@ -1,7 +1,9 @@
 //! `POST /capture/audio`. One call proves the Mac, admits the clip, sends it to the model router
 //! for transcription, files the text in the owner's transcript and settles the clip's receipt.
 //! Audio bytes never reach a row, a log or a job. A failure is a stored receipt, not an error.
-use crate::capture_audio::{admit, base64_encode, decode, near_silent, wave, Clip, FINALIZATION_MS};
+use crate::capture_audio::{
+    admit, base64_encode, decode, near_silent, wave, Clip, FINALIZATION_MS,
+};
 use crate::capture_errors::{CaptureCode, Failure, Stop};
 use crate::capture_ingest as ingest;
 use crate::capture_native as native;
@@ -29,7 +31,8 @@ const REASONS: &[&str] = &[
 
 /// A failed clip's reviewed reason. Provider text never appears here.
 fn failure(reason: &str, stage: &str, retryable: bool, retry_after_ms: Option<i64>) -> Value {
-    let mut out = json!({"code": PROCESSING, "reason": reason, "stage": stage, "retryable": retryable});
+    let mut out =
+        json!({"code": PROCESSING, "reason": reason, "stage": stage, "retryable": retryable});
     if let Some(ms) = retry_after_ms {
         out["retryAfterMs"] = json!(ms);
     }
@@ -42,9 +45,19 @@ pub fn normalize(segments: &[Value], duration_ms: i64) -> Option<Vec<(i64, i64, 
     let mut characters = 0;
     let mut out = Vec::new();
     for s in segments {
-        let (start, end, text) = (s["startMs"].as_i64()?, s["endMs"].as_i64()?, s["text"].as_str()?);
+        let (start, end, text) = (
+            s["startMs"].as_i64()?,
+            s["endMs"].as_i64()?,
+            s["text"].as_str()?,
+        );
         characters += text.chars().count();
-        if start < 0 || start >= duration_ms || end <= start || end - duration_ms > 100 || text.contains('\0') || characters > 64_000 {
+        if start < 0
+            || start >= duration_ms
+            || end <= start
+            || end - duration_ms > 100
+            || text.contains('\0')
+            || characters > 64_000
+        {
             return None;
         }
         out.push((start, end.min(duration_ms), text.to_owned()));
@@ -70,13 +83,17 @@ fn replay(prior: &Value, result: &Value, at: DateTime<Utc>) -> Response {
 pub fn audio<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop> {
     let clip = decode(body)?;
     // Same order as a start (budget, then device, then meeting), so the two cannot deadlock.
-    host.call("kv", "lock", store::CAPTURE, json!({"kind": "limit", "key": "audio"}))?;
+    host.call(
+        "kv",
+        "lock",
+        store::CAPTURE,
+        json!({"kind": "limit", "key": "audio"}),
+    )?;
     let mut grant = native::prove(host, &clip.meeting_id, &clip.grant_id)?;
     let grant_id = grant["id"].as_str().unwrap_or_default().to_owned();
     let at = now(host)?;
     let mut state = store::state(&grant);
-    if receipts::reconcile_expired(host, &grant_id, &mut state, at)? {
-        store::save(host, &grant, &state)?;
+    if receipts::reconcile_expired(host, &grant, &mut state, at)? {
         // Later steps start from the saved state, so the gaps just recorded are kept.
         grant = store::grant(host, &grant_id)?.ok_or_else(native::denied_stop)?;
     }
@@ -84,7 +101,9 @@ pub fn audio<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop>
         Some(prior) => match receipts::result(&prior) {
             None => return Ok(pending(&clip.request_key)),
             Some(result) => {
-                if result["retryable"] != json!(true) || !receipts::retry(host, &grant_id, &prior, at)? {
+                if result["retryable"] != json!(true)
+                    || !receipts::retry(host, &grant_id, &prior, at)?
+                {
                     return Ok(replay(&prior, &result, at));
                 }
                 admit(&state, &clip, at)?["modelRoute"].clone()
@@ -109,7 +128,11 @@ pub fn audio<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Response, Stop>
 }
 
 /// Sends the clip to the router. Near silence sends nothing and yields no segments.
-fn transcribe<H: Host + ?Sized>(host: &H, clip: &Clip, reserved: &str) -> Result<Vec<(i64, i64, String)>, Value> {
+fn transcribe<H: Host + ?Sized>(
+    host: &H,
+    clip: &Clip,
+    reserved: &str,
+) -> Result<Vec<(i64, i64, String)>, Value> {
     if near_silent(&clip.pcm) {
         return Ok(vec![]);
     }
@@ -119,19 +142,34 @@ fn transcribe<H: Host + ?Sized>(host: &H, clip: &Clip, reserved: &str) -> Result
     if let Some(language) = options["transcriptLanguage"].as_str() {
         params["language"] = json!(language);
     }
-    let terms: Vec<&str> = options["transcriptVocabulary"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let terms: Vec<&str> = options["transcriptVocabulary"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
     if !terms.is_empty() {
         params["prompt"] = json!(terms.join(", "));
     }
-    let available = host.call("transcribe", "availability", "audio", json!({})).map_err(unavailable)?;
+    let available = host
+        .call("transcribe", "availability", "audio", json!({}))
+        .map_err(unavailable)?;
     if available["route"].as_str() != Some(reserved) || available["available"] != json!(true) {
         return Err(failure("route-changed", "validation", false, None));
     }
-    let reply = host.call("transcribe", "create", "audio", params).map_err(unavailable)?;
+    let reply = host
+        .call("transcribe", "create", "audio", params)
+        .map_err(unavailable)?;
     if reply["ok"] != json!(true) {
         let retryable = reply["retryable"] == json!(true);
         // Only the host's closed lists pass. Anything else is stored as unknown.
-        let name = |key: &str, allowed: &[&str], fallback: &str| reply[key].as_str().filter(|v| allowed.contains(v)).unwrap_or(fallback).to_owned();
+        let name = |key: &str, allowed: &[&str], fallback: &str| {
+            reply[key]
+                .as_str()
+                .filter(|v| allowed.contains(v))
+                .unwrap_or(fallback)
+                .to_owned()
+        };
         return Err(failure(
             &name("reason", REASONS, "unknown"),
             &name("stage", STAGES, "dispatch"),
@@ -144,35 +182,61 @@ fn transcribe<H: Host + ?Sized>(host: &H, clip: &Clip, reserved: &str) -> Result
     }
     let list = reply["segments"].as_array().cloned().unwrap_or_default();
     if list.len() > 100 {
-        return Err(failure("provider-response-invalid", "validation", false, None));
+        return Err(failure(
+            "provider-response-invalid",
+            "validation",
+            false,
+            None,
+        ));
     }
-    normalize(&list, clip.end_ms - clip.start_ms).ok_or_else(|| failure("timestamp-or-content-invalid", "validation", false, None))
+    normalize(&list, clip.end_ms - clip.start_ms)
+        .ok_or_else(|| failure("timestamp-or-content-invalid", "validation", false, None))
 }
 
 /// Files the clip's text. The outer error is a host fault. The inner one is a failed clip.
-fn save<H: Host + ?Sized>(host: &H, grant: &Value, clip: &Clip, segments: &[(i64, i64, String)], silent: bool) -> Result<Result<Value, Value>, Stop> {
+fn save<H: Host + ?Sized>(
+    host: &H,
+    grant: &Value,
+    clip: &Clip,
+    segments: &[(i64, i64, String)],
+    silent: bool,
+) -> Result<Result<Value, Value>, Stop> {
     let at = now(host)?;
     let grant_id = grant["id"].as_str().unwrap_or_default();
     let mut state = store::state(grant);
-    receipts::reconcile_expired(host, grant_id, &mut state, at)?;
-    let epoch = state["epochs"].as_array().into_iter().flatten().find(|e| e["epoch"].as_i64() == Some(clip.epoch) && e["generation"].as_i64() == Some(clip.generation)).cloned();
+    receipts::reconcile_expired(host, grant, &mut state, at)?;
+    let epoch = state["epochs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| {
+            e["epoch"].as_i64() == Some(clip.epoch)
+                && e["generation"].as_i64() == Some(clip.generation)
+        })
+        .cloned();
     let interrupted = || Failure::new(CaptureCode::Interrupted);
-    let Some(epoch) = epoch else { return Err(interrupted().into()) };
+    let Some(epoch) = epoch else {
+        return Err(interrupted().into());
+    };
     let past_deadline = parse(&state["finalizationDeadline"]).is_some_and(|d| at > d);
     if state["finalized"] == json!(true)
         || past_deadline
         || epoch["endMs"].as_i64().is_some_and(|end| clip.end_ms > end)
-        || state["stopCutoffMs"].as_i64().is_some_and(|cut| clip.end_ms > cut)
+        || state["stopCutoffMs"]
+            .as_i64()
+            .is_some_and(|cut| clip.end_ms > cut)
     {
         return Err(interrupted().into());
     }
-    let Some(previous) = receipts::receipt(host, grant_id, &clip.request_key, &clip.fingerprint)? else {
+    let Some(previous) = receipts::receipt(host, grant_id, &clip.request_key, &clip.fingerprint)?
+    else {
         return Err(native::denied_stop());
     };
     if let Some(done) = receipts::result(&previous) {
         return Ok(Ok(done));
     }
-    let (receipt, retained) = ingest::head(host, &clip.meeting_id)?.ok_or_else(|| Stop::from(Failure::new(CaptureCode::Unavailable)))?;
+    let (receipt, retained) = ingest::head(host, &clip.meeting_id)?
+        .ok_or_else(|| Stop::from(Failure::new(CaptureCode::Unavailable)))?;
     let sources = ingest::sources(&state, clip.epoch, clip.end_ms, &retained);
     let events: Vec<Value> = segments
         .iter()
@@ -184,8 +248,21 @@ fn save<H: Host + ?Sized>(host: &H, grant: &Value, clip: &Clip, segments: &[(i64
                 "text": text, "finality": "final", "provenance": "transcription", "speakerId": null}})
         })
         .collect();
-    let Some(revision) = ingest::append(host, &clip.meeting_id, &clip.request_key, sources, events, state["stopCutoffMs"].as_i64())? else {
-        return Ok(Err(failure("transcript-conflict", "persistence", true, Some(250))));
+    let Some(revision) = ingest::append(
+        host,
+        &clip.meeting_id,
+        &clip.request_key,
+        sources,
+        events,
+        state["stopCutoffMs"].as_i64(),
+    )?
+    else {
+        return Ok(Err(failure(
+            "transcript-conflict",
+            "persistence",
+            true,
+            Some(250),
+        )));
     };
     let result = json!({"requestKey": clip.request_key, "status": "saved", "transcriptRevision": revision, "replayed": false});
     state["transcriptRevision"] = json!(revision);
@@ -199,17 +276,30 @@ fn save<H: Host + ?Sized>(host: &H, grant: &Value, clip: &Clip, segments: &[(i64
 }
 
 /// Stores a failed receipt. A retryable failure stays retryable for four attempts in a minute.
-fn settle_failure<H: Host + ?Sized>(host: &H, grant: &Value, clip: &Clip, failed: Value) -> Result<Value, Stop> {
+fn settle_failure<H: Host + ?Sized>(
+    host: &H,
+    grant: &Value,
+    clip: &Clip,
+    failed: Value,
+) -> Result<Value, Stop> {
     let at = now(host)?;
     let grant_id = grant["id"].as_str().unwrap_or_default();
+    // Filing the text may have saved gaps since this request read the grant.
+    let grant = &store::grant(host, grant_id)?.ok_or_else(native::denied_stop)?;
     let mut state = store::state(grant);
-    receipts::reconcile_expired(host, grant_id, &mut state, at)?;
+    receipts::reconcile_expired(host, grant, &mut state, at)?;
     let previous = receipts::receipt(host, grant_id, &clip.request_key, &clip.fingerprint)?;
     if let Some(done) = previous.as_ref().and_then(receipts::result) {
         return Ok(done);
     }
-    let attempts = previous.as_ref().and_then(|p| p["attempts"].as_i64()).unwrap_or(1);
-    let age = previous.as_ref().and_then(|p| parse(&p["created_at"])).map_or(i64::MAX, |t| (at - t).num_milliseconds());
+    let attempts = previous
+        .as_ref()
+        .and_then(|p| p["attempts"].as_i64())
+        .unwrap_or(1);
+    let age = previous
+        .as_ref()
+        .and_then(|p| parse(&p["created_at"]))
+        .map_or(i64::MAX, |t| (at - t).num_milliseconds());
     let retryable = failed["retryable"] == json!(true) && attempts < 4 && age < FINALIZATION_MS;
     let mut answer = json!({"requestKey": clip.request_key, "status": "failed"});
     for key in ["code", "reason", "stage", "retryAfterMs"] {
@@ -253,7 +343,13 @@ mod tests {
 
     #[test]
     fn refuses_bad_timing_and_content() {
-        for list in [vec![seg(10_000, 10_050, "x")], vec![seg(5, 5, "x")], vec![seg(0, 10_101, "x")], vec![seg(-1, 4, "x")], vec![seg(0, 4, "a\0")]] {
+        for list in [
+            vec![seg(10_000, 10_050, "x")],
+            vec![seg(5, 5, "x")],
+            vec![seg(0, 10_101, "x")],
+            vec![seg(-1, 4, "x")],
+            vec![seg(0, 4, "a\0")],
+        ] {
             assert!(normalize(&list, 10_000).is_none());
         }
     }

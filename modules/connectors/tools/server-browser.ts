@@ -14,7 +14,7 @@ const origin = ORIGIN!;
 const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined });
 const context = await browser.newContext({
   ignoreHTTPSErrors: true,
-  viewport: { width: 1280, height: 860 }
+  viewport: { width: 1280, height: 1020 }
 });
 const page = await context.newPage();
 const failed: string[] = [];
@@ -54,6 +54,8 @@ for (const [name, value] of Object.entries({
   if (!value) throw new Error(`Set ${name}`);
 }
 await frame.getByRole("button", { name: "Connect Google" }).click();
+await frame.getByText("Personal app page", { exact: false }).waitFor({ timeout: 15_000 });
+await frame.getByText("Google Calendar API", { exact: false }).waitFor({ timeout: 15_000 });
 await frame.getByLabel("Client ID").fill(GOOGLE_CLIENT_ID!);
 await frame.getByLabel("Client secret").fill(GOOGLE_CLIENT_SECRET!);
 await page.screenshot({ path: join(OUT!, "google-credentials.png") });
@@ -68,6 +70,15 @@ const finish = frame.getByRole("button", { name: "Finish connection" });
 assert.equal(await finish.isDisabled(), true, "finish waits for a valid pasted address");
 await frame.getByLabel("Address Google sent you to").fill("http://example.com/?code=nope");
 assert.equal(await finish.isDisabled(), true, "a non-localhost address is refused locally");
+// Verify a Google Personal-mode refusal redirect displays a clear plain-English error.
+await frame
+  .getByLabel("Address Google sent you to")
+  .fill(`http://localhost:1/?error=client_user_mismatch&state=${state}`);
+await finish.click();
+const refusal = frame.getByText("different Google account", { exact: false });
+await refusal.waitFor({ timeout: 15_000 });
+await refusal.scrollIntoViewIfNeeded();
+await page.screenshot({ path: join(OUT!, "google-refused.png") });
 await frame
   .getByLabel("Address Google sent you to")
   .fill(`http://localhost:1/?code=${GOOGLE_CODE}&state=${state}`);
@@ -82,5 +93,53 @@ for (const secret of [GOOGLE_CLIENT_SECRET!, "ya29.fake-access-", "1//fake-refre
 console.log(
   "PASS Google connect through the screen: fields, consent address, paste, finish, success"
 );
+
+// The Gmail app-password preset is gone from the Connect screen; Gmail connects through Google.
+assert.equal(
+  await frame.getByRole("button", { name: "Connect Gmail" }).count(),
+  0,
+  "Connect screen must not offer a Gmail app-password preset"
+);
+await page.screenshot({ path: join(OUT!, "connect-screen-no-gmail-preset.png") });
+console.log("PASS Connect screen offers Connect Google and no Gmail app-password preset");
+
+// Verify synced Google Calendar events show on the Calendar screen and reach the Today screen's feed.
+for (let i = 0; i < 120; i++) {
+  const ready = await context.request.get(`${origin}/api/m/calendar/events`, {
+    headers: { origin }
+  });
+  if (ready.status() !== 503) break;
+  await new Promise((done) => setTimeout(done, 500));
+}
+await page.goto(`${origin}/module-frame?module=calendar&path=${encodeURIComponent("/calendar")}`);
+const calFrame = page.frameLocator("#frame");
+try {
+  await calFrame.getByRole("button", { name: "Month", exact: true }).waitFor({ timeout: 60_000 });
+  await calFrame.getByRole("button", { name: "Month", exact: true }).click();
+  await calFrame
+    .getByRole("button", { name: /Planning/ })
+    .first()
+    .waitFor({ timeout: 60_000 });
+} catch (error) {
+  console.log("Calendar screen text:", (await calFrame.locator("body").innerText()).slice(0, 600));
+  await page.screenshot({ path: join(OUT!, "calendar-screen-failed.png") });
+  throw error;
+}
+await page.screenshot({ path: join(OUT!, "calendar-screen.png") });
+console.log("PASS Calendar screen shows an event synced from the connected Google account");
+
+await page.goto(`${origin}/module-frame?module=calendar&path=${encodeURIComponent("/today")}`);
+const todayFrame = page.frameLocator("#frame");
+await todayFrame.locator("body").waitFor({ timeout: 60_000 });
+await page.waitForTimeout(1500);
+const feed = await context.request.get(`${origin}/api/m/calendar/events`, { headers: { origin } });
+assert.equal(feed.status(), 200, "calendar events feed");
+assert.ok(
+  JSON.stringify(await feed.json()).includes("Planning"),
+  "the synced Google event is in the feed Today reads"
+);
+await page.screenshot({ path: join(OUT!, "today-calendar-section.png") });
+console.log("PASS Calendar Today screen renders and its events feed holds the synced Google event");
+
 assert.deepEqual(failed, [], `server errors: ${failed.join(", ")}`);
 await browser.close();

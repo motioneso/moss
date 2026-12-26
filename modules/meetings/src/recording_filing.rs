@@ -1,8 +1,8 @@
 //! Files a recording reading: type, side, confidence and reason go onto the recording facts, an
 //! automatic title goes onto the meeting, and two background jobs follow. One asks the owner to
 //! check a low-confidence side. The other proposes memory facts from the idea groups.
-use crate::records::{Records, METADATA, RECORDS};
 use crate::recording_reading::{side_review_version, Context, Reading};
+use crate::records::{Records, METADATA, RECORDS};
 use moss_module_sdk::{
     query::{Filter, Query},
     Client, Host, Result,
@@ -19,7 +19,10 @@ fn values(pairs: Vec<(&str, Value)>) -> BTreeMap<String, Value> {
 
 /// Queues a metadata-only job. The idempotency key makes a repeat call a no-op.
 pub fn enqueue<H: Host + ?Sized>(host: &H, queue: &str, meeting: &str, key: &str) -> Result<()> {
-    let at = host.call("context", "read", "call", json!({}))?["now"].as_str().unwrap_or_default().to_owned();
+    let at = host.call("context", "read", "call", json!({}))?["now"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     host.call(
         "jobs",
         "enqueue-after-commit",
@@ -31,14 +34,26 @@ pub fn enqueue<H: Host + ?Sized>(host: &H, queue: &str, meeting: &str, key: &str
 
 /// A fixed UUID for the memory job, so a repeat of the same run queues it once.
 pub(crate) fn derived_key(request_key: &str) -> String {
+    uuid_from(&format!("meetings.recording-memory:{request_key}"))
+}
+
+/// A stable UUID for a job key, which the queue accepts in no other shape.
+pub(crate) fn uuid_from(seed: &str) -> String {
     use sha2::{Digest, Sha256};
-    let d = Sha256::digest(format!("meetings.recording-memory:{request_key}").as_bytes());
+    let d = Sha256::digest(seed.as_bytes());
     let mut b = [0u8; 16];
     b.copy_from_slice(&d[..16]);
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
 }
 
 /// Writes the reading. A person's own type choice stays, and a change made since the run began
@@ -51,7 +66,11 @@ pub fn file<H: Host + ?Sized>(
     output_version: i64,
     request_key: &str,
 ) -> Result<bool> {
-    let kept = if context.type_source == "user" { context.type_id.clone() } else { Some(reading.type_id.clone()) };
+    let kept = if context.type_source == "user" {
+        context.type_id.clone()
+    } else {
+        Some(reading.type_id.clone())
+    };
     let updated = Client(host).query(
         METADATA,
         &Query::update(
@@ -77,7 +96,14 @@ pub fn file<H: Host + ?Sized>(
     if context.title_source == "automatic" {
         retitle(host, meeting, &reading.title)?;
     }
-    if side_review_version(output_version, &reading.side, reading.confidence, &reading.reason).is_some() {
+    if side_review_version(
+        output_version,
+        &reading.side,
+        reading.confidence,
+        &reading.reason,
+    )
+    .is_some()
+    {
         enqueue(host, NOTICE_QUEUE, meeting, request_key)?;
     }
     if !reading.idea_groups.is_empty() {
@@ -90,7 +116,9 @@ pub fn file<H: Host + ?Sized>(
 /// update only matches the title that was read.
 fn retitle<H: Host + ?Sized>(host: &H, meeting: &str, title: &str) -> Result<()> {
     let records = Records::new(host);
-    let Some(row) = records.row(meeting)? else { return Ok(()) };
+    let Some(row) = records.row(meeting)? else {
+        return Ok(());
+    };
     let current = row["title"].as_str().unwrap_or_default();
     if current == title {
         return Ok(());
@@ -98,8 +126,13 @@ fn retitle<H: Host + ?Sized>(host: &H, meeting: &str, title: &str) -> Result<()>
     Client(host).query(
         RECORDS,
         &Query::update(
-            Filter::And { filters: vec![Filter::eq("id", meeting), Filter::eq("title", current)] },
-            values(vec![("title", json!(title)), ("updated_at", json!(records.now()?))]),
+            Filter::And {
+                filters: vec![Filter::eq("id", meeting), Filter::eq("title", current)],
+            },
+            values(vec![
+                ("title", json!(title)),
+                ("updated_at", json!(records.now()?)),
+            ]),
         ),
     )?;
     Ok(())

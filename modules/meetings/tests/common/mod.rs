@@ -15,10 +15,22 @@ pub const B: &str = "00000000-0000-4000-8000-00000000000b";
 
 /// The sixteen collections the host reads for the account export.
 pub const HOST_COLLECTIONS: &[&str] = &[
-    "recording_types", "recording_metadata", "manual_entries", "voice_enablements", "recording_imports",
-    "transcript_batches", "output_requests", "output_artifacts", "action_candidates", "export_receipts",
-    "export_requests", "stop_summaries", "capture_grants", "capture_connections",
-    "capture_start_cancellations", "capture_start_limits",
+    "recording_types",
+    "recording_metadata",
+    "manual_entries",
+    "voice_enablements",
+    "recording_imports",
+    "transcript_batches",
+    "output_requests",
+    "output_artifacts",
+    "action_candidates",
+    "export_receipts",
+    "export_requests",
+    "stop_summaries",
+    "capture_grants",
+    "capture_connections",
+    "capture_start_cancellations",
+    "capture_start_limits",
 ];
 
 /// What the host's capture authority answers. A `None` means the caller is refused.
@@ -67,7 +79,9 @@ impl Fake {
     pub fn new() -> Self {
         Self {
             capture: RefCell::new(CaptureCfg::default()),
-            speech: RefCell::new(json!({"ok": true, "route": "route-1", "segments": [{"startMs": 0, "endMs": 1000, "text": "hello there"}]})),
+            speech: RefCell::new(
+                json!({"ok": true, "route": "route-1", "segments": [{"startMs": 0, "endMs": 1000, "text": "hello there"}]}),
+            ),
             heard: RefCell::new(vec![]),
             jobs: RefCell::new(vec![]),
             actor: Cell::new(A),
@@ -92,7 +106,13 @@ impl Fake {
     pub fn as_actor(&self, actor: &'static str) {
         self.actor.set(actor);
     }
-    pub fn route(&self, method: &str, path: &str, params: &[(&str, &str)], body: Value) -> (u16, Value) {
+    pub fn route(
+        &self,
+        method: &str,
+        path: &str,
+        params: &[(&str, &str)],
+        body: Value,
+    ) -> (u16, Value) {
         self.route_query(method, path, params, &[], body)
     }
     pub fn route_query(
@@ -106,8 +126,14 @@ impl Fake {
         let request = RouteRequest {
             method: method.into(),
             path: path.into(),
-            params: params.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect(),
-            query: query.iter().map(|(k, v)| ((*k).into(), v.clone())).collect(),
+            params: params
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
+            query: query
+                .iter()
+                .map(|(k, v)| ((*k).into(), v.clone()))
+                .collect(),
             body,
         };
         let response = moss_meetings_module::route(self, request);
@@ -119,7 +145,11 @@ impl Fake {
     fn stamp(&self) -> String {
         let n = self.clock.get();
         self.clock.set(n + 1);
-        format!("2026-11-11T10:00:{:02}.{:03}+00:00", n / 1000 % 60, n % 1000)
+        format!(
+            "2026-11-11T10:00:{:02}.{:03}+00:00",
+            n / 1000 % 60,
+            n % 1000
+        )
     }
     pub fn tick_to(&self, millis: u32) {
         self.clock.set(millis);
@@ -152,7 +182,11 @@ fn matches(row: &Value, filter: &Filter, actor: &str) -> bool {
             } else {
                 (left.clone(), value.clone())
             };
-            let o = if l.is_null() { return false } else { cmp(&l, &r) };
+            let o = if l.is_null() {
+                return false;
+            } else {
+                cmp(&l, &r)
+            };
             match op {
                 Compare::Eq => o.is_eq(),
                 Compare::Ne => o.is_ne(),
@@ -202,12 +236,24 @@ impl Fake {
         let meeting = p["meetingId"].as_str().unwrap_or_default().to_owned();
         match operation {
             "get" | "lock" => {
-                let owned = self.rows("app.meeting_records").iter().any(|r| r["id"] == json!(meeting) && r["owner_user_id"] == actor);
+                let owned = self
+                    .rows("app.meeting_records")
+                    .iter()
+                    .any(|r| r["id"] == json!(meeting) && r["owner_user_id"] == actor);
                 if !owned {
                     return json!({"found": false});
                 }
-                let batches: Vec<Value> = self.batches.borrow().iter().filter(|b| b.1 == meeting).map(|b| b.2.clone()).collect();
-                let bytes: usize = batches.iter().map(|b| b["inputJson"].as_str().unwrap_or("").len()).sum();
+                let batches: Vec<Value> = self
+                    .batches
+                    .borrow()
+                    .iter()
+                    .filter(|b| b.1 == meeting)
+                    .map(|b| b.2.clone())
+                    .collect();
+                let bytes: usize = batches
+                    .iter()
+                    .map(|b| b["inputJson"].as_str().unwrap_or("").len())
+                    .sum();
                 json!({"found": true, "ownerUserId": actor, "bytes": bytes, "batches": batches})
             }
             "set" => {
@@ -217,7 +263,9 @@ impl Fake {
                     json!({"requestKey": p["requestKey"], "version": p["version"], "inputJson": p["inputJson"],
                         "transcriptRevision": p["transcriptRevision"], "cursor": p["cursor"], "stopCutoffMs": p["stopCutoffMs"]}),
                 ));
-                self.segments.borrow_mut().extend(p["segments"].as_array().cloned().unwrap_or_default());
+                self.segments
+                    .borrow_mut()
+                    .extend(p["segments"].as_array().cloned().unwrap_or_default());
                 json!({})
             }
             other => panic!("unexpected transcript operation {other}"),
@@ -232,7 +280,11 @@ impl Fake {
             return Err(moss_module_sdk::Error::new("Notes service is unavailable"));
         }
         let args = &p["parameters"];
-        let key = format!("{}/v{}", args["sourceId"].as_str().unwrap(), args["version"]);
+        let key = format!(
+            "{}/v{}",
+            args["sourceId"].as_str().unwrap(),
+            args["version"]
+        );
         let content = args["content"].as_str().unwrap().to_owned();
         let reference = format!("notes/generated/{key}.md");
         let seen = self.copies.borrow().get(&key).cloned();
@@ -263,12 +315,43 @@ impl Fake {
     }
 }
 
+/// The real queue takes only a UUID as a job's repeat key and a zoned due time.
+fn assert_queue_accepts(job: &Value) {
+    let key = job["idempotencyKey"].as_str().unwrap_or_default();
+    let uuid = key.len() == 36
+        && key.char_indices().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        });
+    assert!(uuid, "job key is not a UUID: {key}");
+    let due = job["availableAt"].as_str().unwrap_or_default();
+    assert!(
+        chrono::DateTime::parse_from_rfc3339(due).is_ok(),
+        "job due time has no zone: {due}"
+    );
+}
+
 impl Host for Fake {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
-        self.calls.borrow_mut().push(format!("{port}.{operation}.{resource}"));
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
+        self.calls
+            .borrow_mut()
+            .push(format!("{port}.{operation}.{resource}"));
+        if port == "jobs" {
+            assert_queue_accepts(&parameters);
+        }
         match (port, operation) {
-            ("context", "read") => Ok(json!({"now":self.stamp().replace("+00:00", "Z"), "actorUserId": self.actor.get()})),
-            ("kv", _) if resource == "meetings.capture" => Ok(self.capture_call(operation, &parameters)),
+            ("context", "read") => Ok(
+                json!({"now":self.stamp().replace("+00:00", "Z"), "actorUserId": self.actor.get()}),
+            ),
+            ("kv", _) if resource == "meetings.capture" => {
+                Ok(self.capture_call(operation, &parameters))
+            }
             ("transcribe", "availability") => {
                 let route = self.capture.borrow().route.clone();
                 Ok(json!({"available": route.is_some(), "route": route}))
@@ -292,7 +375,10 @@ impl Host for Fake {
                 if let Some(message) = self.chat_refuses.borrow().clone() {
                     return Err(moss_module_sdk::Error::new(&message));
                 }
-                let id = parameters["parameters"]["meetingId"].as_str().unwrap().to_owned();
+                let id = parameters["parameters"]["meetingId"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
                 self.chat_deleted.borrow_mut().push(id);
                 Ok(json!({"deleted": 1}))
             }
@@ -309,7 +395,9 @@ impl Host for Fake {
             ("kv", _) if resource == "meetings.outputs" => Ok(json!({})),
             ("jobs", _) => Ok(json!({})),
             ("kv", _) if resource == "meetings.recording-types" => Ok(json!({"locked": true})),
-            ("kv", _) if resource == "meetings.transcripts" => Ok(self.transcripts(operation, &parameters)),
+            ("kv", _) if resource == "meetings.transcripts" => {
+                Ok(self.transcripts(operation, &parameters))
+            }
             ("kv", "get") if resource == "meetings.history" => {
                 *self.history_asked.borrow_mut() = Some(parameters);
                 if self.history_fails.get() {
@@ -320,7 +408,9 @@ impl Host for Fake {
             ("kv", "lock") => Ok(json!({})),
             ("kv", "get") => {
                 let all = self.prefs.borrow();
-                Ok(Value::Object(all.get(self.actor.get()).cloned().unwrap_or_default()))
+                Ok(Value::Object(
+                    all.get(self.actor.get()).cloned().unwrap_or_default(),
+                ))
             }
             ("kv", "set") => {
                 let mut all = self.prefs.borrow_mut();
@@ -353,14 +443,27 @@ impl Fake {
                     .cloned()
                     .collect();
                 // The installed host refuses a page over 1000 rows.
-                assert!(query.limit.is_none_or(|n| (1..=1000).contains(&n)), "query limit over 1000");
+                assert!(
+                    query.limit.is_none_or(|n| (1..=1000).contains(&n)),
+                    "query limit over 1000"
+                );
                 for order in query.order.iter().rev() {
                     rows.sort_by(|a, b| {
-                        let o = cmp(&norm_value(&a[order.column.as_str()]), &norm_value(&b[order.column.as_str()]));
-                        if order.descending { o.reverse() } else { o }
+                        let o = cmp(
+                            &norm_value(&a[order.column.as_str()]),
+                            &norm_value(&b[order.column.as_str()]),
+                        );
+                        if order.descending {
+                            o.reverse()
+                        } else {
+                            o
+                        }
                     });
                 }
-                rows.into_iter().skip(query.offset as usize).take(query.limit.unwrap_or(1000) as usize).collect()
+                rows.into_iter()
+                    .skip(query.offset as usize)
+                    .take(query.limit.unwrap_or(1000) as usize)
+                    .collect()
             }
             Kind::Insert => {
                 let mut row = Map::new();
@@ -370,7 +473,10 @@ impl Fake {
                     "app.meeting_records" => {
                         let n = self.ids.get();
                         self.ids.set(n + 1);
-                        row.insert("id".into(), json!(format!("00000000-0000-4000-8000-{n:012x}")));
+                        row.insert(
+                            "id".into(),
+                            json!(format!("00000000-0000-4000-8000-{n:012x}")),
+                        );
                         row.insert("personal_notes".into(), json!(""));
                         row.insert("notes_revision".into(), json!(0));
                         row.insert("created_at".into(), json!(now));
@@ -383,15 +489,26 @@ impl Fake {
                     "app.meeting_capture_grants" => {
                         let n = self.ids.get();
                         self.ids.set(n + 1);
-                        row.insert("id".into(), json!(format!("00000000-0000-4000-8000-{n:012x}")));
+                        row.insert(
+                            "id".into(),
+                            json!(format!("00000000-0000-4000-8000-{n:012x}")),
+                        );
                         row.insert("credential_hash".into(), Value::Null);
                         row.insert("created_at".into(), json!(now));
                         row.insert("updated_at".into(), json!(now));
                     }
                     "app.meeting_recording_metadata" => {
-                        for (k, v) in [("revision", json!(0)), ("type_id", Value::Null), ("type_source", json!("automatic")),
-                            ("side", Value::Null), ("confidence", Value::Null), ("reason", Value::Null),
-                            ("recorded_at", Value::Null), ("source", json!("recording")), ("output_version", Value::Null)] {
+                        for (k, v) in [
+                            ("revision", json!(0)),
+                            ("type_id", Value::Null),
+                            ("type_source", json!("automatic")),
+                            ("side", Value::Null),
+                            ("confidence", Value::Null),
+                            ("reason", Value::Null),
+                            ("recorded_at", Value::Null),
+                            ("source", json!("recording")),
+                            ("output_version", Value::Null),
+                        ] {
                             row.insert(k.into(), v);
                         }
                     }
@@ -403,7 +520,9 @@ impl Fake {
                 let key_columns: &[&str] = match table {
                     "app.meeting_records" => &["request_key"],
                     "app.meeting_note_writes" => &["meeting_id", "request_key"],
-                    "app.meeting_recording_metadata" | "app.meeting_manual_entries" => &["meeting_id"],
+                    "app.meeting_recording_metadata" | "app.meeting_manual_entries" => {
+                        &["meeting_id"]
+                    }
                     "app.meeting_capture_receipts" => &["grant_id", "request_key"],
                     _ => &[],
                 };
@@ -423,7 +542,11 @@ impl Fake {
                         }
                         return out;
                     }
-                    assert_eq!(query.conflict, Conflict::Ignore, "unique violation on {table}");
+                    assert_eq!(
+                        query.conflict,
+                        Conflict::Ignore,
+                        "unique violation on {table}"
+                    );
                     return vec![];
                 }
                 let row = Value::Object(row);

@@ -3,6 +3,7 @@
 //! number only.
 use crate::capture_auth as auth;
 use crate::capture_errors::Stop;
+use crate::capture_service::keep_recording;
 use crate::capture_state::{elapsed, revoke};
 use crate::capture_store::{self as store, now, parse, stamp};
 use crate::text::is_uuid;
@@ -17,12 +18,27 @@ const MAX_SEQUENCE: i64 = 1440;
 
 /// One job id per grant and sequence, so a repeated enqueue is suppressed.
 pub fn job_id(grant: &str, sequence: u32) -> String {
-    let h: String = Sha256::digest(format!("meeting-maintenance:{grant}:{sequence}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-    format!("{}-{}-4{}-8{}-{}", &h[0..8], &h[8..12], &h[13..16], &h[17..20], &h[20..32])
+    let h: String = Sha256::digest(format!("meeting-maintenance:{grant}:{sequence}").as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!(
+        "{}-{}-4{}-8{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[13..16],
+        &h[17..20],
+        &h[20..32]
+    )
 }
 
 /// Queues the check for `sequence` to run five seconds after `at`.
-pub fn schedule<H: Host + ?Sized>(host: &H, grant: &str, sequence: u32, at: DateTime<Utc>) -> Result<(), Stop> {
+pub fn schedule<H: Host + ?Sized>(
+    host: &H,
+    grant: &str,
+    sequence: u32,
+    at: DateTime<Utc>,
+) -> Result<(), Stop> {
     host.call(
         "jobs",
         "enqueue-after-commit",
@@ -36,10 +52,6 @@ pub fn schedule<H: Host + ?Sized>(host: &H, grant: &str, sequence: u32, at: Date
     Ok(())
 }
 
-fn done(status: &str) -> Result<String, Error> {
-    Ok(json!({"status": status}).to_string())
-}
-
 fn fault(stop: Stop) -> Error {
     match stop {
         Stop::Host(error) => error,
@@ -49,19 +61,34 @@ fn fault(stop: Stop) -> Error {
 
 /// Runs one check. A grant that is gone, finished or no longer at this sequence is left alone.
 pub fn run<H: Host + ?Sized>(host: &H, parameters: &Value) -> Result<String, Error> {
-    let grant_id = parameters["grant-id"].as_str().filter(|id| is_uuid(id)).map(str::to_lowercase).ok_or_else(|| Error::new("Invalid job"))?;
-    let sequence = parameters["sequence"].as_i64().filter(|n| (0..=MAX_SEQUENCE).contains(n)).ok_or_else(|| Error::new("Invalid job"))?;
+    let grant_id = parameters["grant-id"]
+        .as_str()
+        .filter(|id| is_uuid(id))
+        .map(str::to_lowercase)
+        .ok_or_else(|| Error::new("Invalid job"))?;
+    let sequence = parameters["sequence"]
+        .as_i64()
+        .filter(|n| (0..=MAX_SEQUENCE).contains(n))
+        .ok_or_else(|| Error::new("Invalid job"))?;
     step(host, &grant_id, sequence).map_err(fault)
 }
 
 fn step<H: Host + ?Sized>(host: &H, grant_id: &str, sequence: i64) -> Result<String, Stop> {
-    let Some(initial) = store::grant(host, grant_id)? else { return Ok(json!({"status": "gone"}).to_string()) };
-    store::lock(host, "device", initial["device_id"].as_str().unwrap_or_default())?;
+    let Some(initial) = store::grant(host, grant_id)? else {
+        return Ok(json!({"status": "gone"}).to_string());
+    };
+    store::lock(
+        host,
+        "device",
+        initial["device_id"].as_str().unwrap_or_default(),
+    )?;
     let meeting = initial["meeting_id"].as_str().unwrap_or_default();
     if store::lock(host, "meeting", meeting).is_err() {
         return Ok(json!({"status": "gone"}).to_string());
     }
-    let Some(grant) = store::grant(host, grant_id)? else { return Ok(json!({"status": "gone"}).to_string()) };
+    let Some(grant) = store::grant(host, grant_id)? else {
+        return Ok(json!({"status": "gone"}).to_string());
+    };
     if !grant["state_json"].is_string() {
         return Ok(json!({"status": "none"}).to_string());
     }
@@ -77,7 +104,9 @@ fn step<H: Host + ?Sized>(host: &H, grant_id: &str, sequence: i64) -> Result<Str
     let at = now(host)?;
     let expires = parse(&grant["expires_at"]);
     let lapsed = expires.is_none_or(|t| t <= at)
-        || (status == "approved" && desired != "paused" && !parse(&grant["claim_expires_at"]).is_some_and(|t| t > at));
+        || (status == "approved"
+            && desired != "paused"
+            && parse(&grant["claim_expires_at"]).is_none_or(|t| t <= at));
     let mut reason = lapsed.then_some("expired");
     if reason.is_none() {
         let revision = grant["capability_revision"].as_i64();
@@ -93,6 +122,7 @@ fn step<H: Host + ?Sized>(host: &H, grant_id: &str, sequence: i64) -> Result<Str
     if let Some(reason) = reason {
         let end = at.min(expires.unwrap_or(at));
         let at_ms = elapsed(&saved, end);
+        keep_recording(host, &grant, &mut saved, at)?;
         revoke(&mut saved, at_ms, Some(reason));
         store::save(host, &grant, &saved)?;
         return Ok(json!({"status": "revoked"}).to_string());
