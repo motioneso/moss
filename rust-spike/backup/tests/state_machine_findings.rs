@@ -28,6 +28,7 @@ fn add_backup(instance: &Path, id: &str, created_at: u64, verified: bool) {
             verified_at: verified.then_some(created_at),
             pinned: false,
             verify_failed: false,
+            last_check_failed: false,
         });
         Ok(())
     })
@@ -97,44 +98,28 @@ fn a_stopped_import_activation_can_be_finished() {
 #[cfg(unix)]
 #[test]
 fn a_check_that_could_not_run_does_not_cost_the_only_verified_backup() {
-    use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
-    let programs = tempfile::tempdir().unwrap();
-    fs::create_dir(programs.path().join("bin")).unwrap();
-    for tool in ["postgres", "initdb"] {
-        fs::write(programs.path().join("bin").join(tool), b"").unwrap();
-    }
-    let bundle = bundled_db::cluster::Bundle::new(programs.path()).unwrap();
     add_backup(root.path(), "good", 100 * DAY, true);
-    for day in 0..60 {
-        add_backup(
-            root.path(),
-            &format!("newer-{day}"),
-            (200 + day) * DAY,
-            false,
-        );
-    }
-
+    add_newer(root.path());
     let archive = ledger::archive_path(root.path(), "good").unwrap();
     assert!(archive.to_string_lossy().ends_with(ARCHIVE_SUFFIX));
-    fs::set_permissions(&archive, fs::Permissions::from_mode(0o000)).unwrap();
-    if fs::File::open(&archive).is_ok() {
-        // Root reads any file, so this failure cannot be staged.
-        return;
-    }
-    let scratch = tempfile::tempdir().unwrap();
-    let check = moss_backup::drill::verify(root.path(), &bundle, "good", scratch.path(), None);
-    let error = check
-        .err()
-        .expect("an unreadable archive cannot be checked");
-    assert!(error.contains("Permission denied"), "{error}");
-    fs::set_permissions(&archive, fs::Permissions::from_mode(0o600)).unwrap();
+    let bytes = fs::read(&archive).unwrap();
+
+    // A link to itself cannot be opened by anyone, root included.
+    fs::remove_file(&archive).unwrap();
+    std::os::unix::fs::symlink(&archive, &archive).unwrap();
+    let error = check(root.path(), "good");
+    assert!(error.contains("symbolic link"), "{error}");
+    fs::remove_file(&archive).unwrap();
+    fs::write(&archive, bytes).unwrap();
 
     ledger::prune(root.path()).unwrap();
     assert!(
         archive.exists(),
         "the last verified backup was removed after a check that never read it"
     );
+    assert!(entry(root.path(), "good").verified);
+    assert!(entry(root.path(), "good").last_check_failed);
 }
 
 fn check(instance: &Path, id: &str) -> String {
@@ -163,6 +148,7 @@ fn a_failed_check_of_an_unchanged_archive_keeps_its_verified_mark() {
     assert!(!error.contains("ledger"), "{error}");
     assert!(entry(root.path(), "good").verified);
     assert!(!entry(root.path(), "good").verify_failed);
+    assert!(entry(root.path(), "good").last_check_failed);
 }
 
 #[test]
@@ -183,19 +169,57 @@ fn a_changed_or_missing_archive_loses_its_verified_mark() {
     }
 }
 
-/// F-07-9: a file that opens but cannot be read through cannot be restored from.
-#[cfg(unix)]
-#[test]
-fn an_archive_that_cannot_be_read_through_loses_its_verified_mark() {
-    let root = tempfile::tempdir().unwrap();
-    add_backup(root.path(), "unreadable", 100 * DAY, true);
-    let archive = ledger::archive_path(root.path(), "unreadable").unwrap();
+/// Sixty newer unverified backups, so only the verified rules protect an old one.
+fn add_newer(instance: &Path) {
+    for day in 0..60 {
+        add_backup(instance, &format!("newer-{day}"), (200 + day) * DAY, false);
+    }
+}
 
-    // A directory opens like a file and fails on the first read.
+/// F-07-9: a read can fail once on an archive that is whole.
+#[test]
+fn a_read_that_fails_once_does_not_cost_the_only_verified_backup() {
+    let root = tempfile::tempdir().unwrap();
+    add_backup(root.path(), "good", 100 * DAY, true);
+    add_newer(root.path());
+    let archive = ledger::archive_path(root.path(), "good").unwrap();
+    let bytes = fs::read(&archive).unwrap();
+
+    // A directory fails the check's reads. The file then comes back unchanged.
     fs::remove_file(&archive).unwrap();
     fs::create_dir(&archive).unwrap();
+    check(root.path(), "good");
+    assert!(entry(root.path(), "good").verified);
+    assert!(entry(root.path(), "good").last_check_failed);
+    fs::remove_dir(&archive).unwrap();
+    fs::write(&archive, bytes).unwrap();
 
-    check(root.path(), "unreadable");
-    assert!(!entry(root.path(), "unreadable").verified);
-    assert!(entry(root.path(), "unreadable").verify_failed);
+    ledger::prune(root.path()).unwrap();
+    assert!(archive.exists(), "the only verified backup was removed");
+}
+
+/// F-07-9: a backup that now fails its check must not push out one that has not.
+#[test]
+fn a_verified_backup_that_fails_a_check_does_not_cost_an_older_one() {
+    let root = tempfile::tempdir().unwrap();
+    add_backup(root.path(), "older", 100 * DAY, true);
+    add_backup(root.path(), "failing", 101 * DAY, true);
+    add_newer(root.path());
+
+    check(root.path(), "failing");
+
+    ledger::prune(root.path()).unwrap();
+    for id in ["older", "failing"] {
+        let archive = ledger::archive_path(root.path(), id).unwrap();
+        assert!(archive.exists(), "{id} was removed");
+    }
+}
+
+#[test]
+fn a_later_passing_check_clears_the_failed_one() {
+    let root = tempfile::tempdir().unwrap();
+    add_backup(root.path(), "good", 100 * DAY, true);
+    check(root.path(), "good");
+    ledger::set_verified(root.path(), "good", true).unwrap();
+    assert!(!entry(root.path(), "good").last_check_failed);
 }

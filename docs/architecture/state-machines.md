@@ -541,18 +541,20 @@ Invariants:
 
 - One backup, restore or folder move runs at a time. Enforced by `backup-operation.lock`.
 - No program writes during a copy. Enforced by `write-fence.lock`, shared for writers, exclusive for the copy.
-- Pruning keeps 7 daily, 4 weekly, all pinned and the newest verified copy. Enforced by `retention.rs`.
+- Pruning keeps 7 daily, 4 weekly, all pinned, the newest verified copy and the newest verified copy whose last check did not fail. Enforced by `retention.rs`.
 - Every archive on disk has a ledger row. Not enforced.
 
-| From       | Event           | To              | Guard                                        | Where          |
-| ---------- | --------------- | --------------- | -------------------------------------------- | -------------- |
-| none       | capture         | `.partial`      | operation lock                               | `capture.rs`   |
-| `.partial` | copy complete   | saved           | rename, then ledger row                      | `capture.rs`   |
-| saved      | test restore ok | `verified`      | opens, loads and reads                       | `drill.rs`     |
-| saved      | test fails      | `verify_failed` | any error                                    | `drill.rs`     |
-| `verified` | test fails      | `verify_failed` | archive gone, changed or unreadable part-way | `drill.rs`     |
-| `verified` | test fails      | `verified`      | archive not known bad                        | `drill.rs`     |
-| any saved  | prune           | removed         | retention rules                              | `retention.rs` |
+| From       | Event           | To              | Guard                                       | Where          |
+| ---------- | --------------- | --------------- | ------------------------------------------- | -------------- |
+| none       | capture         | `.partial`      | operation lock                              | `capture.rs`   |
+| `.partial` | copy complete   | saved           | rename, then ledger row                     | `capture.rs`   |
+| saved      | test restore ok | `verified`      | opens, loads and reads                      | `drill.rs`     |
+| saved      | test fails      | `verify_failed` | any error                                   | `drill.rs`     |
+| `verified` | test fails      | `verify_failed` | archive gone, or read in full and changed   | `drill.rs`     |
+| `verified` | test fails      | `verified`      | otherwise, and the failed check is recorded | `drill.rs`     |
+| any saved  | prune           | removed         | retention rules                             | `retention.rs` |
+
+A passing check or an update restored from the backup clears the recorded failure. The app offers Verify only on unverified backups, so in the app a recorded failure can stay. Cleanup then keeps one backup more.
 
 ### 7.2 Schedule (`last_day`, `problem`)
 
@@ -1912,7 +1914,7 @@ queue and tables. F-11-1 uses a stand-in agent program behind the real runner.
 
 ### Fixed
 
-| ID     | Was                                                                      | Now                                                                                     | Where                               | Tests                                                                                                                                                                                                                                                                    |
-| ------ | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| F-07-9 | A good backup was deleted after a check that never read it               | A verified backup keeps its mark unless it is gone, changed or unreadable               | `backup/src/drill.rs`               | `backup` `a_check_that_could_not_run_does_not_cost_the_only_verified_backup`, `a_failed_check_of_an_unchanged_archive_keeps_its_verified_mark`, `a_changed_or_missing_archive_loses_its_verified_mark`, `an_archive_that_cannot_be_read_through_loses_its_verified_mark` |
-| F-08-1 | Key setup could not be repeated, and a finished setup could lose its key | The key is stored before the bundle is written, and a repeated setup keeps the same key | `keystore/src/custody.rs` `prepare` | `keystore` `setup_can_be_retried_after_a_stop_between_bundle_and_key`, `a_stopped_second_setup_leaves_a_bundle_the_stored_key_opens`, `a_stop_after_the_key_is_stored_loses_nothing`                                                                                     |
+| ID     | Was                                                                      | Now                                                                                                                           | Where                               | Tests                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------ | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F-07-9 | A good backup was deleted after a check that never read it               | A verified backup keeps its mark unless it is gone or changed, and a failed check never lets cleanup drop the last sound copy | `backup/src/drill.rs`               | `backup` `a_check_that_could_not_run_does_not_cost_the_only_verified_backup`, `a_failed_check_of_an_unchanged_archive_keeps_its_verified_mark`, `a_changed_or_missing_archive_loses_its_verified_mark`, `a_read_that_fails_once_does_not_cost_the_only_verified_backup`, `a_verified_backup_that_fails_a_check_does_not_cost_an_older_one`, `a_later_passing_check_clears_the_failed_one` |
+| F-08-1 | Key setup could not be repeated, and a finished setup could lose its key | The key is stored before the bundle is written, and a repeated setup keeps the same key                                       | `keystore/src/custody.rs` `prepare` | `keystore` `setup_can_be_retried_after_a_stop_between_bundle_and_key`, `a_stopped_second_setup_leaves_a_bundle_the_stored_key_opens`, `a_stop_after_the_key_is_stored_loses_nothing`, `a_key_file_left_by_a_stopped_setup_is_replaced_and_then_kept`                                                                                                                                      |

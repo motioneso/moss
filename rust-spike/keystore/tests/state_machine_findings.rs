@@ -127,7 +127,7 @@ fn a_stop_after_the_key_is_stored_loses_nothing() {
 }
 
 #[test]
-fn a_key_file_left_by_a_stopped_setup_is_reused_safely() {
+fn a_key_file_left_by_a_stopped_setup_is_replaced_and_then_kept() {
     use keystore::custody::{write_key_file, KeyFileStore, MasterKey};
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("instance");
@@ -138,12 +138,16 @@ fn a_key_file_left_by_a_stopped_setup_is_reused_safely() {
 
     // A setup that stopped after saving its key leaves a key file and no bundle.
     write_key_file(&key_file, &MasterKey::generate()).unwrap();
+    let left_over = std::fs::read(&key_file).unwrap();
     prepare_instance(&root, &mut store, "headless")
         .map(|_| ())
         .unwrap();
 
-    // A second attempt saves the same key over the existing file.
+    // With no bundle to reuse, the first attempt saves a new key over it.
     let first = std::fs::read(&key_file).unwrap();
+    assert_ne!(first, left_over);
+
+    // A second attempt saves the same key over the existing file.
     let prepared = prepare_instance(&root, &mut store, "headless").unwrap();
     assert_eq!(std::fs::read(&key_file).unwrap(), first);
     prepared

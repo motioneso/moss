@@ -171,6 +171,7 @@ pub fn backup(instance: &Path, bundle: &Bundle, pause: Option<&Path>) -> Result<
             verified_at: None,
             pinned: false,
             verify_failed: false,
+            last_check_failed: false,
         });
         Ok(())
     })?;

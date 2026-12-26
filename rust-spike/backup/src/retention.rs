@@ -1,5 +1,6 @@
 //! Which backups to keep: the newest of each of the last 7 days with a backup, the newest of
-//! each of the last 4 weeks with a backup, every pinned backup, and the newest verified one.
+//! each of the last 4 weeks with a backup, every pinned backup, the newest verified one, and the
+//! newest verified one whose last check did not fail.
 
 use std::collections::BTreeSet;
 
@@ -11,6 +12,7 @@ pub struct Candidate<'a> {
     pub created_at: u64,
     pub pinned: bool,
     pub verified: bool,
+    pub check_failed: bool,
 }
 
 /// Monday-based week number. Day 0 (1970-01-01) was a Thursday.
@@ -43,6 +45,10 @@ pub fn keep(candidates: &[Candidate]) -> BTreeSet<String> {
     if let Some(newest_verified) = order.iter().find(|c| c.verified) {
         kept.insert(newest_verified.id.to_owned());
     }
+    // A backup that failed its last check may not restore, so it cannot stand in for this one.
+    if let Some(newest_sound) = order.iter().find(|c| c.verified && !c.check_failed) {
+        kept.insert(newest_sound.id.to_owned());
+    }
     kept
 }
 
@@ -68,6 +74,7 @@ mod tests {
                 created_at: START + i as u64 * DAY + 3600,
                 pinned: false,
                 verified: false,
+                check_failed: false,
             })
             .collect();
         list.push(Candidate {
@@ -75,6 +82,7 @@ mod tests {
             created_at: START + 60 * DAY + 7200,
             pinned: false,
             verified: false,
+            check_failed: false,
         });
         list[3].pinned = true;
         list[10].verified = true;
@@ -108,10 +116,32 @@ mod tests {
                 created_at: START + i as u64 * 8 * DAY,
                 pinned: false,
                 verified: i == 0,
+                check_failed: false,
             })
             .collect();
         let kept = keep(&list);
         assert!(kept.contains(&names[0]));
         assert!(!kept.contains(&names[1]));
+    }
+
+    #[test]
+    fn a_failed_check_keeps_the_newest_sound_backup_too() {
+        let names = ids(20);
+        let list: Vec<Candidate> = (0..20)
+            .map(|i| Candidate {
+                id: &names[i],
+                created_at: START + i as u64 * 8 * DAY,
+                pinned: false,
+                verified: i < 3,
+                check_failed: i == 2,
+            })
+            .collect();
+        let kept = keep(&list);
+        assert!(kept.contains(&names[2]), "the newest verified stays");
+        assert!(
+            kept.contains(&names[1]),
+            "the newest without a failure stays"
+        );
+        assert!(!kept.contains(&names[0]));
     }
 }

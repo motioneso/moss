@@ -78,7 +78,7 @@ impl<R: Read> Read for HashingReader<R> {
 
 /// Runs the drill for backup `id` under `scratch_parent`, then marks the ledger. A failed drill
 /// marks the backup unverified. An already verified backup keeps its mark unless its archive
-/// is gone, cannot be read through or no longer matches the ledger.
+/// is gone or no longer matches the ledger, and records that its last check failed.
 pub fn verify(
     instance: &Path,
     bundle: &Bundle,
@@ -118,19 +118,21 @@ pub fn verify_inspecting(
     // These exact bytes restored before, so a failure on them says nothing about the backup.
     if result.is_ok() || !entry.verified || archive_is_bad(&instance, &entry) {
         ledger::set_verified(&instance, id, result.is_ok())?;
+    } else {
+        ledger::set_check_failed(&instance, id)?;
     }
     result
 }
 
-/// True when the archive is gone, opens but cannot be read through, or is not the recorded file.
-/// An archive that cannot be opened is not known to be bad.
+/// True when the archive is gone, or reads in full and is not the recorded file. A failed open
+/// or read can pass, so it proves nothing about the archive.
 fn archive_is_bad(instance: &Path, entry: &ledger::Entry) -> bool {
     let Ok(path) = ledger::archive_path(instance, &entry.id) else {
         return false;
     };
     match std::fs::File::open(path) {
-        Ok(mut file) => !archive::copy_hashed(&mut file, &mut io::sink())
-            .is_ok_and(|(size, sha256)| size == entry.size && sha256 == entry.sha256),
+        Ok(mut file) => archive::copy_hashed(&mut file, &mut io::sink())
+            .is_ok_and(|(size, sha256)| size != entry.size || sha256 != entry.sha256),
         Err(error) => error.kind() == io::ErrorKind::NotFound,
     }
 }
