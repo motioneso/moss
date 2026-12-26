@@ -122,9 +122,13 @@ pub fn card() -> Value {
 pub struct Fixture {
     pub host: Arc<Installer>,
     pub services: Arc<ServicePorts>,
+    // Only some of the test binaries that share this file read it.
+    #[allow(dead_code)]
     pub catalog: Arc<Catalog>,
     pub a: AccessContext,
     pub b: AccessContext,
+    // Only some of the test binaries that share this file read it.
+    #[allow(dead_code)]
     pub admin: AccessContext,
     pub _data: tempfile::TempDir,
 }

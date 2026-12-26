@@ -282,7 +282,7 @@ ok: 5 every log line goes through the redacting writer
 | Form-encoded sign-in bodies                                  | Accepted                                                                                                     | JSON only                          |
 | A body that is not a JSON object                             | Validation message per field                                                                                 | "Invalid body"                     |
 | Non-UUID admin `:id`                                         | 500                                                                                                          | 404                                |
-| First-user sign-up failure (seeded state only)               | 500, no body                                                                                                 | 422 `FAILED_TO_CREATE_USER`        |
+| First-user sign-up failure (seeded state only)               | 500, no body                                                                                                 | 500, and nothing is saved          |
 | Ending a user's sessions                                     | Two statements                                                                                               | One transaction                    |
 | Connector token payload                                      | Any JSON                                                                                                     | Text values only                   |
 | Job send                                                     | After commit                                                                                                 | Inside the request transaction     |

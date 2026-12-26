@@ -29,10 +29,15 @@ fn unavailable() -> Error {
 /// front matter counts as private.
 pub fn is_private(content: &str) -> bool {
     let text = content.strip_prefix('\u{feff}').unwrap_or(content);
-    let Some(rest) = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")) else {
+    let Some(rest) = text
+        .strip_prefix("---\n")
+        .or_else(|| text.strip_prefix("---\r\n"))
+    else {
         return false;
     };
-    let Some(end) = rest.find("\n---").or_else(|| rest.find("\n...")) else { return true };
+    let Some(end) = rest.find("\n---").or_else(|| rest.find("\n...")) else {
+        return true;
+    };
     let front = &rest[..end];
     if front.len() > 64_000 {
         return true;
@@ -47,19 +52,30 @@ pub fn is_private(content: &str) -> bool {
 }
 
 fn read_note(host: &impl Host, path: &str) -> Result<Value> {
-    host.call("vault", "notes.read", "source", json!({"path": path})).map_err(|_| unavailable())
+    host.call("vault", "notes.read", "source", json!({"path": path}))
+        .map_err(|_| unavailable())
 }
 
 pub fn candidates(host: &impl Host, request: &CandidatesRequest) -> Result<Value> {
     let limit = request.limit.unwrap_or(5).min(5);
     let found = host
-        .call("vault", "index.search", "source", json!({"query": request.query, "limit": limit}))
+        .call(
+            "vault",
+            "index.search",
+            "source",
+            json!({"query": request.query, "limit": limit}),
+        )
         .map_err(|_| unavailable())?;
     let mut out = Vec::new();
     let mut seen = Vec::new();
     for chunk in found["chunks"].as_array().cloned().unwrap_or_default() {
-        let Some(path) = chunk["sourcePath"].as_str() else { continue };
-        if !path.ends_with(".md") || path.starts_with('/') || path.split('/').any(|part| part == "..") {
+        let Some(path) = chunk["sourcePath"].as_str() else {
+            continue;
+        };
+        if !path.ends_with(".md")
+            || path.starts_with('/')
+            || path.split('/').any(|part| part == "..")
+        {
             continue;
         }
         if seen.contains(&path.to_string()) {
@@ -67,11 +83,18 @@ pub fn candidates(host: &impl Host, request: &CandidatesRequest) -> Result<Value
         }
         seen.push(path.to_string());
         let note = read_note(host, path)?;
-        let Some(content) = note["content"].as_str() else { continue };
+        let Some(content) = note["content"].as_str() else {
+            continue;
+        };
         if is_private(content) {
             continue;
         }
-        let title = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_string();
+        let title = path
+            .rsplit('/')
+            .next()
+            .unwrap_or(path)
+            .trim_end_matches(".md")
+            .to_string();
         out.push(json!({
             "index": out.len(),
             "path": path,
@@ -86,7 +109,11 @@ pub fn candidates(host: &impl Host, request: &CandidatesRequest) -> Result<Value
 }
 
 pub fn append(host: &impl Host, request: &AppendRequest) -> Result<Value> {
-    let path = if request.path == "default" { "Work mail notes.md" } else { request.path.as_str() };
+    let path = if request.path == "default" {
+        "Work mail notes.md"
+    } else {
+        request.path.as_str()
+    };
     if !path.ends_with(".md") || path.starts_with('/') || path.split('/').any(|part| part == "..") {
         return Ok(json!({"result": "unavailable"}));
     }
