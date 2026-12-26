@@ -59,7 +59,8 @@ pub fn declared_routes() -> Vec<(String, String)> {
 const RETENTION_SECONDS: u32 = 300;
 
 /// How long a stopped job waits before it runs again. A tool counts as in use for 30 minutes
-/// after its call started, so a sooner run would skip it.
+/// after its call started, so a sooner run would skip it. The queue has one delay per queue, so
+/// a job that failed for another reason waits as long.
 const RETRY_DELAY_SECONDS: u32 = 31 * 60;
 
 fn spec(name: &str, fields: BTreeMap<String, ParamSchema>) -> QueueSpec {

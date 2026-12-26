@@ -111,11 +111,11 @@ fn targets_for(row: &store::Row, op: PrepareOp) -> Vec<Tool> {
             now_ms: Utc::now().timestamp_millis(),
         })
     };
-    if op != PrepareOp::Prepare {
-        return pick(op == PrepareOp::Retry);
+    if op == PrepareOp::Retry {
+        return pick(true);
     }
-    // A plain preparation also takes up a tool whose earlier call never came back. `targets`
-    // leaves out a call that may still be running. Other failed tools wait for Try again.
+    // Every job also takes up a tool whose earlier call never came back. `targets` leaves out a
+    // call that may still be running. Other failed tools wait for Try again.
     let chosen: Vec<String> = pick(false).into_iter().map(|tool| tool.name).collect();
     pick(true)
         .into_iter()

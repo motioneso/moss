@@ -136,8 +136,8 @@ fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-/// The tools this job sorts. A plain sort also takes up a tool whose earlier call never came
-/// back, once that call can no longer be running. Every other failed tool waits for Try again.
+/// The tools this job sorts. Every job also takes up a tool whose earlier call never came back,
+/// once that call can no longer be running. Every other failed tool waits for Try again.
 fn targets_for(row: &store::Row, op: Op) -> Vec<Tool> {
     let now_ms = Utc::now().timestamp_millis();
     let abandoned = |tool: &Tool| {
@@ -159,7 +159,7 @@ fn targets_for(row: &store::Row, op: Op) -> Vec<Tool> {
     .collect();
     row.discovered_tools
         .iter()
-        .filter(|tool| chosen.contains(&tool.name) || (op == Op::Sort && abandoned(tool)))
+        .filter(|tool| chosen.contains(&tool.name) || abandoned(tool))
         .cloned()
         .collect()
 }
@@ -339,7 +339,8 @@ impl SortJobs {
         Some(with_sorted_by(results, prepared.sorted_by.as_ref()))
     }
 
-    /// Queue a sort for every connection with a tool that was never sorted. `client` is a
+    /// Queue a sort for every connection with a tool that was never sorted, and return how many
+    /// were queued. A refused one is logged and waits for the next start. `client` is a
     /// connection as the worker role, which may call the listing function.
     pub async fn sweep(
         queue: &Queue,
@@ -348,11 +349,15 @@ impl SortJobs {
         let rows = store::needing_sort(client)
             .await
             .map_err(|_| QueueError::Database)?;
+        let mut queued = 0;
         for (owner, id) in &rows {
             let owner = Uuid::parse_str(owner).map_err(|_| QueueError::InvalidPayload)?;
-            enqueue_sort(queue, owner, id, Op::Sort).await?;
+            match enqueue_sort(queue, owner, id, Op::Sort).await {
+                Ok(()) => queued += 1,
+                Err(_) => eprintln!("integrations: could not queue tool sorting for {id}"),
+            }
         }
-        Ok(rows.len())
+        Ok(queued)
     }
 
     /// The start-up sweep, on its own connection as the worker role.
