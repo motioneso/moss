@@ -74,7 +74,7 @@
 .jds-note--practical {
   padding: var(--space-3) var(--space-4);
   background: var(--sage-light);
-  border: 1px solid var(--sage);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   color: var(--accent-fg);
   font-size: var(--text-xs);

@@ -146,6 +146,7 @@
 }
 /* The headline shows without scrolling, so a tall picture is cropped. */
 .jds-story-lead__art {
+  width: 100%;
   max-height: min(26rem, 50vh);
   margin-bottom: var(--space-3);
 }
