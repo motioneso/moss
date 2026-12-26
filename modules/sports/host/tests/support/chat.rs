@@ -68,7 +68,7 @@ fn chat_source_card_passes_the_shown_compact_version_to_the_installed_tool() {
         .chat_tool_card(&access, "sports", "sports.removeSource", &parameters)
         .unwrap()
         .unwrap();
-    assert_eq!(card.title, "Action request");
+    assert_eq!(card.title, "Remove sports news source");
     assert_eq!(card.version.as_ref().unwrap().len(), 64);
     assert!(card.danger);
     w.f.rt.block_on(w.f.root.execute(
