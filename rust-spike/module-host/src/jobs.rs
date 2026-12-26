@@ -262,8 +262,8 @@ impl Ports for JobPorts {
                 let mut session = session
                     .lock()
                     .map_err(|_| anyhow::anyhow!("Database invocation busy"))?;
-                return self.runtime.block_on(session.step(scope, async |db| {
-                    in_call_transaction(db, scope, &spec, request).await
+                return self.runtime.block_on(session.step(scope, async |cx| {
+                    in_call_transaction(cx.db(), scope, &spec, request).await
                 }));
             }
         }

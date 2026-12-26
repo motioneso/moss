@@ -30,21 +30,24 @@ impl Session {
     }
     /// Runs trusted host work on the invocation's transaction, under the account's own
     /// row-secured role. A refused statement undoes only this work, so a module that handles
-    /// the refusal keeps its other writes.
-    pub(crate) async fn step<T>(
+    /// the refusal keeps its other writes. The same goes for work that waits too long for a
+    /// row another call still holds.
+    pub async fn step<T>(
         &mut self,
         scope: &CallScope,
-        work: impl AsyncFnOnce(&tokio_postgres::Client) -> Result<T>,
+        work: impl AsyncFnOnce(&DataContext) -> Result<T>,
     ) -> Result<T> {
         ensure!(!self.failed, "This database invocation already failed");
         let db = self.context.db();
         let outcome = tokio::time::timeout(scope.remaining(), async {
-            db.batch_execute("RESET ROLE; SAVEPOINT host_step").await?;
-            let result = work(db).await;
+            db.batch_execute("RESET ROLE; SAVEPOINT host_step; SET LOCAL lock_timeout = '5s'")
+                .await?;
+            let result = work(&self.context).await;
             if result.is_err() {
                 db.batch_execute("ROLLBACK TO SAVEPOINT host_step").await?;
             }
-            db.batch_execute("RELEASE SAVEPOINT host_step").await?;
+            db.batch_execute("RELEASE SAVEPOINT host_step; SET LOCAL lock_timeout TO DEFAULT")
+                .await?;
             Ok::<_, anyhow::Error>(result)
         })
         .await
@@ -105,7 +108,7 @@ pub fn join_call_session(
 
 /// Returns the invocation's transaction only when it is already open. An open transaction
 /// always belongs to a `TransactionalDatabasePorts` that will commit it or roll it back.
-pub(crate) fn open_call_session(scope: &CallScope) -> Result<Option<SharedSession>> {
+pub fn open_call_session(scope: &CallScope) -> Result<Option<SharedSession>> {
     Ok(registry()
         .lock()
         .map_err(|_| anyhow::anyhow!("Database sessions busy"))?
