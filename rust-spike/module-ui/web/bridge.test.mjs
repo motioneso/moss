@@ -150,7 +150,7 @@ test("the guest reports a dialog once when it opens and once when it closes", as
 test("an async theme callback replies with its value, not a promise", async () => {
   const s = setup({ theme: async () => ({ theme: "sage", displayName: "Ben" }) });
   s.send({ type: "theme" });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await until(() => s.replies.at(-1)?.id === "one");
   assert.deepEqual(s.replies.at(-1), {
     channel: "moss.module.v1",
     id: "one",
