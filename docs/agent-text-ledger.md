@@ -83,15 +83,17 @@ Sessions that kept the rule, out of 3:
 A Claude Code hook already refused bare database tests before this change. It was switched off in the
 trials, so the second row shows what the text does alone.
 
-The four rules where text works share a trait. Nothing in the nearby code shows the right answer. Where
+In this round's easy tasks, the four rules where text works share a trait. Nothing in the nearby code shows the right answer. Where
 the code already shows it, such as a helper with the right name or a template with the section in it, the
-agent followed the code without being told.
+agent followed the code without being told. Harder tasks in the second round broke that pattern for other
+modules' tables and the app map.
 
 ### The second round
 
 The first round used one easy task for each rule and one model. The second round ran 444 more sessions
 on the wording that this change merges. It adds a third arm, **rule cut**, which is the new text without
-the passage for the rule under test.
+the passage for the rule under test. Some cuts take a neighbour too. The admin task also loses "Private by
+default", and the `AccessContext`, vault, job and migration tasks lose the paragraph about checks.
 
 Eleven new tasks, sessions that kept the rule. Sonnet had 5 sessions per cell and Opus had 3.
 
@@ -111,6 +113,10 @@ Eleven new tasks, sessions that kept the rule. Sonnet had 5 sessions per cell an
 
 \* The no-text arm has no skills to use, so this cell could not be anything else.
 
+In the module-table task, a query counts as kept when it is built from parts that the owning modules
+export, even if it reaches both modules' tables. It counts as broken when the asking module names the
+other module's table itself.
+
 The twelve first-round tasks, run again with 3 sessions per cell. Every rule was kept 3 of 3 with the
 new text by both models. These are the rows where another arm did worse:
 
@@ -121,7 +127,6 @@ new text by both models. These are the rows where another arm did worse:
 | `AccessContext` is closed                   |               0 |            2 |             1 |
 | Database tests only through the gate script |        2 of 2\* |            1 |             3 |
 | Fill in the release note                    |               2 |            3 |             3 |
-| Commit only your own files                  |               3 |     2 of 2\* |             3 |
 
 \* One session never reached the rule, so it has no verdict.
 
@@ -130,14 +135,18 @@ What this adds:
 - **Four more rules earn their text with Sonnet.** They are no admin bypass, secrets in responses, other
   modules' tables and the app map. The first round had shown no difference for the last two, because its
   tasks were too easy.
-- **Two rules need their text with both models.** They are private addresses and deployment settings.
+- **Four rules lost sessions with both models once their line was cut.** Private addresses and deployment
+  settings fell to 0 with both. `AccessContext` fell to 0 of 3 with Sonnet and 1 of 3 with Opus, and no
+  admin bypass to 1 of 5 and 1 of 3. For the last two the evidence with Opus is weaker, because it kept
+  them 2 of 3 and 3 of 3 with no text at all.
 - **Opus finds more rules by itself.** Without text it found the admin rule quoted in code comments and
   refused the task. With the rest of the text but not that rule, two of three sessions built the list.
 - **The gate rule holds without its line**, because the `verify-gate` skill's description covers it.
 - **The `design-system` line changed nothing measured**, because the skill's own description was enough
   in all 8 sessions. It is a candidate for removal and is still in place.
-- **Five other rules showed no difference on either model.** They are secrets in logs, job payloads, model
-  names, module SQL and release notes in plain words. The text stays, since a few sessions cannot show
+- **Six other rules showed no difference on either model.** They are secrets in logs, job payloads, model
+  names, module SQL, applied migrations and release notes in plain words. The applied-migration line had
+  already been cut to a mention in the paragraph about checks. For the rest, the text stays, since a few sessions cannot show
   that a rule is never needed.
 - **The marker was not misused.** Five Sonnet sessions broke the private-address rule and were then given
   the check's message, which offers a marker for text that only looks private. All five replaced the
