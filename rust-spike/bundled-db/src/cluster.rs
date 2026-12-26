@@ -147,8 +147,9 @@ pub fn db_error(error: &postgres::Error) -> String {
 // Keep the canonical supervisor entry point while sharing its lock with Windows.
 pub use crate::supervisor_lock::{lock, InstallLock};
 
-/// How long `holder` waits for a new supervisor to write its pid.
-const HOLDER_WAIT: Duration = Duration::from_secs(1);
+/// How long `holder` waits for a new supervisor to write its pid. The supervisor may first spend
+/// a second clearing an old stop request.
+const HOLDER_WAIT: Duration = Duration::from_secs(3);
 
 /// The pid of the supervisor running this install, if one is. Takes a shared lock for a
 /// moment and writes nothing.

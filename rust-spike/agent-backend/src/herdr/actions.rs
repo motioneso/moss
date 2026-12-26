@@ -20,7 +20,9 @@ pub struct HttpActions {
 fn dechunk(mut b: &[u8]) -> Vec<u8> {
     let mut out = vec![];
     loop {
-        let Some(i) = b.windows(2).position(|w| w == b"\r\n") else { break };
+        let Some(i) = b.windows(2).position(|w| w == b"\r\n") else {
+            break;
+        };
         let n = usize::from_str_radix(String::from_utf8_lossy(&b[..i]).trim(), 16).unwrap_or(0);
         if n == 0 || b.len() < i + 2 + n {
             break;
@@ -32,7 +34,12 @@ fn dechunk(mut b: &[u8]) -> Vec<u8> {
 }
 
 impl HttpActions {
-    async fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Vec<u8>), BackendError> {
+    async fn call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, Vec<u8>), BackendError> {
         let mut s = tokio::net::TcpStream::connect(("127.0.0.1", self.port))
             .await
             .map_err(|_| BackendError::Down)?;
@@ -43,14 +50,29 @@ impl HttpActions {
             self.token.expose(),
             payload.len()
         );
-        s.write_all(req.as_bytes()).await.map_err(|_| BackendError::Down)?;
+        s.write_all(req.as_bytes())
+            .await
+            .map_err(|_| BackendError::Down)?;
         let mut buf = vec![];
-        s.read_to_end(&mut buf).await.map_err(|_| BackendError::Down)?;
-        let split = buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or(BackendError::Down)?;
+        s.read_to_end(&mut buf)
+            .await
+            .map_err(|_| BackendError::Down)?;
+        let split = buf
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or(BackendError::Down)?;
         let head = String::from_utf8_lossy(&buf[..split]).to_lowercase();
-        let code: u16 = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).ok_or(BackendError::Down)?;
+        let code: u16 = head
+            .split_whitespace()
+            .nth(1)
+            .and_then(|c| c.parse().ok())
+            .ok_or(BackendError::Down)?;
         let rest = &buf[split + 4..];
-        let body = if head.contains("transfer-encoding: chunked") { dechunk(rest) } else { rest.to_vec() };
+        let body = if head.contains("transfer-encoding: chunked") {
+            dechunk(rest)
+        } else {
+            rest.to_vec()
+        };
         Ok((code, body))
     }
 }
@@ -61,7 +83,10 @@ impl Actions for HttpActions {
         let (code, out) = self.call("POST", "/api/action", Some(&body)).await?;
         let v: Value = serde_json::from_slice(&out).unwrap_or(Value::Null);
         if !(200..300).contains(&code) {
-            let why = v.get("error").and_then(Value::as_str).unwrap_or("the service refused it");
+            let why = v
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("the service refused it");
             return Err(BackendError::Refused(why.to_string()));
         }
         if let Some(e) = v.get("error").and_then(Value::as_str) {
