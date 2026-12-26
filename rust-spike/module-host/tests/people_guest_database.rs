@@ -52,7 +52,36 @@ fn merge_with_many_links(
         i64::from(count),
         "The kept person holds each source once"
     );
-    println!("PASS compiled People merge with {count} links, one of them shared");
+    for (primary, secondary, reason) in [
+        (kept, kept, "A person cannot be merged into themselves."),
+        (
+            gone,
+            kept,
+            "One of these people was already merged into someone else.",
+        ),
+    ] {
+        let reply = route(
+            &json!({"method":"POST","path":"/people/:id/merge","params":{"id":primary},"query":{},"body":{"secondaryPersonId":secondary}}),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&reply).unwrap(),
+            json!({"status":409,"body":{"error":reason}})
+        );
+    }
+    let kept_status: String = rt.block_on(async {
+        db.query_one(
+            "SELECT status FROM app.person_context_people WHERE id=$1",
+            &[&kept],
+        )
+        .await
+        .unwrap()
+        .get(0)
+    });
+    assert_eq!(kept_status, "active", "A refused merge hides no one");
+    println!(
+        "PASS compiled People merge with {count} links, one of them shared, and two refused merges"
+    );
 }
 
 #[test]
