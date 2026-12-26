@@ -837,7 +837,7 @@ impl State {
 fn resumable(record: &Record, program: &Path) -> bool {
     record.confirmed
         && record.rule.token.is_some()
-        && !(record.preexisting && !record.mac_disabled)
+        && (!record.preexisting || record.mac_disabled)
         && record.rule.program == program
 }
 
@@ -1183,7 +1183,7 @@ impl Firewall {
                     stored.entry_added = Some(!preexisting);
                 }
                 let mac_disabled = if this_os() == Os::Mac && preexisting {
-                    mac_enabled().ok_or(Refusal::Failed)? == false
+                    !mac_enabled().ok_or(Refusal::Failed)?
                 } else {
                     false
                 };
@@ -1500,6 +1500,127 @@ fn wait(mut command: Command, expected: Option<String>) -> Result<bool, Refusal>
         },
         Some(126 | 127) => Err(Refusal::Declined),
         _ => Err(Refusal::Unknown),
+    }
+}
+
+/// True on Linux when neither ufw nor firewalld is usable, so sharing cannot be opened safely.
+pub fn manager_missing() -> bool {
+    this_os() == Os::Linux && detect_linux() == Linux::Nothing
+}
+
+/// The `firewall-rule` and `firewall-close` commands of the server program. `firewall-rule
+/// add|remove` changes the operating system rule and runs with the owner's approval from the
+/// system prompt. `firewall-close --instance FOLDER` removes the rule an instance left open, for
+/// uninstall. Returns the process exit code.
+pub fn command(args: &[String]) -> i32 {
+    let word = args.first().map(String::as_str);
+    if word == Some("firewall-close") {
+        let folder = match (args.get(1).map(String::as_str), args.get(2)) {
+            (Some("--instance"), Some(folder)) => PathBuf::from(folder),
+            _ => return 2,
+        };
+        let Ok(program) = std::env::current_exe() else {
+            return EXIT_FAILED;
+        };
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return EXIT_FAILED;
+        };
+        return match runtime.block_on(Firewall::new(&folder, program).close()) {
+            Ok(()) => 0,
+            Err(_) => EXIT_FAILED,
+        };
+    }
+    let action = match args.get(1).map(String::as_str) {
+        Some("add") => Action::Add,
+        Some("remove") => Action::Remove,
+        Some("check") => Action::Check,
+        _ => return 2,
+    };
+    let (mut name, mut port, mut program, mut zone) = (None, None, None, None);
+    let (mut token, mut manager, mut service, mut entry_added) = (None, None, None, None);
+    let mut rest = args.iter().skip(2);
+    while let Some(flag) = rest.next() {
+        let Some(value) = rest.next() else { return 2 };
+        match flag.as_str() {
+            "--name" => name = Some(value.clone()),
+            "--port" => port = value.parse::<u16>().ok(),
+            "--program" => program = Some(PathBuf::from(value)),
+            "--zone" => zone = Some(value.clone()),
+            "--token" => token = Some(value.clone()),
+            "--manager" => manager = Some(value.clone()),
+            "--service" => service = Some(value.clone()),
+            "--entry-added" => entry_added = value.parse::<bool>().ok(),
+            _ => return 2,
+        }
+    }
+    let (Some(name), Some(port), Some(program)) = (name, port, program) else {
+        return 2;
+    };
+    // Opening/checking remains bound to this executable. Cleanup may target a retained
+    // version in this installation only; the live ownership marker is still mandatory.
+    let Ok(current) = std::env::current_exe() else {
+        return EXIT_FAILED;
+    };
+    if !program_for_action(action, &program, &current) {
+        return EXIT_FAILED;
+    }
+    let rule = Rule {
+        name,
+        port,
+        program,
+        zone,
+        token,
+        manager,
+        service,
+        entry_added,
+    };
+    let result = if action == Action::Check {
+        rule.check().and_then(|_| {
+            if this_os() == Os::Mac
+                && rule.entry_added == Some(false)
+                && mac_enabled() == Some(false)
+            {
+                return Ok(false);
+            }
+            let linux = match rule.manager.as_deref() {
+                Some("ufw") => Linux::Ufw,
+                Some("firewalld") => Linux::Firewalld,
+                _ => Linux::Nothing,
+            };
+            if owned(this_os(), linux, &rule)?
+                && exists(this_os(), linux, &rule) == Some(true)
+                && (linux != Linux::Firewalld
+                    || firewalld_halves(&rule).is_some_and(|(_, live)| live))
+            {
+                Ok(false)
+            } else {
+                Err("The firewall could not be confirmed")
+            }
+        })
+    } else {
+        apply(action, &rule)
+    };
+    match result {
+        Ok(true) => EXIT_ALREADY,
+        Ok(false) => {
+            if action != Action::Remove {
+                println!("{}", confirmation(&rule));
+            }
+            0
+        }
+        Err(reason) => {
+            eprintln!("moss-server: {reason}");
+            match reason {
+                STUCK => EXIT_STUCK,
+                FOREIGN => EXIT_FOREIGN,
+                NO_MANAGER => EXIT_NO_MANAGER,
+                SERVICE_UNAVAILABLE => EXIT_SERVICE_UNAVAILABLE,
+                _ => EXIT_FAILED,
+            }
+        }
     }
 }
 
@@ -2278,127 +2399,6 @@ mod tests {
                 .collect();
             assert_eq!(command.get_program(), "pkexec");
             assert_eq!(args[0], "--disable-internal-agent");
-        }
-    }
-}
-
-/// The `firewall-rule` and `firewall-close` commands of the server program. `firewall-rule
-/// add|remove` changes the operating system rule and runs with the owner's approval from the
-/// system prompt. `firewall-close --instance FOLDER` removes the rule an instance left open, for
-/// uninstall. Returns the process exit code.
-/// True on Linux when neither ufw nor firewalld is usable, so sharing cannot be opened safely.
-pub fn manager_missing() -> bool {
-    this_os() == Os::Linux && detect_linux() == Linux::Nothing
-}
-
-pub fn command(args: &[String]) -> i32 {
-    let word = args.first().map(String::as_str);
-    if word == Some("firewall-close") {
-        let folder = match (args.get(1).map(String::as_str), args.get(2)) {
-            (Some("--instance"), Some(folder)) => PathBuf::from(folder),
-            _ => return 2,
-        };
-        let Ok(program) = std::env::current_exe() else {
-            return EXIT_FAILED;
-        };
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        else {
-            return EXIT_FAILED;
-        };
-        return match runtime.block_on(Firewall::new(&folder, program).close()) {
-            Ok(()) => 0,
-            Err(_) => EXIT_FAILED,
-        };
-    }
-    let action = match args.get(1).map(String::as_str) {
-        Some("add") => Action::Add,
-        Some("remove") => Action::Remove,
-        Some("check") => Action::Check,
-        _ => return 2,
-    };
-    let (mut name, mut port, mut program, mut zone) = (None, None, None, None);
-    let (mut token, mut manager, mut service, mut entry_added) = (None, None, None, None);
-    let mut rest = args.iter().skip(2);
-    while let Some(flag) = rest.next() {
-        let Some(value) = rest.next() else { return 2 };
-        match flag.as_str() {
-            "--name" => name = Some(value.clone()),
-            "--port" => port = value.parse::<u16>().ok(),
-            "--program" => program = Some(PathBuf::from(value)),
-            "--zone" => zone = Some(value.clone()),
-            "--token" => token = Some(value.clone()),
-            "--manager" => manager = Some(value.clone()),
-            "--service" => service = Some(value.clone()),
-            "--entry-added" => entry_added = value.parse::<bool>().ok(),
-            _ => return 2,
-        }
-    }
-    let (Some(name), Some(port), Some(program)) = (name, port, program) else {
-        return 2;
-    };
-    // Opening/checking remains bound to this executable. Cleanup may target a retained
-    // version in this installation only; the live ownership marker is still mandatory.
-    let Ok(current) = std::env::current_exe() else {
-        return EXIT_FAILED;
-    };
-    if !program_for_action(action, &program, &current) {
-        return EXIT_FAILED;
-    }
-    let rule = Rule {
-        name,
-        port,
-        program,
-        zone,
-        token,
-        manager,
-        service,
-        entry_added,
-    };
-    let result = if action == Action::Check {
-        rule.check().and_then(|_| {
-            if this_os() == Os::Mac
-                && rule.entry_added == Some(false)
-                && mac_enabled() == Some(false)
-            {
-                return Ok(false);
-            }
-            let linux = match rule.manager.as_deref() {
-                Some("ufw") => Linux::Ufw,
-                Some("firewalld") => Linux::Firewalld,
-                _ => Linux::Nothing,
-            };
-            if owned(this_os(), linux, &rule)?
-                && exists(this_os(), linux, &rule) == Some(true)
-                && (linux != Linux::Firewalld
-                    || firewalld_halves(&rule).is_some_and(|(_, live)| live))
-            {
-                Ok(false)
-            } else {
-                Err("The firewall could not be confirmed")
-            }
-        })
-    } else {
-        apply(action, &rule)
-    };
-    match result {
-        Ok(true) => EXIT_ALREADY,
-        Ok(false) => {
-            if action != Action::Remove {
-                println!("{}", confirmation(&rule));
-            }
-            0
-        }
-        Err(reason) => {
-            eprintln!("moss-server: {reason}");
-            match reason {
-                STUCK => EXIT_STUCK,
-                FOREIGN => EXIT_FOREIGN,
-                NO_MANAGER => EXIT_NO_MANAGER,
-                SERVICE_UNAVAILABLE => EXIT_SERVICE_UNAVAILABLE,
-                _ => EXIT_FAILED,
-            }
         }
     }
 }

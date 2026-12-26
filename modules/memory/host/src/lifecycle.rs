@@ -12,18 +12,26 @@ use serde_json::{json, Value};
 const NOT_FOUND: &str = "Memory fact not found";
 const RECORDING_CHANGED: &str =
     "This recording's memory has changed or is being removed; refresh its saved state before continuing";
+const REPLACED: &str =
+    "This memory was already replaced. Open Memory again to see what is saved now.";
 
 fn refused(status: u16, message: &str) -> Value {
     json!({"refused": {"status": status, "message": message}})
 }
 
 fn id_of(p: &Value) -> Result<&str> {
-    p["factId"].as_str().ok_or_else(|| anyhow!("Missing factId"))
+    p["factId"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Missing factId"))
 }
 
 struct Existing {
     group: Option<String>,
-    superseded_by: Option<String>,
+    /// A replaced fact never becomes live again. Deleting its replacement clears the link, so
+    /// the status counts too.
+    replaced: bool,
+    /// The replacement is still saved.
+    linked: bool,
 }
 
 /// Locks the fact's whole conflict group first (see `lock_family`), then reads the fact.
@@ -32,7 +40,9 @@ async fn existing(cx: &DataContext, id: &str) -> Result<Option<Existing>> {
     Ok(cx
         .db()
         .query_opt(
-            "SELECT conflict_group_id::text, superseded_by_fact_id::text
+            "SELECT conflict_group_id::text,
+                    status = 'superseded' OR superseded_by_fact_id IS NOT NULL,
+                    superseded_by_fact_id IS NOT NULL
              FROM app.memory_facts
              WHERE owner_user_id = app.current_actor_user_id() AND id = $1::text::uuid
              FOR UPDATE",
@@ -41,7 +51,8 @@ async fn existing(cx: &DataContext, id: &str) -> Result<Option<Existing>> {
         .await?
         .map(|row| Existing {
             group: row.get(0),
-            superseded_by: row.get(1),
+            replaced: row.get(1),
+            linked: row.get(2),
         }))
 }
 
@@ -140,7 +151,11 @@ async fn pin(cx: &DataContext, p: &Value) -> Result<Value> {
             &[&id_of(p)?, &pinned],
         )
         .await?;
-    Ok(if changed == 0 { refused(404, NOT_FOUND) } else { json!({"ok": true}) })
+    Ok(if changed == 0 {
+        refused(404, NOT_FOUND)
+    } else {
+        json!({"ok": true})
+    })
 }
 
 async fn supersede(cx: &DataContext, p: &Value) -> Result<Value> {
@@ -167,17 +182,28 @@ async fn supersede(cx: &DataContext, p: &Value) -> Result<Value> {
 
 async fn set_status(cx: &DataContext, p: &Value) -> Result<Value> {
     let id = id_of(p)?;
-    let status = p["status"].as_str().ok_or_else(|| anyhow!("Missing status"))?;
+    let status = p["status"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Missing status"))?;
     let Some(found) = existing(cx, id).await? else {
         return Ok(refused(404, NOT_FOUND));
     };
-    if found.group.is_some() {
-        return Ok(refused(400, "conflict-group memory must be resolved with confirm or correct"));
-    }
-    if found.superseded_by.is_some() && status == "active" {
+    if found.replaced {
+        if matches!(status, "active" | "stale") {
+            return Ok(refused(
+                400,
+                "Cannot reactivate a superseded memory record; create a new fact instead",
+            ));
+        }
+
+        // Without a link, `superseded` is the only record that the fact was replaced.
+        if found.group.is_some() || !found.linked {
+            return Ok(refused(409, REPLACED));
+        }
+    } else if found.group.is_some() {
         return Ok(refused(
             400,
-            "Cannot reactivate a superseded memory record; create a new fact instead",
+            "conflict-group memory must be resolved with confirm or correct",
         ));
     }
     if recording_managed(cx, id).await? {
@@ -194,7 +220,11 @@ async fn set_status(cx: &DataContext, p: &Value) -> Result<Value> {
             &[&id, &status],
         )
         .await?;
-    let search = if matches!(status, "expired" | "rejected") { "inactive" } else { "active" };
+    let search = if matches!(status, "expired" | "rejected") {
+        "inactive"
+    } else {
+        "active"
+    };
     document_status(cx, &[id.to_owned()], search).await?;
     Ok(json!({"fact": fact(cx, id).await?}))
 }
@@ -231,6 +261,9 @@ async fn confirm(cx: &DataContext, p: &Value) -> Result<Value> {
     };
     if recording_managed(cx, id).await? {
         return Ok(refused(409, RECORDING_CHANGED));
+    }
+    if found.replaced {
+        return Ok(refused(409, REPLACED));
     }
     if let Some(group) = &found.group {
         let siblings = group_ids(cx, group, Some(id)).await?;
@@ -270,12 +303,17 @@ async fn first_episode(cx: &DataContext, id: &str) -> Result<Option<String>> {
 
 async fn correct(cx: &DataContext, p: &Value) -> Result<Value> {
     let id = id_of(p)?;
-    let replacement = p["replacementText"].as_str().ok_or_else(|| anyhow!("Missing replacementText"))?;
+    let replacement = p["replacementText"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Missing replacementText"))?;
     let Some(found) = existing(cx, id).await? else {
         return Ok(refused(404, NOT_FOUND));
     };
     if recording_managed(cx, id).await? {
         return Ok(refused(409, RECORDING_CHANGED));
+    }
+    if found.replaced {
+        return Ok(refused(409, REPLACED));
     }
     let created = cx
         .db()
@@ -340,12 +378,16 @@ async fn correct(cx: &DataContext, p: &Value) -> Result<Value> {
         )
         .await?
         .map(|row| row.get(0));
-    let search = [subject_name.as_deref(), Some(predicate.as_str()), Some(replacement)]
-        .into_iter()
-        .flatten()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let search = [
+        subject_name.as_deref(),
+        Some(predicate.as_str()),
+        Some(replacement),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" ");
     upsert_document(cx, "fact", &new_id, &search).await?;
     let mut replaced = vec![id.to_owned()];
     if let Some(group) = &found.group {
@@ -398,6 +440,20 @@ async fn remove(cx: &DataContext, id: &str, xmin: Option<&str>) -> Result<bool> 
         release_sole_sibling(cx, group, id).await?;
     }
     document_status(cx, &[id.to_owned()], "inactive").await?;
+
+    // The delete clears the link on every retired fact this one replaced, so their status must
+    // say it. Matching `superseded` rows too makes this wait for a status change in progress.
+    cx.db()
+        .execute(
+            "UPDATE app.memory_facts
+             SET status = 'superseded',
+                 updated_at = CASE WHEN status = 'superseded' THEN updated_at ELSE now() END
+             WHERE owner_user_id = app.current_actor_user_id()
+               AND superseded_by_fact_id = $1::text::uuid
+               AND status IN ('superseded', 'expired', 'rejected')",
+            &[&id],
+        )
+        .await?;
     let deleted = cx
         .db()
         .execute(
@@ -442,7 +498,9 @@ const TARGET: &str = "SELECT
 async fn target(cx: &DataContext, p: &Value) -> Result<Value> {
     let row = cx.db().query_opt(TARGET, &[&id_of(p)?]).await?;
     Ok(match row {
-        Some(row) => json!({"target": {"label": row.get::<_, String>(0), "version": row.get::<_, String>(1)}}),
+        Some(row) => {
+            json!({"target": {"label": row.get::<_, String>(0), "version": row.get::<_, String>(1)}})
+        }
         None => json!({"target": null}),
     })
 }
@@ -451,15 +509,20 @@ async fn target(cx: &DataContext, p: &Value) -> Result<Value> {
 /// locked while the version is re-read, so nothing changes between the check and the delete.
 async fn forget_approved(cx: &DataContext, p: &Value) -> Result<Value> {
     let id = id_of(p)?;
-    let approved = p["version"].as_str().ok_or_else(|| anyhow!("Missing version"))?;
+    let approved = p["version"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Missing version"))?;
     let Some(row) = cx.db().query_opt(TARGET, &[&id]).await? else {
         return Ok(json!({"deleted": false}));
     };
     lock_family(cx, id).await?;
-    let entities: Vec<String> = [row.get::<_, Option<String>>(3), row.get::<_, Option<String>>(4)]
-        .into_iter()
-        .flatten()
-        .collect();
+    let entities: Vec<String> = [
+        row.get::<_, Option<String>>(3),
+        row.get::<_, Option<String>>(4),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     cx.db()
         .execute(
             "SELECT 1 FROM app.memory_entities

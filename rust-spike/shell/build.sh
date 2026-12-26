@@ -33,7 +33,32 @@ python3 assets/build-assets.py "$web"
 python3 ../module-ui/build-assets.py "$web/module-shared"
 cp assets/index.html "$web/index.html"
 cargo build --release --quiet -p moss-server -p moss-app -p moss-launcher
+# Every package in the compiled bundle must be inside the server, or first-start installs do nothing.
+for digest in $(grep -o 'packages/[0-9a-f]\{64\}' "$MOSS_COMPILED_BUNDLE" | sed 's|packages/||' | sort -u); do
+  grep -q -a -F "$digest" "$CARGO_TARGET_DIR/release/moss-server" || { echo "moss-server lacks bundled package $digest" >&2; exit 1; }
+done
 cp "$CARGO_TARGET_DIR/release/moss-server" "$CARGO_TARGET_DIR/release/moss-app" "$CARGO_TARGET_DIR/release/moss-launcher" "$out/"
+PYTHONDONTWRITEBYTECODE=1 python3 tools/build-source-pack.py --out "$out/source.pack"
+# The chat runner and the programs it launches. On Windows the runner and gateway are built
+# by windows-packages/ci-build.ps1; on macOS and Windows there is no confinement helper yet
+# (moss-confine is Linux Landlock only and exits 126 on other OSes).
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  Darwin)
+    (cd ../agents && cargo build --locked --release --quiet --bin moss-runner --bin moss-tool-gateway)
+    for program in moss-runner moss-tool-gateway; do
+      cp "$CARGO_TARGET_DIR/release/$program" "$out/" 2>/dev/null \
+        || cp ../agents/target/release/$program "$out/"
+    done
+    ;;
+  *)
+    (cd ../agents && cargo build --locked --release --quiet --bin moss-runner --bin moss-tool-gateway --bin moss-confine)
+    for program in moss-runner moss-tool-gateway moss-confine; do
+      cp "$CARGO_TARGET_DIR/release/$program" "$out/" 2>/dev/null \
+        || cp ../agents/target/release/$program "$out/"
+    done
+    ;;
+esac
 # The database supervisor the app uses to set up a local server (unix only).
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) ;;
