@@ -359,7 +359,7 @@ impl Runner {
         }
         if setup.kind == AgentKind::OpenCode {
             let mark = |folder: &Path| {
-                crate::opencode_folder::mark_installed(folder, &base).map_err(RunnerError::Folders)
+                crate::opencode_folder::mark_installed(folder).map_err(RunnerError::Folders)
             };
             mark(&f.agent_home.join("opencode"))?;
 

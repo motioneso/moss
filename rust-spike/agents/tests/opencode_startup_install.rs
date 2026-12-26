@@ -31,16 +31,21 @@ def folders():
             at = os.path.dirname(at)
     yield os.path.join(os.environ["HOME"], ".opencode")
 
+def read(folder, name):
+    try:
+        return json.load(open(os.path.join(folder, name)))
+    except OSError:
+        return {}
+
 def installs(folder):
     if not os.access(folder, os.W_OK):
         return False
     if not os.path.exists(os.path.join(folder, "node_modules")):
         return True
-    try:
-        lock = json.load(open(os.path.join(folder, "package-lock.json")))
-    except OSError:
-        return True
-    return PLUGIN not in lock.get("packages", {}).get("", {}).get("dependencies", {})
+    package, lock = read(folder, "package.json"), read(folder, "package-lock.json")
+    groups = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+    wanted = {PLUGIN}.union(*(package.get(g, {}) for g in groups))
+    return not wanted <= set(lock.get("packages", {}).get("", {}).get("dependencies", {}))
 
 os.makedirs(os.path.join(os.environ["XDG_CONFIG_HOME"], "opencode"), exist_ok=True)
 installing = [f for f in folders() if installs(f)]
@@ -118,6 +123,17 @@ async fn a_new_account_is_not_stalled_by_the_install() {
 async fn an_account_with_a_half_finished_install_is_not_stalled() {
     second_turn_ends(|_, account, _| {
         std::fs::create_dir_all(account.join("agent-home/opencode/node_modules/effect")).unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_account_that_names_other_packages_is_not_stalled() {
+    second_turn_ends(|_, account, _| {
+        let folder = account.join("agent-home/opencode");
+        std::fs::create_dir_all(&folder).unwrap();
+        let package = r#"{"dependencies":{"left-pad":"1.0.0"},"devDependencies":{"zod":"4"}}"#;
+        std::fs::write(folder.join("package.json"), package).unwrap();
     })
     .await;
 }
