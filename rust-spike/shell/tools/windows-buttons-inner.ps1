@@ -193,9 +193,19 @@ function Wait-Screen($want, $seconds = 90) {
 function Click($label) {
     if ($script:mode -eq 'uia') { Uia-Click $label; Log "pressed '$label' through accessibility"; return }
     $find = "(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(`"$label`")); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()"
-    $box = Eval $find
-    for ($i = 0; $i -lt 40 -and -not $box; $i++) { Start-Sleep -Milliseconds 500; $box = Eval $find }
+    # The window can still be sizing itself and loading styles, so press only once the button rests.
+    $box = $null
+    $rested = 0
+    for ($i = 0; $i -lt 80 -and $rested -lt 2; $i++) {
+        $last = $box
+        $box = Eval $find
+        if ($box -and $last -and $box.x -eq $last.x -and $box.y -eq $last.y) { $rested++ } else { $rested = 0 }
+        if ($rested -lt 2) { Start-Sleep -Milliseconds 250 }
+    }
     if (-not $box) { throw "no button labelled '$label' on screen '$(Screen)'" }
+    if ($rested -lt 2) { throw "button '$label' never stopped moving on screen '$(Screen)'" }
+    $under = Eval "(() => { const n = document.elementFromPoint($($box.x), $($box.y)); return n ? (n.closest('button') || n).textContent.trim().slice(0, 40) : ''; })()"
+    Log "button '$label' rests at $($box.x),$($box.y); under the pointer: '$under'"
     foreach ($type in 'mouseMoved', 'mousePressed', 'mouseReleased') {
         $null = Cdp 'Input.dispatchMouseEvent' @{ type = $type; x = $box.x; y = $box.y; button = 'left'; clickCount = 1 }
     }
