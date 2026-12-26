@@ -106,7 +106,7 @@ async fn refused_sign_up(root: &Client, server: &Router, table: &str, email: &st
 
 /// F-10-2: a sign-up cut off while the account waits for its role must not hold the email.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "F-10-2: fails while the bug exists"]
+#[ignore = "needs the gate database"]
 async fn sign_up_cut_off_half_way_can_be_tried_again() {
     let root = root().await;
     // Sign-ups are open, so an owner made by another proof does not refuse this one.
@@ -159,7 +159,7 @@ async fn sign_up_cut_off_half_way_can_be_tried_again() {
 
 /// F-10-1: a first sign-up that fails while saving the password must leave a way in.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "F-10-1: fails while the bug exists"]
+#[ignore = "needs the gate database"]
 async fn a_failed_first_sign_up_leaves_a_way_to_become_the_owner() {
     let root = root().await;
     let server = server().await;

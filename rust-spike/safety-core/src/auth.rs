@@ -27,6 +27,7 @@ use rand::Rng;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
+use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client, Row};
 use uuid::Uuid;
 
@@ -449,33 +450,6 @@ async fn user_by_email(auth: &Database, email: &str) -> Result<Option<AuthUser>,
         .map(AuthUser::from_row))
 }
 
-async fn insert_user(
-    auth: &Database,
-    name: &str,
-    email: &str,
-    image: Option<&str>,
-) -> Result<AuthUser, ApiError> {
-    let client = auth_client(auth).await?;
-    let sql = format!(
-        "INSERT INTO app.users \
-           (id, name, email, email_verified, image, created_at, updated_at, is_instance_admin, \
-            status) \
-         VALUES ($1, $2, $3, false, $4, $5, $5, false, 'pending') RETURNING {AUTH_USER_FIELDS}"
-    );
-    let row = client
-        .query_one(&sql, &[&Uuid::new_v4(), &name, &email, &image, &Utc::now()])
-        .await?;
-    Ok(AuthUser::from_row(&row))
-}
-
-async fn delete_user(auth: &Database, user_id: Uuid) -> Result<(), ApiError> {
-    let client = auth_client(auth).await?;
-    client
-        .execute("DELETE FROM app.users WHERE id = $1", &[&user_id])
-        .await?;
-    Ok(())
-}
-
 /// Removes a sign-up that is still waiting for approval. The status test is in the statement,
 /// so an account approved meanwhile is never removed. A pending account cannot sign in, so it
 /// holds no data beyond its user, credential and session rows, which cascade.
@@ -488,25 +462,6 @@ pub(crate) async fn delete_pending_user(auth: &Database, user_id: Uuid) -> Resul
         )
         .await?;
     Ok(removed > 0)
-}
-
-async fn insert_credential(auth: &Database, user_id: Uuid, hash: &str) -> Result<(), ApiError> {
-    let client = auth_client(auth).await?;
-    client
-        .execute(
-            "INSERT INTO app.auth_accounts \
-               (id, account_id, provider_id, user_id, password, created_at, updated_at) \
-             VALUES ($1, $2, 'credential', $3, $4, $5, $5)",
-            &[
-                &Uuid::new_v4(),
-                &user_id.to_string(),
-                &user_id,
-                &hash,
-                &Utc::now(),
-            ],
-        )
-        .await?;
-    Ok(())
 }
 
 async fn credential_hash(auth: &Database, user_id: Uuid) -> Result<Option<String>, ApiError> {
@@ -760,58 +715,102 @@ pub async fn sign_ups_open(platform: &Platform) -> Result<bool, ApiError> {
     Ok(bootstrap_owner_exists(&client).await? && read_flag(&client, SIGN_UPS_OPEN).await?)
 }
 
-/// `registrationGate`: the first sign-up makes the owner; later ones need sign-ups open.
-async fn registration_gate(platform: &Platform) -> Result<(), Failure> {
+/// `registrationGate`: the first sign-up makes the owner; later ones need sign-ups open. Returns
+/// whether sign-ups are open, for the check [`create_account`] repeats under its lock.
+async fn registration_gate(platform: &Platform) -> Result<bool, Failure> {
     let client = platform.app.client().await?;
-    if bootstrap_owner_exists(&client).await? && !read_flag(&client, SIGN_UPS_OPEN).await? {
+    let open = read_flag(&client, SIGN_UPS_OPEN).await?;
+    if !open && bootstrap_owner_exists(&client).await? {
         return Err(registration_disabled());
     }
-    Ok(())
+    Ok(open)
 }
 
-/// `bootstrapFirstMossUser`: the first user becomes the owner and admin. Later users need sign-ups
-/// open and always wait for approval. Runs as the new user, under a lock, so two
-/// first sign-ups cannot both become the owner.
-async fn bootstrap(platform: &Platform, user: &AuthUser) -> Result<(), Failure> {
-    let request_id = format!("bootstrap:{}", user.id);
-    let cx = DataContext::open(
-        &platform.app,
-        &AccessContext::new(user.id, request_id.clone()),
-    )
-    .await?;
-    let db = cx.db();
-    db.execute(
+/// Who is signing up, checked and hashed.
+struct NewAccount<'a> {
+    name: &'a str,
+    email: &'a str,
+    image: Option<&'a str>,
+    password_hash: &'a str,
+}
+
+/// Saves the account, its role and its password in one transaction, so a sign-up that fails or
+/// is cut off leaves nothing behind. The first user becomes the owner and admin. Later users need
+/// sign-ups open and always wait for approval. The lock keeps two first sign-ups from both
+/// becoming the owner. The caller reads `sign_ups_open` first, because reading it here would hold
+/// an auth connection while waiting for an app one.
+async fn create_account(
+    auth: &Database,
+    account: NewAccount<'_>,
+    sign_ups_open: bool,
+) -> Result<AuthUser, Failure> {
+    let mut client = auth_client(auth).await?;
+    let tx = client.transaction().await.map_err(ApiError::from)?;
+    tx.execute(
         "SELECT pg_advisory_xact_lock(hashtext('jarv1s:first-user-bootstrap'))",
         &[],
     )
     .await
     .map_err(ApiError::from)?;
-    let owner = !bootstrap_owner_exists(db).await?;
-    let status = if owner {
-        "active"
-    } else if !read_flag(db, SIGN_UPS_OPEN).await? {
+    let owner = !bootstrap_owner_exists(tx.client()).await?;
+    if !owner && !sign_ups_open {
         return Err(registration_disabled());
-    } else {
-        "pending"
-    };
-    db.execute(
-        "UPDATE app.users SET name = $2, email = $3, is_instance_admin = $4, \
-           is_bootstrap_owner = $4, status = $5, updated_at = now() \
-         WHERE id = $1",
-        &[&user.id, &user.name, &user.email, &owner, &status],
+    }
+    let status = if owner { "active" } else { "pending" };
+
+    let id = Uuid::new_v4();
+    let now = Utc::now();
+    let sql = format!(
+        "INSERT INTO app.users \
+           (id, name, email, email_verified, image, created_at, updated_at, is_instance_admin, \
+            is_bootstrap_owner, status) \
+         VALUES ($1, $2, $3, false, $4, $5, $5, $6, $6, $7) RETURNING {AUTH_USER_FIELDS}"
+    );
+    let row = tx
+        .query_one(
+            &sql,
+            &[
+                &id,
+                &account.name,
+                &account.email,
+                &account.image,
+                &now,
+                &owner,
+                &status,
+            ],
+        )
+        .await
+        .map_err(|error| match error.code() {
+            // Another sign-up took the email after the check in `sign_up`.
+            Some(&SqlState::UNIQUE_VIOLATION) => {
+                fail(422, "FAILED_TO_CREATE_USER", "Failed to create user")
+            }
+            _ => ApiError::from(error).into(),
+        })?;
+    tx.execute(
+        "INSERT INTO app.auth_accounts \
+           (id, account_id, provider_id, user_id, password, created_at, updated_at) \
+         VALUES ($1, $2, 'credential', $3, $4, $5, $5)",
+        &[
+            &Uuid::new_v4(),
+            &id.to_string(),
+            &id,
+            &account.password_hash,
+            &now,
+        ],
     )
     .await
     .map_err(ApiError::from)?;
     if owner {
-        db.execute(
-            "SELECT app.record_bootstrap_owner_audit_event($1::uuid, $2::uuid, $3)",
-            &[&user.id, &user.id, &request_id],
+        tx.execute(
+            "SELECT app.record_bootstrap_owner_audit_event($1::uuid, $1::uuid, $2)",
+            &[&id, &format!("bootstrap:{id}")],
         )
         .await
         .map_err(ApiError::from)?;
     }
-    cx.commit().await?;
-    Ok(())
+    tx.commit().await.map_err(ApiError::from)?;
+    Ok(AuthUser::from_row(&row))
 }
 
 fn parse_body(body: &Bytes) -> Option<Value> {
@@ -954,28 +953,16 @@ async fn sign_up(
         ));
     }
     // `isInstanceAdmin` is `input: false` with a default, so better-auth drops a client value
-    // on create. The insert below always writes false; only the bootstrap may set it.
+    // on create. Only the owner check in `create_account` sets it.
     let hash = hash_in_background(Secret::new(password)).await?;
-    registration_gate(&platform).await?;
-
-    let user = insert_user(&platform.auth, name, &email, text(&body, "image"))
-        .await
-        .map_err(|_| fail(422, "FAILED_TO_CREATE_USER", "Failed to create user"))?;
-    if let Err(failure) = bootstrap(&platform, &user).await {
-        delete_user(&platform.auth, user.id).await?;
-        return Err(match failure {
-            Failure::Internal(error) => {
-                log(json!({
-                    "level": "error",
-                    "event": "auth.bootstrap_failed",
-                    "msg": format!("{error:?}"),
-                }));
-                fail(422, "FAILED_TO_CREATE_USER", "Failed to create user")
-            }
-            reply => reply,
-        });
-    }
-    insert_credential(&platform.auth, user.id, &hash).await?;
+    let sign_ups_open = registration_gate(&platform).await?;
+    let account = NewAccount {
+        name,
+        email: &email,
+        image: text(&body, "image"),
+        password_hash: &hash,
+    };
+    let user = create_account(&platform.auth, account, sign_ups_open).await?;
     let token = create_session(&platform.auth, user.id, &headers).await?;
     crate::server_log::note(
         &platform.app,

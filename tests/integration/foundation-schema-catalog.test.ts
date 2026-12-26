@@ -669,14 +669,16 @@ describe("MVP foundation schema catalog", () => {
         { version: "0362", name: "0362_desktop_notifier_devices.sql" },
         { version: "0374", name: "0374_agent_chats.sql" },
         { version: "0375", name: "0375_agent_import.sql" },
-        { version: "0376", name: "0376_connector_account_delete.sql" }
+        { version: "0376", name: "0376_connector_account_delete.sql" },
+        { version: "0377", name: "0377_agent_chat_memory.sql" },
+        { version: "0379", name: "0379_sign_up_owner_audit.sql" }
       ]);
     } finally {
       await client.end();
     }
   });
 
-  it("exposes only the narrow bootstrap audit SECURITY DEFINER helper to app runtime", async () => {
+  it("exposes only the narrow bootstrap audit SECURITY DEFINER helper to app and auth runtime", async () => {
     const client = new Client({ connectionString: connectionStrings.bootstrap });
 
     await client.connect();
@@ -686,6 +688,8 @@ describe("MVP foundation schema catalog", () => {
         prosecdef: boolean;
         owner: string;
         app_can_execute: boolean;
+        auth_can_execute: boolean;
+        worker_can_execute: boolean;
       }>(`
         SELECT p.proname,
                p.prosecdef,
@@ -694,7 +698,17 @@ describe("MVP foundation schema catalog", () => {
                  'jarvis_app_runtime',
                  p.oid,
                  'EXECUTE'
-               ) AS app_can_execute
+               ) AS app_can_execute,
+               has_function_privilege(
+                 'jarvis_auth_runtime',
+                 p.oid,
+                 'EXECUTE'
+               ) AS auth_can_execute,
+               has_function_privilege(
+                 'jarvis_worker_runtime',
+                 p.oid,
+                 'EXECUTE'
+               ) AS worker_can_execute
         FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'app'
@@ -706,7 +720,9 @@ describe("MVP foundation schema catalog", () => {
           proname: "record_bootstrap_owner_audit_event",
           prosecdef: true,
           owner: "jarvis_migration_owner",
-          app_can_execute: true
+          app_can_execute: true,
+          auth_can_execute: true,
+          worker_can_execute: false
         }
       ]);
     } finally {
