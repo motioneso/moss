@@ -441,12 +441,16 @@ async fn remove(cx: &DataContext, id: &str, xmin: Option<&str>) -> Result<bool> 
     }
     document_status(cx, &[id.to_owned()], "inactive").await?;
 
-    // The delete clears the link on every fact this one replaced, so their status must say it.
+    // The delete clears the link on every retired fact this one replaced, so their status must
+    // say it. Matching `superseded` rows too makes this wait for a status change in progress.
     cx.db()
         .execute(
-            "UPDATE app.memory_facts SET status = 'superseded', updated_at = now()
+            "UPDATE app.memory_facts
+             SET status = 'superseded',
+                 updated_at = CASE WHEN status = 'superseded' THEN updated_at ELSE now() END
              WHERE owner_user_id = app.current_actor_user_id()
-               AND superseded_by_fact_id = $1::text::uuid AND status <> 'superseded'",
+               AND superseded_by_fact_id = $1::text::uuid
+               AND status IN ('superseded', 'expired', 'rejected')",
             &[&id],
         )
         .await?;

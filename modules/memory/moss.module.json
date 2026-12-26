@@ -585,7 +585,7 @@
     },
     {
       "id": "memory.lifecycle",
-      "description": "Lets the signed-in person pin or unpin a saved fact, confirm it, correct its wording, mark it stale, expired or rejected, retire it as superseded, or delete it. Confirming a fact that disagrees with others keeps it and retires the others. Correcting saves a new confirmed fact with the same sources and retires the old one. A fact that was already replaced cannot be confirmed, corrected or made active or stale again, so change the newer fact or save a new one. Facts that come from a meeting recording are changed through recording memory, not here.",
+      "description": "Lets the signed-in person pin or unpin a saved fact, confirm it, correct its wording, mark it stale, expired or rejected, retire it as superseded, or delete it. Confirming a fact that disagrees with others keeps it and retires the others. Correcting saves a new confirmed fact with the same sources and retires the old one. A fact that was already replaced cannot be confirmed, corrected or made active or stale again, and once its replacement is deleted it cannot be marked expired or rejected either, so change the newer fact or save a new one. Facts that come from a meeting recording are changed through recording memory, not here.",
       "errors": [
         {
           "code": "memory-fact-not-found",

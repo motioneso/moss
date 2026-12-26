@@ -242,3 +242,33 @@ fn two_corrections_at_the_same_moment_leave_one_live_answer() {
     });
     assert_eq!(f.count("status = 'active'"), 1);
 }
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn rejecting_a_fact_while_its_replacement_is_deleted_keeps_it_replaced() {
+    let f = Fixture::new();
+    let old = f.remember("tea");
+    let new = f.correct(&old, "coffee");
+    let ask = |parameters: Value| Request {
+        operation: "set".into(),
+        resource: "memory.lifecycle".into(),
+        parameters,
+    };
+    let access = AccessContext::new(f.owner, "findings-c");
+    f.rt.block_on(async {
+        let first = DataContext::open(&f.db, &access).await.unwrap();
+        let second = DataContext::open(&f.db, &access).await.unwrap();
+        let reject = ask(json!({"action":"status","factId":old,"status":"rejected"}));
+        lifecycle::run(&first, &reject).await.unwrap();
+
+        // The delete waits on the old fact until the rejection commits.
+        let delete = ask(json!({"action":"delete","factId":new}));
+        let (deleted, _) = tokio::join!(lifecycle::run(&second, &delete), async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            first.commit().await.unwrap();
+        });
+        assert_eq!(deleted.unwrap()["ok"], true);
+        second.commit().await.unwrap();
+    });
+    f.assert_stays_replaced(&old);
+}
