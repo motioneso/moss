@@ -323,7 +323,7 @@ pub fn sweep<H: Host + ?Sized>(host: &H) -> Result<()> {
     let members: BTreeMap<String, &Value> =
         members.iter().map(|m| (text(m, "member_id"), m)).collect();
     let by_id: BTreeMap<String, &Value> = meals.iter().map(|m| (text(m, "meal_id"), m)).collect();
-    let mut due: Vec<(String, String)> = vec![];
+    let mut due: Vec<(Option<i64>, String)> = vec![];
     for ids in meal_ids(&meals).chunks(IDS_PER_QUERY) {
         let waiting = and(vec![
             Filter::eq("safety", "pending"),
@@ -333,7 +333,7 @@ pub fn sweep<H: Host + ?Sized>(host: &H) -> Result<()> {
             let meal_id = text(&eater, "meal_id");
             let member = members.get(&text(&eater, "member_id"));
             if is_due(&eater, by_id[&meal_id], member.copied(), now) {
-                due.push((text(&eater, "updated_at"), meal_id));
+                due.push((crate::util::epoch_ms(&text(&eater, "updated_at")), meal_id));
             }
         }
     }

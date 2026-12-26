@@ -1522,7 +1522,7 @@ States: `pending`, `pass`, `fail`. The code is in `modules/meals/src/recheck.rs`
 | Invariant                                                        | Enforced by                                                      |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
 | A verdict covers the eater's current Never serve list and recipe | `after_list_change`, and `outdated` before each verdict is saved |
-| `pending` has a job that will settle it                          | `queue_checks`, and `sweep` every 15 minutes                     |
+| `pending` in a plan still in use has a job that will settle it   | `queue_checks`, and `sweep` every 15 minutes                     |
 
 | From      | Event                                     | To               | Guard                                        | Where                            |
 | --------- | ----------------------------------------- | ---------------- | -------------------------------------------- | -------------------------------- |

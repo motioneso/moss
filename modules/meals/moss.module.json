@@ -387,7 +387,7 @@
     },
     {
       "id": "meals.chat-arrange",
-      "description": "Chat can read one meal as a recipe, change its servings in halves, lock, unlock, move or change who eats it, swap it for one of three checked choices or a quick one, arrange a day (plain-text slots, one-off meals, cook-time limits, shared or solo slots), edit favourites and place one into a meal, re-plan the rest of the week, and delete a plan, which is destructive. Swaps and Safety re-checks run as background jobs that carry only ids. Changing a person's never-serve list checks their planned meals again and clears swap choices that were already written. A check that could not finish runs again within about half an hour. Normal changes run after installation; a person can choose to ask first.",
+      "description": "Chat can read one meal as a recipe, change its servings in halves, lock, unlock, move or change who eats it, swap it for one of three checked choices or a quick one, arrange a day (plain-text slots, one-off meals, cook-time limits, shared or solo slots), edit favourites and place one into a meal, re-plan the rest of the week, and delete a plan, which is destructive. Swaps and Safety re-checks run as background jobs that carry only ids. Changing a person's never-serve list checks their planned meals again and clears swap choices that were already written. A check that could not finish runs again later, less often each time it fails. Normal changes run after installation; a person can choose to ask first.",
       "errors": [
         {
           "code": "invalid_input",
