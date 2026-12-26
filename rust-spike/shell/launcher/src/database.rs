@@ -244,12 +244,15 @@ fn ensure_database_inner(
     };
     if root.is_dir() {
         let wait_clock = Instant::now();
+        let mut seen_starting = false;
         loop {
             match supervisor_state(install, &root, &log_path, STATUS_LIMIT) {
                 Some(SupervisorState::Ready) => return Ok(()),
+                Some(SupervisorState::Stopped) => break,
                 // With no answer, starting one is safe because the lock allows only one.
-                Some(SupervisorState::Stopped) | None => break,
-                Some(SupervisorState::NotReady) => {
+                None if !seen_starting => break,
+                Some(SupervisorState::NotReady) | None => {
+                    seen_starting = true;
                     if wait_clock.elapsed() > timeout {
                         return Err(Failure::DatabaseFailed);
                     }
@@ -343,12 +346,15 @@ impl DatabaseWatch {
                     return;
                 }
                 reap_started();
-                match supervisor_state(
+                let answer = supervisor_state(
                     &self.install,
                     &self.root,
                     &self.log_path,
                     WATCH_STATUS_LIMIT,
-                ) {
+                );
+                // The answer can take seconds, and the next wait starts after it.
+                let now = Instant::now();
+                match answer {
                     Some(SupervisorState::Ready) => {
                         if self.healthy_since.elapsed() >= HEALTHY_AFTER {
                             self.wait = FIRST_RESTART_WAIT;
@@ -382,12 +388,15 @@ impl DatabaseWatch {
                 if now < *next_check {
                     return;
                 }
-                match supervisor_state(
+                let answer = supervisor_state(
                     &self.install,
                     &self.root,
                     &self.log_path,
                     WATCH_STATUS_LIMIT,
-                ) {
+                );
+                // The answer can take seconds, and the next wait starts after it.
+                let now = Instant::now();
+                match answer {
                     Some(SupervisorState::Ready) => {
                         self.healthy_since = now;
                         self.state = WatchState::Running {
@@ -457,12 +466,15 @@ impl DatabaseWatch {
                     return;
                 }
                 reap_started();
-                match supervisor_state(
+                let answer = supervisor_state(
                     &self.install,
                     &self.root,
                     &self.log_path,
                     WATCH_STATUS_LIMIT,
-                ) {
+                );
+                // The answer can take seconds, and the next wait starts after it.
+                let now = Instant::now();
+                match answer {
                     Some(SupervisorState::Ready) => {
                         self.healthy_since = now;
                         self.state = WatchState::Running {

@@ -107,14 +107,17 @@ fn a_database_that_exits_under_a_running_server_is_started_again() {
 
 #[test]
 fn ensure_database_waits_until_a_starting_supervisor_is_ready() {
+    // Every second status fails, which must not look like a stopped database.
     const STARTING_DB: &str = r#"#!/bin/sh
 root="$3"
 case "$1" in
   status)
     if [ -f "$root/ready" ]; then
       echo '{"supervisor_pid":424242,"ready":true}'
+    elif [ -f "$root/answered" ]; then
+      rm "$root/answered"; exit 1
     elif [ -f "$root/starting" ]; then
-      echo '{"supervisor_pid":424242,"ready":false}'
+      echo 1 > "$root/answered"; echo '{"supervisor_pid":424242,"ready":false}'
     else
       echo '{}'
     fi
@@ -160,7 +163,9 @@ case "$1" in
       echo '{}'
     fi
     ;;
-  up) echo $$ > "$root/pid"; echo up >> "$root/ups"; echo '{"event":"ready"}'; exec sleep 60 ;;
+  up)
+    if [ -f "$root/stopping" ]; then echo 1 > "$root/overlapped"; fi
+    echo $$ > "$root/pid"; echo up >> "$root/ups"; echo '{"event":"ready"}'; exec sleep 60 ;;
   stop)
     if [ -f "$root/pid" ]; then kill "$(cat "$root/pid")"; rm -f "$root/pid"; fi
     rm -f "$root/stopping"
@@ -180,8 +185,8 @@ esac
     database::ensure_database(&fixture.install, &fixture.instance, false).unwrap();
     finisher.join().unwrap();
     assert!(
-        !db_dir.join("stopping").exists(),
-        "ensure_database returned while the old supervisor was still stopping"
+        !db_dir.join("overlapped").exists(),
+        "a second supervisor was started while the old one was still stopping"
     );
     assert_eq!(
         starts(&fixture.instance),
@@ -209,17 +214,29 @@ esac
     let mut watch = database::DatabaseWatch::new(&fixture.install, &fixture.instance);
     let until = Instant::now() + Duration::from_secs(30);
     let mut longest = Duration::ZERO;
+    let mut last_hang: Option<Instant> = None;
+    let mut shortest_gap = Duration::MAX;
     while Instant::now() < until
         && std::fs::read_to_string(&asked).map_or(0, |t| t.lines().count()) < 3
     {
         let clock = Instant::now();
         watch.tick();
         longest = longest.max(clock.elapsed());
+        if clock.elapsed() > Duration::from_secs(4) {
+            if let Some(ended) = last_hang {
+                shortest_gap = shortest_gap.min(clock - ended);
+            }
+            last_hang = Some(Instant::now());
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(
         longest > Duration::from_secs(4) && longest < Duration::from_secs(15),
         "a hung status held the service loop for {longest:?}"
+    );
+    assert!(
+        shortest_gap >= Duration::from_millis(500) && shortest_gap < Duration::MAX,
+        "the service loop got only {shortest_gap:?} between two hung answers"
     );
     assert_eq!(starts(&fixture.instance), 0);
 }

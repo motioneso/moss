@@ -642,12 +642,15 @@ States: stopped, starting, ready, stopping. The lock is held in all but the firs
 | starting | migrated       | ready    | database answers; `state.json` marked `ready`   | `bundled-db/main.rs`, `cluster.rs`                |
 | ready    | stop asked     | stopping | clears `state.json`; fast, immediate, then kill | `cluster.rs` `stop`                               |
 | ready    | Postgres exits | stopped  | logs `database-exited`                          | `bundled-db/main.rs`                              |
+| starting | start fails    | stopped  | logs `error`; Postgres is stopped               | `bundled-db/main.rs`                              |
+| stopping | Postgres ended | stopped  | lock released when the supervisor exits         | `bundled-db/main.rs`                              |
 | stopped  | server running | starting | service loop watches and restarts with backoff  | `service.rs` `run`, `database.rs` `DatabaseWatch` |
 
 `ensure_database` waits until a running supervisor reports `ready` (or, if it is stopping, exits so
 a fresh supervisor can start and reach `ready`) before returning. While `moss-server` is running,
 `service::run` polls `DatabaseWatch` and starts the database again if it exits unexpectedly.
 A `moss-db status` that fails or takes over 5 seconds starts nothing, and the watcher asks again.
+At service start, only a failed first `status` starts a supervisor, and the lock refuses a second one.
 If Stop cuts off such a restart, the service keeps asking that supervisor to stop until it ends. After
 30 seconds it falls back to the ordinary stop, which waits up to its own limit.
 
