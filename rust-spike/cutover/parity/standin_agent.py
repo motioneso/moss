@@ -79,7 +79,7 @@ def turn(session, text, update):
     messages = [{'role': 'user', 'content': lines[-1] if lines else text}]
     for step in range(3):
         # Tools are offered on the first request only. After a tool result the fixture answers in words.
-        out = fixture('/v1/chat/completions', {'model': session['model'].removeprefix('moss/'), 'messages': messages,
+        out = fixture('/v1/chat/completions', {'model': session['model'].removeprefix('opencode-moss/'), 'messages': messages,
                                               **({'tools': offered} if offered and step == 0 else {})})
         msg = out['choices'][0]['message']
         calls = msg.get('tool_calls') or []

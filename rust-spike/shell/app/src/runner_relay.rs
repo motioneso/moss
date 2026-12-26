@@ -589,8 +589,10 @@ mod tests {
             "/v1/chat/completions",
             post(|headers: HeaderMap| async move {
                 match headers.get("x-opencode-session") {
-                    Some(id) => (StatusCode::OK, id.to_str().unwrap().to_owned()),
-                    None => (StatusCode::BAD_REQUEST, "MissingSessionID".into()),
+                    Some(id) if headers.get("user-agent").is_some_and(|a| a == "moss") => {
+                        (StatusCode::OK, id.to_str().unwrap().to_owned())
+                    }
+                    _ => (StatusCode::BAD_REQUEST, "MissingSessionID".into()),
                 }
             }),
         );

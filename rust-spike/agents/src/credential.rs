@@ -37,7 +37,7 @@ impl Credential {
                 // legacy acp-launch-credential.ts. The key is a separate environment value.
                 let config = serde_json::json!({"provider":{PROVIDER:{"npm":"@ai-sdk/openai-compatible",
                     "name":"Moss", "options":{"baseURL":format!("{}/v1", address.trim_end_matches('/').trim_end_matches("/v1")),
-                    "apiKey":"{env:MOSS_AI_KEY}"}, "models":{spec.model.as_deref().unwrap_or_default():{}}}}});
+                    "apiKey":"{env:MOSS_AI_KEY}", "setCacheKey":false}, "models":{spec.model.as_deref().unwrap_or_default():{}}}}});
                 spec.env.push(("MOSS_AI_KEY".into(), key.clone()));
                 spec.env
                     .push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
@@ -135,6 +135,35 @@ mod tests {
 mod provider_tests {
     #[test]
     fn opencode_sends_its_conversation_id_to_our_provider() {
-        assert!(super::PROVIDER.starts_with("opencode"));
+        let credential = super::Credential::Compatible {
+            key: "test-key".into(),
+            address: "http://127.0.0.1:1".into(),
+        };
+        let mut spec = crate::driver::LaunchSpec {
+            kind: crate::driver::AgentKind::OpenCode,
+            program: "/unused".into(),
+            cwd: "/unused".into(),
+            env: vec![],
+            model: Some("selected-model".into()),
+            tools: None,
+            confinement: None,
+        };
+        credential.apply(&mut spec).unwrap();
+
+        // OpenCode 1.18.29 keys its session header on this prefix.
+        let model = spec.model.as_deref().unwrap();
+        let provider = model.strip_suffix("/selected-model").unwrap();
+        assert!(provider.starts_with("opencode"));
+
+        let (_, config) = spec
+            .env
+            .iter()
+            .find(|(name, _)| name == "OPENCODE_CONFIG_CONTENT")
+            .unwrap();
+        let config: serde_json::Value = serde_json::from_str(config).unwrap();
+        assert_eq!(
+            config["provider"][provider]["options"]["setCacheKey"],
+            false
+        );
     }
 }
