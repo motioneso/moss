@@ -60,8 +60,7 @@ impl Ports for EmailPorts {
                         _ => anyhow::bail!("Unknown email resource"),
                     }
                 } else if request.resource == "email.chat-alert" && request.operation == "set" {
-                    let out =
-                        alert::process_alerts(&cx, scope.access().actor_user_id()).await?;
+                    let out = alert::process_alerts(&cx, scope.access().actor_user_id()).await?;
                     posted_message = out.posted_message;
                     out.response
                 } else if request.resource.starts_with("email.understand")

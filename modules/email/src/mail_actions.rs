@@ -130,7 +130,11 @@ mod tests {
             calls: RefCell::new(Vec::new()),
             reply: json!({}),
         };
-        assert!(prepare(&host, &json!({"tool": "email.deleteForever", "parameters": {}})).is_err());
+        assert!(prepare(
+            &host,
+            &json!({"tool": "email.deleteForever", "parameters": {}})
+        )
+        .is_err());
         assert!(run(&host, "email.deleteForever", &json!({})).is_err());
     }
 }

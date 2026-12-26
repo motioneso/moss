@@ -116,7 +116,10 @@ impl std::fmt::Display for ExportError {
             ExportError::WrongFormat(found) => write!(f, "unexpected export format: {found}"),
             ExportError::WrongVersion(v) => write!(f, "unsupported export version: {v}"),
             ExportError::WrongSpace { expected, found } => {
-                write!(f, "export space mismatch: expected {expected}, found {found}")
+                write!(
+                    f,
+                    "export space mismatch: expected {expected}, found {found}"
+                )
             }
             ExportError::InvalidSpaceName(s) => write!(f, "invalid space identifier: {s}"),
             ExportError::InvalidNoteId(id) => write!(f, "invalid note identifier: {id}"),
@@ -788,11 +791,7 @@ mod tests {
         let target_file = space_sym.path().join("outside.txt");
         fs::write(&target_file, b"secret").unwrap();
         fs::create_dir_all(space_sym.path().join(".moss")).unwrap();
-        symlink(
-            &target_file,
-            space_sym.path().join(EXPORT_RELATIVE_PATH),
-        )
-        .unwrap();
+        symlink(&target_file, space_sym.path().join(EXPORT_RELATIVE_PATH)).unwrap();
         assert!(matches!(
             read_export_file_capped(space_sym.path()),
             Err(ExportError::PathEscape(_))

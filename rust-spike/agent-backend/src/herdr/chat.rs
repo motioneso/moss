@@ -12,7 +12,12 @@ fn kind_of(m: &Value) -> MessageKind {
         MessageKind::Question
     } else if has("card") || has("news") {
         MessageKind::Card
-    } else if m.get("text").and_then(Value::as_str).map(|t| !t.is_empty()).unwrap_or(false) {
+    } else if m
+        .get("text")
+        .and_then(Value::as_str)
+        .map(|t| !t.is_empty())
+        .unwrap_or(false)
+    {
         MessageKind::Text
     } else {
         MessageKind::Other
@@ -27,7 +32,11 @@ pub fn parse_chat(v: &Value) -> Result<Chat, BackendError> {
     // A coordinator chat is keyed "p:<space>".
     let coordinator_chat = key.starts_with("p:");
     let working = v.get("working").and_then(Value::as_bool).unwrap_or(false);
-    let raw = v.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+    let raw = v
+        .get("messages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let n = raw.len();
     let mut messages = Vec::with_capacity(n);
     for (i, m) in raw.iter().enumerate() {
@@ -48,7 +57,11 @@ pub fn parse_chat(v: &Value) -> Result<Chat, BackendError> {
             id: id.to_string(),
             sender,
             kind,
-            text: m.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+            text: m
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             at: m.get("at").and_then(time_ms),
             settled: !(working && i + 1 == n),
         });

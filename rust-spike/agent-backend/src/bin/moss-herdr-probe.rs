@@ -8,7 +8,9 @@ use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn secs(t: Option<SystemTime>) -> Value {
-    t.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| json!(d.as_secs())).unwrap_or(Value::Null)
+    t.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| json!(d.as_secs()))
+        .unwrap_or(Value::Null)
 }
 
 fn status_word(s: Status) -> &'static str {
@@ -69,17 +71,33 @@ async fn parity(svc: &HerdrService) -> Result<bool, String> {
     let mut last = json!(null);
     for attempt in 0..2 {
         let ov = svc.overview(&owner()).await.map_err(|e| e.to_string())?;
-        let out = tokio::process::Command::new(format!("{}/.local/bin/herdr-task", std::env::var("HOME").unwrap_or_default()))
-            .args(["list", "--json", "--all"])
-            .output()
-            .await
-            .map_err(|e| e.to_string())?;
+        let out = tokio::process::Command::new(format!(
+            "{}/.local/bin/herdr-task",
+            std::env::var("HOME").unwrap_or_default()
+        ))
+        .args(["list", "--json", "--all"])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
         let folders: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
         let mut cli: HashMap<String, Vec<String>> = HashMap::new();
         for f in folders.as_array().into_iter().flatten() {
-            for t in f.get("tasks").and_then(Value::as_array).into_iter().flatten() {
-                let r = t.get("ref").and_then(Value::as_str).unwrap_or("").to_string();
-                let st = t.get("status").and_then(Value::as_str).unwrap_or("").to_string();
+            for t in f
+                .get("tasks")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let r = t
+                    .get("ref")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let st = t
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 cli.entry(r).or_default().push(st);
             }
         }
@@ -92,10 +110,13 @@ async fn parity(svc: &HerdrService) -> Result<bool, String> {
             match cli.get(&t.reference).and_then(|v| v.first()) {
                 None => only_service += 1,
                 Some(w) if task_cli_status(w) == Some(t.status) => matched += 1,
-                Some(w) => mismatched.push(json!({"ref": t.reference, "service": status_word(t.status), "herdr_task": w})),
+                Some(w) => mismatched.push(
+                    json!({"ref": t.reference, "service": status_word(t.status), "herdr_task": w}),
+                ),
             }
         }
-        let svc_refs: std::collections::HashSet<_> = ov.tasks.iter().map(|t| t.reference.clone()).collect();
+        let svc_refs: std::collections::HashSet<_> =
+            ov.tasks.iter().map(|t| t.reference.clone()).collect();
         let mut only_cli = 0;
         for (r, v) in &cli {
             if !svc_refs.contains(r) {
@@ -121,9 +142,17 @@ async fn parity(svc: &HerdrService) -> Result<bool, String> {
 
 /// Picks up to n chat keys: coordinators first, then running task chats, then the rest.
 fn pick_keys(ov: &Overview, n: usize) -> Vec<ChatKey> {
-    let mut keys: Vec<ChatKey> = ov.spaces.iter().filter_map(|s| s.coordinator.clone()).collect();
+    let mut keys: Vec<ChatKey> = ov
+        .spaces
+        .iter()
+        .filter_map(|s| s.coordinator.clone())
+        .collect();
     for done in [false, true] {
-        for t in ov.tasks.iter().filter(|t| (t.status == Status::Done) == done) {
+        for t in ov
+            .tasks
+            .iter()
+            .filter(|t| (t.status == Status::Done) == done)
+        {
             if let Some(c) = &t.chat {
                 if !keys.contains(c) {
                     keys.push(c.clone());
@@ -140,7 +169,11 @@ async fn read_ids(svc: &HerdrService, keys: &[ChatKey]) -> Vec<(ChatKey, Option<
     tokio::time::sleep(Duration::from_secs(4)).await;
     let mut out = vec![];
     for k in keys {
-        let ids = svc.chat(&owner(), k).await.ok().map(|c| c.messages.into_iter().map(|m| m.id).collect());
+        let ids = svc
+            .chat(&owner(), k)
+            .await
+            .ok()
+            .map(|c| c.messages.into_iter().map(|m| m.id).collect());
         out.push((k.clone(), ids));
     }
     out
@@ -164,7 +197,11 @@ async fn stability(n: usize, wait: u64) -> Result<bool, String> {
             (Some(_), Some(_)) => unstable += 1,
             _ => {
                 unread += 1;
-                unread_kinds.push(if k.0.starts_with("p:") { "coordinator" } else { "task" });
+                unread_kinds.push(if k.0.starts_with("p:") {
+                    "coordinator"
+                } else {
+                    "task"
+                });
             }
         }
     }
@@ -176,7 +213,9 @@ async fn stability(n: usize, wait: u64) -> Result<bool, String> {
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1).cloned())
 }
 
 #[tokio::main]

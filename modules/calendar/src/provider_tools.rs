@@ -345,10 +345,10 @@ pub fn find_free_time(host: &impl Host, input: &Value) -> Result<Value> {
         text("start").filter(|s| !s.is_empty()),
         text("end").filter(|s| !s.is_empty()),
     ) {
-        let start = parse_instant(s)
-            .ok_or_else(|| invalid("start must be a valid RFC3339 datetime"))?;
-        let end = parse_instant(e)
-            .ok_or_else(|| invalid("end must be a valid RFC3339 datetime"))?;
+        let start =
+            parse_instant(s).ok_or_else(|| invalid("start must be a valid RFC3339 datetime"))?;
+        let end =
+            parse_instant(e).ok_or_else(|| invalid("end must be a valid RFC3339 datetime"))?;
         if end <= start {
             return Err(invalid("end must be after start"));
         }

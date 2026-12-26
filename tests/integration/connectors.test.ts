@@ -207,7 +207,9 @@ describe("Connectors encrypted foundation", () => {
       "sql/0215_connector_sync_previous_run.sql",
       "sql/0244_email_refresh.sql",
       "sql/0248_connector_email_history_id.sql",
-      "sql/0331_outlook_browser_calendar.sql"
+      "sql/0331_outlook_browser_calendar.sql",
+      "sql/0332_connector_imap_gmail.sql",
+      "sql/0376_connector_account_delete.sql"
     ]);
     expect(manifest?.settings?.map((surface) => surface.path)).toEqual([
       "/settings?section=connections",
@@ -322,6 +324,7 @@ describe("Connectors encrypted foundation", () => {
       "microsoft-email",
       "google",
       "imap-fastmail",
+      "imap-gmail",
       "imap-icloud",
       "imap-proton",
       "imap-yahoo"
@@ -501,6 +504,31 @@ describe("Connectors encrypted foundation", () => {
     expect(adminResponse.body).not.toContain("admin-secret");
     expect(adminResponse.body).not.toContain("encrypted_secret");
     expect(adminResponse.body).not.toContain("ciphertext");
+  });
+
+  it("lets only the owner delete a connector account", async () => {
+    const account = await dataContext.withDataContext(userBContext(), (scopedDb) =>
+      repository.createAccount(scopedDb, {
+        providerId: "microsoft-calendar",
+        scopes: ["Calendars.Read"],
+        encryptedSecret: createConnectorSecretCipher().encryptJson({ accessToken: "b-only" })
+      })
+    );
+    const admin = await auth.resolveAccessContext(ids.sessionAdmin, "request:admin-delete");
+    // The delete filters by id alone, so the owner-only row policies are what protect the account.
+    const deleteAs = async (context: AccessContext) => {
+      const result = await dataContext.withDataContext(context, (scopedDb) =>
+        scopedDb.db
+          .deleteFrom("app.connector_accounts")
+          .where("id", "=", account.id)
+          .executeTakeFirst()
+      );
+      return Number(result.numDeletedRows);
+    };
+
+    expect(await deleteAs(userAContext())).toBe(0);
+    expect(await deleteAs(admin)).toBe(0);
+    expect(await deleteAs(userBContext())).toBe(1);
   });
 
   it("exposes safe null sync-health metadata on owner and admin DTOs without leaking secrets", async () => {

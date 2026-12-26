@@ -25,9 +25,7 @@ use vault::{VaultContext, Vaults};
 use crate::agents_export_file::{
     parse_export, read_export_file_capped, write_imported_note, NoteWriteOutcome,
 };
-use crate::agents_keep::{
-    agents_env, enqueue_keep_chat, validate_payload, AgentMessageHook,
-};
+use crate::agents_keep::{agents_env, enqueue_keep_chat, validate_payload, AgentMessageHook};
 use crate::HostJobs;
 
 pub const AGENTS_IMPORT: &str = "agents.import";
@@ -560,7 +558,10 @@ mod tests {
         let param_obj = obj["params"].as_object().unwrap();
         let param_keys: BTreeSet<&str> = param_obj.keys().map(String::as_str).collect();
         assert_eq!(param_keys, BTreeSet::from(["runId"]));
-        assert_eq!(param_obj["runId"].as_str(), Some(run_id.to_string().as_str()));
+        assert_eq!(
+            param_obj["runId"].as_str(),
+            Some(run_id.to_string().as_str())
+        );
     }
 
     #[test]

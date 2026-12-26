@@ -19,18 +19,46 @@ pub struct ContractScript {
 
 pub async fn run_contract(b: &dyn AgentBackend, s: &ContractScript) {
     // A call naming another owner is refused by every method.
-    assert_eq!(b.overview(&s.stranger).await.err(), Some(BackendError::WrongOwner), "overview");
-    assert_eq!(b.chat(&s.stranger, &s.chat).await.err(), Some(BackendError::WrongOwner), "chat");
-    assert_eq!(b.watch(&s.stranger, &[]).await.err(), Some(BackendError::WrongOwner), "watch");
-    assert_eq!(b.send(&s.stranger, &s.chat, "x").await.err(), Some(BackendError::WrongOwner), "send");
-    assert_eq!(b.accept(&s.stranger, "none", None).await.err(), Some(BackendError::WrongOwner), "accept");
+    assert_eq!(
+        b.overview(&s.stranger).await.err(),
+        Some(BackendError::WrongOwner),
+        "overview"
+    );
+    assert_eq!(
+        b.chat(&s.stranger, &s.chat).await.err(),
+        Some(BackendError::WrongOwner),
+        "chat"
+    );
+    assert_eq!(
+        b.watch(&s.stranger, &[]).await.err(),
+        Some(BackendError::WrongOwner),
+        "watch"
+    );
+    assert_eq!(
+        b.send(&s.stranger, &s.chat, "x").await.err(),
+        Some(BackendError::WrongOwner),
+        "send"
+    );
+    assert_eq!(
+        b.accept(&s.stranger, "none", None).await.err(),
+        Some(BackendError::WrongOwner),
+        "accept"
+    );
 
     let ov = b.overview(&s.owner).await.expect("overview for owner");
     for sp in &ov.spaces {
         match &sp.folder {
             Some(f) => {
-                assert!(f.is_absolute(), "folder must be absolute: space {}", sp.id.0);
-                assert_eq!(sp.machine, s.local_machine, "folder set for a remote space {}", sp.id.0);
+                assert!(
+                    f.is_absolute(),
+                    "folder must be absolute: space {}",
+                    sp.id.0
+                );
+                assert_eq!(
+                    sp.machine, s.local_machine,
+                    "folder set for a remote space {}",
+                    sp.id.0
+                );
             }
             None => {}
         }
@@ -50,13 +78,22 @@ pub async fn run_contract(b: &dyn AgentBackend, s: &ContractScript) {
     let ids2: Vec<_> = again.messages.iter().map(|m| &m.id).collect();
     assert_eq!(ids, ids2, "ids stable across reads");
 
-    assert_eq!(b.chat(&s.owner, &s.missing_chat).await.err(), Some(BackendError::NotFound));
+    assert_eq!(
+        b.chat(&s.owner, &s.missing_chat).await.err(),
+        Some(BackendError::NotFound)
+    );
     b.watch(&s.owner, &[s.chat.clone()]).await.expect("watch");
 
     if s.writes {
-        assert_eq!(b.send(&s.owner, &s.missing_chat, "x").await.err(), Some(BackendError::NotFound));
+        assert_eq!(
+            b.send(&s.owner, &s.missing_chat, "x").await.err(),
+            Some(BackendError::NotFound)
+        );
         b.send(&s.owner, &s.chat, "hello").await.expect("send");
-        assert_eq!(b.accept(&s.owner, "no-such-task", None).await.err(), Some(BackendError::NotFound));
+        assert_eq!(
+            b.accept(&s.owner, "no-such-task", None).await.err(),
+            Some(BackendError::NotFound)
+        );
         if let Some(t) = &s.ready_task {
             b.accept(&s.owner, t, Some("ok")).await.expect("accept");
         }

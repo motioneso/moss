@@ -289,12 +289,8 @@ pub fn duration(minutes: i64) -> String {
 
 /// Display order for Calendar's "Ask me first" switches (spec §4).
 /// Any additional switch declared by the manifest follows in API order.
-pub const ASK_FIRST_ORDER: [&str; 4] = [
-    "add_event",
-    "change_event",
-    "cancel_event",
-    "reply_invite",
-];
+pub const ASK_FIRST_ORDER: [&str; 4] =
+    ["add_event", "change_event", "cancel_event", "reply_invite"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskFirstSwitch {

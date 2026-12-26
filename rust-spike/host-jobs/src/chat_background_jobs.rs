@@ -228,10 +228,7 @@ impl HostJobs {
     pub(crate) async fn chat_queued_turn(&self, actor: Uuid, params: &Value) -> Result<(), Error> {
         let thread_id = uuid_param(params, "threadId")?;
         let message_id = uuid_param(params, "messageId")?;
-        let port = QUEUED_TURN_PORT
-            .read()
-            .ok()
-            .and_then(|slot| slot.clone());
+        let port = QUEUED_TURN_PORT.read().ok().and_then(|slot| slot.clone());
         let Some(port) = port else {
             return Ok(());
         };
@@ -258,7 +255,10 @@ mod tests {
         let thread = Uuid::new_v4();
         let turn = Uuid::new_v4();
         let payload = build_job_notify_payload(actor, thread, turn, "finished").unwrap();
-        assert_eq!(payload["actorUserId"].as_str(), Some(actor.to_string().as_str()));
+        assert_eq!(
+            payload["actorUserId"].as_str(),
+            Some(actor.to_string().as_str())
+        );
         let params = payload["params"].as_object().unwrap();
         let mut keys: Vec<&str> = params.keys().map(String::as_str).collect();
         keys.sort_unstable();

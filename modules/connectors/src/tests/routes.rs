@@ -231,7 +231,13 @@ struct ImapRecorder {
 }
 
 impl moss_module_sdk::Host for ImapRecorder {
-    fn call(&self, port: &str, op: &str, resource: &str, _p: Value) -> moss_module_sdk::Result<Value> {
+    fn call(
+        &self,
+        port: &str,
+        op: &str,
+        resource: &str,
+        _p: Value,
+    ) -> moss_module_sdk::Result<Value> {
         self.calls
             .borrow_mut()
             .push((port.to_string(), op.to_string(), resource.to_string()));
@@ -285,7 +291,8 @@ fn generic_imap_presets_still_connect_and_no_connect_touches_the_google_email_gr
             host.calls
                 .borrow()
                 .iter()
-                .all(|(port, op, r)| !r.contains("feature-grants") && !(port == "jobs" && op == "unschedule")),
+                .all(|(port, op, r)| !r.contains("feature-grants")
+                    && !(port == "jobs" && op == "unschedule")),
             "{provider} must not change a Google grant: {:?}",
             host.calls.borrow()
         );

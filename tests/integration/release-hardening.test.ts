@@ -289,7 +289,7 @@ describe("M7 release hardening lifecycle scripts", () => {
       expect(privileges.rows).toEqual(
         privileges.rows.map((row) => ({
           ...row,
-          app_can_delete: row.table_name === "ai_configured_models",
+          app_can_delete: ["ai_configured_models", "connector_accounts"].includes(row.table_name),
           worker_can_delete: row.table_name === "calendar_events"
         }))
       );
@@ -343,7 +343,7 @@ describe("M7 release hardening lifecycle scripts", () => {
           workerCanDelete: false
         }),
         expect.objectContaining({
-          appCanDelete: false,
+          appCanDelete: true,
           forceRls: true,
           tableName: "connector_accounts",
           workerCanDelete: false
