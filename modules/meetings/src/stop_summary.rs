@@ -5,6 +5,7 @@ use crate::output_service::Generate;
 use crate::output_validation::template;
 use crate::outputs;
 use crate::preferences;
+use crate::recording_filing::uuid_from;
 use chrono::{DateTime, Utc};
 use moss_module_sdk::{
     query::{Filter, Query},
@@ -269,7 +270,7 @@ pub fn schedule_capture<H: Host + ?Sized>(
         }
         outputs::call(host, "summary-insert-capture", meeting, params)?;
         if on {
-            enqueue(host, meeting, &format!("{key}:stop"), deadline)?;
+            enqueue(host, meeting, &uuid_from(&format!("{key}:stop")), deadline)?;
         }
         existing = row(host, meeting)?;
     }
@@ -281,7 +282,7 @@ pub fn schedule_capture<H: Host + ?Sized>(
     }) {
         let key = row["request_key"].as_str().unwrap_or_default();
         let at = now(host)?.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        enqueue(host, meeting, &format!("{key}:finalized"), &at)?;
+        enqueue(host, meeting, &uuid_from(&format!("{key}:finalized")), &at)?;
         outputs::call(host, "summary-set", meeting, json!({"earlyEnqueued": true}))?;
     }
     Ok(())

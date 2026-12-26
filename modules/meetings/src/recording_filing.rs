@@ -34,8 +34,13 @@ pub fn enqueue<H: Host + ?Sized>(host: &H, queue: &str, meeting: &str, key: &str
 
 /// A fixed UUID for the memory job, so a repeat of the same run queues it once.
 pub(crate) fn derived_key(request_key: &str) -> String {
+    uuid_from(&format!("meetings.recording-memory:{request_key}"))
+}
+
+/// A stable UUID for a job key, which the queue accepts in no other shape.
+pub(crate) fn uuid_from(seed: &str) -> String {
     use sha2::{Digest, Sha256};
-    let d = Sha256::digest(format!("meetings.recording-memory:{request_key}").as_bytes());
+    let d = Sha256::digest(seed.as_bytes());
     let mut b = [0u8; 16];
     b.copy_from_slice(&d[..16]);
     b[6] = (b[6] & 0x0f) | 0x40;

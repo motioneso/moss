@@ -1816,6 +1816,7 @@ These run with the normal tests: `cargo test` in `modules/meetings/src` and
 | F-15-5 | Audio could be lost without a gap in the recording                                           | The gap is saved together with the receipt                                                            |
 | F-15-9 | A recording ended by the two hour limit or a lost Mac got no automatic summary               | `keep_recording` closes the transcript and plans the summary                                          |
 | F-19-2 | Notes typed during a save were lost when another meeting opened                              | Unsaved notes are kept by meeting and saved after the reply                                           |
+| new    | Stop answered "unavailable" on the real database when the automatic summary was on           | The summary jobs use UUID keys. The stand-in host now refuses any other key                           |
 
 ### Confirmed
 

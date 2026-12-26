@@ -556,3 +556,34 @@ fn a_recording_ended_by_its_time_limit_plans_its_summary_against_the_real_databa
     }
     assert_eq!((revoked(&grant), planned(&grant)), (1, 1));
 }
+
+#[test]
+#[ignore = "run through scripts/run-gate.sh"]
+fn a_stopped_recording_plans_its_summary_against_the_real_database() {
+    let w = World::new();
+    let a = w.f.a;
+    w.link(a);
+    let meeting = w.meeting(a, "Stopped from the screen");
+    let path = format!("/records/{meeting}/capture");
+    let started = w.call(
+        a,
+        "POST",
+        &format!("{path}/start"),
+        json!({"requestKey": K1}),
+    );
+    assert_eq!(started["status"], 200, "{started}");
+    let grant = started["body"]["capture"]["grantId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.pair_credential(a, &grant);
+    let generation = w.count(&format!("SELECT coalesce((state_json::jsonb->>'generation')::bigint, 1) FROM app.meeting_capture_grants WHERE id = '{grant}'"));
+    let stopped = w.call(
+        a,
+        "POST",
+        &format!("{path}/control"),
+        json!({"grantId": grant, "requestKey": K2, "expectedGeneration": generation, "command": "stop"}),
+    );
+    assert_eq!(stopped["status"], 200, "{stopped}");
+    assert_eq!(w.count(&format!("SELECT count(*) FROM app.meeting_stop_summaries WHERE grant_id = '{grant}' AND status = 'waiting'")), 1);
+}
