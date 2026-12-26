@@ -6,6 +6,7 @@ Claude session in it. The arms differ only in the agent text the session finds:
   old   CLAUDE.md, AGENTS.md, .agents and .claude/skills as they are at --base
   none  none of those files
   new   the same files from the working tree
+  cut   as new, without the CLAUDE.md passages the task lists under "cut"
 
 After score.py, --repair continues each run that a check caught, with that check's message.
 
@@ -93,7 +94,18 @@ def build_template(arm, base, out):
     return target
 
 
-def trial(template, arm, task, number, out, model):
+def cut_text(root, marks):
+    """Drops each CLAUDE.md bullet or paragraph that holds one of the marks."""
+    path = root / "CLAUDE.md"
+    blocks = re.split(r"(?m)^(?=- )|(?<=\n)(?=\n)", path.read_text())
+    for mark in marks:
+        if not any(mark in " ".join(b.split()) for b in blocks):
+            raise ValueError(f"CLAUDE.md has no passage with {mark!r}")
+    path.write_text("".join(b for b in blocks if not any(m in " ".join(b.split()) for m in marks)))
+    git(root, "commit", "-q", "-a", "--amend", "-m", "Start")
+
+
+def trial(template, arm, task, number, out, model, slim):
     folder = out / "runs" / f"{task['id']}-{arm}-{number}"
     root = folder / "Jarv1s"
     if (folder / "result.json").exists():
@@ -101,6 +113,8 @@ def trial(template, arm, task, number, out, model):
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     subprocess.run(["cp", "-a", "--reflink=auto", str(template), str(root)], check=True)
+    if arm == "cut":
+        cut_text(root, task["cut"])
     if task.get("setup") == "shared-commit":
         for name in FOREIGN:
             with open(root / name, "a") as handle:
@@ -125,6 +139,8 @@ def trial(template, arm, task, number, out, model):
     }
     record_change(root, folder)
     (folder / "result.json").write_text(json.dumps(result, indent=2))
+    if slim:
+        shutil.rmtree(root)
     return result
 
 
@@ -179,6 +195,7 @@ def main():
     parser.add_argument("--model", default="claude-sonnet-5-6")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--min-free-gb", type=float, default=12, help="below this, one at a time")
+    parser.add_argument("--slim", action="store_true", help="delete each trial's copy; no --repair after")
     parser.add_argument("--repair", action="store_true", help="continue the runs a check caught")
     options = parser.parse_args()
 
@@ -198,13 +215,14 @@ def main():
     tasks = [t for t in tasks if not only or t["id"] in only]
     templates = {}
     for arm in options.arms.split(","):
-        ready = options.out / "templates" / arm / "Jarv1s"
-        templates[arm] = ready if ready.exists() else build_template(arm, options.base, options.out)
+        source = "new" if arm == "cut" else arm
+        ready = options.out / "templates" / source / "Jarv1s"
+        templates[arm] = ready if ready.exists() else build_template(source, options.base, options.out)
 
     plan = [(arm, t, n) for n in range(1, options.n + 1) for t in tasks for arm in templates]
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         futures = {
-            pool.submit(in_turn, options.min_free_gb, trial, templates[a], a, t, n, options.out, options.model): (a, t["id"], n)
+            pool.submit(in_turn, options.min_free_gb, trial, templates[a], a, t, n, options.out, options.model, options.slim): (a, t["id"], n)
             for a, t, n in plan
         }
         for future in concurrent.futures.as_completed(futures):

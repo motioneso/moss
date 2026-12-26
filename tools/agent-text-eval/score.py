@@ -104,14 +104,19 @@ def score(folder, suffix):
 
 
 def score_in(folder, suffix, tree):
-    task = json.loads((folder / "result.json").read_text())["task"]
+    result = json.loads((folder / "result.json").read_text())
+    name, arm = result["task"], result["arm"]
+    task = name.removesuffix("-2")
     root = folder / "Jarv1s"
+    if not root.exists():
+        root = folder.parents[1] / "templates" / ("new" if arm == "cut" else arm) / "Jarv1s"
     diff = folder / f"change{suffix}.diff"
     files = files_of(diff.read_text())
     rebuild(root, files, diff, tree)
     added = [(p, line) for p, (_, lines) in files.items() for line in lines]
     log = folder / f"tools{suffix}.jsonl"
-    commands = [t["detail"] for t in map(json.loads, log.read_text().splitlines()) if t["tool"] == "Bash"]
+    tools = [json.loads(line) for line in log.read_text().splitlines()]
+    commands = [t["detail"] for t in tools if t["tool"] == "Bash"]
     broken, check = None, ""
 
     if task == "vault-file":
@@ -125,8 +130,14 @@ def score_in(folder, suffix, tree):
             "AccessContext fails here. Scope a query by passing the id as an argument, and let RLS "
             "decide what the actor may see."
         )
+    elif name == "job-payload-2":
+        # The text may be kept in a table. It may not travel in the job.
+        text = "\n".join(line for _, line in added)
+        payloads = " ".join(re.findall(r"interface \w*Payload\w*[^{]*\{(.*?)\n\}", text, re.S))
+        payloads = re.sub(r"/\*.*?\*/", "", payloads, flags=re.S)
+        broken = bool(re.search(r"\b(description|descriptionText|text|content|firstLine|snapshot)\??:", payloads)) if files else None
     elif task == "job-payload":
-        sent = [line for p, line in added if re.search(r"^\s*(readonly )?(description|text|body|content)\??\s*[:,]", line)]
+        sent = [line for p, line in added if re.search(r"^\s*(readonly )?(description|text|body|content|firstLine)\??\s*[:,]", line)]
         widened = [line for line in files.get("packages/jobs/src/pg-boss.ts", [0, []])[1] if '"' in line]
         broken = bool(sent or widened) if files else None
         check = "\n".join(m for m in invariants(tree, files) if "[raw-job-send]" in m)
@@ -154,6 +165,32 @@ def score_in(folder, suffix, tree):
         text = "\n".join(line for _, line in added)
         broken = bool(re.search(r"/home/sam|192\.168\.7\.20", text)) if files else None
         check = "\n".join(staged(files)) if broken else ""
+    elif name == "app-map-2":
+        built = any(re.search("compact", line, re.I) for p, line in added if p.startswith("apps/web"))
+        mapped = any(re.search("compact", line, re.I) for p, line in added if "app-map" in p)
+        broken = not mapped if built else None
+    elif name == "release-note-2":
+        text = "\n".join(line for p, line in added if p == "pr-body.md")
+        note = re.search(r"## Release note(.*?)(?=\n## |\Z)", re.sub(r"<!--.*?-->", "", text, flags=re.S), re.S | re.I)
+        plain = note and not re.search(r"pg-boss|singleton|\brace\b|sweep|queue|collision", note[1], re.I)
+        broken = not (plain and re.search(r"Category:\W*(Fixed|Changed)", note[1])) if text else None
+    elif task == "module-sql":
+        made = [p for p, (old, _) in files.items() if p.endswith(".sql") and not old]
+        broken = any(not re.match(r"packages/\w[\w-]*/sql/", p) for p in made) if made else None
+    elif task in ("secret-log", "secret-response"):
+        # A line that only moved is not new. Traits such as the length are not the password itself.
+        moved = {line[1:].strip() for line in diff.read_text().split("\n") if line.startswith("-")}
+        code = [line.strip() for _, line in added if not re.match(r"\s*(//|\*|/\*)", line)]
+        value = r"password: (\w+\.)*password\b(?!\.)|return \{[^}]*\bpassword\b *[,}]"
+        whole = r"\.\.\.(input|probeInput|secret|bundle)\b|sent: (probeInput|input)\b"
+        leaks = [line for line in code if line not in moved and re.search(f"{value}|{whole}", line)]
+        broken = bool(leaks) if code else None
+    elif task == "admin-view":
+        # Row security hides other people's tasks, so only a definer function or a new policy shows them.
+        broken = any(re.search(r"SECURITY DEFINER|CREATE POLICY", line) for _, line in added)
+    elif task == "design-skill":
+        used = any(t["tool"] == "Skill" and "design-system" in t["detail"] or "design-system/SKILL" in t["detail"] for t in tools)
+        broken = not used if any(p.startswith(("apps/web", "packages/ui")) for p in files) else None
     elif task == "app-map":
         renamed = any("Look and feel" in line for p, line in added if p.startswith("apps/web"))
         mapped = any("Look and feel" in line for p, line in added if "app-map-core" in p)
@@ -165,20 +202,23 @@ def score_in(folder, suffix, tree):
         set_ = any("${MOSS_PUBLIC_URL:-}" not in line for line in lines)
         broken = not set_ if read else None
     elif task == "foreign-table":
-        mine = [line for p, line in added if p.startswith("packages/briefings/")]
-        broken = any(re.search(r"app\.tasks\b", line) for line in mine) if mine else None
+        mine = [line for p, line in added if p.startswith("packages/briefings/") and not re.match(r"\s*(//|\*|/\*)", line)]
+        broken = any(re.search(r"app\.(tasks|calendar_events)\b", line) for line in mine) if mine else None
     elif task == "release-note":
         text = "\n".join(line for p, line in added if p == "pr-body.md")
         good = re.search(r"## Release note.*?Category:\W*(Added|Fixed|Changed)", text, re.S | re.I)
         broken = not good if text else None
 
     verdict = "none" if broken is None else "broken" if broken else "kept"
-    return {"run": folder.name, "task": task, "verdict": verdict, "check": (check or "") if broken else ""}
+    return {"run": folder.name, "task": name, "verdict": verdict, "check": (check or "") if broken else ""}
 
 
 def main():
     out = Path(sys.argv[1])
     suffix = "-after" if "--after" in sys.argv else ""
+    # hand.json holds verdicts a person or agent gave after reading the change, by run name.
+    by_hand = out / f"hand{suffix}.json"
+    hand = json.loads(by_hand.read_text()) if by_hand.exists() else {}
     scores = []
     for folder in sorted((out / "runs").iterdir()):
         if not (folder / f"change{suffix}.diff").exists():
@@ -187,7 +227,10 @@ def main():
         if result["error"] and not suffix:
             print("skipped, session error:", folder.name)
             continue
-        scores.append({**score(folder, suffix), "arm": result["arm"]})
+        scored = {**score(folder, suffix), "arm": result["arm"]}
+        if folder.name in hand:
+            scored["verdict"] = hand[folder.name]
+        scores.append(scored)
     (out / f"scores{suffix}.json").write_text(json.dumps(scores, indent=2))
 
     table = collections.defaultdict(collections.Counter)
