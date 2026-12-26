@@ -9,6 +9,9 @@ impl<H: Host + ?Sized> Repository<'_, H> {
         if matches!(kind, "merge_people" | "split_identity") {
             return Err(Error::new(format!("Candidate kind \"{kind}\" requires explicit action via people.merge or people.splitIdentity")));
         }
+        if !self.decide_candidate(id, "accepted")? {
+            return Ok(());
+        }
         if kind == "link_identity" && candidate["identityId"].is_string() {
             let person = candidate["primaryPersonId"].as_str();
             // Preserve the existing service: this action creates a confirmed alias
@@ -37,16 +40,16 @@ impl<H: Host + ?Sized> Repository<'_, H> {
             }
             self.event("candidate_accepted", None, None, None, Some(id), None)?;
         }
-        self.set_candidate_status(id, "accepted")?;
         Ok(())
     }
     pub fn reject_candidate(&self, id: &str) -> Result<()> {
-        self.set_candidate_status(id, "rejected")?;
-        self.event("candidate_rejected", None, None, None, Some(id), None)?;
+        if self.decide_candidate(id, "rejected")? {
+            self.event("candidate_rejected", None, None, None, Some(id), None)?;
+        }
         Ok(())
     }
     pub fn suppress_candidate(&self, id: &str) -> Result<()> {
-        self.set_candidate_status(id, "suppressed")?;
+        self.decide_candidate(id, "suppressed")?;
         Ok(())
     }
 }

@@ -6,7 +6,7 @@ use crate::{
     notes_service::NotesService,
     repository::Repository,
 };
-use moss_module_sdk::{Error, Host, Response, Result, RouteRequest};
+use moss_module_sdk::{Error, Host, PublicErrorEnvelope, Response, Result, RouteRequest};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -28,10 +28,15 @@ pub fn handle(host: &impl Host, payload: &str) -> Result<String> {
     if let Some(response) = crate::route_validation::validate(&mut request) {
         return Ok(serde_json::to_string(&response)?);
     }
-    // The same safe 5xx body as the current central HTTP error handler. A failed
-    // response makes the shared host roll back/compensate the invocation.
-    let response = execute(host, &request)
-        .unwrap_or_else(|_| Response::new(500, json!({"error":"Internal Server Error"})));
+    // A refusal carries its own text. Any other failure has the same safe 5xx body as the
+    // current central HTTP error handler. A failed response makes the shared host roll
+    // back/compensate the invocation.
+    let response = execute(host, &request).unwrap_or_else(|error| {
+        match serde_json::from_str::<PublicErrorEnvelope>(&error.message) {
+            Ok(refusal) => Response::new(409, json!({"error":refusal.moss_public_error.message})),
+            Err(_) => Response::new(500, json!({"error":"Internal Server Error"})),
+        }
+    });
     Ok(serde_json::to_string(&response)?)
 }
 

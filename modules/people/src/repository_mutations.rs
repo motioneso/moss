@@ -4,7 +4,7 @@ use crate::repository::{
     IDENTITIES, LINKS, LINK_SOURCES, PEOPLE,
 };
 use moss_module_sdk::{
-    query::{Conflict, Filter, Query},
+    query::{Compare, Conflict, Filter, Query},
     Error, Host, Result,
 };
 use serde::Deserialize;
@@ -174,12 +174,29 @@ impl<H: Host + ?Sized> Repository<'_, H> {
             .map(candidate_response)
             .collect())
     }
-    pub fn set_candidate_status(&self, id: &str, status: &str) -> Result<Value> {
-        Ok(candidate_response(first(self.update(
+    /// Records a decision and reports whether it is new. The same decision again changes
+    /// nothing. An accepted suggestion is final, because accepting already changed the people.
+    pub fn decide_candidate(&self, id: &str, status: &str) -> Result<bool> {
+        let not = |status: &str| Filter::Compare {
+            column: "status".into(),
+            op: Compare::Ne,
+            value: json!(status),
+        };
+        let decided = self.update(
             CANDIDATES,
-            Filter::eq("id", id),
+            and(vec![Filter::eq("id", id), not("accepted"), not(status)]),
             json!({"status":status,"updated_at":self.now()?}),
-        )?)?))
+        )?;
+        if !decided.is_empty() {
+            return Ok(true);
+        }
+        if self.candidate(id)?["status"] == status {
+            return Ok(false);
+        }
+        Err(Error::public(
+            "person_match_already_accepted",
+            "This match was already accepted.",
+        ))
     }
     pub fn event(
         &self,
@@ -217,19 +234,95 @@ impl<H: Host + ?Sized> Repository<'_, H> {
         ))
     }
     pub fn merge(&self, primary: &str, secondary: &str) -> Result<Value> {
-        self.person(primary)?;
-        self.person(secondary)?;
+        // The stored IDs compare equal even when the caller spells one UUID two ways.
+        let primary = &person_id(&self.person(primary)?)?;
+        let secondary = &person_id(&self.person(secondary)?)?;
+        if primary == secondary {
+            return Err(Error::public(
+                "person_merge_same",
+                "A person cannot be merged into themselves.",
+            ));
+        }
+        self.hold_unmerged(primary.min(secondary))?;
+        self.hold_unmerged(primary.max(secondary))?;
         let now = self.now()?;
-        for table in [IDENTITIES, LINKS] {
+        self.update(
+            IDENTITIES,
+            Filter::eq("person_id", secondary.as_str()),
+            json!({"person_id":primary,"updated_at":now}),
+        )?;
+        self.move_links(primary, secondary, &now)?;
+        // People merged into the secondary earlier follow it, so they still point at a live person.
+        self.update(
+            PEOPLE,
+            and(vec![
+                Filter::eq("merged_into_person_id", secondary.as_str()),
+                Filter::eq("status", "merged"),
+            ]),
+            json!({"merged_into_person_id":primary,"updated_at":now}),
+        )?;
+        self.update(PEOPLE,Filter::eq("id",secondary.as_str()),json!({"status":"merged","merged_into_person_id":primary,"merged_at":now,"updated_at":now}))?;
+        self.event("merged", Some(primary), Some(secondary), None, None, None)?;
+        self.person(primary)
+    }
+    /// Refuses a merged person. The write changes no value. It locks the row until the call
+    /// ends, so of two opposite merges the later one sees the earlier one and is refused.
+    fn hold_unmerged(&self, id: &str) -> Result<()> {
+        let unmerged = and(vec![
+            Filter::eq("id", id),
+            Filter::Compare {
+                column: "status".into(),
+                op: Compare::Ne,
+                value: json!("merged"),
+            },
+        ]);
+        if self.update(PEOPLE, unmerged, json!({"id":id}))?.is_empty() {
+            return Err(Error::public(
+                "person_already_merged",
+                "One of these people was already merged into someone else.",
+            ));
+        }
+        Ok(())
+    }
+    /// Moves each link the primary does not have. A link to a source both people share stays on
+    /// the merged person, because the primary may hold only one link per source and link kind.
+    fn move_links(&self, primary: &str, secondary: &str, now: &str) -> Result<()> {
+        let key = |link: &Value| (link["source_ref_hash"].clone(), link["link_kind"].clone());
+        let links = self.select(
+            LINKS,
+            Filter::eq("person_id", secondary),
+            orders(&[("id", false)]),
+            None,
+        )?;
+        // One membership filter takes at most a thousand values.
+        for links in links.chunks(1000) {
+            let shared: Vec<_> = self
+                .select(
+                    LINKS,
+                    and(vec![
+                        Filter::eq("person_id", primary),
+                        Filter::In {
+                            column: "source_ref_hash".into(),
+                            values: links.iter().map(|l| l["source_ref_hash"].clone()).collect(),
+                        },
+                    ]),
+                    orders(&[("id", false)]),
+                    None,
+                )?
+                .iter()
+                .map(key)
+                .collect();
+            let moving = links.iter().filter(|link| !shared.contains(&key(link)));
             self.update(
-                table,
-                Filter::eq("person_id", secondary),
+                LINKS,
+                Filter::In {
+                    column: "id".into(),
+                    values: moving.map(|link| link["id"].clone()).collect(),
+                },
                 json!({"person_id":primary,"updated_at":now}),
             )?;
         }
-        self.update(PEOPLE,Filter::eq("id",secondary),json!({"status":"merged","merged_into_person_id":primary,"merged_at":now,"updated_at":now}))?;
-        self.event("merged", Some(primary), Some(secondary), None, None, None)?;
-        self.person(primary)
+        Ok(())
     }
     pub fn split_identity(
         &self,
@@ -264,6 +357,13 @@ impl<H: Host + ?Sized> Repository<'_, H> {
         )?;
         self.person(to)
     }
+}
+
+fn person_id(person: &Value) -> Result<String> {
+    person["id"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::new("Invalid person"))
 }
 
 fn candidate_response(row: Value) -> Value {

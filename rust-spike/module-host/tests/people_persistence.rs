@@ -96,6 +96,7 @@ impl Ports for NativeDriver {
                 status: "active",
                 confidence: 0.75,
             })?,
+            "merge" => repo.merge(id, request.parameters["secondary"].as_str().unwrap_or(""))?,
             "get" => json!(repo.person(id)?),
             "list" => json!(repo.list_people(Some("active"), None, None)?),
             "list-options" => json!(repo.list_people(
@@ -196,6 +197,7 @@ fn native_people_repository_uses_real_transactional_ports() {
                 "resolve".into(),
                 "rollback".into(),
                 "mutations".into(),
+                "merge".into(),
             ]
             .into(),
             resources: ["native-driver".into()].into(),
@@ -351,6 +353,43 @@ fn native_people_repository_uses_real_transactional_ports() {
             );
         }
     });
+    for _ in 0..10 {
+        let pair = [Uuid::new_v4(), Uuid::new_v4()];
+        for id in pair {
+            run(actor, "project-only", json!({"id":id})).unwrap();
+        }
+        let merge = |into: Uuid, from: &str| {
+            run(actor, "merge", json!({"id":into,"secondary":from})).is_ok()
+        };
+        assert!(
+            !merge(pair[0], &pair[0].to_string().to_uppercase()),
+            "One UUID spelled two ways is still one person"
+        );
+        let merged = std::thread::scope(|scope| {
+            [(pair[0], pair[1]), (pair[1], pair[0])]
+                .map(|(into, from)| {
+                    let (barrier, merge) = (&barrier, &merge);
+                    scope.spawn(move || {
+                        barrier.wait();
+                        merge(into, &from.to_string())
+                    })
+                })
+                .map(|call| call.join().unwrap())
+        });
+        assert_eq!(
+            merged.iter().filter(|ok| **ok).count(),
+            1,
+            "Of two opposite merges at once, exactly one succeeds"
+        );
+        rt.block_on(async {
+            db.execute(
+                &format!("DELETE FROM {PEOPLE} WHERE owner_user_id=$1"),
+                &[&actor],
+            )
+            .await
+            .unwrap();
+        });
+    }
     let id = Uuid::new_v4();
     let result: Value =
         serde_json::from_str(&run(actor, "project", json!({"id":id})).unwrap()).unwrap();
