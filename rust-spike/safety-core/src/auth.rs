@@ -669,7 +669,11 @@ pub async fn end_session(auth: &Database, actor: Uuid, id: Uuid) -> Result<u64, 
 }
 
 /// Ends every session of `actor` except `keep`.
-pub async fn end_sessions_except(auth: &Database, actor: Uuid, keep: Uuid) -> Result<u64, ApiError> {
+pub async fn end_sessions_except(
+    auth: &Database,
+    actor: Uuid,
+    keep: Uuid,
+) -> Result<u64, ApiError> {
     let client = auth_client(auth).await?;
     Ok(client
         .execute(

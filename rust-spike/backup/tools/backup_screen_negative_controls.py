@@ -15,7 +15,7 @@ CONTROLS = {
         return response;
     }''',
         '    // negative control: omit administrator check',
-        5, 'access controls'),
+        7, 'access controls'),
     'metadata': (
         'json!({"backups":backups,"settings":settings.json(instance),"operation":operation})',
         'json!({"backups":backups,"settings":settings.json(instance),"operation":operation,"words":std::env::var("MOSS_BACKUP_SCREEN_LEAK_FIXTURE").unwrap_or_default()})',

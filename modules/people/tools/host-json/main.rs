@@ -60,6 +60,7 @@ fn main() -> Result<()> {
         method: "PATCH".into(),
         path: "/people/:id".into(),
         sign_in: true,
+        chat: None,
     }];
     let mut files = common::files(&manifest);
     // Echo the host's serialized RouteRequest across the real component ABI.

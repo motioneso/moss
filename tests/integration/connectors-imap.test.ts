@@ -30,7 +30,7 @@ describe("imap connector definitions", () => {
     await appDb?.destroy();
   });
 
-  it("seeds the four imap provider definitions readable by any actor", async () => {
+  it("seeds the five imap provider definitions readable by any actor", async () => {
     const rows = await dataContext.withDataContext(
       { actorUserId: ids.userA, requestId: "req:a" },
       (db) => new ConnectorsRepository().listProviders(db)
@@ -39,7 +39,13 @@ describe("imap connector definitions", () => {
       .filter((r) => r.provider_type === "imap")
       .map((r) => r.provider_id)
       .sort();
-    expect(imap).toEqual(["imap-fastmail", "imap-icloud", "imap-proton", "imap-yahoo"]);
+    expect(imap).toEqual([
+      "imap-fastmail",
+      "imap-gmail",
+      "imap-icloud",
+      "imap-proton",
+      "imap-yahoo"
+    ]);
   });
 });
 
