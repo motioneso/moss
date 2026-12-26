@@ -193,3 +193,35 @@ esac
         "a live ready supervisor must be running after ensure_database returns"
     );
 }
+
+#[test]
+fn a_restart_cut_off_by_stop_leaves_no_database_behind() {
+    // The supervisor takes half a second before `status` and `stop` can see it.
+    const SLOW_DB: &str = r#"#!/bin/sh
+root="$3"
+case "$1" in
+  status) if [ -f "$root/pid" ]; then echo "{\"supervisor_pid\":$(cat "$root/pid"),\"ready\":true}"; else echo '{}'; fi ;;
+  up) echo $$ > "$root/spawned"; sleep 0.5; echo $$ > "$root/pid"; exec sleep 60 ;;
+  stop) if [ -f "$root/pid" ]; then kill "$(cat "$root/pid")"; rm -f "$root/pid"; fi ;;
+esac
+"#;
+    let fixture = Fixture::new(SLOW_DB);
+    let spawned = fixture.instance.join("database/spawned");
+    let mut watch = database::DatabaseWatch::new(&fixture.install, &fixture.instance);
+    let until = Instant::now() + Duration::from_secs(10);
+    while !spawned.exists() && Instant::now() < until {
+        watch.tick();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let pid = std::fs::read_to_string(&spawned).expect("the watcher starts the database");
+    drop(watch);
+
+    std::thread::sleep(Duration::from_millis(800));
+    let alive = std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success();
+    assert!(!alive, "the database outlived the service");
+}

@@ -196,13 +196,16 @@ fn up(options: &Options) -> Result<ExitCode, String> {
     let start_ms = ms(clock);
 
     let clock = Instant::now();
-    let summary = match migrate::run(repo, &layout, &running.endpoint) {
+    let migrated = migrate::run(repo, &layout, &running.endpoint)
+        .map_err(|error| format!("migrations: {error}"))
+        .and_then(|summary| cluster::mark_ready(&layout, &running).map(|()| summary));
+    let summary = match migrated {
         Ok(summary) => summary,
         Err(error) => {
             let stopped = cluster::stop(&layout, &mut running, STOP_TIMEOUT);
             emit(&json!({
                 "event": "error",
-                "error": format!("migrations: {error}"),
+                "error": error,
                 "stopped": match stopped {
                     Ok((mode, status)) => format!("{} ({status})", mode_name(mode)),
                     Err(error) => error,
@@ -212,8 +215,6 @@ fn up(options: &Options) -> Result<ExitCode, String> {
         }
     };
     let migrate_ms = ms(clock);
-
-    cluster::mark_ready(&layout, &running)?;
 
     emit(&json!({
         "event": "ready",

@@ -8,11 +8,12 @@ const READY_TIMEOUT: Duration = Duration::from_secs(180);
 // A fresh Windows VM needed over four minutes for initdb and the first migrations.
 // Keep ordinary restarts bounded separately from this one-time database creation.
 const FIRST_START_READY_TIMEOUT: Duration = Duration::from_secs(600);
-const WATCH_POLL: Duration = Duration::from_secs(1);
+const WATCH_POLL: Duration = Duration::from_secs(3);
 const START_POLL: Duration = Duration::from_millis(250);
 const FIRST_RESTART_WAIT: Duration = Duration::from_secs(2);
 const LONGEST_RESTART_WAIT: Duration = Duration::from_secs(30);
 const HEALTHY_AFTER: Duration = Duration::from_secs(60);
+const ABANDON_LIMIT: Duration = Duration::from_secs(30);
 #[derive(Debug)]
 pub enum Failure {
     Other,
@@ -479,10 +480,19 @@ impl Drop for DatabaseWatch {
                 restart_at: Instant::now(),
             },
         );
-        if let WatchState::Starting { mut child, .. } = old {
-            if matches!(child.try_wait(), Ok(None)) {
+        let WatchState::Starting { mut child, .. } = old else {
+            return;
+        };
+        // A supervisor that has not taken its lock yet is invisible to `stop_database`, so keep
+        // asking until the process ends. Otherwise it would come up after the service is gone.
+        let until = Instant::now() + ABANDON_LIMIT;
+        while matches!(child.try_wait(), Ok(None)) {
+            if Instant::now() > until {
                 track_started(child);
+                return;
             }
+            let _ = stop_database(&self.install, &self.folder);
+            std::thread::sleep(Duration::from_millis(100));
         }
     }
 }

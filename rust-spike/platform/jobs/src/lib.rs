@@ -5,7 +5,7 @@ use moss_platform_contracts::{Actor, Error, Metadata, QueueSpec};
 use serde_json::Value;
 use std::{collections::BTreeMap, str::FromStr};
 use tokio::sync::Mutex;
-use tokio_postgres::{Client, NoTls, Transaction};
+use tokio_postgres::{Client, Config, NoTls, Transaction};
 use uuid::Uuid;
 
 pub mod import;
@@ -38,7 +38,7 @@ pub enum Role {
     Worker,
 }
 pub struct Queue {
-    url: String,
+    config: Config,
     client: Mutex<Option<Client>>,
     specs: BTreeMap<String, QueueSpec>,
     role: Role,
@@ -92,10 +92,8 @@ fn is_connection_error(error: &tokio_postgres::Error) -> bool {
     }
     false
 }
-async fn open_client(url: &str, role: Role) -> Result<Client, Error> {
-    let (client, connection) = tokio_postgres::connect(url, NoTls)
-        .await
-        .map_err(database)?;
+async fn open_client(config: &Config, role: Role) -> Result<Client, Error> {
+    let (client, connection) = config.connect(NoTls).await.map_err(database)?;
     tokio::spawn(async move {
         let _ = connection.await;
     });
@@ -115,6 +113,8 @@ async fn open_client(url: &str, role: Role) -> Result<Client, Error> {
     }
     Ok(client)
 }
+/// Runs one transaction on the held connection and opens a new connection when the old one is
+/// gone. Only a failed BEGIN is tried again, so a lost COMMIT answer never repeats the work.
 macro_rules! with_tx {
     ($self:expr, |$tx:ident| $body:block) => {{
         let mut slot = $self.client.lock().await;
@@ -122,7 +122,7 @@ macro_rules! with_tx {
         for attempt in 0..2 {
             let reused = slot.as_ref().is_some_and(|c| !c.is_closed());
             if !reused {
-                *slot = Some(open_client(&$self.url, $self.role).await?);
+                *slot = Some(open_client(&$self.config, $self.role).await?);
             }
             let $tx = match slot
                 .as_mut()
@@ -175,9 +175,10 @@ impl Queue {
                 return Err(Error::InvalidDeclaration);
             }
         }
-        let client = open_client(url, role).await?;
+        let config: Config = url.parse().map_err(database)?;
+        let client = open_client(&config, role).await?;
         Ok(Self {
-            url: url.to_owned(),
+            config,
             client: Mutex::new(Some(client)),
             specs: declared,
             role,
@@ -187,6 +188,8 @@ impl Queue {
     fn spec(&self, name: &str) -> Result<&QueueSpec, Error> {
         self.specs.get(name).ok_or(Error::InvalidDeclaration)
     }
+    /// Runs one statement and tries once more on a new connection if the old one was gone. Every
+    /// caller passes a statement that is safe to repeat.
     async fn execute_retry(
         &self,
         sql: &str,
@@ -196,7 +199,7 @@ impl Queue {
         for attempt in 0..2 {
             let reused = slot.as_ref().is_some_and(|c| !c.is_closed());
             if !reused {
-                *slot = Some(open_client(&self.url, self.role).await?);
+                *slot = Some(open_client(&self.config, self.role).await?);
             }
             let result = slot
                 .as_ref()
