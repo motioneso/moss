@@ -249,60 +249,70 @@ fn a_job_cut_off_by_an_update_runs_on_the_new_version() {
     );
 }
 
-/// A module whose routes insert a row, then call `jobs/enqueue-after-commit`. The `/save` route
-/// answers 200 and the `/rollback-test` route answers 409.
-fn deferred_component(
-    table: &str,
-    save_key: Uuid,
-    save_item: Uuid,
-    fail_key: Uuid,
-    fail_item: Uuid,
-) -> Vec<u8> {
-    let db_save = serde_json::to_vec(&json!({
-        "operation": "query",
-        "resource": table,
-        "parameters": Query::insert([("id".into(), json!(save_item)), ("label".into(), json!("saved"))].into()),
-    }))
-    .unwrap();
-    let job_save = serde_json::to_vec(&json!({
-        "operation": "enqueue-after-commit",
-        "resource": "work",
-        "parameters": {
-            "params": {"item-id": save_item},
-            "idempotencyKey": save_key,
-            "availableAt": "2020-01-01T00:00:00.000Z"
+/// One route of the deferred-job module: the row it inserts, the job it queues and its answer.
+struct Deferred {
+    path: &'static str,
+    status: u16,
+    item: Uuid,
+    key: Uuid,
+}
+impl Deferred {
+    fn new(path: &'static str, status: u16) -> Self {
+        Self {
+            path,
+            status,
+            item: Uuid::new_v4(),
+            key: Uuid::new_v4(),
         }
-    }))
-    .unwrap();
-    let db_fail = serde_json::to_vec(&json!({
-        "operation": "query",
-        "resource": table,
-        "parameters": Query::insert([("id".into(), json!(fail_item)), ("label".into(), json!("rolled-back"))].into()),
-    }))
-    .unwrap();
-    let job_fail = serde_json::to_vec(&json!({
-        "operation": "enqueue-after-commit",
-        "resource": "work",
-        "parameters": {
-            "params": {"item-id": fail_item},
-            "idempotencyKey": fail_key,
-            "availableAt": "2020-01-01T00:00:00.000Z"
-        }
-    }))
-    .unwrap();
-    let ok_reply = br#"{"status":200,"body":{"ok":true}}"#;
-    let err_reply = br#"{"status":409,"body":{"ok":false}}"#;
-    let healthy = b"healthy";
-    let esc = |b: &[u8]| -> String { b.iter().map(|c| format!("\\{c:02x}")).collect() };
-    let (o_ok, l_ok) = (128usize, ok_reply.len());
-    let (o_err, l_err) = (256usize, err_reply.len());
-    let (o_h, l_h) = (384usize, healthy.len());
-    let (o_ds, l_ds) = (1024usize, db_save.len());
-    let (o_js, l_js) = (2048usize, job_save.len());
-    let (o_df, l_df) = (3072usize, db_fail.len());
-    let (o_jf, l_jf) = (4096usize, job_fail.len());
+    }
+}
 
-    // The kind starts with "r" for a route. The longer `/rollback-test` path makes the payload longer.
+/// How much longer the request body of each route is than the one before. See `deferred_component`.
+const PAD: usize = 1000;
+
+/// A module whose routes insert a row, call `jobs/enqueue-after-commit`, ignore what both calls
+/// answer and return a fixed reply. The guest tells the routes apart by the payload length only,
+/// so a request to the route at index N carries N * PAD bytes of padding.
+fn deferred_component(table: &str, routes: &[Deferred]) -> Vec<u8> {
+    let esc = |text: &str| -> String { text.bytes().map(|c| format!("\\{c:02x}")).collect() };
+    let (mut data, mut choose) = (String::new(), String::new());
+    for (index, route) in routes.iter().enumerate() {
+        let row = json!({
+            "operation": "query",
+            "resource": table,
+            "parameters": Query::insert(
+                [("id".into(), json!(route.item)), ("label".into(), json!(route.path))].into(),
+            ),
+        })
+        .to_string();
+        let job = json!({
+            "operation": "enqueue-after-commit",
+            "resource": "work",
+            "parameters": {
+                "params": {"item-id": route.item},
+                "idempotencyKey": route.key,
+                "availableAt": "2020-01-01T00:00:00.000Z"
+            }
+        })
+        .to_string();
+        let reply = json!({"status": route.status, "body": {}}).to_string();
+        let page = 1024 + index * 4096;
+        let (row_at, job_at, reply_at) = (page, page + 1024, page + 2048);
+        for (at, text) in [(row_at, &row), (job_at, &job), (reply_at, &reply)] {
+            assert!(text.len() <= 1024);
+            data += &format!("(data (i32.const {at}) \"{}\")\n", esc(text));
+        }
+        let (row, job, reply) = (row.len(), job.len(), reply.len());
+        choose += &format!(
+            "local.get $plen i32.const {} i32.ge_u if
+               i32.const {row_at} local.set $row i32.const {row} local.set $row_len
+               i32.const {job_at} local.set $job i32.const {job} local.set $job_len
+               i32.const {reply_at} local.set $reply i32.const {reply} local.set $reply_len
+             end\n",
+            index * PAD,
+        );
+    }
+    // Only a route call, whose kind starts with "r", reaches the ports.
     wat::parse_str(format!(
         r#"(component
       (type $t (func (param "request" string) (result (result string (error string)))))
@@ -314,13 +324,8 @@ fn deferred_component(
         (global $heap (mut i32) (i32.const 65536))
         (func (export "realloc") (param i32 i32 i32 i32) (result i32) (local $old i32)
           global.get $heap local.tee $old local.get 3 i32.add global.set $heap local.get $old)
-        (data (i32.const {o_ok}) "{d_ok}")
-        (data (i32.const {o_err}) "{d_err}")
-        (data (i32.const {o_h}) "{d_h}")
-        (data (i32.const {o_ds}) "{d_ds}")
-        (data (i32.const {o_js}) "{d_js}")
-        (data (i32.const {o_df}) "{d_df}")
-        (data (i32.const {o_jf}) "{d_jf}"))
+        (data (i32.const 128) "healthy")
+        {data})
       (core instance $m (instantiate $mem))
       (alias core export $m "memory" (core memory $memory))
       (alias core export $m "realloc" (core func $realloc))
@@ -331,22 +336,17 @@ fn deferred_component(
         (import "host" "db" (func $db (param i32 i32 i32)))
         (import "host" "jobs" (func $jobs (param i32 i32 i32)))
         (func (export "handle") (param $kind i32) (param $klen i32) (param $payload i32) (param $plen i32) (result i32)
-          i32.const 32 i32.const 0 i32.store
-          i32.const 36 i32.const {o_h} i32.store
-          i32.const 40 i32.const {l_h} i32.store
+          (local $row i32) (local $row_len i32) (local $job i32) (local $job_len i32)
+          (local $reply i32) (local $reply_len i32)
+          i32.const 128 local.set $reply i32.const 7 local.set $reply_len
           local.get $kind i32.load8_u i32.const 114 i32.eq if
-            local.get $plen i32.const 65 i32.lt_u if
-              i32.const {o_ds} i32.const {l_ds} i32.const 64 call $db
-              i32.const {o_js} i32.const {l_js} i32.const 64 call $jobs
-              i32.const 36 i32.const {o_ok} i32.store
-              i32.const 40 i32.const {l_ok} i32.store
-            else
-              i32.const {o_df} i32.const {l_df} i32.const 64 call $db
-              i32.const {o_jf} i32.const {l_jf} i32.const 64 call $jobs
-              i32.const 36 i32.const {o_err} i32.store
-              i32.const 40 i32.const {l_err} i32.store
-            end
+            {choose}
+            local.get $row local.get $row_len i32.const 64 call $db
+            local.get $job local.get $job_len i32.const 64 call $jobs
           end
+          i32.const 32 i32.const 0 i32.store
+          i32.const 36 local.get $reply i32.store
+          i32.const 40 local.get $reply_len i32.store
           i32.const 32))
       (core instance $guest (instantiate $g (with "host" (instance
         (export "memory" (memory $memory))
@@ -354,14 +354,7 @@ fn deferred_component(
         (export "jobs" (func $lower_jobs))))))
       (alias core export $guest "handle" (core func $handle))
       (func (export "handle") (param "kind" string) (param "payload" string) (result (result string (error string)))
-        (canon lift (core func $handle) (memory $memory) (realloc (func $realloc)))))"#,
-        d_ok = esc(ok_reply),
-        d_err = esc(err_reply),
-        d_h = esc(healthy),
-        d_ds = esc(&db_save),
-        d_js = esc(&job_save),
-        d_df = esc(&db_fail),
-        d_jf = esc(&job_fail),
+        (canon lift (core func $handle) (memory $memory) (realloc (func $realloc)))))"#
     ))
     .unwrap()
 }
@@ -420,26 +413,25 @@ fn a_deferred_job_commits_with_its_rows_even_when_the_producer_connection_is_bro
     .unwrap();
 
     let table = "app.sample_deferred_entries";
-    let (save_key, save_item) = (Uuid::new_v4(), Uuid::new_v4());
-    let (fail_key, fail_item) = (Uuid::new_v4(), Uuid::new_v4());
+    let deferred = [
+        Deferred::new("/save", 200),
+        Deferred::new("/roll-back", 409),
+        Deferred::new("/save-without-job", 200),
+    ];
+    let [save, roll_back, refused] = &deferred;
     let mut manifest = common::manifest("1.0.0");
     manifest.id = "sample.deferred".into();
     manifest.database.owned_tables = vec![table.into()];
     manifest.database.migrations = vec!["sql/0001_init.sql".into()];
-    manifest.routes = vec![
-        Route {
+    manifest.routes = deferred
+        .iter()
+        .map(|route| Route {
             method: "POST".into(),
-            path: "/save".into(),
+            path: route.path.into(),
             sign_in: true,
             chat: None,
-        },
-        Route {
-            method: "POST".into(),
-            path: "/rollback-test".into(),
-            sign_in: true,
-            chat: None,
-        },
-    ];
+        })
+        .collect();
     manifest.jobs.insert(
         "work".into(),
         [("item-id".into(), ParameterKind::Id)].into(),
@@ -463,7 +455,7 @@ fn a_deferred_job_commits_with_its_rows_even_when_the_producer_connection_is_bro
     );
     files.insert(
         "code/module.wasm".into(),
-        deferred_component(table, save_key, save_item, fail_key, fail_item),
+        deferred_component(table, &deferred),
     );
     let bytes = moss_module_host::archive::pack(&files).unwrap();
     let mut artifact = keys.write(registry.path(), "1.0.0", 1, vec![]);
@@ -511,79 +503,70 @@ fn a_deferred_job_commits_with_its_rows_even_when_the_producer_connection_is_bro
         .install(&owner, &index, &artifact, true)
         .unwrap();
 
-    let reply = app
-        .dispatch_extended(owner.clone(), "POST", "/api/m/sample.deferred/save", "{}")
-        .expect("saving rows and a deferred job must succeed in one commit");
-    let reply: Value = serde_json::from_str(&reply).unwrap();
-    assert_eq!(reply["status"], 200, "{reply}");
-
-    let (row_count, job_state): (i64, Option<String>) = rt.block_on(async {
-        let rows: i64 = db
-            .query_one(
-                &format!("SELECT count(*) FROM {table} WHERE id=$1"),
-                &[&save_item],
+    let call = |route: &Deferred| -> u64 {
+        let index = deferred.iter().position(|r| r.key == route.key).unwrap();
+        let reply = app
+            .dispatch_extended(
+                owner.clone(),
+                "POST",
+                &format!("/api/m/sample.deferred{}", route.path),
+                &json!({"pad": "x".repeat(index * PAD)}).to_string(),
             )
-            .await
+            .expect("the call must not depend on the separate queue connection");
+        serde_json::from_str::<Value>(&reply).unwrap()["status"]
+            .as_u64()
             .unwrap()
-            .get(0);
-        let state = db
-            .query_opt(
-                "SELECT state FROM moss_queue.jobs WHERE idempotency_key=$1",
-                &[&save_key],
-            )
-            .await
-            .unwrap()
-            .map(|r| r.get(0));
-        (rows, state)
-    });
-    assert_eq!(row_count, 1, "the saved row must be committed");
-    assert_eq!(
-        job_state.as_deref(),
-        Some("pending"),
-        "the deferred job must commit in the same transaction as its row"
-    );
-
-    let worker = Secret::new(env("JS43_WORKER_URL"));
-    assert!(app.installer.run_job(&worker).unwrap());
-    let done: String = rt
-        .block_on(db.query_one(
-            "SELECT state FROM moss_queue.jobs WHERE idempotency_key=$1",
-            &[&save_key],
+    };
+    let rows = |route: &Deferred| -> i64 {
+        rt.block_on(db.query_one(
+            &format!("SELECT count(*) FROM {table} WHERE id=$1"),
+            &[&route.item],
         ))
         .unwrap()
-        .get(0);
-    assert_eq!(done, "completed");
+        .get(0)
+    };
+    let job = |route: &Deferred| -> Option<String> {
+        rt.block_on(db.query_opt(
+            "SELECT state FROM moss_queue.jobs WHERE idempotency_key=$1",
+            &[&route.key],
+        ))
+        .unwrap()
+        .map(|row| row.get(0))
+    };
 
-    // Control: a 409 response rolls back both the row and the deferred job.
-    let conflict = app
-        .dispatch_extended(
-            owner.clone(),
-            "POST",
-            "/api/m/sample.deferred/rollback-test",
-            "{}",
-        )
-        .unwrap();
-    let conflict: Value = serde_json::from_str(&conflict).unwrap();
-    assert_eq!(conflict["status"], 409, "{conflict}");
-    let (rolled_rows, rolled_jobs): (i64, i64) = rt.block_on(async {
-        let rows: i64 = db
-            .query_one(
-                &format!("SELECT count(*) FROM {table} WHERE id=$1"),
-                &[&fail_item],
-            )
-            .await
-            .unwrap()
-            .get(0);
-        let jobs: i64 = db
-            .query_one(
-                "SELECT count(*) FROM moss_queue.jobs WHERE idempotency_key=$1",
-                &[&fail_key],
-            )
-            .await
-            .unwrap()
-            .get(0);
-        (rows, jobs)
-    });
-    assert_eq!(rolled_rows, 0, "the 409 row must roll back");
-    assert_eq!(rolled_jobs, 0, "the 409 deferred job must roll back");
+    assert_eq!(call(save), 200);
+    assert_eq!(rows(save), 1, "the row must be saved");
+    assert_eq!(
+        job(save).as_deref(),
+        Some("pending"),
+        "the deferred job must be saved with its row"
+    );
+    assert!(app
+        .installer
+        .run_job(&Secret::new(env("JS43_WORKER_URL")))
+        .unwrap());
+    assert_eq!(job(save).as_deref(), Some("completed"));
+
+    // A failed call saves neither.
+    assert_eq!(call(roll_back), 409);
+    assert_eq!(rows(roll_back), 0, "the row must roll back");
+    assert_eq!(job(roll_back), None, "the deferred job must roll back");
+
+    // The database refuses this job. The module ignores the refusal, so its row is still saved.
+    rt.block_on(db.batch_execute(&format!(
+        "CREATE FUNCTION public.refuse_test_job() RETURNS trigger LANGUAGE plpgsql
+           AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+         CREATE TRIGGER refuse_test_job BEFORE INSERT ON moss_queue.jobs FOR EACH ROW
+           WHEN (NEW.idempotency_key = '{}') EXECUTE FUNCTION public.refuse_test_job()",
+        refused.key
+    )))
+    .unwrap();
+    let status = call(refused);
+    rt.block_on(db.batch_execute(
+        "DROP TRIGGER refuse_test_job ON moss_queue.jobs; DROP FUNCTION public.refuse_test_job()",
+    ))
+    .unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(rows(refused), 1, "a refused job must not undo the row");
+    assert_eq!(job(refused), None);
 }
