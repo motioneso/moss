@@ -38,9 +38,7 @@ pub async fn run(cx: &DataContext, request: &Request) -> Result<Value> {
             } else {
                 p["limit"].as_i64().unwrap_or(10).clamp(1, 50)
             };
-            let recent_hours = p["recentHours"]
-                .as_i64()
-                .map(|h| h.clamp(1, 168) as i32);
+            let recent_hours = p["recentHours"].as_i64().map(|h| h.clamp(1, 168) as i32);
             let daily_cap = p["dailyCap"].as_i64().map(|c| c.clamp(1, 1000));
             pending(cx, limit, recent_hours, daily_cap).await
         }

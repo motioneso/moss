@@ -135,8 +135,9 @@ try {
   }
   checkpoint = "empty screen";
   // Enter through the shipped settings link before any direct screen reloads.
+  // A phone shows the Settings list only on the index.
   for (const item of contexts) {
-    await item.page.goto(config.origin + "/settings/sharing");
+    await item.page.goto(config.origin + "/settings");
     await item.page.getByRole("link", { name: "Backups", exact: true }).click();
     await item.page.waitForURL(config.origin + "/settings/backups");
     await item.page.locator("#schedule:not([disabled])").waitFor();

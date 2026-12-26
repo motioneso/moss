@@ -240,7 +240,12 @@ try {
     await page.goto(`${origin}/today`);
     if (width === 390)
       await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-    await page.getByRole("link", { name: "Modules", exact: true }).click();
+    await page.getByRole("button", { name: /^Account menu/ }).click();
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Settings", exact: true })
+      .getByRole("link", { name: "Modules", exact: true })
+      .click();
     await expect(page.getByRole("heading", { name: "Modules", exact: true })).toBeVisible({
       timeout: 60_000
     });
@@ -317,7 +322,9 @@ try {
     await expect(
       page.getByRole("listitem").filter({ hasText: "Store and read this module's data" })
     ).toHaveCount(1);
-    await expect(page.getByText("Today · Moss registry", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("listitem").filter({ hasText: /Moss registry\s*Today$/ })
+    ).toHaveCount(1);
     await expect(
       page.getByText("Registry notice: Publisher maintenance notice", { exact: true })
     ).toBeVisible();
@@ -352,9 +359,11 @@ try {
     });
     await page.goto(`${origin}/settings/modules?view=browse`, { waitUntil: "domcontentloaded" });
     await expect(page.getByText("Checking registries", { exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Browse", exact: true })).toBeVisible({
-      timeout: 60_000
-    });
+    await expect(page.getByRole("link", { name: "Browse", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+      { timeout: 60_000 }
+    );
     await cdp.send("Network.emulateNetworkConditions", {
       offline: false,
       latency: 0,

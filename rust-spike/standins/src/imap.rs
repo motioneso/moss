@@ -552,7 +552,10 @@ fn transfer(
     out: &mut String,
 ) {
     let (set, target) = match args.split_once(' ') {
-        Some((set, rest)) => (set.to_string(), words(rest).first().cloned().unwrap_or_default()),
+        Some((set, rest)) => (
+            set.to_string(),
+            words(rest).first().cloned().unwrap_or_default(),
+        ),
         None => (args.to_string(), String::new()),
     };
     if !s.folders.iter().any(|f| f.name == target) {

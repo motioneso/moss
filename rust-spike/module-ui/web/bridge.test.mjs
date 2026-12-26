@@ -742,7 +742,7 @@ test("a plain screen without a script shows as it is, and any other silent page 
     new Response(body, { headers: { "content-type": "text/html; charset=utf-8" }, ...init });
   const plain = () => html("<!doctype html><main><h1>Notes</h1></main>");
   const open = async (reply, { early, during } = {}) => {
-    const seen = { failures: 0, asked: [], closed: 0 };
+    const seen = { failures: 0, shows: 0, asked: [], closed: 0 };
     const frame = Object.assign(new EventTarget(), { contentWindow: {}, style: {} });
     let listener;
     let answer;
@@ -759,6 +759,7 @@ test("a plain screen without a script shows as it is, and any other silent page 
           });
         }
       },
+      shown: () => (seen.shows += 1),
       failed: () => (seen.failures += 1)
     });
     const connect = () => {
@@ -820,7 +821,8 @@ test("a plain screen without a script shows as it is, and any other silent page 
 
   for (const end of ["dispose", "reload"]) {
     assert.deepEqual((await open(plain(), { early: end })).asked, [], `${end} stops the read`);
-    assert.equal((await open(plain(), { during: end })).failures, 0, `${end} reports nothing late`);
+    const late = await open(plain(), { during: end });
+    assert.deepEqual([late.shows, late.failures], [1, 0], `${end} reports nothing late`);
   }
 });
 

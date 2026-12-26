@@ -93,18 +93,10 @@
         "resourceType": "calendar_event",
         "shareKey": "id"
       },
-      "app.day_plans": {
-        "access": "owner-only"
-      },
-      "app.day_plan_blocks": {
-        "access": "owner-only"
-      },
-      "app.day_plan_operations": {
-        "access": "owner-only"
-      },
-      "app.day_plan_operation_items": {
-        "access": "owner-only"
-      }
+      "app.day_plans": { "access": "owner-only" },
+      "app.day_plan_blocks": { "access": "owner-only" },
+      "app.day_plan_operations": { "access": "owner-only" },
+      "app.day_plan_operation_items": { "access": "owner-only" }
     }
   },
   "routes": [
@@ -112,65 +104,43 @@
       "method": "GET",
       "path": "/events",
       "signIn": true,
-      "chat": {
-        "class": "read",
-        "title": "List calendar events"
-      }
+      "chat": { "class": "read", "title": "List calendar events" }
     },
     {
       "method": "GET",
       "path": "/events/:id",
       "signIn": true,
-      "chat": {
-        "class": "read",
-        "title": "Read calendar event details"
-      }
+      "chat": { "class": "read", "title": "Read calendar event details" }
     },
     {
       "method": "GET",
       "path": "/day-plan",
       "signIn": true,
-      "chat": {
-        "class": "read",
-        "title": "Read Today day plan"
-      }
+      "chat": { "class": "read", "title": "Read Today day plan" }
     },
     {
       "method": "POST",
       "path": "/day-plans",
       "signIn": true,
-      "chat": {
-        "class": "write",
-        "title": "Create day plan"
-      }
+      "chat": { "class": "write", "title": "Create day plan" }
     },
     {
       "method": "PATCH",
       "path": "/day-plans/:id/draft",
       "signIn": true,
-      "chat": {
-        "class": "write",
-        "title": "Update day plan draft"
-      }
+      "chat": { "class": "write", "title": "Update day plan draft" }
     },
     {
       "method": "POST",
       "path": "/day-plans/:id/preview",
       "signIn": true,
-      "chat": {
-        "class": "write",
-        "title": "Preview day plan changes"
-      }
+      "chat": { "class": "write", "title": "Preview day plan changes" }
     },
     {
       "method": "GET",
       "path": "/briefing-settings",
       "signIn": true,
-      "chat": {
-        "class": "read",
-        "title": "Read calendar briefing settings",
-        "content": "own"
-      }
+      "chat": { "class": "read", "title": "Read calendar briefing settings", "content": "own" }
     },
     {
       "method": "GET",
@@ -196,31 +166,19 @@
       "method": "GET",
       "path": "/display-settings",
       "signIn": true,
-      "chat": {
-        "class": "read",
-        "title": "Read calendar display settings",
-        "content": "own"
-      }
+      "chat": { "class": "read", "title": "Read calendar display settings", "content": "own" }
     },
     {
       "method": "PATCH",
       "path": "/display-settings",
       "signIn": true,
-      "chat": {
-        "class": "write",
-        "title": "Update calendar display settings",
-        "content": "own"
-      }
+      "chat": { "class": "write", "title": "Update calendar display settings", "content": "own" }
     },
     {
       "method": "PATCH",
       "path": "/briefing-settings",
       "signIn": true,
-      "chat": {
-        "class": "write",
-        "title": "Update calendar briefing settings",
-        "content": "own"
-      }
+      "chat": { "class": "write", "title": "Update calendar briefing settings", "content": "own" }
     },
     {
       "method": "GET",

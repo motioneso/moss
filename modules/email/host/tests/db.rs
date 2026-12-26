@@ -76,7 +76,9 @@ impl Fixture {
             let out = if resource == "email.alert-settings" {
                 match op {
                     "get" => alert::read_settings(&cx).await.unwrap(),
-                    "set" => alert::write_settings(&cx, &request.parameters).await.unwrap(),
+                    "set" => alert::write_settings(&cx, &request.parameters)
+                        .await
+                        .unwrap(),
                     _ => panic!("unknown op {op}"),
                 }
             } else if resource == "email.chat-alert" {
@@ -639,7 +641,12 @@ fn count_counts_one_accounts_messages_and_hides_another_persons() {
                              "receivedAt":"2026-01-02T00:00:00.000Z","snippet":"s"}}));
     }
     let count = |actor, id: &str| {
-        f.call(actor, "get", "email.cache-write", json!({"action":"count","connectorAccountId":id}))
+        f.call(
+            actor,
+            "get",
+            "email.cache-write",
+            json!({"action":"count","connectorAccountId":id}),
+        )
     };
     assert_eq!(count(f.a, &account), json!({"count":2}));
     assert_eq!(count(f.b, &account), json!({"count":0}));
@@ -1072,7 +1079,11 @@ fn recent_hours_and_daily_cap_bound_understanding() {
         .iter()
         .filter_map(|m| m["id"].as_str())
         .collect();
-    assert_eq!(ids, vec![recent_id.as_str()], "only 24h mail should be picked");
+    assert_eq!(
+        ids,
+        vec![recent_id.as_str()],
+        "only 24h mail should be picked"
+    );
 }
 
 #[test]
@@ -1184,8 +1195,12 @@ fn chat_alerts_post_once_group_bursts_and_respect_quiet_hours_and_toggle() {
         f.a
     ));
     let utc_now = chrono::Utc::now();
-    let start = (utc_now - chrono::Duration::hours(1)).format("%H:%M").to_string();
-    let end = (utc_now + chrono::Duration::hours(2)).format("%H:%M").to_string();
+    let start = (utc_now - chrono::Duration::hours(1))
+        .format("%H:%M")
+        .to_string();
+    let end = (utc_now + chrono::Duration::hours(2))
+        .format("%H:%M")
+        .to_string();
     let qh_saved = f.call(
         f.a,
         "set",

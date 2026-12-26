@@ -442,7 +442,10 @@ async fn read_registration(
     let cx = open_as_admin(&platform, pre_verified, &headers).await?;
     let enabled = read_flag(cx.db(), SIGN_UPS_OPEN).await?;
     cx.commit().await?;
-    Ok(json_reply(200, &json!({ "registration": { "enabled": enabled } })))
+    Ok(json_reply(
+        200,
+        &json!({ "registration": { "enabled": enabled } }),
+    ))
 }
 
 /// Saves `{"enabled": bool}` as `{"value": bool}`, the shape sign-up reads.
@@ -483,7 +486,10 @@ async fn save_registration(
     .await?;
     let enabled = read_flag(cx.db(), SIGN_UPS_OPEN).await?;
     cx.commit().await?;
-    Ok(json_reply(200, &json!({ "registration": { "enabled": enabled } })))
+    Ok(json_reply(
+        200,
+        &json!({ "registration": { "enabled": enabled } }),
+    ))
 }
 
 async fn reject(
