@@ -14,11 +14,11 @@ window request and blocked any navigation away from Moss, so a `target="_blank"`
 
 New decision function `external_link::decide` in the connect shell:
 
-| Address                                                    | Result                           |
-| ---------------------------------------------------------- | -------------------------------- |
-| Moss's own page (app page, or the connected server)        | stays in the window              |
-| `http:` or `https:` address with a host, outside Moss      | opens in the default browser     |
-| `file:`, `javascript:`, `data:`, `about:`, custom, garbage | refused (nothing happens)        |
+| Address                                                    | Result                       |
+| ---------------------------------------------------------- | ---------------------------- |
+| Moss's own page (app page, or the connected server)        | stays in the window          |
+| `http:` or `https:` address with a host, outside Moss      | opens in the default browser |
+| `file:`, `javascript:`, `data:`, `about:`, custom, garbage | refused (nothing happens)    |
 
 Both web views call it from the new-window handler and the navigation handler. The opener is
 `open` (macOS), `rundll32 url.dll,FileProtocolHandler` (Windows), `xdg-open` (Linux). The address

@@ -8,22 +8,67 @@ fn owner(n: u128) -> OwnerId {
 }
 
 fn msg(id: &str, settled: bool) -> Message {
-    Message { id: id.into(), sender: Sender::Agent, kind: MessageKind::Text, text: "t".into(),
-              at: Some(SystemTime::UNIX_EPOCH), settled }
+    Message {
+        id: id.into(),
+        sender: Sender::Agent,
+        kind: MessageKind::Text,
+        text: "t".into(),
+        at: Some(SystemTime::UNIX_EPOCH),
+        settled,
+    }
 }
 
-fn fixture(working: bool, last_settled: bool, folder: Option<&str>, machine: &str) -> (FakeBackend, ContractScript) {
-    let space = Space { id: SpaceId("s1".into()), name: "n".into(), machine: machine.into(), coordinator: None,
-                        folder: folder.map(Into::into), coordinator_running: true };
-    let task = Task { reference: "T-1".into(), title: "t".into(), space: SpaceId("s1".into()), status: Status::Ready,
-                      status_line: None, progress: None, needs: None, chat: None, updated_at: None, done_at: None, summary: None };
-    let ov = Overview { machines: vec![], spaces: vec![space], tasks: vec![task], artifacts: vec![] };
+fn fixture(
+    working: bool,
+    last_settled: bool,
+    folder: Option<&str>,
+    machine: &str,
+) -> (FakeBackend, ContractScript) {
+    let space = Space {
+        id: SpaceId("s1".into()),
+        name: "n".into(),
+        machine: machine.into(),
+        coordinator: None,
+        folder: folder.map(Into::into),
+        coordinator_running: true,
+    };
+    let task = Task {
+        reference: "T-1".into(),
+        title: "t".into(),
+        space: SpaceId("s1".into()),
+        status: Status::Ready,
+        status_line: None,
+        progress: None,
+        needs: None,
+        chat: None,
+        updated_at: None,
+        done_at: None,
+        summary: None,
+    };
+    let ov = Overview {
+        machines: vec![],
+        spaces: vec![space],
+        tasks: vec![task],
+        artifacts: vec![],
+    };
     let key = ChatKey("c1".into());
-    let chat = Chat { key: key.clone(), program: None, messages: vec![msg("a", true), msg("b", last_settled)],
-                      working, finished: false };
+    let chat = Chat {
+        key: key.clone(),
+        program: None,
+        messages: vec![msg("a", true), msg("b", last_settled)],
+        working,
+        finished: false,
+    };
     let b = FakeBackend::new(owner(1), ov, vec![chat]);
-    let s = ContractScript { owner: owner(1), stranger: owner(2), local_machine: "here".into(), chat: key,
-                             missing_chat: ChatKey("nope".into()), writes: true, ready_task: Some("T-1".into()) };
+    let s = ContractScript {
+        owner: owner(1),
+        stranger: owner(2),
+        local_machine: "here".into(),
+        chat: key,
+        missing_chat: ChatKey("nope".into()),
+        writes: true,
+        ready_task: Some("T-1".into()),
+    };
     (b, s)
 }
 
@@ -59,8 +104,14 @@ async fn remote_folder_fails() {
 #[tokio::test]
 async fn wrong_owner_refused_everywhere() {
     let (b, s) = fixture(false, true, None, "here");
-    assert_eq!(b.overview(&s.stranger).await.err(), Some(BackendError::WrongOwner));
-    assert_eq!(b.send(&s.stranger, &s.chat, "x").await.err(), Some(BackendError::WrongOwner));
+    assert_eq!(
+        b.overview(&s.stranger).await.err(),
+        Some(BackendError::WrongOwner)
+    );
+    assert_eq!(
+        b.send(&s.stranger, &s.chat, "x").await.err(),
+        Some(BackendError::WrongOwner)
+    );
     assert!(b.sent().is_empty());
 }
 
@@ -70,7 +121,9 @@ fn seam_has_no_herdr_leak() {
     let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
     let deps = toml.split("[dependencies]").nth(1).unwrap();
     assert!(!deps.to_lowercase().contains("herdr"));
-    let lib = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")).unwrap().to_lowercase();
+    let lib = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs"))
+        .unwrap()
+        .to_lowercase();
     let lib: String = lib.lines().filter(|l| !l.starts_with("pub mod")).collect();
     assert!(!lib.contains("herdr") && !lib.contains("shepherdr"));
 }

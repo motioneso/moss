@@ -64,6 +64,7 @@ async fn main() -> anyhow::Result<()> {
         sessions: SessionCookies::from_env(&env).map_err(anyhow::Error::msg)?,
         connectors: SecretCipher::connectors(&env).map_err(anyhow::Error::msg)?,
         origins: TrustedOrigins::from_env(&env, port).map_err(anyhow::Error::msg)?,
+        act_as: Default::default(),
     });
     // The synchronous host owns a runtime. Construct and drop it on its blocking
     // executor, rather than dropping a nested runtime inside this async context.

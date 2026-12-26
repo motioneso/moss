@@ -414,7 +414,10 @@ impl PairingStore {
     pub async fn list_all(&self) -> Result<Vec<LinkedDevice>> {
         let c = self.client().await?;
         let present: bool = c
-            .query_one("SELECT to_regclass('app.companion_devices') IS NOT NULL", &[])
+            .query_one(
+                "SELECT to_regclass('app.companion_devices') IS NOT NULL",
+                &[],
+            )
             .await?
             .get(0);
         if !present {

@@ -141,7 +141,10 @@ pub fn put_alert_settings(host: &impl Host, body: &Value) -> Result<Value> {
     let body = fastify::object(body)?;
     let mut payload = Map::new();
     if let Some(enabled) = body.get("enabled") {
-        payload.insert("enabled".into(), json!(fastify::boolean(enabled, "enabled")?));
+        payload.insert(
+            "enabled".into(),
+            json!(fastify::boolean(enabled, "enabled")?),
+        );
     }
     if let Some(qh_val) = body.get("quietHours") {
         let qh = fastify::object(qh_val)?;
@@ -153,20 +156,18 @@ pub fn put_alert_settings(host: &impl Host, body: &Value) -> Result<Value> {
             );
         }
         let start = if let Some(v) = qh.get("start") {
-            let s = v
-                .as_str()
-                .filter(|s| valid_hhmm(s))
-                .ok_or_else(|| crate::Error::new(400, "quietHours.start must be HH:MM (00:00-23:59)"))?;
+            let s = v.as_str().filter(|s| valid_hhmm(s)).ok_or_else(|| {
+                crate::Error::new(400, "quietHours.start must be HH:MM (00:00-23:59)")
+            })?;
             qh_out.insert("start".into(), json!(s));
             Some(s)
         } else {
             None
         };
         let end = if let Some(v) = qh.get("end") {
-            let s = v
-                .as_str()
-                .filter(|s| valid_hhmm(s))
-                .ok_or_else(|| crate::Error::new(400, "quietHours.end must be HH:MM (00:00-23:59)"))?;
+            let s = v.as_str().filter(|s| valid_hhmm(s)).ok_or_else(|| {
+                crate::Error::new(400, "quietHours.end must be HH:MM (00:00-23:59)")
+            })?;
             qh_out.insert("end".into(), json!(s));
             Some(s)
         } else {

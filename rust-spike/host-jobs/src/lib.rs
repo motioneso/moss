@@ -420,7 +420,10 @@ pub const KINDS: &[Kind] = &[
         params: &[
             ("threadId", Param::Uuid),
             ("turnId", Param::Uuid),
-            ("noticeKind", Param::Enum(&chat_background_jobs::NOTICE_KINDS)),
+            (
+                "noticeKind",
+                Param::Enum(&chat_background_jobs::NOTICE_KINDS),
+            ),
         ],
         retry_limit: 2,
         retry_delay: 15,

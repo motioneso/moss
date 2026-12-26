@@ -7,11 +7,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 fn frames() -> Vec<String> {
-    std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/herdr/frames.jsonl"))
-        .unwrap()
-        .lines()
-        .map(String::from)
-        .collect()
+    std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/herdr/frames.jsonl"
+    ))
+    .unwrap()
+    .lines()
+    .map(String::from)
+    .collect()
 }
 
 fn owner() -> OwnerId {
@@ -34,7 +37,10 @@ impl Actions for Rec {
 
 fn service() -> (HerdrService, Arc<Rec>) {
     let rec = Arc::new(Rec::default());
-    (HerdrService::from_frames(owner(), PathBuf::from("/home/test"), &frames(), rec.clone()), rec)
+    (
+        HerdrService::from_frames(owner(), PathBuf::from("/home/test"), &frames(), rec.clone()),
+        rec,
+    )
 }
 
 #[tokio::test]
@@ -42,13 +48,29 @@ async fn snapshot_fixture_parses_every_status() {
     let (svc, _) = service();
     let ov = svc.overview(&owner()).await.unwrap();
     use Status::*;
-    for want in [ToDo, Queued, OnHold, Working, NeedsYou, Ready, Merging, Done] {
-        assert!(ov.tasks.iter().any(|t| t.status == want), "missing {want:?}");
+    for want in [
+        ToDo, Queued, OnHold, Working, NeedsYou, Ready, Merging, Done,
+    ] {
+        assert!(
+            ov.tasks.iter().any(|t| t.status == want),
+            "missing {want:?}"
+        );
     }
-    let raw: Value = frames().iter().filter_map(|f| serde_json::from_str::<Value>(f).ok()).find(|v| v["type"] == "snapshot").unwrap();
-    assert_eq!(ov.tasks.len(), raw["snapshot"]["tasks"].as_array().unwrap().len());
+    let raw: Value = frames()
+        .iter()
+        .filter_map(|f| serde_json::from_str::<Value>(f).ok())
+        .find(|v| v["type"] == "snapshot")
+        .unwrap();
+    assert_eq!(
+        ov.tasks.len(),
+        raw["snapshot"]["tasks"].as_array().unwrap().len()
+    );
     // Local spaces get an absolute folder; the remote one gets none.
-    let local = ov.spaces.iter().filter(|s| s.machine == "machine-a").count();
+    let local = ov
+        .spaces
+        .iter()
+        .filter(|s| s.machine == "machine-a")
+        .count();
     assert!(local > 0);
     for s in &ov.spaces {
         match (&s.folder, s.machine.as_str()) {
@@ -58,14 +80,24 @@ async fn snapshot_fixture_parses_every_status() {
             _ => {}
         }
     }
-    assert!(ov.spaces.iter().any(|s| s.folder.as_deref() == Some(std::path::Path::new("/home/test/space-1"))));
+    assert!(ov
+        .spaces
+        .iter()
+        .any(|s| s.folder.as_deref() == Some(std::path::Path::new("/home/test/space-1"))));
 }
 
 #[test]
 fn unknown_status_word_is_an_error() {
-    let mut v: Value = frames().iter().filter_map(|f| serde_json::from_str::<Value>(f).ok()).find(|v| v["type"] == "snapshot").unwrap();
+    let mut v: Value = frames()
+        .iter()
+        .filter_map(|f| serde_json::from_str::<Value>(f).ok())
+        .find(|v| v["type"] == "snapshot")
+        .unwrap();
     v["snapshot"]["tasks"][0]["status"] = json!("bogus");
-    assert!(matches!(snapshot::parse_snapshot(&v["snapshot"], std::path::Path::new("/h")), Err(BackendError::Refused(_))));
+    assert!(matches!(
+        snapshot::parse_snapshot(&v["snapshot"], std::path::Path::new("/h")),
+        Err(BackendError::Refused(_))
+    ));
 }
 
 #[tokio::test]
@@ -102,8 +134,18 @@ async fn watching_41_keys_keeps_40_and_reports_the_dropped_one() {
 async fn herdr_service_passes_the_contract_on_fixtures() {
     let (svc, rec) = service();
     let ov = svc.overview(&owner()).await.unwrap();
-    let ready = ov.tasks.iter().find(|t| t.status == Status::Ready).unwrap().reference.clone();
-    let working = ov.tasks.iter().find(|t| t.chat.as_ref().map_or(false, |c| c.0 == "T-902/worker")).unwrap();
+    let ready = ov
+        .tasks
+        .iter()
+        .find(|t| t.status == Status::Ready)
+        .unwrap()
+        .reference
+        .clone();
+    let working = ov
+        .tasks
+        .iter()
+        .find(|t| t.chat.as_ref().map_or(false, |c| c.0 == "T-902/worker"))
+        .unwrap();
     let script = ContractScript {
         owner: owner(),
         stranger: OwnerId(uuid::Uuid::from_u128(2)),
@@ -115,8 +157,14 @@ async fn herdr_service_passes_the_contract_on_fixtures() {
     };
     run_contract(&svc, &script).await;
     let sent = rec.0.lock().unwrap().clone();
-    assert_eq!(sent[0], json!({"type": "send", "chat": "T-902/worker", "text": "hello"}));
-    assert_eq!(sent[1], json!({"type": "accept", "task": ready, "comment": "ok"}));
+    assert_eq!(
+        sent[0],
+        json!({"type": "send", "chat": "T-902/worker", "text": "hello"})
+    );
+    assert_eq!(
+        sent[1],
+        json!({"type": "accept", "task": ready, "comment": "ok"})
+    );
 }
 
 #[tokio::test]
@@ -124,16 +172,27 @@ async fn accept_refuses_a_task_that_is_not_ready() {
     let (svc, rec) = service();
     let ov = svc.overview(&owner()).await.unwrap();
     let todo = ov.tasks.iter().find(|t| t.status == Status::ToDo).unwrap();
-    assert!(matches!(svc.accept(&owner(), &todo.reference, None).await, Err(BackendError::Refused(_))));
+    assert!(matches!(
+        svc.accept(&owner(), &todo.reference, None).await,
+        Err(BackendError::Refused(_))
+    ));
     assert!(rec.0.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn other_major_version_is_shown_as_wrong_version() {
     let rec = Arc::new(Rec::default());
-    let svc = HerdrService::from_frames(owner(), "/h".into(), &[r#"{"type":"hello","version":"4.0.0"}"#.to_string()], rec);
+    let svc = HerdrService::from_frames(
+        owner(),
+        "/h".into(),
+        &[r#"{"type":"hello","version":"4.0.0"}"#.to_string()],
+        rec,
+    );
     assert!(matches!(svc.health().await, Health::WrongVersion { .. }));
-    assert!(matches!(svc.overview(&owner()).await, Err(BackendError::WrongVersion(_))));
+    assert!(matches!(
+        svc.overview(&owner()).await,
+        Err(BackendError::WrongVersion(_))
+    ));
 }
 
 const SECRET: &str = "tok-SECRET-0123456789";
@@ -154,14 +213,25 @@ async fn token_never_shows_in_debug_or_errors() {
         let n = c.read(&mut buf).await.unwrap();
         *s2.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).to_string();
         let body = r#"{"error":"nope"}"#;
-        let _ = c.write_all(format!("HTTP/1.1 400 Bad Request\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes()).await;
+        let _ = c
+            .write_all(
+                format!(
+                    "HTTP/1.1 400 Bad Request\r\ncontent-length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await;
     });
     let h = HttpActions { port, token: t };
     assert!(!format!("{h:?}").contains(SECRET));
     let err = h.action(json!({"type": "send"})).await.unwrap_err();
     assert!(!format!("{err:?} {err}").contains(SECRET));
     let req = seen.lock().unwrap().clone();
-    assert!(req.contains(&format!("Authorization: Bearer {SECRET}")), "the service must receive the token");
+    assert!(
+        req.contains(&format!("Authorization: Bearer {SECRET}")),
+        "the service must receive the token"
+    );
     assert!(req.contains(&format!("Host: 127.0.0.1:{port}")));
     assert!(!req.to_lowercase().contains("origin:"));
 }

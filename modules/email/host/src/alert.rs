@@ -157,10 +157,7 @@ fn sender_display(sender: &str) -> String {
 }
 
 fn clean_inline(text: &str, max: usize) -> String {
-    let collapsed: String = text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out: String = collapsed.chars().take(max).collect();
     if collapsed.chars().count() > max {
         out.push('…');
