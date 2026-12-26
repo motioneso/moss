@@ -390,6 +390,60 @@ fn native_people_repository_uses_real_transactional_ports() {
             .unwrap();
         });
     }
+    let [kept, gone] = [Uuid::new_v4(), Uuid::new_v4()];
+    for id in [kept, gone] {
+        run(actor, "project-only", json!({"id":id})).unwrap();
+    }
+    rt.block_on(async {
+        for (person, hash, kind) in [
+            (kept, "shared", "sender"),
+            (gone, "shared", "sender"),
+            (gone, "shared", "recipient"),
+            (gone, "own", "sender"),
+        ] {
+            db.execute(
+                "INSERT INTO app.person_context_links(owner_user_id,person_id,source_kind,source_ref,source_ref_hash,link_kind) VALUES($1,$2,'email',$3,$3,($4::text)::app.person_context_link_kind)",
+                &[&actor, &person, &hash, &kind],
+            )
+            .await
+            .unwrap();
+        }
+    });
+    run(
+        actor,
+        "merge",
+        json!({"id":kept,"secondary":gone.to_string()}),
+    )
+    .expect("Two people who share a source can be merged");
+    rt.block_on(async {
+        let links: Vec<(Uuid, String, String)> = db
+            .query(
+                "SELECT person_id,source_ref_hash,link_kind::text FROM app.person_context_links WHERE owner_user_id=$1 ORDER BY 2,3,person_id=$2 DESC",
+                &[&actor, &kept],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| (row.get(0), row.get(1), row.get(2)))
+            .collect();
+        assert_eq!(
+            links,
+            [
+                (kept, "own", "sender"),
+                (kept, "shared", "recipient"),
+                (kept, "shared", "sender"),
+                (gone, "shared", "sender"),
+            ]
+            .map(|(id, hash, kind)| (id, hash.to_owned(), kind.to_owned())),
+            "Every link moves except the one the kept person already has"
+        );
+        db.execute(
+            &format!("DELETE FROM {PEOPLE} WHERE owner_user_id=$1"),
+            &[&actor],
+        )
+        .await
+        .unwrap();
+    });
     let id = Uuid::new_v4();
     let result: Value =
         serde_json::from_str(&run(actor, "project", json!({"id":id})).unwrap()).unwrap();

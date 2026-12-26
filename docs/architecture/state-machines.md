@@ -1247,11 +1247,11 @@ The tables for managed notes and recording contributions (`notes_managed_actors`
 
 States: `active`, `archived`, `merged`.
 
-| Invariant                                              | Enforced by                                                                            |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| A `merged` person points at a person who is not merged | `merge` in code only. It refuses a merged person and re-points people merged earlier   |
-| Only a `merged` person has `merged_into_person_id`     | not everywhere. A note refresh can make a merged person `active` and keeps the pointer |
-| One link per person, source and link kind              | unique index. `merge` leaves a duplicate link on the merged person                     |
+| Invariant                                              | Enforced by                                                                                                    |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| A `merged` person points at a person who is not merged | `merge` in code only. It refuses a person whose state is `merged` and re-points people merged earlier          |
+| Only a `merged` person has `merged_into_person_id`     | not everywhere. A note refresh, an edit or an archive can change a merged person's state and keeps the pointer |
+| One link per person, source and link kind              | unique index. `merge` leaves a duplicate link on the merged person                                             |
 
 | From                 | Event                       | To                    | Guard                                                              | Where                               |
 | -------------------- | --------------------------- | --------------------- | ------------------------------------------------------------------ | ----------------------------------- |

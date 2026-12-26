@@ -13,6 +13,48 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// Merges a person with `count` links into a person who already holds the first of them.
+fn merge_with_many_links(
+    rt: &tokio::runtime::Runtime,
+    db: &tokio_postgres::Client,
+    route: &impl Fn(&Value) -> anyhow::Result<String>,
+    owner: Uuid,
+    count: i32,
+) {
+    let [kept, gone] = [Uuid::new_v4(), Uuid::new_v4()];
+    rt.block_on(async {
+        for (id, links) in [(kept, 1), (gone, count)] {
+            db.execute("INSERT INTO app.person_context_people(id,owner_user_id,display_name) VALUES($1,$2,'Merge')", &[&id, &owner])
+                .await
+                .unwrap();
+            db.execute("INSERT INTO app.person_context_links(owner_user_id,person_id,source_kind,source_ref,source_ref_hash,link_kind) SELECT $1,$2,'email','merge-'||n,'merge-hash-'||n,'sender' FROM generate_series(1,$3::int) n", &[&owner, &id, &links])
+                .await
+                .unwrap();
+        }
+    });
+    let reply = route(
+        &json!({"method":"POST","path":"/people/:id/merge","params":{"id":kept},"query":{},"body":{"secondaryPersonId":gone}}),
+    )
+    .unwrap_or_else(|error| panic!("Merge with {count} links: {error:#}"));
+    let reply: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(reply["status"], 200, "Merge with {count} links: {reply}");
+    let moved: i64 = rt.block_on(async {
+        db.query_one(
+            "SELECT count(*) FROM app.person_context_links WHERE person_id=$1",
+            &[&kept],
+        )
+        .await
+        .unwrap()
+        .get(0)
+    });
+    assert_eq!(
+        moved,
+        i64::from(count),
+        "The kept person holds each source once"
+    );
+    println!("PASS compiled People merge with {count} links, one of them shared");
+}
+
 #[test]
 #[ignore = "Only through verify-gate and tools/people-gate.sh"]
 fn compiled_people_read_apis_match_typescript_on_real_database() {
@@ -227,6 +269,19 @@ fn compiled_people_read_apis_match_typescript_on_real_database() {
             run(reader, &json!({"name":"findPeopleByNames","parameters":{"names":["Alice_%","Al_%","First Alias"]}})).unwrap(),
             "[]"
         );
+    }
+    if std::env::var("JS139_PEOPLE_PAGING_PROBE").as_deref() == Ok("1") {
+        let route = |payload: &Value| {
+            host.call(
+                &component,
+                manifest.clone(),
+                AccessContext::new(other, "compiled-people-merge"),
+                ports.clone(),
+                "route",
+                &payload.to_string(),
+            )
+        };
+        merge_with_many_links(&rt, &bootstrap, &route, other, 1005);
     }
     rt.block_on(async {
         bootstrap
