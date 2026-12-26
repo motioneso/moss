@@ -77,13 +77,26 @@ impl<R: Read> Read for HashingReader<R> {
 }
 
 /// Runs the drill for backup `id` under `scratch_parent`, then marks the ledger. A failed drill
-/// marks the backup unverified.
+/// marks the backup unverified. An already verified backup keeps its mark unless its archive
+/// is gone or no longer matches the ledger, and records that its last check failed.
 pub fn verify(
     instance: &Path,
     bundle: &Bundle,
     id: &str,
     scratch_parent: &Path,
     pause: Option<&Path>,
+) -> Result<Report, String> {
+    verify_inspecting(instance, bundle, id, scratch_parent, pause, &mut |_| Ok(()))
+}
+
+/// `verify`, and `inspect` runs on the restored database before the scratch cluster stops.
+pub fn verify_inspecting(
+    instance: &Path,
+    bundle: &Bundle,
+    id: &str,
+    scratch_parent: &Path,
+    pause: Option<&Path>,
+    inspect: &mut dyn FnMut(&mut postgres::Client) -> Result<(), String>,
 ) -> Result<Report, String> {
     let instance = crate::resolve_instance(instance)?;
     let entry = ledger::find(&instance, id)?;
@@ -99,10 +112,29 @@ pub fn verify(
         pause,
         false,
         &mut |_| Ok(()),
+        inspect,
     );
     let _ = std::fs::remove_dir_all(&folder);
-    ledger::set_verified(&instance, id, result.is_ok())?;
+    // These exact bytes restored before, so a failure on them says nothing about the backup.
+    if result.is_ok() || !entry.verified || archive_is_bad(&instance, &entry) {
+        ledger::set_verified(&instance, id, result.is_ok())?;
+    } else {
+        ledger::set_check_failed(&instance, id)?;
+    }
     result
+}
+
+/// True when the archive is gone, or reads in full and is not the recorded file. A failed open
+/// or read can pass, so it proves nothing about the archive.
+fn archive_is_bad(instance: &Path, entry: &ledger::Entry) -> bool {
+    let Ok(path) = ledger::archive_path(instance, &entry.id) else {
+        return false;
+    };
+    match std::fs::File::open(path) {
+        Ok(mut file) => archive::copy_hashed(&mut file, &mut io::sink())
+            .is_ok_and(|(size, sha256)| size != entry.size || sha256 != entry.sha256),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
 }
 
 /// Restore and verify a snapshot in a new instance for an update. The cluster is stopped on
@@ -120,13 +152,23 @@ pub fn restore_for_update(
     #[cfg(windows)]
     drop(portability::windows_private::create_directory(folder).map_err(|e| e.to_string())?);
     let entry = ledger::find(instance, id)?;
-    let report = drill(instance, bundle, &entry, folder, None, true, progress)?;
+    let report = drill(
+        instance,
+        bundle,
+        &entry,
+        folder,
+        None,
+        true,
+        progress,
+        &mut |_| Ok(()),
+    )?;
     progress("restore-verify-intent")?;
     ledger::set_verified(instance, id, true)?;
     ledger::set_pinned(instance, id, true)?;
     Ok(report)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn drill(
     instance: &Path,
     bundle: &Bundle,
@@ -135,6 +177,7 @@ fn drill(
     pause: Option<&Path>,
     keep: bool,
     progress: &mut dyn FnMut(&str) -> Result<(), String>,
+    inspect: &mut dyn FnMut(&mut postgres::Client) -> Result<(), String>,
 ) -> Result<Report, String> {
     progress("restore-archive-intent")?;
     let path = ledger::archive_path(instance, &entry.id)?;
@@ -179,6 +222,9 @@ fn drill(
         pause,
         progress,
         |client, layout, endpoint| {
+            if !keep {
+                inspect(client)?;
+            }
             if keep {
                 // Initialize and restore with throwaway credentials. Windows initdb also
                 // reads the throwaway superuser's secret file.
@@ -196,6 +242,7 @@ fn drill(
 
 /// Shared database/file restore and manifest checks. Roles stay unable to log in until
 /// the caller's final check succeeds. The cluster is always stopped before returning.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn materialize<R: Read>(
     reader: &mut ArchiveReader<R>,
     bundle: &Bundle,

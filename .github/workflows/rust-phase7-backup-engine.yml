@@ -89,6 +89,9 @@ jobs:
         run: rustup toolchain install 1.95.0 --profile minimal
       - name: Archive, ledger and retention unit tests
         run: cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --lib -- --test-threads=1
+      - name: Backup state proofs
+        if: runner.os != 'Windows'
+        run: cargo +1.95.0 test --locked --manifest-path rust-spike/Cargo.toml -p moss-backup --test state_machine_findings
       - name: phase7_backup_engine
         if: runner.os != 'Windows'
         shell: bash

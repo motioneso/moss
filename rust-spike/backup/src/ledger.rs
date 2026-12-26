@@ -22,6 +22,8 @@ pub struct Entry {
     pub verified_at: Option<u64>,
     pub pinned: bool,
     pub verify_failed: bool,
+    /// A verified backup whose latest check failed for a reason not tied to its bytes.
+    pub last_check_failed: bool,
 }
 
 impl Entry {
@@ -36,6 +38,7 @@ impl Entry {
             "verifiedAt": self.verified_at,
             "pinned": self.pinned,
             "verifyFailed": self.verify_failed,
+            "lastCheckFailed": self.last_check_failed,
         })
     }
 
@@ -53,6 +56,7 @@ impl Entry {
             verified_at: value["verifiedAt"].as_u64(),
             pinned: value["pinned"].as_bool()?,
             verify_failed: value["verifyFailed"].as_bool().unwrap_or(false),
+            last_check_failed: value["lastCheckFailed"].as_bool().unwrap_or(false),
         })
     }
 }
@@ -147,7 +151,18 @@ pub fn set_verified(instance: &Path, id: &str, verified: bool) -> Result<(), Str
         if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
             entry.verified = verified;
             entry.verify_failed = !verified;
+            entry.last_check_failed = false;
             entry.verified_at = verified.then(crate::now_seconds);
+        }
+        Ok(())
+    })
+}
+
+/// Records a failed check that leaves the verified mark in place.
+pub fn set_check_failed(instance: &Path, id: &str) -> Result<(), String> {
+    update(instance, |entries| {
+        if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
+            entry.last_check_failed = true;
         }
         Ok(())
     })
@@ -163,6 +178,7 @@ pub fn prune(instance: &Path) -> Result<Vec<String>, String> {
                 created_at: e.created_at,
                 pinned: e.pinned,
                 verified: e.verified,
+                check_failed: e.last_check_failed,
             })
             .collect();
         let keep = crate::retention::keep(&candidates);

@@ -433,6 +433,7 @@ fn seed_ledger(args: &[String]) -> Result<Value, String> {
                 verified_at: verified.contains(&back).then_some(created_at),
                 pinned: pins.contains(&back),
                 verify_failed: false,
+                last_check_failed: false,
             });
             made.push(json!({ "id": id, "daysBack": back }));
         }
