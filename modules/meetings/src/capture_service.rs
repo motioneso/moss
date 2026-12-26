@@ -84,7 +84,7 @@ pub fn keep_recording<H: Host + ?Sized>(
         state,
         parse(&grant["expires_at"]).map_or(at, |end| end.min(at)),
     );
-    // Clips already on their way get the same minute a Stop gives them.
+    // The summary waits the same minute it waits after a Stop.
     let deadline = stamp(at + Duration::seconds(60));
     state["stopCutoffMs"] = json!(cutoff);
     state["finalizationDeadline"] = json!(deadline);
