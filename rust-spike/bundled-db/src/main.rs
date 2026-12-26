@@ -196,13 +196,16 @@ fn up(options: &Options) -> Result<ExitCode, String> {
     let start_ms = ms(clock);
 
     let clock = Instant::now();
-    let summary = match migrate::run(repo, &layout, &running.endpoint) {
+    let migrated = migrate::run(repo, &layout, &running.endpoint)
+        .map_err(|error| format!("migrations: {error}"))
+        .and_then(|summary| cluster::mark_ready(&layout, &running).map(|()| summary));
+    let summary = match migrated {
         Ok(summary) => summary,
         Err(error) => {
             let stopped = cluster::stop(&layout, &mut running, STOP_TIMEOUT);
             emit(&json!({
                 "event": "error",
-                "error": format!("migrations: {error}"),
+                "error": error,
                 "stopped": match stopped {
                     Ok((mode, status)) => format!("{} ({status})", mode_name(mode)),
                     Err(error) => error,
@@ -320,11 +323,18 @@ fn status(options: &Options) -> Result<ExitCode, String> {
     let supervisor = cluster::holder(&layout)?;
     let postmaster = cluster::read_postmaster_pid(&layout);
     let state = cluster::read_state(&layout).ok();
-    emit(&json!({
+    let postgres_answers = postmaster
+        .as_ref()
+        .is_some_and(|p| p.status == "ready" && procs::alive(p.pid));
+    let mut report = json!({
         "supervisor_pid": supervisor,
         "postgres": postmaster.map(|p| json!({ "pid": p.pid, "status": p.status, "alive": procs::alive(p.pid) })),
         "endpoint": state.as_ref().map(|s| s["endpoint"].clone()),
-    }));
+    });
+    if let Some(ready) = cluster::readiness(supervisor, state.as_ref(), postgres_answers) {
+        report["ready"] = json!(ready);
+    }
+    emit(&report);
     Ok(ExitCode::SUCCESS)
 }
 

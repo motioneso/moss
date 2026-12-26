@@ -8,6 +8,16 @@ const READY_TIMEOUT: Duration = Duration::from_secs(180);
 // A fresh Windows VM needed over four minutes for initdb and the first migrations.
 // Keep ordinary restarts bounded separately from this one-time database creation.
 const FIRST_START_READY_TIMEOUT: Duration = Duration::from_secs(600);
+const WATCH_POLL: Duration = Duration::from_secs(3);
+const START_POLL: Duration = Duration::from_millis(250);
+const FIRST_RESTART_WAIT: Duration = Duration::from_secs(2);
+const LONGEST_RESTART_WAIT: Duration = Duration::from_secs(30);
+const HEALTHY_AFTER: Duration = Duration::from_secs(60);
+const ABANDON_LIMIT: Duration = Duration::from_secs(30);
+/// Longest one status answer may take before a start gives up on it.
+const STATUS_LIMIT: Duration = Duration::from_secs(60);
+/// The same limit for the watcher, which holds up the service loop while it waits.
+const WATCH_STATUS_LIMIT: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub enum Failure {
     Other,
@@ -16,6 +26,16 @@ pub enum Failure {
 }
 /// Database supervisors this app started, kept so they are reaped when they exit.
 static STARTED: std::sync::Mutex<Vec<Child>> = std::sync::Mutex::new(Vec::new());
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SupervisorState {
+    /// No supervisor holds the install lock.
+    Stopped,
+    /// A supervisor holds the lock and is migrated and accepting connections.
+    Ready,
+    /// A supervisor holds the lock, but is starting, migrating, or stopping.
+    NotReady,
+}
 
 /// The private Windows database boundary accepts ordinary drive paths, never device
 /// namespaces. The service canonicalizes its instance folder (adding `\\?\` on Windows),
@@ -36,16 +56,160 @@ pub fn database_root(folder: &Path) -> PathBuf {
     root
 }
 
-pub fn supervisor_running(install: &Path, root: &Path) -> bool {
-    crate::runtime::command(install, "moss-db")
+/// Asks `moss-db status`, for at most `limit`. No answer is `None`.
+fn read_status(install: &Path, root: &Path, limit: Duration) -> Option<Value> {
+    let mut child = crate::runtime::command(install, "moss-db")
         .args(["status", "--root"])
         .arg(root)
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
-        .ok()
-        .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
-        .is_some_and(|v| v["supervisor_pid"].is_u64())
+        .spawn()
+        .ok()?;
+    let clock = Instant::now();
+    while matches!(child.try_wait(), Ok(None)) {
+        if clock.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().ok()?;
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+pub fn supervisor_running(install: &Path, root: &Path) -> bool {
+    read_status(install, root, STATUS_LIMIT).is_some_and(|v| v["supervisor_pid"].is_u64())
+}
+
+fn classify_status(value: &Value, log_path: &Path) -> SupervisorState {
+    let Some(pid) = value["supervisor_pid"].as_u64() else {
+        return SupervisorState::Stopped;
+    };
+    if let Some(ready) = value["ready"].as_bool() {
+        return if ready {
+            SupervisorState::Ready
+        } else {
+            SupervisorState::NotReady
+        };
+    }
+    // Compatibility path for older `moss-db` binaries and test stand-ins that omit `ready`.
+    if value.get("endpoint").is_some_and(Value::is_null) {
+        return SupervisorState::NotReady;
+    }
+    if value.get("postgres").is_some_and(|p| {
+        p.is_object()
+            && (p["alive"].as_bool() == Some(false)
+                || p["status"].as_str().is_some_and(|s| s != "ready"))
+    }) {
+        return SupervisorState::NotReady;
+    }
+    if log_shows_ready(log_path, pid) {
+        SupervisorState::Ready
+    } else {
+        SupervisorState::NotReady
+    }
+}
+
+/// `None` means `moss-db status` gave no answer, so nothing is known about the supervisor.
+fn supervisor_state(
+    install: &Path,
+    root: &Path,
+    log_path: &Path,
+    limit: Duration,
+) -> Option<SupervisorState> {
+    read_status(install, root, limit).map(|value| classify_status(&value, log_path))
+}
+
+/// Checks whether `database.log` shows the given supervisor reached `ready` without later ending.
+fn log_shows_ready(log: &Path, pid: u64) -> bool {
+    let Ok(text) = std::fs::read_to_string(log) else {
+        return false;
+    };
+    let mut ready = false;
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let Some(event) = value["event"].as_str() else {
+            continue;
+        };
+        if let Some(event_pid) = value["supervisor_pid"].as_u64() {
+            if event_pid != pid {
+                continue;
+            }
+        }
+        match event {
+            "ready" => ready = true,
+            "error" | "stopped" | "database-exited" => ready = false,
+            _ => {}
+        }
+    }
+    ready
+}
+
+fn reap_started() {
+    let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    started.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
+}
+
+fn track_started(child: Child) {
+    let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    started.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
+    started.push(child);
+}
+
+fn spawn_supervisor(
+    install: &Path,
+    folder: &Path,
+    root: &Path,
+    log_path: &Path,
+) -> Result<Child, Failure> {
+    let log = {
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).write(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(log_path).map_err(|_| Failure::Other)?
+    };
+    let mut command = crate::runtime::command(install, "moss-db");
+    command
+        .args(["up", "--root"])
+        .arg(root)
+        .arg("--pg")
+        .arg(install.join("postgres"))
+        .arg("--repo")
+        .arg(install.join("schema"));
+    // Windows has no database socket, so the port is part of every saved database address.
+    // It is chosen once and reused, so a restart finds the same address.
+    #[cfg(windows)]
+    {
+        let port = database_port(folder).ok_or(Failure::Other)?;
+        command.arg("--port-range").arg(format!("{port}-{port}"));
+    }
+    #[cfg(not(windows))]
+    let _ = folder;
+    command
+        .stdin(Stdio::null())
+        .stdout(log.try_clone().map_err(|_| Failure::Other)?)
+        .stderr(log);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Its own group and no console. Children outlive their parent on Windows.
+        // DETACHED_PROCESS would override CREATE_NO_WINDOW.
+        command.creation_flags(0x0000_0200 | 0x0800_0000);
+    }
+    command.spawn().map_err(|_| Failure::NoDatabaseProgram)
 }
 
 /// Makes sure the instance's private database is up and migrated. Does nothing for an instance
@@ -72,67 +236,314 @@ fn ensure_database_inner(
     if !create && !root.is_dir() {
         return Ok(());
     }
-    if root.is_dir() && supervisor_running(install, &root) {
-        return Ok(());
-    }
     let log_path = folder.join("database.log");
-    let log = {
-        let mut options = std::fs::OpenOptions::new();
-        options.create(true).write(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        options.open(&log_path).map_err(|_| Failure::Other)?
+    let timeout = if create {
+        FIRST_START_READY_TIMEOUT
+    } else {
+        READY_TIMEOUT
     };
-    let mut command = crate::runtime::command(install, "moss-db");
-    command
-        .args(["up", "--root"])
-        .arg(&root)
-        .arg("--pg")
-        .arg(install.join("postgres"))
-        .arg("--repo")
-        .arg(install.join("schema"));
-    // Windows has no database socket, so the port is part of every saved database address.
-    // It is chosen once and reused, so a restart finds the same address.
-    #[cfg(windows)]
-    {
-        let port = database_port(folder).ok_or(Failure::Other)?;
-        command.arg("--port-range").arg(format!("{port}-{port}"));
+    if root.is_dir() {
+        let wait_clock = Instant::now();
+        let mut seen_starting = false;
+        loop {
+            match supervisor_state(install, &root, &log_path, STATUS_LIMIT) {
+                Some(SupervisorState::Ready) => return Ok(()),
+                Some(SupervisorState::Stopped) => break,
+                // With no answer, starting one is safe because the lock allows only one.
+                None if !seen_starting => break,
+                Some(SupervisorState::NotReady) | None => {
+                    seen_starting = true;
+                    if wait_clock.elapsed() > timeout {
+                        return Err(Failure::DatabaseFailed);
+                    }
+                    std::thread::sleep(START_POLL);
+                }
+            }
+        }
     }
-    command
-        .stdin(Stdio::null())
-        .stdout(log.try_clone().map_err(|_| Failure::Other)?)
-        .stderr(log);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // Detached, its own group, and no console window, so it outlives the app quietly.
-        command.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
-    }
-    let child = command.spawn().map_err(|_| Failure::NoDatabaseProgram)?;
-    let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
-    started.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
-    started.push(child);
-    let last = started.len() - 1;
+    let mut child = spawn_supervisor(install, folder, &root, &log_path)?;
     let clock = Instant::now();
     loop {
-        let exited = matches!(started[last].try_wait(), Ok(Some(_)));
+        let exited = matches!(child.try_wait(), Ok(Some(_)));
         if let Some(result) = startup_result(
             read_event(&log_path).as_deref(),
             exited,
             clock.elapsed(),
             create,
         ) {
+            if !exited {
+                track_started(child);
+            }
             return result;
         }
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(START_POLL);
+    }
+}
+
+/// Watches an instance's private database while the server is running and restarts it if it exits.
+/// A tick waits only for one `moss-db status` answer, for at most `WATCH_STATUS_LIMIT`, so the
+/// service loop keeps answering Stop and server exit.
+pub struct DatabaseWatch {
+    install: PathBuf,
+    folder: PathBuf,
+    root: PathBuf,
+    log_path: PathBuf,
+    enabled: bool,
+    state: WatchState,
+    wait: Duration,
+    healthy_since: Instant,
+    restarted_recently: bool,
+}
+
+enum WatchState {
+    Running {
+        next_check: Instant,
+    },
+    WaitingExisting {
+        started: Instant,
+        next_check: Instant,
+    },
+    Starting {
+        child: Child,
+        started: Instant,
+        next_check: Instant,
+    },
+    Backoff {
+        restart_at: Instant,
+    },
+}
+
+impl DatabaseWatch {
+    pub fn new(install: &Path, folder: &Path) -> Self {
+        let root = database_root(folder);
+        let enabled = root.is_dir();
+        let now = Instant::now();
+        Self {
+            install: install.to_path_buf(),
+            folder: folder.to_path_buf(),
+            root,
+            log_path: folder.join("database.log"),
+            enabled,
+            state: WatchState::Running {
+                next_check: now + WATCH_POLL,
+            },
+            wait: FIRST_RESTART_WAIT,
+            healthy_since: now,
+            restarted_recently: false,
+        }
+    }
+
+    /// Checks whether the database is still running and restarts it if it exited. Cheap to call
+    /// on every iteration of the service loop.
+    pub fn tick(&mut self) {
+        if !self.enabled {
+            return;
+        }
+        let now = Instant::now();
+        match &mut self.state {
+            WatchState::Running { next_check } => {
+                if now < *next_check {
+                    return;
+                }
+                reap_started();
+                let answer = supervisor_state(
+                    &self.install,
+                    &self.root,
+                    &self.log_path,
+                    WATCH_STATUS_LIMIT,
+                );
+                // The answer can take seconds, and the next wait starts after it.
+                let now = Instant::now();
+                match answer {
+                    Some(SupervisorState::Ready) => {
+                        if self.healthy_since.elapsed() >= HEALTHY_AFTER {
+                            self.wait = FIRST_RESTART_WAIT;
+                            self.restarted_recently = false;
+                        }
+                        *next_check = now + WATCH_POLL;
+                    }
+                    None => *next_check = now + WATCH_POLL,
+                    Some(SupervisorState::NotReady) => {
+                        self.state = WatchState::WaitingExisting {
+                            started: now,
+                            next_check: now + START_POLL,
+                        };
+                    }
+                    Some(SupervisorState::Stopped) => {
+                        if !self.restarted_recently || self.healthy_since.elapsed() >= HEALTHY_AFTER
+                        {
+                            self.wait = FIRST_RESTART_WAIT;
+                            self.restarted_recently = true;
+                            self.begin_start(now);
+                        } else {
+                            self.schedule_backoff(now);
+                        }
+                    }
+                }
+            }
+            WatchState::WaitingExisting {
+                started,
+                next_check,
+            } => {
+                if now < *next_check {
+                    return;
+                }
+                let answer = supervisor_state(
+                    &self.install,
+                    &self.root,
+                    &self.log_path,
+                    WATCH_STATUS_LIMIT,
+                );
+                // The answer can take seconds, and the next wait starts after it.
+                let now = Instant::now();
+                match answer {
+                    Some(SupervisorState::Ready) => {
+                        self.healthy_since = now;
+                        self.state = WatchState::Running {
+                            next_check: now + WATCH_POLL,
+                        };
+                    }
+                    Some(SupervisorState::Stopped) => {
+                        self.begin_start(now);
+                    }
+                    Some(SupervisorState::NotReady) | None => {
+                        if started.elapsed() > READY_TIMEOUT {
+                            self.schedule_backoff(now);
+                        } else {
+                            *next_check = now + START_POLL;
+                        }
+                    }
+                }
+            }
+            WatchState::Starting {
+                child,
+                started,
+                next_check,
+            } => {
+                if now < *next_check {
+                    return;
+                }
+                let exited = matches!(child.try_wait(), Ok(Some(_)));
+                match startup_result(
+                    read_event(&self.log_path).as_deref(),
+                    exited,
+                    started.elapsed(),
+                    false,
+                ) {
+                    Some(Ok(())) => {
+                        self.healthy_since = now;
+                        let old = std::mem::replace(
+                            &mut self.state,
+                            WatchState::Running {
+                                next_check: now + WATCH_POLL,
+                            },
+                        );
+                        if let WatchState::Starting { child, .. } = old {
+                            if !exited {
+                                track_started(child);
+                            }
+                        }
+                    }
+                    Some(Err(_)) => {
+                        let old = std::mem::replace(
+                            &mut self.state,
+                            WatchState::Backoff { restart_at: now },
+                        );
+                        if let WatchState::Starting { child, .. } = old {
+                            if !exited {
+                                track_started(child);
+                            }
+                        }
+                        self.schedule_backoff(now);
+                    }
+                    None => {
+                        *next_check = now + START_POLL;
+                    }
+                }
+            }
+            WatchState::Backoff { restart_at } => {
+                if now < *restart_at {
+                    return;
+                }
+                reap_started();
+                let answer = supervisor_state(
+                    &self.install,
+                    &self.root,
+                    &self.log_path,
+                    WATCH_STATUS_LIMIT,
+                );
+                // The answer can take seconds, and the next wait starts after it.
+                let now = Instant::now();
+                match answer {
+                    Some(SupervisorState::Ready) => {
+                        self.healthy_since = now;
+                        self.state = WatchState::Running {
+                            next_check: now + WATCH_POLL,
+                        };
+                    }
+                    Some(SupervisorState::NotReady) => {
+                        self.state = WatchState::WaitingExisting {
+                            started: now,
+                            next_check: now + START_POLL,
+                        };
+                    }
+                    Some(SupervisorState::Stopped) => {
+                        self.begin_start(now);
+                    }
+                    None => self.schedule_backoff(now),
+                }
+            }
+        }
+    }
+
+    fn begin_start(&mut self, now: Instant) {
+        if portability::installed_instances::check(&self.install, &self.folder, false).is_err() {
+            self.schedule_backoff(now);
+            return;
+        }
+        match spawn_supervisor(&self.install, &self.folder, &self.root, &self.log_path) {
+            Ok(child) => {
+                self.state = WatchState::Starting {
+                    child,
+                    started: now,
+                    next_check: now + START_POLL,
+                };
+            }
+            Err(_) => self.schedule_backoff(now),
+        }
+    }
+
+    fn schedule_backoff(&mut self, now: Instant) {
+        let delay = self.wait;
+        self.wait = (self.wait * 2).min(LONGEST_RESTART_WAIT);
+        self.state = WatchState::Backoff {
+            restart_at: now + delay,
+        };
+    }
+}
+
+impl Drop for DatabaseWatch {
+    fn drop(&mut self) {
+        let old = std::mem::replace(
+            &mut self.state,
+            WatchState::Backoff {
+                restart_at: Instant::now(),
+            },
+        );
+        let WatchState::Starting { mut child, .. } = old else {
+            return;
+        };
+        // A supervisor that has not taken its lock yet is invisible to `stop_database`, so keep
+        // asking until the process ends. Otherwise it would come up after the service is gone.
+        let until = Instant::now() + ABANDON_LIMIT;
+        while matches!(child.try_wait(), Ok(None)) {
+            if Instant::now() > until {
+                track_started(child);
+                return;
+            }
+            let _ = stop_database(&self.install, &self.folder);
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 
@@ -251,6 +662,72 @@ mod startup_tests {
         assert!(startup_result(Some("ready"), true, Duration::ZERO, true)
             .unwrap()
             .is_ok());
+    }
+
+    #[test]
+    fn classify_status_requires_ready_not_just_a_supervisor_pid() {
+        let dir = std::env::temp_dir().join(format!("moss-db-status-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("database.log");
+
+        assert_eq!(
+            classify_status(&serde_json::json!({}), &log),
+            SupervisorState::Stopped
+        );
+        assert_eq!(
+            classify_status(
+                &serde_json::json!({"supervisor_pid": 77, "ready": false}),
+                &log
+            ),
+            SupervisorState::NotReady
+        );
+        assert_eq!(
+            classify_status(
+                &serde_json::json!({"supervisor_pid": 77, "ready": true}),
+                &log
+            ),
+            SupervisorState::Ready
+        );
+
+        // Older moss-db without `ready` field: must not report Ready until log confirms ready
+        // and neither endpoint nor postgres reports not-ready.
+        assert_eq!(
+            classify_status(&serde_json::json!({"supervisor_pid": 77}), &log),
+            SupervisorState::NotReady
+        );
+        std::fs::write(&log, "{\"event\":\"ready\",\"supervisor_pid\":77}\n").unwrap();
+        assert_eq!(
+            classify_status(&serde_json::json!({"supervisor_pid": 77}), &log),
+            SupervisorState::Ready
+        );
+        // A different supervisor pid cannot inherit an earlier supervisor's ready line.
+        assert_eq!(
+            classify_status(&serde_json::json!({"supervisor_pid": 88}), &log),
+            SupervisorState::NotReady
+        );
+        // Stopping postgres or missing endpoint overrides an earlier ready line.
+        assert_eq!(
+            classify_status(
+                &serde_json::json!({
+                    "supervisor_pid": 77,
+                    "endpoint": null,
+                    "postgres": {"pid": 78, "status": "stopping", "alive": true}
+                }),
+                &log
+            ),
+            SupervisorState::NotReady
+        );
+        // A stopped or error event after ready clears readiness.
+        std::fs::write(
+            &log,
+            "{\"event\":\"ready\",\"supervisor_pid\":77}\n{\"event\":\"stopped\"}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            classify_status(&serde_json::json!({"supervisor_pid": 77}), &log),
+            SupervisorState::NotReady
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

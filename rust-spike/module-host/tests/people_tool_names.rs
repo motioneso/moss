@@ -17,6 +17,7 @@ fn manifest_retains_exact_people_names_without_relaxing_module_ids() {
             name.into(),
             Tool {
                 approval_version: false,
+                approval_switch: None,
                 input_schema: None,
                 card: None,
                 description: "Existing People tool".into(),
@@ -33,6 +34,7 @@ fn manifest_retains_exact_people_names_without_relaxing_module_ids() {
         "people/merge".into(),
         Tool {
             approval_version: false,
+            approval_switch: None,
             input_schema: None,
             card: None,
             description: "Unsafe name".into(),
