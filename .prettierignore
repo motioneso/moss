@@ -105,6 +105,8 @@ docs/superpowers/mockups/memory-screen/
 
 # Generated build output for the isolated Rust platform workspace.
 rust-spike/platform/target/
+# Rust build output inside module source folders.
+modules/**/target/
 rust-spike/**/target/
 modules/memory/tools/score-cases.json
 modules/memory/tools/lifecycle-cases.json

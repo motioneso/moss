@@ -248,17 +248,16 @@ mod tests {
         let param_obj = obj["params"].as_object().unwrap();
         let param_keys: BTreeSet<&str> = param_obj.keys().map(String::as_str).collect();
         assert_eq!(param_keys, BTreeSet::from(["threadId"]));
-        assert_eq!(param_obj["threadId"].as_str(), Some(thread_id.to_string().as_str()));
+        assert_eq!(
+            param_obj["threadId"].as_str(),
+            Some(thread_id.to_string().as_str())
+        );
     }
 
     #[test]
     fn keep_chat_payload_rejects_free_text_and_extra_keys() {
         let actor = Uuid::new_v4();
-        let bad = crate::payload_with(
-            actor,
-            AGENTS_KEEP_CHAT,
-            json!({ "chat_key": "p:alpha" }),
-        );
+        let bad = crate::payload_with(actor, AGENTS_KEEP_CHAT, json!({ "chat_key": "p:alpha" }));
         assert_eq!(
             validate_payload(AGENTS_KEEP_CHAT, &bad),
             Err(Error::InvalidPayload)

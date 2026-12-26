@@ -404,7 +404,10 @@ fn a_direct_gmail_app_password_connect_is_refused_and_nothing_is_stored() {
     let f = Fixture::trusting();
     let (s, body) = f.connect(f.a, "imap-gmail", PASSWORD);
     assert_eq!(s, 400, "only the screen hides the preset: {body}");
-    assert!(f.rows(f.a).is_empty(), "a refused connect must store nothing");
+    assert!(
+        f.rows(f.a).is_empty(),
+        "a refused connect must store nothing"
+    );
     let (s, _) = f.route(
         f.a,
         "POST",
