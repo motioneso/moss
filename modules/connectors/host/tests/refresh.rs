@@ -241,18 +241,33 @@ impl Fixture {
     /// The ports in the order the app stacks them, with the real job queue in the database.
     fn queued_ports(&self, lose_calls: bool) -> Arc<dyn Ports> {
         let db = self.rt.block_on(async {
-            let made: bool = self
-                .root
-                .query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[])
-                .await
-                .unwrap()
-                .get(0);
-            if !made {
-                for sql in [
-                    moss_module_host::jobs::QUEUE_MIGRATION,
-                    moss_module_host::jobs::MIGRATION,
-                ] {
-                    self.root.batch_execute(sql).await.unwrap();
+            // The queue's worker rules read the module tables, so those come first.
+            for (table, migrations) in [
+                (
+                    "moss_modules.catalog",
+                    [
+                        moss_module_host::postgres::MIGRATION,
+                        moss_module_host::migrations::MIGRATION,
+                    ],
+                ),
+                (
+                    "moss_queue.jobs",
+                    [
+                        moss_module_host::jobs::QUEUE_MIGRATION,
+                        moss_module_host::jobs::MIGRATION,
+                    ],
+                ),
+            ] {
+                let made: bool = self
+                    .root
+                    .query_one("SELECT to_regclass($1) IS NOT NULL", &[&table])
+                    .await
+                    .unwrap()
+                    .get(0);
+                if !made {
+                    for sql in migrations {
+                        self.root.batch_execute(sql).await.unwrap();
+                    }
                 }
             }
             Database::connect(&std::env::var("JS48_APP_URL").unwrap(), 8, RuntimeRole::App)

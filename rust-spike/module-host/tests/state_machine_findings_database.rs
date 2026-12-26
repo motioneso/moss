@@ -281,6 +281,8 @@ const PAD: usize = 1000;
 fn deferred_component(table: &str, routes: &[Deferred]) -> Vec<u8> {
     let esc = |text: &str| -> String { text.bytes().map(|c| format!("\\{c:02x}")).collect() };
     let (mut data, mut choose) = (String::new(), String::new());
+    // Due at once. The queue deletes a job that is more than 14 days overdue.
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     for (index, route) in routes.iter().enumerate() {
         let row = json!({
             "operation": "query",
@@ -296,7 +298,7 @@ fn deferred_component(table: &str, routes: &[Deferred]) -> Vec<u8> {
             "parameters": {
                 "params": {"item-id": route.item},
                 "idempotencyKey": route.key,
-                "availableAt": "2020-01-01T00:00:00.000Z"
+                "availableAt": now
             }
         })
         .to_string();
