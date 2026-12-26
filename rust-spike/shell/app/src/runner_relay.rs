@@ -404,10 +404,10 @@ async fn transmit(
 }
 /// The agent's own id keeps one conversation on one route. Only a plain token is passed on.
 fn session_id(headers: &HeaderMap) -> String {
-    headers
-        .get("x-opencode-session")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| {
+    ["x-opencode-session", "x-session-affinity"]
+        .iter()
+        .filter_map(|name| headers.get(*name)?.to_str().ok())
+        .find(|v| {
             v.len() <= 128
                 && v.starts_with("ses_")
                 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
@@ -614,8 +614,16 @@ mod tests {
         let mut agent = HeaderMap::new();
         agent.insert("x-opencode-session", "ses_abc123".parse().unwrap());
         assert_eq!(send(agent.clone()).await.unwrap(), "ses_abc123");
-        agent.insert("x-opencode-session", "not a session".parse().unwrap());
-        assert!(send(agent).await.unwrap().starts_with("ses_"));
+        for bad in [
+            "ses_bad value".to_owned(),
+            format!("ses_{}", "a".repeat(200)),
+        ] {
+            agent.insert("x-opencode-session", bad.parse().unwrap());
+            assert_ne!(send(agent.clone()).await.unwrap(), bad);
+        }
+        let mut other = HeaderMap::new();
+        other.insert("x-session-affinity", "ses_affinity1".parse().unwrap());
+        assert_eq!(send(other).await.unwrap(), "ses_affinity1");
         assert!(send(HeaderMap::new()).await.unwrap().starts_with("ses_"));
     }
     #[tokio::test]

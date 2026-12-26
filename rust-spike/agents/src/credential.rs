@@ -2,6 +2,10 @@
 //! the private runner socket. It is never part of accounts.json or an agent command line.
 use serde::Deserialize;
 
+/// OpenCode sends the conversation id that OpenCode Go requires only to providers whose name
+/// starts with `opencode`.
+const PROVIDER: &str = "opencode-moss";
+
 #[derive(Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Credential {
@@ -31,7 +35,7 @@ impl Credential {
             (Self::Compatible { key, address }, AgentKind::OpenCode) => {
                 // Pass an environment reference in the inline configuration, following
                 // legacy acp-launch-credential.ts. The key is a separate environment value.
-                let config = serde_json::json!({"provider":{"moss":{"npm":"@ai-sdk/openai-compatible",
+                let config = serde_json::json!({"provider":{PROVIDER:{"npm":"@ai-sdk/openai-compatible",
                     "name":"Moss", "options":{"baseURL":format!("{}/v1", address.trim_end_matches('/').trim_end_matches("/v1")),
                     "apiKey":"{env:MOSS_AI_KEY}"}, "models":{spec.model.as_deref().unwrap_or_default():{}}}}});
                 spec.env.push(("MOSS_AI_KEY".into(), key.clone()));
@@ -40,7 +44,7 @@ impl Credential {
                 spec.env
                     .push(("OPENCODE_DISABLE_MODELS_FETCH".into(), "true".into()));
                 if let Some(model) = &mut spec.model {
-                    *model = format!("moss/{model}");
+                    *model = format!("{PROVIDER}/{model}");
                 }
             }
             _ => return Err(std::io::Error::other("credential does not match agent")),
@@ -124,5 +128,13 @@ mod tests {
             "credential echo escaped"
         );
         assert!(value.to_string().contains("[hidden]"));
+    }
+}
+
+#[cfg(test)]
+mod provider_tests {
+    #[test]
+    fn opencode_sends_its_conversation_id_to_our_provider() {
+        assert!(super::PROVIDER.starts_with("opencode"));
     }
 }

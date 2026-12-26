@@ -405,14 +405,15 @@ mod session_header_tests {
                 .find_map(|l| l.strip_prefix("content-length: "))
                 .map_or(0, |v| v.parse().unwrap());
             stream.read_exact(&mut vec![0; length]).unwrap();
-            let (status, body) = if head.contains("x-opencode-session: ses_") {
-                ("200 OK", r#"{"choices":[{"message":{"content":"OK"}}]}"#)
-            } else {
-                (
-                    "400 Bad Request",
-                    r#"{"error":{"type":"MissingSessionID"}}"#,
-                )
-            };
+            let (status, body) =
+                if head.contains("x-opencode-session: ses_") && head.contains("user-agent: moss") {
+                    ("200 OK", r#"{"choices":[{"message":{"content":"OK"}}]}"#)
+                } else {
+                    (
+                        "400 Bad Request",
+                        r#"{"error":{"type":"MissingSessionID"}}"#,
+                    )
+                };
             write!(
                 stream,
                 "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
