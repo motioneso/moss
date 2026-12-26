@@ -108,6 +108,19 @@ export function isWriting(plan) {
   );
 }
 
+/** True while a written meal that nobody cooked waits for an eater's Safety result. */
+export function isChecking(plan) {
+  return plan.days.some((day) =>
+    day.meals.some(
+      (meal) =>
+        meal.kind === "recipe" &&
+        meal.status === "ready" &&
+        !meal.cookedAt &&
+        meal.eaters.some((eater) => eater.safety === "pending")
+    )
+  );
+}
+
 /** A meal shows only once it is written and every eater's Safety result is known. */
 export const isShown = (meal) =>
   meal.status === "ready" && meal.eaters.every((eater) => eater.safety !== "pending");

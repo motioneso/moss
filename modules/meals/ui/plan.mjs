@@ -3,6 +3,7 @@ import { noticeFor } from "./api.mjs";
 import {
   dateRange,
   esc,
+  isChecking,
   isWriting,
   PANTRY_LABEL,
   PAUSE_TEXT,
@@ -49,7 +50,7 @@ export function planScreen(ctx) {
 
   function schedule() {
     clearTimeout(timer);
-    if (s.kind === "ready" && isWriting(s.plan)) {
+    if (s.kind === "ready" && (isWriting(s.plan) || isChecking(s.plan))) {
       timer = setTimeout(() => {
         if (document.visibilityState === "visible" && ctx.current() === "plan") void load();
         else schedule();

@@ -4,7 +4,7 @@
   "name": "Meals",
   "description": "Private kitchen and household for meal planning, with meal plans written day by day in the background, under the host's approval rules. Shopping lists, the pantry, cooking a meal, ratings, undo and the food log work through chat, and a background job estimates each logged meal. Recipes beyond plans and the wider pantry maths are not part of this package yet. The Plan, Shopping list, Pantry, Household and Log screens work from any signed-in device; the Household, Log and settings screens, and the swap, move, eaters, text and new plan pages, work there too.",
   "publisher": "Moss",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "callLimitMs": 30000,
@@ -103,12 +103,15 @@
     {
       "port": "jobs",
       "operations": [
-        "enqueue-options"
+        "enqueue-options",
+        "enqueue-after-commit",
+        "schedule"
       ],
       "resources": [
         "meals-plan-day",
         "meals-log-estimate",
-        "meals-meal-job"
+        "meals-meal-job",
+        "meals-safety-sweep"
       ]
     }
   ],
@@ -384,7 +387,7 @@
     },
     {
       "id": "meals.chat-arrange",
-      "description": "Chat can read one meal as a recipe, change its servings in halves, lock, unlock, move or change who eats it, swap it for one of three checked choices or a quick one, arrange a day (plain-text slots, one-off meals, cook-time limits, shared or solo slots), edit favourites and place one into a meal, re-plan the rest of the week, and delete a plan, which is destructive. Swaps and Safety re-checks run as background jobs that carry only ids. Normal changes run after installation; a person can choose to ask first.",
+      "description": "Chat can read one meal as a recipe, change its servings in halves, lock, unlock, move or change who eats it, swap it for one of three checked choices or a quick one, arrange a day (plain-text slots, one-off meals, cook-time limits, shared or solo slots), edit favourites and place one into a meal, re-plan the rest of the week, and delete a plan, which is destructive. Swaps and Safety re-checks run as background jobs that carry only ids. Changing a person's never-serve list checks their planned meals again and clears swap choices that were already written. A check that could not finish runs again within about half an hour. Normal changes run after installation; a person can choose to ask first.",
       "errors": [
         {
           "code": "invalid_input",
@@ -605,6 +608,7 @@
     }
   },
   "jobs": {
+    "meals-safety-sweep": {},
     "meals-log-estimate": {
       "entry-id": {
         "kind": "id"

@@ -557,6 +557,10 @@
       "outside": "model provider",
       "fixture": "planned-model-fixture"
     },
+    "meals:meals-safety-sweep": {
+      "outside": "none",
+      "fixture": "none-needed"
+    },
     "meetings:meetings.capture-maintenance": {
       "outside": "meeting capture companion app",
       "fixture": "uncovered"
