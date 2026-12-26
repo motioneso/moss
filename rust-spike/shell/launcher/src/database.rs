@@ -14,6 +14,10 @@ const FIRST_RESTART_WAIT: Duration = Duration::from_secs(2);
 const LONGEST_RESTART_WAIT: Duration = Duration::from_secs(30);
 const HEALTHY_AFTER: Duration = Duration::from_secs(60);
 const ABANDON_LIMIT: Duration = Duration::from_secs(30);
+/// Longest one status answer may take before a start gives up on it.
+const STATUS_LIMIT: Duration = Duration::from_secs(60);
+/// The same limit for the watcher, which holds up the service loop while it waits.
+const WATCH_STATUS_LIMIT: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub enum Failure {
     Other,
@@ -52,19 +56,31 @@ pub fn database_root(folder: &Path) -> PathBuf {
     root
 }
 
-fn read_status(install: &Path, root: &Path) -> Option<Value> {
-    crate::runtime::command(install, "moss-db")
+/// Asks `moss-db status`, for at most `limit`. No answer is `None`.
+fn read_status(install: &Path, root: &Path, limit: Duration) -> Option<Value> {
+    let mut child = crate::runtime::command(install, "moss-db")
         .args(["status", "--root"])
         .arg(root)
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
-        .ok()
-        .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
+        .spawn()
+        .ok()?;
+    let clock = Instant::now();
+    while matches!(child.try_wait(), Ok(None)) {
+        if clock.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().ok()?;
+    serde_json::from_slice(&output.stdout).ok()
 }
 
 pub fn supervisor_running(install: &Path, root: &Path) -> bool {
-    read_status(install, root).is_some_and(|v| v["supervisor_pid"].is_u64())
+    read_status(install, root, STATUS_LIMIT).is_some_and(|v| v["supervisor_pid"].is_u64())
 }
 
 fn classify_status(value: &Value, log_path: &Path) -> SupervisorState {
@@ -96,11 +112,14 @@ fn classify_status(value: &Value, log_path: &Path) -> SupervisorState {
     }
 }
 
-fn supervisor_state(install: &Path, root: &Path, log_path: &Path) -> SupervisorState {
-    match read_status(install, root) {
-        Some(value) => classify_status(&value, log_path),
-        None => SupervisorState::Stopped,
-    }
+/// `None` means `moss-db status` gave no answer, so nothing is known about the supervisor.
+fn supervisor_state(
+    install: &Path,
+    root: &Path,
+    log_path: &Path,
+    limit: Duration,
+) -> Option<SupervisorState> {
+    read_status(install, root, limit).map(|value| classify_status(&value, log_path))
 }
 
 /// Checks whether `database.log` shows the given supervisor reached `ready` without later ending.
@@ -226,10 +245,11 @@ fn ensure_database_inner(
     if root.is_dir() {
         let wait_clock = Instant::now();
         loop {
-            match supervisor_state(install, &root, &log_path) {
-                SupervisorState::Ready => return Ok(()),
-                SupervisorState::Stopped => break,
-                SupervisorState::NotReady => {
+            match supervisor_state(install, &root, &log_path, STATUS_LIMIT) {
+                Some(SupervisorState::Ready) => return Ok(()),
+                // With no answer, starting one is safe because the lock allows only one.
+                Some(SupervisorState::Stopped) | None => break,
+                Some(SupervisorState::NotReady) => {
                     if wait_clock.elapsed() > timeout {
                         return Err(Failure::DatabaseFailed);
                     }
@@ -258,7 +278,8 @@ fn ensure_database_inner(
 }
 
 /// Watches an instance's private database while the server is running and restarts it if it exits.
-/// Non-blocking on every tick so the service loop stays responsive to Stop and server exit.
+/// A tick waits only for one `moss-db status` answer, for at most `WATCH_STATUS_LIMIT`, so the
+/// service loop keeps answering Stop and server exit.
 pub struct DatabaseWatch {
     install: PathBuf,
     folder: PathBuf,
@@ -322,21 +343,27 @@ impl DatabaseWatch {
                     return;
                 }
                 reap_started();
-                match supervisor_state(&self.install, &self.root, &self.log_path) {
-                    SupervisorState::Ready => {
+                match supervisor_state(
+                    &self.install,
+                    &self.root,
+                    &self.log_path,
+                    WATCH_STATUS_LIMIT,
+                ) {
+                    Some(SupervisorState::Ready) => {
                         if self.healthy_since.elapsed() >= HEALTHY_AFTER {
                             self.wait = FIRST_RESTART_WAIT;
                             self.restarted_recently = false;
                         }
                         *next_check = now + WATCH_POLL;
                     }
-                    SupervisorState::NotReady => {
+                    None => *next_check = now + WATCH_POLL,
+                    Some(SupervisorState::NotReady) => {
                         self.state = WatchState::WaitingExisting {
                             started: now,
                             next_check: now + START_POLL,
                         };
                     }
-                    SupervisorState::Stopped => {
+                    Some(SupervisorState::Stopped) => {
                         if !self.restarted_recently || self.healthy_since.elapsed() >= HEALTHY_AFTER
                         {
                             self.wait = FIRST_RESTART_WAIT;
@@ -355,17 +382,22 @@ impl DatabaseWatch {
                 if now < *next_check {
                     return;
                 }
-                match supervisor_state(&self.install, &self.root, &self.log_path) {
-                    SupervisorState::Ready => {
+                match supervisor_state(
+                    &self.install,
+                    &self.root,
+                    &self.log_path,
+                    WATCH_STATUS_LIMIT,
+                ) {
+                    Some(SupervisorState::Ready) => {
                         self.healthy_since = now;
                         self.state = WatchState::Running {
                             next_check: now + WATCH_POLL,
                         };
                     }
-                    SupervisorState::Stopped => {
+                    Some(SupervisorState::Stopped) => {
                         self.begin_start(now);
                     }
-                    SupervisorState::NotReady => {
+                    Some(SupervisorState::NotReady) | None => {
                         if started.elapsed() > READY_TIMEOUT {
                             self.schedule_backoff(now);
                         } else {
@@ -425,22 +457,28 @@ impl DatabaseWatch {
                     return;
                 }
                 reap_started();
-                match supervisor_state(&self.install, &self.root, &self.log_path) {
-                    SupervisorState::Ready => {
+                match supervisor_state(
+                    &self.install,
+                    &self.root,
+                    &self.log_path,
+                    WATCH_STATUS_LIMIT,
+                ) {
+                    Some(SupervisorState::Ready) => {
                         self.healthy_since = now;
                         self.state = WatchState::Running {
                             next_check: now + WATCH_POLL,
                         };
                     }
-                    SupervisorState::NotReady => {
+                    Some(SupervisorState::NotReady) => {
                         self.state = WatchState::WaitingExisting {
                             started: now,
                             next_check: now + START_POLL,
                         };
                     }
-                    SupervisorState::Stopped => {
+                    Some(SupervisorState::Stopped) => {
                         self.begin_start(now);
                     }
+                    None => self.schedule_backoff(now),
                 }
             }
         }

@@ -32,6 +32,8 @@ const PURGE_BATCH: i64 = 500;
 const PURGE_BATCHES_PER_SWEEP: u32 = 20;
 /// Least time between sweeps on one queue handle.
 const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+/// Longest wait for a new connection and its role check.
+const CONNECT_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Producer,
@@ -92,7 +94,14 @@ fn is_connection_error(error: &tokio_postgres::Error) -> bool {
     }
     false
 }
+/// Opens a connection and checks its role. The queue lock is held meanwhile, so a database that
+/// takes the connection but never answers must not hold it for ever.
 async fn open_client(config: &Config, role: Role) -> Result<Client, Error> {
+    tokio::time::timeout(CONNECT_LIMIT, connect_as(config, role))
+        .await
+        .map_err(|_| Error::Database)?
+}
+async fn connect_as(config: &Config, role: Role) -> Result<Client, Error> {
     let (client, connection) = config.connect(NoTls).await.map_err(database)?;
     tokio::spawn(async move {
         let _ = connection.await;

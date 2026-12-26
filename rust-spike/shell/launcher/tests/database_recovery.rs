@@ -11,7 +11,7 @@ use moss_launcher::{database, service};
 const DATABASE: &str = r#"#!/bin/sh
 root="$3"
 case "$1" in
-  status) if [ -f "$root/pid" ]; then echo "{\"supervisor_pid\":$(cat "$root/pid")}"; else echo '{}'; fi ;;
+  status) if [ -f "$root/pid" ]; then echo "{\"supervisor_pid\":$(cat "$root/pid"),\"ready\":true}"; else echo '{}'; fi ;;
   up) echo $$ > "$root/pid"; echo up >> "$root/ups"; echo '{"event":"ready"}'; exec sleep 60 ;;
   stop) if [ -f "$root/pid" ]; then kill "$(cat "$root/pid")"; rm -f "$root/pid"; fi ;;
 esac
@@ -192,6 +192,36 @@ esac
         db_dir.join("pid").exists(),
         "a live ready supervisor must be running after ensure_database returns"
     );
+}
+
+#[test]
+fn a_status_that_fails_or_hangs_neither_starts_a_second_database_nor_blocks_the_service() {
+    // Fails first, then hangs. The supervisor may be fine, so nothing may be started.
+    const SILENT_DB: &str = r#"#!/bin/sh
+root="$3"
+case "$1" in
+  status) echo asked >> "$root/asked"; if [ -f "$root/failed" ]; then exec sleep 60; fi; echo 1 > "$root/failed"; exit 1 ;;
+  up) echo up >> "$root/ups"; exec sleep 60 ;;
+esac
+"#;
+    let fixture = Fixture::new(SILENT_DB);
+    let asked = fixture.instance.join("database/asked");
+    let mut watch = database::DatabaseWatch::new(&fixture.install, &fixture.instance);
+    let until = Instant::now() + Duration::from_secs(30);
+    let mut longest = Duration::ZERO;
+    while Instant::now() < until
+        && std::fs::read_to_string(&asked).map_or(0, |t| t.lines().count()) < 3
+    {
+        let clock = Instant::now();
+        watch.tick();
+        longest = longest.max(clock.elapsed());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        longest > Duration::from_secs(4) && longest < Duration::from_secs(15),
+        "a hung status held the service loop for {longest:?}"
+    );
+    assert_eq!(starts(&fixture.instance), 0);
 }
 
 #[test]

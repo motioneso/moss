@@ -754,6 +754,22 @@ pub fn mark_ready(layout: &Layout, running: &Running) -> Result<(), String> {
     write_state(layout, running.pid, &running.endpoint, true)
 }
 
+/// Whether a caller may use the database now. `None` means the supervisor's state file predates
+/// the `ready` field, so the caller has to judge from the supervisor's own output.
+pub fn readiness(
+    supervisor: Option<i32>,
+    state: Option<&Value>,
+    postgres_answers: bool,
+) -> Option<bool> {
+    let (Some(supervisor), Some(state)) = (supervisor, state) else {
+        return Some(false);
+    };
+    if state["supervisor_pid"].as_i64() != Some(i64::from(supervisor)) {
+        return Some(false);
+    }
+    Some(state.get("ready")?.as_bool() == Some(true) && postgres_answers)
+}
+
 fn write_state(layout: &Layout, pid: i32, endpoint: &Endpoint, ready: bool) -> Result<(), String> {
     let started = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1001,5 +1017,20 @@ mod tests {
         let ready = read_state(&layout).unwrap();
         assert_eq!(ready["ready"].as_bool(), Some(true));
         assert_eq!(ready["postgres_pid"].as_i64(), Some(1234));
+
+        let me = Some(std::process::id() as i32);
+        assert_eq!(readiness(me, Some(&starting), true), Some(false));
+        assert_eq!(readiness(me, Some(&ready), true), Some(true));
+        assert_eq!(readiness(me, Some(&ready), false), Some(false));
+        assert_eq!(readiness(None, Some(&ready), true), Some(false));
+        assert_eq!(readiness(me, None, true), Some(false));
+    }
+
+    #[test]
+    fn readiness_ignores_another_supervisors_state_and_admits_an_older_state_file() {
+        let other = json!({ "supervisor_pid": 7, "ready": true });
+        assert_eq!(readiness(Some(8), Some(&other), true), Some(false));
+        let older = json!({ "supervisor_pid": 8 });
+        assert_eq!(readiness(Some(8), Some(&older), true), None);
     }
 }
