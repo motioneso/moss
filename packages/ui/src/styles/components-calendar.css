@@ -369,6 +369,25 @@
   color: var(--accent-fg);
 }
 
+/* On a phone each event is a dot. Its time and title stay readable to screen readers. */
+
+@container (max-width: 560px) {
+  .cal-wrap .cal-mchip,
+  .cal-wrap .cal-mchip.is-block {
+    border: 0;
+    background: none;
+  }
+  .cal-wrap .cal-mchip__t,
+  .cal-wrap .cal-mchip__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 .cal-mchip__aside {
   flex: none;
   margin-inline-start: auto;

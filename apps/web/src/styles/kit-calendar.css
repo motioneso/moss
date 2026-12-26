@@ -585,8 +585,6 @@
     padding-inline: var(--space-0-5);
   }
   .cal-mcell__date .mo,
-  .cal-mchip__t,
-  .cal-mchip__title,
   .cal-mmore {
     display: none;
   }
@@ -614,8 +612,6 @@
   .cal-wrap .cal-mchip.is-block {
     width: auto;
     padding: 0;
-    border: 0;
-    background: none;
     pointer-events: none;
   }
   .cal-body {

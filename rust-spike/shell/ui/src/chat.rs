@@ -771,7 +771,9 @@ pub fn ChatDrawer(
             </div>
 
             <div class="chatd-overlay-background">
-                <div class="chatd__composer" hidden=move || blank.get() && !connected.get()>
+                <div class="chatd__composer" hidden=move || {
+                    blank.get() && !connected.get() && draft.with(String::is_empty) && pending.with(Vec::is_empty)
+                }>
                     {move || send_error.get().map(|e| view! { <p class="form-error">{e}</p> })}
                     {move || attach_error.get().map(|e| view! { <p class="form-error" role="alert">{e}</p> })}
                     <Show when=move || !queued_messages.with(Vec::is_empty)>

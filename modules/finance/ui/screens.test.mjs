@@ -68,6 +68,7 @@ test("shared months add to the person's own", () => {
     ["a", 1]
   ]);
   assert.match(trendPath([{ totalCents: 1 }, { totalCents: 5 }], 100, 50), /^M.* L/);
+  assert.equal(trendPath([{ totalCents: 5 }, { totalCents: 5 }], 100, 50), "M6.0,6.0 L94.0,6.0");
 });
 
 test("settings labels and window", () => {

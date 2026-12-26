@@ -46,7 +46,6 @@
 }
 .notifications-row__body {
   margin: 0;
-  max-width: 88ch;
   font-size: var(--text-sm);
   color: var(--text-muted);
   overflow-wrap: anywhere;

@@ -49,10 +49,11 @@ export function trendPath(points, width, height, pad = 6) {
   const values = points.map((p) => p.totalCents);
   const lo = Math.min(...values);
   const hi = Math.max(...values);
-  const span = hi - lo || 1;
+  const span = hi - lo;
   const x = (i) =>
     points.length === 1 ? width / 2 : pad + (i * (width - 2 * pad)) / (points.length - 1);
-  const y = (v) => height - pad - ((v - lo) * (height - 2 * pad)) / span;
+  // An unchanged amount draws at the top, beside its only label.
+  const y = (v) => (hi === lo ? pad : height - pad - ((v - lo) * (height - 2 * pad)) / span);
   return points
     .map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p.totalCents).toFixed(1)}`)
     .join(" ");
