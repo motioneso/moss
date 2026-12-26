@@ -556,9 +556,8 @@ pub fn open(
         application.installer.clone(),
         Secret::new(worker_url.clone()),
     )?;
-    let idle_cipher = moss_connectors_host::connector_cipher_from_env(&connector_keyring_env(
-        &connectors_key,
-    ))?;
+    let idle_cipher =
+        moss_connectors_host::connector_cipher_from_env(&connector_keyring_env(&connectors_key))?;
     let installer = application.installer.clone();
     let producer = Arc::new(Secret::new(producer_url));
     let trigger_sync: moss_connectors_host::imap_idle::SyncTrigger =

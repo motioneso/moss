@@ -434,13 +434,37 @@ mod tests {
 
     #[test]
     fn maps_every_open_status_to_expected_dot_token_class() {
-        assert_eq!(task_status_meta("working"), ("jds-indicator--task-working", "Working"));
-        assert_eq!(task_status_meta("needs"), ("jds-indicator--task-needs-you", "Needs you"));
-        assert_eq!(task_status_meta("ready"), ("jds-indicator--task-ready", "Ready"));
-        assert_eq!(task_status_meta("merging"), ("jds-indicator--task-ready", "Merging"));
-        assert_eq!(task_status_meta("todo"), ("jds-indicator--task-waiting", "To do"));
-        assert_eq!(task_status_meta("queued"), ("jds-indicator--task-waiting", "Queued"));
-        assert_eq!(task_status_meta("hold"), ("jds-indicator--task-waiting", "On hold"));
-        assert_eq!(task_status_meta("done"), ("jds-indicator--task-waiting", "Done"));
+        assert_eq!(
+            task_status_meta("working"),
+            ("jds-indicator--task-working", "Working")
+        );
+        assert_eq!(
+            task_status_meta("needs"),
+            ("jds-indicator--task-needs-you", "Needs you")
+        );
+        assert_eq!(
+            task_status_meta("ready"),
+            ("jds-indicator--task-ready", "Ready")
+        );
+        assert_eq!(
+            task_status_meta("merging"),
+            ("jds-indicator--task-ready", "Merging")
+        );
+        assert_eq!(
+            task_status_meta("todo"),
+            ("jds-indicator--task-waiting", "To do")
+        );
+        assert_eq!(
+            task_status_meta("queued"),
+            ("jds-indicator--task-waiting", "Queued")
+        );
+        assert_eq!(
+            task_status_meta("hold"),
+            ("jds-indicator--task-waiting", "On hold")
+        );
+        assert_eq!(
+            task_status_meta("done"),
+            ("jds-indicator--task-waiting", "Done")
+        );
     }
 }

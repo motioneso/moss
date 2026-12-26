@@ -186,7 +186,12 @@ impl ServicePorts {
         Ok(())
     }
     /// A missing saved choice reads as "ask": every switch starts on, for every person.
-    pub(crate) fn ask_first(&self, module: &str, access: &AccessContext, key: &str) -> Result<bool> {
+    pub(crate) fn ask_first(
+        &self,
+        module: &str,
+        access: &AccessContext,
+        key: &str,
+    ) -> Result<bool> {
         if module == "email" {
             self.migrate_email_ask_first(access)?;
         }

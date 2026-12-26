@@ -340,8 +340,9 @@ pub fn check_always_blocked(method: &Method, pattern: &str) -> Option<BlockedRea
     {
         return Some(BlockedReason::PrivacyPromise);
     }
-    if (*method == Method::PUT && pattern == "/api/m/notes/notes-source")
-        || (*method == Method::PUT && pattern == "/api/m/people/people/notes-settings")
+    if *method == Method::PUT
+        && (pattern == "/api/m/notes/notes-source"
+            || pattern == "/api/m/people/people/notes-settings")
     {
         return Some(BlockedReason::SelfAuthority);
     }
@@ -560,6 +561,7 @@ pub fn build_startup_catalog(
 }
 
 impl RouteCatalog {
+    #[cfg(test)]
     pub fn entries(&self) -> &[CatalogEntry] {
         &self.entries
     }

@@ -153,7 +153,11 @@ async fn assistant_settings_people_cannot_change_or_read_each_other() {
     )
     .await
     .unwrap();
-    assert_eq!(unguarded, [1, 1, 1], "without row security the aimed writes land");
+    assert_eq!(
+        unguarded,
+        [1, 1, 1],
+        "without row security the aimed writes land"
+    );
 
     root.execute(
         "DELETE FROM app.preferences WHERE owner_user_id = ANY($1)",

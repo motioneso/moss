@@ -23,7 +23,7 @@ pub enum Block {
     Heading { level: u8, inlines: Vec<Inline> },
     UnorderedList(Vec<Vec<Inline>>),
     OrderedList(Vec<Vec<Inline>>),
-    CodeBlock(String),
+    Code(String),
     Blockquote(Vec<Inline>),
     Rule,
 }
@@ -86,7 +86,7 @@ fn render_block(block: Block, with_caret: bool) -> AnyView {
             }
             .into_any()
         }
-        Block::CodeBlock(code) => view! {
+        Block::Code(code) => view! {
             <pre><code>{code}{caret_view(with_caret)}</code></pre>
         }
         .into_any(),
@@ -145,7 +145,7 @@ pub fn parse_blocks(input: &str) -> Vec<Block> {
             if i < lines.len() {
                 i += 1;
             }
-            blocks.push(Block::CodeBlock(code_lines.join("\n")));
+            blocks.push(Block::Code(code_lines.join("\n")));
             continue;
         }
 

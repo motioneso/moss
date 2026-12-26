@@ -55,10 +55,7 @@ fn auto_approve_warning(ask: Option<AskBefore>) -> &'static str {
 
 /// Clears a refusal once the person edits the field it answered.
 fn clear_refusal(store: ActionStore, key: &'static str) {
-    if matches!(
-        store.state(key).get_untracked(),
-        ActionState::Failed { .. }
-    ) {
+    if matches!(store.state(key).get_untracked(), ActionState::Failed { .. }) {
         store.set(key, ActionState::Idle);
     }
 }
@@ -188,8 +185,12 @@ pub fn AssistantPane() -> impl IntoView {
         )
     };
     let check = Callback::new(move |_| {
-        for key in ["assistant:name", "assistant:answers", "assistant:instructions"] {
-            if matches!(store.state(key).get_untracked(), ActionState::Unknown { .. }) {
+        for key in [
+            "assistant:name",
+            "assistant:answers",
+            "assistant:instructions",
+        ] {
+            if matches!(store.state(key).get_untracked(), ActionState::Unknown) {
                 store.set(key, ActionState::Idle);
             }
         }
@@ -203,12 +204,23 @@ pub fn AssistantPane() -> impl IntoView {
         }
         store.working("assistant:yolo", "Saving");
         spawn_local(async move {
-            let outcome = send(Method::PUT, "/api/me/yolo", Some(json!({ "enabled": next }))).await;
+            let outcome = send(
+                Method::PUT,
+                "/api/me/yolo",
+                Some(json!({ "enabled": next })),
+            )
+            .await;
             let outcome = outcome.and_then(|v| {
-                let view = serde_json::from_value::<Yolo>(v).map_err(|_| ActionFailure::Unconfirmed)?;
+                let view =
+                    serde_json::from_value::<Yolo>(v).map_err(|_| ActionFailure::Unconfirmed)?;
                 let on = view.own.enabled;
                 yolo.set(Some(view));
-                Ok(if on { "Auto-approve on" } else { "Auto-approve off" }.to_string())
+                Ok(if on {
+                    "Auto-approve on"
+                } else {
+                    "Auto-approve off"
+                }
+                .to_string())
             });
             store.finish("assistant:yolo", outcome, "Saved", true, "Assistant");
         });
@@ -235,7 +247,7 @@ pub fn AssistantPane() -> impl IntoView {
                         key: &'static str,
                         path: &'static str,
                         read: fn(AskBefore) -> bool| {
-        let on = Signal::derive(move || ask.get().map_or(true, read));
+        let on = Signal::derive(move || ask.get().is_none_or(read));
         view! {
             <Row label=label>
                 <Switch aria_label=label checked=on disabled=busy(store, key)
@@ -252,7 +264,9 @@ pub fn AssistantPane() -> impl IntoView {
 
     let name_busy = busy(store, "assistant:name");
     let name_unchanged = Signal::derive(move || {
-        saved.get().is_some_and(|s| s.name.trim() == name.get().trim())
+        saved
+            .get()
+            .is_some_and(|s| s.name.trim() == name.get().trim())
     });
     let instructions_busy = busy(store, "assistant:instructions");
     let instructions_unchanged = Signal::derive(move || {
@@ -476,7 +490,9 @@ pub fn AlertsPane() -> impl IntoView {
     };
     let load_digest = move || {
         spawn_local(async move {
-            match crate::api::get_json::<DigestReply>("/api/me/notification-digest-preference").await {
+            match crate::api::get_json::<DigestReply>("/api/me/notification-digest-preference")
+                .await
+            {
                 Ok(reply) => {
                     error.set(None);
                     digest.set(Some(reply.digest));
@@ -521,7 +537,10 @@ pub fn AlertsPane() -> impl IntoView {
     };
 
     // The digest saves as a whole; each row changes one field of it.
-    let save_digest = move |key: &'static str, done: &'static str, change: fn(&mut Digest, String), value: String| {
+    let save_digest = move |key: &'static str,
+                            done: &'static str,
+                            change: fn(&mut Digest, String),
+                            value: String| {
         if store.is_busy(key) {
             return;
         }

@@ -134,7 +134,6 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
         });
     });
 
-
     view! {
         <Show when=move || is_admin.get()>
             <section class="jds-brief">

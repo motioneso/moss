@@ -244,7 +244,7 @@ pub fn labels_from_description(description: &str) -> StepLabels {
 }
 
 fn concise_sentence(raw: &str) -> String {
-    let normalized = raw.replace('\u{2019}', "'").replace('\u{2018}', "'");
+    let normalized = raw.replace(['\u{2019}', '\u{2018}'], "'");
     let collapsed = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
     // Take only the first sentence.
     let first = collapsed

@@ -1234,8 +1234,13 @@ mod tests {
     fn accept_is_only_offered_for_ready_tasks_to_linked_owner() {
         assert!(can_accept_task("ready", true));
         assert!(!can_accept_task("ready", false));
-        for status in ["working", "needs", "merging", "todo", "queued", "hold", "done"] {
-            assert!(!can_accept_task(status, true), "unexpected accept for {status}");
+        for status in [
+            "working", "needs", "merging", "todo", "queued", "hold", "done",
+        ] {
+            assert!(
+                !can_accept_task(status, true),
+                "unexpected accept for {status}"
+            );
         }
     }
 
