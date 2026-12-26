@@ -605,7 +605,7 @@
         {
           "code": "memory-already-replaced",
           "class": "validation",
-          "description": "This memory was already replaced. Open Memory again to see the newer one."
+          "description": "This memory was already replaced. Open Memory again to see what is saved now."
         },
         {
           "code": "memory-recording-changed",

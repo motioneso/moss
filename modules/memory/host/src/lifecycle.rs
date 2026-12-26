@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 const NOT_FOUND: &str = "Memory fact not found";
 const RECORDING_CHANGED: &str =
     "This recording's memory has changed or is being removed; refresh its saved state before continuing";
-const REPLACED: &str = "This memory was already replaced. Open Memory again to see the newer one.";
+const REPLACED: &str =
+    "This memory was already replaced. Open Memory again to see what is saved now.";
 
 fn refused(status: u16, message: &str) -> Value {
     json!({"refused": {"status": status, "message": message}})
@@ -29,6 +30,8 @@ struct Existing {
     /// A replaced fact never becomes live again. Deleting its replacement clears the link, so
     /// the status counts too.
     replaced: bool,
+    /// The replacement is still saved.
+    linked: bool,
 }
 
 /// Locks the fact's whole conflict group first (see `lock_family`), then reads the fact.
@@ -38,7 +41,8 @@ async fn existing(cx: &DataContext, id: &str) -> Result<Option<Existing>> {
         .db()
         .query_opt(
             "SELECT conflict_group_id::text,
-                    status = 'superseded' OR superseded_by_fact_id IS NOT NULL
+                    status = 'superseded' OR superseded_by_fact_id IS NOT NULL,
+                    superseded_by_fact_id IS NOT NULL
              FROM app.memory_facts
              WHERE owner_user_id = app.current_actor_user_id() AND id = $1::text::uuid
              FOR UPDATE",
@@ -48,6 +52,7 @@ async fn existing(cx: &DataContext, id: &str) -> Result<Option<Existing>> {
         .map(|row| Existing {
             group: row.get(0),
             replaced: row.get(1),
+            linked: row.get(2),
         }))
 }
 
@@ -183,16 +188,22 @@ async fn set_status(cx: &DataContext, p: &Value) -> Result<Value> {
     let Some(found) = existing(cx, id).await? else {
         return Ok(refused(404, NOT_FOUND));
     };
-    if found.group.is_some() {
+    if found.replaced {
+        if matches!(status, "active" | "stale") {
+            return Ok(refused(
+                400,
+                "Cannot reactivate a superseded memory record; create a new fact instead",
+            ));
+        }
+
+        // Without a link, `superseded` is the only record that the fact was replaced.
+        if found.group.is_some() || !found.linked {
+            return Ok(refused(409, REPLACED));
+        }
+    } else if found.group.is_some() {
         return Ok(refused(
             400,
             "conflict-group memory must be resolved with confirm or correct",
-        ));
-    }
-    if found.replaced && matches!(status, "active" | "stale") {
-        return Ok(refused(
-            400,
-            "Cannot reactivate a superseded memory record; create a new fact instead",
         ));
     }
     if recording_managed(cx, id).await? {
@@ -429,6 +440,16 @@ async fn remove(cx: &DataContext, id: &str, xmin: Option<&str>) -> Result<bool> 
         release_sole_sibling(cx, group, id).await?;
     }
     document_status(cx, &[id.to_owned()], "inactive").await?;
+
+    // The delete clears the link on every fact this one replaced, so their status must say it.
+    cx.db()
+        .execute(
+            "UPDATE app.memory_facts SET status = 'superseded', updated_at = now()
+             WHERE owner_user_id = app.current_actor_user_id()
+               AND superseded_by_fact_id = $1::text::uuid AND status <> 'superseded'",
+            &[&id],
+        )
+        .await?;
     let deleted = cx
         .db()
         .execute(

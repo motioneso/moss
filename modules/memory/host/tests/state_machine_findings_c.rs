@@ -105,6 +105,8 @@ impl Fixture {
                 reply["refused"]["status"], status,
                 "{action} {extra}: {reply}"
             );
+            let message = reply["refused"]["message"].as_str().unwrap();
+            assert!(!message.contains("conflict-group"), "{message}");
         }
         assert_eq!(
             self.count(&format!("id = '{fact}' AND status = 'superseded'")),
@@ -159,6 +161,28 @@ fn a_fact_retired_without_a_named_replacement_stays_replaced() {
     let old = f.remember("tea");
     f.act(&old, "supersede", json!({}));
     f.assert_stays_replaced(&old);
+
+    // Any other status would erase the only record that it was replaced.
+    for status in ["expired", "rejected"] {
+        let reply = f.act(&old, "status", json!({"status":status}));
+        assert_eq!(reply["refused"]["status"], 409, "{status}: {reply}");
+    }
+    f.assert_stays_replaced(&old);
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn a_rejected_replaced_fact_stays_replaced_after_its_replacement_is_deleted() {
+    let f = Fixture::new();
+    let old = f.remember("tea");
+    let middle = f.correct(&old, "coffee");
+    f.correct(&middle, "water");
+    let reply = f.act(&old, "status", json!({"status":"rejected"}));
+    assert_eq!(reply["fact"]["status"], "rejected");
+
+    f.act(&middle, "delete", json!({}));
+    f.assert_stays_replaced(&old);
+    assert_eq!(f.count("status = 'active'"), 1);
 }
 
 #[test]
