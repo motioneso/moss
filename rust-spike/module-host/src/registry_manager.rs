@@ -45,7 +45,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
+        let _disk = self.change_lock()?;
         let mut state = self.catalog.load()?;
         let revision = state.revision;
         let seen = state
@@ -79,7 +79,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
+        let _disk = self.change_lock()?;
         let mut state = self.catalog.load()?;
         let revision = state.revision;
         let seen = state
@@ -196,7 +196,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
+        let _disk = self.change_lock()?;
         ensure!(
             self.catalog.load()?.revision == revision,
             "Module settings changed during the root transfer; refresh and retry"

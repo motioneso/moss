@@ -211,8 +211,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
-        self.recover_locked()?;
+        let _disk = self.change_lock()?;
         self.reconcile_runtime(&self.catalog.load()?)
     }
     /// Configuration metadata for the lifecycle service. Private local activations still
@@ -429,8 +428,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
-        self.recover_locked()?;
+        let _disk = self.change_lock()?;
         let stored = self.snapshot_for_restore(access, &snapshot.module, &snapshot.id)?;
         let mut module = stored
             .previous

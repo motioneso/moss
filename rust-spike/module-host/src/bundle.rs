@@ -120,7 +120,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
+        let _disk = self.change_lock()?;
         let state = self.catalog.load()?;
         ensure!(
             state.registries.is_empty(),
@@ -178,8 +178,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
-        self.recover_locked()?;
+        let _disk = self.change_lock()?;
         let state = self.catalog.load()?;
         let Some(old) = state.installed.get(entry.id) else {
             return Ok(None);
@@ -254,7 +253,7 @@ impl Bundle<'_> {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = installer.disk_lock(true)?;
+        let _disk = installer.change_lock()?;
         let mut state = installer.catalog.load()?;
         let expected = state.revision;
         state.bundled_bootstrap_complete = true;
@@ -454,7 +453,7 @@ impl Bundle<'_> {
                 .fence
                 .write()
                 .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-            let _disk = installer.disk_lock(true)?;
+            let _disk = installer.change_lock()?;
             let state = installer.catalog.load()?;
             ensure!(
                 state.registries.is_empty(),

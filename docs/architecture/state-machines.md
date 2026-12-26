@@ -389,12 +389,17 @@ which. An error never does, because the reply to a saved commit can be lost.
 | none              | `open_change`                                                        | open | jobs paused, snapshot taken             | `recovery.rs`                      |
 | none              | `open_change` fails                                                  | none | no data changed, jobs settled           | `open_change` in `recovery.rs`     |
 | open              | change succeeds                                                      | none | catalog committed, jobs settled         | `complete_change` in `recovery.rs` |
-| open, uncommitted | change fails, start-up or next change                                | none | snapshot restored, jobs settled         | `settle_journal` in `recovery.rs`  |
-| open, committed   | change reports an error, start-up or next change                     | none | nothing restored, jobs settled          | `settle_journal` in `recovery.rs`  |
+| open, uncommitted | change fails, start-up or next catalog save                          | none | snapshot restored, jobs settled         | `settle_journal` in `recovery.rs`  |
+| open, committed   | change reports an error, start-up or next catalog save               | none | nothing restored, jobs settled          | `settle_journal` in `recovery.rs`  |
 | open              | catalog unreadable, catalog moved further, or snapshot restore fails | open | nothing cleared, calls and jobs refused | `settle_journal` in `recovery.rs`  |
 
 `settle_journal` reads the catalog with `load_settled`, which waits for the lock of a commit that the
-database is still saving. A committed change returns success to its caller.
+database is still saving. A change whose commit it finds returns success to its caller. If the catalog
+is unreadable at that moment, the caller gets an error and the journal stays open. A later settle may
+then find that the change was committed.
+
+Every installer change that saves the catalog takes `change_lock`, which settles an open journal first.
+A save during an open journal would raise the revision and make an uncommitted change look committed.
 
 A removal that keeps its data has no snapshot and no journal. `complete_removal` settles it from the
 catalog in the same way.
@@ -403,9 +408,9 @@ catalog in the same way.
 
 States: paused, running. The worker role cannot see a paused module's jobs or schedules. A module is
 paused during every lifecycle change and while blocked. `reconcile_module_runtime` sets the flag from
-the catalog. Every end of an install, update, removal or restore runs it, also after an error. If the
-database is unreachable at that moment, the module stays paused until the next `recover_lifecycle` or
-start of a module host, which run it for every installed module.
+the catalog. An install, update, removal or restore runs it when it ends, also after an error. The module
+stays paused if the journal stays open or the database is unreachable at that moment. The next
+`recover_lifecycle` or start of a module host settles the journal and runs it for every installed module.
 
 ### 5.4 Snapshot
 
@@ -1856,10 +1861,10 @@ queue and tables. F-11-1 uses a stand-in agent program behind the real runner.
 The F-05 tests run with the normal tests of `rust-spike/module-host`. The database test
 `a_settled_load_waits_for_a_commit_in_flight` runs through the gate `test:rust-module-host-database`.
 
-| Id     | What went wrong                                        | Fix                                                                                   | Files                                                      | Tests in `module-host/tests/state_machine_findings.rs`                                                                                                                    |
-| ------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F-05-1 | An installed module's jobs stayed paused until restart | Every error after the pause settles the jobs from the catalog                         | `module-host/src/recovery.rs`, `store.rs`, `activation.rs` | `failed_removal_resumes_jobs_of_the_still_installed_module`, `a_change_which_never_started_resumes_jobs`, `a_removal_which_keeps_data_finishes_after_a_lost_commit_reply` |
-| F-05-2 | Old module data returned after a committed change      | The catalog decides before any restore. An unreadable catalog leaves the journal open | `module-host/src/recovery.rs`, `postgres.rs`               | `lost_commit_reply_does_not_roll_back_a_committed_change`, `lost_commit_reply_keeps_the_data_of_a_committed_update`, `an_unreadable_catalog_never_brings_old_data_back`   |
+| Id     | What went wrong                                        | Fix                                                                                                                                     | Files                                                      | Tests in `module-host/tests/state_machine_findings.rs`                                                                                                                                                                                                                                                                 |
+| ------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F-05-1 | An installed module's jobs stayed paused until restart | Every error after the pause settles the jobs from the catalog                                                                           | `module-host/src/recovery.rs`, `store.rs`, `activation.rs` | `failed_removal_resumes_jobs_of_the_still_installed_module`, `a_change_which_never_started_resumes_jobs`, `a_removal_which_keeps_data_finishes_after_a_lost_commit_reply`, `a_removal_during_an_outage_resumes_jobs_on_recovery`                                                                                       |
+| F-05-2 | Old module data returned after a committed change      | The catalog decides before any restore. An unreadable catalog leaves the journal open. Every catalog save settles an open journal first | `module-host/src/recovery.rs`, `postgres.rs`               | `lost_commit_reply_does_not_roll_back_a_committed_change`, `lost_commit_reply_keeps_the_data_of_a_committed_update`, `an_unreadable_catalog_never_brings_old_data_back`, `recovery_waits_for_a_commit_in_flight`, `a_catalog_save_never_hides_an_unfinished_restore`, `lost_commit_reply_finishes_a_committed_restore` |
 
 ### Suspected
 

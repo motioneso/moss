@@ -26,13 +26,23 @@ const FAILS_BEFORE_COMMIT: u8 = 1;
 const COMMITS_THEN_LOSES_CONNECTION: u8 = 2;
 const COMMITS_THEN_GOES_DOWN: u8 = 3;
 const DOWN: u8 = 4;
+const FAILS_THEN_GOES_DOWN: u8 = 5;
+const COMMITS_LATE: u8 = 6;
 
 #[derive(Default)]
 struct Catalog {
     state: Mutex<State>,
     mode: AtomicU8,
+    /// A change the database is still saving after its client lost the connection.
+    in_flight: Mutex<Option<State>>,
 }
 impl CatalogStore for Catalog {
+    fn load_settled(&self) -> Result<State> {
+        if let Some(saved) = self.in_flight.lock().unwrap().take() {
+            *self.state.lock().unwrap() = saved;
+        }
+        self.load()
+    }
     fn load(&self) -> Result<State> {
         ensure!(self.mode.load(SeqCst) != DOWN, "Catalog down");
         Ok(self.state.lock().unwrap().clone())
@@ -42,8 +52,16 @@ impl CatalogStore for Catalog {
             self.mode.load(SeqCst) != FAILS_BEFORE_COMMIT,
             "Catalog down"
         );
+        if self.mode.load(SeqCst) == FAILS_THEN_GOES_DOWN {
+            self.mode.store(DOWN, SeqCst);
+            bail!("Catalog down");
+        }
         let mut state = self.state.lock().unwrap();
         ensure!(state.revision == expected, "Stale catalog");
+        if self.mode.load(SeqCst) == COMMITS_LATE {
+            *self.in_flight.lock().unwrap() = Some(next.clone());
+            bail!("Connection lost before the commit reply");
+        }
         *state = next.clone();
         if self.mode.load(SeqCst) == COMMITS_THEN_LOSES_CONNECTION {
             bail!("Connection lost before the commit reply");
@@ -250,6 +268,152 @@ fn a_failed_commit_still_brings_the_old_data_back() {
     assert_eq!(*f.lifecycle.restored.lock().unwrap(), ["sample.counter"]);
     assert!(f.lifecycle.paused.lock().unwrap().is_empty());
     assert!(!data.path().join("modules/operation.json").exists());
+}
+
+#[test]
+fn recovery_waits_for_a_commit_in_flight() {
+    for delete_data in [Some("Sample counter"), None] {
+        let (data, registry) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let f = installed(data.path(), registry.path(), &common::Keys::new());
+        f.catalog.mode.store(COMMITS_LATE, SeqCst);
+        let removed = f.installer.remove(&f.access, "sample.counter", delete_data);
+        assert!(removed.is_ok(), "The removal was saved: {removed:?}");
+        assert!(f.lifecycle.restored.lock().unwrap().is_empty());
+        let state = f.catalog.load().unwrap();
+        assert!(!state.installed.contains_key("sample.counter"));
+    }
+}
+
+#[test]
+fn a_removal_during_an_outage_resumes_jobs_on_recovery() {
+    let (data, registry) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let f = installed(data.path(), registry.path(), &common::Keys::new());
+    f.catalog.mode.store(FAILS_THEN_GOES_DOWN, SeqCst);
+    assert!(f
+        .installer
+        .remove(&f.access, "sample.counter", None)
+        .is_err());
+    f.catalog.mode.store(WORKS, SeqCst);
+    f.installer.recover_lifecycle().unwrap();
+    assert!(f.lifecycle.paused.lock().unwrap().is_empty());
+}
+
+/// Installs 1.0.0 again over 1.1.0, so a second restore targets the installed package.
+/// Returns that restore's snapshot and the file which holds the live account data.
+fn ready_to_restore(
+    f: &Fixture,
+    data: &Path,
+    registry: &Path,
+    keys: &common::Keys,
+) -> (moss_module_host::recovery::Snapshot, std::path::PathBuf) {
+    let folder = data.join("modules/files/sample.counter");
+    std::fs::create_dir_all(&folder).unwrap();
+    let live = folder.join("account.json");
+    std::fs::write(&live, "snapshot").unwrap();
+    update(f, registry, keys).unwrap();
+    let snapshots = f.installer.snapshots(&f.access).unwrap();
+    let saved = snapshots
+        .into_iter()
+        .find(|s| s.previous.is_some())
+        .unwrap();
+    f.installer
+        .restore_snapshot(&f.access, &saved, "Sample counter", true)
+        .unwrap();
+    std::fs::write(&live, "live").unwrap();
+    f.lifecycle.restored.lock().unwrap().clear();
+    (saved, live)
+}
+
+#[test]
+fn a_catalog_save_never_hides_an_unfinished_restore() {
+    type Save = fn(&Fixture, &Path, &common::Keys) -> Result<()>;
+    let id = "sample.counter";
+    let mut hidden = Vec::new();
+    let saves: [(&str, Save); 7] = [
+        ("pin", |f, _, _| {
+            f.installer.pin(&f.access, "sample.counter", None)
+        }),
+        ("skip update", |f, _, _| {
+            let digest = "a".repeat(64);
+            f.installer
+                .skip_update(&f.access, "sample.counter", &digest)
+        }),
+        ("update policy", |f, _, _| {
+            let policy = f.installer.update_policy(&f.access)?;
+            f.installer.set_update_policy(&f.access, policy)
+        }),
+        ("server switch", |f, _, _| {
+            f.installer
+                .set_server_enabled(&f.access, "sample.counter", true)
+        }),
+        ("update", |f, registry, keys| {
+            let root = common::Keys::public(&keys.root);
+            let mut seen = f.catalog.load()?.registries["sample-registry"].clone();
+            let source = Source::Folder(registry.into());
+            let index =
+                moss_module_host::registry::Catalog::fetch(source, &root, &root, &mut seen)?;
+            f.installer
+                .install(&f.access, &index, &index.index.modules[0], true)
+        }),
+        ("registry refresh", |f, registry, keys| {
+            let root = &common::Keys::public(&keys.root);
+            let source = Source::Folder(registry.into());
+            f.installer
+                .refresh(&f.access, source, root, root, "sample-registry")
+                .map(drop)
+        }),
+        ("registry removal", |f, _, _| {
+            f.installer.remove_registry(&f.access, "sample-registry")
+        }),
+    ];
+    for (name, save) in saves {
+        let (data, registry) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let keys = common::Keys::new();
+        let f = installed(data.path(), registry.path(), &keys);
+        let (saved, live) = ready_to_restore(&f, data.path(), registry.path(), &keys);
+        f.catalog.mode.store(FAILS_THEN_GOES_DOWN, SeqCst);
+        assert!(f
+            .installer
+            .restore_snapshot(&f.access, &saved, "Sample counter", true)
+            .is_err());
+        assert_eq!(std::fs::read_to_string(&live).unwrap(), "snapshot");
+        assert!(f.lifecycle.paused.lock().unwrap().contains(id), "{name}");
+
+        f.catalog.mode.store(WORKS, SeqCst);
+        let settled = save(&f, registry.path(), &keys).and_then(|()| {
+            f.installer.recover_lifecycle()?;
+            ensure!(
+                std::fs::read_to_string(&live)? == "live",
+                "The live data never returned"
+            );
+            ensure!(
+                f.lifecycle.paused.lock().unwrap().is_empty(),
+                "Jobs stayed paused"
+            );
+            Ok(())
+        });
+        if let Err(error) = settled {
+            hidden.push(format!("{name}: {error}"));
+        }
+    }
+    assert!(
+        hidden.is_empty(),
+        "The restore was never saved, so it must be undone: {hidden:#?}"
+    );
+}
+
+#[test]
+fn lost_commit_reply_finishes_a_committed_restore() {
+    let (data, registry) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let keys = common::Keys::new();
+    let f = installed(data.path(), registry.path(), &keys);
+    let (saved, live) = ready_to_restore(&f, data.path(), registry.path(), &keys);
+    f.catalog.mode.store(COMMITS_THEN_LOSES_CONNECTION, SeqCst);
+    f.installer
+        .restore_snapshot(&f.access, &saved, "Sample counter", true)
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&live).unwrap(), "snapshot");
+    assert!(f.lifecycle.paused.lock().unwrap().is_empty());
 }
 
 #[test]

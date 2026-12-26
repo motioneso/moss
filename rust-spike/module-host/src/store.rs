@@ -176,8 +176,7 @@ impl Installer {
             fence: RwLock::new(()),
             warm: RwLock::new(None),
         };
-        let _disk_lock = installer.disk_lock(true)?;
-        installer.recover_locked()?;
+        let _disk_lock = installer.change_lock()?;
         installer.apply_cached_revocations()?;
         installer.cleanup_snapshots(chrono::Utc::now())?;
         for module in installer.catalog.load()?.installed.values() {
@@ -268,6 +267,13 @@ impl Installer {
         }
         Ok(file)
     }
+    /// The exclusive lock for every change to the catalog or to module data. An open change
+    /// settles first, because recovery compares the catalog with the revision it started from.
+    pub(crate) fn change_lock(&self) -> Result<std::fs::File> {
+        let lock = self.disk_lock(true)?;
+        self.recover_locked()?;
+        Ok(lock)
+    }
     pub(crate) fn admin(&self, access: &AccessContext) -> Result<()> {
         ensure!(
             self.lifecycle.is_admin(access)?,
@@ -300,7 +306,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk_lock = self.disk_lock(true)?;
+        let _disk_lock = self.change_lock()?;
         ensure!(
             self.catalog.load()?.revision == previous,
             "Module settings changed during the registry transfer; refresh again"
@@ -429,7 +435,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk_lock = self.disk_lock(true)?;
+        let _disk_lock = self.change_lock()?;
         self.check_selection(
             &self.catalog.load()?,
             catalog,
@@ -509,7 +515,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk_lock = self.disk_lock(true)?;
+        let _disk_lock = self.change_lock()?;
         let digest = trust::digest(bytes);
         let package = Package::read(bytes, &digest, &self.moss)?;
         catalog
@@ -638,7 +644,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk_lock = self.disk_lock(true)?;
+        let _disk_lock = self.change_lock()?;
         let mut state = self.catalog.load()?;
         let revision = state.revision;
         let installed = state
@@ -663,7 +669,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
+        let _disk = self.change_lock()?;
         let mut state = self.catalog.load()?;
         let revision = state.revision;
         let installed = state
@@ -685,8 +691,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk_lock = self.disk_lock(true)?;
-        self.recover_locked()?;
+        let _disk_lock = self.change_lock()?;
         let mut state = self.catalog.load()?;
         let revision = state.revision;
         let module = state
