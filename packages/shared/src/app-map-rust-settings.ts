@@ -42,7 +42,7 @@ export const RUST_SETTINGS_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - Alerts",
     description:
-      "Alerts, in Settings under You, holds In Moss and Email digest. Speaking up is Quiet, Balanced or Proactive and saves as soon as it changes. Email digest turns a summary email on or off; it cannot be turned on until an email account is connected and a module has alerts on, and the switch says which is missing. When on, How often is Daily or Weekly, Day appears for a weekly digest, and Time and Time zone set when it is sent. Each change shows Saving, then settles into Saved and the time; a refused change goes back with the reason. The list of notifications stays at Notifications. A person can only change their own alert settings, administrators included.",
+      "Alerts, in Settings under You, holds In Moss and By email. Under In Moss, Speaking up is Quiet, Balanced or Proactive and saves as soon as it changes. Under By email, Email digest turns a summary email on or off; it cannot be turned on until an email account is connected and a module has alerts on, and the switch says which is missing. When on, How often is Daily or Weekly, Day appears for a weekly digest, and Time and Time zone set when it is sent. Each change shows Saving, then settles into Saved and the time; a refused change goes back with the reason. The list of notifications stays at Notifications. A person can only change their own alert settings, administrators included.",
     path: "/settings/alerts",
     scope: "user"
   },

@@ -216,6 +216,7 @@ export function connectModuleFrame(
   // The screen reports its first themed frame. The timer covers one that never does.
   let revealTimer;
   let giveUpTimer;
+  let plainTimer;
   const reveal = () => {
     clearTimeout(revealTimer);
     if (frame.style) frame.style.visibility = "";
@@ -240,6 +241,7 @@ export function connectModuleFrame(
     if (!port || typeof port.postMessage !== "function") return;
     commandPort = port;
     clearTimeout(giveUpTimer);
+    clearTimeout(plainTimer);
     port.onmessage = listener;
     port.start();
     if (themeRoot) {
@@ -268,13 +270,16 @@ export function connectModuleFrame(
       dispose();
       failed();
     }, 15_000);
-    showPlainPage();
+    // A screen with a script normally connects before this, and then nothing is read twice.
+    plainTimer = setTimeout(showPlainPage, 500);
   };
   // A page without a script has nothing to connect, so it shows as it is.
   const showPlainPage = async () => {
     try {
       const page = await hostWindow.fetch(frame.src.split("#")[0]);
-      if (!page.ok || /<script/i.test(await page.text()) || !live || commandPort) return;
+      const html = /^text\/html\b/i.test(page.headers.get("content-type") ?? "");
+      if (!page.ok || page.redirected || !html) return;
+      if (/<script/i.test(await page.text()) || !live || commandPort) return;
       clearTimeout(giveUpTimer);
       reveal();
     } catch {
@@ -285,6 +290,7 @@ export function connectModuleFrame(
   const dispose = () => {
     live = false;
     clearTimeout(giveUpTimer);
+    clearTimeout(plainTimer);
     reveal();
     themeWatch?.disconnect();
     pending.clear();

@@ -89,7 +89,7 @@ await page.goto(screen("/settings/calendar"));
 const lookAhead = frame.getByLabel("Look ahead for meetings to prepare", { exact: true });
 await lookAhead.waitFor({ timeout: 60_000 });
 const saved = frame.getByRole("status").filter({ hasText: "Settings saved." });
-const prepTasks = frame.locator("#calendar-prepTaskMode");
+const prepTasks = frame.getByRole("combobox", { name: /^Prep tasks/ });
 const planning = frame.getByLabel("Add meetings to the day plan", { exact: true });
 const briefings = frame.getByLabel("Show events in briefings", { exact: true });
 // A switch hides its checkbox, so a press lands on the row around it.

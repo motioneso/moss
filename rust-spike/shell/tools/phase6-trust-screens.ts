@@ -342,7 +342,9 @@ try {
     await expect(memberPage.getByText("Waiting for an admin", { exact: true })).toBeVisible();
     await page.goto(`${origin}/settings/modules`);
     const row = page.locator(`[data-request="${requested.id}"]`);
-    await expect(row).toContainText("Waiting for an admin");
+    await expect(
+      page.locator("[data-request]").filter({ hasText: "Waiting for an admin" })
+    ).toHaveCount(1);
     await expect(row).toContainText(module);
     await row.getByRole("link", { name: "Review", exact: true }).click();
     dialog = page.getByRole("dialog");

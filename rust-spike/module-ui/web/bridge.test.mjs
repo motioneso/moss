@@ -734,43 +734,94 @@ test("a screen whose files never arrive stays hidden, then reports failure", asy
   assert.equal(failures, 1);
 });
 
-test("a plain screen without a script shows as it is, and a missing page still fails", async (t) => {
+test("a plain screen without a script shows as it is, and any other silent page fails", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { openModuleFrame } = await import("./host-bridge.mjs");
-  const open = async (reply) => {
-    const seen = { failures: 0, asked: [] };
+  const settle = () => new Promise((done) => setImmediate(done));
+  const html = (body, init = {}) =>
+    new Response(body, { headers: { "content-type": "text/html; charset=utf-8" }, ...init });
+  const plain = () => html("<!doctype html><main><h1>Notes</h1></main>");
+  const open = async (reply, { early, during } = {}) => {
+    const seen = { failures: 0, asked: [], closed: 0 };
     const frame = Object.assign(new EventTarget(), { contentWindow: {}, style: {} });
-    openModuleFrame(frame, "notes", "/module-ui/notes/d/ui/overview.html", {
+    let listener;
+    let answer;
+    const dispose = openModuleFrame(frame, "notes", "/module-ui/notes/d/ui/overview.html", {
       hostWindow: {
         location: new URL("https://moss.example.test/notes"),
         crypto: { getRandomValues: (bytes) => bytes },
-        addEventListener() {},
+        addEventListener: (_, fn) => (listener = fn),
         removeEventListener() {},
-        fetch: async (address) => {
+        fetch: (address) => {
           seen.asked.push(address);
-          return reply;
+          return new Promise((done, refuse) => {
+            answer = () => (reply instanceof Error ? refuse(reply) : done(reply));
+          });
         }
       },
       failed: () => (seen.failures += 1)
     });
+    const connect = () => {
+      const fields = new URLSearchParams(new URL(frame.src).hash.slice(1));
+      listener({
+        source: frame.contentWindow,
+        origin: "null",
+        data: {
+          channel: "moss.module.v1",
+          type: "connect",
+          documentKey: fields.get("moss-frame"),
+          bootstrapToken: fields.get("moss-bootstrap")
+        },
+        ports: [{ postMessage() {}, start() {}, close: () => (seen.closed += 1) }]
+      });
+    };
+    const act = { connect, dispose, reload: () => frame.dispatchEvent(new Event("load")) };
     frame.dispatchEvent(new Event("load"));
-    await new Promise((done) => setImmediate(done));
+    if (early) act[early]();
+    t.mock.timers.tick(500);
+    if (during) act[during]();
+    seen.before = frame.style.visibility;
+    answer?.();
+    await settle();
     seen.visibility = frame.style.visibility;
     t.mock.timers.tick(15_000);
     return seen;
   };
-  const plain = await open(new Response("<!doctype html><main><h1>Notes</h1></main>"));
-  assert.equal(plain.visibility, "", "a plain page shows as soon as it loads");
-  assert.equal(plain.failures, 0);
-  assert.deepEqual(plain.asked, ["https://moss.example.test/module-ui/notes/d/ui/overview.html"]);
 
-  const scripted = await open(new Response('<main></main><SCRIPT src="boot.mjs"></SCRIPT>'));
-  assert.equal(scripted.visibility, "hidden", "a page with a script waits for it");
-  assert.equal(scripted.failures, 1);
+  const shown = await open(plain());
+  assert.equal(shown.before, "hidden");
+  assert.equal(shown.visibility, "", "a plain page shows");
+  assert.equal(shown.failures, 0);
+  assert.deepEqual(shown.asked, ["https://moss.example.test/module-ui/notes/d/ui/overview.html"]);
 
-  const missing = await open(new Response("Not found", { status: 404 }));
-  assert.equal(missing.visibility, "hidden");
-  assert.equal(missing.failures, 1);
+  const silent = {
+    "a page with a script": html('<main></main><SCRIPT src="boot.mjs"></SCRIPT>'),
+    "a missing page": html("Not found", { status: 404 }),
+    "a page that is not HTML": new Response("Busy"),
+    "a page from another address": {
+      ok: true,
+      redirected: true,
+      headers: new Headers({ "content-type": "text/html" }),
+      text: async () => "<h1>Sign in</h1>"
+    },
+    "a page that cannot be read": new Error("offline")
+  };
+  for (const [name, reply] of Object.entries(silent)) {
+    const seen = await open(reply);
+    assert.equal(seen.visibility, "hidden", `${name} stays hidden`);
+    assert.equal(seen.failures, 1, `${name} fails`);
+  }
+
+  const quick = await open(plain(), { early: "connect" });
+  assert.deepEqual(quick.asked, [], "a screen that connects in time is not read again");
+  const slow = await open(plain(), { during: "connect" });
+  assert.equal(slow.visibility, "hidden", "a connected screen waits for its own first frame");
+  assert.deepEqual([quick.failures, slow.failures, slow.closed], [0, 0, 0]);
+
+  for (const end of ["dispose", "reload"]) {
+    assert.deepEqual((await open(plain(), { early: end })).asked, [], `${end} stops the read`);
+    assert.equal((await open(plain(), { during: end })).failures, 0, `${end} reports nothing late`);
+  }
 });
 
 test("a screen takes its theme from the address, then from the host, and refuses odd names", async () => {
