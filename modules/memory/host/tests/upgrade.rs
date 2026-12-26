@@ -34,7 +34,10 @@ const SECTIONS: &[(&str, &str)] = &[
     ("memoryConflictGroups", "memory_conflict_groups"),
     ("memoryCandidates", "memory_candidates"),
     ("memorySearchDocuments", "memory_search_documents"),
-    ("memoryLegacyFactMigrations", "memory_legacy_fact_migrations"),
+    (
+        "memoryLegacyFactMigrations",
+        "memory_legacy_fact_migrations",
+    ),
 ];
 
 /// Creates the module role, the module tables and the host-made policies the way an install
@@ -43,7 +46,9 @@ async fn provision(root: &mut Client) {
     let manifest = moss_memory_host::package::manifest().unwrap();
     let role = moss_module_host::database::runtime_role(&manifest.id);
     let tx = root.transaction().await.unwrap();
-    tx.batch_execute("SELECT pg_advisory_xact_lock(246246)").await.unwrap();
+    tx.batch_execute("SELECT pg_advisory_xact_lock(246246)")
+        .await
+        .unwrap();
     tx.batch_execute(&format!(
         "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='{role}') THEN
            CREATE ROLE {role} NOLOGIN; END IF; END $$;
@@ -54,10 +59,17 @@ async fn provision(root: &mut Client) {
     .await
     .unwrap();
     for (table, files) in [
-        ("app.memory_ingest_nudges", vec!["0363_memory_ingest_nudges.sql"]),
+        (
+            "app.memory_ingest_nudges",
+            vec!["0363_memory_ingest_nudges.sql"],
+        ),
         (
             "app.memory_reembed_runs",
-            vec!["0364_memory_reembed_runs.sql", "0365_memory_reembed_one_running.sql", "0366_memory_reembed_staged.sql"],
+            vec![
+                "0364_memory_reembed_runs.sql",
+                "0365_memory_reembed_one_running.sql",
+                "0366_memory_reembed_staged.sql",
+            ],
         ),
     ] {
         let made: bool = tx
@@ -70,7 +82,9 @@ async fn provision(root: &mut Client) {
         }
         for file in files {
             let path = format!("{}/../sql/{file}", env!("CARGO_MANIFEST_DIR"));
-            tx.batch_execute(&std::fs::read_to_string(path).unwrap()).await.unwrap();
+            tx.batch_execute(&std::fs::read_to_string(path).unwrap())
+                .await
+                .unwrap();
         }
         let owned: &[&str] = if table.contains("nudges") {
             &["app.memory_ingest_nudges"]
@@ -78,21 +92,32 @@ async fn provision(root: &mut Client) {
             &["app.memory_reembed_runs", "app.memory_reembed_staged"]
         };
         for t in owned {
-            moss_module_host::rls::emit(&tx, &manifest, t).await.unwrap();
+            moss_module_host::rls::emit(&tx, &manifest, t)
+                .await
+                .unwrap();
         }
     }
-    moss_module_host::rls::emit_owner_delete(&tx, "app.memory_recording_fact_versions").await.unwrap();
+    moss_module_host::rls::emit_owner_delete(&tx, "app.memory_recording_fact_versions")
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 }
 
 fn api(db: &Database, actor: Uuid, parameters: Value) -> Value {
-    let ports: Arc<dyn Ports> = Arc::new(MemoryPorts::new(db.clone(), Arc::new(Stub), Arc::new(DenyPorts)).unwrap());
+    let ports: Arc<dyn Ports> =
+        Arc::new(MemoryPorts::new(db.clone(), Arc::new(Stub), Arc::new(DenyPorts)).unwrap());
     let core = std::fs::read(std::env::var("MEMORY_CORE_WASM").unwrap()).unwrap();
     let wasm = moss_memory_host::package::component(&core).unwrap();
     let manifest = moss_memory_host::package::manifest().unwrap();
-    let payload = json!({"name": "collectMemoryExportSection", "parameters": parameters}).to_string();
+    let payload =
+        json!({"name": "collectMemoryExportSection", "parameters": parameters}).to_string();
     let out = Host::new(Limits::default()).unwrap().call(
-        &wasm, Arc::new(manifest), AccessContext::new(actor, "upgrade-proof"), ports, "api", &payload,
+        &wasm,
+        Arc::new(manifest),
+        AccessContext::new(actor, "upgrade-proof"),
+        ports,
+        "api",
+        &payload,
     );
     let answer: Value = serde_json::from_str(&out.expect("the guest finished")).unwrap();
     assert!(answer.get("error").is_none(), "{answer}");
@@ -103,13 +128,24 @@ fn api(db: &Database, actor: Uuid, parameters: Value) -> Value {
 #[ignore = "Only against a copy"]
 fn an_existing_installs_rows_all_read_back() {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (mut root, db) = rt.block_on(async {
-        let (mut root, c) = tokio_postgres::connect(&std::env::var("MEMORY_UPGRADE_BOOTSTRAP_URL").unwrap(), NoTls).await.unwrap();
+    let (root, db) = rt.block_on(async {
+        let (mut root, c) = tokio_postgres::connect(
+            &std::env::var("MEMORY_UPGRADE_BOOTSTRAP_URL").unwrap(),
+            NoTls,
+        )
+        .await
+        .unwrap();
         tokio::spawn(async move {
             let _ = c.await;
         });
         provision(&mut root).await;
-        let db = Database::connect(&std::env::var("MEMORY_UPGRADE_APP_URL").unwrap(), 4, RuntimeRole::App).await.unwrap();
+        let db = Database::connect(
+            &std::env::var("MEMORY_UPGRADE_APP_URL").unwrap(),
+            4,
+            RuntimeRole::App,
+        )
+        .await
+        .unwrap();
         (root, db)
     });
     let owners: Vec<Uuid> = rt
@@ -123,7 +159,10 @@ fn an_existing_installs_rows_all_read_back() {
     for owner in owners {
         for (section, table) in SECTIONS {
             let want: i64 = rt
-                .block_on(root.query_one(&format!("SELECT count(*) FROM app.{table} WHERE owner_user_id = $1"), &[&owner]))
+                .block_on(root.query_one(
+                    &format!("SELECT count(*) FROM app.{table} WHERE owner_user_id = $1"),
+                    &[&owner],
+                ))
                 .unwrap()
                 .get(0);
             let (mut got, mut after) = (0i64, Value::Null);

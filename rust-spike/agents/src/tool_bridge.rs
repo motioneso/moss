@@ -1,5 +1,5 @@
 //! One socket turn's module calls. The server owns module execution.
-use crate::gateway::{ToolDef, ToolFuture, ToolHost};
+use crate::gateway::{ResolveFuture, ResolvedToolCall, ToolDef, ToolFuture, ToolHost};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -10,8 +10,10 @@ type Reply = Result<String, String>;
 type SendEvent = Arc<dyn Fn(Value) -> bool + Send + Sync>;
 struct State {
     next: u64,
+    next_resolve: u64,
     closed: bool,
     pending: HashMap<String, oneshot::Sender<Reply>>,
+    pending_resolves: HashMap<String, oneshot::Sender<Option<ResolvedToolCall>>>,
 }
 #[derive(Clone)]
 pub struct ToolBridge {
@@ -29,11 +31,22 @@ impl ToolBridge {
             send,
             state: Arc::new(Mutex::new(State {
                 next: 0,
+                next_resolve: 0,
                 closed: false,
                 pending: HashMap::new(),
+                pending_resolves: HashMap::new(),
             })),
             timeout: Duration::from_secs(300),
         }
+    }
+    pub fn resolved(&self, resolve_id: &str, value: Option<ResolvedToolCall>) -> bool {
+        let tx = self
+            .state
+            .lock()
+            .unwrap()
+            .pending_resolves
+            .remove(resolve_id);
+        tx.is_some_and(|tx| tx.send(value).is_ok())
     }
     pub fn result(&self, call_id: &str, ok: bool, text: String) -> bool {
         let tx = self.state.lock().unwrap().pending.remove(call_id);
@@ -43,11 +56,45 @@ impl ToolBridge {
         let mut state = self.state.lock().unwrap();
         state.closed = true;
         state.pending.clear();
+        state.pending_resolves.clear();
     }
 }
 impl ToolHost for ToolBridge {
     fn tools(&self, _: &str) -> Vec<ToolDef> {
         vec![]
+    }
+    fn resolve(&self, account: &str, name: &str, args: &Value) -> ResolveFuture {
+        if account != self.account {
+            return Box::pin(async { None });
+        }
+        let mut state = self.state.lock().unwrap();
+        if state.closed {
+            return Box::pin(async { None });
+        }
+        state.next_resolve += 1;
+        let id = format!("{}:r{}", self.turn, state.next_resolve);
+        let (tx, rx) = oneshot::channel();
+        state.pending_resolves.insert(id.clone(), tx);
+        let sent = (self.send)(json!({
+            "event": "tool_resolve",
+            "resolve_id": id,
+            "name": name,
+            "arguments": args.clone()
+        }));
+        if !sent {
+            state.pending_resolves.remove(&id);
+            return Box::pin(async { None });
+        }
+        drop(state);
+        let bridge = self.clone();
+        Box::pin(async move {
+            let out = match tokio::time::timeout(Duration::from_secs(30), rx).await {
+                Ok(Ok(resolved)) => resolved,
+                _ => None,
+            };
+            bridge.state.lock().unwrap().pending_resolves.remove(&id);
+            out
+        })
     }
     fn call(&self, account: &str, name: &str, args: Value) -> ToolFuture {
         if account != self.account {

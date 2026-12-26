@@ -22,7 +22,11 @@ fn good() -> String {
 
 fn site(f: &Src) {
     f.page(HOME_URL, "text/html", HIDDEN);
-    f.page(API, "application/json", &json!({"items": [{"title": SEEN, "url": "https://news.example.com/a"}]}).to_string());
+    f.page(
+        API,
+        "application/json",
+        &json!({"items": [{"title": SEEN, "url": "https://news.example.com/a"}]}).to_string(),
+    );
 }
 
 fn preview(f: &Src) -> Value {
@@ -47,7 +51,11 @@ fn confirm_body(shown: &Value) -> Value {
 fn a_page_that_hides_its_headlines_until_scripts_run_yields_a_recipe() {
     let f = Src::new();
     site(&f);
-    f.render(HOME_URL, &format!("Script Daily\n{SEEN}\nBeta loses"), &[("https://news.example.com/a", SEEN)]);
+    f.render(
+        HOME_URL,
+        &format!("Script Daily\n{SEEN}\nBeta loses"),
+        &[("https://news.example.com/a", SEEN)],
+    );
     f.reply("{}");
     f.reply(&good());
     let shown = preview(&f);
@@ -55,7 +63,10 @@ fn a_page_that_hides_its_headlines_until_scripts_run_yields_a_recipe() {
     assert_eq!(shown["candidate"]["retrievalMethod"], "scrape");
     assert_eq!(shown["candidate"]["sampleHeadlines"][0], SEEN);
     // One render, of the confirmed home page only.
-    assert_eq!(f.rendered(), vec![(HOME_URL.to_owned(), vec!["news.example.com".to_owned()])]);
+    assert_eq!(
+        f.rendered(),
+        vec![(HOME_URL.to_owned(), vec!["news.example.com".to_owned()])]
+    );
     // The first ask saw only the bare page. The second saw what the browser rendered.
     let prompts = f.prompts();
     assert_eq!(prompts.len(), 2);
@@ -77,7 +88,11 @@ fn with_the_browser_off_the_site_falls_back_to_unsupported_as_before() {
         let shown = preview(&f);
         assert_eq!(shown["status"], "rejected", "{refusal}: {shown}");
         assert_eq!(shown["reason"], "unsupported", "{refusal}");
-        assert_eq!(f.prompts().len(), 1, "a refused render must not cost a second model call");
+        assert_eq!(
+            f.prompts().len(),
+            1,
+            "a refused render must not cost a second model call"
+        );
         assert!(f.rows(SOURCES).is_empty());
     }
 }
@@ -89,7 +104,11 @@ fn a_host_that_grants_no_browser_falls_back_the_same_way() {
     f.no_browser.set(true);
     f.reply("{}");
     let shown = preview(&f);
-    assert_eq!((shown["status"].as_str(), shown["reason"].as_str()), (Some("rejected"), Some("unsupported")), "{shown}");
+    assert_eq!(
+        (shown["status"].as_str(), shown["reason"].as_str()),
+        (Some("rejected"), Some("unsupported")),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -105,8 +124,16 @@ fn a_blank_render_is_not_worth_a_second_ask() {
 #[test]
 fn a_page_that_works_plainly_never_opens_the_browser() {
     let f = Src::new();
-    f.page(HOME_URL, "text/html", "<html><head><title>Plain</title></head><body><a href=\"/s\">S</a></body></html>");
-    f.page(API, "application/json", &json!({"items": [{"title": "Alpha", "url": "https://news.example.com/a"}]}).to_string());
+    f.page(
+        HOME_URL,
+        "text/html",
+        "<html><head><title>Plain</title></head><body><a href=\"/s\">S</a></body></html>",
+    );
+    f.page(
+        API,
+        "application/json",
+        &json!({"items": [{"title": "Alpha", "url": "https://news.example.com/a"}]}).to_string(),
+    );
     f.reply(&good());
     assert_eq!(preview(&f)["status"], "ok");
     assert!(f.rendered().is_empty());
@@ -137,7 +164,14 @@ fn a_render_that_lands_on_another_site_is_ignored() {
 fn links_to_other_sites_never_reach_the_model() {
     let f = Src::new();
     site(&f);
-    f.render(HOME_URL, SEEN, &[("https://news.example.com/a", "Inside link"), ("https://evil.example.org/x", "Outside link")]);
+    f.render(
+        HOME_URL,
+        SEEN,
+        &[
+            ("https://news.example.com/a", "Inside link"),
+            ("https://evil.example.org/x", "Outside link"),
+        ],
+    );
     f.reply("{}");
     f.reply(&good());
     preview(&f);
@@ -154,9 +188,15 @@ fn a_reply_that_names_a_new_host_is_still_refused_after_a_render() {
     let mut other = recipe();
     other["fetchHosts"] = json!(["evil.example.org"]);
     other["request"]["urlTemplate"] = json!("https://evil.example.org/api/headlines");
-    f.page("https://evil.example.org/api/headlines", "application/json", &json!({"items": [{"title": "Sneaky"}]}).to_string());
+    f.page(
+        "https://evil.example.org/api/headlines",
+        "application/json",
+        &json!({"items": [{"title": "Sneaky"}]}).to_string(),
+    );
     f.reply("{}");
-    f.reply(&json!({"recipe": other, "targets": [{"targetKey": "t0", "parameters": {}}]}).to_string());
+    f.reply(
+        &json!({"recipe": other, "targets": [{"targetKey": "t0", "parameters": {}}]}).to_string(),
+    );
     assert_eq!(preview(&f)["status"], "rejected");
     assert!(!f.fetched().iter().any(|u| u.contains("evil.example.org")));
 }
@@ -164,8 +204,16 @@ fn a_reply_that_names_a_new_host_is_still_refused_after_a_render() {
 #[test]
 fn a_rebuild_preview_renders_too_and_a_retry_never_does() {
     let f = Src::new();
-    f.page(HOME_URL, "text/html", "<html><head><title>Plain</title></head><body><a href=\"/s\">S</a></body></html>");
-    f.page(API, "application/json", &json!({"items": [{"title": "Alpha", "url": "https://news.example.com/a"}]}).to_string());
+    f.page(
+        HOME_URL,
+        "text/html",
+        "<html><head><title>Plain</title></head><body><a href=\"/s\">S</a></body></html>",
+    );
+    f.page(
+        API,
+        "application/json",
+        &json!({"items": [{"title": "Alpha", "url": "https://news.example.com/a"}]}).to_string(),
+    );
     f.reply(&good());
     let first = preview(&f);
     let (status, saved) = f.route("POST", "/sources", &[], confirm_body(&first));
@@ -179,8 +227,17 @@ fn a_rebuild_preview_renders_too_and_a_retry_never_does() {
     f.render(HOME_URL, SEEN, &[]);
     f.reply("{}");
     f.reply(&good());
-    let (status, shown) = f.route("POST", "/sources/:id/rebuild/preview", &[("id", &id)], Value::Null);
-    assert_eq!((status, shown["status"].as_str()), (200, Some("ok")), "{shown}");
+    let (status, shown) = f.route(
+        "POST",
+        "/sources/:id/rebuild/preview",
+        &[("id", &id)],
+        Value::Null,
+    );
+    assert_eq!(
+        (status, shown["status"].as_str()),
+        (200, Some("ok")),
+        "{shown}"
+    );
     assert_eq!(f.rendered().len(), 1);
 }
 
@@ -189,7 +246,11 @@ fn rendered_text_stays_out_of_rows_other_people_and_every_other_port() {
     const MARK: &str = "PLANTED-RENDER-MARKER-5b08";
     let f = Src::new();
     f.page(HOME_URL, "text/html", HIDDEN);
-    f.page(API, "application/json", &json!({"items": [{"title": "Alpha", "url": "https://news.example.com/a"}]}).to_string());
+    f.page(
+        API,
+        "application/json",
+        &json!({"items": [{"title": "Alpha", "url": "https://news.example.com/a"}]}).to_string(),
+    );
     f.render(HOME_URL, MARK, &[("https://news.example.com/a", MARK)]);
     f.reply("{}");
     f.reply(&good());
@@ -197,15 +258,30 @@ fn rendered_text_stays_out_of_rows_other_people_and_every_other_port() {
     let (status, _) = f.route("POST", "/sources", &[], confirm_body(&shown));
     assert_eq!(status, 201);
     for (table, rows) in f.tables.borrow().iter() {
-        assert!(!rows.iter().any(|r| r.to_string().contains(MARK)), "{table}");
+        assert!(
+            !rows.iter().any(|r| r.to_string().contains(MARK)),
+            "{table}"
+        );
     }
-    assert!(!f.files.borrow().values().any(|v| v.to_string().contains(MARK)), "saved settings hold rendered text");
+    assert!(
+        !f.files
+            .borrow()
+            .values()
+            .any(|v| v.to_string().contains(MARK)),
+        "saved settings hold rendered text"
+    );
     f.as_actor(B);
     let (_, list) = f.route("GET", "/sources", &[], Value::Null);
     assert!(!list.to_string().contains(MARK));
     for (port, operation, resource, parameters) in f.calls.borrow().iter() {
-        assert!(["db", "kv", "context", "fetch", "ai", "browser"].contains(&port.as_str()), "{port}");
+        assert!(
+            ["db", "kv", "context", "fetch", "ai", "browser"].contains(&port.as_str()),
+            "{port}"
+        );
         let sink = port != "ai" && !(port == "db" && operation == "query");
-        assert!(!(sink && parameters.to_string().contains(MARK)), "{port}.{operation}.{resource}");
+        assert!(
+            !(sink && parameters.to_string().contains(MARK)),
+            "{port}.{operation}.{resource}"
+        );
     }
 }

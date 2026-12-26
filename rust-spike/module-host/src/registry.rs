@@ -394,6 +394,31 @@ impl Catalog {
         );
         Ok(())
     }
+    /// Fetches and verifies the production first-party registry pinned to Moss's real release key and key ID.
+    /// On any refusal, `seen` is left unchanged.
+    pub fn fetch_release(source: Source, seen: &mut SeenRegistry) -> Result<Self> {
+        let mut next = seen.clone();
+        let catalog = Self::fetch(
+            source,
+            trust::RELEASE_REGISTRY_PUBLIC_KEY,
+            trust::RELEASE_REGISTRY_PUBLIC_KEY,
+            &mut next,
+        )?;
+        ensure!(
+            catalog.trust.identity.id == trust::RELEASE_REGISTRY_ID
+                && catalog.index.signing_key == trust::RELEASE_REGISTRY_KEY_ID
+                && catalog
+                    .trust
+                    .identity
+                    .index_keys
+                    .get(trust::RELEASE_REGISTRY_KEY_ID)
+                    .map(String::as_str)
+                    == Some(trust::RELEASE_REGISTRY_PUBLIC_KEY),
+            "The registry index does not match Moss's release signing key"
+        );
+        *seen = next;
+        Ok(catalog)
+    }
     /// The caller commits `seen` durably before using this catalog to install anything.
     pub fn fetch(
         source: Source,

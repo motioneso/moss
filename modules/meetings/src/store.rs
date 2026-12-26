@@ -47,12 +47,15 @@ pub struct Stored {
 }
 impl Stored {
     pub fn receipt(&self) -> Receipt {
-        self.batches.last().map(StoredBatch::receipt).unwrap_or(Receipt {
-            version: 0,
-            transcript_revision: 0,
-            cursor: 0,
-            stop_cutoff_ms: None,
-        })
+        self.batches
+            .last()
+            .map(StoredBatch::receipt)
+            .unwrap_or(Receipt {
+                version: 0,
+                transcript_revision: 0,
+                cursor: 0,
+                stop_cutoff_ms: None,
+            })
     }
 }
 
@@ -72,7 +75,12 @@ pub fn load<H: Host + ?Sized>(
         batches: Option<Vec<StoredBatch>>,
     }
     let op = if exclusive { "lock" } else { "get" };
-    let reply: Reply = serde_json::from_value(host.call("kv", op, TRANSCRIPTS, json!({"meetingId": meeting_id}))?)?;
+    let reply: Reply = serde_json::from_value(host.call(
+        "kv",
+        op,
+        TRANSCRIPTS,
+        json!({"meetingId": meeting_id}),
+    )?)?;
     let (true, Some(owner), Some(bytes), Some(batches)) =
         (reply.found, reply.owner_user_id, reply.bytes, reply.batches)
     else {
@@ -98,15 +106,27 @@ pub fn load<H: Host + ?Sized>(
                 ledger.push_stored(event);
             }
         }
-        if ledger.cursor != batch.cursor || ledger.revisions.len() as i64 != batch.transcript_revision {
+        if ledger.cursor != batch.cursor
+            || ledger.revisions.len() as i64 != batch.transcript_revision
+        {
             return Ok(Err(Fail::Input));
         }
     }
-    Ok(Ok(Some(Stored { owner, bytes, batches, ledger })))
+    Ok(Ok(Some(Stored {
+        owner,
+        bytes,
+        batches,
+        ledger,
+    })))
 }
 
 /// Stores an accepted batch and its search rows, in the same transaction as the lock.
-pub fn save<H: Host + ?Sized>(host: &H, batch: &Batch, encoded: &str, ledger: &Ledger) -> Result<()> {
+pub fn save<H: Host + ?Sized>(
+    host: &H,
+    batch: &Batch,
+    encoded: &str,
+    ledger: &Ledger,
+) -> Result<()> {
     let (sources_json, omitted) = history_sources(&batch.sources);
     let segments: Vec<Value> = latest_segments(&batch.events)
         .into_iter()

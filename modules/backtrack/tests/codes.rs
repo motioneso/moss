@@ -3,7 +3,8 @@ use moss_backtrack_module::codes::{Code, ALL, RANGE_MESSAGES};
 use std::collections::BTreeSet;
 
 fn legacy(file: &str) -> String {
-    std::fs::read_to_string(format!("{}/../../../{file}", env!("CARGO_MANIFEST_DIR"))).expect("legacy file")
+    std::fs::read_to_string(format!("{}/../../../{file}", env!("CARGO_MANIFEST_DIR")))
+        .expect("legacy file")
 }
 
 #[test]
@@ -13,20 +14,38 @@ fn every_backtrack_code_in_the_legacy_union_is_in_the_table_and_back() {
     let union = &text[start..text[start..].find(';').unwrap() + start];
     let legacy_codes: BTreeSet<&str> = union.split('"').skip(1).step_by(2).collect();
     for code in ALL {
-        assert!(legacy_codes.contains(code.as_str()), "{} is not a legacy code", code.as_str());
+        assert!(
+            legacy_codes.contains(code.as_str()),
+            "{} is not a legacy code",
+            code.as_str()
+        );
     }
     // The legacy codes this route can return are exactly the ones the table holds.
     let ours: BTreeSet<&str> = ALL.iter().map(|c| c.as_str()).collect();
-    for name in ["backtrack_unavailable", "backtrack_paused", "backtrack_clock"] {
+    for name in [
+        "backtrack_unavailable",
+        "backtrack_paused",
+        "backtrack_clock",
+    ] {
         assert!(ours.contains(name));
     }
 }
 
 #[test]
 fn statuses_and_bodies_match_the_legacy_routes() {
-    assert_eq!((Code::Unavailable.status(), Code::Paused.status(), Code::Clock.status()), (409, 409, 422));
+    assert_eq!(
+        (
+            Code::Unavailable.status(),
+            Code::Paused.status(),
+            Code::Clock.status()
+        ),
+        (409, 409, 422)
+    );
     assert_eq!(Code::NotLinked.status(), 401);
-    assert_eq!((Code::PendingApproval.status(), Code::Deactivated.status()), (403, 403));
+    assert_eq!(
+        (Code::PendingApproval.status(), Code::Deactivated.status()),
+        (403, 403)
+    );
     let body = Code::Clock.body();
     assert_eq!(body["code"], "backtrack_clock");
     assert!(body["error"].is_string());

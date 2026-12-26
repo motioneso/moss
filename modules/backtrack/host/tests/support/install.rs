@@ -8,7 +8,10 @@ use moss_module_host::{
 };
 use safety_core::secret::{Secret, SecretCipher};
 use serde_json::Value;
-use std::{collections::HashMap, sync::{Arc, Mutex}};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 use uuid::Uuid;
 
 struct NoAi;
@@ -26,7 +29,12 @@ impl moss_module_host::ai::Intelligence for NoAi {
 pub struct Macs(pub Mutex<HashMap<Uuid, Uuid>>);
 impl MacLinks for Macs {
     fn resolve(&self, owner: Uuid, _: &str) -> anyhow::Result<Link> {
-        Ok(self.0.lock().unwrap().get(&owner).map_or(Link::None, |d| Link::Device(*d)))
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .get(&owner)
+            .map_or(Link::None, |d| Link::Device(*d)))
     }
 }
 
@@ -39,7 +47,10 @@ impl moss_memory_host::ports::Embedder for Shared {
         Ok(unit())
     }
     fn document(&self, _: &CallScope, _: &str) -> anyhow::Result<(Vec<f64>, (String, String))> {
-        anyhow::ensure!(!self.0 .0.load(std::sync::atomic::Ordering::SeqCst), "embedder down");
+        anyhow::ensure!(
+            !self.0 .0.load(std::sync::atomic::Ordering::SeqCst),
+            "embedder down"
+        );
         Ok((unit(), ("stand-in".into(), "1".into())))
     }
     fn model(&self, _: &CallScope) -> anyhow::Result<(String, String)> {
@@ -59,18 +70,33 @@ pub struct Installed {
 
 pub fn install(f: &Fixture) -> Installed {
     f.rt.block_on(async {
-        let ready: bool = f.root.query_one("SELECT to_regnamespace('moss_queue') IS NOT NULL", &[]).await.unwrap().get(0);
+        let ready: bool = f
+            .root
+            .query_one("SELECT to_regnamespace('moss_queue') IS NOT NULL", &[])
+            .await
+            .unwrap()
+            .get(0);
         if !ready {
-            f.root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
-            f.root.batch_execute(moss_module_host::jobs::MIGRATION).await.unwrap();
+            f.root
+                .batch_execute(moss_platform_jobs::MIGRATION)
+                .await
+                .unwrap();
+            f.root
+                .batch_execute(moss_module_host::jobs::MIGRATION)
+                .await
+                .unwrap();
         }
     });
     // An earlier test in this database may have installed the package into a folder that is gone.
-    f.rt.block_on(f.root.execute("DELETE FROM moss_modules.catalog", &[])).unwrap();
+    f.rt.block_on(f.root.execute("DELETE FROM moss_modules.catalog", &[]))
+        .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let reg = tempfile::tempdir().unwrap();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let wasm = std::fs::read(std::env::var("BACKTRACK_COMPONENT_WASM").expect("Run modules/backtrack/tools/check.sh")).unwrap();
+    let wasm = std::fs::read(
+        std::env::var("BACKTRACK_COMPONENT_WASM").expect("Run modules/backtrack/tools/check.sh"),
+    )
+    .unwrap();
     let macs = Arc::new(Macs::default());
     let embedder = Arc::new(Embedder::default());
     let (database, links, shared) = (f.db.clone(), macs.clone(), embedder.clone());
@@ -89,23 +115,54 @@ pub fn install(f: &Fixture) -> Installed {
             browser_dir: None,
         },
         move |next| {
-            let memory = moss_memory_host::ports::MemoryPorts::new(database.clone(), Arc::new(Shared(shared.clone())), next)?;
-            Ok(Arc::new(moss_backtrack_host::BacktrackPorts::new(database, Arc::new(memory))?.with_links(links.clone()))
-                as Arc<dyn moss_module_host::runtime::Ports>)
+            let memory = moss_memory_host::ports::MemoryPorts::new(
+                database.clone(),
+                Arc::new(Shared(shared.clone())),
+                next,
+            )?;
+            Ok(Arc::new(
+                moss_backtrack_host::BacktrackPorts::new(database, Arc::new(memory))?
+                    .with_links(links.clone()),
+            ) as Arc<dyn moss_module_host::runtime::Ports>)
         },
     )
     .unwrap();
     let put = |bytes: &[u8], manifest: moss_module_host::manifest::Manifest, label: &str| {
-        let (key, publisher, artifact) = super::registry::publish_as(reg.path(), bytes, manifest, label);
+        let (key, publisher, artifact) =
+            super::registry::publish_as(reg.path(), bytes, manifest, label);
         let source = app
             .installer
-            .refresh(&f.access(f.a), Source::Folder(reg.path().join(label)), &key, &publisher, &format!("{label}-test-registry"))
+            .refresh(
+                &f.access(f.a),
+                Source::Folder(reg.path().join(label)),
+                &key,
+                &publisher,
+                &format!("{label}-test-registry"),
+            )
             .unwrap();
-        app.installer.install(&f.access(f.a), &source, &artifact, true).unwrap();
+        app.installer
+            .install(&f.access(f.a), &source, &artifact, true)
+            .unwrap();
     };
     // Backtrack requires Memory, which is installed as the real package.
-    let core = std::fs::read(std::env::var("MEMORY_CORE_WASM").expect("Run modules/backtrack/tools/check.sh")).unwrap();
-    put(&moss_memory_host::package::pack(&root, &core).unwrap(), moss_memory_host::package::manifest().unwrap(), "memory");
-    put(&moss_backtrack_host::package::pack(&root, &wasm).unwrap(), moss_backtrack_host::package::manifest().unwrap(), "backtrack");
-    Installed { app, macs, embedder, _folders: (dir, reg) }
+    let core = std::fs::read(
+        std::env::var("MEMORY_CORE_WASM").expect("Run modules/backtrack/tools/check.sh"),
+    )
+    .unwrap();
+    put(
+        &moss_memory_host::package::pack(&root, &core).unwrap(),
+        moss_memory_host::package::manifest().unwrap(),
+        "memory",
+    );
+    put(
+        &moss_backtrack_host::package::pack(&root, &wasm).unwrap(),
+        moss_backtrack_host::package::manifest().unwrap(),
+        "backtrack",
+    );
+    Installed {
+        app,
+        macs,
+        embedder,
+        _folders: (dir, reg),
+    }
 }

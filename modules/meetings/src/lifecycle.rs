@@ -61,7 +61,10 @@ fn page<H: Host + ?Sized>(
     let mut query = Query {
         order: order
             .iter()
-            .map(|column| Order { column: (*column).into(), descending: false })
+            .map(|column| Order {
+                column: (*column).into(),
+                descending: false,
+            })
             .collect(),
         limit: Some(PAGE),
         ..Query::default()
@@ -98,10 +101,18 @@ pub fn collect<H: Host + ?Sized>(host: &H) -> Result<Value> {
         Value::Object(map) => map,
         _ => return Err(Error::new("Meetings export section is malformed")),
     };
-    section.insert("records".into(), page(host, RECORDS, &["created_at", "id"], &RECORD_FIELDS)?);
+    section.insert(
+        "records".into(),
+        page(host, RECORDS, &["created_at", "id"], &RECORD_FIELDS)?,
+    );
     section.insert(
         "note_writes".into(),
-        page(host, NOTE_WRITES, &["saved_at", "meeting_id", "request_key"], &WRITE_FIELDS)?,
+        page(
+            host,
+            NOTE_WRITES,
+            &["saved_at", "meeting_id", "request_key"],
+            &WRITE_FIELDS,
+        )?,
     );
     Ok(Value::Object(section))
 }

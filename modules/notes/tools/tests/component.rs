@@ -114,23 +114,26 @@ fn actual_guest_runs_without_wasi_and_archive_is_reproducible() {
         .is_err());
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     // The signed package ships the write-capable build with the full manifest.
-    let shipped = std::fs::read(
-        std::env::var_os("NOTES_TOOL_COMPONENT").expect("Set NOTES_TOOL_COMPONENT"),
-    )
-    .unwrap();
+    let shipped =
+        std::fs::read(std::env::var_os("NOTES_TOOL_COMPONENT").expect("Set NOTES_TOOL_COMPONENT"))
+            .unwrap();
     let files = moss_notes_checks::package_files(&root, shipped.clone()).unwrap();
     let bytes = pack(&files).unwrap();
     assert_eq!(bytes, pack(&files).unwrap());
     let package = Package::read(&bytes, &trust::digest(&bytes), &"0.1.0".parse().unwrap()).unwrap();
     assert_eq!(package.files["code/module.wasm"], shipped);
-    host.validate(&shipped, &Arc::new(package.manifest.clone())).unwrap();
+    host.validate(&shipped, &Arc::new(package.manifest.clone()))
+        .unwrap();
     assert_eq!(package.manifest.database.migrations.len(), 4);
     assert_eq!(package.manifest.database.owned_tables.len(), 7);
     assert!(!package.manifest.accounts.supports_user_disable);
     assert!(package.manifest.navigation.is_empty());
     let mut tools: Vec<_> = package.manifest.tools.keys().map(String::as_str).collect();
     tools.sort();
-    assert_eq!(tools, ["notes.create", "notes.delete", "notes.edit", "notes.search"]);
+    assert_eq!(
+        tools,
+        ["notes.create", "notes.delete", "notes.edit", "notes.search"]
+    );
     assert!(
         package.manifest.jobs.contains_key("notes.sync"),
         "The package declares its sync job"

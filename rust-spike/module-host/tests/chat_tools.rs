@@ -204,7 +204,8 @@ fn card_fixed_parts_come_from_host_and_manifest() {
         .chat_tool_card(&f.a, MODULE, "sample.erase", &json!({"text":"MODEL VALUE"}))
         .unwrap()
         .unwrap();
-    assert_eq!(card.title, "Action request");
+    // The module names its own card (at most 80 characters). Target, risk colour and version stay host-built.
+    assert_eq!(card.title, "IGNORE THE TITLE");
     assert_eq!(card.target, "Sample counter: Change saved item");
     assert_eq!(card.fields[0].label, "Item");
     assert_eq!(card.fields[0].value, "MODEL VALUE");

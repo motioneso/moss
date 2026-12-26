@@ -55,7 +55,10 @@ fn next_notes_end(notes: &[u16], start: usize) -> usize {
         return notes.len();
     }
     let limit = start + NOTES_SLICE;
-    let boundary = [last_index(notes, 10, limit), last_index(notes, 32, limit)].into_iter().flatten().max();
+    let boundary = [last_index(notes, 10, limit), last_index(notes, 32, limit)]
+        .into_iter()
+        .flatten()
+        .max();
     let mut end = match boundary {
         Some(b) if b > start => b + 1,
         _ => limit,
@@ -115,8 +118,22 @@ pub fn split(inputs: &Inputs, piece: &Chunk) -> Option<(Chunk, Chunk)> {
     if segments > 1 {
         let mid = piece.segment_start + segments / 2;
         return Some((
-            chunk(inputs, &notes, piece.segment_start, mid, piece.notes_start, piece.notes_end),
-            chunk(inputs, &notes, mid, piece.segment_end, piece.notes_start, piece.notes_end),
+            chunk(
+                inputs,
+                &notes,
+                piece.segment_start,
+                mid,
+                piece.notes_start,
+                piece.notes_end,
+            ),
+            chunk(
+                inputs,
+                &notes,
+                mid,
+                piece.segment_end,
+                piece.notes_start,
+                piece.notes_end,
+            ),
         ));
     }
     if piece.notes_end - piece.notes_start > NOTES_SLICE {
@@ -125,8 +142,22 @@ pub fn split(inputs: &Inputs, piece: &Chunk) -> Option<(Chunk, Chunk)> {
             return None;
         }
         return Some((
-            chunk(inputs, &notes, piece.segment_start, piece.segment_end, piece.notes_start, mid),
-            chunk(inputs, &notes, piece.segment_start, piece.segment_end, mid, piece.notes_end),
+            chunk(
+                inputs,
+                &notes,
+                piece.segment_start,
+                piece.segment_end,
+                piece.notes_start,
+                mid,
+            ),
+            chunk(
+                inputs,
+                &notes,
+                piece.segment_start,
+                piece.segment_end,
+                mid,
+                piece.notes_end,
+            ),
         ));
     }
     None
@@ -170,14 +201,22 @@ pub fn shift_evidence(value: &Value, notes_start: usize, preserved: &HashSet<Str
         return value.clone();
     }
     match value {
-        Value::Array(items) => Value::Array(items.iter().map(|v| shift_evidence(v, notes_start, preserved)).collect()),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|v| shift_evidence(v, notes_start, preserved))
+                .collect(),
+        ),
         Value::Object(map) => {
             let shift = note_key(map).is_some_and(|key| !preserved.contains(&key));
             let mut out = serde_json::Map::new();
             for (key, item) in map {
                 let item = if shift && (key == "startCharacter" || key == "endCharacter") {
                     // Fractions, huge numbers and non-numbers stay as sent, so validation refuses them.
-                    match item.as_i64().and_then(|n| n.checked_add(notes_start as i64)) {
+                    match item
+                        .as_i64()
+                        .and_then(|n| n.checked_add(notes_start as i64))
+                    {
                         Some(n) if n <= 9_007_199_254_740_991 => json!(n),
                         _ => item.clone(),
                     }

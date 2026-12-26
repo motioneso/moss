@@ -75,7 +75,11 @@ fn digits(text: &str, width: usize) -> Option<i64> {
 fn wall(text: &str) -> Option<Wall> {
     let (date, time) = text.split_once('T')?;
     let mut d = date.split('-');
-    let (y, m, day) = (digits(d.next()?, 4)?, digits(d.next()?, 2)?, digits(d.next()?, 2)?);
+    let (y, m, day) = (
+        digits(d.next()?, 4)?,
+        digits(d.next()?, 2)?,
+        digits(d.next()?, 2)?,
+    );
     if d.next().is_some() {
         return None;
     }
@@ -91,7 +95,10 @@ fn wall(text: &str) -> Option<Wall> {
                 if !(1..=3).contains(&width) {
                     return None;
                 }
-                (digits(s, 2)?, digits(f, width)? * 10_i64.pow(3 - width as u32))
+                (
+                    digits(s, 2)?,
+                    digits(f, width)? * 10_i64.pow(3 - width as u32),
+                )
             }
         },
     };
@@ -142,7 +149,10 @@ pub struct Unreadable;
 /// The instant a consumed-at text names. An instant with an offset is taken as written. A
 /// local date-time is read in the person's zone, and is refused where that zone has no such
 /// wall-clock time (a clock change skipped it) or two (a clock change repeated it).
-pub fn parse_consumed_at<H: Host + ?Sized>(host: &H, raw: &str) -> Result<std::result::Result<i64, Unreadable>> {
+pub fn parse_consumed_at<H: Host + ?Sized>(
+    host: &H,
+    raw: &str,
+) -> Result<std::result::Result<i64, Unreadable>> {
     if let Some((rest, offset)) = zone_ending(raw) {
         return Ok(wall(rest)
             .map(|w| (w.days * 86_400_000 + w.ms_of_day) - offset * 60_000)
@@ -175,7 +185,10 @@ mod tests {
     fn instants_round_trip_through_text() {
         let ms = epoch_ms("2026-11-11T10:00:00.250Z").unwrap();
         assert_eq!(iso_from_ms(ms), "2026-11-11T10:00:00.250Z");
-        assert_eq!(normalise("2026-11-11T02:00:00.250-08:00"), "2026-11-11T10:00:00.250Z");
+        assert_eq!(
+            normalise("2026-11-11T02:00:00.250-08:00"),
+            "2026-11-11T10:00:00.250Z"
+        );
         assert_eq!(iso_from_ms(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_from_ms(-1), "1969-12-31T23:59:59.999Z");
     }
@@ -196,8 +209,14 @@ mod tests {
 
     #[test]
     fn explicit_offsets_are_taken_as_written() {
-        assert_eq!(zone_ending("2026-11-11T10:00Z"), Some(("2026-11-11T10:00", 0)));
-        assert_eq!(zone_ending("2026-11-11T10:00-08:00"), Some(("2026-11-11T10:00", -480)));
+        assert_eq!(
+            zone_ending("2026-11-11T10:00Z"),
+            Some(("2026-11-11T10:00", 0))
+        );
+        assert_eq!(
+            zone_ending("2026-11-11T10:00-08:00"),
+            Some(("2026-11-11T10:00", -480))
+        );
         assert_eq!(zone_ending("2026-11-11T10:00+24:00"), None);
     }
 }

@@ -118,7 +118,6 @@ pub(crate) async fn inspect(cx: &DataContext, owner: &str, source: &Value) -> Re
 /// The stored proposal, as the old code's row.
 pub(crate) struct Proposal {
     pub id: String,
-    pub input_digest: String,
     pub receipt_id: String,
     pub kind: String,
     pub expected_revision: i32,
@@ -140,7 +139,6 @@ const PROPOSAL: &str = "SELECT proposal_id::text, request_id, input_digest, rece
 fn proposal_from(row: &Row) -> Proposal {
     Proposal {
         id: row.get(0),
-        input_digest: row.get(2),
         receipt_id: row.get(3),
         kind: row.get(4),
         expected_revision: row.get(5),

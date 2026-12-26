@@ -28,7 +28,10 @@ fn optional_text(input: &Value, name: &str) -> Result<Option<Value>> {
 
 fn excerpt(value: Value) -> Value {
     match value.as_str() {
-        Some(text) => json!(text.chars().take(MAX_BODY_EXCERPT_CHARS).collect::<String>()),
+        Some(text) => json!(text
+            .chars()
+            .take(MAX_BODY_EXCERPT_CHARS)
+            .collect::<String>()),
         None => value,
     }
 }
@@ -56,7 +59,11 @@ fn fields(input: &Value) -> Result<Map<String, Value>> {
     let mut out = Map::new();
     for name in ["snippet", "bodyExcerpt", "summary"] {
         if let Some(value) = optional_text(input, name)? {
-            let value = if name == "bodyExcerpt" { excerpt(value) } else { value };
+            let value = if name == "bodyExcerpt" {
+                excerpt(value)
+            } else {
+                value
+            };
             out.insert(name.into(), value);
         }
     }
@@ -136,6 +143,17 @@ pub fn keys(host: &impl Host, input: &Value) -> Result<Value> {
         json!({"connectorAccountId":account,"externalIds":ids}),
     )?;
     Ok(json!({"keys":found}))
+}
+
+/// How many messages the account has cached, for the caller's own rows.
+pub fn count(host: &impl Host, input: &Value) -> Result<Value> {
+    let result = kv(
+        host,
+        "get",
+        "email.cache-write",
+        json!({"action":"count","connectorAccountId":text(input, "connectorAccountId")?}),
+    )?;
+    Ok(json!({"count":result["count"].as_i64().unwrap_or(0)}))
 }
 
 /// Deletes cached messages of one account under a key prefix, received since a time,

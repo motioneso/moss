@@ -7,12 +7,24 @@ pub fn redact_line(line: &str) -> String {
         .map(|w| {
             let core = w.trim_matches(|c: char| "\"'`,;()[]{}<>".contains(c));
             let lower = core.to_lowercase();
-            let keyed = ["token", "secret", "password", "apikey", "api_key", "authorization", "bearer"]
-                .iter()
-                .any(|k| lower.contains(k) && (core.contains('=') || core.contains(':')));
+            let keyed = [
+                "token",
+                "secret",
+                "password",
+                "apikey",
+                "api_key",
+                "authorization",
+                "bearer",
+            ]
+            .iter()
+            .any(|k| lower.contains(k) && (core.contains('=') || core.contains(':')));
             let tokenish = core.len() >= 20
-                && core.chars().all(|c| c.is_ascii_alphanumeric() || "-_.=+/".contains(c))
-                && core.chars().any(|c| c.is_ascii_digit() || c == '-' || c == '_')
+                && core
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.=+/".contains(c))
+                && core
+                    .chars()
+                    .any(|c| c.is_ascii_digit() || c == '-' || c == '_')
                 && core.chars().any(|c| c.is_ascii_alphabetic());
             let hide = keyed || tokenish || after_bearer;
             after_bearer = lower == "bearer";
@@ -38,12 +50,16 @@ mod tests {
 
     #[test]
     fn hides_quoted_comma_ended_and_bearer_tokens() {
-        let out = redact_line(r#"{"key": "sk-ant-oat01-AbCdEf0123456789xyz", next} Bearer abcdefgh"#);
+        let out =
+            redact_line(r#"{"key": "sk-ant-oat01-AbCdEf0123456789xyz", next} Bearer abcdefgh"#);
         assert_eq!(out, r#"{"key": [hidden] next} Bearer [hidden]"#);
     }
 
     #[test]
     fn keeps_plain_words_and_paths() {
-        assert_eq!(redact_line("cannot read /srv/notes.md"), "cannot read /srv/notes.md");
+        assert_eq!(
+            redact_line("cannot read /srv/notes.md"),
+            "cannot read /srv/notes.md"
+        );
     }
 }

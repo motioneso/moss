@@ -28,7 +28,7 @@ def binary():
 
 
 def source_archive(work, output, consume=None):
-    from phase7_docker_export import Stack, command, expect
+    from phase7_docker_export import Stack, command, expect_export
     work.mkdir(parents=True)
     output.mkdir(parents=True)
     stack = Stack(work)
@@ -49,7 +49,7 @@ def source_archive(work, output, consume=None):
                            {"container": worker, "target": "/data/vaults", "disposition": "reconstructed", "reason": "same source vault"}]}
         archive = work / "move.mossbak"
         result, words = stack.run_export(plan, archive)
-        expect(result.returncode == 0 and bool(words), "published Docker source exports with test recovery words in a private pipe")
+        expect_export(result, words, "published Docker source exports with test recovery words in a private pipe")
         stack.assert_fenced([app, worker, db])
         shutil.copyfile(archive, output / "move.mossbak")
         (output / "words").write_bytes(words)

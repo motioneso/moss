@@ -10,8 +10,15 @@ const PAGE: usize = 200;
 pub fn list(host: &impl Host) -> Result<Value> {
     let mut all = Vec::new();
     loop {
-        let page = kv(host, "get", "email.messages", json!({"limit":PAGE,"offset":all.len()}))?;
-        let rows = page.as_array().ok_or_else(|| Error::new(500, "Internal server error"))?;
+        let page = kv(
+            host,
+            "get",
+            "email.messages",
+            json!({"limit":PAGE,"offset":all.len()}),
+        )?;
+        let rows = page
+            .as_array()
+            .ok_or_else(|| Error::new(500, "Internal server error"))?;
         all.extend(rows.iter().cloned());
         if rows.len() < PAGE {
             return Ok(json!({"messages":all}));

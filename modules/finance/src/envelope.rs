@@ -71,8 +71,11 @@ fn is_transfer_category(row: &Row) -> bool {
 /// transfers count. A row also counts when it pairs with one of those: opposite amount, a
 /// different account, within three days, neither split nor linked.
 pub fn transfer_ids(rows: &[Row]) -> BTreeSet<String> {
-    let mut set: BTreeSet<String> =
-        rows.iter().filter(|r| r.linked || is_transfer_category(r)).map(|r| r.id.clone()).collect();
+    let mut set: BTreeSet<String> = rows
+        .iter()
+        .filter(|r| r.linked || is_transfer_category(r))
+        .map(|r| r.id.clone())
+        .collect();
     let mut sorted: Vec<&Row> = rows.iter().collect();
     sorted.sort_by(|a, b| (&a.date, &a.id).cmp(&(&b.date, &b.id)));
     let mut paired: BTreeSet<&str> = BTreeSet::new();
@@ -104,13 +107,22 @@ pub fn transfer_ids(rows: &[Row]) -> BTreeSet<String> {
 /// A split counts when its parts add up to the row amount. Otherwise the row counts whole.
 pub fn allocations(row: &Row) -> Vec<(Option<String>, i64)> {
     if !row.splits.is_empty() && row.splits.iter().map(|p| p.1).sum::<i64>() == row.amount {
-        return row.splits.iter().map(|(c, a)| (Some(c.clone()), *a)).collect();
+        return row
+            .splits
+            .iter()
+            .map(|(c, a)| (Some(c.clone()), *a))
+            .collect();
     }
     vec![(row.category.clone(), row.amount)]
 }
 
 /// Every month that has an assignment or a counted row, in order, carrying balances forward.
-pub fn derive(assignments: &Assignments, rows: &[Row], excluded: &BTreeSet<String>, flex: &[Policy]) -> Result<BTreeMap<String, Month>> {
+pub fn derive(
+    assignments: &Assignments,
+    rows: &[Row],
+    excluded: &BTreeSet<String>,
+    flex: &[Policy],
+) -> Result<BTreeMap<String, Month>> {
     let mut activity: BTreeMap<String, BTreeMap<String, i128>> = BTreeMap::new();
     let mut income: BTreeMap<String, i128> = BTreeMap::new();
     for row in rows.iter().filter(|r| !excluded.contains(&r.id)) {
@@ -118,19 +130,29 @@ pub fn derive(assignments: &Assignments, rows: &[Row], excluded: &BTreeSet<Strin
         let pooled = for_month(flex, &month).filter(|p| p.active);
         activity.entry(month.clone()).or_default();
         for (category, amount) in allocations(row) {
-            let Some(category) = category.filter(|c| c != "transfers") else { continue };
+            let Some(category) = category.filter(|c| c != "transfers") else {
+                continue;
+            };
             let was_income = category == "income";
             let category = match pooled {
                 Some(p) if p.flex_ids.contains(&category) => FLEX_POOL.to_owned(),
                 _ => category,
             };
-            *activity.entry(month.clone()).or_default().entry(category.clone()).or_default() += i128::from(amount);
+            *activity
+                .entry(month.clone())
+                .or_default()
+                .entry(category.clone())
+                .or_default() += i128::from(amount);
             if was_income {
                 *income.entry(month.clone()).or_default() -= i128::from(amount);
             }
         }
     }
-    let months: BTreeSet<&String> = assignments.keys().chain(activity.keys()).chain(flex.iter().map(|p| &p.month)).collect();
+    let months: BTreeSet<&String> = assignments
+        .keys()
+        .chain(activity.keys())
+        .chain(flex.iter().map(|p| &p.month))
+        .collect();
     let mut out = BTreeMap::new();
     let mut carry: BTreeMap<String, i128> = BTreeMap::new();
     let (mut cum_income, mut cum_assigned, mut cum_overspend) = (0i128, 0i128, 0i128);
@@ -148,13 +170,25 @@ pub fn derive(assignments: &Assignments, rows: &[Row], excluded: &BTreeSet<Strin
         let routed = route(assignments.get(month).unwrap_or(&no_plan), policy)?;
         let assigned = &routed;
         let spent = activity.get(month).unwrap_or(&no_spend);
-        let ids: BTreeSet<String> = carry.keys().chain(assigned.keys()).chain(spent.keys()).cloned().collect();
+        let ids: BTreeSet<String> = carry
+            .keys()
+            .chain(assigned.keys())
+            .chain(spent.keys())
+            .cloned()
+            .collect();
         let (mut categories, mut total, mut overspend) = (BTreeMap::new(), 0i128, 0i128);
         for id in ids {
             let a = i128::from(*assigned.get(&id).unwrap_or(&0));
             let s = *spent.get(&id).unwrap_or(&0);
             let available = carry.get(&id).copied().unwrap_or(0) + a - s;
-            categories.insert(id.clone(), Cat { assigned: safe(a)?, activity: safe(s)?, available: safe(available)? });
+            categories.insert(
+                id.clone(),
+                Cat {
+                    assigned: safe(a)?,
+                    activity: safe(s)?,
+                    available: safe(available)?,
+                },
+            );
             total += a;
             if available > 0 {
                 carry.insert(id, available);
@@ -165,7 +199,13 @@ pub fn derive(assignments: &Assignments, rows: &[Row], excluded: &BTreeSet<Strin
         }
         cum_income += income.get(month).copied().unwrap_or(0);
         cum_assigned += total;
-        out.insert(month.clone(), Month { tbb: safe(cum_income - cum_assigned + cum_overspend)?, categories });
+        out.insert(
+            month.clone(),
+            Month {
+                tbb: safe(cum_income - cum_assigned + cum_overspend)?,
+                categories,
+            },
+        );
         cum_overspend += overspend;
     }
     Ok(out)
@@ -173,7 +213,11 @@ pub fn derive(assignments: &Assignments, rows: &[Row], excluded: &BTreeSet<Strin
 
 /// Money in the budget's accounts that no envelope holds.
 pub fn ready(signed_balances: i128, categories: &BTreeMap<String, Cat>) -> Result<i64> {
-    let held: i128 = categories.iter().filter(|(id, _)| is_envelope(id)).map(|(_, c)| i128::from(c.available)).sum();
+    let held: i128 = categories
+        .iter()
+        .filter(|(id, _)| is_envelope(id))
+        .map(|(_, c)| i128::from(c.available))
+        .sum();
     safe(signed_balances - held)
 }
 
@@ -182,7 +226,16 @@ mod tests {
     use super::*;
 
     fn row(id: &str, account: &str, date: &str, amount: i64, category: Option<&str>) -> Row {
-        Row { id: id.into(), account_id: account.into(), date: date.into(), amount, category: category.map(Into::into), splits: vec![], linked: false, payee: String::new() }
+        Row {
+            id: id.into(),
+            account_id: account.into(),
+            date: date.into(),
+            amount,
+            category: category.map(Into::into),
+            splits: vec![],
+            linked: false,
+            payee: String::new(),
+        }
     }
     fn plan(month: &str, id: &str, cents: i64) -> Assignments {
         BTreeMap::from([(month.to_owned(), BTreeMap::from([(id.to_owned(), cents)]))])
@@ -198,7 +251,14 @@ mod tests {
             row("g2", "a", "2026-11-05", 1_000, Some("groceries")),
         ];
         let months = derive(&assigned, &rows, &BTreeSet::new(), &[]).unwrap();
-        assert_eq!(months["2026-10"].categories["groceries"], Cat { assigned: 10_000, activity: 12_000, available: -2_000 });
+        assert_eq!(
+            months["2026-10"].categories["groceries"],
+            Cat {
+                assigned: 10_000,
+                activity: 12_000,
+                available: -2_000
+            }
+        );
         assert_eq!(months["2026-10"].tbb, 40_000);
         // The overspend is not carried, but it lowers the pool from the next month on.
         assert_eq!(months["2026-11"].categories["groceries"].available, -1_000);
@@ -245,14 +305,26 @@ mod tests {
         assert_eq!(transfer_ids(&[a.clone(), far, same_account]).len(), 1);
         let near = row("d", "y", "2026-10-05", -100, None);
         assert_eq!(transfer_ids(&[a, near]).len(), 2);
-        let plain = vec![row("e", "x", "2026-10-02", 100, Some("dining")), row("f", "y", "2026-10-02", -100, Some("income"))];
+        let plain = vec![
+            row("e", "x", "2026-10-02", 100, Some("dining")),
+            row("f", "y", "2026-10-02", -100, Some("income")),
+        ];
         assert!(transfer_ids(&plain).is_empty());
     }
 
     #[test]
     fn ready_is_balances_minus_envelope_money() {
-        let months = derive(&plan("2026-10", "groceries", 10_000), &[], &BTreeSet::new(), &[]).unwrap();
-        assert_eq!(ready(60_000, &months["2026-10"].categories).unwrap(), 50_000);
+        let months = derive(
+            &plan("2026-10", "groceries", 10_000),
+            &[],
+            &BTreeSet::new(),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            ready(60_000, &months["2026-10"].categories).unwrap(),
+            50_000
+        );
     }
 
     #[test]

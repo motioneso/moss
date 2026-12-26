@@ -42,7 +42,10 @@ fn text<'a>(row: &'a Value, key: &str) -> &'a str {
 }
 
 fn empty(label: &str) -> String {
-    format!("    <p class=\"empty\">No {} in this range.</p>\n", escape(label))
+    format!(
+        "    <p class=\"empty\">No {} in this range.</p>\n",
+        escape(label)
+    )
 }
 
 fn checkins(rows: &[Value]) -> String {

@@ -32,36 +32,65 @@ fn bounded(input: &Value, name: &str, default: u64, max: u64) -> Result<u64> {
 }
 
 fn local_day<H: Host + ?Sized>(host: &H, instant: &str, offset_days: i64) -> Result<Value> {
-    host.call("context", "local-date", "account", json!({"instant":instant,"offsetDays":offset_days}))
+    host.call(
+        "context",
+        "local-date",
+        "account",
+        json!({"instant":instant,"offsetDays":offset_days}),
+    )
 }
 
 pub fn open<H: Host + ?Sized>(host: &H, input: &Value) -> Result<Value> {
-    if input.as_object().is_none_or(|m| m.keys().any(|k| k != "horizonHours" && k != "limit")) {
+    if input
+        .as_object()
+        .is_none_or(|m| m.keys().any(|k| k != "horizonHours" && k != "limit"))
+    {
         return Err(Error::new("Invalid heartbeat read input"));
     }
     let horizon = bounded(input, "horizonHours", 24, 48)?;
     let limit = bounded(input, "limit", 20, 20)? as usize;
     let clock = host.call("context", "read", "call", json!({}))?;
-    let now = clock["now"].as_str().ok_or_else(|| Error::new("Host clock unavailable"))?;
-    let at = chrono::DateTime::parse_from_rfc3339(now).map_err(|_| Error::new("Host clock unavailable"))?;
-    let later = (at + chrono::Duration::hours(horizon as i64)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let now = clock["now"]
+        .as_str()
+        .ok_or_else(|| Error::new("Host clock unavailable"))?;
+    let at = chrono::DateTime::parse_from_rfc3339(now)
+        .map_err(|_| Error::new("Host clock unavailable"))?;
+    let later = (at + chrono::Duration::hours(horizon as i64))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let today = local_day(host, now, 0)?;
     let first = local_day(host, now, -OVERDUE_LOOKBACK_DAYS)?;
     let last = local_day(host, &later, 0)?;
-    let text = |v: &Value, k: &str| v[k].as_str().map(str::to_owned).ok_or_else(|| Error::new("Host date unavailable"));
-    let (today_day, first_day, last_day) = (text(&today, "date")?, text(&first, "date")?, text(&last, "date")?);
+    let text = |v: &Value, k: &str| {
+        v[k].as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| Error::new("Host date unavailable"))
+    };
+    let (today_day, first_day, last_day) = (
+        text(&today, "date")?,
+        text(&first, "date")?,
+        text(&last, "date")?,
+    );
 
     let mut query = Query::select(Filter::And {
         filters: vec![
             compare("status", Compare::Eq, "accepted"),
-            Filter::Null { column: "resolution_ref".into(), not: false },
+            Filter::Null {
+                column: "resolution_ref".into(),
+                not: false,
+            },
             compare("due_local_date", Compare::Ge, first_day.as_str()),
             compare("due_local_date", Compare::Le, last_day.as_str()),
         ],
     });
     query.order = vec![
-        Order { column: "due_local_date".into(), descending: false },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "due_local_date".into(),
+            descending: false,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ];
     query.limit = Some(limit as u32 + 1);
     let rows = Client(host).query(CANDIDATES, &query)?;
@@ -70,8 +99,13 @@ pub fn open<H: Host + ?Sized>(host: &H, input: &Value) -> Result<Value> {
         &rows
             .iter()
             .map(|r| {
-                [r["id"].as_str().unwrap_or(""), r["title"].as_str().unwrap_or(""), &day(r), r["confidence"].as_str().unwrap_or("")]
-                    .join("|")
+                [
+                    r["id"].as_str().unwrap_or(""),
+                    r["title"].as_str().unwrap_or(""),
+                    &day(r),
+                    r["confidence"].as_str().unwrap_or(""),
+                ]
+                .join("|")
             })
             .collect::<Vec<_>>(),
     );

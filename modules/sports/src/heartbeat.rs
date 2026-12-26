@@ -16,16 +16,33 @@ const HOUR_MS: i64 = 3_600_000;
 /// Anything else, including a person's id, is refused.
 pub fn read_input(input: &Value) -> Option<(i64, usize)> {
     let empty = serde_json::Map::new();
-    let map = if input.is_null() { &empty } else { input.as_object()? };
-    if map.keys().any(|key| key != "horizonHours" && key != "limit") {
+    let map = if input.is_null() {
+        &empty
+    } else {
+        input.as_object()?
+    };
+    if map
+        .keys()
+        .any(|key| key != "horizonHours" && key != "limit")
+    {
         return None;
     }
     let whole = |key: &str, default: i64, max: i64| -> Option<i64> {
-        let Some(value) = map.get(key) else { return Some(default) };
-        let number = value.as_i64().or_else(|| value.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))?;
+        let Some(value) = map.get(key) else {
+            return Some(default);
+        };
+        let number = value.as_i64().or_else(|| {
+            value
+                .as_f64()
+                .filter(|f| f.fract() == 0.0)
+                .map(|f| f as i64)
+        })?;
         (1..=max).contains(&number).then_some(number)
     };
-    Some((whole("horizonHours", 24, HOURS_MAX)?, whole("limit", ITEMS_MAX, ITEMS_MAX)? as usize))
+    Some((
+        whole("horizonHours", 24, HOURS_MAX)?,
+        whole("limit", ITEMS_MAX, ITEMS_MAX)? as usize,
+    ))
 }
 
 /// A cheap fingerprint of the fixture list that does not depend on the time. 32-bit FNV-1a over
@@ -55,12 +72,17 @@ fn iso(ms: i64) -> String {
 
 pub fn run<H: Host + ?Sized>(host: &H, horizon_hours: i64, limit: usize) -> Result<Value> {
     let now_ms = cache::now_ms(host)?;
-    let follows: Vec<Follow> =
-        overview::load_follows(host)?.into_iter().filter(|f| catalog::entry(&f.competition_key).is_some()).collect();
+    let follows: Vec<Follow> = overview::load_follows(host)?
+        .into_iter()
+        .filter(|f| catalog::entry(&f.competition_key).is_some())
+        .collect();
     let (mut games, mut freshness) = (vec![], "fresh");
     if !follows.is_empty() {
         let today = eastern::day_of(now_ms);
-        let days = eastern::days_inclusive(&today, &eastern::add_days(&today, (horizon_hours + 23) / 24));
+        let days = eastern::days_inclusive(
+            &today,
+            &eastern::add_days(&today, (horizon_hours + 23) / 24),
+        );
         let store = Store::load(host, cache::SCOREBOARD)?;
         let (mut reads, mut missing, mut stale) = (0, 0, 0);
         let mut boards: BTreeMap<String, Vec<Value>> = BTreeMap::new();
@@ -113,7 +135,9 @@ pub fn run<H: Host + ?Sized>(host: &H, horizon_hours: i64, limit: usize) -> Resu
             .filter(|game| {
                 let start = followed::instant_ms(text(game, "startsAt")).unwrap_or(i64::MAX);
                 let phase = text(game, "phase");
-                matches!(phase, "live" | "tonight" | "upcoming") && start <= until && (phase == "live" || start >= now_ms)
+                matches!(phase, "live" | "tonight" | "upcoming")
+                    && start <= until
+                    && (phase == "live" || start >= now_ms)
             })
             .collect();
     }
@@ -140,7 +164,11 @@ pub fn run<H: Host + ?Sized>(host: &H, horizon_hours: i64, limit: usize) -> Resu
     let parts: Vec<String> = games
         .iter()
         .map(|g| {
-            ["competitionKey", "id", "startsAt", "phase", "statusDetail"].iter().map(|k| text(g, k)).collect::<Vec<_>>().join("|")
+            ["competitionKey", "id", "startsAt", "phase", "statusDetail"]
+                .iter()
+                .map(|k| text(g, k))
+                .collect::<Vec<_>>()
+                .join("|")
         })
         .collect();
     Ok(json!({

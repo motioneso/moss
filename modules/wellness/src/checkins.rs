@@ -51,13 +51,19 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
     let day = host.call("context", "local-date", "account", json!({}))?;
     let pairs = vec![
         ("feeling_core", json!(data.feeling_core)),
-        ("feeling_secondary", or_null(data.feeling_secondary.flatten())),
+        (
+            "feeling_secondary",
+            or_null(data.feeling_secondary.flatten()),
+        ),
         ("feeling_tertiary", Value::Null),
         ("sensations", json!(data.sensations.unwrap_or_default())),
         ("intensity", or_null(data.intensity.flatten())),
         ("energy", or_null(data.energy.flatten())),
         ("note", or_null(data.note.flatten())),
-        ("identified_via", json!(data.identified_via.as_deref().unwrap_or("wheel"))),
+        (
+            "identified_via",
+            json!(data.identified_via.as_deref().unwrap_or("wheel")),
+        ),
         ("local_date", day["date"].clone()),
         ("timezone_offset", day["offsetMinutes"].clone()),
     ];
@@ -74,7 +80,9 @@ fn parse_since(text: &str) -> Option<DateTime<Utc>> {
     if let Ok(at) = DateTime::parse_from_rfc3339(text) {
         return Some(at.with_timezone(&Utc));
     }
-    NaiveDate::parse_from_str(text, "%Y-%m-%d").ok().map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc())
+    NaiveDate::parse_from_str(text, "%Y-%m-%d")
+        .ok()
+        .map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc())
 }
 
 fn query_text(request: &RouteRequest, name: &str) -> Option<String> {
@@ -101,7 +109,9 @@ pub fn list<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
             _ => return Ok(bad_request("limit must be 1\u{2013}500")),
         },
     };
-    if let Some(Value::Array(_) | Value::Object(_) | Value::Number(_) | Value::Bool(_)) = request.query.get("cursor") {
+    if let Some(Value::Array(_) | Value::Object(_) | Value::Number(_) | Value::Bool(_)) =
+        request.query.get("cursor")
+    {
         return Ok(bad_request("cursor must be a string"));
     }
     let page_start = match query_text(request, "cursor") {
@@ -113,40 +123,78 @@ pub fn list<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
     };
     let mut filters = Vec::new();
     if let Some(at) = &since {
-        filters.push(Filter::Compare { column: "checked_in_at".into(), op: Compare::Ge, value: json!(at) });
+        filters.push(Filter::Compare {
+            column: "checked_in_at".into(),
+            op: Compare::Ge,
+            value: json!(at),
+        });
     }
     if let Some(start) = &page_start {
-        let earlier = Filter::Compare { column: "checked_in_at".into(), op: Compare::Lt, value: json!(start.checked_in_at) };
+        let earlier = Filter::Compare {
+            column: "checked_in_at".into(),
+            op: Compare::Lt,
+            value: json!(start.checked_in_at),
+        };
         let same_moment = Filter::And {
             filters: vec![
                 Filter::eq("checked_in_at", start.checked_in_at.as_str()),
-                Filter::Compare { column: "id".into(), op: Compare::Lt, value: json!(start.id) },
+                Filter::Compare {
+                    column: "id".into(),
+                    op: Compare::Lt,
+                    value: json!(start.id),
+                },
             ],
         };
-        filters.push(Filter::Or { filters: vec![earlier, same_moment] });
+        filters.push(Filter::Or {
+            filters: vec![earlier, same_moment],
+        });
     }
-    let mut query = Query::select(if filters.is_empty() { Filter::All } else { Filter::And { filters } });
+    let mut query = Query::select(if filters.is_empty() {
+        Filter::All
+    } else {
+        Filter::And { filters }
+    });
     query.order = vec![
-        Order { column: "checked_in_at".into(), descending: true },
-        Order { column: "id".into(), descending: true },
+        Order {
+            column: "checked_in_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: true,
+        },
     ];
     query.limit = Some(limit + 1);
     let rows = Client(host).query(CHECKINS, &query)?;
     let page = &rows[..rows.len().min(limit as usize)];
     let next = match (rows.len() > limit as usize, page.last()) {
         (true, Some(last)) => {
-            let id = last["id"].as_str().ok_or_else(|| Error::new("Invalid check-in row"))?;
-            Value::String(cursor::token(&iso_micros(&last["checked_in_at"])?, id, since.as_deref()))
+            let id = last["id"]
+                .as_str()
+                .ok_or_else(|| Error::new("Invalid check-in row"))?;
+            Value::String(cursor::token(
+                &iso_micros(&last["checked_in_at"])?,
+                id,
+                since.as_deref(),
+            ))
         }
         _ => Value::Null,
     };
     let checkins = page.iter().map(dto).collect::<Result<Vec<_>>>()?;
-    Ok(Response::new(200, json!({"checkins": checkins, "nextCursor": next})))
+    Ok(Response::new(
+        200,
+        json!({"checkins": checkins, "nextCursor": next}),
+    ))
 }
 
 /// `PATCH /wellness/checkins/:id`. The third level of the wheel is always cleared.
 pub fn change<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let id = request.params.get("id").map(String::as_str).unwrap_or_default().to_owned();
+    let id = request
+        .params
+        .get("id")
+        .map(String::as_str)
+        .unwrap_or_default()
+        .to_owned();
     let data = match input::checkin(&request.body, false) {
         Ok(parsed) => parsed,
         Err(message) => return Ok(bad_request(message)),
@@ -165,14 +213,30 @@ pub fn change<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
             data.feeling_core
         )));
     }
-    let mut pairs = vec![("feeling_core", json!(data.feeling_core)), ("feeling_tertiary", Value::Null)];
-    if let Some(v) = data.feeling_secondary { pairs.push(("feeling_secondary", or_null(v))); }
-    if let Some(v) = data.sensations { pairs.push(("sensations", json!(v))); }
-    if let Some(v) = data.intensity { pairs.push(("intensity", or_null(v))); }
-    if let Some(v) = data.energy { pairs.push(("energy", or_null(v))); }
-    if let Some(v) = data.note { pairs.push(("note", or_null(v))); }
+    let mut pairs = vec![
+        ("feeling_core", json!(data.feeling_core)),
+        ("feeling_tertiary", Value::Null),
+    ];
+    if let Some(v) = data.feeling_secondary {
+        pairs.push(("feeling_secondary", or_null(v)));
+    }
+    if let Some(v) = data.sensations {
+        pairs.push(("sensations", json!(v)));
+    }
+    if let Some(v) = data.intensity {
+        pairs.push(("intensity", or_null(v)));
+    }
+    if let Some(v) = data.energy {
+        pairs.push(("energy", or_null(v)));
+    }
+    if let Some(v) = data.note {
+        pairs.push(("note", or_null(v)));
+    }
     let row = Client(host)
-        .query(CHECKINS, &Query::update(Filter::eq("id", id.as_str()), values(pairs)))?
+        .query(
+            CHECKINS,
+            &Query::update(Filter::eq("id", id.as_str()), values(pairs)),
+        )?
         .into_iter()
         .next()
         .ok_or_else(|| Error::new("Check-in could not be changed"))?;

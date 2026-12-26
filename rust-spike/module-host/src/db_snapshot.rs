@@ -92,7 +92,9 @@ impl PostgresLifecycle {
                 let meta=tx.query_one("SELECT pg_get_userbyid(relowner),relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid=$1::text::regclass",&[table]).await?;
                 let columns:Vec<String>=tx.query("SELECT attname FROM pg_attribute WHERE attrelid=$1::text::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum",&[table]).await?.iter().map(|r|q(&r.get::<_,String>(0))).collect();
                 let columns=columns.join(",");
-                tx.batch_execute(&format!("CREATE TABLE {schema}.{name} (LIKE {table} INCLUDING ALL)")).await?;
+                // Rows are a recovery copy, not a query surface. Index definitions are
+                // captured below and rebuilt only if recovery is actually needed.
+                tx.batch_execute(&format!("CREATE TABLE {schema}.{name} (LIKE {table} INCLUDING ALL EXCLUDING INDEXES)")).await?;
                 let mut sequences=Vec::new();
                 for row in tx.query("SELECT attname,attidentity::text,pg_get_serial_sequence($1,attname) FROM pg_attribute WHERE attrelid=$1::text::regclass AND attnum>0 AND NOT attisdropped",&[table]).await? {
                     let column:String=row.get(0);let identity:String=row.get(1);
@@ -148,7 +150,7 @@ impl PostgresLifecycle {
             provision_roles(&tx,id).await?;
             for (table,meta) in tables {
                 let name=table_name(table)?;let owner=meta["owner"].as_str().context("Missing table owner")?;
-                ensure!(owner==owner_role(id)||(owner=="jarvis_migration_owner"&&crate::legacy::owns(id,table)),"Snapshot owner mismatch");
+                ensure!(owner==owner_role(id)||crate::legacy::table_owner(id,table,owner),"Snapshot owner mismatch");
                 let columns=meta["columns"].as_str().context("Missing columns")?;
                 tx.batch_execute(&format!("CREATE TABLE {table} (LIKE {schema}.{name} INCLUDING ALL EXCLUDING INDEXES); INSERT INTO {table} ({columns}) OVERRIDING SYSTEM VALUE SELECT {columns} FROM {schema}.{name}; ALTER TABLE {table} OWNER TO {}",q(owner))).await?;
                 for key in meta["keys"].as_array().context("Missing key constraints")? {tx.batch_execute(&format!("ALTER TABLE {table} ADD CONSTRAINT {} {}",q(key["name"].as_str().context("Missing key name")?),key["definition"].as_str().context("Missing key definition")?)).await?;}

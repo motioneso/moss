@@ -117,7 +117,10 @@ pub async fn recall(cx: &DataContext, p: &Value, vector: &str, model: &str) -> R
          LIMIT 100",
         fact = fact_json("f"),
     );
-    let rows = cx.db().query(&sql, &[&vector, &inactive, &stale, &model]).await?;
+    let rows = cx
+        .db()
+        .query(&sql, &[&vector, &inactive, &stale, &model])
+        .await?;
     let mut now_ms = 0.0;
     let mut candidates = Vec::new();
     for row in &rows {
@@ -361,7 +364,13 @@ pub async fn run(cx: &DataContext, request: &Request, vector: Option<&str>) -> R
     let p = &request.parameters;
     match (request.operation.as_str(), request.resource.as_str()) {
         ("get", "memory.recall") => {
-            recall(cx, p, vector.ok_or_else(|| anyhow!("Missing vector"))?, p["model"].as_str().unwrap_or("")).await
+            recall(
+                cx,
+                p,
+                vector.ok_or_else(|| anyhow!("Missing vector"))?,
+                p["model"].as_str().unwrap_or(""),
+            )
+            .await
         }
         ("get", "memory.core") => core(cx, p).await,
         ("set", "memory.entity") => create_entity(cx, p).await,

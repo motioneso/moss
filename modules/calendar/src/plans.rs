@@ -24,6 +24,10 @@ pub struct Create {
     pub source_run_id: Option<String>,
     #[serde(default)]
     pub evening_intent: Value,
+    /// Set only by the automatic day plan. Its run is stored in the caller's open transaction, which
+    /// the lookup below cannot see, and its id comes from the declared dependent, never from a request.
+    #[serde(skip)]
+    pub trusted_source: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -181,11 +185,13 @@ pub fn create(host: &impl Host, input: Create) -> Result<Value> {
         if id.is_empty() {
             return Err(model::invalid("sourceRunId must be an id or null"));
         }
-        let run = host.call("kv", "get", "calendar.briefing-reference", json!({"id":id}))?;
-        if run["run"]["id"] != *id
-            || run["run"]["ownerUserId"] != context(host, "read", "call")?["actorUserId"]
-        {
-            return Err(Error::new(404, "briefing run is not available"));
+        if !input.trusted_source {
+            let run = host.call("kv", "get", "calendar.briefing-reference", json!({"id":id}))?;
+            if run["run"]["id"] != *id
+                || run["run"]["ownerUserId"] != context(host, "read", "call")?["actorUserId"]
+            {
+                return Err(Error::new(404, "briefing run is not available"));
+            }
         }
     }
     let mut q = Query::insert(values(
@@ -313,7 +319,16 @@ pub fn save(host: &impl Host, input: Save) -> Result<Value> {
 /// A block that is already on the calendar. It carries a recorded placement and no pending change.
 fn placed_block(block: &Value) -> Result<Value> {
     let kind = block["kind"].as_str().unwrap_or("");
-    if !["focus", "meeting", "prep", "break", "personal", "unscheduled"].contains(&kind) {
+    if ![
+        "focus",
+        "meeting",
+        "prep",
+        "break",
+        "personal",
+        "unscheduled",
+    ]
+    .contains(&kind)
+    {
         return Err(model::invalid("blocks must carry a known kind"));
     }
     let task = &block["taskId"];
@@ -321,17 +336,22 @@ fn placed_block(block: &Value) -> Result<Value> {
         return Err(model::invalid("blocks.taskId must be a task id or null"));
     }
     let placement = &block["actualPlacement"];
-    let starts = placement["startsAt"].as_str().filter(|s| {
-        chrono::DateTime::parse_from_rfc3339(s).is_ok()
-    });
+    let starts = placement["startsAt"]
+        .as_str()
+        .filter(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok());
     let duration = placement["durationMinutes"].as_f64().filter(|d| *d > 0.0);
     let reference = placement["calendarEventRef"]
         .as_str()
         .filter(|r| !r.trim().is_empty());
     let (Some(starts), Some(duration), Some(reference)) = (starts, duration, reference) else {
-        return Err(model::invalid("placed blocks must carry a recorded placement"));
+        return Err(model::invalid(
+            "placed blocks must carry a recorded placement",
+        ));
     };
-    let title = block["title"].as_str().map(str::trim).filter(|t| !t.is_empty());
+    let title = block["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|t| !t.is_empty());
     Ok(json!({
         "id": block["id"], "kind": kind, "task_id": task, "title": title, "pending_change": Value::Null,
         "actual_placement": {"startsAt": starts, "durationMinutes": duration, "calendarEventRef": reference},
@@ -354,7 +374,9 @@ pub fn append_blocks(
         .map(|(i, b)| {
             if b.get("actualPlacement").is_some_and(|p| !p.is_null()) {
                 if !b["pendingChange"].is_null() && b.get("pendingChange").is_some() {
-                    return Err(model::invalid("placed blocks must not carry a pending change"));
+                    return Err(model::invalid(
+                        "placed blocks must not carry a pending change",
+                    ));
                 }
                 placed_block(b)
             } else {
@@ -363,7 +385,9 @@ pub fn append_blocks(
         })
         .collect::<Result<Vec<_>>>()?;
     if expected_revision == 0 || expected_revision >= i32::MAX as u32 {
-        return Err(model::invalid("expectedRevision must be a positive integer"));
+        return Err(model::invalid(
+            "expectedRevision must be a positive integer",
+        ));
     }
     let current = query(host, PLANS, &Query::select(Filter::eq("id", plan_id)))?
         .into_iter()
@@ -381,7 +405,10 @@ pub fn append_blocks(
         host,
         PLANS,
         &Query::update(
-            both(vec![Filter::eq("id", plan_id), Filter::eq("revision", expected_revision)]),
+            both(vec![
+                Filter::eq("id", plan_id),
+                Filter::eq("revision", expected_revision),
+            ]),
             values(json!({"revision":expected_revision+1,"updated_at":now})),
         ),
     )?;
@@ -390,10 +417,17 @@ pub fn append_blocks(
         .ok_or_else(|| Error::new(409, "day plan changed since it was read"))?
         .clone();
     let stored = blocks(host, plan_id)?;
-    let mut position = stored.iter().filter_map(|b| b["position"].as_i64()).max().map_or(0, |p| p + 1);
+    let mut position = stored
+        .iter()
+        .filter_map(|b| b["position"].as_i64())
+        .max()
+        .map_or(0, |p| p + 1);
     for mut row in rows {
         let id = row["id"].as_str().map(str::to_owned);
-        if id.as_ref().is_some_and(|id| stored.iter().any(|b| b["id"] == id.as_str())) {
+        if id
+            .as_ref()
+            .is_some_and(|id| stored.iter().any(|b| b["id"] == id.as_str()))
+        {
             continue;
         }
         if id.is_none() {
@@ -401,7 +435,10 @@ pub fn append_blocks(
         }
         row["plan_id"] = json!(plan_id);
         row["position"] = json!(position);
-        row.as_object_mut().unwrap().entry("actual_placement").or_insert(Value::Null);
+        row.as_object_mut()
+            .unwrap()
+            .entry("actual_placement")
+            .or_insert(Value::Null);
         position += 1;
         query(host, BLOCKS, &Query::insert(values(row)))?;
     }

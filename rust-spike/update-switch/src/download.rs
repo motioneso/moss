@@ -21,8 +21,14 @@ pub fn http(ca: Option<&Path>) -> Result<Http> {
 }
 fn bytes(http: &Http, url: &str, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    http.get(url)
-        .send()?
+    let response = http.get(url).send()?;
+    let status = response.status().as_u16();
+    // Rate limits and server errors are the feed's trouble, not a failure of this install.
+    ensure!(
+        !(status == 403 || status == 429 || status >= 500),
+        "feed_soft_skip:{status}"
+    );
+    response
         .error_for_status()?
         .take(limit as u64 + 1)
         .read_to_end(&mut bytes)?;

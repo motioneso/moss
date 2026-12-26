@@ -400,6 +400,13 @@ modules untouched.
   like any other package.
 - Which first-party modules are on by default stays as today's manifests say (`lifecycle`).
   Optional ones, such as finance and meals, are bundled but not installed until someone asks.
+- An admin installs an optional bundled module from the catalog screen, under the source name
+  "Included with Moss", with no registry configured. The browser names only the module. The
+  digest, publisher key and signature come from the list compiled into the release, and the
+  cached bytes must match that digest or the install refuses.
+- This path works only on an install whose catalog has never held a registry. Adding a
+  registry, even one later removed, ends it, and the module then installs from the registry
+  after its first refresh.
 
 ### 4.7 Module list file
 

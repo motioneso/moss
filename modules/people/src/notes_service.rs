@@ -15,11 +15,11 @@ use sha2::{Digest, Sha256};
 const RESOURCE: &str = "people-notes";
 const UNAVAILABLE: &str = "People notes folder is unavailable";
 #[cfg(test)]
-#[path = "tests/note_scan/mod.rs"]
-mod tests;
-#[cfg(test)]
 #[path = "tests/create_without_folder/mod.rs"]
 mod create_without_folder_tests;
+#[cfg(test)]
+#[path = "tests/note_scan/mod.rs"]
+mod tests;
 #[derive(Deserialize)]
 struct CurrentNote {
     path: String,

@@ -161,9 +161,14 @@ fn defaults(table: &str, at: &str) -> Value {
         "app.meals_log_estimate_items" => json!({"portion_note":null,"calories_kcal":null,
             "protein_g":null,"carbohydrates_g":null,"fat_g":null,"fiber_g":null,"sugar_g":null,
             "sodium_mg":null,"created_at":at}),
-        "app.meals_swap_choices" => json!({"status":"pending","recipe_id":null,"generation":1,"created_at":at,"updated_at":at}),
-        "app.meals_plans" | "app.meals_plan_days" | "app.meals_planned_meals"
-        | "app.meals_planned_meal_eaters" | "app.meals_recipes"
+        "app.meals_swap_choices" => {
+            json!({"status":"pending","recipe_id":null,"generation":1,"created_at":at,"updated_at":at})
+        }
+        "app.meals_plans"
+        | "app.meals_plan_days"
+        | "app.meals_planned_meals"
+        | "app.meals_planned_meal_eaters"
+        | "app.meals_recipes"
         | "app.meals_recipe_ingredients" => json!({"created_at":at}),
         other => panic!("fake host does not know {other}"),
     }
@@ -258,11 +263,15 @@ impl Host for Fake {
             }
             ("context", "uuid") => return Ok(json!({"id": self.next_id()})),
             ("context", "local-date") => {
-                let at = parameters["instant"].as_str().and_then(moss_meals_module::util::epoch_ms);
+                let at = parameters["instant"]
+                    .as_str()
+                    .and_then(moss_meals_module::util::epoch_ms);
                 let at = at.ok_or_else(|| Error::new("Unreadable instant"))?;
                 let days = parameters["offsetDays"].as_i64().unwrap_or(0);
                 let offset = (self.zone.get())(at);
-                let local = moss_meals_module::moments::iso_from_ms(at + offset * 60_000 + days * 86_400_000);
+                let local = moss_meals_module::moments::iso_from_ms(
+                    at + offset * 60_000 + days * 86_400_000,
+                );
                 return Ok(json!({"date": &local[..10], "offsetMinutes": offset}));
             }
             ("ai", "generate") => {
@@ -275,10 +284,15 @@ impl Host for Fake {
                 if self.queue_refuses.get() {
                     return Err(Error::new("The job queue is unavailable"));
                 }
-                let key = parameters["idempotencyKey"].as_str().unwrap_or_default().to_owned();
-                self.queued
-                    .borrow_mut()
-                    .push((resource.to_owned(), parameters["params"].clone(), key));
+                let key = parameters["idempotencyKey"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                self.queued.borrow_mut().push((
+                    resource.to_owned(),
+                    parameters["params"].clone(),
+                    key,
+                ));
                 return Ok(json!({}));
             }
             ("tools", "run") if !self.tools_refuse.get() => {

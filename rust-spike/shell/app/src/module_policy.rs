@@ -42,7 +42,7 @@ where
     let Some(host) = modules::host(&slot) else {
         return module_admin::say(
             StatusCode::SERVICE_UNAVAILABLE,
-            "Modules are still starting; try again shortly",
+            &crate::modules::starting_message(),
         );
     };
     match tokio::task::spawn_blocking(move || action(host)).await {

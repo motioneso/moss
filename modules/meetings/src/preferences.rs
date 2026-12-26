@@ -13,7 +13,14 @@ pub const KEY_SUMMARIZE: &str = "meetings.summarize-on-stop";
 pub const KEY_TEMPLATE: &str = "meetings.summary-template";
 pub const KEY_LANGUAGE: &str = "meetings.transcript-language";
 pub const KEY_VOCABULARY: &str = "meetings.transcript-vocabulary";
-pub const KEYS: [&str; 6] = [KEY_MODE, KEY_SOURCE, KEY_SUMMARIZE, KEY_TEMPLATE, KEY_LANGUAGE, KEY_VOCABULARY];
+pub const KEYS: [&str; 6] = [
+    KEY_MODE,
+    KEY_SOURCE,
+    KEY_SUMMARIZE,
+    KEY_TEMPLATE,
+    KEY_LANGUAGE,
+    KEY_VOCABULARY,
+];
 
 const MODES: [&str; 3] = ["microphone-only", "selected-app", "computer-audio"];
 const TEMPLATES: [&str; 4] = ["general", "one-to-one", "project-review", "interview"];
@@ -45,7 +52,10 @@ fn invalid_character(c: char) -> bool {
 
 /// Trims, drops blanks and repeats, and keeps the whole list within the speech hint limits.
 pub fn normalize_vocabulary(value: &Value) -> std::result::Result<Vec<String>, VocabularyError> {
-    let items = value.as_array().filter(|a| a.len() <= 100).ok_or(VocabularyError)?;
+    let items = value
+        .as_array()
+        .filter(|a| a.len() <= 100)
+        .ok_or(VocabularyError)?;
     let mut terms: Vec<String> = Vec::new();
     for item in items {
         let text = item.as_str().ok_or(VocabularyError)?;
@@ -67,7 +77,10 @@ pub fn normalize_vocabulary(value: &Value) -> std::result::Result<Vec<String>, V
 }
 
 /// Vocabulary needs a language, as the old app required.
-fn transcription_options(language: &Value, vocabulary: &[String]) -> std::result::Result<(), VocabularyError> {
+fn transcription_options(
+    language: &Value,
+    vocabulary: &[String],
+) -> std::result::Result<(), VocabularyError> {
     if !vocabulary.is_empty() && language.is_null() {
         return Err(VocabularyError);
     }
@@ -137,14 +150,20 @@ fn check_body(body: &Value) -> std::result::Result<(), Failure> {
         return Err("body must NOT have fewer than 1 items".into());
     }
     const ALLOWED: [&str; 6] = [
-        "transcriptVocabulary", "transcriptLanguage", "rememberedSource",
-        "defaultCaptureMode", "summarizeOnStop", "summaryTemplateId",
+        "transcriptVocabulary",
+        "transcriptLanguage",
+        "rememberedSource",
+        "defaultCaptureMode",
+        "summarizeOnStop",
+        "summaryTemplateId",
     ];
     if map.keys().any(|k| !ALLOWED.contains(&k.as_str())) {
         return Err("body must NOT have additional properties".into());
     }
     if let Some(value) = map.get("transcriptVocabulary") {
-        let items = value.as_array().ok_or("body/transcriptVocabulary must be array")?;
+        let items = value
+            .as_array()
+            .ok_or("body/transcriptVocabulary must be array")?;
         if items.len() > 100 {
             return Err("body/transcriptVocabulary must NOT have more than 100 items".into());
         }
@@ -175,7 +194,9 @@ fn check_body(body: &Value) -> std::result::Result<(), Failure> {
         }
     }
     if let Some(value) = map.get("summaryTemplateId") {
-        let text = value.as_str().ok_or("body/summaryTemplateId must be string")?;
+        let text = value
+            .as_str()
+            .ok_or("body/summaryTemplateId must be string")?;
         if !TEMPLATES.contains(&text) {
             return Err(enum_failure("body/summaryTemplateId", false));
         }
@@ -194,19 +215,28 @@ fn check_source(value: &Value) -> std::result::Result<(), Failure> {
             return Err(format!("{AT} must have required property '{name}'"));
         }
     }
-    if map.keys().any(|k| !["deviceId", "microphoneId", "applicationId", "mode"].contains(&k.as_str())) {
+    if map
+        .keys()
+        .any(|k| !["deviceId", "microphoneId", "applicationId", "mode"].contains(&k.as_str()))
+    {
         return Err(format!("{AT} must NOT have additional properties"));
     }
-    let device = map["deviceId"].as_str().ok_or(format!("{AT}/deviceId must be string"))?;
+    let device = map["deviceId"]
+        .as_str()
+        .ok_or(format!("{AT}/deviceId must be string"))?;
     if !is_uuid(device) {
         return Err(format!("{AT}/deviceId must match format \"uuid\""));
     }
     for name in ["microphoneId", "applicationId"] {
         if let Some(value) = map.get(name) {
-            let text = value.as_str().ok_or(format!("{AT}/{name} must be string"))?;
+            let text = value
+                .as_str()
+                .ok_or(format!("{AT}/{name} must be string"))?;
             let n = text.chars().count();
             if n > 256 {
-                return Err(format!("{AT}/{name} must NOT have more than 256 characters"));
+                return Err(format!(
+                    "{AT}/{name} must NOT have more than 256 characters"
+                ));
             }
             if n < 1 {
                 return Err(format!("{AT}/{name} must NOT have fewer than 1 characters"));
@@ -214,7 +244,9 @@ fn check_source(value: &Value) -> std::result::Result<(), Failure> {
         }
     }
     if mode(&map["mode"]).is_none() {
-        return Err(format!("{AT}/mode must be equal to one of the allowed values"));
+        return Err(format!(
+            "{AT}/mode must be equal to one of the allowed values"
+        ));
     }
     Ok(())
 }
@@ -241,18 +273,28 @@ pub fn put(host: &(impl Host + ?Sized), body: &Value) -> Result<Response> {
     let vocabulary = match input.get("transcriptVocabulary") {
         None => now["transcriptVocabulary"]
             .as_array()
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
             .unwrap_or_default(),
         Some(value) => match normalize_vocabulary(value) {
             Ok(terms) => terms,
             Err(_) => return Ok(code("meeting_vocabulary_invalid")),
         },
     };
-    let language = input.get("transcriptLanguage").cloned().unwrap_or_else(|| now["transcriptLanguage"].clone());
+    let language = input
+        .get("transcriptLanguage")
+        .cloned()
+        .unwrap_or_else(|| now["transcriptLanguage"].clone());
     let default_mode = match input.get("defaultCaptureMode") {
         None => now["defaultCaptureMode"].clone(),
         Some(value) if !value.is_null() => value.clone(),
-        Some(_) => source.get("mode").cloned().unwrap_or(json!("computer-audio")),
+        Some(_) => source
+            .get("mode")
+            .cloned()
+            .unwrap_or(json!("computer-audio")),
     };
     let next = json!({
         "transcriptVocabulary": vocabulary,
@@ -285,6 +327,10 @@ pub fn put(host: &(impl Host + ?Sized), body: &Value) -> Result<Response> {
 
 /// Body fields the preferences route accepts.
 pub const FIELDS: [&str; 6] = [
-    "transcriptVocabulary", "transcriptLanguage", "rememberedSource",
-    "defaultCaptureMode", "summarizeOnStop", "summaryTemplateId",
+    "transcriptVocabulary",
+    "transcriptLanguage",
+    "rememberedSource",
+    "defaultCaptureMode",
+    "summarizeOnStop",
+    "summaryTemplateId",
 ];

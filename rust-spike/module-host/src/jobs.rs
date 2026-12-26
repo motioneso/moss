@@ -3,6 +3,7 @@ use crate::{
     manifest::{Manifest, ParameterKind},
     runtime::{CallScope, Ports, Request},
     store::Installer,
+    worker::{classify_call_error, PassErrorKind, PassFailure},
 };
 use anyhow::{ensure, Context, Result};
 use moss_platform_contracts::{Actor, ParamSchema, QueueSpec};
@@ -17,6 +18,12 @@ use tokio::runtime::Runtime;
 pub const MIGRATION: &str = include_str!("../sql/0003_queue_join.sql");
 /// The queue tables the module host needs, for installers that prepare a database.
 pub const QUEUE_MIGRATION: &str = moss_platform_jobs::MIGRATION;
+/// Adds finished-job retention to a queue table made before it existed. Safe to repeat.
+pub const QUEUE_RETENTION_MIGRATION: &str = moss_platform_jobs::RETENTION_MIGRATION;
+/// Adds the cancelled job state to a queue table made before it existed. Safe to repeat.
+pub const QUEUE_CANCELLED_MIGRATION: &str = moss_platform_jobs::CANCELLED_MIGRATION;
+/// Adds expiry of never-started rows to a queue table made before it existed. Safe to repeat.
+pub const QUEUE_EXPIRY_MIGRATION: &str = moss_platform_jobs::EXPIRY_MIGRATION;
 pub fn module_key(id: &str) -> String {
     format!("m-{}", &crate::trust::digest(id.as_bytes())[..32])
 }
@@ -63,9 +70,14 @@ pub fn specs(manifest: &Manifest) -> Vec<QueueSpec> {
                         .collect(),
                 }),
                 retry_limit: manifest.job_retries.get(name).copied().unwrap_or(3),
-                retry_delay_seconds: 10,
-                retry_backoff: true,
+                retry_delay_seconds: manifest.job_retry_delays.get(name).copied().unwrap_or(10),
+                retry_backoff: !manifest.job_fixed_retry_delays.contains(name),
                 lease_seconds: 60,
+                retention_seconds: manifest
+                    .job_retentions
+                    .get(name)
+                    .copied()
+                    .unwrap_or(moss_platform_contracts::DEFAULT_RETENTION_SECONDS),
             }
         })
         .collect()
@@ -81,6 +93,12 @@ pub struct JobPorts {
     next: Arc<dyn Ports>,
 }
 impl JobPorts {
+    pub(crate) fn runtime(&self) -> &Runtime {
+        &self.runtime
+    }
+    pub(crate) fn app(&self) -> &Database {
+        &self.app
+    }
     pub fn new(producer: Secret, app: Database, next: Arc<dyn Ports>) -> Result<Self> {
         Ok(Self {
             runtime: Runtime::new()?,
@@ -95,7 +113,12 @@ impl JobPorts {
 fn schedule_id(scope: &CallScope, queue: &str, key: &str) -> uuid::Uuid {
     use sha2::Digest;
     let mut hash = sha2::Sha256::new();
-    for part in [module_key(&scope.module().id).as_str(), &scope.access().actor_user_id().to_string(), queue, key] {
+    for part in [
+        module_key(&scope.module().id).as_str(),
+        &scope.access().actor_user_id().to_string(),
+        queue,
+        key,
+    ] {
         hash.update((part.len() as u64).to_be_bytes());
         hash.update(part.as_bytes());
     }
@@ -201,7 +224,7 @@ impl Ports for JobPorts {
                 "cancel"=> {
                     let id:uuid::Uuid=request.parameters["id"].as_str().context("Job id required")?.parse()?;
                     let cx=DataContext::open(&self.app,scope.access()).await.map_err(|_|anyhow::anyhow!("Cannot open the job context"))?;
-                    let changed=cx.db().execute("UPDATE moss_queue.jobs SET state='failed',lease_token=NULL,lease_until=NULL WHERE id=$1 AND queue=$2 AND state='pending'",&[&id,&spec.name]).await?;
+                    let changed=cx.db().execute("UPDATE moss_queue.jobs SET state='cancelled',lease_token=NULL,lease_until=NULL WHERE id=$1 AND queue=$2 AND state='pending'",&[&id,&spec.name]).await?;
                     cx.commit().await.map_err(|_|anyhow::anyhow!("Cannot commit cancellation"))?;
                     Ok(json!({"cancelled":changed==1}))
                 }
@@ -211,57 +234,183 @@ impl Ports for JobPorts {
     }
 }
 impl Installer {
+    /// Enqueues a single module job from host-side background services (such as the IMAP IDLE
+    /// watcher). Uses the active installed manifest so parameters are validated against the
+    /// module's declared schema (metadata-only, never secrets or private content).
+    /// Must be called from a blocking thread (not directly on an async worker thread), matching
+    /// `run_job`.
+    pub fn enqueue_module_job(
+        &self,
+        producer: &Secret,
+        module_id: &str,
+        queue_name: &str,
+        actor_user_id: uuid::Uuid,
+        params: Value,
+    ) -> Result<Option<uuid::Uuid>> {
+        let manifest = {
+            let state = self.catalog.load()?;
+            let installed = state
+                .installed
+                .get(module_id)
+                .context("Module is not installed")?;
+            ensure!(!installed.is_blocked(), "Module is blocked");
+            installed.manifest.clone()
+        };
+        crate::runtime::authorize_job(&manifest, queue_name, &params)?;
+        let full_name = format!("{}.{queue_name}", module_key(&manifest.id));
+        let spec = specs(&manifest)
+            .into_iter()
+            .find(|s| s.name == full_name)
+            .context("Unknown module queue")?;
+        let runtime = Runtime::new()?;
+        let id = runtime.block_on(async {
+            let queue =
+                Queue::connect(producer.expose_secret(), Role::Producer, vec![spec.clone()])
+                    .await?;
+            let payload = json!({
+                "actorUserId": actor_user_id,
+                "moduleId": module_key(&manifest.id),
+                "manifestHash": manifest_hash(&manifest),
+                "jobKind": spec.name,
+                "params": params,
+            });
+            queue
+                .enqueue(
+                    Actor::from_authenticated_session(actor_user_id, uuid::Uuid::new_v4()),
+                    &spec.name,
+                    payload,
+                    uuid::Uuid::new_v4(),
+                    chrono::Utc::now(),
+                )
+                .await
+        })?;
+        Ok(id)
+    }
+
     /// Run on a bounded blocking executor. The read fence covers claim through completion,
     /// so an upgrade waits for this invocation, including its Phase 2b lease update.
     pub fn run_job(&self, worker: &Secret) -> Result<bool> {
         let _fence = self
             .fence
             .read()
-            .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(false)?;
-        ensure!(
-            !self.root.path().join("operation.json").exists(),
-            "Recovery is pending"
-        );
-        let state = self.catalog.load()?;
+            .map_err(|_| anyhow::anyhow!("Module changes are busy"))
+            .context(PassFailure::host(PassErrorKind::HostBusy))?;
+        let _disk = self
+            .disk_lock(false)
+            .context(PassFailure::host(PassErrorKind::HostBusy))?;
+        if self.root.path().join("operation.json").exists() {
+            return Err(anyhow::anyhow!("Recovery is pending")
+                .context(PassFailure::host(PassErrorKind::RecoveryPending)));
+        }
+        let state = self
+            .catalog
+            .load()
+            .context(PassFailure::host(PassErrorKind::CatalogLoad))?;
+        let warm = self
+            .warm
+            .read()
+            .map_err(|_| anyhow::anyhow!("Warm-up state is busy"))
+            .context(PassFailure::host(PassErrorKind::HostBusy))?
+            .clone();
+        let deps: crate::warmup::Dependencies = state
+            .installed
+            .values()
+            .filter(|m| !m.is_blocked())
+            .map(|m| {
+                let calls = m
+                    .manifest
+                    .requires
+                    .keys()
+                    .chain(m.manifest.optional_requires.keys())
+                    .filter(|id| state.installed.get(*id).is_some_and(|d| !d.is_blocked()))
+                    .cloned()
+                    .collect();
+                (m.manifest.id.clone(), calls)
+            })
+            .collect();
+        // While start-up compilation runs, only modules already compiled get jobs.
         let declarations: Vec<_> = state
             .installed
             .values()
             .filter(|m| !m.is_blocked())
+            .filter(|m| crate::warmup::ready(&deps, warm.as_ref(), &m.manifest.id))
             .flat_map(|m| specs(&m.manifest))
             .collect();
-        let runtime = Runtime::new()?;
-        let queue = runtime.block_on(Queue::connect(
-            worker.expose_secret(),
-            Role::Worker,
-            declarations,
-        ))?;
+        let runtime = Runtime::new().context(PassFailure::host(PassErrorKind::RuntimeInit))?;
+        let queue = runtime
+            .block_on(Queue::connect(
+                worker.expose_secret(),
+                Role::Worker,
+                declarations,
+            ))
+            .context(PassFailure::host(PassErrorKind::QueueConnect))?;
         // Scheduling belongs to the server worker, not a connected desktop page. Use the
         // same active declarations and database fences for ticking and claiming work.
-        runtime.block_on(queue.tick())?;
-        let Some(job) = runtime.block_on(queue.claim())? else {
+        runtime
+            .block_on(queue.tick())
+            .context(PassFailure::host(PassErrorKind::QueueTick))?;
+        // Finished rows past their retention go first; a failed sweep never blocks the job.
+        let _ = runtime.block_on(queue.sweep_finished());
+        // Paused modules' rows are hidden from the worker role, so the host clears them itself.
+        let _ = self.lifecycle.sweep_paused_jobs();
+        let Some(job) = runtime
+            .block_on(queue.claim())
+            .context(PassFailure::host(PassErrorKind::QueueClaim))?
+        else {
             return Ok(false);
         };
-        let envelope = serde_json::to_value(&job.metadata)?;
+        let envelope = serde_json::to_value(&job.metadata)
+            .context(PassFailure::host(PassErrorKind::InvalidJobEnvelope))?;
         let module = state
             .installed
             .values()
             .find(|m| module_key(&m.manifest.id) == envelope["moduleId"].as_str().unwrap_or(""))
-            .context("The job's module is not active")?;
+            .context("The job's module is not active")
+            .context(PassFailure::host(PassErrorKind::ModuleInactive))?;
+        let module_id = &module.manifest.id;
+        let module_prefix = format!("{}.", module_key(module_id));
+        let raw_local = job.metadata.job_kind().strip_prefix(&module_prefix);
+        let declared_job = raw_local
+            .and_then(|local| module.manifest.jobs.get_key_value(local))
+            .map(|(name, _)| name.as_str());
+        let reached = std::cell::Cell::new(false);
+        // The turn's start, in microseconds since the epoch, so a module can tell whether it took
+        // a claim during the turn that failed.
+        let turn_started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_micros() as u64);
         let result = (|| {
-            ensure!(
-                envelope["manifestHash"] == manifest_hash(&module.manifest),
-                "The queued module version changed"
-            );
+            if envelope["manifestHash"] != manifest_hash(&module.manifest) {
+                return Err(
+                    anyhow::anyhow!("The queued module version changed").context(
+                        PassFailure::for_module(
+                            module_id,
+                            declared_job,
+                            PassErrorKind::VersionChanged,
+                        ),
+                    ),
+                );
+            }
             let params = job.metadata.params().cloned().unwrap_or_else(|| json!({}));
-            let local = job
-                .metadata
-                .job_kind()
-                .strip_prefix(&format!("{}.", module_key(&module.manifest.id)))
-                .context("Unknown module queue")?;
-            crate::runtime::authorize_job(&module.manifest, local, &params)?;
+            let local =
+                raw_local
+                    .context("Unknown module queue")
+                    .context(PassFailure::for_module(
+                        module_id,
+                        None,
+                        PassErrorKind::UnknownQueue,
+                    ))?;
+            crate::runtime::authorize_job(&module.manifest, local, &params).map_err(|err| {
+                let kind = if declared_job.is_some() {
+                    PassErrorKind::UnauthorizedJob
+                } else {
+                    PassErrorKind::UnknownQueue
+                };
+                err.context(PassFailure::for_module(module_id, declared_job, kind))
+            })?;
+            reached.set(true);
             self.call_unfenced(
-                &module.manifest.id,
+                module_id,
                 access_context::AccessContext::new(
                     job.actor.user_id(),
                     job.actor.request_id().to_string(),
@@ -270,8 +419,49 @@ impl Installer {
                 &json!({"queue":local,"parameters":params}).to_string(),
             )
             .map(|_| ())
+            .map_err(|err| {
+                let kind = classify_call_error(&err);
+                err.context(PassFailure::for_module(module_id, declared_job, kind))
+            })
         })();
-        runtime.block_on(queue.finish(&job, result.is_ok()))?;
+        // A failed attempt rolls back its own writes. A module that asked for a notice gets one
+        // more call, committed on its own, carrying only the error code the module chose.
+        if let Err(error) = &result {
+            let local =
+                raw_local.filter(|local| module.manifest.job_failure_notices.contains(*local));
+            let code = error
+                .downcast_ref::<crate::runtime::PublicModuleError>()
+                .map(|public| public.0.code.as_str())
+                .filter(|code| {
+                    code.len() <= 64
+                        && code
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                })
+                // A fault inside the module's own call that it never reported (a trap, or a database
+                // error in another module's call) gets a host-chosen code. Faults before the call
+                // (version mismatch, refused parameters) get no notice.
+                .or(reached.get().then_some("HostError"));
+            if let (Some(local), Some(code)) = (local, code) {
+                let params = job.metadata.params().cloned().unwrap_or_else(|| json!({}));
+                let _ = self.call_unfenced(
+                    module_id,
+                    access_context::AccessContext::new(
+                        job.actor.user_id(),
+                        job.actor.request_id().to_string(),
+                    ),
+                    "job-failed",
+                    &json!({"queue":local,"parameters":params,"error":code,"turnStartedMicros":turn_started}).to_string(),
+                );
+            }
+        }
+        runtime
+            .block_on(queue.finish(&job, result.is_ok()))
+            .context(PassFailure::for_module(
+                module_id,
+                declared_job,
+                PassErrorKind::QueueFinish,
+            ))?;
         result?;
         Ok(true)
     }
@@ -285,6 +475,22 @@ pub(crate) async fn reconcile(
     installed: Option<&crate::store::Installed>,
 ) -> Result<()> {
     let key = module_key(id);
+    if installed.is_none() {
+        // A module that is not installed owns no queue. Every row of its queues goes, in any
+        // state, as the old app's queue deletion did. The worker role cannot see these rows
+        // because the module stays paused, so only this privileged connection can clear them.
+        db.execute(
+            "DELETE FROM moss_queue.schedules WHERE payload->>'moduleId'=$1",
+            &[&key],
+        )
+        .await?;
+        db.execute(
+            "DELETE FROM moss_queue.jobs WHERE payload->>'moduleId'=$1",
+            &[&key],
+        )
+        .await?;
+        return Ok(());
+    }
     for (table, pending) in [
         ("moss_queue.jobs", "state='pending'"),
         ("moss_queue.schedules", "disabled_reason IS NULL"),

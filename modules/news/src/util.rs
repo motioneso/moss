@@ -19,9 +19,13 @@ pub fn values(pairs: Vec<(&str, Value)>) -> BTreeMap<String, Value> {
 
 /// Database timestamps become the `toISOString` form the old app returned.
 pub fn iso(value: &Value) -> Result<String> {
-    let text = value.as_str().ok_or_else(|| Error::new("Invalid news row"))?;
+    let text = value
+        .as_str()
+        .ok_or_else(|| Error::new("Invalid news row"))?;
     let at = DateTime::parse_from_rfc3339(text).map_err(|_| Error::new("Invalid news row"))?;
-    Ok(at.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Millis, true))
+    Ok(at
+        .with_timezone(&Utc)
+        .to_rfc3339_opts(SecondsFormat::Millis, true))
 }
 
 pub fn iso_or_null(value: &Value) -> Result<Value> {
@@ -35,7 +39,10 @@ pub fn iso_or_null(value: &Value) -> Result<Value> {
 pub fn is_uuid(text: &str) -> bool {
     let groups: Vec<&str> = text.split('-').collect();
     groups.len() == 5
-        && groups.iter().zip([8, 4, 4, 4, 12]).all(|(g, n)| g.len() == n && g.bytes().all(|b| b.is_ascii_hexdigit()))
+        && groups
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(g, n)| g.len() == n && g.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// `String.prototype.trim`: whitespace plus the byte order mark.
@@ -45,7 +52,11 @@ pub fn js_trim(text: &str) -> &str {
 
 /// The `:id` of a route, or the refusal the old route schema gave.
 pub fn id_param(request: &moss_module_sdk::RouteRequest) -> std::result::Result<&str, Response> {
-    let id = request.params.get("id").map(String::as_str).unwrap_or_default();
+    let id = request
+        .params
+        .get("id")
+        .map(String::as_str)
+        .unwrap_or_default();
     if is_uuid(id) {
         Ok(id)
     } else {
@@ -71,5 +82,8 @@ pub fn now<H: moss_module_sdk::Host + ?Sized>(host: &H) -> Result<DateTime<Utc>>
 /// A new random id from the host.
 pub fn new_id<H: moss_module_sdk::Host + ?Sized>(host: &H) -> Result<String> {
     let made = host.call("context", "uuid", "new", json!({}))?;
-    made["id"].as_str().map(str::to_owned).ok_or_else(|| Error::new("Invalid host id"))
+    made["id"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::new("Invalid host id"))
 }

@@ -25,12 +25,13 @@ pub fn manifest() -> Result<Manifest> {
 /// The shipped manifest without write tools, sync job and sync route. Pairs with the
 /// read-only guest build that fixtures use to prove those paths stay closed.
 pub fn read_only_manifest() -> Result<Manifest> {
-    const WRITE_OPERATIONS: [&str; 5] = [
+    const WRITE_OPERATIONS: [&str; 6] = [
         "notes.compare-write",
         "notes.remove",
         "index.sync-open",
         "index.sync-file",
         "index.sync-cleanup",
+        "folder.record-sync",
     ];
     let mut manifest = manifest()?;
     manifest.tools.retain(|name, _| name == "notes.search");
@@ -114,4 +115,28 @@ pub fn package_files(root: &Path, component: Vec<u8>) -> Result<BTreeMap<String,
         std::fs::read(root.join("rust-spike/module-ui/web/guest-bridge.mjs"))?,
     );
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vault_operations(manifest: &Manifest) -> Vec<String> {
+        manifest
+            .capabilities
+            .iter()
+            .filter(|c| c.port == "vault")
+            .flat_map(|c| c.operations.iter().cloned())
+            .collect()
+    }
+
+    /// The sync worker saves its outcome through this operation, so the shipped
+    /// manifest must declare it or every last-sync status write is refused.
+    #[test]
+    fn shipped_manifest_lets_the_sync_worker_record_its_outcome() {
+        let shipped = vault_operations(&manifest().unwrap());
+        assert!(shipped.iter().any(|o| o == "folder.record-sync"));
+        let read_only = vault_operations(&read_only_manifest().unwrap());
+        assert!(!read_only.iter().any(|o| o == "folder.record-sync"));
+    }
 }

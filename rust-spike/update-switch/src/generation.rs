@@ -69,6 +69,8 @@ impl Generation {
             "service.pid",
             "service.lock",
             "server.log",
+            "server.log.1",
+            "server.log.2",
         ] {
             let _ = fs::remove_file(self.staged.join(name));
         }

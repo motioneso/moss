@@ -19,8 +19,15 @@ pub const MAX_NOTES_BYTES: usize = 4000;
 pub const MAX_BATCH: usize = 200;
 
 /// The fields a writer may change. The write revision is a hash of these.
-const REVISION_FIELDS: [&str; 7] =
-    ["category_id", "categorized_by", "review_state", "notes", "splits", "split_revision", "amount_cents"];
+const REVISION_FIELDS: [&str; 7] = [
+    "category_id",
+    "categorized_by",
+    "review_state",
+    "notes",
+    "splits",
+    "split_revision",
+    "amount_cents",
+];
 
 pub(crate) fn write_revision(row: &Value) -> String {
     text::revision(row, &REVISION_FIELDS)
@@ -28,9 +35,16 @@ pub(crate) fn write_revision(row: &Value) -> String {
 
 pub(crate) fn same(column: &str, value: &Value) -> Filter {
     if value.is_null() {
-        Filter::Null { column: column.into(), not: false }
+        Filter::Null {
+            column: column.into(),
+            not: false,
+        }
     } else {
-        Filter::Compare { column: column.into(), op: Compare::Eq, value: value.clone() }
+        Filter::Compare {
+            column: column.into(),
+            op: Compare::Eq,
+            value: value.clone(),
+        }
     }
 }
 
@@ -44,7 +58,12 @@ pub(crate) fn splits_of(row: &Value) -> Vec<(String, i64)> {
         .map(|parts| {
             parts
                 .iter()
-                .map(|p| (p["categoryId"].as_str().unwrap_or("").to_owned(), p["amountCents"].as_i64().unwrap_or(0)))
+                .map(|p| {
+                    (
+                        p["categoryId"].as_str().unwrap_or("").to_owned(),
+                        p["amountCents"].as_i64().unwrap_or(0),
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -52,7 +71,8 @@ pub(crate) fn splits_of(row: &Value) -> Vec<(String, i64)> {
 
 pub(crate) fn split_balanced(row: &Value) -> bool {
     let parts = splits_of(row);
-    !parts.is_empty() && parts.iter().map(|p| p.1).sum::<i64>() == row["amount_cents"].as_i64().unwrap_or(0)
+    !parts.is_empty()
+        && parts.iter().map(|p| p.1).sum::<i64>() == row["amount_cents"].as_i64().unwrap_or(0)
 }
 
 fn needs_look(row: &Value) -> bool {
@@ -77,9 +97,20 @@ fn view(row: &Value) -> Value {
 }
 
 fn duplicate_key(row: &Value) -> String {
-    let name = row["merchant"].as_str().filter(|m| !m.is_empty()).or(row["name"].as_str()).unwrap_or("");
-    let lowered = name.trim().split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-    format!("{}|{}|{}|{}|{}", row["account_id"], row["iso_currency"], row["date"], row["amount_cents"], lowered)
+    let name = row["merchant"]
+        .as_str()
+        .filter(|m| !m.is_empty())
+        .or(row["name"].as_str())
+        .unwrap_or("");
+    let lowered = name
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    format!(
+        "{}|{}|{}|{}|{}",
+        row["account_id"], row["iso_currency"], row["date"], row["amount_cents"], lowered
+    )
 }
 
 fn read_month(input: &Map<String, Value>, today: &str) -> std::result::Result<String, Refusal> {
@@ -109,10 +140,18 @@ fn limit(input: &Map<String, Value>) -> std::result::Result<usize, Refusal> {
         Some(Value::String(s)) => s.parse::<i64>().map_err(|_| bad())?,
         _ => return Err(bad()),
     };
-    if (1..=MAX_LIMIT as i64).contains(&n) { Ok(n as usize) } else { Err(bad()) }
+    if (1..=MAX_LIMIT as i64).contains(&n) {
+        Ok(n as usize)
+    } else {
+        Err(bad())
+    }
 }
 
-fn choice(input: &Map<String, Value>, key: &str, allowed: &[&str]) -> std::result::Result<Option<String>, Refusal> {
+fn choice(
+    input: &Map<String, Value>,
+    key: &str,
+    allowed: &[&str],
+) -> std::result::Result<Option<String>, Refusal> {
     match input::string(input, key, false, None)? {
         None => Ok(None),
         Some(v) if allowed.contains(&v.as_str()) => Ok(Some(v)),
@@ -136,15 +175,36 @@ pub fn query<H: Host + ?Sized>(host: &H, params: &Value) -> Result<Outcome> {
     let needs_look_only = ask!(flag(input, "needsLookOnly"));
     let posting = ask!(choice(input, "postingState", &["pending", "posted"]));
     let direction = ask!(choice(input, "direction", &["inflow", "outflow"]));
-    let ledger = ask!(choice(input, "ledgerState", &["cleared", "uncleared", "reconciled"]));
+    let ledger = ask!(choice(
+        input,
+        "ledgerState",
+        &["cleared", "uncleared", "reconciled"]
+    ));
     let limit = ask!(limit(input));
 
     let (start, next) = month_window(&month);
     let mut select = Query::select(and(vec![
-        Filter::Compare { column: "date".into(), op: Compare::Ge, value: json!(start) },
-        Filter::Compare { column: "date".into(), op: Compare::Lt, value: json!(next) },
+        Filter::Compare {
+            column: "date".into(),
+            op: Compare::Ge,
+            value: json!(start),
+        },
+        Filter::Compare {
+            column: "date".into(),
+            op: Compare::Lt,
+            value: json!(next),
+        },
     ]));
-    select.order = vec![Order { column: "date".into(), descending: true }, Order { column: "id".into(), descending: false }];
+    select.order = vec![
+        Order {
+            column: "date".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
+    ];
     let mut rows = Client(host).query(TRANSACTIONS, &select)?;
 
     let mut groups: std::collections::BTreeMap<String, usize> = Default::default();
@@ -154,21 +214,42 @@ pub fn query<H: Host + ?Sized>(host: &H, params: &Value) -> Result<Outcome> {
     // Household rows join the month before the filters run. They never count as duplicates or
     // as needing a look, because they belong to someone else's books.
     rows.extend(crate::shared::month_rows(host, &start, &next)?);
-    rows.sort_by(|a, b| b["date"].as_str().cmp(&a["date"].as_str()).then(a["id"].as_str().cmp(&b["id"].as_str())));
-    let dup = |r: &Value| if crate::shared::is_shared(r) { 0 } else { groups.get(&duplicate_key(r)).copied().unwrap_or(0) };
+    rows.sort_by(|a, b| {
+        b["date"]
+            .as_str()
+            .cmp(&a["date"].as_str())
+            .then(a["id"].as_str().cmp(&b["id"].as_str()))
+    });
+    let dup = |r: &Value| {
+        if crate::shared::is_shared(r) {
+            0
+        } else {
+            groups.get(&duplicate_key(r)).copied().unwrap_or(0)
+        }
+    };
     rows.retain(|r| {
         let parts = splits_of(r);
         account.as_deref().is_none_or(|a| r["account_id"] == a)
             && transaction.as_deref().is_none_or(|t| r["id"] == t)
-            && category.as_deref().is_none_or(|c| r["category_id"] == c || parts.iter().any(|p| p.0 == c))
+            && category
+                .as_deref()
+                .is_none_or(|c| r["category_id"] == c || parts.iter().any(|p| p.0 == c))
             && search.as_deref().is_none_or(|s| {
-                ["name", "merchant", "notes"].iter().any(|k| r[*k].as_str().is_some_and(|t| t.to_lowercase().contains(s)))
+                ["name", "merchant", "notes"]
+                    .iter()
+                    .any(|k| r[*k].as_str().is_some_and(|t| t.to_lowercase().contains(s)))
             })
             && (!pending_only || r["pending"] == true)
-            && posting.as_deref().is_none_or(|p| (r["pending"] == true) == (p == "pending"))
+            && posting
+                .as_deref()
+                .is_none_or(|p| (r["pending"] == true) == (p == "pending"))
             && direction.as_deref().is_none_or(|d| {
                 let cents = r["amount_cents"].as_i64().unwrap_or(0);
-                if d == "inflow" { cents < 0 } else { cents > 0 }
+                if d == "inflow" {
+                    cents < 0
+                } else {
+                    cents > 0
+                }
             })
             && ledger.as_deref().is_none_or(|state| {
                 if r["source"] != "manual" || r["pending"] == true {
@@ -213,11 +294,16 @@ pub fn query<H: Host + ?Sized>(host: &H, params: &Value) -> Result<Outcome> {
 }
 
 fn accounts_categories<H: Host + ?Sized>(host: &H) -> Result<Vec<Value>> {
-    Ok(crate::accounts::categories(host)?.into_iter().map(|c| json!({"id":c.id,"name":c.name})).collect())
+    Ok(crate::accounts::categories(host)?
+        .into_iter()
+        .map(|c| json!({"id":c.id,"name":c.name}))
+        .collect())
 }
 
 pub(crate) fn live_category<H: Host + ?Sized>(host: &H, id: &str) -> Result<bool> {
-    Ok(crate::accounts::categories(host)?.iter().any(|c| c.id == id))
+    Ok(crate::accounts::categories(host)?
+        .iter()
+        .any(|c| c.id == id))
 }
 
 /// Normalized payees of every merchant the person has already confirmed a category for.
@@ -226,10 +312,18 @@ pub(crate) fn seen_payees<H: Host + ?Sized>(host: &H) -> Result<BTreeSet<String>
         TRANSACTIONS,
         &Query::select(and(vec![
             Filter::eq("review_state", "confirmed"),
-            Filter::Null { column: "category_id".into(), not: true },
+            Filter::Null {
+                column: "category_id".into(),
+                not: true,
+            },
         ])),
     )?;
-    Ok(rows.iter().filter_map(|r| r["name"].as_str()).map(normalize_payee).filter(|p| !p.is_empty()).collect())
+    Ok(rows
+        .iter()
+        .filter_map(|r| r["name"].as_str())
+        .map(normalize_payee)
+        .filter(|p| !p.is_empty())
+        .collect())
 }
 
 fn bad_category() -> Refusal {
@@ -266,7 +360,11 @@ pub struct Apply<'a> {
 
 /// Sets the category on one unsplit, unlinked row and confirms it. Returns whether the category
 /// changed. Writes nothing when it refuses.
-pub(crate) fn apply_category<H: Host + ?Sized>(host: &H, a: &Apply, log_unchanged: bool) -> Result<std::result::Result<bool, Refusal>> {
+pub(crate) fn apply_category<H: Host + ?Sized>(
+    host: &H,
+    a: &Apply,
+    log_unchanged: bool,
+) -> Result<std::result::Result<bool, Refusal>> {
     let row = match check_category(host, a)? {
         Ok(row) => row,
         Err(refusal) => return Ok(Err(refusal)),
@@ -275,48 +373,98 @@ pub(crate) fn apply_category<H: Host + ?Sized>(host: &H, a: &Apply, log_unchange
 }
 
 /// Every refusal `apply_category` can give before it writes. Writes nothing.
-fn check_category<H: Host + ?Sized>(host: &H, a: &Apply) -> Result<std::result::Result<Value, Refusal>> {
-    let Some(row) = first(host, TRANSACTIONS, and(vec![Filter::eq("id", a.id), Filter::eq("account_id", a.account_id)]))? else {
+fn check_category<H: Host + ?Sized>(
+    host: &H,
+    a: &Apply,
+) -> Result<std::result::Result<Value, Refusal>> {
+    let Some(row) = first(
+        host,
+        TRANSACTIONS,
+        and(vec![
+            Filter::eq("id", a.id),
+            Filter::eq("account_id", a.account_id),
+        ]),
+    )?
+    else {
         return Ok(Err(not_found()));
     };
     if month_of(&row) != a.month {
         return Ok(Err(not_found()));
     }
     if !row["transfer_id"].is_null() {
-        return Ok(Err(refuse("linked_transfer", "Linked transfers are managed from the transfer")));
+        return Ok(Err(refuse(
+            "linked_transfer",
+            "Linked transfers are managed from the transfer",
+        )));
     }
     if !splits_of(&row).is_empty() {
-        return Ok(Err(refuse("split_transaction", "Change the split instead of the category")));
+        return Ok(Err(refuse(
+            "split_transaction",
+            "Change the split instead of the category",
+        )));
     }
     if !live_category(host, a.category)? {
         return Ok(Err(bad_category()));
     }
     if let Some(cents) = a.amount_cents {
         if row["amount_cents"] != json!(cents) {
-            return Ok(Err(refuse("amount_mismatch", "The amount no longer matches the transaction")));
+            return Ok(Err(refuse(
+                "amount_mismatch",
+                "The amount no longer matches the transaction",
+            )));
         }
     }
     if a.merchant != Merchant::Any {
-        let seen = seen_payees(host)?.contains(&normalize_payee(row["name"].as_str().unwrap_or("")));
+        let seen =
+            seen_payees(host)?.contains(&normalize_payee(row["name"].as_str().unwrap_or("")));
         match (a.merchant, seen) {
-            (Merchant::New, true) => return Ok(Err(refuse("merchant_seen", "This merchant already has a confirmed category"))),
-            (Merchant::Seen, false) => return Ok(Err(refuse("new_merchant", "This merchant is new, so the category needs your approval"))),
+            (Merchant::New, true) => {
+                return Ok(Err(refuse(
+                    "merchant_seen",
+                    "This merchant already has a confirmed category",
+                )))
+            }
+            (Merchant::Seen, false) => {
+                return Ok(Err(refuse(
+                    "new_merchant",
+                    "This merchant is new, so the category needs your approval",
+                )))
+            }
             _ => {}
         }
     }
     Ok(Ok(row))
 }
 
-fn write_category<H: Host + ?Sized>(host: &H, a: &Apply, row: Value, log_unchanged: bool) -> Result<std::result::Result<bool, Refusal>> {
+fn write_category<H: Host + ?Sized>(
+    host: &H,
+    a: &Apply,
+    row: Value,
+    log_unchanged: bool,
+) -> Result<std::result::Result<bool, Refusal>> {
     let previous = row["category_id"].clone();
     let mut set = values(vec![
         ("category_id", json!(a.category)),
-        ("categorized_by", json!(if a.actor == Actor::Moss { "moss" } else { "user" })),
+        (
+            "categorized_by",
+            json!(if a.actor == Actor::Moss {
+                "moss"
+            } else {
+                "user"
+            }),
+        ),
         ("review_state", json!("confirmed")),
         ("ai_confidence", Value::Null),
     ]);
     if let Some(notes) = a.notes {
-        set.insert("notes".into(), if notes.is_empty() { Value::Null } else { json!(notes) });
+        set.insert(
+            "notes".into(),
+            if notes.is_empty() {
+                Value::Null
+            } else {
+                json!(notes)
+            },
+        );
     }
     let changed = Client(host).query(
         TRANSACTIONS,
@@ -333,14 +481,27 @@ fn write_category<H: Host + ?Sized>(host: &H, a: &Apply, row: Value, log_unchang
         ),
     )?;
     if changed.is_empty() {
-        return Ok(Err(refuse("stale_transaction", "The transaction changed; refresh and try again")));
+        return Ok(Err(refuse(
+            "stale_transaction",
+            "The transaction changed; refresh and try again",
+        )));
     }
     let moved = previous != json!(a.category);
     if moved || log_unchanged {
         let params = json!({"transactionId":a.id,"accountId":a.account_id,"month":a.month,"categoryId":a.category,"previousCategoryId":previous});
-        let actor = if a.actor == Actor::Moss { "moss" } else { "user" };
+        let actor = if a.actor == Actor::Moss {
+            "moss"
+        } else {
+            "user"
+        };
         if moved {
-            log_as(host, actor, "transaction.categorize", params, Some(json!({"previousCategoryId":previous})))?;
+            log_as(
+                host,
+                actor,
+                "transaction.categorize",
+                params,
+                Some(json!({"previousCategoryId":previous})),
+            )?;
         } else {
             log_as(host, actor, "transaction.confirm", params, None)?;
         }
@@ -348,8 +509,9 @@ fn write_category<H: Host + ?Sized>(host: &H, a: &Apply, row: Value, log_unchang
     Ok(Ok(moved))
 }
 
-fn object<'a>(body: &'a Value) -> std::result::Result<&'a Map<String, Value>, Refusal> {
-    body.as_object().ok_or_else(|| input::invalid("Input must be an object"))
+fn object(body: &Value) -> std::result::Result<&Map<String, Value>, Refusal> {
+    body.as_object()
+        .ok_or_else(|| input::invalid("Input must be an object"))
 }
 
 struct Ids {
@@ -376,7 +538,16 @@ fn read_ids(input: &Map<String, Value>) -> std::result::Result<Ids, Refusal> {
 pub fn set_category<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome> {
     let input = ask!(object(body));
     let ids = ask!(read_ids(input));
-    let apply = Apply { id: &ids.id, account_id: &ids.account, month: &ids.month, category: &ids.category, actor: Actor::User, merchant: Merchant::Any, amount_cents: None, notes: None };
+    let apply = Apply {
+        id: &ids.id,
+        account_id: &ids.account,
+        month: &ids.month,
+        category: &ids.category,
+        actor: Actor::User,
+        merchant: Merchant::Any,
+        amount_cents: None,
+        notes: None,
+    };
     let moved = ask!(apply_category(host, &apply, true)?);
     Ok(Ok(json!({"status":"ok","unchanged":!moved})))
 }
@@ -387,18 +558,37 @@ pub fn categorize<H: Host + ?Sized>(host: &H, body: &Value, merchant: Merchant) 
     let ids = ask!(read_ids(input));
     let cents = ask!(input::int(input, "amountCents"));
     let notes = ask!(input::string(input, "notes", false, Some(2000)));
-    let apply = Apply { id: &ids.id, account_id: &ids.account, month: &ids.month, category: &ids.category, actor: Actor::Moss, merchant, amount_cents: Some(cents), notes: notes.as_deref() };
+    let apply = Apply {
+        id: &ids.id,
+        account_id: &ids.account,
+        month: &ids.month,
+        category: &ids.category,
+        actor: Actor::Moss,
+        merchant,
+        amount_cents: Some(cents),
+        notes: notes.as_deref(),
+    };
     let moved = ask!(apply_category(host, &apply, false)?);
     Ok(Ok(json!({"status":"ok","unchanged":!moved})))
 }
 
 fn id_list(input: &Map<String, Value>, key: &str) -> std::result::Result<Vec<String>, Refusal> {
-    let list = input.get(key).and_then(Value::as_array).ok_or_else(|| input::invalid(format!("{key} must be a list")))?;
+    let list = input
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| input::invalid(format!("{key} must be a list")))?;
     if list.is_empty() || list.len() > MAX_BATCH {
-        return Err(input::invalid(format!("{key} must hold 1 to {MAX_BATCH} items")));
+        return Err(input::invalid(format!(
+            "{key} must hold 1 to {MAX_BATCH} items"
+        )));
     }
     list.iter()
-        .map(|v| v.as_str().filter(|s| !s.is_empty() && s.len() <= 256).map(str::to_owned).ok_or_else(|| input::invalid(format!("{key} holds an invalid item"))))
+        .map(|v| {
+            v.as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 256)
+                .map(str::to_owned)
+                .ok_or_else(|| input::invalid(format!("{key} holds an invalid item")))
+        })
         .collect()
 }
 
@@ -409,7 +599,10 @@ pub fn review_apply<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome>
     let accounts = ask!(id_list(input, "accountIds"));
     let months = ask!(id_list(input, "months"));
     let categories = ask!(id_list(input, "categoryIds"));
-    if [accounts.len(), months.len(), categories.len()].iter().any(|n| *n != transactions.len()) {
+    if [accounts.len(), months.len(), categories.len()]
+        .iter()
+        .any(|n| *n != transactions.len())
+    {
         return Ok(Err(input::invalid("The lists must have the same length")));
     }
     if months.iter().any(|m| !is_calendar_month(m)) {
@@ -417,7 +610,9 @@ pub fn review_apply<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome>
     }
     let rule = input.get("createRule").filter(|v| !v.is_null());
     if rule.is_some() && transactions.len() != 1 {
-        return Ok(Err(input::invalid("A rule can only be made from one transaction")));
+        return Ok(Err(input::invalid(
+            "A rule can only be made from one transaction",
+        )));
     }
     let mut seen = BTreeSet::new();
     if !transactions.iter().all(|t| seen.insert(t.clone())) {
@@ -432,16 +627,39 @@ pub fn review_apply<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome>
     // refusal after a write would keep the earlier rows.
     let mut checked = Vec::new();
     for i in 0..transactions.len() {
-        let apply = Apply { id: &transactions[i], account_id: &accounts[i], month: &months[i], category: &categories[i], actor: Actor::User, merchant: Merchant::Any, amount_cents: None, notes: None };
+        let apply = Apply {
+            id: &transactions[i],
+            account_id: &accounts[i],
+            month: &months[i],
+            category: &categories[i],
+            actor: Actor::User,
+            merchant: Merchant::Any,
+            amount_cents: None,
+            notes: None,
+        };
         checked.push(ask!(check_category(host, &apply)?));
     }
     let made = match rule {
-        Some(rule) => Some(ask!(crate::rules::set_from(host, rule, &categories[0], Actor::User)?)),
+        Some(rule) => Some(ask!(crate::rules::set_from(
+            host,
+            rule,
+            &categories[0],
+            Actor::User
+        )?)),
         None => None,
     };
     let mut results = Vec::new();
     for (i, row) in checked.into_iter().enumerate() {
-        let apply = Apply { id: &transactions[i], account_id: &accounts[i], month: &months[i], category: &categories[i], actor: Actor::User, merchant: Merchant::Any, amount_cents: None, notes: None };
+        let apply = Apply {
+            id: &transactions[i],
+            account_id: &accounts[i],
+            month: &months[i],
+            category: &categories[i],
+            actor: Actor::User,
+            merchant: Merchant::Any,
+            amount_cents: None,
+            notes: None,
+        };
         let moved = match write_category(host, &apply, row, true)? {
             Ok(moved) => moved,
             Err(_) => return Err(Error::new("A transaction changed during the save")),
@@ -461,18 +679,27 @@ struct Pick {
 }
 
 fn picks(input: &Map<String, Value>) -> std::result::Result<Vec<Pick>, Refusal> {
-    let list = input.get("transactions").and_then(Value::as_array).ok_or_else(|| input::invalid("transactions must be a list"))?;
+    let list = input
+        .get("transactions")
+        .and_then(Value::as_array)
+        .ok_or_else(|| input::invalid("transactions must be a list"))?;
     if list.is_empty() || list.len() > MAX_BATCH {
-        return Err(input::invalid(format!("transactions must hold 1 to {MAX_BATCH} items")));
+        return Err(input::invalid(format!(
+            "transactions must hold 1 to {MAX_BATCH} items"
+        )));
     }
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for item in list {
-        let o = item.as_object().ok_or_else(|| input::invalid("transactions holds an invalid item"))?;
+        let o = item
+            .as_object()
+            .ok_or_else(|| input::invalid("transactions holds an invalid item"))?;
         let id = input::required_string(o, "id", Some(256))?;
         let revision = input::required_string(o, "writeRevision", None)?;
         if id.is_empty() || !is_hash32(&revision) || !seen.insert(id.clone()) {
-            return Err(input::invalid("transactions holds an invalid or repeated item"));
+            return Err(input::invalid(
+                "transactions holds an invalid or repeated item",
+            ));
         }
         out.push(Pick { id, revision });
     }
@@ -480,13 +707,25 @@ fn picks(input: &Map<String, Value>) -> std::result::Result<Vec<Pick>, Refusal> 
 }
 
 fn stale() -> Refusal {
-    refuse("stale_transactions", "Some transactions changed; refresh and try again")
+    refuse(
+        "stale_transactions",
+        "Some transactions changed; refresh and try again",
+    )
 }
 
 /// Loads the picked rows, requiring each to exist with the revision the screen showed.
-fn load_picked<H: Host + ?Sized>(host: &H, picks: &[Pick]) -> Result<std::result::Result<Vec<Value>, Refusal>> {
+fn load_picked<H: Host + ?Sized>(
+    host: &H,
+    picks: &[Pick],
+) -> Result<std::result::Result<Vec<Value>, Refusal>> {
     let ids: Vec<Value> = picks.iter().map(|p| json!(p.id)).collect();
-    let rows = Client(host).query(TRANSACTIONS, &Query::select(Filter::In { column: "id".into(), values: ids }))?;
+    let rows = Client(host).query(
+        TRANSACTIONS,
+        &Query::select(Filter::In {
+            column: "id".into(),
+            values: ids,
+        }),
+    )?;
     let mut out = Vec::new();
     for pick in picks {
         match rows.iter().find(|r| r["id"] == pick.id.as_str()) {
@@ -497,7 +736,11 @@ fn load_picked<H: Host + ?Sized>(host: &H, picks: &[Pick]) -> Result<std::result
     Ok(Ok(out))
 }
 
-fn settle_rows<H: Host + ?Sized>(host: &H, rows: &[Value], set: impl Fn(&Value) -> std::collections::BTreeMap<String, Value>) -> Result<std::result::Result<usize, Refusal>> {
+fn settle_rows<H: Host + ?Sized>(
+    host: &H,
+    rows: &[Value],
+    set: impl Fn(&Value) -> std::collections::BTreeMap<String, Value>,
+) -> Result<std::result::Result<usize, Refusal>> {
     for row in rows {
         let changed = Client(host).query(
             TRANSACTIONS,
@@ -529,7 +772,10 @@ pub fn bulk_categorize<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outco
         return Ok(Err(bad_category()));
     }
     let rows = ask!(load_picked(host, &picked)?);
-    if rows.iter().any(|r| !r["transfer_id"].is_null() || !splits_of(r).is_empty()) {
+    if rows
+        .iter()
+        .any(|r| !r["transfer_id"].is_null() || !splits_of(r).is_empty())
+    {
         return Ok(Err(stale()));
     }
     let n = ask!(settle_rows(host, &rows, |_| values(vec![
@@ -538,7 +784,11 @@ pub fn bulk_categorize<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outco
         ("review_state", json!("confirmed")),
         ("ai_confidence", Value::Null),
     ]))?);
-    log(host, "transaction.bulk-categorize", json!({"categoryId":category,"count":n}))?;
+    log(
+        host,
+        "transaction.bulk-categorize",
+        json!({"categoryId":category,"count":n}),
+    )?;
     Ok(Ok(json!({"status":"ok","updated":n})))
 }
 
@@ -547,10 +797,16 @@ pub fn bulk_confirm<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome>
     let input = ask!(object(body));
     let picked = ask!(picks(input));
     let rows = ask!(load_picked(host, &picked)?);
-    if rows.iter().any(|r| r["review_state"] != "needs_look" || r["category_id"].is_null()) {
+    if rows
+        .iter()
+        .any(|r| r["review_state"] != "needs_look" || r["category_id"].is_null())
+    {
         return Ok(Err(stale()));
     }
-    let n = ask!(settle_rows(host, &rows, |_| values(vec![("review_state", json!("confirmed"))]))?);
+    let n = ask!(settle_rows(host, &rows, |_| values(vec![(
+        "review_state",
+        json!("confirmed")
+    )]))?);
     log(host, "transaction.bulk-confirm", json!({"count":n}))?;
     Ok(Ok(json!({"confirmed":n})))
 }
@@ -560,7 +816,11 @@ fn notes_ids(input: &Map<String, Value>) -> std::result::Result<(String, String,
     if !is_calendar_month(&month) {
         return Err(input::invalid("month must be a valid YYYY-MM"));
     }
-    Ok((input::required_string(input, "transactionId", Some(256))?, input::required_string(input, "accountId", Some(128))?, month))
+    Ok((
+        input::required_string(input, "transactionId", Some(256))?,
+        input::required_string(input, "accountId", Some(128))?,
+        month,
+    ))
 }
 
 /// A note the old rules accept: no NUL, within 4000 bytes, kept exactly as typed.
@@ -573,8 +833,15 @@ pub fn notes_read<H: Host + ?Sized>(host: &H, params: &Value) -> Result<Outcome>
     let empty = Map::new();
     let input = params.as_object().unwrap_or(&empty);
     let (id, account, month) = ask!(notes_ids(input));
-    let found = first(host, TRANSACTIONS, and(vec![Filter::eq("id", id.clone()), Filter::eq("account_id", account.clone())]))?
-        .filter(|r| month_of(r) == month);
+    let found = first(
+        host,
+        TRANSACTIONS,
+        and(vec![
+            Filter::eq("id", id.clone()),
+            Filter::eq("account_id", account.clone()),
+        ]),
+    )?
+    .filter(|r| month_of(r) == month);
     Ok(Ok(match found {
         None => json!({"available":false}),
         Some(r) => json!({
@@ -591,29 +858,61 @@ pub fn notes_save<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome> {
     let revision = ask!(input::required_string(input, "writeRevision", None));
     let note = ask!(input::string(input, "notes", true, None)).unwrap_or_default();
     if !is_hash32(&revision) || !valid_note(&note) {
-        return Ok(Err(refuse("invalid_note", "The note is too long or holds characters that cannot be saved")));
+        return Ok(Err(refuse(
+            "invalid_note",
+            "The note is too long or holds characters that cannot be saved",
+        )));
     }
-    let found = first(host, TRANSACTIONS, and(vec![Filter::eq("id", id.clone()), Filter::eq("account_id", account.clone())]))?
-        .filter(|r| month_of(r) == month);
+    let found = first(
+        host,
+        TRANSACTIONS,
+        and(vec![
+            Filter::eq("id", id.clone()),
+            Filter::eq("account_id", account.clone()),
+        ]),
+    )?
+    .filter(|r| month_of(r) == month);
     let Some(row) = found.filter(|r| write_revision(r) == revision) else {
-        return Ok(Err(refuse("stale_transaction", "The transaction changed; refresh and try again")));
+        return Ok(Err(refuse(
+            "stale_transaction",
+            "The transaction changed; refresh and try again",
+        )));
     };
-    let new = if note.is_empty() { Value::Null } else { json!(note) };
+    let new = if note.is_empty() {
+        Value::Null
+    } else {
+        json!(note)
+    };
     if row["notes"] == new {
-        return Ok(Ok(json!({"status":"ok","unchanged":true,"writeRevision":revision})));
+        return Ok(Ok(
+            json!({"status":"ok","unchanged":true,"writeRevision":revision}),
+        ));
     }
     let changed = Client(host).query(
         TRANSACTIONS,
         &Query::update(
-            and(vec![Filter::eq("id", id.clone()), Filter::eq("account_id", account.clone()), same("notes", &row["notes"])]),
+            and(vec![
+                Filter::eq("id", id.clone()),
+                Filter::eq("account_id", account.clone()),
+                same("notes", &row["notes"]),
+            ]),
             values(vec![("notes", new.clone())]),
         ),
     )?;
     if changed.is_empty() {
-        return Ok(Err(refuse("stale_transaction", "The transaction changed; refresh and try again")));
+        return Ok(Err(refuse(
+            "stale_transaction",
+            "The transaction changed; refresh and try again",
+        )));
     }
-    log(host, "transaction.note", json!({"transactionId":id,"accountId":account,"month":month,"notesChanged":true}))?;
+    log(
+        host,
+        "transaction.note",
+        json!({"transactionId":id,"accountId":account,"month":month,"notesChanged":true}),
+    )?;
     let mut after = row.clone();
     after["notes"] = new;
-    Ok(Ok(json!({"status":"ok","unchanged":false,"writeRevision":write_revision(&after)})))
+    Ok(Ok(
+        json!({"status":"ok","unchanged":false,"writeRevision":write_revision(&after)}),
+    ))
 }

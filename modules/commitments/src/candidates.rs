@@ -16,7 +16,13 @@ pub const SOURCES: &str = "app.commitment_candidate_sources";
 pub(crate) fn candidate_dto(row: &Value) -> Result<Value> {
     let bad = || Error::new("Invalid candidate row");
     let text = |key: &str| row[key].as_str().ok_or_else(bad);
-    let list = |key: &str| if row[key].is_array() { row[key].clone() } else { json!([]) };
+    let list = |key: &str| {
+        if row[key].is_array() {
+            row[key].clone()
+        } else {
+            json!([])
+        }
+    };
     Ok(json!({
         "id": text("id")?,
         "ownerUserId": text("owner_user_id")?,
@@ -71,11 +77,18 @@ pub(crate) fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>
 
 pub(crate) fn now<H: Host + ?Sized>(host: &H) -> Result<String> {
     let context = host.call("context", "read", "call", json!({}))?;
-    context["now"].as_str().map(str::to_owned).ok_or_else(|| Error::new("Host clock unavailable"))
+    context["now"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::new("Host clock unavailable"))
 }
 
 pub(crate) fn compare(column: &str, op: Compare, value: impl Into<Value>) -> Filter {
-    Filter::Compare { column: column.into(), op, value: value.into() }
+    Filter::Compare {
+        column: column.into(),
+        op,
+        value: value.into(),
+    }
 }
 
 fn not_found() -> Response {
@@ -102,7 +115,10 @@ pub(crate) fn status_filter(status: Option<&str>, clock: &str) -> Filter {
                 compare("status", Compare::Eq, "snoozed"),
                 Filter::Or {
                     filters: vec![
-                        Filter::Null { column: "snoozed_until".into(), not: false },
+                        Filter::Null {
+                            column: "snoozed_until".into(),
+                            not: false,
+                        },
                         compare("snoozed_until", Compare::Gt, clock),
                     ],
                 },
@@ -121,7 +137,10 @@ pub fn list<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
     let clock = now(host)?;
     let filter = status_filter(status.as_deref(), &clock);
     let mut query = Query::select(filter);
-    query.order = vec![Order { column: "last_seen_at".into(), descending: true }];
+    query.order = vec![Order {
+        column: "last_seen_at".into(),
+        descending: true,
+    }];
     let rows = Client(host).query(CANDIDATES, &query)?;
     let mut candidates = rows.iter().map(candidate_dto).collect::<Result<Vec<_>>>()?;
     if status.as_deref() == Some("pending_review") {
@@ -141,9 +160,14 @@ pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respons
         Ok(id) => id,
         Err(refusal) => return Ok(refusal),
     };
-    let Some(row) = find(host, id)? else { return Ok(error(404, "Not found")) };
+    let Some(row) = find(host, id)? else {
+        return Ok(error(404, "Not found"));
+    };
     let mut query = Query::select(Filter::eq("candidate_id", id));
-    query.order = vec![Order { column: "created_at".into(), descending: false }];
+    query.order = vec![Order {
+        column: "created_at".into(),
+        descending: false,
+    }];
     let evidence = Client(host)
         .query(SOURCES, &query)?
         .iter()
@@ -156,14 +180,22 @@ pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respons
 
 /// Sets the status. A snooze date that is not sent clears the old one. The resolution
 /// reference is never touched, so a resolved candidate stays resolved.
-fn set_status<H: Host + ?Sized>(host: &H, id: &str, status: &str, snoozed_until: Option<String>) -> Result<Response> {
+fn set_status<H: Host + ?Sized>(
+    host: &H,
+    id: &str,
+    status: &str,
+    snoozed_until: Option<String>,
+) -> Result<Response> {
     let updated = Client(host).query(
         CANDIDATES,
         &Query::update(
             Filter::eq("id", id),
             values(vec![
                 ("status", json!(status)),
-                ("snoozed_until", snoozed_until.map(Value::String).unwrap_or(Value::Null)),
+                (
+                    "snoozed_until",
+                    snoozed_until.map(Value::String).unwrap_or(Value::Null),
+                ),
                 ("updated_at", json!(now(host)?)),
             ]),
         ),
@@ -209,8 +241,14 @@ pub fn suppress<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Re
         Ok(parsed) => parsed,
         Err(message) => return Ok(error(400, message)),
     };
-    let found = if crate::util::is_uuid(&driver) { find(host, &driver)? } else { None };
-    let Some(driving) = found else { return Ok(error(404, "Suppressor not found")) };
+    let found = if crate::util::is_uuid(&driver) {
+        find(host, &driver)?
+    } else {
+        None
+    };
+    let Some(driving) = found else {
+        return Ok(error(404, "Suppressor not found"));
+    };
     if driving["status"] != "explicit_non_action" {
         return Ok(error(422, "Suppressor must be explicit_non_action"));
     }

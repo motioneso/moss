@@ -1,0 +1,512 @@
+/* Proposed Settings page and ActionStatus pieces for the JS-686 spec.
+   Layout and colour come from shipped tokens only. Everything else is the shipped shell CSS. */
+
+/* Settings page: index on the left, pane fills the rest. */
+
+.mk-set {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  min-height: 100%;
+}
+
+.mk-set__nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-3) var(--space-6) var(--space-4);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.mk-search {
+  position: relative;
+  color: var(--text-faint);
+}
+
+.mk-search svg {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.mk-search .jds-input {
+  padding-left: 34px;
+}
+
+.mk-navgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mk-navgroup__label {
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-2);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.mk-navitem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  text-decoration: none;
+}
+
+.mk-navitem .lbl {
+  flex: 1;
+}
+
+.mk-navitem__chev {
+  display: none;
+  color: var(--text-faint);
+}
+
+.mk-set__pane {
+  min-width: 0;
+}
+
+/* Pane. */
+
+.mk-pane {
+  padding: var(--space-5) var(--space-6) var(--space-8);
+  max-width: 1040px;
+}
+
+.mk-pane__head {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.mk-back {
+  display: none;
+}
+
+.mk-pane__titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.mk-pane__titles .jds-eyebrow {
+  margin: 0 0 var(--space-1);
+}
+
+.mk-pane__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  color: var(--text);
+}
+
+.mk-pane__actions,
+.mk-sec__act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Hairline-ruled sections. */
+
+.mk-sec {
+  border-top: 1px solid var(--border);
+  padding: var(--space-4) 0 var(--space-5);
+}
+
+.mk-sec__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.mk-sec__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+/* Setting rows: label column, control column, status under the control. */
+
+.mk-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.mk-row:last-child {
+  border-bottom: 0;
+}
+
+.mk-row__label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: 10px;
+}
+
+.mk-row__name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.mk-row__value {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.mk-row__control {
+  min-width: 0;
+}
+
+.mk-row__inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: 44px;
+}
+
+.mk-row__inline > .jds-input,
+.mk-row__inline > .jds-selectwrap {
+  flex: 1 1 240px;
+  max-width: 420px;
+}
+
+.mk-plain {
+  font-size: var(--text-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.mk-textarea {
+  flex: 1 1 100%;
+  max-width: 640px;
+  height: auto;
+  padding: var(--space-2) var(--space-3);
+  line-height: var(--leading-normal);
+}
+
+.mk-told summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--accent-fg);
+}
+
+.mk-told p {
+  max-width: 640px;
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--text-muted);
+}
+
+/* Lists inside a section. */
+
+.mk-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mk-item,
+.mk-mod {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.mk-item:last-child,
+.mk-mod:last-child {
+  border-bottom: 0;
+}
+
+.mk-item__lead {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.mk-item__text {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mk-item__main {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.mk-item__meta {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.mk-item__actions,
+.mk-mod__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.mk-mod > .mk-status {
+  flex-basis: 100%;
+}
+
+/* Theme picker. */
+
+.mk-themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-3);
+}
+
+.mk-theme {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+}
+
+.mk-theme.is-active {
+  border-color: var(--accent-fg);
+  box-shadow: 0 0 0 1px var(--accent-fg);
+}
+
+.mk-theme__swatch {
+  height: 72px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+}
+
+.mk-theme__swatch--park {
+  background: linear-gradient(90deg, var(--forest) 0 22%, var(--surface-2) 22% 100%);
+}
+
+.mk-theme__swatch--classic {
+  background: linear-gradient(90deg, var(--text) 0 22%, var(--surface) 22% 100%);
+}
+
+.mk-theme__swatch--custom {
+  background: repeating-linear-gradient(45deg, var(--surface-2) 0 8px, var(--surface-3) 8px 16px);
+}
+
+.mk-theme__name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+/* Proposed ActionStatus: one line under the control that was used. */
+
+.mk-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--space-2);
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  color: var(--text);
+}
+
+.mk-status__msg {
+  min-width: 0;
+}
+
+.mk-status__msg svg {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.mk-status--working {
+  color: var(--text-muted);
+}
+
+.mk-status--done svg {
+  color: var(--accent-fg);
+}
+
+.mk-status--settled {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.mk-status--failed {
+  color: var(--danger-fg);
+}
+
+.mk-status--unknown {
+  color: var(--warn-fg);
+}
+
+.mk-status__time {
+  color: var(--text-muted);
+}
+
+.mk-status .jds-btn {
+  min-height: 0;
+  padding: 0;
+}
+
+@keyframes mk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mk-spin {
+  animation: mk-spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mk-spin {
+    animation: none;
+  }
+}
+
+/* Proposed ActionProgress: bar or steps for long actions. */
+
+.mk-progress {
+  max-width: 420px;
+  margin-top: var(--space-3);
+}
+
+.mk-progress .mk-status {
+  margin-top: var(--space-2);
+}
+
+.mk-steps {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.mk-steps__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.mk-steps__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+}
+
+.mk-steps__item--done .mk-steps__mark {
+  border-color: var(--accent-fg);
+  color: var(--accent-fg);
+}
+
+.mk-steps__item--now .mk-steps__mark {
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.mk-steps__item--next {
+  color: var(--text-muted);
+}
+
+/* Toasts sit bottom right, above the page. */
+
+.mk-toasts {
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: 90;
+  width: min(380px, calc(100vw - 2 * var(--space-4)));
+}
+
+.mk-toast__act {
+  margin-top: var(--space-2);
+}
+
+.mk-account {
+  width: 100%;
+}
+
+/* Phone: the index is its own screen; a pane opens full width with a back arrow. */
+
+@media (max-width: 720px) {
+  .mk-set {
+    display: block;
+  }
+
+  .mk-set[data-view="pane"] .mk-set__nav,
+  .mk-set[data-view="index"] .mk-set__pane {
+    display: none;
+  }
+
+  .mk-set__nav {
+    border-right: 0;
+    padding: var(--space-4);
+  }
+
+  .mk-navitem {
+    min-height: 48px;
+    border-bottom: 1px solid var(--border-subtle);
+    border-radius: 0;
+  }
+
+  .mk-navitem__chev {
+    display: inline-flex;
+  }
+
+  .mk-pane {
+    padding: var(--space-4) var(--space-4) var(--space-8);
+  }
+
+  .mk-back {
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .mk-pane__head {
+    flex-wrap: wrap;
+  }
+
+  .mk-pane__actions {
+    flex-basis: 100%;
+  }
+
+  .mk-row {
+    grid-template-columns: 1fr;
+  }
+
+  .mk-row__label {
+    padding-top: 0;
+  }
+}

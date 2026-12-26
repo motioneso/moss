@@ -2,14 +2,21 @@
 use moss_backtrack_module::chunking::{estimate_tokens, split_segment_text, CHUNK_TOKEN_BUDGET};
 
 fn joined(chunks: &[moss_backtrack_module::chunking::TextChunk], sep: &str) -> String {
-    chunks.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join(sep)
+    chunks
+        .iter()
+        .map(|c| c.text.as_str())
+        .collect::<Vec<_>>()
+        .join(sep)
 }
 
 #[test]
 fn keeps_a_short_segment_in_one_chunk_title_and_address_first() {
     let chunks = split_segment_text("A page", Some("https://example.test/a"), "hello world");
     assert_eq!(chunks.len(), 1);
-    assert_eq!(chunks[0].text, "A page\nhttps://example.test/a\nhello world");
+    assert_eq!(
+        chunks[0].text,
+        "A page\nhttps://example.test/a\nhello world"
+    );
 }
 
 #[test]

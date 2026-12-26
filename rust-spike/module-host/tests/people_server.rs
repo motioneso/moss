@@ -254,12 +254,7 @@ fn installed_people_package_serves_routes_from_the_real_server() {
     );
     assert!(folder.is_dir(), "saving prepares the account notes folder");
     assert_eq!(saved.1["folder"], json!(folder));
-    let suggestions = call(
-        Method::GET,
-        "/people/note-suggestions",
-        Some(&cookie),
-        None,
-    );
+    let suggestions = call(Method::GET, "/people/note-suggestions", Some(&cookie), None);
     assert_eq!(suggestions, (200, json!({"enabled":true})));
     assert_eq!(
         call(

@@ -542,7 +542,13 @@ pub(crate) fn prepare<H: Host + ?Sized>(host: &H, tool: &str, input_json: &str) 
 
 // Route name, tool it presents as, and path parameter to input key. The legacy module
 // declares the same table beside each route.
-const ROUTES: &[(&str, &str, &[(&str, &str)])] = &[
+type RouteTool = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+const ROUTES: &[RouteTool] = &[
     ("addActivity", "tasks.addActivity", &[("id", "taskId")]),
     ("assignTag", "tasks.assignTag", &[("id", "taskId")]),
     (
@@ -586,7 +592,8 @@ fn prepare_route_card<H: Host + ?Sized>(
     query: Option<&str>,
     body: Option<&str>,
 ) -> HostResult<Result<Option<Value>, &'static str>> {
-    let (Some(params), Some(query), Some(mut values)) = (object(params), object(query), object(body))
+    let (Some(params), Some(query), Some(mut values)) =
+        (object(params), object(query), object(body))
     else {
         return Ok(Ok(None));
     };
@@ -623,7 +630,10 @@ fn prepare_route_card<H: Host + ?Sized>(
     let Some((_, tool, map)) = ROUTES.iter().find(|(name, _, _)| *name == route) else {
         return Ok(Err("Unknown Tasks route"));
     };
-    if params.iter().any(|(key, _)| !map.iter().any(|(k, _)| k == key)) {
+    if params
+        .iter()
+        .any(|(key, _)| !map.iter().any(|(k, _)| k == key))
+    {
         return Ok(Ok(None));
     }
     for (param, key) in *map {

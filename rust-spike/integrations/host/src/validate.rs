@@ -26,7 +26,11 @@ pub fn required_string(value: Option<&Value>, field: &str) -> Result<String, Api
     let Some(Value::String(text)) = value else {
         return Err(bad(format!("{field} must be a string")));
     };
-    let text = if field == "name" { text.trim().to_owned() } else { text.clone() };
+    let text = if field == "name" {
+        text.trim().to_owned()
+    } else {
+        text.clone()
+    };
     if text.is_empty() {
         return Err(bad(format!("{field} must not be empty")));
     }
@@ -37,7 +41,11 @@ pub fn required_string_array(value: Option<&Value>, field: &str) -> Result<Vec<S
     let Some(Value::Array(items)) = value else {
         return Err(bad(format!("{field} must be an array")));
     };
-    items.iter().enumerate().map(|(i, item)| required_string(Some(item), &format!("{field}[{i}]"))).collect()
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| required_string(Some(item), &format!("{field}[{i}]")))
+        .collect()
 }
 
 pub fn http_url(value: Option<&Value>, field: &str) -> Result<String, ApiError> {
@@ -67,10 +75,15 @@ pub fn placement(value: Option<&Value>) -> Result<Option<Value>, ApiError> {
     };
     let kind = object.get("kind").and_then(Value::as_str);
     if !matches!(kind, Some("bearer" | "header" | "query")) {
-        return Err(bad("credentialPlacement.kind must be bearer, header, or query"));
+        return Err(bad(
+            "credentialPlacement.kind must be bearer, header, or query",
+        ));
     }
     let mut out = Map::new();
-    out.insert("kind".into(), Value::String(kind.unwrap_or_default().to_owned()));
+    out.insert(
+        "kind".into(),
+        Value::String(kind.unwrap_or_default().to_owned()),
+    );
     if let Some(name) = object.get("name") {
         let Value::String(_) = name else {
             return Err(bad("credentialPlacement.name must be a string"));
@@ -85,11 +98,17 @@ fn tool_names(body: &Map<String, Value>, max: usize) -> Result<Vec<String>, ApiE
     if names.is_empty() || names.len() > max {
         return Err(bad(format!("toolNames must hold 1 to {max} names")));
     }
-    if names.iter().any(|n| n.chars().map(char::len_utf16).sum::<usize>() > TOOL_NAME_MAX_LENGTH) {
+    if names
+        .iter()
+        .any(|n| n.chars().map(char::len_utf16).sum::<usize>() > TOOL_NAME_MAX_LENGTH)
+    {
         return Err(bad("A tool name is too long"));
     }
     let mut seen = std::collections::BTreeSet::new();
-    Ok(names.into_iter().filter(|n| seen.insert(n.clone())).collect())
+    Ok(names
+        .into_iter()
+        .filter(|n| seen.insert(n.clone()))
+        .collect())
 }
 
 pub fn send_without_asking(body: &Map<String, Value>) -> Result<(bool, Vec<String>), ApiError> {

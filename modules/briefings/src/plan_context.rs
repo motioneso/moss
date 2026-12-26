@@ -17,11 +17,17 @@ const CORRECTION_NOTE_CAP: usize = 200;
 const BLOCK_TITLE_CAP: usize = 120;
 
 fn cut(text: String, max: usize) -> String {
-    if text.chars().count() > max { text.chars().take(max).collect() } else { text }
+    if text.chars().count() > max {
+        text.chars().take(max).collect()
+    } else {
+        text
+    }
 }
 
 fn block(raw: &Value) -> Value {
-    let kind = raw["pendingChange"]["kind"].as_str().filter(|k| matches!(*k, "add" | "move" | "remove"));
+    let kind = raw["pendingChange"]["kind"]
+        .as_str()
+        .filter(|k| matches!(*k, "add" | "move" | "remove"));
     let title = match raw["title"].as_str() {
         Some(_) => json!(cut(sanitize_external(&raw["title"]), BLOCK_TITLE_CAP)),
         None => Value::Null,
@@ -43,7 +49,13 @@ fn block(raw: &Value) -> Value {
 }
 
 fn array(value: &Value, cap: usize) -> Vec<Value> {
-    value.as_array().into_iter().flatten().take(cap).cloned().collect()
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(cap)
+        .cloned()
+        .collect()
 }
 
 fn intent(raw: &Value) -> Value {
@@ -51,8 +63,10 @@ fn intent(raw: &Value) -> Value {
         .iter()
         .map(|c| json!({"taskId": c["taskId"], "note": cut(sanitize_external(&c["note"]), CORRECTION_NOTE_CAP), "source": c["source"]}))
         .collect();
-    let commitments: Vec<Value> =
-        array(&raw["commitments"], COMMITMENT_CAP).iter().map(|c| json!({"taskId": c["taskId"], "decision": c["decision"]})).collect();
+    let commitments: Vec<Value> = array(&raw["commitments"], COMMITMENT_CAP)
+        .iter()
+        .map(|c| json!({"taskId": c["taskId"], "decision": c["decision"]}))
+        .collect();
     json!({
         "priorityTaskIds": array(&raw["priorityTaskIds"], PRIORITY_TASK_ID_CAP),
         "capacity": raw["capacity"],
@@ -66,7 +80,9 @@ fn has_intent(raw: &Value) -> bool {
     raw.is_object()
         && (!raw["capacity"].is_null()
             || !raw["notes"].is_null()
-            || ["priorityTaskIds", "corrections", "commitments"].iter().any(|k| raw[*k].as_array().is_some_and(|a| !a.is_empty())))
+            || ["priorityTaskIds", "corrections", "commitments"]
+                .iter()
+                .any(|k| raw[*k].as_array().is_some_and(|a| !a.is_empty())))
 }
 
 /// A saved plan reduced to what a briefing may carry.
@@ -82,13 +98,26 @@ pub fn project(plan: &Value) -> Value {
 
 /// The owner's saved plan for the run's local day, or null. No plan gives null and no gap. A
 /// failed read gives null and one `day_plan` gap, and the run still succeeds. Nothing is written.
-pub fn resolve<H: Host + ?Sized>(host: &H, now: DateTime<Utc>, zone: chrono_tz::Tz, gaps: &mut Vec<Gap>) -> Value {
+pub fn resolve<H: Host + ?Sized>(
+    host: &H,
+    now: DateTime<Utc>,
+    zone: chrono_tz::Tz,
+    gaps: &mut Vec<Gap>,
+) -> Value {
     let day = now.with_timezone(&zone).date_naive().to_string();
-    match api(host, "calendar", "getPlan", json!({"localDay": day, "timeZone": zone.name()})) {
+    match api(
+        host,
+        "calendar",
+        "getPlan",
+        json!({"localDay": day, "timeZone": zone.name()}),
+    ) {
         Ok(reply) if reply["plan"].is_object() => project(&reply["plan"]),
         Ok(_) => Value::Null,
         Err(_) => {
-            gaps.push(Gap { source: "day_plan", reason: Reason::ToolFailed });
+            gaps.push(Gap {
+                source: "day_plan",
+                reason: Reason::ToolFailed,
+            });
             Value::Null
         }
     }

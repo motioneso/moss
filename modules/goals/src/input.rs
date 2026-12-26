@@ -12,7 +12,8 @@ fn js_number(number: &serde_json::Number) -> String {
 }
 
 fn object(body: &Value) -> Result<&Map<String, Value>, String> {
-    body.as_object().ok_or_else(|| "body must be object".to_owned())
+    body.as_object()
+        .ok_or_else(|| "body must be object".to_owned())
 }
 
 fn required(map: &Map<String, Value>, names: &[&str]) -> Result<(), String> {
@@ -52,13 +53,18 @@ pub fn clearable(map: &Map<String, Value>, name: &str) -> Result<Option<Option<S
 /// The old schema's union answer, word for word.
 fn union_error(name: &str, count: usize) -> String {
     let one = format!("body/{name} must be equal to constant");
-    format!("{}, body/{name} must match a schema in anyOf", vec![one; count].join(", "))
+    format!(
+        "{}, body/{name} must match a schema in anyOf",
+        vec![one; count].join(", ")
+    )
 }
 
 fn priority(map: &Map<String, Value>) -> Result<Option<i64>, String> {
     match map.get("priority") {
         None => Ok(None),
-        Some(Value::Number(n)) if n.as_i64().is_some_and(|v| (1..=5).contains(&v)) => Ok(n.as_i64()),
+        Some(Value::Number(n)) if n.as_i64().is_some_and(|v| (1..=5).contains(&v)) => {
+            Ok(n.as_i64())
+        }
         Some(_) => Err(union_error("priority", 5)),
     }
 }
@@ -67,7 +73,12 @@ fn cadence(map: &Map<String, Value>) -> Result<Option<String>, String> {
     let value = text(map, "reviewCadence", 0)?;
     match &value {
         None => Ok(None),
-        Some(v) if ["none", "daily", "weekly", "biweekly", "monthly", "custom"].contains(&v.as_str()) => Ok(value),
+        Some(v)
+            if ["none", "daily", "weekly", "biweekly", "monthly", "custom"]
+                .contains(&v.as_str()) =>
+        {
+            Ok(value)
+        }
         Some(_) => Err(union_error("reviewCadence", 6)),
     }
 }
@@ -150,15 +161,31 @@ pub struct NewEvidence {
 
 pub fn new_evidence(body: &Value) -> Result<NewEvidence, String> {
     let map = object(body)?;
-    required(map, &["evidenceKind", "sourceKind", "sourceLabel", "summary"])?;
+    required(
+        map,
+        &["evidenceKind", "sourceKind", "sourceLabel", "summary"],
+    )?;
     let kind = text(map, "evidenceKind", 0)?.unwrap_or_default();
-    if !["context", "task", "status", "progress", "blocker", "decision", "checkpoint", "suggested_action"]
-        .contains(&kind.as_str())
+    if ![
+        "context",
+        "task",
+        "status",
+        "progress",
+        "blocker",
+        "decision",
+        "checkpoint",
+        "suggested_action",
+    ]
+    .contains(&kind.as_str())
     {
         return Err(union_error("evidenceKind", 8));
     }
     let source = text(map, "sourceKind", 0)?.unwrap_or_default();
-    if !["goal", "task", "note", "email", "calendar", "chat", "memory", "manual"].contains(&source.as_str()) {
+    if ![
+        "goal", "task", "note", "email", "calendar", "chat", "memory", "manual",
+    ]
+    .contains(&source.as_str())
+    {
         return Err(union_error("sourceKind", 8));
     }
     Ok(NewEvidence {

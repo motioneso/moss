@@ -14,8 +14,14 @@ pub const MAX_SIGNAL_ITEMS: usize = 50;
 pub const BODY_RECONSTRUCTION_FRACTION: f64 = 0.5;
 
 const CATEGORIES: [&str; 8] = [
-    "needs_reply", "needs_action", "time_sensitive_info", "waiting_on_someone", "fyi",
-    "receipt_or_notice", "noise", "unknown",
+    "needs_reply",
+    "needs_action",
+    "time_sensitive_info",
+    "waiting_on_someone",
+    "fyi",
+    "receipt_or_notice",
+    "noise",
+    "unknown",
 ];
 
 /// The mail as the understanding pass sees it. `body` is the cached preview.
@@ -39,13 +45,20 @@ pub struct Extract {
 
 impl Extract {
     pub fn new(summary: Option<String>, signals: Value) -> Self {
-        Self { summary, gate: None, signals: signals.as_object().cloned().unwrap_or_default() }
+        Self {
+            summary,
+            gate: None,
+            signals: signals.as_object().cloned().unwrap_or_default(),
+        }
     }
     pub fn category(&self) -> Option<&str> {
         self.signals.get("actionability")?.get("category")?.as_str()
     }
     fn confidence(&self) -> f64 {
-        self.signals.get("confidence").and_then(Value::as_f64).unwrap_or(0.0)
+        self.signals
+            .get("confidence")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
     }
 }
 
@@ -70,7 +83,10 @@ const KNOWN_SENDER_LINE: &str = "Sender: someone this user already deals with (i
 /// The email as the model sees it: subject, sender, two dates in the person's own
 /// day, the bulk hint, then the preview.
 pub fn prompt_input(parsed: &Parsed, known_sender: bool) -> String {
-    let mut header = vec![format!("Subject: {}", parsed.subject), format!("From: {}", parsed.from)];
+    let mut header = vec![
+        format!("Subject: {}", parsed.subject),
+        format!("From: {}", parsed.from),
+    ];
     if known_sender {
         header.push(KNOWN_SENDER_LINE.into());
     }
@@ -85,7 +101,11 @@ pub fn prompt_input(parsed: &Parsed, known_sender: bool) -> String {
 }
 
 pub fn build_prompt(parsed: &Parsed, known_sender: bool) -> String {
-    format!("{}\n\n{}", TRIAGE_INSTRUCTIONS.join("\n"), prompt_input(parsed, known_sender))
+    format!(
+        "{}\n\n{}",
+        TRIAGE_INSTRUCTIONS.join("\n"),
+        prompt_input(parsed, known_sender)
+    )
 }
 
 fn normalize(value: &str) -> String {
@@ -99,7 +119,11 @@ fn contains_long_run(text: &str, body: &str) -> bool {
         return false;
     }
     (0..=chars.len() - SUMMARY_BODY_SUBSTRING_FLOOR).any(|i| {
-        body.contains(&chars[i..i + SUMMARY_BODY_SUBSTRING_FLOOR].iter().collect::<String>())
+        body.contains(
+            &chars[i..i + SUMMARY_BODY_SUBSTRING_FLOOR]
+                .iter()
+                .collect::<String>(),
+        )
     })
 }
 
@@ -178,7 +202,11 @@ fn actionability(value: &Value, body: &str, subject: &str, compact: bool) -> Opt
         .and_then(Value::as_str)
         .filter(|c| CATEGORIES.contains(c))
         .unwrap_or("unknown");
-    let action = if compact { safe_str(&value["action"], body) } else { None };
+    let action = if compact {
+        safe_str(&value["action"], body)
+    } else {
+        None
+    };
     let tasks: Vec<Value> = if compact {
         match (&action, category) {
             (Some(text), c) if c != "noise" => {
@@ -224,7 +252,10 @@ fn json_object(text: &str) -> Option<Value> {
 }
 
 fn empty_result() -> Extract {
-    Extract::new(None, json!({"billsDue":[],"actionItems":[],"deadlines":[],"confidence":0}))
+    Extract::new(
+        None,
+        json!({"billsDue":[],"actionItems":[],"deadlines":[],"confidence":0}),
+    )
 }
 
 /// Parses the model reply into a sanitized summary and signals.
@@ -234,34 +265,50 @@ pub fn safe_parse(text: &str, parsed: &Parsed) -> Extract {
         return empty_result();
     };
     let compact = obj.get("summary").is_none() && obj.get("category").is_some();
-    let importance = match obj["importance"].as_str() {
-        Some(i @ ("low" | "high")) => i,
-        _ => "normal",
-    };
-    let confidence = obj["confidence"].as_f64().filter(|c| (0.0..=1.0).contains(c)).unwrap_or(0.0);
-    let gate = match obj.get("gate") {
-        None => None,
-        Some(g) => Some(g.as_str().and_then(Gate::parse).unwrap_or(Gate::Nothing)),
-    };
+    let importance = obj["importance"]
+        .as_str()
+        .filter(|i| matches!(*i, "low" | "high"))
+        .unwrap_or("normal");
+    let confidence = obj["confidence"]
+        .as_f64()
+        .filter(|c| (0.0..=1.0).contains(c))
+        .unwrap_or(0.0);
+    let gate = obj
+        .get("gate")
+        .map(|g| g.as_str().and_then(Gate::parse).unwrap_or(Gate::Nothing));
     let mut signals = Map::new();
     let list = |compact: bool, make: &dyn Fn() -> Vec<Value>| if compact { vec![] } else { make() };
-    signals.insert("billsDue".into(), Value::Array(list(compact, &|| bills(&obj["billsDue"], &body))));
+    signals.insert(
+        "billsDue".into(),
+        Value::Array(list(compact, &|| bills(&obj["billsDue"], &body))),
+    );
     signals.insert(
         "actionItems".into(),
-        Value::Array(list(compact, &|| items(&obj["actionItems"], &body, "text", "dueDate"))),
+        Value::Array(list(compact, &|| {
+            items(&obj["actionItems"], &body, "text", "dueDate")
+        })),
     );
     signals.insert(
         "deadlines".into(),
-        Value::Array(list(compact, &|| items(&obj["deadlines"], &body, "text", "date"))),
+        Value::Array(list(compact, &|| {
+            items(&obj["deadlines"], &body, "text", "date")
+        })),
     );
     let source = if compact { &obj } else { &obj["actionability"] };
     if let Some(a) = actionability(source, &body, &parsed.subject, compact) {
         signals.insert("actionability".into(), a);
     }
-    signals.insert("mayGetLostInShuffle".into(), json!(obj["mayGetLostInShuffle"] == json!(true)));
+    signals.insert(
+        "mayGetLostInShuffle".into(),
+        json!(obj["mayGetLostInShuffle"] == json!(true)),
+    );
     signals.insert("importance".into(), json!(importance));
     signals.insert("confidence".into(), json!(confidence));
-    Extract { summary: obj["summary"].as_str().map(String::from), gate, signals }
+    Extract {
+        summary: obj["summary"].as_str().map(String::from),
+        gate,
+        signals,
+    }
 }
 
 fn signal_strings(signals: &Map<String, Value>) -> Vec<String> {
@@ -273,13 +320,28 @@ fn signal_strings(signals: &Map<String, Value>) -> Vec<String> {
             }
         }
     };
-    for b in signals.get("billsDue").and_then(Value::as_array).into_iter().flatten() {
+    for b in signals
+        .get("billsDue")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         take(b, &["description", "currency", "dueDate"]);
     }
-    for a in signals.get("actionItems").and_then(Value::as_array).into_iter().flatten() {
+    for a in signals
+        .get("actionItems")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         take(a, &["text", "dueDate"]);
     }
-    for d in signals.get("deadlines").and_then(Value::as_array).into_iter().flatten() {
+    for d in signals
+        .get("deadlines")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         take(d, &["text", "date"]);
     }
     if let Some(a) = signals.get("actionability") {
@@ -307,7 +369,12 @@ fn strip_if_reconstructed(signals: Map<String, Value>, body: &str) -> Map<String
         return signals;
     }
     let mut out = Map::new();
-    for key in ["mayGetLostInShuffle", "importance", "confidence", "truncated"] {
+    for key in [
+        "mayGetLostInShuffle",
+        "importance",
+        "confidence",
+        "truncated",
+    ] {
         if let Some(v) = signals.get(key) {
             out.insert(key.into(), v.clone());
         }
@@ -327,7 +394,11 @@ pub fn sanitize(parsed: &Parsed, initial: Extract, known_sender: bool) -> Extrac
     let use_fallback = result.summary.is_none() && result.confidence() > 0.0;
     let preview = parsed.snippet.as_deref().unwrap_or("").trim().to_string();
     if use_fallback {
-        let fallback = if preview.is_empty() { parsed.subject.trim().to_string() } else { preview.clone() };
+        let fallback = if preview.is_empty() {
+            parsed.subject.trim().to_string()
+        } else {
+            preview.clone()
+        };
         result.summary =
             (!fallback.is_empty()).then(|| fallback.chars().take(MAX_SUMMARY_CHARS).collect());
     }
@@ -337,9 +408,14 @@ pub fn sanitize(parsed: &Parsed, initial: Extract, known_sender: bool) -> Extrac
         let echoes = normalized == body
             || (!body.is_empty() && normalized.contains(&body))
             || (!body.is_empty() && contains_long_run(&normalized, &body));
-        let subject_fallback = if use_fallback && !preview.is_empty() { parsed.subject.trim() } else { "" };
+        let subject_fallback = if use_fallback && !preview.is_empty() {
+            parsed.subject.trim()
+        } else {
+            ""
+        };
         result.summary = if echoes {
-            (!subject_fallback.is_empty()).then(|| subject_fallback.chars().take(MAX_SUMMARY_CHARS).collect())
+            (!subject_fallback.is_empty())
+                .then(|| subject_fallback.chars().take(MAX_SUMMARY_CHARS).collect())
         } else {
             Some(summary.chars().take(MAX_SUMMARY_CHARS).collect())
         };
@@ -360,9 +436,20 @@ pub fn model_says_sign_in_code(reply: &str, decision: SignInCode) -> bool {
 /// Why a model call failed, so a retry can pick a sensible wait.
 pub fn retry_reason(error: &str) -> &'static str {
     let text = error.to_lowercase();
-    let expired = ["login expired", "login-expired", "session expired", "credentials expired",
-        "token expired", "not logged in", "unauthenticated", "unauthorized", "401",
-        "invalid_api_key", "please log in", "please sign in"];
+    let expired = [
+        "login expired",
+        "login-expired",
+        "session expired",
+        "credentials expired",
+        "token expired",
+        "not logged in",
+        "unauthenticated",
+        "unauthorized",
+        "401",
+        "invalid_api_key",
+        "please log in",
+        "please sign in",
+    ];
     if expired.iter().any(|p| text.contains(p)) {
         "login-expired"
     } else if text.contains("timeout") || text.contains("timed out") || text.contains("deadline") {

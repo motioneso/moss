@@ -135,6 +135,9 @@ pub fn sort_fingerprint(tool: &Tool) -> String {
 
 /// The tool's own signal that raises risk: a destructive hint or a DELETE.
 pub fn code_risk_signal(tool: &Tool) -> Option<Risk> {
-    let delete = tool.invoke.as_ref().is_some_and(|i| !i.method.is_empty() && i.method.to_uppercase() == "DELETE");
+    let delete = tool
+        .invoke
+        .as_ref()
+        .is_some_and(|i| !i.method.is_empty() && i.method.to_uppercase() == "DELETE");
     (tool.destructive == Some(true) || delete).then_some(Risk::Destructive)
 }

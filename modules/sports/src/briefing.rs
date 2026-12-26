@@ -13,11 +13,13 @@ pub const GAMES_MAX: usize = 8;
 
 /// The briefing's time zone, or UTC when the name is not a known zone.
 pub fn zone_of(name: &str) -> Tz {
-    name.trim().parse().unwrap_or(chrono_tz::UTC)
+    moss_zone::parse(name.trim()).unwrap_or(chrono_tz::UTC)
 }
 
 fn local_day(ms: i64, zone: Tz) -> Option<chrono::NaiveDate> {
-    zone.timestamp_millis_opt(ms).single().map(|t| t.date_naive())
+    zone.timestamp_millis_opt(ms)
+        .single()
+        .map(|t| t.date_naive())
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -27,7 +29,10 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 /// One game's phase for the person's local day.
 pub fn phase(game: &Value, now_ms: i64, zone: Tz) -> &'static str {
     let detail = text(game, "statusDetail").to_lowercase();
-    if ["postpon", "ppd", "cancel"].iter().any(|word| detail.contains(word)) {
+    if ["postpon", "ppd", "cancel"]
+        .iter()
+        .any(|word| detail.contains(word))
+    {
         return "postponed";
     }
     match text(game, "state") {
@@ -35,7 +40,9 @@ pub fn phase(game: &Value, now_ms: i64, zone: Tz) -> &'static str {
         "final" => return "final",
         _ => {}
     }
-    let Some(start) = followed::instant_ms(text(game, "startsAt")) else { return "upcoming" };
+    let Some(start) = followed::instant_ms(text(game, "startsAt")) else {
+        return "upcoming";
+    };
     if start > now_ms && local_day(start, zone) == local_day(now_ms, zone) {
         "tonight"
     } else {
@@ -61,17 +68,28 @@ pub fn state(phases: &[&str], degraded: bool) -> &'static str {
 
 /// A live game wins, then the earliest game still to play today, then the nearest game.
 fn team_game<'a>(board: &'a [Value], id: &str, now_ms: i64, zone: Tz) -> Option<&'a Value> {
-    let mine: Vec<&Value> = board.iter().filter(|g| followed::side_for(g, id).is_some()).collect();
+    let mine: Vec<&Value> = board
+        .iter()
+        .filter(|g| followed::side_for(g, id).is_some())
+        .collect();
     if let Some(live) = mine.iter().find(|g| text(g, "state") == "live") {
         return Some(live);
     }
     let start = |g: &Value| followed::instant_ms(text(g, "startsAt")).unwrap_or(i64::MAX);
-    let tonight = mine.iter().filter(|g| phase(g, now_ms, zone) == "tonight").min_by_key(|g| start(g));
-    tonight.copied().or_else(|| followed::current_team_game(board, id, now_ms))
+    let tonight = mine
+        .iter()
+        .filter(|g| phase(g, now_ms, zone) == "tonight")
+        .min_by_key(|g| start(g));
+    tonight
+        .copied()
+        .or_else(|| followed::current_team_game(board, id, now_ms))
 }
 
 fn team_fact(game: &Value, id: &str) -> String {
-    let (Some(side), Some(other)) = (followed::side_for(game, id), followed::opponent_for(game, id)) else {
+    let (Some(side), Some(other)) = (
+        followed::side_for(game, id),
+        followed::opponent_for(game, id),
+    ) else {
         return "Your team plays today.".into();
     };
     let name = text(side, "name");
@@ -103,7 +121,11 @@ fn number(score: &Value) -> Value {
 }
 
 fn game_evidence(game: &Value, phase: &str) -> Value {
-    let headline = if text(game, "state") == "final" { followed::score_line(game) } else { followed::matchup_line(game) };
+    let headline = if text(game, "state") == "final" {
+        followed::score_line(game)
+    } else {
+        followed::matchup_line(game)
+    };
     json!({
         "id": cut(text(game, "id"), 200), "competitionKey": cut(text(game, "competitionKey"), 100),
         "startsAt": text(game, "startsAt"), "phase": phase, "statusDetail": cut(text(game, "statusDetail"), 200),
@@ -118,7 +140,11 @@ fn label_of(key: &str) -> String {
 }
 
 fn games_line(count: usize, key: &str, tail: &str) -> String {
-    format!("{count} {} game{} {tail}", label_of(key), if count == 1 { "" } else { "s" })
+    format!(
+        "{count} {} game{} {tail}",
+        label_of(key),
+        if count == 1 { "" } else { "s" }
+    )
 }
 
 pub struct Input<'a> {
@@ -147,7 +173,10 @@ pub fn compose(input: &Input) -> Value {
         for (key, board) in input.boards {
             let mut soonest: Vec<&Value> = board.iter().collect();
             soonest.sort_by_key(|g| text(g, "startsAt").to_owned());
-            soonest.into_iter().take(3).for_each(|g| push(&mut games, g));
+            soonest
+                .into_iter()
+                .take(3)
+                .for_each(|g| push(&mut games, g));
             if !board.is_empty() && facts.len() < 8 {
                 facts.push(json!({"competitionKey": key, "text": games_line(board.len(), key, "on the slate.")}));
             }
@@ -157,7 +186,10 @@ pub fn compose(input: &Input) -> Value {
         }
     } else {
         for follow in input.follows {
-            let board = input.boards.get(&follow.competition_key).unwrap_or(&no_games);
+            let board = input
+                .boards
+                .get(&follow.competition_key)
+                .unwrap_or(&no_games);
             let Some(_) = &follow.team_key else {
                 board.iter().take(3).for_each(|g| push(&mut games, g));
                 if !board.is_empty() {
@@ -171,7 +203,9 @@ pub fn compose(input: &Input) -> Value {
             };
             if let Some(game) = team_game(board, id, input.now_ms, input.zone) {
                 push(&mut games, game);
-                facts.push(json!({"competitionKey": follow.competition_key, "text": team_fact(game, id)}));
+                facts.push(
+                    json!({"competitionKey": follow.competition_key, "text": team_fact(game, id)}),
+                );
             }
         }
     }
@@ -218,11 +252,15 @@ pub fn competitions(follows: &[Follow]) -> Vec<String> {
 /// `sports.followedFactsToday`. It never fails. A read that cannot finish returns a degraded,
 /// empty answer, so one broken source cannot stop a briefing.
 pub fn today<H: Host + ?Sized>(host: &H, zone_name: &str) -> Value {
-    let Ok(now_ms) = cache::now_ms(host) else { return unavailable("") };
+    let Ok(now_ms) = cache::now_ms(host) else {
+        return unavailable("");
+    };
     let captured_at = iso(now_ms);
     let run = || -> Result<Value> {
-        let follows: Vec<Follow> =
-            overview::load_follows(host)?.into_iter().filter(|f| catalog::entry(&f.competition_key).is_some()).collect();
+        let follows: Vec<Follow> = overview::load_follows(host)?
+            .into_iter()
+            .filter(|f| catalog::entry(&f.competition_key).is_some())
+            .collect();
         let day = eastern::day_of(now_ms);
         let before = eastern::add_days(&day, -1);
         let mut degraded = false;
@@ -236,7 +274,25 @@ pub fn today<H: Host + ?Sized>(host: &H, zone_name: &str) -> Value {
             };
             boards.insert(key, board);
         }
-        Ok(compose(&Input { follows: &follows, boards: &boards, now_ms, zone: zone_of(zone_name), degraded, captured_at: &captured_at }))
+        Ok(compose(&Input {
+            follows: &follows,
+            boards: &boards,
+            now_ms,
+            zone: zone_of(zone_name),
+            degraded,
+            captured_at: &captured_at,
+        }))
     };
     run().unwrap_or_else(|_| unavailable(&captured_at))
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_zone_reads_as_the_proper_zone() {
+        assert_eq!(zone_of(" europe/paris "), chrono_tz::Europe::Paris);
+        assert_eq!(zone_of("nowhere/land"), chrono_tz::UTC);
+    }
 }

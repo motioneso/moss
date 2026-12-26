@@ -12,7 +12,10 @@ pub struct SignatureInput<'a> {
 
 /// Lower-cased, trimmed, with runs of whitespace folded to one space.
 fn normalize(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// The first eight hex digits of the SHA-256 of the text.
@@ -45,15 +48,34 @@ mod tests {
 
     #[test]
     fn signature_folds_case_and_spacing() {
-        let one = SignatureInput { kind: "promise", counterparty_label: Some("  Sam  Lee "), title: "Send  The Report",
-            due_local_date: Some("2026-11-20"), source_kind: "notes", source_ref: "n1" };
-        let two = SignatureInput { counterparty_label: Some("sam lee"), title: "send the report", ..one_clone(&one) };
+        let one = SignatureInput {
+            kind: "promise",
+            counterparty_label: Some("  Sam  Lee "),
+            title: "Send  The Report",
+            due_local_date: Some("2026-11-20"),
+            source_kind: "notes",
+            source_ref: "n1",
+        };
+        let two = SignatureInput {
+            counterparty_label: Some("sam lee"),
+            title: "send the report",
+            ..one_clone(&one)
+        };
         assert_eq!(candidate_signature(&one), candidate_signature(&two));
-        assert_eq!(candidate_signature(&one), "promise|sam lee|send the report|2026-11-20|notes|".to_owned() + &sha8("n1"));
+        assert_eq!(
+            candidate_signature(&one),
+            "promise|sam lee|send the report|2026-11-20|notes|".to_owned() + &sha8("n1")
+        );
     }
 
     fn one_clone<'a>(i: &SignatureInput<'a>) -> SignatureInput<'a> {
-        SignatureInput { kind: i.kind, counterparty_label: i.counterparty_label, title: i.title,
-            due_local_date: i.due_local_date, source_kind: i.source_kind, source_ref: i.source_ref }
+        SignatureInput {
+            kind: i.kind,
+            counterparty_label: i.counterparty_label,
+            title: i.title,
+            due_local_date: i.due_local_date,
+            source_kind: i.source_kind,
+            source_ref: i.source_ref,
+        }
     }
 }

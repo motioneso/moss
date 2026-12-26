@@ -1,6 +1,6 @@
 #[path = "support/heartbeat_fault.rs"]
 mod heartbeat_fault;
-#[path = "support/registry.rs"]
+#[path = "support/tasks_registry.rs"]
 mod registry;
 mod support;
 use moss_module_host::{

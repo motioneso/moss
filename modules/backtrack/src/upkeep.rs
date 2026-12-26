@@ -25,7 +25,10 @@ pub fn run<H: Host + ?Sized>(host: &H) -> Result<String> {
             break;
         }
     }
-    if call(host, "stale", json!({}))?["stale"].as_bool().unwrap_or(false) {
+    if call(host, "stale", json!({}))?["stale"]
+        .as_bool()
+        .unwrap_or(false)
+    {
         enqueue(host);
     }
     Ok(json!({"segments": segments, "markers": markers}).to_string())

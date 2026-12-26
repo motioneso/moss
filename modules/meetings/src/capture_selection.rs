@@ -15,7 +15,14 @@ fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
 }
 
 fn sorted_strings(value: &Value) -> Vec<String> {
-    let mut out: Vec<String> = value.as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    let mut out: Vec<String> = value
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
     out.sort();
     out
 }
@@ -49,7 +56,9 @@ pub fn validate(selection: &Value, inventory: &Value) -> Result<(), Failure> {
     if output.trim().is_empty()
         || output.len() > 256
         || output.contains('\0')
-        || list(inventory, "microphones").iter().any(|m| m["sourceId"].as_str() == Some(output))
+        || list(inventory, "microphones")
+            .iter()
+            .any(|m| m["sourceId"].as_str() == Some(output))
         || inventory["systemAudioPermission"] == "denied"
     {
         return Err(invalid());
@@ -60,7 +69,9 @@ pub fn validate(selection: &Value, inventory: &Value) -> Result<(), Failure> {
                 .iter()
                 .filter(|a| a["appProcessTreeId"] == selection["appProcessTreeId"])
                 .collect();
-            let wrong_app = !selection["applicationId"].is_null() && matches.len() == 1 && matches[0]["applicationId"] != selection["applicationId"];
+            let wrong_app = !selection["applicationId"].is_null()
+                && matches.len() == 1
+                && matches[0]["applicationId"] != selection["applicationId"];
             if matches.len() != 1 || wrong_app {
                 return Err(invalid());
             }
@@ -100,7 +111,14 @@ pub(crate) fn label(inventory: &Value, selection: &Value) -> (Value, Value) {
 
 /// The `record` command: validates the selection, opens a new epoch and bumps the generation.
 /// `state` is the stored grant state. `now_ms` is the offset from the state's origin.
-pub fn record(state: &mut Value, selection: &Value, expected_generation: i64, at_ms: i64, since_seen_ms: Option<i64>, model_route: &str) -> Result<(), Failure> {
+pub fn record(
+    state: &mut Value,
+    selection: &Value,
+    expected_generation: i64,
+    at_ms: i64,
+    since_seen_ms: Option<i64>,
+    model_route: &str,
+) -> Result<(), Failure> {
     if state["generation"].as_i64() != Some(expected_generation) {
         return Err(Failure::new(CaptureCode::Conflict));
     }
@@ -115,7 +133,7 @@ pub fn record(state: &mut Value, selection: &Value, expected_generation: i64, at
     if !state["inventory"].is_object() || !selection.is_object() {
         return Err(invalid());
     }
-    if since_seen_ms.map_or(true, |ms| ms > LEASE_MS) {
+    if since_seen_ms.is_none_or(|ms| ms > LEASE_MS) {
         return Err(Failure::new(CaptureCode::Interrupted));
     }
     let epochs = state["epochs"].as_array().map_or(0, Vec::len);
@@ -135,7 +153,10 @@ pub fn record(state: &mut Value, selection: &Value, expected_generation: i64, at
         "microphoneLabel": microphone_label,
         "outputLabel": output_label,
     });
-    state["epochs"].as_array_mut().ok_or_else(invalid)?.push(epoch);
+    state["epochs"]
+        .as_array_mut()
+        .ok_or_else(invalid)?
+        .push(epoch);
     state["desired"] = json!("recording");
     state["generation"] = json!(generation);
     Ok(())
@@ -147,7 +168,11 @@ fn unavailable() -> Failure {
 
 /// The remembered source for a start, or the one the inventory allows. It never saves a choice
 /// and never widens a remembered exact source.
-pub fn resolve_source(preferences: &Value, device_id: &str, inventory: &Value) -> Result<Value, Failure> {
+pub fn resolve_source(
+    preferences: &Value,
+    device_id: &str,
+    inventory: &Value,
+) -> Result<Value, Failure> {
     let remembered = &preferences["rememberedSource"];
     if remembered.is_object() && remembered["deviceId"].as_str() != Some(device_id) {
         return Err(unavailable());
@@ -164,7 +189,10 @@ pub fn resolve_source(preferences: &Value, device_id: &str, inventory: &Value) -
     let mics = list(inventory, "microphones");
     let defaults: Vec<&Value> = match inventory["defaultMicrophoneId"].as_str() {
         None => mics.iter().collect(),
-        Some(id) => mics.iter().filter(|m| m["deviceId"].as_str() == Some(id)).collect(),
+        Some(id) => mics
+            .iter()
+            .filter(|m| m["deviceId"].as_str() == Some(id))
+            .collect(),
     };
     if defaults.len() != 1 || mode == "selected-app" {
         return Err(unavailable());
@@ -174,16 +202,28 @@ pub fn resolve_source(preferences: &Value, device_id: &str, inventory: &Value) -
 
 /// The selection a saved source stands for, checked against the inventory.
 pub fn saved_selection(source: &Value, inventory: &Value) -> Result<Value, Failure> {
-    let mics: Vec<&Value> = list(inventory, "microphones").iter().filter(|m| m["deviceId"] == source["microphoneId"]).collect();
-    let [mic] = mics[..] else { return Err(unavailable()) };
+    let mics: Vec<&Value> = list(inventory, "microphones")
+        .iter()
+        .filter(|m| m["deviceId"] == source["microphoneId"])
+        .collect();
+    let [mic] = mics[..] else {
+        return Err(unavailable());
+    };
     let microphone = json!({"deviceId": mic["deviceId"], "sourceId": mic["sourceId"]});
     let selection = match source["mode"].as_str() {
         Some("microphone-only") => json!({"mode": "microphone-only", "microphone": microphone}),
-        Some("computer-audio") => json!({"mode": "computer-audio", "microphone": microphone, "outputSourceId": "output",
-            "scope": {"kind": "process-exclusion", "excludedProcessTreeIds": inventory["computerAudio"]["excludedProcessTreeIds"]}}),
+        Some("computer-audio") => {
+            json!({"mode": "computer-audio", "microphone": microphone, "outputSourceId": "output",
+            "scope": {"kind": "process-exclusion", "excludedProcessTreeIds": inventory["computerAudio"]["excludedProcessTreeIds"]}})
+        }
         _ => {
-            let apps: Vec<&Value> = list(inventory, "applications").iter().filter(|a| a["applicationId"] == source["applicationId"]).collect();
-            let [app] = apps[..] else { return Err(unavailable()) };
+            let apps: Vec<&Value> = list(inventory, "applications")
+                .iter()
+                .filter(|a| a["applicationId"] == source["applicationId"])
+                .collect();
+            let [app] = apps[..] else {
+                return Err(unavailable());
+            };
             json!({"mode": source["mode"], "microphone": microphone, "outputSourceId": "output",
                 "appProcessTreeId": app["appProcessTreeId"], "applicationId": source["applicationId"]})
         }

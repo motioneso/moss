@@ -207,7 +207,10 @@ mod tests {
     #[test]
     fn readable_run_hides_the_note() {
         let r = run("succeeded", "Your day looks light.");
-        assert_eq!(hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600), None);
+        assert_eq!(
+            hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600),
+            None
+        );
     }
 
     #[test]
@@ -226,8 +229,14 @@ mod tests {
 
     #[test]
     fn stamp_parses_day_and_minutes() {
-        assert_eq!(parse_local_stamp("11/19/2026, 07:05"), Some((20261119, 425)));
-        assert_eq!(parse_local_stamp("11/19/2026, 24:00:00"), Some((20261119, 0)));
+        assert_eq!(
+            parse_local_stamp("11/19/2026, 07:05"),
+            Some((20261119, 425))
+        );
+        assert_eq!(
+            parse_local_stamp("11/19/2026, 24:00:00"),
+            Some((20261119, 0))
+        );
         assert_eq!(parse_local_stamp("garbage"), None);
     }
 

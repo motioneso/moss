@@ -15,6 +15,7 @@ pub fn message(id: &str, subject: &str) -> Value {
     })
 }
 
+#[derive(Default)]
 pub struct Fake {
     pub failing: bool,
     state: RefCell<State>,
@@ -29,22 +30,16 @@ struct State {
     tier: Option<String>,
     next: u32,
 }
-impl Default for Fake {
-    fn default() -> Self {
-        Self {
-            failing: false,
-            state: RefCell::default(),
-            writes: RefCell::default(),
-        }
-    }
-}
 impl Fake {
     pub fn with_message(self, id: &str, subject: &str) -> Self {
         self.state.borrow_mut().messages.push(message(id, subject));
         self
     }
     pub fn with_preference(self, key: &str, value: Value) -> Self {
-        self.state.borrow_mut().preferences.insert(key.into(), value);
+        self.state
+            .borrow_mut()
+            .preferences
+            .insert(key.into(), value);
         self
     }
     pub fn messages(&self) -> Vec<Value> {
@@ -59,21 +54,37 @@ impl Host for Fake {
         }
         assert_eq!(port, "kv");
         if operation == "set" {
-            self.writes.borrow_mut().push(json!({"resource":resource,"parameters":p}));
+            self.writes
+                .borrow_mut()
+                .push(json!({"resource":resource,"parameters":p}));
         }
         let mut state = self.state.borrow_mut();
         Ok(match (operation, resource) {
             ("get", "email.messages") => match p["id"].as_str() {
-                Some(id) => json!(state.messages.iter().filter(|m| m["id"] == id).collect::<Vec<_>>()),
+                Some(id) => json!(state
+                    .messages
+                    .iter()
+                    .filter(|m| m["id"] == id)
+                    .collect::<Vec<_>>()),
                 None => {
                     let offset = p["offset"].as_u64().unwrap_or(0) as usize;
                     let limit = p["limit"].as_u64().map_or(usize::MAX, |l| l as usize);
-                    json!(state.messages.iter().skip(offset).take(limit).collect::<Vec<_>>())
+                    json!(state
+                        .messages
+                        .iter()
+                        .skip(offset)
+                        .take(limit)
+                        .collect::<Vec<_>>())
                 }
             },
             ("get", "email.preferences") => {
                 let mut out = Map::new();
-                for key in p["keys"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                for key in p["keys"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
                     if let Some(value) = state.preferences.get(key) {
                         out.insert(key.into(), value.clone());
                     }
@@ -102,6 +113,15 @@ impl Host for Fake {
                 state.tier = p["tier"].as_str().map(String::from);
                 json!({"saved":true})
             }
+            ("get", "email.cache-write") if p["action"] == "count" => {
+                let account = p["connectorAccountId"].clone();
+                let n = state
+                    .messages
+                    .iter()
+                    .filter(|m| m["connectorAccountId"] == account)
+                    .count();
+                json!({"count":n})
+            }
             ("set", "email.cache-write") => {
                 let fields = p["fields"].clone();
                 if p["action"] == "insert" {
@@ -112,6 +132,7 @@ impl Host for Fake {
                     let id = format!("cached-{}", state.next);
                     let mut row = message(&id, "");
                     row["externalId"] = p["externalId"].clone();
+                    row["connectorAccountId"] = p["connectorAccountId"].clone();
                     for (key, value) in fields.as_object().into_iter().flatten() {
                         row[key] = value.clone();
                     }

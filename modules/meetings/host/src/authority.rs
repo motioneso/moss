@@ -1,7 +1,7 @@
 //! Meetings' answers to Memory about one recording. Memory asks before it stores a fact, so a
 //! recording that has no reading, or that belongs to someone else, is refused.
-use moss_memory_host::recording::{RecordingAuthority, SourceState};
 use access_context::AccessContext;
+use moss_memory_host::recording::{RecordingAuthority, SourceState};
 use safety_core::db::{DataContext, Database};
 use uuid::Uuid;
 

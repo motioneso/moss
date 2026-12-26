@@ -8,8 +8,12 @@ const NOTE: &str = "PLANTED-NOTE-55be10";
 const AMOUNT: i64 = 7_300_123;
 
 fn plant(f: &Fake) {
-    f.route("POST", "/finance/manual/accounts", json!({"operationId":OP1,"name":NAME,"accountType":"checking",
-        "isoCurrency":"USD","openingDate":"2026-01-01","openingBalanceCents":AMOUNT}));
+    f.route(
+        "POST",
+        "/finance/manual/accounts",
+        json!({"operationId":OP1,"name":NAME,"accountType":"checking",
+        "isoCurrency":"USD","openingDate":"2026-01-01","openingBalanceCents":AMOUNT}),
+    );
     f.route("POST", "/finance/manual/entries", json!({"operationId":OP2,"accountId":format!("manual:{OP1}"),"name":ENTRY,
         "date":"2026-11-10","amountCents":-AMOUNT - 17,"isoCurrency":"USD","notes":NOTE,"cleared":true}));
 }
@@ -19,10 +23,24 @@ fn only_the_finance_tables_and_the_clock_are_called() {
     let f = Fake::new();
     plant(&f);
     for (port, _, resource, parameters) in f.calls.borrow().iter() {
-        assert!(["db", "context"].contains(&port.as_str()), "unexpected port {port}");
+        assert!(
+            ["db", "context"].contains(&port.as_str()),
+            "unexpected port {port}"
+        );
         if port == "db" {
             assert!(
-                ["app.finance_accounts", "app.finance_transactions", "app.finance_activity", "app.finance_budget_policy", "app.finance_merchant_rules", "app.finance_imports", "app.finance_categories", "app.finance_shared_accounts", "app.finance_shared_transactions"].contains(&resource.as_str()),
+                [
+                    "app.finance_accounts",
+                    "app.finance_transactions",
+                    "app.finance_activity",
+                    "app.finance_budget_policy",
+                    "app.finance_merchant_rules",
+                    "app.finance_imports",
+                    "app.finance_categories",
+                    "app.finance_shared_accounts",
+                    "app.finance_shared_transactions"
+                ]
+                .contains(&resource.as_str()),
                 "unexpected table {resource}"
             );
         } else {
@@ -39,11 +57,21 @@ fn activity_rows_hold_ids_and_no_names_notes_or_amounts() {
     assert_eq!(activity.len(), 2);
     for row in &activity {
         let text = row.to_string();
-        for secret in [NAME, ENTRY, NOTE, &AMOUNT.to_string(), &(AMOUNT + 17).to_string(), "7300"] {
+        for secret in [
+            NAME,
+            ENTRY,
+            NOTE,
+            &AMOUNT.to_string(),
+            &(AMOUNT + 17).to_string(),
+            "7300",
+        ] {
             assert!(!text.contains(secret), "{secret} found in {text}");
         }
     }
-    assert_eq!(activity[0]["params"], json!({"accountId":format!("manual:{OP1}")}));
+    assert_eq!(
+        activity[0]["params"],
+        json!({"accountId":format!("manual:{OP1}")})
+    );
 }
 
 #[test]
@@ -51,13 +79,20 @@ fn a_host_failure_never_echoes_names_notes_or_amounts() {
     let f = Fake::new();
     *f.db_failure.borrow_mut() = Some(format!("failed on {NAME} {NOTE} {AMOUNT}"));
     for (method, path, body) in [
-        ("POST", "/finance/manual/accounts", json!({"operationId":OP1,"name":NAME,"accountType":"checking","isoCurrency":"USD","openingDate":"2026-01-01","openingBalanceCents":AMOUNT})),
+        (
+            "POST",
+            "/finance/manual/accounts",
+            json!({"operationId":OP1,"name":NAME,"accountType":"checking","isoCurrency":"USD","openingDate":"2026-01-01","openingBalanceCents":AMOUNT}),
+        ),
         ("GET", "/finance/accounts", Value::Null),
         ("GET", "/finance/manual/context", Value::Null),
     ] {
         let (status, out) = f.route(method, path, body);
         assert_eq!(status, 500);
-        assert!(!out.to_string().contains("PLANTED") && !out.to_string().contains(&AMOUNT.to_string()), "{out}");
+        assert!(
+            !out.to_string().contains("PLANTED") && !out.to_string().contains(&AMOUNT.to_string()),
+            "{out}"
+        );
     }
     let payload = json!({"tool":"finance.manual.account-create","parameters":{"operationId":OP1,"name":NAME,"accountType":"checking",
         "isoCurrency":"USD","openingDate":"2026-01-01","openingBalanceCents":AMOUNT}}).to_string();
@@ -68,10 +103,18 @@ fn a_host_failure_never_echoes_names_notes_or_amounts() {
 #[test]
 fn a_refusal_names_the_field_and_never_the_value() {
     let f = Fake::new();
-    let (_, out) = f.route("POST", "/finance/manual/accounts", json!({"operationId":OP1,"name":NAME,"accountType":NAME,
-        "isoCurrency":"USD","openingDate":"2026-01-01","openingBalanceCents":AMOUNT}));
+    let (_, out) = f.route(
+        "POST",
+        "/finance/manual/accounts",
+        json!({"operationId":OP1,"name":NAME,"accountType":NAME,
+        "isoCurrency":"USD","openingDate":"2026-01-01","openingBalanceCents":AMOUNT}),
+    );
     assert!(!out.to_string().contains("PLANTED"), "{out}");
-    let (_, out) = f.route("POST", "/finance/manual/accounts", json!({"operationId":NAME,"name":NAME}));
+    let (_, out) = f.route(
+        "POST",
+        "/finance/manual/accounts",
+        json!({"operationId":NAME,"name":NAME}),
+    );
     assert!(!out.to_string().contains("PLANTED"), "{out}");
 }
 
@@ -106,10 +149,24 @@ fn drive_transaction_flows(f: &Fake) {
     let account = format!("manual:{OP1}");
     f.route("POST", "/finance/import/apply", json!({"operationId":OP2,"accountId":account,"isoCurrency":"USD","expectedRevision":0,
         "rows":[{"sourceRow":1,"date":"2026-11-03","name":MERCHANT,"amountCents":-AMOUNT,"notes":NOTE,"allowDuplicate":false}],"cleared":true}));
-    let id = f.rows("app.finance_transactions")[0]["id"].as_str().unwrap().to_owned();
-    f.route("POST", "/finance/transactions/notes", json!({"transactionId":id,"accountId":account,"notes":NOTE}));
-    f.route("POST", "/finance/transactions/category", json!({"transactionId":id,"accountId":account,"month":"2026-11","categoryId":"groceries"}));
-    f.tool("finance.rule.set", json!({"payee":MERCHANT,"categoryId":"groceries"}));
+    let id = f.rows("app.finance_transactions")[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    f.route(
+        "POST",
+        "/finance/transactions/notes",
+        json!({"transactionId":id,"accountId":account,"notes":NOTE}),
+    );
+    f.route(
+        "POST",
+        "/finance/transactions/category",
+        json!({"transactionId":id,"accountId":account,"month":"2026-11","categoryId":"groceries"}),
+    );
+    f.tool(
+        "finance.rule.set",
+        json!({"payee":MERCHANT,"categoryId":"groceries"}),
+    );
     f.route("POST", "/finance/sorting/run", Value::Null);
 }
 
@@ -117,7 +174,10 @@ fn drive_transaction_flows(f: &Fake) {
 fn transaction_flows_leave_no_names_notes_or_amounts_in_activity_or_host_calls() {
     let f = Fake::new();
     drive_transaction_flows(&f);
-    assert!(f.rows("app.finance_activity").len() >= 3, "the flows wrote no activity");
+    assert!(
+        f.rows("app.finance_activity").len() >= 3,
+        "the flows wrote no activity"
+    );
     let secrets = [MERCHANT, NOTE, "7300123", "-7300123"];
     assert_eq!(leak_scan(&f, &secrets), Vec::<String>::new());
 }
@@ -126,6 +186,10 @@ fn transaction_flows_leave_no_names_notes_or_amounts_in_activity_or_host_calls()
 fn the_scan_does_catch_a_planted_leak() {
     let f = Fake::new();
     drive_transaction_flows(&f);
-    f.seed("app.finance_activity", common::A, json!({"id":"x","kind":"test","params":{"name":MERCHANT}}));
+    f.seed(
+        "app.finance_activity",
+        common::A,
+        json!({"id":"x","kind":"test","params":{"name":MERCHANT}}),
+    );
     assert!(!leak_scan(&f, &[MERCHANT]).is_empty());
 }

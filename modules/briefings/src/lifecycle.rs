@@ -30,9 +30,20 @@ const RUN_FIELDS: [(&str, &str); 9] = [
     ("created_at", "createdAt"),
 ];
 
-fn page<H: Host + ?Sized>(host: &H, table: &str, order: &[&str], fields: &[(&str, &str)]) -> Result<Value> {
+fn page<H: Host + ?Sized>(
+    host: &H,
+    table: &str,
+    order: &[&str],
+    fields: &[(&str, &str)],
+) -> Result<Value> {
     let mut query = Query {
-        order: order.iter().map(|column| Order { column: (*column).into(), descending: false }).collect(),
+        order: order
+            .iter()
+            .map(|column| Order {
+                column: (*column).into(),
+                descending: false,
+            })
+            .collect(),
         limit: Some(PAGE),
         ..Query::default()
     };
@@ -43,7 +54,9 @@ fn page<H: Host + ?Sized>(host: &H, table: &str, order: &[&str], fields: &[(&str
         for row in rows {
             let mut item = Map::new();
             for (column, name) in fields {
-                let value = row.get(column).ok_or_else(|| Error::new("Briefings export row is incomplete"))?;
+                let value = row
+                    .get(column)
+                    .ok_or_else(|| Error::new("Briefings export row is incomplete"))?;
                 item.insert((*name).into(), value.clone());
             }
             out.push(Value::Object(item));
@@ -62,7 +75,23 @@ fn page<H: Host + ?Sized>(host: &H, table: &str, order: &[&str], fields: &[(&str
 
 pub fn collect<H: Host + ?Sized>(host: &H) -> Result<Value> {
     let mut section = Map::new();
-    section.insert("definitions".into(), page(host, "app.briefing_definitions", &["created_at", "id"], &DEFINITION_FIELDS)?);
-    section.insert("runs".into(), page(host, "app.briefing_runs", &["created_at", "id"], &RUN_FIELDS)?);
+    section.insert(
+        "definitions".into(),
+        page(
+            host,
+            "app.briefing_definitions",
+            &["created_at", "id"],
+            &DEFINITION_FIELDS,
+        )?,
+    );
+    section.insert(
+        "runs".into(),
+        page(
+            host,
+            "app.briefing_runs",
+            &["created_at", "id"],
+            &RUN_FIELDS,
+        )?,
+    );
     Ok(Value::Object(section))
 }

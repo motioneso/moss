@@ -8,7 +8,9 @@ const CONTENT_HOST: &str = "content.core.api.espn.com";
 
 /// Recorded in shape from ESPN's content host: markup, entities, a photo placeholder and a long tail.
 fn recorded_story() -> String {
-    let long = "The Premier League table tightened again on Saturday as the leaders dropped points. ".repeat(14);
+    let long =
+        "The Premier League table tightened again on Saturday as the leaders dropped points. "
+            .repeat(14);
     format!(
         "<p>Manchester United&#39;s plan &amp; the <a href=\"/x\">&ldquo;two-year&rdquo;</a> deal&nbsp;makes sense.</p>\
          <photo1><p>Second   paragraph\n with   spaces.</p><p>{long}</p><p>Fourth paragraph never shown.</p>"
@@ -33,14 +35,23 @@ fn bodies(body: &Value) -> Vec<String> {
 }
 
 fn content_fetches(host: &Both) -> Vec<String> {
-    host.espn.fetched.borrow().iter().filter(|u| u.contains(CONTENT_HOST)).cloned().collect()
+    host.espn
+        .fetched
+        .borrow()
+        .iter()
+        .filter(|u| u.contains(CONTENT_HOST))
+        .cloned()
+        .collect()
 }
 
 #[test]
 fn a_recorded_article_is_cut_to_plain_text_and_clipped() {
     let text = article::sanitize(Some(&recorded_story()));
     assert!(text.starts_with("Manchester United\u{2019}s plan & the \u{201c}two-year\u{201d} deal makes sense.\n\nSecond paragraph with spaces.\n\n"), "{text}");
-    assert!(!text.contains('<') && !text.contains("photo1") && !text.contains("Fourth"), "{text}");
+    assert!(
+        !text.contains('<') && !text.contains("photo1") && !text.contains("Fourth"),
+        "{text}"
+    );
     assert!(text.ends_with('\u{2026}'));
     assert!(text.encode_utf16().count() <= 901);
     assert_eq!(article::sanitize(None), "");
@@ -52,7 +63,16 @@ fn only_a_number_of_four_digits_or_more_names_an_article() {
     for good in ["1234", "50475329"] {
         assert!(article::is_article_id(good), "{good}");
     }
-    for bad in ["", "7", "123", "12a4", "1234/../x", "1234?x=1", "https://evil.example/1234", "١٢٣٤"] {
+    for bad in [
+        "",
+        "7",
+        "123",
+        "12a4",
+        "1234/../x",
+        "1234?x=1",
+        "https://evil.example/1234",
+        "١٢٣٤",
+    ] {
         assert!(!article::is_article_id(bad), "{bad}");
     }
 }
@@ -65,7 +85,9 @@ fn a_featured_story_body_is_read_once_sanitised_and_shared() {
     assert_eq!(status, 200);
     let found = bodies(&body);
     assert_eq!(found.len(), 1, "{}", body["leagueNews"]);
-    assert!(found[0].starts_with("Manchester United\u{2019}s plan") && found[0].ends_with('\u{2026}'));
+    assert!(
+        found[0].starts_with("Manchester United\u{2019}s plan") && found[0].ends_with('\u{2026}')
+    );
     let fetched = content_fetches(&host);
     assert_eq!(fetched.len(), 1);
     let id = fetched[0].rsplit('/').next().unwrap();
@@ -83,7 +105,12 @@ fn a_failed_body_read_leaves_the_summary_and_is_not_retried_at_once() {
     assert_eq!(status, 200);
     assert!(bodies(&body).is_empty());
     assert_eq!(body["degraded"], false);
-    let featured = body["leagueNews"].as_array().unwrap().iter().flat_map(|g| g["headlines"].as_array().unwrap().clone()).count();
+    let featured = body["leagueNews"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["headlines"].as_array().unwrap().clone())
+        .count();
     assert!(featured > 0);
     assert_eq!(content_fetches(&host).len(), 1);
     // The failure is remembered for a while, so the next load does not call ESPN again.
@@ -119,7 +146,11 @@ fn a_short_or_odd_id_never_reaches_the_fetch() {
         host.espn.kv.borrow_mut().clear();
         let (_, body) = host.get("/overview", &[]);
         assert!(bodies(&body).is_empty());
-        assert!(content_fetches(&host).is_empty(), "{id}: {:?}", content_fetches(&host));
+        assert!(
+            content_fetches(&host).is_empty(),
+            "{id}: {:?}",
+            content_fetches(&host)
+        );
     }
 }
 
@@ -131,7 +162,10 @@ fn a_game_in_the_window_leads_the_page_and_an_early_one_does_not() {
     *host.espn.hockey_state.borrow_mut() = Some("in");
     let (_, live) = host.get("/overview", &[]);
     assert_eq!(live["hero"]["mode"], "gameday");
-    assert!(live["hero"]["games"][0]["rationale"].as_str().unwrap().starts_with("You follow "));
+    assert!(live["hero"]["games"][0]["rationale"]
+        .as_str()
+        .unwrap()
+        .starts_with("You follow "));
     // Two hours before the start the top story leads instead.
     *host.espn.hockey_state.borrow_mut() = Some("pre");
     host.espn.kv.borrow_mut().clear();
@@ -150,7 +184,12 @@ fn headlines_switched_off_read_no_news_and_show_none() {
     let host = league_host();
     host.headlines_on.set(false);
     let (_, body) = host.get("/overview", &[]);
-    assert!(!host.espn.fetched.borrow().iter().any(|u| u.contains("/news")));
+    assert!(!host
+        .espn
+        .fetched
+        .borrow()
+        .iter()
+        .any(|u| u.contains("/news")));
     assert_eq!(body["topStories"], json!([]));
     assert_eq!(body["leagueNews"], json!([]));
     assert_eq!(body["hero"], json!({"mode": "story", "headline": null}));
@@ -162,10 +201,22 @@ fn coverage_naming_one_sport_reads_only_that_sports_feeds() {
     host.at(EVENING);
     host.follow("eng.1", "MUN", "360");
     host.follow("nhl", "BOS", "1");
-    host.coverage_rows.borrow_mut().push(json!({"sport_key": "hockey"}));
+    host.coverage_rows
+        .borrow_mut()
+        .push(json!({"sport_key": "hockey"}));
     host.get("/overview", &[]);
-    let news: Vec<String> = host.espn.fetched.borrow().iter().filter(|u| u.contains("/news")).cloned().collect();
-    assert!(!news.is_empty() && news.iter().all(|u| u.contains("/hockey/")), "{news:?}");
+    let news: Vec<String> = host
+        .espn
+        .fetched
+        .borrow()
+        .iter()
+        .filter(|u| u.contains("/news"))
+        .cloned()
+        .collect();
+    assert!(
+        !news.is_empty() && news.iter().all(|u| u.contains("/hockey/")),
+        "{news:?}"
+    );
 }
 
 #[test]
@@ -174,7 +225,14 @@ fn a_second_person_never_gets_the_first_persons_stories_and_the_filter_is_what_s
     host.at(EVENING);
     host.follow("eng.1", "MUN", "360");
     let (_, mine) = host.get("/overview", &[]);
-    assert!(!mine["followed"][0]["stories"].as_array().unwrap().is_empty(), "{}", mine["followed"]);
+    assert!(
+        !mine["followed"][0]["stories"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "{}",
+        mine["followed"]
+    );
     host.follows.as_actor(common::B);
     let (_, theirs) = host.get("/overview", &[]);
     assert_eq!(theirs["followed"], json!([]));
@@ -182,7 +240,10 @@ fn a_second_person_never_gets_the_first_persons_stories_and_the_filter_is_what_s
     host.follows.rls_off.set(true);
     let (_, leaked) = host.get("/overview", &[]);
     assert_eq!(leaked["followed"].as_array().map(Vec::len), Some(1));
-    assert!(!leaked["followed"][0]["stories"].as_array().unwrap().is_empty());
+    assert!(!leaked["followed"][0]["stories"]
+        .as_array()
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -193,6 +254,16 @@ fn private_text_stays_out_of_the_shared_copy_and_every_address() {
     *host.espn.article_story.borrow_mut() = Some(recorded_story());
     host.get("/overview", &[]);
     assert!(!host.espn.kv_text().contains("MARK-4f1c9b"));
-    assert!(!host.espn.fetched.borrow().iter().any(|u| u.contains("MARK-4f1c9b")));
-    assert!(host.espn.kv.borrow().keys().any(|k| k.contains("espn-article-body")));
+    assert!(!host
+        .espn
+        .fetched
+        .borrow()
+        .iter()
+        .any(|u| u.contains("MARK-4f1c9b")));
+    assert!(host
+        .espn
+        .kv
+        .borrow()
+        .keys()
+        .any(|k| k.contains("espn-article-body")));
 }

@@ -37,7 +37,9 @@ fn job_of(value: &Value) -> Option<Job> {
     Some(Job {
         id: value["id"].as_str()?.to_owned(),
         state: state_of(value["state"].as_str()?),
-        run_id: value["params"]["briefing-run-id"].as_str().map(str::to_owned),
+        run_id: value["params"]["briefing-run-id"]
+            .as_str()
+            .map(str::to_owned),
         definition_id: value["params"]["definition-id"].as_str().map(str::to_owned),
     })
 }
@@ -92,7 +94,12 @@ pub fn find_in_flight<H: Host + ?Sized>(host: &H, definition_id: &str) -> Result
 
 /// The zone a definition's cron was registered in, if it is still registered.
 pub fn registered_zone<H: Host + ?Sized>(host: &H, definition_id: &str) -> Result<Option<String>> {
-    let answer = host.call("jobs", "read-schedule", SCHEDULED, json!({"key":definition_id}))?;
+    let answer = host.call(
+        "jobs",
+        "read-schedule",
+        SCHEDULED,
+        json!({"key":definition_id}),
+    )?;
     Ok(answer["schedule"]["timezone"].as_str().map(str::to_owned))
 }
 
@@ -105,7 +112,12 @@ pub fn key_id(definition_id: &str, key: &str, after: Option<&str>) -> String {
         hash.update(part.as_bytes());
     }
     let b = hash.finalize();
-    let h = |from: usize, to: usize| b[from..to].iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let h = |from: usize, to: usize| {
+        b[from..to]
+            .iter()
+            .map(|x| format!("{x:02x}"))
+            .collect::<String>()
+    };
     // Version 4 and variant bits keep it a well-formed id.
     format!(
         "{}-{}-4{}-{:x}{}-{}",
@@ -120,7 +132,10 @@ pub fn key_id(definition_id: &str, key: &str, after: Option<&str>) -> String {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Started {
-    Queued { job_id: String, run_id: String },
+    Queued {
+        job_id: String,
+        run_id: String,
+    },
     /// The key already names a job that is still queued or running.
     InFlight,
     /// The job could not be queued.
@@ -158,16 +173,20 @@ pub fn start_manual<H: Host + ?Sized>(
     let now = call(host)?.now;
     let run_id = new_id(host)?;
     let Some(key) = key else {
-        return Ok(match send(host, definition_id, &run_id, briefing_type, &run_id, &now)? {
-            Some(job_id) => Started::Queued { job_id, run_id },
-            None => Started::Failed,
-        });
+        return Ok(
+            match send(host, definition_id, &run_id, briefing_type, &run_id, &now)? {
+                Some(job_id) => Started::Queued { job_id, run_id },
+                None => Started::Failed,
+            },
+        );
     };
     let first = key_id(definition_id, key, None);
     if let Some(job_id) = send(host, definition_id, &run_id, briefing_type, &first, &now)? {
         return Ok(Started::Queued { job_id, run_id });
     }
-    let Some(held) = read_by_key(host, &first)? else { return Ok(Started::Failed) };
+    let Some(held) = read_by_key(host, &first)? else {
+        return Ok(Started::Failed);
+    };
     if held.state == JobState::Pending {
         return Ok(Started::InFlight);
     }

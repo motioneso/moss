@@ -120,7 +120,7 @@ class BackupScreensRunner(RestoreRunner):
         config = {'origin': origin, 'instance': str(self.instance), 'folder': str(folder),
                   'proof': str(Path(self.args.proof).resolve()), 'email': email, 'password': password,
                   'words': self.words, 'marker': marker, 'content': planted['content'],
-                  'member': member,
+                  'member': member, 'bulk': self.args.bulk_mb * 1024 * 1024,
                   'linux': sys.platform.startswith('linux'), 'remote': remote, 'probe': self.args.probe}
         result = subprocess.run(['node', str(REPO / 'rust-spike/backup/tools/backup-screens-browser.mjs')],
                                 input=json.dumps(config), text=True, capture_output=True, timeout=2400)
@@ -167,6 +167,8 @@ def main():
     parser.add_argument('--scratch', default=str(target.parent / 'backup-screens-proof'))
     parser.add_argument('--proof', default=str(target.parent / 'backup-screenshots'))
     parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--bulk-mb', type=int, default=0,
+                        help='add two real archives at least this large before the folder move, so its progress is visible')
     parser.add_argument('--probe', choices=['permissions', 'metadata', 'locked', 'worker', 'rollback', 'activation'])
     args = parser.parse_args()
     if not args.postgres:

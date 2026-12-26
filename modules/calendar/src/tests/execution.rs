@@ -19,6 +19,8 @@ struct Provider {
     events: RefCell<BTreeMap<String, Value>>,
     /// Busy intervals the facts reads answer.
     busy: Vec<Value>,
+    /// A cached account cannot certify that the requested window is clear.
+    cached_facts: std::cell::Cell<bool>,
     /// Refuse the next N creates with a filled window.
     refuse_next_create: std::cell::Cell<u32>,
     /// Fail the lookup call at this ordinal (1-based), for the unknown path.
@@ -49,12 +51,22 @@ struct Script {
     policy: RefCell<BTreeMap<String, String>>,
     provider: Provider,
     next: RefCell<u32>,
+    /// Every job the module queued through the jobs port.
+    queued: RefCell<Vec<(String, Value)>>,
 }
 
 fn matches(row: &Value, filter: &Value) -> bool {
     match filter["type"].as_str() {
-        Some("and") => filter["filters"].as_array().unwrap().iter().all(|f| matches(row, f)),
-        Some("or") => filter["filters"].as_array().unwrap().iter().any(|f| matches(row, f)),
+        Some("and") => filter["filters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| matches(row, f)),
+        Some("or") => filter["filters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| matches(row, f)),
         Some("compare") => {
             let op = filter["op"].as_str().unwrap_or("eq");
             let (column, want) = (filter["column"].as_str().unwrap_or(""), &filter["value"]);
@@ -73,7 +85,11 @@ fn matches(row: &Value, filter: &Value) -> bool {
             .any(|want| row[filter["column"].as_str().unwrap_or("")] == *want),
         Some("null") => {
             let null = row[filter["column"].as_str().unwrap_or("")].is_null();
-            if filter["not"] == true { !null } else { null }
+            if filter["not"] == true {
+                !null
+            } else {
+                null
+            }
         }
         _ => true,
     }
@@ -83,12 +99,12 @@ impl Host for Script {
     fn call(&self, port: &str, op: &str, resource: &str, body: Value) -> Result<Value> {
         match (port, op, resource) {
             ("context", "read", "call") => {
-                return Ok(json!({"actorUserId":"actor-1","now":"2026-11-10T08:00:00.000Z"}));
+                Ok(json!({"actorUserId":"actor-1","now":"2026-11-10T08:00:00.000Z"}))
             }
             ("context", "uuid", "new") => {
                 let mut n = self.next.borrow_mut();
                 *n += 1;
-                return Ok(json!({"id": format!("00000000-0000-4000-8000-{:012}", *n)}));
+                Ok(json!({"id": format!("00000000-0000-4000-8000-{:012}", *n)}))
             }
             ("approvals", "create", "calendar.day-plan-changes") => {
                 let n = self.approvals.borrow().len() + 1;
@@ -97,7 +113,9 @@ impl Host for Script {
                 self.approvals.borrow_mut().push(json!({
                     "id": id, "ownerUserId": "actor-1", "status": "pending", "inputSummary": summary,
                 }));
-                return Ok(json!({"id": id, "ownerUserId": "actor-1", "status": "pending", "inputSummary": summary}));
+                Ok(
+                    json!({"id": id, "ownerUserId": "actor-1", "status": "pending", "inputSummary": summary}),
+                )
             }
             ("approvals", "get", "calendar.day-plan-changes") => {
                 let id = body["id"].as_str().unwrap_or_default();
@@ -107,10 +125,10 @@ impl Host for Script {
                     .iter()
                     .find(|record| record["id"] == id && record["ownerUserId"] == "actor-1")
                     .cloned();
-                return found.map_or_else(
+                found.map_or_else(
                     || Err(moss_module_sdk::Error::new("Approval not found")),
-                    |record| Ok(record),
-                );
+                    Ok,
+                )
             }
             ("approvals", "confirm", "calendar.day-plan-changes") => {
                 let id = body["id"].as_str().unwrap_or_default();
@@ -118,16 +136,20 @@ impl Host for Script {
                 let found = approvals
                     .iter_mut()
                     .find(|record| record["id"] == id && record["status"] == "pending");
-                return match found {
+                match found {
                     None => Err(moss_module_sdk::Error::new("The approval is not pending")),
                     Some(record) => {
                         record["status"] = json!("confirmed");
                         Ok(record.clone())
                     }
-                };
+                }
             }
             ("approvals", operation, "calendar.day-plan-changes") => {
-                let status = if operation == "find-pending" { "pending" } else { "confirmed" };
+                let status = if operation == "find-pending" {
+                    "pending"
+                } else {
+                    "confirmed"
+                };
                 let operation_id = body["operationId"].as_str().unwrap_or_default();
                 let found = self
                     .approvals
@@ -138,7 +160,7 @@ impl Host for Script {
                         record["inputSummary"]["operationId"].as_str() == Some(operation_id)
                     })
                     .cloned();
-                return Ok(json!({"approval": found.unwrap_or(Value::Null)}));
+                Ok(json!({"approval": found.unwrap_or(Value::Null)}))
             }
             ("action-policy", "route-read", family) => {
                 let tier = self
@@ -147,19 +169,36 @@ impl Host for Script {
                     .get(family)
                     .cloned()
                     .unwrap_or_else(|| "always_confirm".into());
-                return Ok(json!({"tier": tier}));
+                Ok(json!({"tier": tier}))
             }
             ("action-policy", "route-write", family) => {
                 let tier = body["tier"].as_str().unwrap_or("ask_each_time").to_owned();
-                self.policy.borrow_mut().insert(family.to_string(), tier.clone());
-                return Ok(json!({"tier": tier}));
+                self.policy
+                    .borrow_mut()
+                    .insert(family.to_string(), tier.clone());
+                Ok(json!({"tier": tier}))
+            }
+            ("jobs", "enqueue-options", queue) => {
+                let key = body["idempotencyKey"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                let mut queued = self.queued.borrow_mut();
+                if queued
+                    .iter()
+                    .any(|(_, sent)| sent["idempotencyKey"] == json!(key))
+                {
+                    return Ok(json!({"id": null}));
+                }
+                queued.push((queue.to_owned(), body.clone()));
+                Ok(json!({"id": format!("job-{}", queued.len())}))
             }
             ("kv", "get", key) => {
                 return Ok(self.kv.borrow().get(key).cloned().unwrap_or(json!({})));
             }
             ("kv", "set", key) => {
                 self.kv.borrow_mut().insert(key.to_string(), body.clone());
-                return Ok(body);
+                Ok(body)
             }
             ("api", "call", "connectors") => {
                 let name = body["name"].as_str().unwrap_or_default().to_owned();
@@ -175,9 +214,10 @@ impl Host for Script {
                     },
                     params.clone(),
                 ));
-                return Ok(match name.as_str() {
+                Ok(match name.as_str() {
                     "listCalendarContext" => json!({
-                        "items": self.provider.busy, "accounts": [{"source": "live"}],
+                        "items": self.provider.busy,
+                        "accounts": [{"source": if self.provider.cached_facts.get() { "cache" } else { "live" }}],
                         "gaps": [], "truncated": false, "asOf": "2026-11-10T08:00:00.000Z",
                     }),
                     "lookupCalendarEvent" => {
@@ -195,17 +235,25 @@ impl Host for Script {
                     }
                     "createCalendarEvent" => {
                         if self.provider.refuse_next_create.get() > 0 {
-                            self.provider.refuse_next_create.set(self.provider.refuse_next_create.get() - 1);
-                            return Ok(json!({"created": false, "resolvedStart": params["windowStart"],
+                            self.provider
+                                .refuse_next_create
+                                .set(self.provider.refuse_next_create.get() - 1);
+                            return Ok(
+                                json!({"created": false, "resolvedStart": params["windowStart"],
                                 "resolvedEnd": params["windowEnd"], "shifted": false,
-                                "conflict": "no-clear-slot", "calendarMirror": "skipped-error"}));
+                                "conflict": "no-clear-slot", "calendarMirror": "skipped-error"}),
+                            );
                         }
                         let provenance = self.provider.provenance(&params, "actor-1");
                         let id = execution::apply_addition_event_id(
                             "actor-1",
                             provenance["jarvisPlanId"].as_str().unwrap_or_default(),
                             provenance["jarvisBlockId"].as_str().unwrap_or_default(),
-                            provenance["jarvisPlanRevision"].as_str().unwrap_or_default().parse().unwrap_or(0),
+                            provenance["jarvisPlanRevision"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .parse()
+                                .unwrap_or(0),
                             provenance["jarvisOperationId"].as_str().unwrap_or_default(),
                         );
                         self.provider.events.borrow_mut().insert(
@@ -231,7 +279,7 @@ impl Host for Script {
                         json!({"deleted": true, "googleDeleted": true, "cacheMirror": "evicted"})
                     }
                     _ => return Err(moss_module_sdk::Error::new("Unknown api")),
-                });
+                })
             }
             ("db", "query", table) => {
                 let q: Query = serde_json::from_value(body).unwrap();
@@ -240,7 +288,10 @@ impl Host for Script {
                 let filter = serde_json::to_value(&q.filter).unwrap();
                 match serde_json::to_value(&q.kind).unwrap().as_str().unwrap() {
                     "select" => Ok(Value::Array(
-                        rows.iter().filter(|r| matches(r, &filter)).cloned().collect(),
+                        rows.iter()
+                            .filter(|r| matches(r, &filter))
+                            .cloned()
+                            .collect(),
                     )),
                     "insert" => {
                         let row = Value::Object(q.values.clone().into_iter().collect());
@@ -290,11 +341,18 @@ fn script(blocks: Vec<Value>) -> Script {
         approvals: RefCell::new(Vec::new()),
         kv: RefCell::new(BTreeMap::new()),
         policy: RefCell::new(BTreeMap::from([
-            ("calendar_management".to_string(), "always_confirm".to_string()),
-            ("calendar_writeback".to_string(), "ask_each_time".to_string()),
+            (
+                "calendar_management".to_string(),
+                "always_confirm".to_string(),
+            ),
+            (
+                "calendar_writeback".to_string(),
+                "ask_each_time".to_string(),
+            ),
         ])),
         provider: Provider::default(),
         next: RefCell::new(0),
+        queued: RefCell::new(Vec::new()),
     };
     s.tables.borrow_mut().insert(
         "app.day_plans".into(),
@@ -343,10 +401,14 @@ fn select_call(s: &Script, key: &str, ids: &[&str]) -> (u16, Value) {
 }
 
 fn route(s: &Script, method: &str, path: &str, params: Value, body: Value) -> (u16, Value) {
-    let payload = json!({"method":method,"path":path,"params":params,"query":{},"body":body}).to_string();
+    let payload =
+        json!({"method":method,"path":path,"params":params,"query":{},"body":body}).to_string();
     let reply = handle(s, "route", &payload).unwrap();
     let reply: Value = serde_json::from_str(&reply).unwrap();
-    (reply["status"].as_u64().unwrap_or(0) as u16, reply["body"].clone())
+    (
+        reply["status"].as_u64().unwrap_or(0) as u16,
+        reply["body"].clone(),
+    )
 }
 
 fn apply_call(s: &Script, key: &str) -> (u16, Value) {
@@ -422,7 +484,10 @@ fn apply_creates_the_event_with_the_operation_identity_and_mirrors_the_block() {
     assert_eq!(item["outcome"], "applied");
     let result = &item["result"];
     let event_id = result["providerEventId"].as_str().unwrap().to_owned();
-    assert!(event_id.starts_with("jap") && event_id.len() == 35, "{event_id}");
+    assert!(
+        event_id.starts_with("jap") && event_id.len() == 35,
+        "{event_id}"
+    );
     assert_eq!(result["startsAt"], "2026-11-10T09:00:00Z");
     assert_eq!(result["durationMinutes"], 30);
     assert_eq!(result["calendarMirror"], "written");
@@ -437,12 +502,18 @@ fn apply_creates_the_event_with_the_operation_identity_and_mirrors_the_block() {
     // revision advances so a stale draft cannot re-propose the addition.
     let mirrored = block(&s, A);
     assert_eq!(mirrored["pending_change"], Value::Null);
-    assert_eq!(mirrored["actual_placement"]["calendarEventRef"], event_id.as_str());
+    assert_eq!(
+        mirrored["actual_placement"]["calendarEventRef"],
+        event_id.as_str()
+    );
     let revision = s.tables.borrow().get("app.day_plans").unwrap()[0]["revision"].clone();
     assert_eq!(revision, 4);
     // The stored item result stays readable by the status route.
     assert_eq!(
-        s.tables.borrow().get("app.day_plan_operation_items").unwrap()[0]["outcome"],
+        s.tables
+            .borrow()
+            .get("app.day_plan_operation_items")
+            .unwrap()[0]["outcome"],
         "applied"
     );
 }
@@ -482,12 +553,18 @@ fn apply_gates_moves_behind_a_pending_approval_and_answers_202() {
     // The pending approval binds the exact operation and change set.
     let record = s.approvals.borrow().first().cloned().unwrap();
     assert_eq!(record["status"], "pending");
-    assert_eq!(record["inputSummary"]["tool"], "calendar.applyDayPlanChanges");
+    assert_eq!(
+        record["inputSummary"]["tool"],
+        "calendar.applyDayPlanChanges"
+    );
     assert_eq!(record["inputSummary"]["operationId"], operation_of(&s));
     // Nothing executed and no item outcome was written.
     assert_eq!(provider_writes(&s), 0);
     assert_eq!(
-        s.tables.borrow().get("app.day_plan_operation_items").unwrap()[0]["outcome"],
+        s.tables
+            .borrow()
+            .get("app.day_plan_operation_items")
+            .unwrap()[0]["outcome"],
         "pending"
     );
     // Replaying apply returns the same pending approval, never a second one.
@@ -513,7 +590,10 @@ fn confirm_executes_the_gated_move_and_a_replay_is_refused() {
     assert_eq!(status, 200, "{report}");
     assert_eq!(report["status"], "completed");
     assert_eq!(report["items"][0]["outcome"], "applied");
-    assert_eq!(report["items"][0]["result"]["providerEventId"], "jap-existing");
+    assert_eq!(
+        report["items"][0]["result"]["providerEventId"],
+        "jap-existing"
+    );
     // The provider saw the patch, and the block mirrors the new window.
     let rescheduled = provider_calls(&s)
         .into_iter()
@@ -522,7 +602,10 @@ fn confirm_executes_the_gated_move_and_a_replay_is_refused() {
         .expect("the move patched the provider");
     assert_eq!(rescheduled["eventRef"], "jap-existing");
     assert_eq!(rescheduled["newStart"], "2026-11-10T14:00:00Z");
-    assert_eq!(block(&s, A)["actual_placement"]["startsAt"], "2026-11-10T14:00:00Z");
+    assert_eq!(
+        block(&s, A)["actual_placement"]["startsAt"],
+        "2026-11-10T14:00:00Z"
+    );
     assert_eq!(s.approvals.borrow()[0]["status"], "confirmed");
     // A replayed confirm finds no pending record and is refused.
     let (status, refused) = route(
@@ -591,10 +674,16 @@ fn confirm_refuses_a_foreign_or_drifted_approval_and_writes_nothing() {
         json!({"approvalId": gated["approvalId"]}),
     );
     assert_eq!(status, 409, "{mismatch}");
-    assert_eq!(mismatch["error"], "day plan apply approval does not match the operation");
+    assert_eq!(
+        mismatch["error"],
+        "day plan apply approval does not match the operation"
+    );
     assert_eq!(provider_writes(&s), 0);
     assert_eq!(
-        s.tables.borrow().get("app.day_plan_operation_items").unwrap()[0]["outcome"],
+        s.tables
+            .borrow()
+            .get("app.day_plan_operation_items")
+            .unwrap()[0]["outcome"],
         "pending"
     );
 }
@@ -623,7 +712,10 @@ fn recover_on_a_gated_batch_denies_without_a_confirmed_approval() {
     assert_eq!(provider_writes(&s), 0);
     // The stored item stays pending: the denial recorded nothing.
     assert_eq!(
-        s.tables.borrow().get("app.day_plan_operation_items").unwrap()[0]["outcome"],
+        s.tables
+            .borrow()
+            .get("app.day_plan_operation_items")
+            .unwrap()[0]["outcome"],
         "pending"
     );
     let _ = gated;
@@ -693,7 +785,10 @@ fn recover_adopts_an_unknown_addition_from_the_provider_state() {
     assert_eq!(status, 200, "{recovered}");
     assert_eq!(recovered["items"][0]["outcome"], "applied");
     // A reconciled match adopts the observed state with an honest mirror.
-    assert_eq!(recovered["items"][0]["result"]["calendarMirror"], "not-checked");
+    assert_eq!(
+        recovered["items"][0]["result"]["calendarMirror"],
+        "not-checked"
+    );
     assert!(recovered["items"][0]["result"]["providerEventId"]
         .as_str()
         .unwrap()
@@ -755,13 +850,213 @@ fn a_planned_removal_deletes_the_provider_event_and_clears_the_block() {
     assert_eq!(result["removed"], true);
     assert_eq!(result["providerEventId"], "jap-existing");
     assert_eq!(result["calendarMirror"], "evicted");
-    assert!(s.provider.events.borrow().get("jap-existing").is_none(), "the event was deleted");
+    assert!(
+        s.provider.events.borrow().get("jap-existing").is_none(),
+        "the event was deleted"
+    );
     let mirrored = block(&s, A);
     assert_eq!(mirrored["pending_change"], Value::Null);
     // A removal clears the placement: the recorded reference and timing are
     // gone, as the TypeScript removal mirror writes them.
     assert_eq!(mirrored["actual_placement"]["startsAt"], Value::Null);
     assert_eq!(mirrored["actual_placement"]["durationMinutes"], Value::Null);
-    assert_eq!(mirrored["actual_placement"]["calendarEventRef"], Value::Null);
+    assert_eq!(
+        mirrored["actual_placement"]["calendarEventRef"],
+        Value::Null
+    );
     let _ = B;
+}
+
+const OP_RUN: &str = "99999999-9999-4999-8999-999999999999";
+
+/// Reserves the saved plan's additions the way a scheduled briefing does and answers the
+/// operation id. Nothing executes until the job runs.
+fn reserve_auto(s: &Script) -> String {
+    let batch = moss_calendar::apply::reserve(
+        s,
+        PLAN,
+        serde_json::from_value(json!({
+            "expectedRevision": 3,
+            "idempotencyKey": format!("day-plan-auto:{OP_RUN}"),
+            "selectedBlockIds": [A],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    batch["id"].as_str().unwrap().to_owned()
+}
+
+fn job_payload(plan: &str, operation: &str) -> String {
+    json!({"queue":"calendar-day-plan-apply","parameters":{
+        "plan-id": plan, "operation-id": operation, "briefing-run-id": OP_RUN}})
+    .to_string()
+}
+
+fn run_job(s: &Script, plan: &str, operation: &str) -> std::result::Result<Value, String> {
+    handle(s, "job", &job_payload(plan, operation)).map(|r| serde_json::from_str(&r).unwrap())
+}
+
+fn trust_auto(s: &Script) {
+    s.policy
+        .borrow_mut()
+        .insert("calendar_writeback".into(), "trusted_auto".into());
+}
+
+#[test]
+fn the_apply_job_writes_a_reserved_batch_once_under_trusted_auto() {
+    let s = addition_plan();
+    trust_auto(&s);
+    let operation = reserve_auto(&s);
+    assert_eq!(provider_writes(&s), 0);
+    let done = run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(
+        done,
+        json!({"planId":PLAN,"operationId":operation,"status":"completed"})
+    );
+    assert_eq!(provider_writes(&s), 1);
+    let events = s.provider.events.borrow();
+    assert_eq!(events.len(), 1);
+    let (id, event) = events.iter().next().unwrap();
+    assert!(id.starts_with("jap"));
+    assert_eq!(event["provenance"]["jarvisOperationId"], json!(operation));
+    drop(events);
+    let stored = s.tables.borrow()["app.day_plan_operation_items"].clone();
+    assert_eq!(stored[0]["outcome"], "applied");
+    // A retried or duplicated job reads the settled result and writes nothing more.
+    let again = run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(again["status"], "completed");
+    assert_eq!(provider_writes(&s), 1);
+}
+
+#[test]
+fn the_apply_job_keeps_incomplete_facts_pending_then_writes_on_a_live_retry() {
+    let s = addition_plan();
+    trust_auto(&s);
+    let operation = reserve_auto(&s);
+    s.provider.cached_facts.set(true);
+
+    // An Ok job return is not proof of a write: cached facts deny the batch.
+    let denied = run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(denied["status"], "denied");
+    assert_eq!(provider_writes(&s), 0);
+    assert!(s.provider.events.borrow().is_empty());
+    assert_eq!(
+        s.tables.borrow()["app.day_plan_operation_items"][0]["outcome"],
+        "pending"
+    );
+
+    // Reuse the same reservation after the provider answers live.
+    s.provider.cached_facts.set(false);
+    let retried = run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(retried["status"], "completed");
+    assert_eq!(provider_writes(&s), 1);
+    assert_eq!(
+        s.tables.borrow()["app.day_plan_operation_items"][0]["outcome"],
+        "applied"
+    );
+    run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(provider_writes(&s), 1);
+}
+
+#[test]
+fn the_apply_job_denies_a_batch_the_person_has_not_allowed_to_write_alone() {
+    // ask_each_time is enough for a watched route call but never for an unattended write.
+    let s = addition_plan();
+    let operation = reserve_auto(&s);
+    let done = run_job(&s, PLAN, &operation).unwrap();
+    assert_eq!(done["status"], "denied");
+    assert_eq!(provider_writes(&s), 0);
+    assert!(s.provider.events.borrow().is_empty());
+    assert!(provider_calls(&s).iter().all(|(name, _)| name == "facts"));
+    let stored = s.tables.borrow()["app.day_plan_operation_items"].clone();
+    assert_eq!(stored[0]["outcome"], "failed");
+    assert_eq!(stored[0]["result"]["reason"], "access-denied");
+    let status = route(
+        &s,
+        "GET",
+        "/day-plans/:id/operations/:operation_id",
+        json!({"id": PLAN, "operation_id": operation}),
+        json!({}),
+    );
+    assert_eq!(status.0, 200, "{}", status.1);
+    assert_eq!(status.1["items"][0]["outcome"], "failed");
+}
+
+#[test]
+fn the_denial_names_the_trust_requirement_and_runs_before_other_access_checks() {
+    let s = addition_plan();
+    // Time blocking off would also deny, but the trust reason comes first.
+    s.kv.borrow_mut().insert(
+        "calendar.briefing-settings".into(),
+        json!({"calendar.time_block_mode": "off"}),
+    );
+    let operation = reserve_auto(&s);
+    let accounts = execution::availability(&s).unwrap();
+    let report = execution::execute(
+        &s,
+        &execution::Input {
+            plan_id: PLAN,
+            idempotency_key: None,
+            operation_id: Some(&operation),
+            item_ids: None,
+            change_auth: None,
+            accounts: &accounts,
+            automatic: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        report["denialReason"],
+        "access-denied: automatic application requires trusted_auto calendar writeback"
+    );
+}
+
+#[test]
+fn the_apply_job_never_writes_for_a_plan_or_batch_the_account_cannot_see() {
+    let s = addition_plan();
+    trust_auto(&s);
+    let operation = reserve_auto(&s);
+    // Another account's batch is absent from this account's rows, so the lookup fails and the
+    // job errors (and retries) without touching the calendar.
+    let foreign = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    assert!(run_job(&s, PLAN, foreign).is_err());
+    assert!(run_job(&s, foreign, &operation).is_err());
+    assert_eq!(provider_writes(&s), 0);
+    assert!(s.provider.events.borrow().is_empty());
+}
+
+#[test]
+fn the_apply_job_rejects_unknown_fields_and_malformed_ids_before_any_call() {
+    let s = addition_plan();
+    trust_auto(&s);
+    let operation = reserve_auto(&s);
+    let extra = json!({"queue":"calendar-day-plan-apply","parameters":{
+        "plan-id": PLAN, "operation-id": operation, "briefing-run-id": OP_RUN, "title": "x"}})
+    .to_string();
+    assert!(handle(&s, "job", &extra).is_err());
+    assert!(run_job(&s, "not-an-id", &operation).is_err());
+    assert!(provider_calls(&s).is_empty());
+}
+
+#[test]
+fn each_dispatch_queues_its_own_apply_job_with_metadata_only() {
+    let s = addition_plan();
+    let operation = reserve_auto(&s);
+    let call = |s: &Script| -> Value {
+        let payload = json!({"name":"dispatchDayPlanApply","parameters":{
+            "planId": PLAN, "operationId": operation, "briefingRunId": OP_RUN}})
+        .to_string();
+        serde_json::from_str(&handle(s, "api", &payload).unwrap()).unwrap()
+    };
+    assert_eq!(call(&s), json!({"queued": true}));
+    assert_eq!(call(&s), json!({"queued": true}));
+    let queued = s.queued.borrow();
+    assert_eq!(queued.len(), 2);
+    assert_eq!(queued[0].0, "calendar-day-plan-apply");
+    assert_ne!(queued[0].1["idempotencyKey"], queued[1].1["idempotencyKey"]);
+    assert_ne!(queued[0].1["idempotencyKey"], json!(operation));
+    assert_eq!(
+        queued[0].1["params"],
+        json!({"plan-id": PLAN, "operation-id": operation, "briefing-run-id": OP_RUN})
+    );
 }

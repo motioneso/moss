@@ -21,7 +21,11 @@ pub struct MailConfig {
 
 impl Default for MailConfig {
     fn default() -> Self {
-        Self { username: "bob@example.com".into(), password: "correct-horse-battery".into(), tls: None }
+        Self {
+            username: "bob@example.com".into(),
+            password: "correct-horse-battery".into(),
+            tls: None,
+        }
     }
 }
 
@@ -59,10 +63,21 @@ pub struct State {
     pub sent: Vec<SentMail>,
     /// Makes IMAP LOGIN answer with the connection-limit refusal.
     pub throttle_imap_login: bool,
+    /// Makes IMAP LOGIN answer that IMAP is disabled for the account.
+    pub imap_disabled: bool,
+    /// Whether CAPABILITY advertises IDLE and the IDLE command is accepted.
+    pub idle_supported: bool,
+    /// Advertises IDLE in CAPABILITY, but refuses the IDLE command with BAD.
+    pub refuse_idle_command: bool,
     /// Makes SMTP MAIL FROM answer with the daily-limit refusal.
     pub smtp_quota_exceeded: bool,
     pub imap_logins_seen: u32,
     pub smtp_auth_seen: u32,
+    pub idle_connections: u32,
+    pub idle_entries_seen: u32,
+    pub max_idle_connections_seen: u32,
+    /// Broadcasts `(folder_name, message_count)` when a message is delivered to a folder.
+    pub mailbox_notify: tokio::sync::broadcast::Sender<(String, usize)>,
 }
 
 pub struct MailStandIn {
@@ -94,6 +109,7 @@ impl MailStandIn {
             next_uid: 1,
             messages: vec![],
         };
+        let (mailbox_notify, _) = tokio::sync::broadcast::channel(64);
         let state: Shared = Arc::new(Mutex::new(State {
             username: config.username,
             password: config.password,
@@ -102,23 +118,42 @@ impl MailStandIn {
                 folder("Drafts", "\\HasNoChildren \\Drafts"),
                 folder("Sent", "\\HasNoChildren \\Sent"),
                 folder("Trash", "\\HasNoChildren \\Trash"),
+                folder("All Mail", "\\HasNoChildren \\All"),
             ],
             modseq: 1,
             sent: vec![],
             throttle_imap_login: false,
+            imap_disabled: false,
+            idle_supported: true,
+            refuse_idle_command: false,
             smtp_quota_exceeded: false,
             imap_logins_seen: 0,
             smtp_auth_seen: 0,
+            idle_connections: 0,
+            idle_entries_seen: 0,
+            max_idle_connections_seen: 0,
+            mailbox_notify,
         }));
-        let acceptor = config.tls.map(|id| TlsAcceptor::from(tls::server_config(id)));
+        let acceptor = config
+            .tls
+            .map(|id| TlsAcceptor::from(tls::server_config(id)));
         let imap_l = TcpListener::bind("127.0.0.1:0").await.expect("bind imap");
         let smtp_l = TcpListener::bind("127.0.0.1:0").await.expect("bind smtp");
         let (imap_addr, smtp_addr) = (imap_l.local_addr().unwrap(), smtp_l.local_addr().unwrap());
         let tasks = vec![
-            spawn_listener(imap_l, acceptor.clone(), state.clone(), |io, st| Box::pin(imap::serve(io, st))),
-            spawn_listener(smtp_l, acceptor, state.clone(), |io, st| Box::pin(smtp::serve(io, st))),
+            spawn_listener(imap_l, acceptor.clone(), state.clone(), |io, st| {
+                Box::pin(imap::serve(io, st))
+            }),
+            spawn_listener(smtp_l, acceptor, state.clone(), |io, st| {
+                Box::pin(smtp::serve(io, st))
+            }),
         ];
-        Self { imap_addr, smtp_addr, state, tasks }
+        Self {
+            imap_addr,
+            smtp_addr,
+            state,
+            tasks,
+        }
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
@@ -128,7 +163,11 @@ impl MailStandIn {
     /// Adds a message to a folder and returns its UID.
     pub fn add_message(&self, folder: &str, raw: &str) -> u32 {
         self.with(|s| {
-            let f = s.folders.iter_mut().find(|f| f.name == folder).expect("folder exists");
+            let f = s
+                .folders
+                .iter_mut()
+                .find(|f| f.name == folder)
+                .expect("folder exists");
             let uid = f.next_uid;
             f.next_uid += 1;
             s.modseq += 1;
@@ -140,6 +179,8 @@ impl MailStandIn {
                 internal_date: "02-Mar-2026 09:15:00 +0000".into(),
                 modseq,
             });
+            let count = f.messages.len();
+            let _ = s.mailbox_notify.send((folder.to_string(), count));
             uid
         })
     }
@@ -148,9 +189,16 @@ impl MailStandIn {
     pub fn add_message_dated(&self, folder: &str, raw: &str, internal_date: &str) -> u32 {
         let uid = self.add_message(folder, raw);
         self.with(|s| {
-            let f = s.folders.iter_mut().find(|f| f.name == folder).expect("folder exists");
-            f.messages.iter_mut().find(|m| m.uid == uid).expect("message exists").internal_date =
-                internal_date.into();
+            let f = s
+                .folders
+                .iter_mut()
+                .find(|f| f.name == folder)
+                .expect("folder exists");
+            f.messages
+                .iter_mut()
+                .find(|m| m.uid == uid)
+                .expect("message exists")
+                .internal_date = internal_date.into();
         });
         uid
     }
@@ -164,7 +212,12 @@ impl MailStandIn {
                 .map(|f| {
                     f.messages
                         .iter()
-                        .map(|m| (String::from_utf8_lossy(&m.body).into_owned(), m.flags.iter().cloned().collect()))
+                        .map(|m| {
+                            (
+                                String::from_utf8_lossy(&m.body).into_owned(),
+                                m.flags.iter().cloned().collect(),
+                            )
+                        })
                         .collect()
                 })
                 .unwrap_or_default()
@@ -174,9 +227,16 @@ impl MailStandIn {
     /// Changes a message's content in place, keeping its UID, as a server-side edit would.
     pub fn replace_body(&self, folder: &str, uid: u32, raw: &str) {
         self.with(|s| {
-            let f = s.folders.iter_mut().find(|f| f.name == folder).expect("folder exists");
-            f.messages.iter_mut().find(|m| m.uid == uid).expect("message exists").body =
-                raw.as_bytes().to_vec();
+            let f = s
+                .folders
+                .iter_mut()
+                .find(|f| f.name == folder)
+                .expect("folder exists");
+            f.messages
+                .iter_mut()
+                .find(|m| m.uid == uid)
+                .expect("message exists")
+                .body = raw.as_bytes().to_vec();
         })
     }
 
@@ -185,8 +245,16 @@ impl MailStandIn {
         self.with(|s| {
             s.modseq += 1;
             let modseq = s.modseq;
-            let f = s.folders.iter_mut().find(|f| f.name == folder).expect("folder exists");
-            let m = f.messages.iter_mut().find(|m| m.uid == uid).expect("message exists");
+            let f = s
+                .folders
+                .iter_mut()
+                .find(|f| f.name == folder)
+                .expect("folder exists");
+            let m = f
+                .messages
+                .iter_mut()
+                .find(|m| m.uid == uid)
+                .expect("message exists");
             m.flags = flags.iter().map(|x| x.to_string()).collect();
             m.modseq = modseq;
         })
@@ -196,7 +264,11 @@ impl MailStandIn {
     pub fn delete_message(&self, folder: &str, uid: u32) {
         self.with(|s| {
             s.modseq += 1;
-            let f = s.folders.iter_mut().find(|f| f.name == folder).expect("folder exists");
+            let f = s
+                .folders
+                .iter_mut()
+                .find(|f| f.name == folder)
+                .expect("folder exists");
             f.messages.retain(|m| m.uid != uid);
         })
     }
@@ -204,13 +276,41 @@ impl MailStandIn {
     /// Makes clients drop their cache of the folder, as a server rebuild would.
     pub fn bump_uid_validity(&self, folder: &str) {
         self.with(|s| {
-            let f = s.folders.iter_mut().find(|f| f.name == folder).expect("folder exists");
+            let f = s
+                .folders
+                .iter_mut()
+                .find(|f| f.name == folder)
+                .expect("folder exists");
             f.uid_validity += 1;
         })
     }
 
     pub fn throttle_imap_login(&self, on: bool) {
         self.with(|s| s.throttle_imap_login = on)
+    }
+
+    pub fn set_imap_disabled(&self, on: bool) {
+        self.with(|s| s.imap_disabled = on)
+    }
+
+    pub fn set_idle_supported(&self, on: bool) {
+        self.with(|s| s.idle_supported = on)
+    }
+
+    pub fn set_refuse_idle_command(&self, on: bool) {
+        self.with(|s| s.refuse_idle_command = on)
+    }
+
+    pub fn idle_connections(&self) -> u32 {
+        self.with(|s| s.idle_connections)
+    }
+
+    pub fn idle_entries_seen(&self) -> u32 {
+        self.with(|s| s.idle_entries_seen)
+    }
+
+    pub fn max_idle_connections_seen(&self) -> u32 {
+        self.with(|s| s.max_idle_connections_seen)
     }
 
     pub fn smtp_quota_exceeded(&self, on: bool) {
@@ -230,7 +330,8 @@ impl MailStandIn {
     }
 }
 
-type Handler = fn(Box<dyn Io>, Shared) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+type Handler =
+    fn(Box<dyn Io>, Shared) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
 
 fn spawn_listener(
     listener: TcpListener,
@@ -240,7 +341,9 @@ fn spawn_listener(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         loop {
-            let Ok((tcp, _)) = listener.accept().await else { return };
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
             let (acceptor, state) = (acceptor.clone(), state.clone());
             tokio::spawn(async move {
                 let io: Box<dyn Io> = match acceptor {

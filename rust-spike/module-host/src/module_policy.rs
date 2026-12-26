@@ -79,7 +79,13 @@ impl Installer {
         };
         state.revision += 1;
         self.catalog.commit(revision, &state)?;
-        self.reconcile_module_runtime(id, state.installed.get(id))
+        self.reconcile_module_runtime(id, state.installed.get(id))?;
+        // Only an explicit administrator switch-off drops waiting jobs. Blocks from revocation
+        // or recovery are temporary and keep them.
+        if !enabled {
+            self.lifecycle.cancel_waiting_jobs(id, None)?;
+        }
+        Ok(())
     }
     pub fn update_policy(&self, access: &AccessContext) -> Result<UpdatePolicy> {
         self.admin(access)?;

@@ -14,8 +14,14 @@ pub enum Code {
     Deactivated,
 }
 
-pub const ALL: [Code; 6] =
-    [Code::Unavailable, Code::Paused, Code::Clock, Code::NotLinked, Code::PendingApproval, Code::Deactivated];
+pub const ALL: [Code; 6] = [
+    Code::Unavailable,
+    Code::Paused,
+    Code::Clock,
+    Code::NotLinked,
+    Code::PendingApproval,
+    Code::Deactivated,
+];
 
 impl Code {
     pub fn as_str(self) -> &'static str {

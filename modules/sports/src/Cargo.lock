@@ -297,11 +297,19 @@ dependencies = [
  "chrono-tz",
  "moss-module-sdk",
  "moss-news-reader",
+ "moss-zone",
  "scraper",
  "serde",
  "serde_json",
  "sha2",
  "wit-bindgen",
+]
+
+[[package]]
+name = "moss-zone"
+version = "0.1.0"
+dependencies = [
+ "chrono-tz",
 ]
 
 [[package]]

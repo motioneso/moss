@@ -59,7 +59,7 @@ pub fn open_settings() {
     );
     #[cfg(target_os = "linux")]
     let command = ("xdg-open", vec!["settings://privacy"]);
-    let _ = std::process::Command::new(command.0)
+    let _ = moss_launcher::runtime::quiet_command(command.0)
         .args(command.1)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

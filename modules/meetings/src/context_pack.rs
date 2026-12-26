@@ -159,7 +159,11 @@ fn drop_last_until<T: Serialize>(mut items: Vec<T>, cap: usize) -> Vec<T> {
 
 /// Applies each source's own size cap. Reports whether anything was dropped.
 fn cap_sources(pack: Pack) -> (Pack, bool) {
-    let before = (pack.event.as_ref().map(|e| e.attendee_names.len()), pack.people.len(), pack.facts.len());
+    let before = (
+        pack.event.as_ref().map(|e| e.attendee_names.len()),
+        pack.people.len(),
+        pack.facts.len(),
+    );
     let had_event = pack.event.is_some();
     let event = pack.event.and_then(|mut e| {
         e.attendee_names = drop_last_until(e.attendee_names, CAP_CALENDAR - 512);
@@ -172,7 +176,15 @@ fn cap_sources(pack: Pack) -> (Pack, bool) {
         || (had_event && event.is_none())
         || people.len() != before.1
         || facts.len() != before.2;
-    (Pack { owner: pack.owner, event, people, facts }, trimmed)
+    (
+        Pack {
+            owner: pack.owner,
+            event,
+            people,
+            facts,
+        },
+        trimmed,
+    )
 }
 
 /// Drops items until the pack fits: facts first, then people, then the event, last item first.
@@ -214,11 +226,17 @@ impl<H: Host + ?Sized> Sources for HostSources<'_, H> {
     }
     fn events(&self) -> Vec<Value> {
         let reply = Client(self.0).api("calendar", "listEvents", json!({}));
-        reply.ok().and_then(|r| r["events"].as_array().cloned()).unwrap_or_default()
+        reply
+            .ok()
+            .and_then(|r| r["events"].as_array().cloned())
+            .unwrap_or_default()
     }
     fn people(&self, names: &[String]) -> Vec<Value> {
         let reply = Client(self.0).api("people", "findPeopleByNames", json!({"names": names}));
-        reply.ok().and_then(|r| r.as_array().cloned()).unwrap_or_default()
+        reply
+            .ok()
+            .and_then(|r| r.as_array().cloned())
+            .unwrap_or_default()
     }
     fn memory(&self, _: &[String]) -> Vec<Fact> {
         vec![]
@@ -228,7 +246,11 @@ impl<H: Host + ?Sized> Sources for HostSources<'_, H> {
 fn event_of(row: &Value) -> Option<Event> {
     let names = row["attendeeNames"]
         .as_array()
-        .map(|a| a.iter().filter_map(|n| n.as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|n| n.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
     Some(Event {
         event_id: row["id"].as_str()?.to_owned(),
@@ -241,12 +263,17 @@ fn event_of(row: &Value) -> Option<Event> {
 
 /// Events that overlap the recording start, give or take the tolerance.
 fn overlapping(rows: &[Value], at: &str) -> Vec<Event> {
-    let Ok(at) = DateTime::parse_from_rfc3339(at) else { return vec![] };
+    let Ok(at) = DateTime::parse_from_rfc3339(at) else {
+        return vec![];
+    };
     let tolerance = Duration::minutes(TOLERANCE_MINUTES);
     rows.iter()
         .filter_map(event_of)
         .filter(|e| {
-            let (Ok(start), Ok(end)) = (DateTime::parse_from_rfc3339(&e.starts_at), DateTime::parse_from_rfc3339(&e.ends_at)) else {
+            let (Ok(start), Ok(end)) = (
+                DateTime::parse_from_rfc3339(&e.starts_at),
+                DateTime::parse_from_rfc3339(&e.ends_at),
+            ) else {
                 return false;
             };
             end > at - tolerance && start < at + tolerance
@@ -255,14 +282,40 @@ fn overlapping(rows: &[Value], at: &str) -> Vec<Event> {
 }
 
 /// The owner context for one recording, or `None` when every source came back empty.
-pub fn build(sources: &dyn Sources, transcript_names: &[String], recorded_at: Option<&str>) -> Option<Pack> {
-    let profile = sources.owner().unwrap_or(Owner { display_name: String::new(), aliases: vec![] });
-    let full: Vec<String> = profile.aliases.iter().take(5).map(|a| cut(a, MAX_NAME)).collect();
+pub fn build(
+    sources: &dyn Sources,
+    transcript_names: &[String],
+    recorded_at: Option<&str>,
+) -> Option<Pack> {
+    let profile = sources.owner().unwrap_or(Owner {
+        display_name: String::new(),
+        aliases: vec![],
+    });
+    let full: Vec<String> = profile
+        .aliases
+        .iter()
+        .take(5)
+        .map(|a| cut(a, MAX_NAME))
+        .collect();
     let display_name = cut(&profile.display_name, MAX_NAME);
-    let aliases = drop_last_until(full, CAP_OWNER.saturating_sub(bytes(&display_name)).saturating_sub(64));
-    let owner = Owner { display_name, aliases };
-    let found = recorded_at.map(|at| overlapping(&sources.events(), at)).unwrap_or_default();
-    let event = if found.len() == 1 { found.into_iter().next() } else { None };
+    let aliases = drop_last_until(
+        full,
+        CAP_OWNER
+            .saturating_sub(bytes(&display_name))
+            .saturating_sub(64),
+    );
+    let owner = Owner {
+        display_name,
+        aliases,
+    };
+    let found = recorded_at
+        .map(|at| overlapping(&sources.events(), at))
+        .unwrap_or_default();
+    let event = if found.len() == 1 {
+        found.into_iter().next()
+    } else {
+        None
+    };
     let event = event.map(|mut e| {
         e.title = cut(&e.title, MAX_TITLE);
         e
@@ -271,7 +324,11 @@ pub fn build(sources: &dyn Sources, transcript_names: &[String], recorded_at: Op
     let attendees = event.iter().flat_map(|e| e.attendee_names.iter());
     for name in attendees.chain(transcript_names.iter()) {
         let clean = cut(name.trim(), MAX_NAME);
-        if clean.is_empty() || names.iter().any(|n| n.to_lowercase() == clean.to_lowercase()) {
+        if clean.is_empty()
+            || names
+                .iter()
+                .any(|n| n.to_lowercase() == clean.to_lowercase())
+        {
             continue;
         }
         names.push(clean);
@@ -295,10 +352,26 @@ pub fn build(sources: &dyn Sources, transcript_names: &[String], recorded_at: Op
             })
             .collect()
     };
-    let queries: Vec<String> = event.iter().map(|e| e.title.clone()).chain(names.iter().cloned()).collect();
-    let facts = if queries.is_empty() { vec![] } else { sources.memory(&queries) };
-    let (pack, _) = cap_sources(Pack { owner, event, people, facts });
-    let empty = pack.owner.display_name.is_empty() && pack.event.is_none() && pack.people.is_empty() && pack.facts.is_empty();
+    let queries: Vec<String> = event
+        .iter()
+        .map(|e| e.title.clone())
+        .chain(names.iter().cloned())
+        .collect();
+    let facts = if queries.is_empty() {
+        vec![]
+    } else {
+        sources.memory(&queries)
+    };
+    let (pack, _) = cap_sources(Pack {
+        owner,
+        event,
+        people,
+        facts,
+    });
+    let empty = pack.owner.display_name.is_empty()
+        && pack.event.is_none()
+        && pack.people.is_empty()
+        && pack.facts.is_empty();
     (!empty).then_some(pack)
 }
 
@@ -308,7 +381,9 @@ mod tests {
 
     #[test]
     fn extracts_names_and_skips_sentence_starters_and_stopwords() {
-        let names = extract_names(&["Yesterday I met Jamie Lee and Priya. Monday works. Then Sam Okafor agreed."]);
+        let names = extract_names(&[
+            "Yesterday I met Jamie Lee and Priya. Monday works. Then Sam Okafor agreed.",
+        ]);
         assert_eq!(names, vec!["Jamie Lee", "Priya", "Sam Okafor"]);
         assert_eq!(extract_names(&["Alice spoke."]), Vec::<String>::new());
         assert_eq!(extract_names(&["we saw alice"]), Vec::<String>::new());
@@ -316,13 +391,18 @@ mod tests {
 
     #[test]
     fn caps_the_name_list_at_thirty() {
-        let text: String = (0..40u8).map(|i| format!("and Xx{} ", (b'a' + i % 26) as char)).collect();
+        let text: String = (0..40u8)
+            .map(|i| format!("and Xx{} ", (b'a' + i % 26) as char))
+            .collect();
         assert!(extract_names(&[&text]).len() <= MAX_NAMES);
     }
 
     fn pack(facts: usize) -> Pack {
         Pack {
-            owner: Owner { display_name: "Me".into(), aliases: vec![] },
+            owner: Owner {
+                display_name: "Me".into(),
+                aliases: vec![],
+            },
             event: Some(Event {
                 event_id: "e".into(),
                 title: "Standup".into(),
@@ -330,16 +410,26 @@ mod tests {
                 ends_at: "2026-01-01T11:00:00Z".into(),
                 attendee_names: vec![],
             }),
-            people: vec![Person { name: "Jo".into(), role: None, note: None, matched_name: "Jo".into() }],
-            facts: (0..facts).map(|i| Fact { query: "q".into(), text: format!("fact {i}") }).collect(),
+            people: vec![Person {
+                name: "Jo".into(),
+                role: None,
+                note: None,
+                matched_name: "Jo".into(),
+            }],
+            facts: (0..facts)
+                .map(|i| Fact {
+                    query: "q".into(),
+                    text: format!("fact {i}"),
+                })
+                .collect(),
         }
     }
 
     #[test]
     fn fit_drops_facts_then_people_then_the_event() {
         let full = bytes(&pack(5));
-        assert!(fit(pack(5), full).1 == false);
-        let (kept, trimmed) = fit(pack(5), bytes(&pack(0)) );
+        assert!(!fit(pack(5), full).1);
+        let (kept, trimmed) = fit(pack(5), bytes(&pack(0)));
         let kept = kept.unwrap();
         assert!(trimmed && kept.facts.is_empty() && !kept.people.is_empty());
         let mut owner_only = pack(0);
@@ -354,7 +444,10 @@ mod tests {
     struct Fixed(Vec<Value>, Vec<Value>);
     impl Sources for Fixed {
         fn owner(&self) -> Option<Owner> {
-            Some(Owner { display_name: "Ben Love".into(), aliases: vec!["Ben".into()] })
+            Some(Owner {
+                display_name: "Ben Love".into(),
+                aliases: vec!["Ben".into()],
+            })
         }
         fn events(&self) -> Vec<Value> {
             self.0.clone()
@@ -363,7 +456,14 @@ mod tests {
             self.1.clone()
         }
         fn memory(&self, queries: &[String]) -> Vec<Fact> {
-            queries.iter().take(1).map(|q| Fact { query: q.clone(), text: "Saved fact".into() }).collect()
+            queries
+                .iter()
+                .take(1)
+                .map(|q| Fact {
+                    query: q.clone(),
+                    text: "Saved fact".into(),
+                })
+                .collect()
         }
     }
 
@@ -375,15 +475,28 @@ mod tests {
     fn one_matching_event_is_used_and_two_are_not() {
         let near = event("a", "2026-01-01T10:00:00Z", "2026-01-01T11:00:00Z");
         let far = event("b", "2026-01-02T10:00:00Z", "2026-01-02T11:00:00Z");
-        let people = vec![json!({"name":"Priya Rao","role":"Finance","note":null,"matchedName":"Priya"})];
+        let people =
+            vec![json!({"name":"Priya Rao","role":"Finance","note":null,"matchedName":"Priya"})];
         let sources = Fixed(vec![near.clone(), far], people.clone());
         let built = build(&sources, &["Priya".into()], Some("2026-01-01T10:05:00Z")).unwrap();
         assert_eq!(built.event.as_ref().map(|e| e.event_id.as_str()), Some("a"));
         assert_eq!(built.people[0].name, "Priya Rao");
         assert_eq!(built.facts.len(), 1);
-        let twice = Fixed(vec![near.clone(), event("c", "2026-01-01T10:30:00Z", "2026-01-01T11:30:00Z")], people);
-        assert!(build(&twice, &[], Some("2026-01-01T10:35:00Z")).unwrap().event.is_none());
+        let twice = Fixed(
+            vec![
+                near.clone(),
+                event("c", "2026-01-01T10:30:00Z", "2026-01-01T11:30:00Z"),
+            ],
+            people,
+        );
+        assert!(build(&twice, &[], Some("2026-01-01T10:35:00Z"))
+            .unwrap()
+            .event
+            .is_none());
         let outside = Fixed(vec![near], vec![]);
-        assert!(build(&outside, &[], Some("2026-01-01T11:16:00Z")).unwrap().event.is_none());
+        assert!(build(&outside, &[], Some("2026-01-01T11:16:00Z"))
+            .unwrap()
+            .event
+            .is_none());
     }
 }

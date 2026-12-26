@@ -1,0 +1,32 @@
+# Moss harness stage 1 (JS-722/F155): the backend seam and its herdr adapter.
+# Its own workspace so it never collides with the other phases' crates.
+[workspace]
+resolver = "2"
+members = ["."]
+
+[package]
+name = "moss-agent-backend"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "AgentBackend seam, fake backend, contract suite, herdr service adapter and probe"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "moss-herdr-probe"
+path = "src/bin/moss-herdr-probe.rs"
+
+[dependencies]
+async-trait = "0.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "fs", "process"] }
+uuid = { version = "1", features = ["v4"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tokio-tungstenite = "0.27"
+http = "1"
+
+[dev-dependencies]
+tempfile = "3"

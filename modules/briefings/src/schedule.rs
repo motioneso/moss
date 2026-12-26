@@ -1,7 +1,6 @@
 //! Schedule rules for briefings. The pure functions take the clock and zones as inputs so tests
 //! can fix them. `reconcile` is the only function that talks to the host.
 use chrono::{DateTime, Datelike, Timelike, Utc};
-use chrono_tz::Tz;
 use moss_module_sdk::{Host, Result};
 use serde_json::{json, Map, Value};
 
@@ -16,12 +15,14 @@ pub type Metadata = Map<String, Value>;
 
 /// Zones the old app accepted. A name is valid when the time zone database knows it.
 pub fn valid_zone(name: &str) -> bool {
-    !name.trim().is_empty() && name.len() <= 64 && name.parse::<Tz>().is_ok()
+    !name.trim().is_empty() && name.len() <= 64 && moss_zone::parse(name).is_some()
 }
 
 pub fn timezone_for(metadata: &Metadata) -> String {
     match metadata.get("timezone").and_then(Value::as_str) {
-        Some(zone) if valid_zone(zone) => zone.to_owned(),
+        Some(zone) if valid_zone(zone) => moss_zone::canonical(zone)
+            .unwrap_or(DEFAULT_ZONE)
+            .to_owned(),
         _ => DEFAULT_ZONE.to_owned(),
     }
 }
@@ -105,7 +106,12 @@ pub fn reconcile<H: Host + ?Sized>(
         let zone = owner_zone
             .map(str::to_owned)
             .unwrap_or_else(|| timezone_for(definition.metadata));
-        host.call("jobs", "schedule", QUEUE, schedule_params(definition, &cron, &zone, keep))?;
+        host.call(
+            "jobs",
+            "schedule",
+            QUEUE,
+            schedule_params(definition, &cron, &zone, keep),
+        )?;
         return Ok(());
     }
     // The keyed schedule call is idempotent and returns the stable id to cancel.
@@ -148,8 +154,14 @@ pub fn align_fire(
     now: DateTime<Utc>,
 ) -> Alignment {
     match registered_zone {
-        None => Alignment { realigned: false, run: true },
-        Some(zone) if zone == owner_zone => Alignment { realigned: false, run: true },
+        None => Alignment {
+            realigned: false,
+            run: true,
+        },
+        Some(zone) if zone == owner_zone => Alignment {
+            realigned: false,
+            run: true,
+        },
         Some(_) => Alignment {
             realigned: true,
             run: fires_within_grace(definition, owner_zone, now),
@@ -163,7 +175,9 @@ pub fn fires_within_grace(definition: &Scheduled<'_>, zone: &str, now: DateTime<
     let (Ok(minute), Ok(hour)) = (fields[0].parse::<i64>(), fields[1].parse::<i64>()) else {
         return false;
     };
-    let Ok(tz) = zone.parse::<Tz>() else { return false };
+    let Some(tz) = moss_zone::parse(zone) else {
+        return false;
+    };
     let local = now.with_timezone(&tz);
     if fields[4] != "*" {
         let weekday = i64::from(local.weekday().num_days_from_sunday());
@@ -173,4 +187,18 @@ pub fn fires_within_grace(definition: &Scheduled<'_>, zone: &str, now: DateTime<
     }
     let late = i64::from(local.hour()) * 60 + i64::from(local.minute()) - (hour * 60 + minute);
     (0..=LATE_FIRE_GRACE_MINUTES).contains(&late)
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_zone_is_valid_and_saved_in_its_proper_spelling() {
+        assert!(valid_zone("america/chicago"));
+        let mut metadata = Metadata::new();
+        metadata.insert("timezone".into(), Value::String("america/chicago".into()));
+        assert_eq!(timezone_for(&metadata), "America/Chicago");
+        assert!(!valid_zone("nowhere/land"));
+    }
 }

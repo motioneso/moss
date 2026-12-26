@@ -6,41 +6,153 @@ use super::text::{has_any_word, has_phrase, is_alnum, words};
 use std::collections::HashSet;
 
 const PHRASES: &[&str] = &[
-    "verification code", "verification passcode", "one-time code", "one time code",
-    "onetime code", "one-time passcode", "one time passcode", "onetime passcode",
-    "one-time password", "one time password", "onetime password", "single-use code",
-    "single use code", "single-use passcode", "single use passcode", "login code",
-    "log-in code", "log in code", "signin code", "sign-in code", "sign in code",
-    "login passcode", "sign-in passcode", "sign in passcode", "authentication code",
-    "authentication passcode", "security code", "two-factor code", "two factor code",
-    "two-step code", "two step code", "2fa code",
+    "verification code",
+    "verification passcode",
+    "one-time code",
+    "one time code",
+    "onetime code",
+    "one-time passcode",
+    "one time passcode",
+    "onetime passcode",
+    "one-time password",
+    "one time password",
+    "onetime password",
+    "single-use code",
+    "single use code",
+    "single-use passcode",
+    "single use passcode",
+    "login code",
+    "log-in code",
+    "log in code",
+    "signin code",
+    "sign-in code",
+    "sign in code",
+    "login passcode",
+    "sign-in passcode",
+    "sign in passcode",
+    "authentication code",
+    "authentication passcode",
+    "security code",
+    "two-factor code",
+    "two factor code",
+    "two-step code",
+    "two step code",
+    "2fa code",
 ];
 
 const NOT_A_SIGN_IN: &[&str] = &[
-    "door", "doors", "apartment", "apartments", "apt", "flat", "room", "rooms", "gate",
-    "gates", "lock", "locks", "keypad", "garage", "entry", "entrance", "building", "locker",
-    "stay", "stays", "checkin", "checkout", "order", "orders", "tracking", "parcel",
-    "package", "delivery", "deliveries", "shipment", "shipping", "courier", "booking",
-    "bookings", "reservation", "reservations", "voucher", "vouchers", "coupon", "coupons",
-    "discount", "discounts", "promo", "promotion", "promotions",
+    "door",
+    "doors",
+    "apartment",
+    "apartments",
+    "apt",
+    "flat",
+    "room",
+    "rooms",
+    "gate",
+    "gates",
+    "lock",
+    "locks",
+    "keypad",
+    "garage",
+    "entry",
+    "entrance",
+    "building",
+    "locker",
+    "stay",
+    "stays",
+    "checkin",
+    "checkout",
+    "order",
+    "orders",
+    "tracking",
+    "parcel",
+    "package",
+    "delivery",
+    "deliveries",
+    "shipment",
+    "shipping",
+    "courier",
+    "booking",
+    "bookings",
+    "reservation",
+    "reservations",
+    "voucher",
+    "vouchers",
+    "coupon",
+    "coupons",
+    "discount",
+    "discounts",
+    "promo",
+    "promotion",
+    "promotions",
 ];
 
 const ABOUT_CODES: &[&str] = &[
-    "policy", "policies", "update", "updates", "updated", "updating", "change", "changes",
-    "changed", "changing", "deliver", "delivers", "delivered", "delivering", "announcement",
-    "announcing", "notice", "reminder", "terms",
+    "policy",
+    "policies",
+    "update",
+    "updates",
+    "updated",
+    "updating",
+    "change",
+    "changes",
+    "changed",
+    "changing",
+    "deliver",
+    "delivers",
+    "delivered",
+    "delivering",
+    "announcement",
+    "announcing",
+    "notice",
+    "reminder",
+    "terms",
 ];
 
 const DISCUSSES: &[&str] = &[
-    "about", "regarding", "question", "questions", "query", "queries", "help", "problem",
-    "problems", "issue", "issues", "trouble", "advice",
+    "about",
+    "regarding",
+    "question",
+    "questions",
+    "query",
+    "queries",
+    "help",
+    "problem",
+    "problems",
+    "issue",
+    "issues",
+    "trouble",
+    "advice",
 ];
 
 const CODE_WORDS: &[&str] = &["code", "passcode", "password", "otp"];
 const ELSEWHERE: &[&str] = &[
-    "reject", "rejects", "rejected", "rejecting", "refuse", "refuses", "refused", "error",
-    "errors", "case", "ticket", "tickets", "reference", "ref", "order", "orders", "call",
-    "calls", "calling", "phone", "dial", "desk", "extension", "invoice", "statement",
+    "reject",
+    "rejects",
+    "rejected",
+    "rejecting",
+    "refuse",
+    "refuses",
+    "refused",
+    "error",
+    "errors",
+    "case",
+    "ticket",
+    "tickets",
+    "reference",
+    "ref",
+    "order",
+    "orders",
+    "call",
+    "calls",
+    "calling",
+    "phone",
+    "dial",
+    "desk",
+    "extension",
+    "invoice",
+    "statement",
 ];
 
 const CHECK_BODY_CHARS: usize = 500;
@@ -83,7 +195,7 @@ fn without_telephone_numbers(text: &str) -> Vec<char> {
     chars
 }
 
-fn blank_matches(chars: &mut Vec<char>, matcher: fn(&[char], usize) -> Option<usize>) {
+fn blank_matches(chars: &mut [char], matcher: fn(&[char], usize) -> Option<usize>) {
     let mut i = 0;
     while i < chars.len() {
         match matcher(chars, i) {
@@ -130,7 +242,10 @@ fn bracketed_phone(chars: &[char], i: usize) -> Option<usize> {
         return None;
     }
     p += 1;
-    while chars.get(p).is_some_and(|c| c.is_whitespace() || *c == '.' || *c == '-') {
+    while chars
+        .get(p)
+        .is_some_and(|c| c.is_whitespace() || *c == '.' || *c == '-')
+    {
         p += 1;
     }
     if !digit(chars, p) {
@@ -138,10 +253,17 @@ fn bracketed_phone(chars: &[char], i: usize) -> Option<usize> {
     }
     p += 1;
     let run_end = (p..)
-        .take_while(|q| chars.get(*q).is_some_and(|c| c.is_ascii_digit() || c.is_whitespace() || *c == '.' || *c == '-'))
+        .take_while(|q| {
+            chars
+                .get(*q)
+                .is_some_and(|c| c.is_ascii_digit() || c.is_whitespace() || *c == '.' || *c == '-')
+        })
         .last()
         .map_or(p, |q| q + 1);
-    (p..run_end).rev().find(|j| digit(chars, *j) && not_alnum_at(chars, j + 1)).map(|j| j + 1)
+    (p..run_end)
+        .rev()
+        .find(|j| digit(chars, *j) && not_alnum_at(chars, j + 1))
+        .map(|j| j + 1)
 }
 
 /// Digit groups split by spaces, dots or hyphens, three or more groups.
@@ -161,18 +283,31 @@ fn plain_phone(chars: &[char], i: usize) -> Option<usize> {
 }
 
 fn digit_run(chars: &[char], from: usize) -> usize {
-    (from..).take_while(|q| chars.get(*q).is_some_and(|c| c.is_ascii_digit() || *c == '.' || *c == '-')).count()
+    (from..)
+        .take_while(|q| {
+            chars
+                .get(*q)
+                .is_some_and(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
+        })
+        .count()
 }
 
 /// Matches `[\d.-]*` then groups of `[\s.-]\d[\d.-]*`, longest first with backtracking.
-fn groups(chars: &[char], from: usize, count: u8, failed: &mut HashSet<(usize, u8)>) -> Option<usize> {
+fn groups(
+    chars: &[char],
+    from: usize,
+    count: u8,
+    failed: &mut HashSet<(usize, u8)>,
+) -> Option<usize> {
     let state = (from, count.min(2));
     if failed.contains(&state) {
         return None;
     }
     for take in (0..=digit_run(chars, from)).rev() {
         let q = from + take;
-        let separator = chars.get(q).is_some_and(|c| c.is_whitespace() || *c == '.' || *c == '-');
+        let separator = chars
+            .get(q)
+            .is_some_and(|c| c.is_whitespace() || *c == '.' || *c == '-');
         if separator && digit(chars, q + 1) {
             if let Some(end) = groups(chars, q + 2, count.saturating_add(1), failed) {
                 return Some(end);
@@ -219,27 +354,44 @@ fn candidates(chars: &[char]) -> Vec<(usize, String)> {
 }
 
 fn has_deliverable_code(text: &str) -> bool {
-    candidates(&without_telephone_numbers(text)).iter().any(|(_, c)| !year(c))
+    candidates(&without_telephone_numbers(text))
+        .iter()
+        .any(|(_, c)| !year(c))
 }
 
 fn line_start(chars: &[char], start: usize) -> usize {
-    chars[..start].iter().rposition(|c| *c == '\n').map_or(0, |p| p + 1)
+    chars[..start]
+        .iter()
+        .rposition(|c| *c == '\n')
+        .map_or(0, |p| p + 1)
 }
 
 fn trailing_space_or_colon(before: &[char]) -> usize {
-    before.iter().rposition(|c| !(c.is_whitespace() || *c == ':')).map_or(0, |p| p + 1)
+    before
+        .iter()
+        .rposition(|c| !(c.is_whitespace() || *c == ':'))
+        .map_or(0, |p| p + 1)
 }
 
 fn word_texts(chars: &[char]) -> Vec<(usize, usize, String)> {
-    words(chars).into_iter().map(|w| (w.start, w.end, chars[w.start..w.end].iter().collect())).collect()
+    words(chars)
+        .into_iter()
+        .map(|w| (w.start, w.end, chars[w.start..w.end].iter().collect()))
+        .collect()
 }
 
 /// "code is", "code:" and similar, closing the text before the number.
 fn hands_over_before_first(before: &[char]) -> bool {
     let tail = trailing_space_or_colon(before);
     let found = word_texts(before);
-    let via_colon = before[tail..].iter().position(|c| *c == ':').map(|p| tail + p);
-    let via_is = found.last().filter(|(_, end, w)| *end == tail && w == "is").map(|(s, _, _)| *s);
+    let via_colon = before[tail..]
+        .iter()
+        .position(|c| *c == ':')
+        .map(|p| tail + p);
+    let via_is = found
+        .last()
+        .filter(|(_, end, w)| *end == tail && w == "is")
+        .map(|(s, _, _)| *s);
     found.iter().any(|(_, end, w)| {
         CODE_WORDS.contains(&w.as_str())
             && (via_colon.is_some_and(|c| *end <= c && c - end <= 16)
@@ -281,7 +433,10 @@ fn hands_over_before_second(before: &[char]) -> bool {
         for o in options {
             for verb in ["enter", "use", "using", "type"] {
                 let end = o + verb.len();
-                if at(o, verb) && (end == before.len() || !super::text::is_word(before[end])) && before.len() - end <= 32 {
+                if at(o, verb)
+                    && (end == before.len() || !super::text::is_word(before[end]))
+                    && before.len() - end <= 32
+                {
                     return true;
                 }
             }
@@ -298,25 +453,30 @@ fn hands_over_after(after: &[char]) -> bool {
     found.iter().any(|(start, end, w)| {
         w == "is"
             && *start <= 4
-            && found.iter().any(|(s2, _, w2)| *s2 >= *end && s2 - end <= 40 && CODE_WORDS.contains(&w2.as_str()))
+            && found.iter().any(|(s2, _, w2)| {
+                *s2 >= *end && s2 - end <= 40 && CODE_WORDS.contains(&w2.as_str())
+            })
     })
 }
 
 fn belongs_to_something_else(before: &[char]) -> bool {
-    word_texts(before).iter().any(|(_, end, w)| {
-        ELSEWHERE.contains(&w.as_str()) && before.len() - end <= 16
-    })
+    word_texts(before)
+        .iter()
+        .any(|(_, end, w)| ELSEWHERE.contains(&w.as_str()) && before.len() - end <= 16)
 }
 
 fn stands_alone_under_naming_line(chars: &[char], start: usize, candidate: &str) -> bool {
     let line_from = line_start(chars, start);
-    let line_to = chars[start..].iter().position(|c| *c == '\n').map_or(chars.len(), |p| start + p);
+    let line_to = chars[start..]
+        .iter()
+        .position(|c| *c == '\n')
+        .map_or(chars.len(), |p| start + p);
     let line: String = chars[line_from..line_to].iter().collect();
     if line.trim() != candidate {
         return false;
     }
     let before: String = chars[..line_from].iter().collect();
-    let above = before.split('\n').map(str::trim).filter(|l| !l.is_empty()).last();
+    let above = before.split('\n').map(str::trim).rfind(|l| !l.is_empty());
     above.is_some_and(|l| has_any_word(l, CODE_WORDS) && names_a_sign_in_code(l))
 }
 
@@ -358,7 +518,8 @@ fn is_reply_or_forward(subject: &str) -> bool {
         if chars.get(at) != Some(&'[') {
             break;
         }
-        let close = (at + 1..chars.len().min(at + 34)).find(|i| chars[*i] == ']' || chars[*i] == '\n');
+        let close =
+            (at + 1..chars.len().min(at + 34)).find(|i| chars[*i] == ']' || chars[*i] == '\n');
         match close {
             Some(i) if chars[i] == ']' => positions.push(skip_space(i + 1)),
             _ => break,
@@ -388,7 +549,9 @@ fn subject_delivers_a_code(subject: &str) -> bool {
     let your = found.iter().any(|(_, end, w)| {
         w == "your"
             && found.iter().any(|(s2, _, w2)| {
-                *s2 > *end && CODE_WORDS.contains(&w2.as_str()) && s2 - end <= 24
+                *s2 > *end
+                    && CODE_WORDS.contains(&w2.as_str())
+                    && s2 - end <= 24
                     && !chars[*end..*s2].contains(&'\n')
             })
     });
@@ -399,10 +562,15 @@ fn subject_delivers_a_code(subject: &str) -> bool {
                 p += 1;
             }
             chars.get(p) == Some(&':')
-                || (chars.get(p) == Some(&'i') && chars.get(p + 1) == Some(&'s') && not_word_at(&chars, p + 2))
+                || (chars.get(p) == Some(&'i')
+                    && chars.get(p + 1) == Some(&'s')
+                    && not_word_at(&chars, p + 2))
         }
     });
-    your || code_is || has_phrase(subject, "is your") || has_phrase(subject, "use code") || has_phrase(subject, "use this code")
+    your || code_is
+        || has_phrase(subject, "is your")
+        || has_phrase(subject, "use code")
+        || has_phrase(subject, "use this code")
 }
 
 fn not_word_at(chars: &[char], i: usize) -> bool {

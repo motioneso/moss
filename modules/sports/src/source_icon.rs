@@ -67,7 +67,9 @@ pub fn sniff(first: &[u8]) -> Option<&'static str> {
 pub fn lookup_urls(domain: &str, icon_url: Option<&str>) -> Vec<String> {
     if let Some(saved) = icon_url {
         if let Some(url) = Url::parse(saved) {
-            if url.protocol() == "https:" && REDDIT_ICON_HOSTS.contains(&url.hostname.to_lowercase().as_str()) {
+            if url.protocol() == "https:"
+                && REDDIT_ICON_HOSTS.contains(&url.hostname.to_lowercase().as_str())
+            {
                 return vec![saved.to_owned()];
             }
         }
@@ -81,7 +83,9 @@ pub fn lookup_urls(domain: &str, icon_url: Option<&str>) -> Vec<String> {
 }
 
 fn fetch<H: Host + ?Sized>(host: &H, url: &str) -> Result<Option<(&'static str, String)>> {
-    let Some(parsed) = Url::parse(url) else { return Ok(None) };
+    let Some(parsed) = Url::parse(url) else {
+        return Ok(None);
+    };
     let answer = host.call(
         "fetch",
         "get",
@@ -98,7 +102,9 @@ fn fetch<H: Host + ?Sized>(host: &H, url: &str) -> Result<Option<(&'static str, 
     if answer["ok"].as_bool() != Some(true) || answer["truncated"].as_bool() == Some(true) {
         return Ok(None);
     }
-    let Some(body) = answer["body"].as_str() else { return Ok(None) };
+    let Some(body) = answer["body"].as_str() else {
+        return Ok(None);
+    };
     Ok(sniff(&head(body)).map(|kind| (kind, body.to_owned())))
 }
 
@@ -109,18 +115,34 @@ fn misses<H: Host + ?Sized>(host: &H) -> Result<Map<String, Value>> {
     })
 }
 
-fn remember_miss<H: Host + ?Sized>(host: &H, id: &str, now: i64, mut entries: Map<String, Value>) -> Result<()> {
+fn remember_miss<H: Host + ?Sized>(
+    host: &H,
+    id: &str,
+    now: i64,
+    mut entries: Map<String, Value>,
+) -> Result<()> {
     entries.retain(|_, until| until.as_i64().is_some_and(|t| t > now));
     while entries.len() >= MISS_ENTRIES {
-        let Some(oldest) = entries.iter().min_by_key(|(_, t)| t.as_i64().unwrap_or(0)).map(|(k, _)| k.clone()) else { break };
+        let Some(oldest) = entries
+            .iter()
+            .min_by_key(|(_, t)| t.as_i64().unwrap_or(0))
+            .map(|(k, _)| k.clone())
+        else {
+            break;
+        };
         entries.remove(&oldest);
     }
     entries.insert(id.to_owned(), json!(now + MISS_TTL_MS));
-    host.call("kv", "set", MISS_NAMESPACE, Value::Object(entries)).map(|_| ())
+    host.call("kv", "set", MISS_NAMESPACE, Value::Object(entries))
+        .map(|_| ())
 }
 
 pub fn icon<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let id = request.params.get("id").map(String::as_str).unwrap_or_default();
+    let id = request
+        .params
+        .get("id")
+        .map(String::as_str)
+        .unwrap_or_default();
     if id.is_empty() || id.chars().count() > 128 {
         return Ok(bad_request(if id.is_empty() {
             "params/sourceId must NOT have fewer than 1 characters"
@@ -130,16 +152,29 @@ pub fn icon<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
     }
     let not_found = |message: &str| Response::new(404, json!({"error":message}));
     // Row level security hides another person's source, so it answers the same as a missing one.
-    let found = if crate::util::is_uuid(id) { sources::icon_record(host, id)? } else { None };
-    let Some((domain, saved)) = found else { return Ok(not_found("Sports source not found")) };
+    let found = if crate::util::is_uuid(id) {
+        sources::icon_record(host, id)?
+    } else {
+        None
+    };
+    let Some((domain, saved)) = found else {
+        return Ok(not_found("Sports source not found"));
+    };
     let now = now_ms(host)?;
     let known = misses(host)?;
-    if known.get(id).and_then(Value::as_i64).is_some_and(|until| until > now) {
+    if known
+        .get(id)
+        .and_then(Value::as_i64)
+        .is_some_and(|until| until > now)
+    {
         return Ok(not_found("Sports source icon not found"));
     }
     for url in lookup_urls(&domain, saved.as_deref()) {
         if let Some((kind, body)) = fetch(host, &url)? {
-            return Ok(Response::new(200, json!({"contentType":kind,"bodyBase64":body})));
+            return Ok(Response::new(
+                200,
+                json!({"contentType":kind,"bodyBase64":body}),
+            ));
         }
     }
     remember_miss(host, id, now, known)?;

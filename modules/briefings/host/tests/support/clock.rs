@@ -24,12 +24,21 @@ use std::{
 
 pub type Clock = Arc<Mutex<String>>;
 
+/// Stands in for the other modules' public answers. Returning `None` lets the real call run.
+pub type Feed = Arc<dyn Fn(&Request) -> Option<anyhow::Result<Value>> + Send + Sync>;
+
 struct ClockPorts {
     next: Arc<dyn Ports>,
     now: Clock,
+    feed: Option<Feed>,
 }
 impl Ports for ClockPorts {
     fn invoke(&self, scope: &CallScope, port: &str, request: &Request) -> anyhow::Result<Value> {
+        if port == "api" {
+            if let Some(answer) = self.feed.as_ref().and_then(|feed| feed(request)) {
+                return answer;
+            }
+        }
         // Delegate first to preserve authorization, identity and validation.
         let mut value = self.next.invoke(scope, port, request)?;
         if port == "context" && request.operation == "read" && request.resource == "call" {
@@ -42,18 +51,20 @@ impl Ports for ClockPorts {
     }
 }
 
-/// Mirrors open_extended's adapters, with a clock outside ContextPorts so its live time is replaced.
-/// Only the installed test uses this assembly; production keeps its ordinary clock.
-pub fn application(
+/// Mirrors open_extended's adapters, with a clock and canned public-module answers. Every database,
+/// queue and role is still the real one.
+pub fn application_with(
     data: &Path,
     database: Database,
     admin: AccessContext,
     config: Configuration,
     now: Clock,
+    feed: Option<Feed>,
 ) -> anyhow::Result<Application> {
     let local = Arc::new(LocalPorts::new(data)?);
     let sql = Arc::new(DatabasePorts::new(database.clone(), local)?);
     let jobs = Arc::new(JobPorts::new(config.producer, database.clone(), sql)?);
+    let app_jobs = jobs.clone();
     let services = Arc::new(ServicePorts::new(
         data,
         config.cipher,
@@ -62,7 +73,11 @@ pub fn application(
     )?);
     let deferred = Arc::new(AfterCommitJobs::new(services.clone()));
     let context = Arc::new(ContextPorts::new(deferred));
-    let clock = Arc::new(ClockPorts { next: context, now });
+    let clock = Arc::new(ClockPorts {
+        next: context,
+        now,
+        feed,
+    });
     let ports = Arc::new(TransactionalDatabasePorts::new(database.clone(), clock)?);
     let lifecycle = Arc::new(PostgresLifecycle::new(
         config.migrations,
@@ -87,5 +102,6 @@ pub fn application(
     Ok(Application {
         installer,
         services,
+        jobs: app_jobs,
     })
 }

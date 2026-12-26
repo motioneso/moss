@@ -4,11 +4,19 @@ use super::*;
 #[ignore = "Database work only through the Tasks verify-gate"]
 fn compiled_tag_manager_routes_require_rls_and_keep_tasks_on_delete() {
     let f = Fixture::open_with(true);
-    let list = f.route(f.owner, "POST", "/tasks/lists", json!({"name":"Tag manager"}));
+    let list = f.route(
+        f.owner,
+        "POST",
+        "/tasks/lists",
+        json!({"name":"Tag manager"}),
+    );
     let list = list["body"]["list"]["id"].as_str().unwrap();
     let path = format!("/tasks/lists/{list}/tags");
     let task = f.route(
-        f.owner, "POST", "/tasks", json!({"title":"Kept task","listId":list}),
+        f.owner,
+        "POST",
+        "/tasks",
+        json!({"title":"Kept task","listId":list}),
     );
     let task = task["body"]["task"]["id"].as_str().unwrap();
     let assign = format!("/tasks/{task}/tags");
@@ -29,7 +37,10 @@ fn compiled_tag_manager_routes_require_rls_and_keep_tasks_on_delete() {
         assert_eq!(tag["status"], 201);
         let id = tag["body"]["tag"]["id"].as_str().unwrap();
         let item = format!("{path}/{id}");
-        assert_eq!(f.route(f.owner, "POST", &assign, json!({"tagId":id}))["status"], 200);
+        assert_eq!(
+            f.route(f.owner, "POST", &assign, json!({"tagId":id}))["status"],
+            200
+        );
         check_private(&item);
         // Host errors cannot count as assertion failures. Restore RLS even when
         // a real operation unexpectedly panics in this disposable fixture.
@@ -58,8 +69,14 @@ fn compiled_tag_manager_routes_require_rls_and_keep_tasks_on_delete() {
         check_private(&item);
         let renamed = f.route(f.owner, "PATCH", &item, json!({"name":"Renamed tag"}));
         assert_eq!(renamed["body"]["tag"]["name"], "Renamed tag");
-        assert_eq!(f.route(f.owner, "POST", &assign, json!({"tagId":id}))["status"], 200);
-        assert_eq!(f.route(f.owner, "DELETE", &item, Value::Null)["body"], json!({"deleted":true}));
+        assert_eq!(
+            f.route(f.owner, "POST", &assign, json!({"tagId":id}))["status"],
+            200
+        );
+        assert_eq!(
+            f.route(f.owner, "DELETE", &item, Value::Null)["body"],
+            json!({"deleted":true})
+        );
         let kept = f.route(f.owner, "GET", &format!("/tasks/{task}"), Value::Null);
         assert_eq!(kept["body"]["task"]["title"], "Kept task");
         assert_eq!(kept["body"]["task"]["tags"], json!([]));

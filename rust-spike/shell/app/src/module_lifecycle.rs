@@ -190,6 +190,31 @@ async fn snapshots(
 }
 /// Reading a nonterminal result after restart resumes the trusted child. Its instance and
 /// operation file locks serialize with an older child, which may still be alive.
+/// Adds a finished remove or restore to the server log.
+async fn note_finished(admin: &Admin, access: &AccessContext, id: &str) {
+    let Ok(saved) = Record::read(&admin.instance, id) else {
+        return;
+    };
+    if saved.view.stage != ModuleOperationStage::Succeeded {
+        return;
+    }
+    let Some(lifecycle) = saved.view.lifecycle.as_ref() else {
+        return;
+    };
+    let action = match lifecycle.action {
+        LifecycleAction::Remove => safety_core::server_log::MODULE_REMOVE,
+        LifecycleAction::DeleteData => safety_core::server_log::MODULE_DELETE_DATA,
+        LifecycleAction::Restore => safety_core::server_log::MODULE_RESTORE,
+    };
+    safety_core::server_log::note(
+        &admin.platform.app,
+        access,
+        action,
+        safety_core::server_log::Target::Module(&lifecycle.module),
+        serde_json::json!({}),
+    )
+    .await;
+}
 pub(crate) fn launch(admin: Arc<Admin>, access: AccessContext, id: String) {
     let Ok(mut active) = admin.active.lock() else {
         return;
@@ -206,12 +231,16 @@ pub(crate) fn launch(admin: Arc<Admin>, access: AccessContext, id: String) {
             let task_id = id.clone();
             // A killed child leaves its stage readable and recoverable. Do not replace it
             // with a guessed failure before the migration service has recovered its journal.
-            if let Ok(Err(error)) =
-                tokio::task::spawn_blocking(move || child(&instance, &actor, Some(&task_id))).await
+            match tokio::task::spawn_blocking(move || child(&instance, &actor, Some(&task_id)))
+                .await
             {
-                if let Some(error) = error.downcast_ref::<keystore::custody::CustodyError>() {
-                    eprintln!("moss-server: {error}");
+                Ok(Ok(_)) => note_finished(&admin, &access, &id).await,
+                Ok(Err(error)) => {
+                    if let Some(error) = error.downcast_ref::<keystore::custody::CustodyError>() {
+                        eprintln!("moss-server: {error}");
+                    }
                 }
+                Err(_) => {}
             }
         } else if let Ok(file) = module_operation::operation_lock(&admin.instance, &id) {
             if file.try_lock().is_ok() {
@@ -244,7 +273,7 @@ async fn cancel(
         return response;
     }
     if let Err(response) = owned(&admin, &access, &id) {
-        return response;
+        return *response;
     }
     let Ok(file) = module_operation::operation_lock(&admin.instance, &id) else {
         return unavailable();
@@ -257,7 +286,7 @@ async fn cancel(
     }
     let mut record = match owned(&admin, &access, &id) {
         Ok(record) => record,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if !record.view.stage.terminal() {
         if record.lifecycle.is_none() || record.view.stage != ModuleOperationStage::Queued {

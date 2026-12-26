@@ -85,6 +85,18 @@ pub fn verify(
     scratch_parent: &Path,
     pause: Option<&Path>,
 ) -> Result<Report, String> {
+    verify_inspecting(instance, bundle, id, scratch_parent, pause, &mut |_| Ok(()))
+}
+
+/// `verify`, and `inspect` runs on the restored database before the scratch cluster stops.
+pub fn verify_inspecting(
+    instance: &Path,
+    bundle: &Bundle,
+    id: &str,
+    scratch_parent: &Path,
+    pause: Option<&Path>,
+    inspect: &mut dyn FnMut(&mut postgres::Client) -> Result<(), String>,
+) -> Result<Report, String> {
     let instance = crate::resolve_instance(instance)?;
     let entry = ledger::find(&instance, id)?;
     let folder = scratch_parent.join(format!(
@@ -99,6 +111,7 @@ pub fn verify(
         pause,
         false,
         &mut |_| Ok(()),
+        inspect,
     );
     let _ = std::fs::remove_dir_all(&folder);
     ledger::set_verified(&instance, id, result.is_ok())?;
@@ -120,13 +133,23 @@ pub fn restore_for_update(
     #[cfg(windows)]
     drop(portability::windows_private::create_directory(folder).map_err(|e| e.to_string())?);
     let entry = ledger::find(instance, id)?;
-    let report = drill(instance, bundle, &entry, folder, None, true, progress)?;
+    let report = drill(
+        instance,
+        bundle,
+        &entry,
+        folder,
+        None,
+        true,
+        progress,
+        &mut |_| Ok(()),
+    )?;
     progress("restore-verify-intent")?;
     ledger::set_verified(instance, id, true)?;
     ledger::set_pinned(instance, id, true)?;
     Ok(report)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn drill(
     instance: &Path,
     bundle: &Bundle,
@@ -135,6 +158,7 @@ fn drill(
     pause: Option<&Path>,
     keep: bool,
     progress: &mut dyn FnMut(&str) -> Result<(), String>,
+    inspect: &mut dyn FnMut(&mut postgres::Client) -> Result<(), String>,
 ) -> Result<Report, String> {
     progress("restore-archive-intent")?;
     let path = ledger::archive_path(instance, &entry.id)?;
@@ -179,6 +203,9 @@ fn drill(
         pause,
         progress,
         |client, layout, endpoint| {
+            if !keep {
+                inspect(client)?;
+            }
             if keep {
                 // Initialize and restore with throwaway credentials. Windows initdb also
                 // reads the throwaway superuser's secret file.
@@ -196,6 +223,7 @@ fn drill(
 
 /// Shared database/file restore and manifest checks. Roles stay unable to log in until
 /// the caller's final check succeeds. The cluster is always stopped before returning.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn materialize<R: Read>(
     reader: &mut ArchiveReader<R>,
     bundle: &Bundle,

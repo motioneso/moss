@@ -40,9 +40,11 @@ fn whole(input: &Fields, key: &str, required: bool, min: i64, max: i64) -> Check
     let number = match input.get(key) {
         None | Some(Value::Null) if required => return invalid(format!("{key} is required")),
         None | Some(Value::Null) => return Ok(None),
-        Some(Value::Number(n)) => n
-            .as_i64()
-            .or_else(|| n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 9e15).map(|f| f as i64)),
+        Some(Value::Number(n)) => n.as_i64().or_else(|| {
+            n.as_f64()
+                .filter(|f| f.fract() == 0.0 && f.abs() < 9e15)
+                .map(|f| f as i64)
+        }),
         Some(_) => None,
     };
     let Some(n) = number else {
@@ -76,7 +78,13 @@ fn local_date(input: &Fields, key: &str, required: bool) -> Checked<Option<(Stri
     };
     let part = |range: std::ops::Range<usize>| value.get(range).and_then(|p| p.parse::<i64>().ok());
     let shaped = value.len() == 10
-        && value.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+        && value.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
     match (shaped, part(0..4), part(5..7), part(8..10)) {
         (true, Some(y), Some(m @ 1..=12), Some(d @ 1..=31)) => {
             Ok(Some((value.clone(), days_from_civil(y, m, d))))
@@ -126,12 +134,19 @@ fn targets<H: Host + ?Sized>(host: &H) -> Result<Value> {
 /// short list from a complete one.
 fn limited(all: &[Entry], limit: usize) -> (Vec<Value>, bool, usize) {
     let kept = &all[all.len().saturating_sub(limit)..];
-    (kept.iter().map(Entry::view).collect(), all.len() > limit, all.len())
+    (
+        kept.iter().map(Entry::view).collect(),
+        all.len() > limit,
+        all.len(),
+    )
 }
 
 pub fn list<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>> {
     let checked = (|| {
-        no_unknown_keys(input, &["localDate", "fromLocalDate", "toLocalDate", "limit"])?;
+        no_unknown_keys(
+            input,
+            &["localDate", "fromLocalDate", "toLocalDate", "limit"],
+        )?;
         Ok((
             local_date(input, "localDate", false)?,
             local_date(input, "fromLocalDate", false)?,
@@ -146,7 +161,9 @@ pub fn list<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
     let targets = targets(host)?;
     if let Some((date, _)) = day {
         if from.is_some() || to.is_some() {
-            return Ok(invalid("localDate cannot be combined with fromLocalDate/toLocalDate"));
+            return Ok(invalid(
+                "localDate cannot be combined with fromLocalDate/toLocalDate",
+            ));
         }
         let all = diary::list_day(host, &date)?;
         // Totalled over the whole day, not the cut list, because the person compares it to a target.
@@ -163,7 +180,9 @@ pub fn list<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
         })));
     }
     let (Some((from, from_day)), Some((to, to_day))) = (from, to) else {
-        return Ok(invalid("either localDate or both fromLocalDate and toLocalDate are required"));
+        return Ok(invalid(
+            "either localDate or both fromLocalDate and toLocalDate are required",
+        ));
     };
     if let Err(error) = check_span(from_day, to_day, LIST_MAX_DAYS) {
         return Ok(Err(error));
@@ -185,7 +204,8 @@ pub fn summarize<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<V
     };
     let all = diary::list_range(host, &from, &to)?;
     let totals = diary::totals(&from, &all);
-    let days: std::collections::BTreeSet<&str> = all.iter().map(|e| e.local_date.as_str()).collect();
+    let days: std::collections::BTreeSet<&str> =
+        all.iter().map(|e| e.local_date.as_str()).collect();
     Ok(Ok(json!({
         "fromLocalDate": from, "toLocalDate": to,
         "nutrients": totals["nutrients"], "incomplete": totals["incomplete"],
@@ -234,7 +254,15 @@ pub fn add<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>>
     let checked = (|| {
         no_unknown_keys(
             input,
-            &["description", "consumedAt", "timeZone", "captureKind", "servingNote", "mealType", "idempotencyKey"],
+            &[
+                "description",
+                "consumedAt",
+                "timeZone",
+                "captureKind",
+                "servingNote",
+                "mealType",
+                "idempotencyKey",
+            ],
         )?;
         let description = not_blank("description", bytes(input, "description", true, 2000)?)?;
         let key = bytes(input, "idempotencyKey", true, usize::MAX)?;
@@ -243,8 +271,19 @@ pub fn add<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>>
         bytes(input, "timeZone", false, usize::MAX)?;
         let kind = input::choice(input, "captureKind", &["text", "photo", "voice"])?;
         let note = not_blank("servingNote", bytes(input, "servingNote", false, 500)?)?;
-        let meal = input::choice(input, "mealType", &["breakfast", "lunch", "dinner", "snack"])?;
-        Ok((description.unwrap_or_default(), key.unwrap_or_default(), at, kind, note, meal))
+        let meal = input::choice(
+            input,
+            "mealType",
+            &["breakfast", "lunch", "dinner", "snack"],
+        )?;
+        Ok((
+            description.unwrap_or_default(),
+            key.unwrap_or_default(),
+            at,
+            kind,
+            note,
+            meal,
+        ))
     })();
     let (description, key, at, kind, note, meal) = match checked {
         Ok(parts) => parts,
@@ -255,7 +294,10 @@ pub fn add<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>>
         (Some(raw), _) => parse_consumed_at(host, &raw)?,
         (None, Some(meal)) => {
             let today = day_at(host, now)?.date;
-            let time = MEAL_TIMES.iter().find(|m| m.0 == meal).map_or("12:00:00", |m| m.1);
+            let time = MEAL_TIMES
+                .iter()
+                .find(|m| m.0 == meal)
+                .map_or("12:00:00", |m| m.1);
             parse_consumed_at(host, &format!("{today}T{time}"))?
         }
         (None, None) => Ok(now),
@@ -280,12 +322,20 @@ pub fn add<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>>
     // A retry returns the existing entry and queues nothing, so one entry never gets two
     // estimates. The entry is already saved, so a queue failure must not fail the call, or the
     // caller would log the same meal twice.
-    let entry = if created { queue_estimate(host, entry)? } else { entry };
+    let entry = if created {
+        queue_estimate(host, entry)?
+    } else {
+        entry
+    };
     Ok(Ok(json!({"entry": entry.view()})))
 }
 
 fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Entry>> {
-    if input::is_uuid(id) { diary::get(host, id) } else { Ok(None) }
+    if input::is_uuid(id) {
+        diary::get(host, id)
+    } else {
+        Ok(None)
+    }
 }
 
 pub fn reestimate<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>> {
@@ -326,7 +376,11 @@ fn nutrient_patch(raw: &Value, path: &str) -> Checked<Figures> {
             Some(Value::Number(n)) if n.as_f64().is_some_and(|f| f.is_finite() && f >= 0.0) => {
                 *slot = n.as_f64();
             }
-            Some(_) => return invalid(format!("{key} must be a non-negative finite number or null")),
+            Some(_) => {
+                return invalid(format!(
+                    "{key} must be a non-negative finite number or null"
+                ))
+            }
         }
     }
     Ok(out)
@@ -339,7 +393,11 @@ fn item_patches(raw: &Value) -> Checked<Vec<ItemPatch>> {
     };
     let mut out = vec![];
     for (index, entry) in list.iter().enumerate() {
-        let none = ItemPatch { label: None, portion_note: None, figures: nutrients::UNKNOWN };
+        let none = ItemPatch {
+            label: None,
+            portion_note: None,
+            figures: nutrients::UNKNOWN,
+        };
         if entry.is_null() {
             out.push(none);
             continue;
@@ -347,7 +405,10 @@ fn item_patches(raw: &Value) -> Checked<Vec<ItemPatch>> {
         let Some(map) = entry.as_object() else {
             return invalid(format!("items[{index}] must be an object or null"));
         };
-        if let Some(key) = map.keys().find(|k| !["label", "portionNote", "nutrients"].contains(&k.as_str())) {
+        if let Some(key) = map
+            .keys()
+            .find(|k| !["label", "portionNote", "nutrients"].contains(&k.as_str()))
+        {
             return invalid(format!("unknown key: items[{index}].{key}"));
         }
         let label = bytes(map, "label", false, 200)?;
@@ -362,7 +423,11 @@ fn item_patches(raw: &Value) -> Checked<Vec<ItemPatch>> {
             None => nutrients::UNKNOWN,
             Some(raw) => nutrient_patch(raw, &format!("items[{index}].nutrients"))?,
         };
-        out.push(ItemPatch { label, portion_note, figures });
+        out.push(ItemPatch {
+            label,
+            portion_note,
+            figures,
+        });
     }
     Ok(out)
 }
@@ -371,7 +436,15 @@ pub fn correct<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Val
     let checked = (|| {
         no_unknown_keys(
             input,
-            &["entryId", "expectedRevision", "description", "servingNote", "consumedAt", "timeZone", "items"],
+            &[
+                "entryId",
+                "expectedRevision",
+                "description",
+                "servingNote",
+                "consumedAt",
+                "timeZone",
+                "items",
+            ],
         )?;
         let id = entry_id(input)?;
         let revision = whole(input, "expectedRevision", true, 1, i64::MAX)?.unwrap_or(1);
@@ -395,13 +468,22 @@ pub fn correct<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Val
                 return Ok(invalid(UNREADABLE_TIME));
             };
             let day = day_at(host, ms)?;
-            Some(When { consumed_at: iso_from_ms(ms), local_date: day.date, offset_minutes: day.offset_minutes })
+            Some(When {
+                consumed_at: iso_from_ms(ms),
+                local_date: day.date,
+                offset_minutes: day.offset_minutes,
+            })
         }
     };
     if !input::is_uuid(&id) {
         return Ok(invalid(NO_ENTRY));
     }
-    let patch = Patch { description, serving_note, when, items };
+    let patch = Patch {
+        description,
+        serving_note,
+        when,
+        items,
+    };
     let entry = match diary::correct(host, &id, revision, &patch)? {
         Ok(Some(entry)) => entry,
         Ok(None) => return Ok(invalid(STALE)),
@@ -409,7 +491,11 @@ pub fn correct<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Val
     };
     // A correction moves the revision, which makes the queued estimate stale. An entry still
     // waiting for its estimate needs a new job at the new revision or it would wait forever.
-    let entry = if entry.state == "pending" { queue_estimate(host, entry)? } else { entry };
+    let entry = if entry.state == "pending" {
+        queue_estimate(host, entry)?
+    } else {
+        entry
+    };
     Ok(Ok(json!({"entry": entry.view()})))
 }
 
@@ -452,12 +538,24 @@ pub fn run_estimate<H: Host + ?Sized>(host: &H, params: &Value) -> Result<Estima
     if entry.state != "pending" {
         return Ok(EstimateJob::NotWaiting);
     }
-    let recorded = match estimate::estimate(&mut AiModel(host), &entry.description, entry.serving_note.as_deref()) {
+    let recorded = match estimate::estimate(
+        &mut AiModel(host),
+        &entry.description,
+        entry.serving_note.as_deref(),
+    ) {
         Outcome::Estimated { items, totals } => Recorded {
-            state: "estimated", items, figures: Some(totals), missing: None, question: None,
+            state: "estimated",
+            items,
+            figures: Some(totals),
+            missing: None,
+            question: None,
         },
         Outcome::NeedsDetails { missing, question } => Recorded {
-            state: "needs_details", items: vec![], figures: None, missing: Some(missing), question: Some(question),
+            state: "needs_details",
+            items: vec![],
+            figures: None,
+            missing: Some(missing),
+            question: Some(question),
         },
         Outcome::Failed => diary::failed(),
     };

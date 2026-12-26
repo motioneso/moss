@@ -85,24 +85,49 @@ impl EspnHost {
             });
         }
         if has("/news") {
-            return Some(if has("/soccer/eng.1/") { "eng1-news.json" } else { "nfl-news.json" });
+            return Some(if has("/soccer/eng.1/") {
+                "eng1-news.json"
+            } else {
+                "nfl-news.json"
+            });
         }
         None
     }
     pub fn kv_text(&self) -> String {
-        self.kv.borrow().values().map(Value::to_string).collect::<Vec<_>>().join("\n")
+        self.kv
+            .borrow()
+            .values()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }
 
 impl Host for EspnHost {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
-        self.calls.borrow_mut().push((port.into(), operation.into(), resource.into(), parameters.clone()));
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
+        self.calls.borrow_mut().push((
+            port.into(),
+            operation.into(),
+            resource.into(),
+            parameters.clone(),
+        ));
         match (port, operation) {
             ("context", "read") => {
                 let at = chrono::DateTime::from_timestamp_millis(self.now_ms.get()).unwrap();
                 Ok(json!({"actorUserId": ACTOR, "now": at.to_rfc3339()}))
             }
-            ("kv", "get") => Ok(self.kv.borrow().get(resource).cloned().unwrap_or(Value::Null)),
+            ("kv", "get") => Ok(self
+                .kv
+                .borrow()
+                .get(resource)
+                .cloned()
+                .unwrap_or(Value::Null)),
             ("kv", "set") => {
                 self.kv.borrow_mut().insert(resource.into(), parameters);
                 Ok(Value::Null)
@@ -136,7 +161,9 @@ impl Host for EspnHost {
                         return Ok(json!({"status": 500, "body": "{}"}));
                     }
                     if let Some(story) = self.article_story.borrow().clone() {
-                        return Ok(json!({"status": 200, "body": json!({"headlines": [{"story": story}]}).to_string()}));
+                        return Ok(
+                            json!({"status": 200, "body": json!({"headlines": [{"story": story}]}).to_string()}),
+                        );
                     }
                 } else if url.contains("/news") {
                     if let Some(body) = self.news_override.borrow().clone() {
@@ -144,14 +171,21 @@ impl Host for EspnHost {
                     }
                 }
                 match Self::file_for(&url) {
-                    Some(f) if f.starts_with("nhl-scoreboard") && self.hockey_state.borrow().is_some() => {
+                    Some(f)
+                        if f.starts_with("nhl-scoreboard")
+                            && self.hockey_state.borrow().is_some() =>
+                    {
                         let state = self.hockey_state.borrow().unwrap();
                         let mut data: Value = serde_json::from_str(&fixture(f)).unwrap();
                         for event in data["events"].as_array_mut().unwrap() {
                             let status = &mut event["competitions"][0]["status"]["type"];
                             status["state"] = json!(state);
                             status["completed"] = json!(false);
-                            status["name"] = json!(if state == "in" { "STATUS_IN_PROGRESS" } else { "STATUS_SCHEDULED" });
+                            status["name"] = json!(if state == "in" {
+                                "STATUS_IN_PROGRESS"
+                            } else {
+                                "STATUS_SCHEDULED"
+                            });
                         }
                         Ok(json!({"status": 200, "body": data.to_string()}))
                     }

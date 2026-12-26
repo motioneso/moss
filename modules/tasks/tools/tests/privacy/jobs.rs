@@ -222,9 +222,8 @@ fn compiled_deferred_status_uses_real_queue_and_captured_actor() {
 fn compiled_recurrence_schedule_is_one_per_account_and_job_rolls_only_that_account() {
     let mut f = Fixture::open_with(true);
     // Another test in the same run may have installed the queue schema already.
-    let queue_installed: bool = f
-        .rt
-        .block_on(f.db.query_one(
+    let queue_installed: bool =
+        f.rt.block_on(f.db.query_one(
             "SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='moss_queue')",
             &[],
         ))
@@ -263,7 +262,11 @@ fn compiled_recurrence_schedule_is_one_per_account_and_job_rolls_only_that_accou
         json!({"recurrence":{"freq":"daily","interval":1,"occurrence_date":"2099-01-01"}}),
     );
     assert_eq!(patched["status"], 200);
-    assert_eq!(count(f.other), 1, "enabling recurrence by update must schedule the job");
+    assert_eq!(
+        count(f.other),
+        1,
+        "enabling recurrence by update must schedule the job"
+    );
     let make = |actor, title: &str| {
         let created = f.route(
             actor,
@@ -312,7 +315,11 @@ fn compiled_recurrence_schedule_is_one_per_account_and_job_rolls_only_that_accou
         .await
         .unwrap();
         assert_eq!(queue.tick().await.unwrap(), 1);
-        let job = queue.claim().await.unwrap().expect("recurrence job available");
+        let job = queue
+            .claim()
+            .await
+            .unwrap()
+            .expect("recurrence job available");
         (queue, job)
     });
     assert_eq!(job.1.actor.user_id(), f.owner);
@@ -343,6 +350,10 @@ fn compiled_recurrence_schedule_is_one_per_account_and_job_rolls_only_that_accou
     assert_eq!(output, json!({"rolledForward":2}));
     f.rt.block_on(job.0.finish(&job.1, true)).unwrap();
     assert!(occurrence(&owner_task).as_str() > "2026-01-01");
-    assert_eq!(occurrence(&other_task), "2020-01-01", "another account's series stays put");
+    assert_eq!(
+        occurrence(&other_task),
+        "2020-01-01",
+        "another account's series stays put"
+    );
     println!("PASS recurrence job: one schedule per account, owner series rolled, other untouched");
 }

@@ -1,3 +1,7 @@
+pub use crate::route_chat::{
+    BlockedReason, RouteChat, RouteChatClass, RouteChatDefaults, RouteConsentGate,
+    RouteContentOrigin,
+};
 use anyhow::{bail, ensure, Result};
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
@@ -93,8 +97,24 @@ pub struct Manifest {
     /// Retry count per declared job; jobs not listed use the host default.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub job_retries: BTreeMap<String, u32>,
+    /// Seconds before the first retry per declared job; jobs not listed use the host default.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub job_retry_delays: BTreeMap<String, u32>,
+    /// Seconds a finished job row is kept before the worker deletes it, per declared job; jobs
+    /// not listed keep it seven days, as the old queue did.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub job_retentions: BTreeMap<String, u32>,
+    /// Jobs whose module is told, in its own committed call, after an attempt fails. A failed
+    /// attempt rolls back its own writes, so the module records the failure there.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub job_failure_notices: BTreeSet<String>,
+    /// Jobs that wait the same time before every retry; other jobs double the wait each time.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub job_fixed_retry_delays: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub policy_routes: BTreeMap<String, crate::account_contracts::PolicyRoute>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_defaults: Option<RouteChatDefaults>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -144,6 +164,8 @@ pub struct Route {
     pub method: String,
     pub path: String,
     pub sign_in: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<RouteChat>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -206,6 +228,23 @@ pub struct Tool {
     pub input_schema: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<String>,
+    /// A per-person "ask me first" switch. Present means the tool is switched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_switch: Option<ApprovalSwitch>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApprovalSwitch {
+    /// Store and route key. Several tools may share one key, and so one switch.
+    pub key: String,
+    /// Settings label. Tools sharing a key must declare the same label.
+    pub label: String,
+    /// Recipients are always chosen by Moss (new email, forward).
+    #[serde(default)]
+    pub open_recipients: bool,
+    /// Input field whose non-empty list makes this call open-recipient (event guests).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_recipients_field: Option<String>,
 }
 impl Tool {
     fn permission_label(&self, name: &str) -> String {
@@ -249,6 +288,15 @@ pub enum ParameterKind {
     Flag,
     Count,
     Choice(BTreeSet<String>),
+}
+
+/// A switch key or input field name: lowercase letters, digits and underscores, led by a letter.
+fn switch_word(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.as_bytes()[0].is_ascii_lowercase()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 pub fn identifier(s: &str) -> bool {
@@ -298,12 +346,43 @@ pub fn relative_path(path: &str) -> bool {
 }
 /// Largest retry count a manifest may request for one job.
 pub const MAX_JOB_RETRIES: u32 = 10;
+/// Longest first-retry wait a manifest may request for one job, in seconds.
+pub const MAX_JOB_RETRY_DELAY_SECONDS: u32 = 3600;
 /// Largest compute budget any manifest may request.
 pub const MAX_FUEL_REQUEST: u64 = 2_000_000_000;
 /// Longest call limit any manifest may request, in milliseconds.
 pub const MAX_CALL_LIMIT_REQUEST_MS: u64 = 120_000;
 
 impl Manifest {
+    /// Tools sharing a switch key must agree on its label, and a key must be a plain identifier.
+    pub(crate) fn validate_switches(&self) -> Result<()> {
+        let mut labels: BTreeMap<&str, &str> = BTreeMap::new();
+        for tool in self.tools.values() {
+            let Some(switch) = &tool.approval_switch else {
+                continue;
+            };
+            ensure!(
+                switch_word(&switch.key),
+                "An ask-first switch key is not a safe identifier"
+            );
+            ensure!(
+                !switch.label.trim().is_empty() && switch.label.len() <= 80,
+                "An ask-first switch needs a short label"
+            );
+            if let Some(field) = &switch.open_recipients_field {
+                ensure!(
+                    switch_word(field),
+                    "An ask-first switch names an unsafe recipient field"
+                );
+            }
+            let first = labels.entry(switch.key.as_str()).or_insert(&switch.label);
+            ensure!(
+                *first == switch.label,
+                "Tools sharing an ask-first switch must share its label"
+            );
+        }
+        Ok(())
+    }
     pub fn validate(&self, moss: &Version) -> Result<()> {
         self.validate_package()?;
         self.check_moss_version(moss)
@@ -319,6 +398,7 @@ impl Manifest {
     /// new release's host. Installation still checks compatibility through validate/read.
     pub(crate) fn validate_package(&self) -> Result<()> {
         crate::metadata::validate(self)?;
+        self.validate_switches()?;
         if let Some(fuel) = self.fuel_limit {
             ensure!(
                 (1..=MAX_FUEL_REQUEST).contains(&fuel),
@@ -335,6 +415,31 @@ impl Manifest {
             ensure!(
                 self.jobs.contains_key(job) && *retries <= MAX_JOB_RETRIES,
                 "The module sets an unsupported retry count"
+            );
+        }
+        for (job, seconds) in &self.job_retry_delays {
+            ensure!(
+                self.jobs.contains_key(job) && (1..=MAX_JOB_RETRY_DELAY_SECONDS).contains(seconds),
+                "The module sets an unsupported retry wait"
+            );
+        }
+        for (job, seconds) in &self.job_retentions {
+            ensure!(
+                self.jobs.contains_key(job)
+                    && *seconds <= moss_platform_contracts::MAX_RETENTION_SECONDS,
+                "The module sets an unsupported finished-job retention"
+            );
+        }
+        for job in &self.job_fixed_retry_delays {
+            ensure!(
+                self.jobs.contains_key(job),
+                "The module asks for a fixed retry wait on an undeclared job"
+            );
+        }
+        for job in &self.job_failure_notices {
+            ensure!(
+                self.jobs.contains_key(job),
+                "The module asks for a failure notice on an undeclared job"
             );
         }
         ensure!(
@@ -724,8 +829,7 @@ impl Manifest {
                                 .then(|| {
                                     "Any public HTTPS website you add, never private or home-network addresses"
                                         .to_string()
-                                })
-                                .into_iter(),
+                                }),
                         )
                         .chain(
                             cap.resources

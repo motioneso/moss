@@ -1,4 +1,4 @@
-/* global document, location */
+/* global document, location, window */
 "use strict";
 const status = document.getElementById("status");
 const say = (message) => {
@@ -28,16 +28,20 @@ const explanation = (code, reason) =>
     INVALID_EMAIL_OR_PASSWORD: "The email or password did not match. Try again.",
     setup_is_complete: "Moss already has an owner. Go back and sign in.",
     setup_is_local_only: "Create the owner account on the computer running Moss.",
+    registration_disabled: "Moss is not taking new accounts.",
+    account_pending_approval: "Your account is waiting for an admin to approve it.",
     origin_or_sharing_refused: "This address is not allowed. Open Moss at a trusted address.",
     app_firewall_refused: "The firewall did not allow Moss. Try again.",
     host_refused: "This address is not trusted. Open Moss at its configured address."
   }[code];
-async function call(path, method = "GET", body) {
+// A change with a time limit that passes with no answer reads as "Couldn't confirm".
+async function call(path, method = "GET", body, timeout) {
   const response = await fetch(path, {
     method,
     credentials: "same-origin",
     headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body)
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: timeout && window.AbortSignal?.timeout ? window.AbortSignal.timeout(timeout) : undefined
   });
   const result = await response.json();
   if (!response.ok) {
@@ -52,27 +56,66 @@ async function call(path, method = "GET", body) {
   }
   return result;
 }
-for (const id of ["sign-in", "setup"]) {
+const waiting = "Your account is waiting for an admin to approve it.";
+// True when the signed-in account still waits for approval.
+const isWaiting = async () => {
+  const response = await fetch("/api/me", { credentials: "same-origin" });
+  if (response.status !== 403) return false;
+  const body = await response.json().catch(() => ({}));
+  return body.code === "account_pending_approval";
+};
+for (const id of ["sign-in", "setup", "sign-up"]) {
   const form = document.getElementById(id);
   if (!form) continue;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = form.querySelector("button");
     button.disabled = true;
-    say(id === "setup" ? "Creating your account…" : "Signing in…");
+    say(id === "sign-in" ? "Signing in…" : "Creating your account…");
     try {
       await call(
-        `/api/auth/${id === "setup" ? "sign-up" : "sign-in"}/email`,
+        `/api/auth/${id === "sign-in" ? "sign-in" : "sign-up"}/email`,
         "POST",
         Object.fromEntries(new FormData(form))
       );
       form.reset();
-      location.assign(id === "setup" ? "/settings/sharing" : "/today");
+      if (id === "sign-up") {
+        form.remove();
+        say(`Account created. ${waiting}`);
+      } else if (id === "sign-in" && (await isWaiting())) {
+        say(waiting);
+        button.disabled = false;
+      } else location.assign(id === "setup" ? "/settings/ai?setup=1" : "/today");
     } catch (error) {
       say(error.message);
       button.disabled = false;
     }
   });
+}
+if (document.getElementById("sign-in")) {
+  isWaiting()
+    .then((yes) => yes && say(waiting))
+    .catch(() => {});
+}
+if (document.getElementById("sign-up") || document.getElementById("sign-up-link")) {
+  call("/api/sign-up/status")
+    .then(({ open }) => {
+      const link = document.getElementById("sign-up-link");
+      if (link) link.hidden = !open;
+      const form = document.getElementById("sign-up");
+      if (!form) return;
+      if (open) {
+        form.hidden = false;
+        form.classList.add("auth-form");
+        say("");
+      } else {
+        form.remove();
+        say("Moss is not taking new accounts.");
+      }
+    })
+    .catch((error) => {
+      if (document.getElementById("sign-up")) say(error.message);
+    });
 }
 if (document.getElementById("setup") || document.getElementById("setup-link")) {
   call("/api/setup/status")
@@ -122,6 +165,9 @@ if (sharing) {
     resume.disabled = false;
     box.checked = result.sharing || paused || blocked;
     box.disabled = false;
+    const logging = document.getElementById("detailed-logging");
+    logging.checked = result.detailed_logging === true;
+    logging.disabled = false;
     document.getElementById("firewall").textContent =
       paused || blocked
         ? "Paused"
@@ -146,27 +192,52 @@ if (sharing) {
     );
   };
   let target = true;
+  const { MossStatus } = window;
+  const sharingLine = MossStatus.line(document.getElementById("sharing-status"));
+  const sharingText = (on) =>
+    on ? "Sharing on. Other devices can reach Moss at this address." : "Sharing off";
+  const retrySharing = () => (target ? start() : put(false));
+  const checkSharing = async () => {
+    sharingLine.working("Checking");
+    try {
+      const result = await call("/api/network");
+      paint(result);
+      if (result.sharing === target) sharingLine.done(sharingText(target));
+      else
+        sharingLine.failed(
+          result.sharing ? "Sharing is still on" : "Sharing is still off",
+          paused || blocked || legacy ? undefined : retrySharing
+        );
+    } catch (error) {
+      if (MossStatus.unconfirmed(error)) sharingLine.unknown(checkSharing);
+      else sharingLine.failed(error.message, checkSharing);
+    }
+  };
   const put = async (on) => {
     target = on;
     box.disabled = true;
     retry.hidden = true;
     resume.disabled = true;
-    say(on ? "Waiting for your firewall…" : "Turning sharing off…");
+    say("");
+    sharingLine.working(on ? "Waiting for your firewall" : "Turning sharing off");
     try {
       await call("/api/network", "PUT", { sharing: on });
       // The change reply carries no address list, so the screen reads the full state again.
       paint(await call("/api/network"));
-      say("");
+      sharingLine.done(sharingText(on));
     } catch (error) {
-      sayAlert(error.message);
-      retry.hidden = paused || blocked || legacy;
+      if (MossStatus.unconfirmed(error)) {
+        sharingLine.unknown(checkSharing);
+        box.disabled = false;
+        resume.disabled = false;
+        return;
+      }
       // A failed read leaves the screen as it was, since it cannot say what is true now.
       await call("/api/network")
-        .then((result) => {
-          paint(result);
-          retry.hidden = paused || blocked || legacy;
-        })
+        .then(paint)
         .catch(() => sayAlert("Moss could not read the current state. Reload this page."));
+      sharingLine.failed(error.message, paused || blocked || legacy ? undefined : retrySharing);
+      retry.hidden = paused || blocked || legacy;
     }
   };
   call("/api/network")
@@ -194,6 +265,49 @@ if (sharing) {
       say("Open your firewall settings and look for Moss in the list of allowed programs.");
     }
   });
+  const logging = document.getElementById("detailed-logging");
+  const loggingLine = MossStatus.line(document.getElementById("logging-status"));
+  const loggingText = (on) => (on ? "Detailed logging on" : "Detailed logging off");
+  const checkLogging = (wanted) => async () => {
+    loggingLine.working("Checking");
+    try {
+      const result = await call("/api/network");
+      const on = result.detailed_logging === true;
+      logging.checked = on;
+      if (on === wanted) loggingLine.done(loggingText(on));
+      else
+        loggingLine.failed(`Detailed logging is still ${on ? "on" : "off"}`, () =>
+          setLogging(wanted)
+        );
+    } catch (error) {
+      if (MossStatus.unconfirmed(error)) loggingLine.unknown(checkLogging(wanted));
+      else loggingLine.failed(error.message, checkLogging(wanted));
+    }
+  };
+  const setLogging = async (wanted) => {
+    logging.checked = wanted;
+    logging.disabled = true;
+    loggingLine.working("Saving");
+    try {
+      await call("/api/network/logging", "PUT", { detailed: wanted }, 15000);
+      loggingLine.done(loggingText(wanted));
+    } catch (error) {
+      if (MossStatus.unconfirmed(error)) loggingLine.unknown(checkLogging(wanted));
+      else {
+        loggingLine.failed(error.message, () => setLogging(wanted));
+        // The switch shows what the server is doing now, which a failed save can leave changed.
+        await call("/api/network")
+          .then((result) => {
+            logging.checked = result.detailed_logging === true;
+          })
+          .catch(() => {
+            logging.checked = !wanted;
+          });
+      }
+    }
+    logging.disabled = false;
+  };
+  logging.addEventListener("change", () => setLogging(logging.checked));
   box.addEventListener("change", () => {
     if (box.checked) {
       box.checked = false;
@@ -208,10 +322,6 @@ if (sharing) {
     put(true);
   };
   document.getElementById("turn-on").addEventListener("click", start);
-  document.getElementById("try-again").addEventListener("click", () => {
-    if (target) start();
-    else put(false);
-  });
 }
 document.getElementById("sign-out")?.addEventListener("click", async () => {
   try {

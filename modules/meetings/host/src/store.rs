@@ -69,7 +69,9 @@ pub async fn read(cx: &DataContext, parameters: &Value, exclusive: bool) -> Resu
             })
         })
         .collect();
-    Ok(json!({"found": true, "ownerUserId": meeting.get::<_, String>(0), "bytes": bytes, "batches": batches}))
+    Ok(
+        json!({"found": true, "ownerUserId": meeting.get::<_, String>(0), "bytes": bytes, "batches": batches}),
+    )
 }
 
 #[derive(Deserialize)]
@@ -173,7 +175,10 @@ pub async fn history(cx: &DataContext, parameters: &Value) -> Result<Value> {
     let s: Search = serde_json::from_value(parameters.clone())?;
     ensure!((1..=50).contains(&s.limit), "Invalid History limit");
     cx.db()
-        .execute("SELECT set_config('statement_timeout',$1,true)", &[&HISTORY_TIMEOUT_MS])
+        .execute(
+            "SELECT set_config('statement_timeout',$1,true)",
+            &[&HISTORY_TIMEOUT_MS],
+        )
         .await?;
     let mut terms: Vec<String> = vec![];
     if !s.query.is_empty() {
@@ -203,7 +208,11 @@ pub async fn history(cx: &DataContext, parameters: &Value) -> Result<Value> {
             " AND r.id IN (SELECT d.id FROM app.meeting_records d WHERE d.owner_user_id=app.current_actor_user_id() AND d.history_search_terms @> ARRAY[${n}]::text[] UNION SELECT g.meeting_id FROM app.meeting_history_segments g WHERE g.owner_user_id=app.current_actor_user_id() AND g.search_terms @> ARRAY[${n}]::text[])"
         ));
     }
-    let early = if s.filter == "all" { format!("LIMIT {}", s.limit + 1) } else { String::new() };
+    let early = if s.filter == "all" {
+        format!("LIMIT {}", s.limit + 1)
+    } else {
+        String::new()
+    };
     let sql = HISTORY_SQL
         .replace("/*SEARCH*/", &search)
         .replace("/*EARLY*/", &early)
@@ -306,9 +315,20 @@ SELECT to_jsonb(q) FROM (
 
 /// Serialises recording type reads and saves for the signed-in person. A read shares the lock
 /// and a save holds it exclusively until the call's transaction ends.
-pub async fn recording_types_lock(cx: &DataContext, parameters: &Value, exclusive: bool) -> Result<Value> {
-    ensure!(parameters.as_object().is_some_and(|v| v.is_empty()), "Recording types take no parameters");
-    let function = if exclusive { "pg_advisory_xact_lock" } else { "pg_advisory_xact_lock_shared" };
+pub async fn recording_types_lock(
+    cx: &DataContext,
+    parameters: &Value,
+    exclusive: bool,
+) -> Result<Value> {
+    ensure!(
+        parameters.as_object().is_some_and(|v| v.is_empty()),
+        "Recording types take no parameters"
+    );
+    let function = if exclusive {
+        "pg_advisory_xact_lock"
+    } else {
+        "pg_advisory_xact_lock_shared"
+    };
     cx.db()
         .execute(
             &format!("SELECT {function}(hashtextextended('meetings:recording-types:' || app.current_actor_user_id()::text,0))"),

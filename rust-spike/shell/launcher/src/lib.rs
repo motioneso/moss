@@ -1,4 +1,5 @@
 //! Stable program selection and per-instance, ordinary-user login services.
+pub mod app_update;
 pub mod database;
 pub mod runtime;
 pub mod service;

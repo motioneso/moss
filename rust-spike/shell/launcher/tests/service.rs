@@ -61,11 +61,11 @@ fn linux_registration_bounds_crash_restarts() {
         .join(format!("{}.service", service::name(&f.folder())));
     let text = std::fs::read_to_string(unit).unwrap();
     assert!(
-        text.contains("StartLimitIntervalSec=infinity\n"),
+        text.contains("StartLimitIntervalSec=10min\n"),
         "restart window missing: {text}"
     );
     assert!(
-        text.contains("StartLimitBurst=3\n"),
+        text.contains("StartLimitBurst=5\n"),
         "restart limit missing: {text}"
     );
 }

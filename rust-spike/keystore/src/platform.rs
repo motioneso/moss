@@ -221,7 +221,7 @@ mod linux {
                 ),
             ]);
             let secret: (OwnedObjectPath, Vec<u8>, Vec<u8>, &str) = (
-                session.into(),
+                session,
                 Vec::new(),
                 master.bytes().to_vec(),
                 "application/octet-stream",
@@ -242,7 +242,7 @@ mod linux {
             let (connection, session) = self.session()?;
             let item = self
                 .find(&connection, service)?
-                .ok_or_else(|| CustodyError::NoMaster)?;
+                .ok_or(CustodyError::NoMaster)?;
             let reply = connection
                 .call_method(
                     Some(SERVICE),

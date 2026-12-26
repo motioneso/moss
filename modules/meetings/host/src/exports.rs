@@ -32,7 +32,10 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
     let db = cx.db();
     let version = || p.version.ok_or_else(|| anyhow::anyhow!("Version required"));
     let key = || -> Result<&str> {
-        let key = p.request_key.as_deref().ok_or_else(|| anyhow::anyhow!("Request key required"))?;
+        let key = p
+            .request_key
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("Request key required"))?;
         uuid(key)?;
         Ok(key)
     };
@@ -55,7 +58,9 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
                 .await?;
             Ok(match row {
                 None => json!({"found": false}),
-                Some(r) => json!({"found": true, "artifactVersion": r.get::<_, i32>(0), "resultJson": r.get::<_, Option<String>>(1)}),
+                Some(r) => {
+                    json!({"found": true, "artifactVersion": r.get::<_, i32>(0), "resultJson": r.get::<_, Option<String>>(1)})
+                }
             })
         }
         "receipt" => {
@@ -67,13 +72,19 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
                 .await?;
             Ok(match row {
                 None => json!({"found": false}),
-                Some(r) => json!({"found": true, "receiptJson": r.get::<_, String>(0), "contentHash": r.get::<_, String>(1)}),
+                Some(r) => {
+                    json!({"found": true, "receiptJson": r.get::<_, String>(0), "contentHash": r.get::<_, String>(1)})
+                }
             })
         }
         "intend" => {
-            let (Some(hash), Some(receipt), Some(write), Some(index), Some(at)) =
-                (&p.content_hash, &p.receipt_json, &p.write_status, &p.index_status, &p.updated_at)
-            else {
+            let (Some(hash), Some(receipt), Some(write), Some(index), Some(at)) = (
+                &p.content_hash,
+                &p.receipt_json,
+                &p.write_status,
+                &p.index_status,
+                &p.updated_at,
+            ) else {
                 anyhow::bail!("Receipt fields required");
             };
             db.execute(
@@ -92,9 +103,12 @@ pub async fn run(cx: &DataContext, operation: &str, parameters: &Value) -> Resul
             Ok(json!({}))
         }
         "finish" => {
-            let (Some(receipt), Some(write), Some(index), Some(at)) =
-                (&p.receipt_json, &p.write_status, &p.index_status, &p.updated_at)
-            else {
+            let (Some(receipt), Some(write), Some(index), Some(at)) = (
+                &p.receipt_json,
+                &p.write_status,
+                &p.index_status,
+                &p.updated_at,
+            ) else {
                 anyhow::bail!("Receipt fields required");
             };
             db.execute(

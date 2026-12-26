@@ -27,6 +27,18 @@ def wait_for(check, description, seconds=30):
 
 
 def exercise(execute, shell, image, window, proof):
+    # Creation now requires a real OS authorization before showing recovery words.
+    # The minimal X11 desktop must refuse clearly instead of waiting for running.json
+    # while the app is correctly waiting for that authorization.
+    authorization = shell(
+        '[ -x /usr/bin/pkcheck ] && [ -x /usr/bin/pkexec ] && '
+        '[ -S /run/dbus/system_bus_socket ] && echo ready || true').strip()
+    if authorization != "ready":
+        raise RuntimeError(
+            "Linux creation gate started an isolated unlocked keyring, but this minimal "
+            "desktop lacks PolicyKit and an OS authorization agent on a system bus. "
+            "Run the full creation journey in an isolated desktop with those prerequisites. "
+            "Recovery-key authorization is not bypassed; creation is NOT PROVEN.")
     assert shell('[ ! -e /data/moss/servers ] && echo fresh').strip() == "fresh"
 
     def keys(*args):

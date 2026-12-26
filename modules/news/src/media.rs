@@ -26,15 +26,25 @@ pub fn valid_hostname(name: &str) -> bool {
     name.split('.').all(|label| {
         let bytes = label.as_bytes();
         (1..=63).contains(&bytes.len())
-            && bytes.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+            && bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
             && bytes[0] != b'-'
             && bytes[bytes.len() - 1] != b'-'
     })
 }
 
 fn host_of(url: &str) -> Option<String> {
-    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
-    let host = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?.split(':').next()?;
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()?
+        .rsplit('@')
+        .next()?
+        .split(':')
+        .next()?;
     (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }
 
@@ -43,18 +53,31 @@ fn host_of(url: &str) -> Option<String> {
 pub fn image_article<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
     let now_ms = now(host)?.timestamp_millis();
     let rows = Client(host).query(SNAPSHOTS, &Query::select(Filter::All))?;
-    let Some(row) = rows.into_iter().next() else { return Ok(None) };
-    if parse_ms(row["expires_at"].as_str().unwrap_or_default()).unwrap_or_default() <= now_ms || !snapshot_valid(&row["payload"]) {
+    let Some(row) = rows.into_iter().next() else {
+        return Ok(None);
+    };
+    if parse_ms(row["expires_at"].as_str().unwrap_or_default()).unwrap_or_default() <= now_ms
+        || !snapshot_valid(&row["payload"])
+    {
         return Ok(None);
     }
     let cutoff = now_ms - MAX_AGE_MS;
-    let mut matches = row["payload"]["articles"].as_array().into_iter().flatten().filter(|article| {
-        article["id"] == id
-            && article["imageUrl"].is_string()
-            && parse_ms(article["publishedAt"].as_str().unwrap_or_default()).unwrap_or_default() >= cutoff
-    });
+    let mut matches = row["payload"]["articles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|article| {
+            article["id"] == id
+                && article["imageUrl"].is_string()
+                && parse_ms(article["publishedAt"].as_str().unwrap_or_default()).unwrap_or_default()
+                    >= cutoff
+        });
     let found = matches.next().cloned();
-    if matches.next().is_some() || crate::feedback::dismissed(host)?.iter().any(|hidden| hidden == id) {
+    if matches.next().is_some()
+        || crate::feedback::dismissed(host)?
+            .iter()
+            .any(|hidden| hidden == id)
+    {
         return Ok(None);
     }
     Ok(found)
@@ -92,9 +115,15 @@ fn image_type(declared: Option<&str>, bytes: &[u8]) -> Option<&'static str> {
     let mime = declared?.split(';').next()?.trim().to_ascii_lowercase();
     match mime.as_str() {
         "image/jpeg" if bytes.starts_with(&[0xff, 0xd8, 0xff]) => Some("image/jpeg"),
-        "image/png" if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) => Some("image/png"),
-        "image/gif" if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") => Some("image/gif"),
-        "image/webp" if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" => Some("image/webp"),
+        "image/png" if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) => {
+            Some("image/png")
+        }
+        "image/gif" if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") => {
+            Some("image/gif")
+        }
+        "image/webp" if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" => {
+            Some("image/webp")
+        }
         _ => None,
     }
 }
@@ -115,7 +144,13 @@ fn icon_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-fn read_picture<H: Host + ?Sized>(host: &H, url: &str, limit: usize, hosts: Option<&[String]>, skip_robots: bool) -> Option<web::Fetched> {
+fn read_picture<H: Host + ?Sized>(
+    host: &H,
+    url: &str,
+    limit: usize,
+    hosts: Option<&[String]>,
+    skip_robots: bool,
+) -> Option<web::Fetched> {
     let mut extra = json!({"maxBytes": limit, "rejectOversizedResponses": true, "encoding": "base64", "accept": "image/*,*/*;q=0.5"});
     if skip_robots {
         extra["skipRobots"] = json!(true);
@@ -123,17 +158,27 @@ fn read_picture<H: Host + ?Sized>(host: &H, url: &str, limit: usize, hosts: Opti
     if let Some(hosts) = hosts {
         extra["allowedHosts"] = json!(hosts);
     }
-    web::get(host, url, Some(extra)).ok().filter(|fetched| fetched.status == 200)
+    web::get(host, url, Some(extra))
+        .ok()
+        .filter(|fetched| fetched.status == 200)
 }
 
 /// `GET /images/:article_id`.
 pub fn image<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let id = request.params.get("article_id").map(String::as_str).unwrap_or_default();
-    let Some(url) = image_article(host, id)?.and_then(|a| a["imageUrl"].as_str().map(str::to_owned)) else {
+    let id = request
+        .params
+        .get("article_id")
+        .map(String::as_str)
+        .unwrap_or_default();
+    let Some(url) =
+        image_article(host, id)?.and_then(|a| a["imageUrl"].as_str().map(str::to_owned))
+    else {
         return Ok(error(404, "News image not found"));
     };
     let unavailable = || error(502, "News image is unavailable");
-    let Some(fetched) = read_picture(host, &url, IMAGE_MAX_BYTES, None, false) else { return Ok(unavailable()) };
+    let Some(fetched) = read_picture(host, &url, IMAGE_MAX_BYTES, None, false) else {
+        return Ok(unavailable());
+    };
     match image_type(fetched.content_type.as_deref(), &head(&fetched.body)) {
         Some(kind) => Ok(Response::image(kind, fetched.body, IMAGE_CACHE_SECONDS)),
         None => Ok(unavailable()),
@@ -144,10 +189,15 @@ pub fn image<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respo
 pub fn approved_publisher<H: Host + ?Sized>(host: &H, domain: &str) -> Result<Option<String>> {
     let lower = domain.to_ascii_lowercase();
     let fixed = catalog::SOURCES.iter().any(|s| {
-        host_of(s.homepage_url).as_deref() == Some(&lower) || s.image_hosts.iter().any(|h| h.eq_ignore_ascii_case(&lower))
+        host_of(s.homepage_url).as_deref() == Some(&lower)
+            || s.image_hosts.iter().any(|h| h.eq_ignore_ascii_case(&lower))
     });
     let saved = Client(host).query(SOURCES, &Query::select(Filter::All))?;
-    let mine = saved.iter().find(|row| row["canonical_domain"].as_str().is_some_and(|d| d.eq_ignore_ascii_case(&lower)));
+    let mine = saved.iter().find(|row| {
+        row["canonical_domain"]
+            .as_str()
+            .is_some_and(|d| d.eq_ignore_ascii_case(&lower))
+    });
     Ok(match (fixed, mine) {
         (_, Some(row)) => Some(row["label"].as_str().unwrap_or(domain).to_owned()),
         (true, None) => Some(domain.to_owned()),
@@ -160,7 +210,10 @@ pub fn approved_publisher<H: Host + ?Sized>(host: &H, domain: &str) -> Result<Op
 fn icon_hosts(domain: &str) -> Vec<String> {
     let lower = domain.to_ascii_lowercase();
     let mut hosts = vec![lower.clone()];
-    if let Some(source) = catalog::SOURCES.iter().find(|s| host_of(s.homepage_url).as_deref() == Some(&lower)) {
+    if let Some(source) = catalog::SOURCES
+        .iter()
+        .find(|s| host_of(s.homepage_url).as_deref() == Some(&lower))
+    {
         for extra in source.image_hosts {
             let extra = extra.to_ascii_lowercase();
             if !hosts.contains(&extra) {
@@ -173,13 +226,23 @@ fn icon_hosts(domain: &str) -> Vec<String> {
 
 /// `GET /favicon/:domain`.
 pub fn favicon<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let domain = request.params.get("domain").map(String::as_str).unwrap_or_default();
+    let domain = request
+        .params
+        .get("domain")
+        .map(String::as_str)
+        .unwrap_or_default();
     let missing = || error(404, "Favicon not found");
     if !valid_hostname(domain) || approved_publisher(host, domain)?.is_none() {
         return Ok(missing());
     }
     let hosts = icon_hosts(domain);
-    let Some(fetched) = read_picture(host, &format!("https://{domain}/favicon.ico"), FAVICON_MAX_BYTES, Some(&hosts), true) else {
+    let Some(fetched) = read_picture(
+        host,
+        &format!("https://{domain}/favicon.ico"),
+        FAVICON_MAX_BYTES,
+        Some(&hosts),
+        true,
+    ) else {
         return Ok(missing());
     };
     match icon_type(&head(&fetched.body)) {

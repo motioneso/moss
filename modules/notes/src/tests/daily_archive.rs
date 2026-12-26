@@ -34,7 +34,10 @@ impl Host for Vault {
                 Ok(json!({"saved":true}))
             }
             ("db", "query") => {
-                assert_eq!(query["values"]["checkpoint"], json!({"sourcePath":"/notes"}));
+                assert_eq!(
+                    query["values"]["checkpoint"],
+                    json!({"sourcePath":"/notes"})
+                );
                 Ok(json!([query["values"]]))
             }
             ("jobs", "enqueue-after-commit") => {
@@ -49,7 +52,10 @@ impl Host for Vault {
 }
 
 fn vault() -> Vault {
-    Vault { linked: true, ..Default::default() }
+    Vault {
+        linked: true,
+        ..Default::default()
+    }
 }
 fn session(title: &str, label: Option<&str>, body: &str) -> Value {
     json!({"threadId":"t1","title":title,"timeLabel":label,
@@ -64,8 +70,16 @@ fn run(host: &Vault, folder: &str, sessions: Vec<Value>) -> Result<Value> {
 #[test]
 fn writes_marker_headings_and_messages_in_order() {
     let host = vault();
-    let out = run(&host, "Moss/Chats", vec![session("Trip", Some("9:00 AM"), "hello")]).unwrap();
-    assert_eq!(out, json!({"written":true,"path":"Moss/Chats/2026-08-25.md"}));
+    let out = run(
+        &host,
+        "Moss/Chats",
+        vec![session("Trip", Some("9:00 AM"), "hello")],
+    )
+    .unwrap();
+    assert_eq!(
+        out,
+        json!({"written":true,"path":"Moss/Chats/2026-08-25.md"})
+    );
     assert_eq!(*host.jobs.borrow(), 1, "a write requests one sync");
     let text = host.files.borrow()["Moss/Chats/2026-08-25.md"].clone();
     assert_eq!(
@@ -77,7 +91,15 @@ fn writes_marker_headings_and_messages_in_order() {
 #[test]
 fn heading_drops_blank_title_and_falls_back_to_thread_id() {
     let host = vault();
-    run(&host, "A", vec![session("   ", Some("9:00 AM"), "x"), session("T", None, "y")]).unwrap();
+    run(
+        &host,
+        "A",
+        vec![
+            session("   ", Some("9:00 AM"), "x"),
+            session("T", None, "y"),
+        ],
+    )
+    .unwrap();
     let text = host.files.borrow()["A/2026-08-25.md"].clone();
     assert!(text.contains("## 9:00 AM\n"));
     assert!(text.contains("## t1 \u{2014} T\n"));
@@ -95,7 +117,9 @@ fn marked_file_is_replaced_and_foreign_file_is_kept() {
     assert!(!host.files.borrow()["A/2026-08-25.md"].contains("old"));
 
     let host = vault();
-    host.files.borrow_mut().insert("A/2026-08-25.md".into(), "# mine".into());
+    host.files
+        .borrow_mut()
+        .insert("A/2026-08-25.md".into(), "# mine".into());
     let out = run(&host, "A", vec![session("T", Some("1"), "fresh")]).unwrap();
     assert_eq!(out["path"], "A/2026-08-25 (moss).md");
     assert_eq!(host.files.borrow()["A/2026-08-25.md"], "# mine");
@@ -104,8 +128,12 @@ fn marked_file_is_replaced_and_foreign_file_is_kept() {
 #[test]
 fn both_names_taken_by_foreign_files_is_an_error_and_nothing_changes() {
     let host = vault();
-    host.files.borrow_mut().insert("A/2026-08-25.md".into(), "mine".into());
-    host.files.borrow_mut().insert("A/2026-08-25 (moss).md".into(), "mine too".into());
+    host.files
+        .borrow_mut()
+        .insert("A/2026-08-25.md".into(), "mine".into());
+    host.files
+        .borrow_mut()
+        .insert("A/2026-08-25 (moss).md".into(), "mine too".into());
     assert!(run(&host, "A", vec![session("T", Some("1"), "x")]).is_err());
     assert_eq!(host.files.borrow()["A/2026-08-25.md"], "mine");
     assert_eq!(host.files.borrow()["A/2026-08-25 (moss).md"], "mine too");
@@ -123,7 +151,10 @@ fn refusals_write_nothing() {
             "{folder:?}"
         );
     }
-    let unlinked = Vault { linked: false, ..Default::default() };
+    let unlinked = Vault {
+        linked: false,
+        ..Default::default()
+    };
     assert_eq!(
         run(&unlinked, "A", vec![session("T", Some("1"), "x")]).unwrap()["reason"],
         "no-notes-source"
@@ -147,5 +178,9 @@ fn dot_folder_writes_at_the_notes_root() {
         let out = run(&host, folder, vec![session("T", Some("1"), "x")]).unwrap();
         assert_eq!(out["path"], "2026-08-25.md", "{folder:?}");
     }
-    assert!(host.files.borrow().keys().all(|path| !path.starts_with('/')));
+    assert!(host
+        .files
+        .borrow()
+        .keys()
+        .all(|path| !path.starts_with('/')));
 }

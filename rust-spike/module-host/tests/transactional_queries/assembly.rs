@@ -95,6 +95,7 @@ fn extended_assembly_installs_and_dispatches_through_the_adapter() {
         method: "POST".into(),
         path: "/entries/:id".into(),
         sign_in: true,
+        chat: None,
     });
     let mut files = crate::common::files(&manifest);
     let request = r#"{"operation":"set","resource":"counter","parameters":{"count":9}}"#;

@@ -18,13 +18,20 @@ fn reply(r: &Value) -> String {
 }
 
 fn feed_json(titles: &[&str]) -> String {
-    let items: Vec<Value> = titles.iter().map(|t| json!({"title": t, "url": "https://news.example.com/a"})).collect();
+    let items: Vec<Value> = titles
+        .iter()
+        .map(|t| json!({"title": t, "url": "https://news.example.com/a"}))
+        .collect();
     json!({"items": items}).to_string()
 }
 
 fn site(f: &Src) {
     f.page("https://news.example.com/", "text/html", HOME);
-    f.page(API, "application/json", &feed_json(&["Alpha wins", "Beta loses"]));
+    f.page(
+        API,
+        "application/json",
+        &feed_json(&["Alpha wins", "Beta loses"]),
+    );
 }
 
 fn preview(f: &Src) -> Value {
@@ -64,11 +71,18 @@ fn saved(f: &Src) -> String {
 fn a_reply_naming_a_new_host_is_refused_and_nothing_is_saved() {
     let f = Src::new();
     site(&f);
-    f.page("https://evil.example.org/api/headlines", "application/json", &feed_json(&["Sneaky"]));
+    f.page(
+        "https://evil.example.org/api/headlines",
+        "application/json",
+        &feed_json(&["Sneaky"]),
+    );
     f.reply(&reply(&recipe("evil.example.org")));
     let shown = preview(&f);
     assert_eq!(shown["status"], "rejected", "{shown}");
-    assert!(!f.fetched().iter().any(|u| u.contains("evil.example.org")), "a refused host must never be fetched");
+    assert!(
+        !f.fetched().iter().any(|u| u.contains("evil.example.org")),
+        "a refused host must never be fetched"
+    );
     assert!(f.rows(SOURCES).is_empty());
 }
 
@@ -118,12 +132,27 @@ fn refresh_reads_with_the_fetch_port_only_and_marks_the_source_healthy() {
     let (status, body) = f.route("POST", "/sources/:id/retry", &[("id", &id)], Value::Null);
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["source"]["healthState"], "healthy", "{body}");
-    let ports: Vec<(String, String, String)> = f.calls.borrow().iter().filter(|(p, ..)| p != "db" && p != "kv" && p != "context").map(|(p, o, r, _)| (p.clone(), o.clone(), r.clone())).collect();
+    let ports: Vec<(String, String, String)> = f
+        .calls
+        .borrow()
+        .iter()
+        .filter(|(p, ..)| p != "db" && p != "kv" && p != "context")
+        .map(|(p, o, r, _)| (p.clone(), o.clone(), r.clone()))
+        .collect();
     assert!(!ports.is_empty());
     assert!(ports.iter().all(|(p, o, r)| (p.as_str(), o.as_str(), r.as_str()) == ("fetch", "get", "public-web")), "{ports:?}");
     let fetched = f.fetched();
-    assert_eq!(fetched.iter().filter(|u| *u == API).count(), 1, "the recipe address is read once");
-    assert!(fetched.iter().all(|u| u == API || u == "https://news.example.com/a"), "after the recipe only story pages are read, for their photos: {fetched:?}");
+    assert_eq!(
+        fetched.iter().filter(|u| *u == API).count(),
+        1,
+        "the recipe address is read once"
+    );
+    assert!(
+        fetched
+            .iter()
+            .all(|u| u == API || u == "https://news.example.com/a"),
+        "after the recipe only story pages are read, for their photos: {fetched:?}"
+    );
 }
 
 #[test]
@@ -156,7 +185,12 @@ fn retry_of_another_persons_source_is_not_found() {
     f.as_actor(B);
     let (status, _) = f.route("POST", "/sources/:id/retry", &[("id", &id)], Value::Null);
     assert_eq!(status, 404);
-    let (status, _) = f.route("POST", "/sources/:id/rebuild/preview", &[("id", &id)], Value::Null);
+    let (status, _) = f.route(
+        "POST",
+        "/sources/:id/rebuild/preview",
+        &[("id", &id)],
+        Value::Null,
+    );
     assert_eq!(status, 404);
 }
 
@@ -167,8 +201,17 @@ fn a_rebuild_previews_then_replaces_the_recipe() {
     let mut next = recipe("news.example.com");
     next["itemLimit"] = json!(5);
     f.reply(&reply(&next));
-    let (status, shown) = f.route("POST", "/sources/:id/rebuild/preview", &[("id", &id)], Value::Null);
-    assert_eq!((status, shown["status"].as_str()), (200, Some("ok")), "{shown}");
+    let (status, shown) = f.route(
+        "POST",
+        "/sources/:id/rebuild/preview",
+        &[("id", &id)],
+        Value::Null,
+    );
+    assert_eq!(
+        (status, shown["status"].as_str()),
+        (200, Some("ok")),
+        "{shown}"
+    );
     let c = &shown["candidate"];
     let body = json!({
         "confirmationId": shown["confirmationId"],
@@ -178,7 +221,12 @@ fn a_rebuild_previews_then_replaces_the_recipe() {
         "targets": c["targets"].as_array().unwrap().iter().map(|t| json!({"target":t["target"],"targetUrl":t["targetUrl"]})).collect::<Vec<_>>(),
     });
     let before = f.rows(SOURCES)[0]["recipe_fingerprint"].clone();
-    let (status, done) = f.route("PATCH", "/sources/:id/rebuild", &[("id", &id)], body.clone());
+    let (status, done) = f.route(
+        "PATCH",
+        "/sources/:id/rebuild",
+        &[("id", &id)],
+        body.clone(),
+    );
     assert_eq!(status, 200, "{done}");
     assert_ne!(f.rows(SOURCES)[0]["recipe_fingerprint"], before);
     let (status, _) = f.route("PATCH", "/sources/:id/rebuild", &[("id", &id)], body);
@@ -208,7 +256,10 @@ fn headline_text_stays_out_of_rows_logs_jobs_and_other_people() {
     f.route("POST", "/sources/:id/retry", &[("id", &id)], Value::Null);
     // No saved row holds the headline.
     for (table, rows) in f.tables.borrow().iter() {
-        assert!(!rows.iter().any(|r| r.to_string().contains(MARK)), "{table}");
+        assert!(
+            !rows.iter().any(|r| r.to_string().contains(MARK)),
+            "{table}"
+        );
     }
     // Another person sees none of it.
     f.as_actor(B);
@@ -216,10 +267,20 @@ fn headline_text_stays_out_of_rows_logs_jobs_and_other_people() {
     assert!(!list.to_string().contains(MARK));
     // Only the expected ports were used and no write other than the person's own stores carries it.
     for (port, operation, resource, parameters) in f.calls.borrow().iter() {
-        assert!(["db", "kv", "context", "fetch", "ai"].contains(&port.as_str()), "{port}");
-        assert!(!(resource.contains("activity") || operation.contains("job") || resource.contains("log")));
+        assert!(
+            ["db", "kv", "context", "fetch", "ai"].contains(&port.as_str()),
+            "{port}"
+        );
+        assert!(
+            !(resource.contains("activity")
+                || operation.contains("job")
+                || resource.contains("log"))
+        );
         let sink = port != "fetch" && port != "kv" && !(port == "db" && operation == "query");
-        assert!(!(sink && parameters.to_string().contains(MARK)), "{port}.{operation}.{resource}");
+        assert!(
+            !(sink && parameters.to_string().contains(MARK)),
+            "{port}.{operation}.{resource}"
+        );
     }
 }
 
@@ -228,7 +289,12 @@ fn another_person_cannot_use_a_preview_or_see_the_recipe() {
     let f = Src::new();
     let id = saved(&f);
     f.reply(&reply(&recipe("news.example.com")));
-    let (_, shown) = f.route("POST", "/sources/:id/rebuild/preview", &[("id", &id)], Value::Null);
+    let (_, shown) = f.route(
+        "POST",
+        "/sources/:id/rebuild/preview",
+        &[("id", &id)],
+        Value::Null,
+    );
     f.as_actor(B);
     let body = json!({"confirmationId": shown["confirmationId"], "authorizationAcknowledgement": shown["authorizationAcknowledgement"],
         "canonicalDomain": "news.example.com", "confirmedFetchHosts": ["news.example.com"], "targets": []});
@@ -244,7 +310,10 @@ fn a_reply_with_missing_keys_is_refused_without_panicking() {
     site(&f);
     let mut cases = Vec::new();
     let mut no_template = recipe("news.example.com");
-    no_template["request"].as_object_mut().unwrap().remove("urlTemplate");
+    no_template["request"]
+        .as_object_mut()
+        .unwrap()
+        .remove("urlTemplate");
     cases.push(no_template);
     let mut empty_slot = recipe("news.example.com");
     empty_slot["request"]["slots"] = json!([{}]);
@@ -280,11 +349,17 @@ fn lean_html_drops_script_style_and_keeps_the_text_around_them() {
 #[test]
 fn anchor_hrefs_finds_links_without_parsing_and_skips_scripts() {
     let page = "<a class=x href=\"/one\">1</a><script>var a='<a href=\"/no\">';</script><A HREF='/two'>2</A><abbr href=\"/no\"><a>none</a>";
-    assert_eq!(moss_sports_module::source_web::anchor_hrefs(page), vec!["/one".to_owned(), "/two".to_owned()]);
+    assert_eq!(
+        moss_sports_module::source_web::anchor_hrefs(page),
+        vec!["/one".to_owned(), "/two".to_owned()]
+    );
 }
 
 #[test]
 fn lean_html_keeps_the_text_after_a_self_closing_svg() {
     let page = "<p>one</p><svg class=\"i\"/><h3>Headline</h3><svg><path/></svg><p>two</p>";
-    assert_eq!(moss_sports_module::source_web::lean_html(page), "<p>one</p><h3>Headline</h3><p>two</p>");
+    assert_eq!(
+        moss_sports_module::source_web::lean_html(page),
+        "<p>one</p><h3>Headline</h3><p>two</p>"
+    );
 }

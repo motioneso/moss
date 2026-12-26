@@ -118,6 +118,7 @@ const EXPECTED: readonly string[] = [
   "settings GET /api/me/modules read",
   "settings PATCH /api/me/modules/:id blocked self_authority",
   "settings GET /api/me/yolo blocked self_authority",
+  "settings GET /api/onboarding/status blocked identity_auth_registration",
   "settings PUT /api/me/yolo blocked self_authority",
   "settings GET /api/settings/me/data-export blocked data_scope_consent",
   "settings POST /api/me/export blocked external_effect",

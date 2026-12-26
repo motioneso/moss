@@ -154,6 +154,17 @@ pub struct QueueSpec {
     pub retry_delay_seconds: u32,
     pub retry_backoff: bool,
     pub lease_seconds: u32,
+    /// How long a finished job row stays before the worker deletes it. Unset means the old
+    /// queue's default of seven days.
+    #[serde(default = "default_retention_seconds")]
+    pub retention_seconds: u32,
+}
+/// The old queue kept finished jobs seven days when a queue set no time of its own.
+pub const DEFAULT_RETENTION_SECONDS: u32 = 604_800;
+/// Longest finished-row retention a declaration may ask for (one year).
+pub const MAX_RETENTION_SECONDS: u32 = 31_536_000;
+fn default_retention_seconds() -> u32 {
+    DEFAULT_RETENTION_SECONDS
 }
 impl QueueSpec {
     pub fn validate(&self) -> Result<(), Error> {
@@ -167,6 +178,7 @@ impl QueueSpec {
             || self.lease_seconds > 86400
             || self.retry_limit > 100
             || self.retry_delay_seconds > 86400
+            || self.retention_seconds > MAX_RETENTION_SECONDS
         {
             return Err(Error::InvalidDeclaration);
         }

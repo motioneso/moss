@@ -624,4 +624,43 @@ mod tests {
             }
         }
     }
+
+    // Every optional module the old app had built in (finance and meals were installed through
+    // its list) must be listed with the old tables that decide whether it comes over active.
+    #[test]
+    fn built_in_optional_modules_match_the_manifests() {
+        let data: Value = serde_json::from_str(CLASSIFICATION).unwrap();
+        let core: BTreeSet<String> = strings(&data["coreTables"]).into_iter().collect();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules");
+        let mut expected = std::collections::BTreeMap::new();
+        for dir in std::fs::read_dir(root).unwrap().flatten() {
+            let Ok(body) = std::fs::read(dir.path().join("moss.module.json")) else {
+                continue;
+            };
+            let m: Value = serde_json::from_slice(&body).unwrap();
+            let id = m["id"].as_str().unwrap().to_owned();
+            if m["lifecycle"]["required"] == true || id == "finance" || id == "meals" {
+                continue;
+            }
+            let mut tables: Vec<String> = strings(&m["database"]["ownedTables"])
+                .into_iter()
+                .filter_map(|t| t.strip_prefix("app.").map(str::to_owned))
+                .filter(|t| core.contains(t))
+                .collect();
+            tables.sort();
+            expected.insert(id, tables);
+        }
+        let shipped: std::collections::BTreeMap<String, Vec<String>> = data["modules"]
+            ["builtInOptional"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(id, t)| (id.clone(), strings(t)))
+            .collect();
+        assert_eq!(shipped, expected);
+        assert_eq!(
+            shipped.keys().cloned().collect::<Vec<_>>(),
+            ["meetings", "news", "sports", "wellness"]
+        );
+    }
 }

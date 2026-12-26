@@ -1,5 +1,17 @@
 # Tasks package changes
 
+## 0.1.11
+
+- Request the same execution budget as the other data-heavy shipped modules. Reading forty saved tasks exhausted the old default and returned an empty HTTP 400. Existing backups retain their installed Tasks version; update that package to receive the new budget.
+
+## 0.1.10
+
+- Add the public `createCalendarTask` call. It makes one open task from a calendar signal and returns the existing one when the same signal asks again, so a repeated briefing never doubles the task.
+
+## 0.1.9
+
+- Add the public `listDriftTasks` call. It rolls the caller's recurring series forward, then returns the caller's overdue and at-risk tasks (id, title, priority, due time, do time, effort) so the proactive scan can raise Today cards. It reads only the caller's own tasks.
+
 ## 0.1.8
 
 - Required modules are installed automatically after owner setup on a fresh native installation.

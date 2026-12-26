@@ -48,12 +48,17 @@ fn valid(candidate: &Value) -> Option<Extracted> {
     let due = optional("dueLocalDate")?;
     let counterparty = optional("counterpartyLabel")?;
     let excerpt = obj.get("evidenceExcerpt")?.as_str()?;
-    let confidence = obj.get("confidence")?.as_str().filter(|c| CONFIDENCE.contains(c))?;
+    let confidence = obj
+        .get("confidence")?
+        .as_str()
+        .filter(|c| CONFIDENCE.contains(c))?;
     Some(Extracted {
         kind: kind.to_owned(),
         title: title.chars().take(100).collect(),
         due_local_date: due.filter(|d| !d.is_empty()),
-        counterparty_label: counterparty.filter(|c| !c.is_empty()).map(|c| c.chars().take(100).collect()),
+        counterparty_label: counterparty
+            .filter(|c| !c.is_empty())
+            .map(|c| c.chars().take(100).collect()),
         evidence_excerpt: excerpt.chars().take(500).collect(),
         confidence: confidence.to_owned(),
     })
@@ -63,7 +68,14 @@ fn valid(candidate: &Value) -> Option<Extracted> {
 fn parse_answer(answer: &str) -> Option<Vec<Extracted>> {
     let (start, end) = (answer.find('{')?, answer.rfind('}')?);
     let parsed: Value = serde_json::from_str(answer.get(start..=end)?).ok()?;
-    Some(parsed.get("candidates")?.as_array()?.iter().filter_map(valid).collect())
+    Some(
+        parsed
+            .get("candidates")?
+            .as_array()?
+            .iter()
+            .filter_map(valid)
+            .collect(),
+    )
 }
 
 /// Candidates found in one piece of text. Email text is never extracted here, because it lacks
@@ -80,9 +92,18 @@ pub fn from_text<H: Host + ?Sized>(
         return vec![];
     }
     let excerpt: String = text.chars().take(MAX_TEXT_CHARS).collect();
-    let prompt = format!("{SYSTEM_PROMPT}\n\nSource: {source_kind} at {occurred_at}\n\nText:\n{excerpt}");
-    let warn = |event| Warning { event, source_kind: source_kind.to_owned() };
-    let answer = match host.call("ai", "generate", "summarization", json!({"prompt": prompt, "maxOutputTokens": MAX_OUTPUT_TOKENS})) {
+    let prompt =
+        format!("{SYSTEM_PROMPT}\n\nSource: {source_kind} at {occurred_at}\n\nText:\n{excerpt}");
+    let warn = |event| Warning {
+        event,
+        source_kind: source_kind.to_owned(),
+    };
+    let answer = match host.call(
+        "ai",
+        "generate",
+        "summarization",
+        json!({"prompt": prompt, "maxOutputTokens": MAX_OUTPUT_TOKENS}),
+    ) {
         Ok(answer) => answer,
         Err(_) => {
             warnings.push(warn("commitment-extraction-adapter-error"));
@@ -111,8 +132,14 @@ fn provider(source_kind: &str) -> Option<&'static str> {
     (source_kind == "notes").then_some("notes")
 }
 
-fn boundaries<H: Host + ?Sized>(host: &H, module: &str, since: Option<&str>) -> Option<Vec<Boundary>> {
-    let answer = Client(host).api(module, "listCommitmentText", json!({"since": since})).ok()?;
+fn boundaries<H: Host + ?Sized>(
+    host: &H,
+    module: &str,
+    since: Option<&str>,
+) -> Option<Vec<Boundary>> {
+    let answer = Client(host)
+        .api(module, "listCommitmentText", json!({"since": since}))
+        .ok()?;
     answer["boundaries"]
         .as_array()?
         .iter()
@@ -135,14 +162,27 @@ pub fn run<H: Host + ?Sized>(host: &H, source_kind: &str) -> Result<Vec<Warning>
         return Err(Error::new("Unknown commitment source"));
     }
     let mut warnings = vec![];
-    let missing = || Warning { event: "commitment-extraction-source-provider-missing", source_kind: source_kind.to_owned() };
-    let Some(module) = provider(source_kind) else { return Ok(vec![missing()]) };
+    let missing = || Warning {
+        event: "commitment-extraction-source-provider-missing",
+        source_kind: source_kind.to_owned(),
+    };
+    let Some(module) = provider(source_kind) else {
+        return Ok(vec![missing()]);
+    };
     let since = store::extraction_state(host, source_kind)?
         .and_then(|row| row["last_extracted_at"].as_str().map(str::to_owned));
     let started = store::now(host)?;
-    let Some(found) = boundaries(host, module, since.as_deref()) else { return Ok(vec![missing()]) };
+    let Some(found) = boundaries(host, module, since.as_deref()) else {
+        return Ok(vec![missing()]);
+    };
     for boundary in found {
-        for item in from_text(host, &boundary.text, source_kind, &boundary.occurred_at, &mut warnings) {
+        for item in from_text(
+            host,
+            &boundary.text,
+            source_kind,
+            &boundary.occurred_at,
+            &mut warnings,
+        ) {
             let sig = signature::candidate_signature(&signature::SignatureInput {
                 kind: &item.kind,
                 counterparty_label: item.counterparty_label.as_deref(),
@@ -151,21 +191,37 @@ pub fn run<H: Host + ?Sized>(host: &H, source_kind: &str) -> Result<Vec<Warning>
                 source_kind,
                 source_ref: &boundary.source_ref,
             });
-            let row = store::upsert_candidate(host, &store::Candidate {
-                signature: &sig,
-                kind: &item.kind,
-                title: &item.title,
-                due_local_date: item.due_local_date.as_deref(),
-                counterparty_label: item.counterparty_label.as_deref(),
-                confidence: &item.confidence,
-                suggested_handling: None,
-                email: None,
-            })?;
-            let id = row["id"].as_str().ok_or_else(|| Error::new("Invalid candidate row"))?;
+            let row = store::upsert_candidate(
+                host,
+                &store::Candidate {
+                    signature: &sig,
+                    kind: &item.kind,
+                    title: &item.title,
+                    due_local_date: item.due_local_date.as_deref(),
+                    counterparty_label: item.counterparty_label.as_deref(),
+                    confidence: &item.confidence,
+                    suggested_handling: None,
+                    email: None,
+                },
+            )?;
+            let id = row["id"]
+                .as_str()
+                .ok_or_else(|| Error::new("Invalid candidate row"))?;
             let at = DateTime::parse_from_rfc3339(&boundary.occurred_at)
                 .ok()
-                .map(|t| t.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Millis, true));
-            store::add_evidence(host, id, source_kind, &boundary.source_ref, boundary.source_version, &item.evidence_excerpt, at.as_deref())?;
+                .map(|t| {
+                    t.with_timezone(&Utc)
+                        .to_rfc3339_opts(SecondsFormat::Millis, true)
+                });
+            store::add_evidence(
+                host,
+                id,
+                source_kind,
+                &boundary.source_ref,
+                boundary.source_version,
+                &item.evidence_excerpt,
+                at.as_deref(),
+            )?;
         }
     }
     store::save_extraction_state(host, source_kind, &started)?;

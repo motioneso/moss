@@ -10,7 +10,12 @@ const RSS: &str = "application/rss+xml";
 fn feed(titles: &[&str]) -> String {
     let items: String = titles
         .iter()
-        .map(|t| format!("<item><title>{t}</title><link>https://news.example.com/{}</link></item>", t.len()))
+        .map(|t| {
+            format!(
+                "<item><title>{t}</title><link>https://news.example.com/{}</link></item>",
+                t.len()
+            )
+        })
         .collect();
     format!("<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Example</title>{items}</channel></rss>")
 }
@@ -23,7 +28,12 @@ fn home_with_feed() -> String {
 
 fn site(f: &Fake) {
     f.page("https://news.example.com/", 200, HTML, &home_with_feed());
-    f.page("https://news.example.com/feed.xml", 200, RSS, &feed(&["First story here", "Second story here"]));
+    f.page(
+        "https://news.example.com/feed.xml",
+        200,
+        RSS,
+        &feed(&["First story here", "Second story here"]),
+    );
 }
 
 fn preview(f: &Fake, text: &str) -> Value {
@@ -33,7 +43,12 @@ fn preview(f: &Fake, text: &str) -> Value {
 }
 
 fn confirm(f: &Fake, preview: &Value) -> (u16, Value) {
-    f.route("POST", "/sources", &[], json!({"confirmationId": preview["confirmationId"]}))
+    f.route(
+        "POST",
+        "/sources",
+        &[],
+        json!({"confirmationId": preview["confirmationId"]}),
+    )
 }
 
 #[test]
@@ -44,14 +59,23 @@ fn a_site_with_a_feed_link_previews_and_saves() {
     let shown = preview(&f, "news.example.com");
     assert_eq!(shown["status"], "ok");
     assert_eq!(shown["candidates"][0]["retrievalMethod"], "feed");
-    assert_eq!(shown["candidates"][0]["canonicalDomain"], "news.example.com");
+    assert_eq!(
+        shown["candidates"][0]["canonicalDomain"],
+        "news.example.com"
+    );
     assert_eq!(shown["candidates"][0]["sampleCount"], 2);
     let (status, saved) = confirm(&f, &shown);
     assert_eq!(status, 201, "{saved}");
-    assert_eq!(saved["source"]["feedUrl"], "https://news.example.com/feed.xml");
+    assert_eq!(
+        saved["source"]["feedUrl"],
+        "https://news.example.com/feed.xml"
+    );
     let rows = f.rows("app.news_custom_sources");
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["confirmed_fetch_hosts"], json!(["news.example.com"]));
+    assert_eq!(
+        rows[0]["confirmed_fetch_hosts"],
+        json!(["news.example.com"])
+    );
 }
 
 #[test]
@@ -71,7 +95,12 @@ fn a_site_without_a_feed_link_falls_back_to_page_headlines() {
 #[test]
 fn an_address_that_is_itself_a_feed_is_used_directly() {
     let f = Fake::new();
-    f.page("https://news.example.com/rss", 200, RSS, &feed(&["Only story here"]));
+    f.page(
+        "https://news.example.com/rss",
+        200,
+        RSS,
+        &feed(&["Only story here"]),
+    );
     f.model_says(APPROVE);
     let shown = preview(&f, "https://news.example.com/rss");
     assert_eq!(shown["candidates"][0]["retrievalMethod"], "feed");
@@ -102,7 +131,10 @@ fn each_fetch_failure_reaches_the_preview() {
 #[test]
 fn input_that_is_not_https_or_not_an_address_is_refused_before_any_read() {
     let f = Fake::new();
-    assert_eq!(preview(&f, "http://news.example.com")["reason"], "not_https");
+    assert_eq!(
+        preview(&f, "http://news.example.com")["reason"],
+        "not_https"
+    );
     assert_eq!(preview(&f, "https://127.0.0.1/")["reason"], "invalid_input");
     assert_eq!(preview(&f, "some newspaper name")["status"], "unavailable");
     assert!(f.fetched().is_empty());
@@ -112,7 +144,15 @@ fn input_that_is_not_https_or_not_an_address_is_refused_before_any_read() {
 fn an_excluded_publisher_is_refused_without_a_read() {
     let f = Fake::new();
     site(&f);
-    assert!(f.route("POST", "/source-exclusions", &[], json!({"source":"example.com"})).0 < 300);
+    assert!(
+        f.route(
+            "POST",
+            "/source-exclusions",
+            &[],
+            json!({"source":"example.com"})
+        )
+        .0 < 300
+    );
     let body = preview(&f, "news.example.com");
     assert_eq!(body["reason"], "policy");
     assert!(f.fetched().is_empty());
@@ -121,25 +161,53 @@ fn an_excluded_publisher_is_refused_without_a_read() {
 #[test]
 fn a_redirect_inside_one_domain_is_noted_and_to_another_domain_refused() {
     let f = Fake::new();
-    f.moved("https://example.com/", "https://www.example.com/", HTML, &home_with_feed().replace("/feed.xml", "https://www.example.com/feed.xml"));
-    f.page("https://www.example.com/feed.xml", 200, RSS, &feed(&["Moved story here"]));
+    f.moved(
+        "https://example.com/",
+        "https://www.example.com/",
+        HTML,
+        &home_with_feed().replace("/feed.xml", "https://www.example.com/feed.xml"),
+    );
+    f.page(
+        "https://www.example.com/feed.xml",
+        200,
+        RSS,
+        &feed(&["Moved story here"]),
+    );
     // The model is never asked after a redirect, so the verdict must already be remembered.
     f.seed("app.news_policy_verdicts", A, json!({"canonical_domain":"www.example.com","fingerprint":"host-ai-v1",
         "verdict":"approved","decided_at":"2026-11-01T00:00:00.000Z","expires_at":"2999-01-01T00:00:00.000Z"}));
     let shown = preview(&f, "example.com");
     assert_eq!(shown["status"], "ok", "{shown}");
-    assert!(shown["candidates"][0]["redirectNote"].as_str().unwrap().contains("www.example.com"));
+    assert!(shown["candidates"][0]["redirectNote"]
+        .as_str()
+        .unwrap()
+        .contains("www.example.com"));
 
     let g = Fake::new();
-    g.moved("https://example.com/", "https://other.org/", HTML, &home_with_feed());
+    g.moved(
+        "https://example.com/",
+        "https://other.org/",
+        HTML,
+        &home_with_feed(),
+    );
     assert_eq!(preview(&g, "example.com")["reason"], "redirected");
 }
 
 #[test]
 fn a_followed_redirect_never_asks_the_model() {
     let f = Fake::new();
-    f.moved("https://example.com/", "https://www.example.com/", HTML, &home_with_feed().replace("/feed.xml", "https://www.example.com/feed.xml"));
-    f.page("https://www.example.com/feed.xml", 200, RSS, &feed(&["Moved story here"]));
+    f.moved(
+        "https://example.com/",
+        "https://www.example.com/",
+        HTML,
+        &home_with_feed().replace("/feed.xml", "https://www.example.com/feed.xml"),
+    );
+    f.page(
+        "https://www.example.com/feed.xml",
+        200,
+        RSS,
+        &feed(&["Moved story here"]),
+    );
     let body = preview(&f, "example.com");
     assert_eq!(body["status"], "unavailable");
     assert_eq!(f.model_calls(), 0);
@@ -160,7 +228,10 @@ fn the_policy_refusal_and_unusable_answers_are_told_apart() {
     g.model_says("not json at all");
     let body = preview(&g, "news.example.com");
     assert_eq!(body["status"], "unavailable");
-    assert_eq!(body["error"]["code"], "news.add_source.discovery_unavailable");
+    assert_eq!(
+        body["error"]["code"],
+        "news.add_source.discovery_unavailable"
+    );
     // No model reply at all fails the same way.
     let h = Fake::new();
     site(&h);
@@ -211,7 +282,12 @@ fn reddit_feed() -> String {
 #[test]
 fn a_subreddit_previews_with_its_own_domain_key_and_saves() {
     let f = Fake::new();
-    f.page("https://www.reddit.com/r/worldnews/hot.rss", 200, "application/atom+xml", &reddit_feed());
+    f.page(
+        "https://www.reddit.com/r/worldnews/hot.rss",
+        200,
+        "application/atom+xml",
+        &reddit_feed(),
+    );
     f.model_says(r#"{"allowed":true,"category":"news_community"}"#);
     let shown = preview(&f, "r/worldnews");
     assert_eq!(shown["status"], "ok", "{shown}");
@@ -219,17 +295,28 @@ fn a_subreddit_previews_with_its_own_domain_key_and_saves() {
     assert_eq!(shown["candidates"][0]["canonicalDomain"], "reddit.com");
     let (status, _) = confirm(&f, &shown);
     assert_eq!(status, 201);
-    assert_eq!(f.rows("app.news_policy_verdicts")[0]["canonical_domain"], "reddit.com/r/worldnews");
+    assert_eq!(
+        f.rows("app.news_policy_verdicts")[0]["canonical_domain"],
+        "reddit.com/r/worldnews"
+    );
     // A second subreddit is its own source and its own verdict.
     let again = preview(&f, "r/worldnews");
-    assert_eq!(again["duplicateOfSourceId"], f.rows("app.news_custom_sources")[0]["id"]);
+    assert_eq!(
+        again["duplicateOfSourceId"],
+        f.rows("app.news_custom_sources")[0]["id"]
+    );
 }
 
 #[test]
 fn each_subreddit_failure_reaches_the_preview() {
     let url = "https://www.reddit.com/r/worldnews/hot.rss";
-    let cases = [("rate_limited", None, "rate_limited"), ("http_error", Some(403), "auth_required"),
-        ("http_error", Some(404), "unreachable"), ("network", None, "unreachable"), ("blocked", None, "unreachable")];
+    let cases = [
+        ("rate_limited", None, "rate_limited"),
+        ("http_error", Some(403), "auth_required"),
+        ("http_error", Some(404), "unreachable"),
+        ("network", None, "unreachable"),
+        ("blocked", None, "unreachable"),
+    ];
     for (reason, status, shown) in cases {
         let f = Fake::new();
         let mut page = json!({"ok":false,"reason":reason});
@@ -250,7 +337,12 @@ fn each_subreddit_failure_reaches_the_preview() {
 #[test]
 fn a_subreddit_that_redirects_is_refused() {
     let f = Fake::new();
-    f.moved("https://www.reddit.com/r/worldnews/hot.rss", "https://www.reddit.com/search", "application/atom+xml", &reddit_feed());
+    f.moved(
+        "https://www.reddit.com/r/worldnews/hot.rss",
+        "https://www.reddit.com/search",
+        "application/atom+xml",
+        &reddit_feed(),
+    );
     assert_eq!(preview(&f, "r/worldnews")["reason"], "unreachable");
 }
 
@@ -261,8 +353,16 @@ fn saving_covers_expired_duplicate_limit_replace_and_ambiguous() {
     f.model_says(APPROVE);
     let shown = preview(&f, "news.example.com");
     // Missing or unknown confirmations are expired.
-    let (status, body) = f.route("POST", "/sources", &[], json!({"confirmationId": "11111111-1111-4111-8111-111111111111"}));
-    assert_eq!((status, body["error"].as_str().unwrap()), (409, "Source preview expired or was not found"));
+    let (status, body) = f.route(
+        "POST",
+        "/sources",
+        &[],
+        json!({"confirmationId": "11111111-1111-4111-8111-111111111111"}),
+    );
+    assert_eq!(
+        (status, body["error"].as_str().unwrap()),
+        (409, "Source preview expired or was not found")
+    );
     assert_eq!(confirm(&f, &shown).0, 201);
     // A preview is single use.
     assert_eq!(confirm(&f, &shown).0, 409);
@@ -270,27 +370,57 @@ fn saving_covers_expired_duplicate_limit_replace_and_ambiguous() {
     let again = preview(&f, "news.example.com");
     assert!(again["duplicateOfSourceId"].is_string());
     let (status, body) = confirm(&f, &again);
-    assert_eq!((status, body["error"].as_str().unwrap()), (409, "news custom source already exists for this publisher"));
+    assert_eq!(
+        (status, body["error"].as_str().unwrap()),
+        (409, "news custom source already exists for this publisher")
+    );
     // Replace keeps the row and resets its failures.
-    let id = f.rows("app.news_custom_sources")[0]["id"].as_str().unwrap().to_owned();
-    f.tables.borrow_mut().get_mut("app.news_custom_sources").unwrap()[0]["consecutive_failures"] = json!(4);
-    let (_, replaced) = f.route("POST", "/sources/preview", &[], json!({"input":"news.example.com","replaceSourceId":id}));
+    let id = f.rows("app.news_custom_sources")[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    f.tables
+        .borrow_mut()
+        .get_mut("app.news_custom_sources")
+        .unwrap()[0]["consecutive_failures"] = json!(4);
+    let (_, replaced) = f.route(
+        "POST",
+        "/sources/preview",
+        &[],
+        json!({"input":"news.example.com","replaceSourceId":id}),
+    );
     assert!(replaced.get("duplicateOfSourceId").is_none());
     assert_eq!(confirm(&f, &replaced).0, 201);
     let rows = f.rows("app.news_custom_sources");
-    assert_eq!((rows.len(), rows[0]["consecutive_failures"].clone()), (1, json!(0)));
+    assert_eq!(
+        (rows.len(), rows[0]["consecutive_failures"].clone()),
+        (1, json!(0))
+    );
     // The limit is ten.
     for n in 0..9 {
         f.seed("app.news_custom_sources", A, json!({"canonical_domain": format!("s{n}.example.org"), "retrieval_method":"feed", "label":"x",
             "homepage_url":"https://x/", "validation_status":"approved","health_status":"healthy"}));
     }
-    f.page("https://other.example.net/", 200, HTML, &home_with_feed().replace("/feed.xml", "https://other.example.net/f"));
-    f.page("https://other.example.net/f", 200, RSS, &feed(&["Another one here"]));
+    f.page(
+        "https://other.example.net/",
+        200,
+        HTML,
+        &home_with_feed().replace("/feed.xml", "https://other.example.net/f"),
+    );
+    f.page(
+        "https://other.example.net/f",
+        200,
+        RSS,
+        &feed(&["Another one here"]),
+    );
     f.model_says(APPROVE);
     let extra = preview(&f, "other.example.net");
     let (status, body) = confirm(&f, &extra);
     assert_eq!(status, 400, "{body}");
-    assert_eq!(body["error"], "news personalization limit reached: at most 10 custom_sources per user");
+    assert_eq!(
+        body["error"],
+        "news personalization limit reached: at most 10 custom_sources per user"
+    );
 }
 
 #[test]
@@ -324,7 +454,9 @@ fn another_person_cannot_use_or_see_a_preview_or_verdict() {
     f.model_says(APPROVE);
     assert_eq!(preview(&f, "news.example.com")["status"], "ok");
     assert_eq!(f.model_calls(), 2);
-    assert!(preview(&f, "news.example.com").get("duplicateOfSourceId").is_none());
+    assert!(preview(&f, "news.example.com")
+        .get("duplicateOfSourceId")
+        .is_none());
 }
 
 #[test]

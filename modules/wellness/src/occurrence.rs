@@ -2,7 +2,9 @@
 //! old occurrence engine: eligible days are counted on the calendar, and each dose time is then
 //! placed in the schedule's time zone, with the daylight-saving gap and fold rules the old engine
 //! used (a skipped time moves to the moment clocks change, a repeated time uses the earlier one).
-use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Offset, TimeZone, Weekday as ChronoWeekday};
+use chrono::{
+    Datelike, Duration, NaiveDate, NaiveDateTime, Offset, TimeZone, Weekday as ChronoWeekday,
+};
 use chrono_tz::Tz;
 
 pub const DAY_MS: i64 = 86_400_000;
@@ -49,7 +51,11 @@ fn iso_weekday(date: NaiveDate) -> u32 {
 }
 
 fn days_in_month(year: i32, month: u32) -> u32 {
-    let next = if month == 12 { NaiveDate::from_ymd_opt(year + 1, 1, 1) } else { NaiveDate::from_ymd_opt(year, month + 1, 1) };
+    let next = if month == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(year, month + 1, 1)
+    };
     next.and_then(|n| n.pred_opt()).map_or(31, |d| d.day())
 }
 
@@ -64,7 +70,9 @@ fn eligible(plan: &Plan, date: NaiveDate) -> bool {
     match &plan.family {
         Family::Daily => true,
         Family::SelectedDays { weekdays } => weekdays.contains(&iso_weekday(date)),
-        Family::EveryDays { interval } => *interval >= 1 && diff_days(plan.start, date) % interval == 0,
+        Family::EveryDays { interval } => {
+            *interval >= 1 && diff_days(plan.start, date) % interval == 0
+        }
         Family::EveryWeeks { interval, weekdays } => {
             if *interval < 1 || !weekdays.contains(&iso_weekday(date)) {
                 return false;
@@ -77,7 +85,8 @@ fn eligible(plan: &Plan, date: NaiveDate) -> bool {
             if *interval < 1 || date.day() != plan.start.day() {
                 return false;
             }
-            let months = i64::from(date.year() - plan.start.year()) * 12 + i64::from(date.month()) - i64::from(plan.start.month());
+            let months = i64::from(date.year() - plan.start.year()) * 12 + i64::from(date.month())
+                - i64::from(plan.start.month());
             months >= 0 && months % interval == 0
         }
         Family::MonthlyDate { last, day } => {
@@ -111,8 +120,13 @@ fn eligible(plan: &Plan, date: NaiveDate) -> bool {
 
 /// The zone's offset from UTC at an instant, in whole seconds.
 pub fn offset_seconds_at(zone: &Tz, instant_ms: i64) -> i64 {
-    let naive = chrono::DateTime::from_timestamp_millis(instant_ms).map_or_else(NaiveDateTime::default, |t| t.naive_utc());
-    i64::from(zone.offset_from_utc_datetime(&naive).fix().local_minus_utc())
+    let naive = chrono::DateTime::from_timestamp_millis(instant_ms)
+        .map_or_else(NaiveDateTime::default, |t| t.naive_utc());
+    i64::from(
+        zone.offset_from_utc_datetime(&naive)
+            .fix()
+            .local_minus_utc(),
+    )
 }
 
 fn offset_minutes_at(zone: &Tz, instant_ms: i64) -> i64 {
@@ -124,7 +138,11 @@ fn zoned_to_utc(zone: &Tz, date: NaiveDate, time: &str) -> i64 {
     let mut parts = time.split(':');
     let hour: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
     let minute: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
-    let wall = date.and_hms_opt(hour, minute, 0).unwrap_or_default().and_utc().timestamp_millis();
+    let wall = date
+        .and_hms_opt(hour, minute, 0)
+        .unwrap_or_default()
+        .and_utc()
+        .timestamp_millis();
     let before = offset_minutes_at(zone, wall - DAY_MS);
     let after = offset_minutes_at(zone, wall + DAY_MS);
     if before == after {
@@ -138,10 +156,17 @@ fn zoned_to_utc(zone: &Tz, date: NaiveDate, time: &str) -> i64 {
         return candidate_before.min(candidate_after);
     }
     if before_round != after_round {
-        return if before_round { candidate_before } else { candidate_after };
+        return if before_round {
+            candidate_before
+        } else {
+            candidate_after
+        };
     }
     // The wall clock never happened. Search for the moment the clocks change.
-    let (mut lo, mut hi) = (candidate_before.min(candidate_after), candidate_before.max(candidate_after));
+    let (mut lo, mut hi) = (
+        candidate_before.min(candidate_after),
+        candidate_before.max(candidate_after),
+    );
     while hi - lo > 1000 {
         let mid = (lo + hi).div_euclid(2);
         if offset_minutes_at(zone, mid) == before {
@@ -160,7 +185,7 @@ fn local_day(instant_ms: i64, zone: &Tz) -> NaiveDate {
 
 /// Doses of `plan` whose instant falls inside `[from, to]` (milliseconds), oldest first.
 pub fn expand(plan: &Plan, from: i64, to: i64) -> Vec<Occurrence> {
-    let zone: Tz = plan.zone.parse().unwrap_or(chrono_tz::UTC);
+    let zone: Tz = moss_zone::parse(&plan.zone).unwrap_or(chrono_tz::UTC);
     let scan_from = plan.start.max(local_day(from, &zone) - Duration::days(1));
     let unbounded = local_day(to, &zone) + Duration::days(1);
     let scan_to = plan.end.map_or(unbounded, |e| e.min(unbounded));
@@ -171,7 +196,11 @@ pub fn expand(plan: &Plan, from: i64, to: i64) -> Vec<Occurrence> {
             for time in &plan.dose_times {
                 let at = zoned_to_utc(&zone, day, time);
                 if at >= from && at <= to {
-                    out.push(Occurrence { date: day, time: time.clone(), at });
+                    out.push(Occurrence {
+                        date: day,
+                        time: time.clone(),
+                        at,
+                    });
                 }
             }
         }
@@ -179,4 +208,26 @@ pub fn expand(plan: &Plan, from: i64, to: i64) -> Vec<Occurrence> {
     }
     out.sort_by_key(|o| o.at);
     out
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_case_plan_zone_expands_like_the_proper_spelling() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        let plan = |zone: &str| Plan {
+            family: Family::Daily,
+            dose_times: vec!["08:00".into()],
+            start: day,
+            end: Some(day),
+            zone: zone.into(),
+        };
+        let (from, to) = (0, 4_000_000_000_000);
+        let proper = expand(&plan("Asia/Tokyo"), from, to);
+        assert_eq!(proper.len(), 1);
+        assert_eq!(expand(&plan("asia/tokyo"), from, to)[0].at, proper[0].at);
+        assert_ne!(expand(&plan("nowhere/land"), from, to)[0].at, proper[0].at);
+    }
 }

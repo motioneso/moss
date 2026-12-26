@@ -30,8 +30,13 @@ pub struct List {
     pub name: String,
 }
 
-const LEVELS: [(u8, &str); 5] =
-    [(5, "Critical"), (4, "High"), (3, "Medium"), (2, "Low"), (1, "Someday")];
+const LEVELS: [(u8, &str); 5] = [
+    (5, "Critical"),
+    (4, "High"),
+    (3, "Medium"),
+    (2, "Low"),
+    (1, "Someday"),
+];
 
 const LIST_COLORS: [&str; 6] = [
     "var(--accent-fg)",
@@ -56,7 +61,10 @@ pub fn priority_color(value: Option<u8>) -> &'static str {
 /// A list's name and its stable dot colour (lists carry no colour of their own).
 pub fn list_chip(lists: &[List], list_id: &str) -> Option<(String, &'static str)> {
     let index = lists.iter().position(|list| list.id == list_id)?;
-    Some((lists[index].name.clone(), LIST_COLORS[index % LIST_COLORS.len()]))
+    Some((
+        lists[index].name.clone(),
+        LIST_COLORS[index % LIST_COLORS.len()],
+    ))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,17 +86,26 @@ fn by_due_then_title(left: &Task, right: &Task) -> std::cmp::Ordering {
 
 /// Open top-level tasks grouped 5 to 1 then "No priority"; empty groups are dropped.
 pub fn group_by_priority(tasks: &[Task]) -> Vec<Group> {
-    let open: Vec<&Task> =
-        tasks.iter().filter(|t| t.parent_task_id.is_none() && t.status == "todo").collect();
+    let open: Vec<&Task> = tasks
+        .iter()
+        .filter(|t| t.parent_task_id.is_none() && t.status == "todo")
+        .collect();
     let mut groups: Vec<Group> = LEVELS
         .iter()
         .map(|(value, label)| (Some(*value), *label))
         .chain([(None, "No priority")])
         .map(|(value, label)| {
-            let mut rows: Vec<Task> =
-                open.iter().filter(|t| t.priority == value).map(|t| (*t).clone()).collect();
+            let mut rows: Vec<Task> = open
+                .iter()
+                .filter(|t| t.priority == value)
+                .map(|t| (*t).clone())
+                .collect();
             rows.sort_by(by_due_then_title);
-            Group { value, label, tasks: rows }
+            Group {
+                value,
+                label,
+                tasks: rows,
+            }
         })
         .collect();
     groups.retain(|group| !group.tasks.is_empty());
@@ -96,7 +113,10 @@ pub fn group_by_priority(tasks: &[Task]) -> Vec<Group> {
 }
 
 pub fn open_count(tasks: &[Task]) -> usize {
-    tasks.iter().filter(|t| t.parent_task_id.is_none() && t.status == "todo").count()
+    tasks
+        .iter()
+        .filter(|t| t.parent_task_id.is_none() && t.status == "todo")
+        .count()
 }
 
 pub struct Due {
@@ -110,7 +130,12 @@ pub struct Due {
 
 fn day_key(ms: f64) -> String {
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms));
-    format!("{:04}-{:02}-{:02}", date.get_full_year(), date.get_month() + 1, date.get_date())
+    format!(
+        "{:04}-{:02}-{:02}",
+        date.get_full_year(),
+        date.get_month() + 1,
+        date.get_date()
+    )
 }
 
 /// The due badge and urgency pill for a task, bucketed by local calendar day.
@@ -121,20 +146,40 @@ pub fn due_info(task: &Task) -> Option<Due> {
     let done = task.status == "done";
     if due_key < today_key {
         let drift = if done { None } else { Some("overdue") };
-        return Some(Due { label: "Overdue".into(), tone: "overdue", drift, show_badge: done });
+        return Some(Due {
+            label: "Overdue".into(),
+            tone: "overdue",
+            drift,
+            show_badge: done,
+        });
     }
     if due_key == today_key {
-        return Some(Due { label: "Today".into(), tone: "today", drift: None, show_badge: true });
+        return Some(Due {
+            label: "Today".into(),
+            tone: "today",
+            drift: None,
+            show_badge: true,
+        });
     }
-    const MONTHS: [&str; 12] =
-        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(due_ms));
     let label = format!("{} {}", MONTHS[date.get_month() as usize], date.get_date());
     let days = (js_sys::Date::parse(&format!("{due_key}T00:00:00Z"))
         - js_sys::Date::parse(&format!("{today_key}T00:00:00Z")))
         / 86_400_000.0;
-    let drift = if !done && days <= 2.0 { Some("atrisk") } else { None };
-    Some(Due { label, tone: "", drift, show_badge: true })
+    let drift = if !done && days <= 2.0 {
+        Some("atrisk")
+    } else {
+        None
+    };
+    Some(Due {
+        label,
+        tone: "",
+        drift,
+        show_badge: true,
+    })
 }
 
 /// Open top-level tasks in one list, or in all lists when `list_id` is None.

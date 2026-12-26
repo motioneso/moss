@@ -3,8 +3,8 @@
 //! Only a bare number of four or more digits can reach the address, so a poisoned feed cannot
 //! steer the read to another host or path. ESPN's markup is cut down to plain text and clipped
 //! before it leaves this file. Any failure gives no body and the screen shows the summary.
-use crate::public_cache::{self as cache, Store};
 use crate::espn;
+use crate::public_cache::{self as cache, Store};
 use moss_module_sdk::Host;
 use serde_json::Value;
 
@@ -74,10 +74,21 @@ fn replace_numeric(text: &str, hex: bool) -> String {
     while let Some(at) = rest.find(opener) {
         out.push_str(&rest[..at]);
         let body = &rest[at + opener.len()..];
-        let digits: String = body.chars().take_while(|c| if hex { c.is_ascii_hexdigit() } else { c.is_ascii_digit() }).collect();
+        let digits: String = body
+            .chars()
+            .take_while(|c| {
+                if hex {
+                    c.is_ascii_hexdigit()
+                } else {
+                    c.is_ascii_digit()
+                }
+            })
+            .collect();
         if !digits.is_empty() && body[digits.len()..].starts_with(';') {
             let whole = &rest[at..at + opener.len() + digits.len() + 1];
-            let code = u32::from_str_radix(&digits, if hex { 16 } else { 10 }).ok().and_then(char::from_u32);
+            let code = u32::from_str_radix(&digits, if hex { 16 } else { 10 })
+                .ok()
+                .and_then(char::from_u32);
             out.push_str(&code.map(String::from).unwrap_or_else(|| whole.to_owned()));
             rest = &rest[whole.len()..];
         } else {
@@ -112,8 +123,14 @@ fn replace_apostrophes(text: &str) -> String {
 /// The small set of entities ESPN sends, replaced one name after another in a fixed order, as the
 /// old code did.
 fn decode_entities(text: &str) -> String {
-    let mut out = text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"");
-    out = replace_apostrophes(&out).replace("&apos;", "\u{2019}").replace("&rsquo;", "\u{2019}");
+    let mut out = text
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"");
+    out = replace_apostrophes(&out)
+        .replace("&apos;", "\u{2019}")
+        .replace("&rsquo;", "\u{2019}");
     out = out
         .replace("&lsquo;", "\u{2018}")
         .replace("&ldquo;", "\u{201c}")
@@ -135,7 +152,9 @@ fn drop_debris(text: &str) -> String {
         let inner_end = after.find('>');
         let is_photo = inner_end.is_some_and(|end| {
             let inner = after[..end].trim().to_ascii_lowercase();
-            inner.strip_prefix("photo").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            inner
+                .strip_prefix("photo")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
         });
         rest = match (is_photo, inner_end) {
             (true, Some(end)) => &after[end + 1..],
@@ -152,7 +171,9 @@ fn paragraphs(story: &str, limit: usize) -> Vec<String> {
     let mut out = vec![];
     let mut from = 0;
     while out.len() < limit {
-        let Some(found) = lower[from..].find("<p") else { break };
+        let Some(found) = lower[from..].find("<p") else {
+            break;
+        };
         let open = from + found;
         // `<p` must be a whole tag name, so `<pre>` and `<photo1>` do not count.
         let boundary = lower[open + 2..].chars().next();
@@ -160,9 +181,13 @@ fn paragraphs(story: &str, limit: usize) -> Vec<String> {
             from = open + 2;
             continue;
         }
-        let Some(gt) = lower[open..].find('>') else { break };
+        let Some(gt) = lower[open..].find('>') else {
+            break;
+        };
         let inner_start = open + gt + 1;
-        let Some(close) = lower[inner_start..].find("</p>") else { break };
+        let Some(close) = lower[inner_start..].find("</p>") else {
+            break;
+        };
         out.push(story[inner_start..inner_start + close].to_owned());
         from = inner_start + close + 4;
     }
@@ -176,17 +201,23 @@ fn utf16_len(text: &str) -> usize {
 /// Turns ESPN story HTML into plain text. It keeps the first three paragraphs, drops markup and
 /// placeholders, and clips to 900 characters at a word with an ellipsis.
 pub fn sanitize(story: Option<&str>) -> String {
-    let Some(story) = story.filter(|s| !s.is_empty()) else { return String::new() };
+    let Some(story) = story.filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
     let mut found: Vec<String> = vec![];
     for inner in paragraphs(story, MAX_BODY_PARAGRAPHS) {
-        let plain = decode_entities(&collapse_spaces(&strip_tags(&inner, ""))).trim_matches(is_space).to_owned();
+        let plain = decode_entities(&collapse_spaces(&strip_tags(&inner, "")))
+            .trim_matches(is_space)
+            .to_owned();
         let cleaned = drop_debris(&plain);
         if !cleaned.is_empty() {
             found.push(cleaned);
         }
     }
     if found.is_empty() {
-        let flat = drop_debris(decode_entities(&collapse_spaces(&strip_tags(story, " "))).trim_matches(is_space));
+        let flat = drop_debris(
+            decode_entities(&collapse_spaces(&strip_tags(story, " "))).trim_matches(is_space),
+        );
         if !flat.is_empty() {
             found.push(flat);
         }
@@ -206,7 +237,9 @@ pub fn sanitize(story: Option<&str>) -> String {
     }
     let last_space = clipped.rfind(' ').map(|at| utf16_len(&clipped[..at]));
     let end = match last_space {
-        Some(at) if at as f64 > BODY_CHAR_CAP as f64 * 0.6 => clipped[..clipped.rfind(' ').unwrap_or(0)].to_owned(),
+        Some(at) if at as f64 > BODY_CHAR_CAP as f64 * 0.6 => {
+            clipped[..clipped.rfind(' ').unwrap_or(0)].to_owned()
+        }
         _ => clipped,
     };
     format!("{}\u{2026}", end.trim_end())
@@ -221,17 +254,26 @@ pub struct Body {
 /// The sanitised body of one article, from the shared copy when it is fresh. Any failure,
 /// including a storage or clock error, gives an empty body and the screen shows the summary.
 pub fn body<H: Host + ?Sized>(host: &H, article_id: &str) -> Body {
-    let empty = || Body { text: String::new() };
+    let empty = || Body {
+        text: String::new(),
+    };
     if !is_article_id(article_id) {
         return empty();
     }
-    let Ok(now) = cache::now_ms(host) else { return empty() };
-    let Ok(mut store) = Store::load(host, cache::ARTICLE_BODY) else { return empty() };
+    let Ok(now) = cache::now_ms(host) else {
+        return empty();
+    };
+    let Ok(mut store) = Store::load(host, cache::ARTICLE_BODY) else {
+        return empty();
+    };
     if let Some(Value::String(hit)) = store.get(article_id, now) {
         return Body { text: hit.clone() };
     }
     let (text, ttl) = match espn::fetch_json(host, &format!("{CONTENT_BASE}/{article_id}")) {
-        Ok(data) => (sanitize(data["headlines"][0]["story"].as_str()), SIX_HOURS_MS),
+        Ok(data) => (
+            sanitize(data["headlines"][0]["story"].as_str()),
+            SIX_HOURS_MS,
+        ),
         Err(_) => (String::new(), TEN_MINUTES_MS),
     };
     store.put(article_id, Value::String(text.clone()), ttl, now);

@@ -121,7 +121,11 @@ impl Binding {
             "changes": self.changes,
         })
     }
-    pub fn equal_to(&self, other: &Binding, executing: Option<&std::collections::BTreeSet<usize>>) -> bool {
+    pub fn equal_to(
+        &self,
+        other: &Binding,
+        executing: Option<&std::collections::BTreeSet<usize>>,
+    ) -> bool {
         if self.actor_user_id != other.actor_user_id
             || self.plan_id != other.plan_id
             || self.operation_id != other.operation_id
@@ -130,12 +134,16 @@ impl Binding {
         {
             return false;
         }
-        self.changes.iter().zip(&other.changes).enumerate().all(|(index, (mine, theirs))| {
-            // With an executing set, settled entries are skipped, never trusted
-            // to still match; without one, every entry is compared.
-            let skip = executing.is_some_and(|set| !set.contains(&index));
-            skip || mine == theirs
-        })
+        self.changes
+            .iter()
+            .zip(&other.changes)
+            .enumerate()
+            .all(|(index, (mine, theirs))| {
+                // With an executing set, settled entries are skipped, never trusted
+                // to still match; without one, every entry is compared.
+                let skip = executing.is_some_and(|set| !set.contains(&index));
+                skip || mine == theirs
+            })
     }
 }
 
@@ -153,11 +161,7 @@ pub fn read_binding(summary: &Value) -> Option<Binding> {
         if !matches!(kind, "add" | "move" | "remove") {
             return None;
         }
-        for key in ["blockId"] {
-            if entry[key].as_str().is_none() {
-                return None;
-            }
-        }
+        entry["blockId"].as_str()?;
         for key in ["calendarEventRef", "startsAt"] {
             if !entry[key].is_null() && entry[key].as_str().is_none() {
                 return None;
@@ -207,10 +211,18 @@ pub fn check_change_gate(
     binding: &Binding,
     auth: Option<&(String, Option<Binding>)>,
 ) -> std::result::Result<(), &'static str> {
-    let items = batch["items"].as_array().into_iter().flatten().collect::<Vec<_>>();
+    let items = batch["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
     let executing_kinds: Vec<&str> = items
         .iter()
-        .filter(|item| item["id"].as_str().is_some_and(|id| executing.contains(&id.to_owned())))
+        .filter(|item| {
+            item["id"]
+                .as_str()
+                .is_some_and(|id| executing.contains(&id.to_owned()))
+        })
         .filter_map(|item| item["kind"].as_str())
         .collect();
     if !executing_kinds.iter().any(|kind| *kind != "add") {
@@ -226,7 +238,11 @@ pub fn check_change_gate(
         let indexes: std::collections::BTreeSet<usize> = items
             .iter()
             .enumerate()
-            .filter(|(_, item)| item["id"].as_str().is_some_and(|id| executing.contains(&id.to_owned())))
+            .filter(|(_, item)| {
+                item["id"]
+                    .as_str()
+                    .is_some_and(|id| executing.contains(&id.to_owned()))
+            })
             .map(|(index, _)| index)
             .collect();
         if approval.equal_to(binding, Some(&indexes)) {
@@ -251,13 +267,23 @@ pub fn create_pending(host: &impl Host, binding: &Binding) -> Result<Value> {
 /// One stored approval by id. The host answers not-found for anyone else's
 /// record, which the routes read as an unavailable approval.
 pub fn get(host: &impl Host, approval_id: &str) -> Result<Value> {
-    Ok(host.call("approvals", "get", APPROVAL_FAMILY, json!({"id": approval_id}))?)
+    Ok(host.call(
+        "approvals",
+        "get",
+        APPROVAL_FAMILY,
+        json!({"id": approval_id}),
+    )?)
 }
 
 /// Resolves pending to confirmed exactly once; the host refuses anything that
 /// is not this owner's pending record.
 pub fn confirm(host: &impl Host, approval_id: &str) -> Result<Value> {
-    Ok(host.call("approvals", "confirm", APPROVAL_FAMILY, json!({"id": approval_id}))?)
+    Ok(host.call(
+        "approvals",
+        "confirm",
+        APPROVAL_FAMILY,
+        json!({"id": approval_id}),
+    )?)
 }
 
 /// The newest pending record bound to one operation, or null.

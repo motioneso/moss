@@ -89,6 +89,7 @@ fn ports_already_given_to_an_instance_are_skipped() {
         listen: std::net::SocketAddr::from(([0, 0, 0, 0], FIRST_PORT)),
         origins: vec![format!("https://localhost:{FIRST_PORT}")],
         sharing: false,
+        redirect_plain_http: false,
         certificate: PathBuf::new(),
         private_key: PathBuf::new(),
         credentials: PathBuf::new(),

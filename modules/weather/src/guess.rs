@@ -27,7 +27,10 @@ pub fn not_public(ip: IpAddr) -> bool {
                 return not_public(IpAddr::V4(mapped));
             }
             let first = v6.segments()[0];
-            v6.is_loopback() || v6.is_unspecified() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80
         }
     }
 }
@@ -52,12 +55,22 @@ fn lookup<H: Host + ?Sized>(host: &H, ip: IpAddr) -> Option<Place> {
 }
 
 /// The person's guessed place. A non-public or missing address gives none and calls no one.
-pub fn guess<H: Host + ?Sized>(host: &H, client: Option<&str>, now: DateTime<Utc>) -> Option<Place> {
-    let ip: IpAddr = client?.trim_start_matches('[').trim_end_matches(']').parse().ok()?;
+pub fn guess<H: Host + ?Sized>(
+    host: &H,
+    client: Option<&str>,
+    now: DateTime<Utc>,
+) -> Option<Place> {
+    let ip: IpAddr = client?
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse()
+        .ok()?;
     if not_public(ip) {
         return None;
     }
-    let kept = host.call("kv", "get", "ip-guess", json!({})).unwrap_or(Value::Null);
+    let kept = host
+        .call("kv", "get", "ip-guess", json!({}))
+        .unwrap_or(Value::Null);
     if let Some(at) = kept["at"].as_i64() {
         if (0..KEEP_SECONDS).contains(&(now.timestamp() - at)) {
             return Place::from_json(&kept["place"]);

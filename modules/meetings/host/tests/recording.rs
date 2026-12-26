@@ -9,7 +9,11 @@ use support::install::install;
 const MARK: &str = "PLANTED-MARKER-7e3a51";
 
 fn load_cases() -> Vec<Value> {
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/recording-cases.json")).unwrap();
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tools/recording-cases.json"
+    ))
+    .unwrap();
     serde_json::from_str(&unpack(&text)).unwrap()
 }
 
@@ -88,7 +92,16 @@ fn canon(v: Value) -> Value {
 }
 
 fn encode(value: &str) -> String {
-    value.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    value
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 struct World {
@@ -102,11 +115,22 @@ impl World {
         Self { f, app }
     }
     /// The reply the shell gives, or its failure text when the shell refuses the request itself.
-    fn send(&self, actor: uuid::Uuid, method: &str, target: &str, body: &str) -> Result<Value, String> {
+    fn send(
+        &self,
+        actor: uuid::Uuid,
+        method: &str,
+        target: &str,
+        body: &str,
+    ) -> Result<Value, String> {
         let text = self
             .app
             .app
-            .dispatch_extended(self.f.access(actor), method, &format!("/api/m/meetings{target}"), body)
+            .dispatch_extended(
+                self.f.access(actor),
+                method,
+                &format!("/api/m/meetings{target}"),
+                body,
+            )
             .map_err(|e| e.to_string())?;
         Ok(serde_json::from_str(&text).unwrap())
     }
@@ -122,34 +146,66 @@ impl World {
         id
     }
     fn meeting(&self, actor: uuid::Uuid, n: usize) -> String {
-        let made = self.call(actor, "POST", "/records", json!({"requestKey": uuid::Uuid::new_v4(), "title": format!("Oracle meeting {n}")}));
+        let made = self.call(
+            actor,
+            "POST",
+            "/records",
+            json!({"requestKey": uuid::Uuid::new_v4(), "title": format!("Oracle meeting {n}")}),
+        );
         assert_eq!(made["status"], 201, "{made}");
         made["body"]["meeting"]["id"].as_str().unwrap().to_owned()
     }
 }
 
 /// Replays one recorded step. Returns a note when the shell, not the package, decides the reply.
-fn replay(w: &World, who: (uuid::Uuid, uuid::Uuid), step: &Value, names: &mut Vec<(String, String)>, only_reread: bool) -> Option<String> {
+fn replay(
+    w: &World,
+    who: (uuid::Uuid, uuid::Uuid),
+    step: &Value,
+    names: &mut Vec<(String, String)>,
+    only_reread: bool,
+) -> Option<String> {
     if only_reread && step["reread"] != true {
         return None;
     }
-    let fill = |text: &str| names.iter().fold(text.to_owned(), |t, (n, id)| t.replace(&format!("{{{n}}}"), id));
-    let back = |text: &str| names.iter().fold(text.to_owned(), |t, (n, id)| t.replace(id.as_str(), &format!("{{{n}}}")));
+    let fill = |text: &str| {
+        names.iter().fold(text.to_owned(), |t, (n, id)| {
+            t.replace(&format!("{{{n}}}"), id)
+        })
+    };
     let actor = if step["as"] == "b" { who.1 } else { who.0 };
     let path = fill(step["path"].as_str().unwrap()).replacen("/api/meetings", "", 1);
-    let query: Vec<String> = step["query"].as_object().map(|q| {
-        q.iter().map(|(k, v)| format!("{}={}", encode(k), encode(&fill(v.as_str().unwrap())))).collect()
-    }).unwrap_or_default();
-    let target = if query.is_empty() { path } else { format!("{path}?{}", query.join("&")) };
+    let query: Vec<String> = step["query"]
+        .as_object()
+        .map(|q| {
+            q.iter()
+                .map(|(k, v)| format!("{}={}", encode(k), encode(&fill(v.as_str().unwrap()))))
+                .collect()
+        })
+        .unwrap_or_default();
+    let target = if query.is_empty() {
+        path
+    } else {
+        format!("{path}?{}", query.join("&"))
+    };
     let body = match step.get("raw") {
         Some(raw) => raw.as_str().unwrap().to_owned(),
         None => fill(&step.get("body").map_or("null".into(), Value::to_string)),
     };
-    let label = format!("{} {target} [old reply {:.70}]", step["method"].as_str().unwrap(), step["reply"].to_string());
+    let label = format!(
+        "{} {target} [old reply {:.70}]",
+        step["method"].as_str().unwrap(),
+        step["reply"].to_string()
+    );
     let shell = step["shell"] == true;
     let got = match w.send(actor, step["method"].as_str().unwrap(), &target, &body) {
         Ok(got) => got,
-        Err(e) if shell => return Some(format!("{label}: the shell refused it ({e}); the old route answered {}", step["status"])),
+        Err(e) if shell => {
+            return Some(format!(
+                "{label}: the shell refused it ({e}); the old route answered {}",
+                step["status"]
+            ))
+        }
         Err(e) => {
             let why: Vec<String> = e.lines().rev().take(4).map(str::to_owned).collect();
             panic!("{label} (body {} bytes, old status {}): the shell refused a request the old route handled: {}", body.len(), step["status"], why.join(" | "))
@@ -160,11 +216,18 @@ fn replay(w: &World, who: (uuid::Uuid, uuid::Uuid), step: &Value, names: &mut Ve
             names.push((name.to_owned(), id.to_owned()));
         }
     }
-    let back = |text: &str| names.iter().fold(text.to_owned(), |t, (n, id)| t.replace(id.as_str(), &format!("{{{n}}}")));
+    let back = |text: &str| {
+        names.iter().fold(text.to_owned(), |t, (n, id)| {
+            t.replace(id.as_str(), &format!("{{{n}}}"))
+        })
+    };
     let expected = canon(serde_json::from_str(&scrub(&step["reply"].to_string())).unwrap());
     let actual = canon(serde_json::from_str(&scrub(&back(&got["body"].to_string()))).unwrap());
     if shell && (got["status"] != step["status"] || actual != expected) {
-        return Some(format!("{label}: status {} body {actual} (old route: {} {expected})", got["status"], step["status"]));
+        return Some(format!(
+            "{label}: status {} body {actual} (old route: {} {expected})",
+            got["status"], step["status"]
+        ));
     }
     assert_eq!(got["status"], step["status"], "{label}: status");
     assert_eq!(actual, expected, "{label}: body");
@@ -175,7 +238,14 @@ impl World {
     /// Stored rows for the named meetings and the person's recording types, as the oracle lists them.
     fn rows(&self, owner: uuid::Uuid, names: &[(String, String)]) -> Value {
         let one = |sql: &str, id: &str| -> Value {
-            self.f.rt.block_on(async { self.f.root.query_one(sql, &[&id]).await.unwrap().get::<_, Value>(0) })
+            self.f.rt.block_on(async {
+                self.f
+                    .root
+                    .query_one(sql, &[&id])
+                    .await
+                    .unwrap()
+                    .get::<_, Value>(0)
+            })
         };
         let types: Value = self.f.rt.block_on(async {
             self.f.root.query_one("SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM (SELECT revision, types_json FROM app.meeting_recording_types WHERE owner_user_id=$1) t", &[&owner]).await.unwrap().get(0)
@@ -194,7 +264,11 @@ impl World {
     /// Writes rows the old code left behind, as that code wrote them. `names` maps the fixture's
     /// placeholders to meetings that already exist.
     fn plant(&self, owner: uuid::Uuid, names: &[(String, String)], rows: &Value) {
-        let swap = |text: &str| names.iter().fold(text.to_owned(), |t, (n, id)| t.replace(&format!("{{{n}}}"), id));
+        let swap = |text: &str| {
+            names.iter().fold(text.to_owned(), |t, (n, id)| {
+                t.replace(&format!("{{{n}}}"), id)
+            })
+        };
         self.f.rt.block_on(async {
             for t in rows["types"].as_array().unwrap() {
                 self.f.root.execute(
@@ -235,7 +309,13 @@ impl World {
 fn every_old_recording_case_gives_the_same_reply_and_rows() {
     let w = World::new();
     let cases = load_cases();
-    assert!(cases.iter().map(|c| c["steps"].as_array().unwrap().len()).sum::<usize>() >= 160);
+    assert!(
+        cases
+            .iter()
+            .map(|c| c["steps"].as_array().unwrap().len())
+            .sum::<usize>()
+            >= 160
+    );
     let mut notes = vec![];
     for case in &cases {
         let name = case["name"].as_str().unwrap();
@@ -248,8 +328,13 @@ fn every_old_recording_case_gives_the_same_reply_and_rows() {
             notes.extend(replay(&w, who, step, &mut names, false).map(|n| format!("{name}: {n}")));
         }
         // Rows written by the new package match the rows the old code wrote.
-        let back = |t: &str| names.iter().fold(t.to_owned(), |t, (n, id)| t.replace(id.as_str(), &format!("{{{n}}}")));
-        let actual: Value = serde_json::from_str(&scrub(&back(&w.rows(who.0, &names).to_string()))).unwrap();
+        let back = |t: &str| {
+            names.iter().fold(t.to_owned(), |t, (n, id)| {
+                t.replace(id.as_str(), &format!("{{{n}}}"))
+            })
+        };
+        let actual: Value =
+            serde_json::from_str(&scrub(&back(&w.rows(who.0, &names).to_string()))).unwrap();
         let expected: Value = serde_json::from_str(&scrub(&case["rows"].to_string())).unwrap();
         assert_eq!(canon(actual), canon(expected), "{name}: stored rows");
         // Rows written by the old code read back the same through the new package.
@@ -280,7 +365,12 @@ fn another_person_and_an_administrator_see_no_recording_data() {
         .map(|t| json!({"id": t, "name": t, "description": "d", "templateId": "general", "retired": false}))
         .chain([json!({"id": kind, "name": kind, "description": MARK, "templateId": "general", "retired": false})])
         .collect();
-    let saved = w.call(f.a, "PUT", "/recording-types", json!({"expectedRevision": 0, "types": types}));
+    let saved = w.call(
+        f.a,
+        "PUT",
+        "/recording-types",
+        json!({"expectedRevision": 0, "types": types}),
+    );
     assert_eq!(saved["status"], 200, "{saved}");
     let pasted = w.call(f.a, "POST", "/manual-transcripts", json!({"requestKey": "00000000-0000-4000-8000-000000000001", "transcript": format!("budget {MARK} review"), "typeId": kind}));
     assert_eq!(pasted["status"], 201, "{pasted}");
@@ -292,46 +382,121 @@ fn another_person_and_an_administrator_see_no_recording_data() {
     let reads = |actor| {
         vec![
             w.call(actor, "GET", "/recording-types", Value::Null),
-            w.call(actor, "GET", &format!("/records/{id}/recording"), Value::Null),
-            w.call(actor, "PUT", &format!("/records/{id}/recording/type"), json!({"expectedRevision": 0, "typeId": "idea"})),
-            w.call(actor, "GET", &format!("/records/{paste_id}/recording"), Value::Null),
-            w.call(actor, "PUT", &format!("/records/{paste_id}/recording/type"), json!({"expectedRevision": 0, "typeId": "idea"})),
-            w.call(actor, "GET", &format!("/records/{paste_id}/transcript?maxSegments=10&maxCharacters=1000"), Value::Null),
+            w.call(
+                actor,
+                "GET",
+                &format!("/records/{id}/recording"),
+                Value::Null,
+            ),
+            w.call(
+                actor,
+                "PUT",
+                &format!("/records/{id}/recording/type"),
+                json!({"expectedRevision": 0, "typeId": "idea"}),
+            ),
+            w.call(
+                actor,
+                "GET",
+                &format!("/records/{paste_id}/recording"),
+                Value::Null,
+            ),
+            w.call(
+                actor,
+                "PUT",
+                &format!("/records/{paste_id}/recording/type"),
+                json!({"expectedRevision": 0, "typeId": "idea"}),
+            ),
+            w.call(
+                actor,
+                "GET",
+                &format!("/records/{paste_id}/transcript?maxSegments=10&maxCharacters=1000"),
+                Value::Null,
+            ),
         ]
     };
     for actor in [f.b, f.admin] {
         let out = reads(actor);
         let statuses: Vec<_> = out.iter().map(|r| r["status"].clone()).collect();
         assert_eq!(statuses, [200, 404, 404, 404, 404, 404], "{out:?}");
-        assert!(out.iter().all(|r| !r.to_string().contains(MARK)), "a reply carried another person's text");
-        assert_eq!(out[0]["body"]["revision"], 0, "another person got the owner's types");
+        assert!(
+            out.iter().all(|r| !r.to_string().contains(MARK)),
+            "a reply carried another person's text"
+        );
+        assert_eq!(
+            out[0]["body"]["revision"], 0,
+            "another person got the owner's types"
+        );
         // A pasted transcript with the same key makes the caller's own meeting, never the owner's.
-        let mine = w.call(actor, "POST", "/manual-transcripts", json!({"requestKey": "00000000-0000-4000-8000-000000000001", "transcript": "mine"}));
+        let mine = w.call(
+            actor,
+            "POST",
+            "/manual-transcripts",
+            json!({"requestKey": "00000000-0000-4000-8000-000000000001", "transcript": "mine"}),
+        );
         assert_eq!(mine["status"], 201, "{mine}");
         assert_ne!(mine["body"]["meetingId"], json!(paste_id));
-        let own = w.call(f.a, "GET", &format!("/records/{paste_id}/transcript?maxSegments=10&maxCharacters=1000"), Value::Null);
-        assert!(own["body"]["snapshot"]["segments"].to_string().contains(MARK), "the owner's transcript changed");
+        let own = w.call(
+            f.a,
+            "GET",
+            &format!("/records/{paste_id}/transcript?maxSegments=10&maxCharacters=1000"),
+            Value::Null,
+        );
+        assert!(
+            own["body"]["snapshot"]["segments"]
+                .to_string()
+                .contains(MARK),
+            "the owner's transcript changed"
+        );
     }
     let after = w.call(f.a, "GET", &format!("/records/{id}/recording"), Value::Null);
-    assert!(after["body"]["metadata"].is_null(), "another person changed the recording");
+    assert!(
+        after["body"]["metadata"].is_null(),
+        "another person changed the recording"
+    );
 
     // Without row security another person's direct read must see rows, with it restored none.
     let sees = |table: &str, owned: &str| -> i64 {
         f.rt.block_on(async {
-            let cx = safety_core::db::DataContext::open(&f.db, &f.access(f.b)).await.unwrap();
-            cx.db().query_one(&format!("SELECT count(*) FROM {table} WHERE {owned}"), &[]).await.unwrap().get(0)
+            let cx = safety_core::db::DataContext::open(&f.db, &f.access(f.b))
+                .await
+                .unwrap();
+            cx.db()
+                .query_one(&format!("SELECT count(*) FROM {table} WHERE {owned}"), &[])
+                .await
+                .unwrap()
+                .get(0)
         })
     };
     for (table, owned) in [
-        ("app.meeting_recording_types", "owner_user_id <> app.current_actor_user_id()"),
-        ("app.meeting_recording_metadata", "owner_user_id <> app.current_actor_user_id()"),
-        ("app.meeting_manual_entries", "owner_user_id <> app.current_actor_user_id()"),
+        (
+            "app.meeting_recording_types",
+            "owner_user_id <> app.current_actor_user_id()",
+        ),
+        (
+            "app.meeting_recording_metadata",
+            "owner_user_id <> app.current_actor_user_id()",
+        ),
+        (
+            "app.meeting_manual_entries",
+            "owner_user_id <> app.current_actor_user_id()",
+        ),
     ] {
-        assert_eq!(sees(table, owned), 0, "{table}: visible before the protection was removed");
-        f.rt.block_on(f.root.batch_execute(&format!("ALTER TABLE {table} DISABLE ROW LEVEL SECURITY"))).unwrap();
+        assert_eq!(
+            sees(table, owned),
+            0,
+            "{table}: visible before the protection was removed"
+        );
+        f.rt.block_on(
+            f.root
+                .batch_execute(&format!("ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")),
+        )
+        .unwrap();
         let open = sees(table, owned);
         f.rt.block_on(f.root.batch_execute(&format!("ALTER TABLE {table} ENABLE ROW LEVEL SECURITY; ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))).unwrap();
-        assert!(open > 0, "RED expected: {table} shows another person's data with row security removed");
+        assert!(
+            open > 0,
+            "RED expected: {table} shows another person's data with row security removed"
+        );
         println!("RED {table}: another person sees {open} rows with row security removed");
         assert_eq!(sees(table, owned), 0, "{table}: not restored");
         println!("GREEN {table}: row security restored");
@@ -345,5 +510,9 @@ fn another_person_and_an_administrator_see_no_recording_data() {
             + f.root.query_one(&count("app.moss_model_activity_log"), &[]).await.unwrap().get::<_, i64>(0);
         (jobs, act)
     });
-    assert_eq!((jobs, activity), (0, 0), "text reached queued work or activity rows");
+    assert_eq!(
+        (jobs, activity),
+        (0, 0),
+        "text reached queued work or activity rows"
+    );
 }

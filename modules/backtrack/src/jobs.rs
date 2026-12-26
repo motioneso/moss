@@ -8,8 +8,12 @@ pub const QUEUES: [&str; 2] = [crate::upkeep::QUEUE, crate::index::QUEUE];
 pub const METADATA_KEYS: [&str; 2] = ["queue", "parameters"];
 
 pub fn is_metadata_only(payload: &Value) -> bool {
-    payload.as_object().is_some_and(|map| map.keys().all(|key| METADATA_KEYS.contains(&key.as_str())))
-        && payload["parameters"].as_object().is_none_or(|map| map.is_empty())
+    payload
+        .as_object()
+        .is_some_and(|map| map.keys().all(|key| METADATA_KEYS.contains(&key.as_str())))
+        && payload["parameters"]
+            .as_object()
+            .is_none_or(|map| map.is_empty())
 }
 
 pub fn handle<H: Host + ?Sized>(host: &H, payload: &str) -> Result<String> {

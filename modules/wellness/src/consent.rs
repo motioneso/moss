@@ -36,6 +36,11 @@ pub fn put<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respons
         Ok(granted) => granted,
         Err(message) => return Ok(bad_request(message)),
     };
-    host.call("kv", "preference.write", "ai-consent", json!({"value": granted}))?;
+    host.call(
+        "kv",
+        "preference.write",
+        "ai-consent",
+        json!({"value": granted}),
+    )?;
     state(host)
 }

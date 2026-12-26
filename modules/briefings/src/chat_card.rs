@@ -19,7 +19,9 @@ fn card<H: Host + ?Sized>(host: &H, tool: &str, input: &Value) -> Result<Value> 
     }
     let (id, kind) = selector(input).unwrap_or((None, None));
     let actor = call(host)?.actor;
-    let Some(definition) = resolve_owned(host, &actor, id, kind)? else { return Ok(Value::Null) };
+    let Some(definition) = resolve_owned(host, &actor, id, kind)? else {
+        return Ok(Value::Null);
+    };
     let title = definition["title"].as_str().unwrap_or_default();
     // A definition id in the input must be the one shown, so the card names the briefing.
     let field = match (id, kind) {
@@ -37,7 +39,9 @@ fn card<H: Host + ?Sized>(host: &H, tool: &str, input: &Value) -> Result<Value> 
 
 /// Refusals the old card gave stay a missing card. A host failure is a fixed message.
 pub fn prepare<H: Host + ?Sized>(host: &H, tool: &str, input_json: &str) -> Value {
-    let Ok(input) = serde_json::from_str::<Value>(input_json) else { return json!({"ok":null}) };
+    let Ok(input) = serde_json::from_str::<Value>(input_json) else {
+        return json!({"ok":null});
+    };
     match card(host, tool, &input) {
         Ok(card) => json!({"ok":card}),
         Err(_) => json!({"error":{"statusCode":503,"error":"Briefings service is unavailable"}}),
@@ -46,6 +50,8 @@ pub fn prepare<H: Host + ?Sized>(host: &H, tool: &str, input_json: &str) -> Valu
 
 /// The chat host supplies validated parameters in the common card envelope.
 pub fn prepare_chat<H: Host + ?Sized>(host: &H, input: &Value) -> Result<Value> {
-    let Some(tool) = input["tool"].as_str() else { return Ok(Value::Null) };
+    let Some(tool) = input["tool"].as_str() else {
+        return Ok(Value::Null);
+    };
     card(host, tool, &input["parameters"])
 }

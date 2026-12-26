@@ -36,10 +36,13 @@ fn login(body: &Value) -> Result<Login> {
     }
     let username = text(body, "username")?;
     let password = text(body, "password")?;
+    let provider_id = fastify::trimmed(&provider, "providerId")?;
+    let username = fastify::trimmed(&username, "username")?;
+    let password = fastify::trimmed(&password, "password")?;
     Ok(Login {
-        provider_id: fastify::trimmed(&provider, "providerId")?,
-        username: fastify::trimmed(&username, "username")?,
-        password: fastify::trimmed(&password, "password")?,
+        provider_id,
+        username,
+        password,
     })
 }
 
@@ -49,7 +52,7 @@ fn params(login: &Login) -> Value {
 
 fn result(answer: &Value) -> Result<&str> {
     match answer["result"].as_str() {
-        Some(r @ ("ok" | "auth_failed" | "tls_failed" | "unreachable")) => Ok(r),
+        Some(r @ ("ok" | "auth_failed" | "imap_disabled" | "tls_failed" | "unreachable")) => Ok(r),
         _ => Err(Error::new(500, "Internal server error")),
     }
 }
@@ -72,6 +75,9 @@ pub fn connect(host: &impl Host, body: &Value) -> Result<(u16, Value)> {
     }
     let message = match result(&answer)? {
         "auth_failed" => "The mail server rejected the supplied username/password",
+        "imap_disabled" => {
+            "IMAP is turned off for this account. Turn on IMAP in your mail settings and try again."
+        }
         "tls_failed" => "Could not establish a secure connection to the mail server",
         _ => "Could not reach the mail server",
     };

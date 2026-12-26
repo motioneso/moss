@@ -18,7 +18,9 @@ pub struct Confirm {
 }
 
 fn object<'a>(value: &'a Value, at: &str) -> Result<&'a Map<String, Value>, String> {
-    value.as_object().ok_or_else(|| format!("{at} must be object"))
+    value
+        .as_object()
+        .ok_or_else(|| format!("{at} must be object"))
 }
 
 /// The old route validator strips unknown fields instead of refusing them, so they are ignored.
@@ -35,7 +37,9 @@ fn required(map: &Map<String, Value>, name: &str, at: &str) -> Result<(), String
 }
 
 fn text(value: &Value, at: &str, min: usize, max: usize) -> Result<String, String> {
-    let Some(text) = value.as_str() else { return Err(format!("{at} must be string")) };
+    let Some(text) = value.as_str() else {
+        return Err(format!("{at} must be string"));
+    };
     let length = text.chars().count();
     if length < min {
         return Err(format!("{at} must NOT have fewer than {min} characters"));
@@ -56,7 +60,9 @@ fn https_url(value: &Value, at: &str) -> Result<String, String> {
 }
 
 fn list<'a>(value: &'a Value, at: &str, max: usize) -> Result<&'a Vec<Value>, String> {
-    let Some(items) = value.as_array() else { return Err(format!("{at} must be array")) };
+    let Some(items) = value.as_array() else {
+        return Err(format!("{at} must be array"));
+    };
     if items.len() > max {
         return Err(format!("{at} must NOT have more than {max} items"));
     }
@@ -93,7 +99,10 @@ fn assignments(value: &Value, at: &str) -> Result<Vec<Assignment>, String> {
                 None => None,
                 Some(url) => Some(https_url(url, &format!("{here}/exactTargetUrl"))?),
             };
-            Ok(Assignment { target, exact_target_url })
+            Ok(Assignment {
+                target,
+                exact_target_url,
+            })
         })
         .collect()
 }
@@ -136,14 +145,31 @@ pub fn confirm(body: &Value) -> Result<Confirm, String> {
     let map = object(body, "body")?;
     only(
         map,
-        &["confirmationId", "authorizationAcknowledgement", "canonicalDomain", "confirmedFetchHosts", "targets"],
+        &[
+            "confirmationId",
+            "authorizationAcknowledgement",
+            "canonicalDomain",
+            "confirmedFetchHosts",
+            "targets",
+        ],
         "body",
     )?;
-    for name in ["confirmationId", "authorizationAcknowledgement", "canonicalDomain", "confirmedFetchHosts", "targets"] {
+    for name in [
+        "confirmationId",
+        "authorizationAcknowledgement",
+        "canonicalDomain",
+        "confirmedFetchHosts",
+        "targets",
+    ] {
         required(map, name, "body")?;
     }
     let confirmation_id = text(&map["confirmationId"], "body/confirmationId", 1, 256)?;
-    let acknowledgement = text(&map["authorizationAcknowledgement"], "body/authorizationAcknowledgement", 1, 300)?;
+    let acknowledgement = text(
+        &map["authorizationAcknowledgement"],
+        "body/authorizationAcknowledgement",
+        1,
+        300,
+    )?;
     let canonical_domain = text(&map["canonicalDomain"], "body/canonicalDomain", 1, 253)?;
     let confirmed_fetch_hosts = list(&map["confirmedFetchHosts"], "body/confirmedFetchHosts", 6)?
         .iter()
@@ -159,8 +185,17 @@ pub fn confirm(body: &Value) -> Result<Confirm, String> {
             only(entry, &["target", "targetUrl"], &here)?;
             required(entry, "target", &here)?;
             required(entry, "targetUrl", &here)?;
-            Ok((target(&entry["target"], &format!("{here}/target"))?, https_url(&entry["targetUrl"], &format!("{here}/targetUrl"))?))
+            Ok((
+                target(&entry["target"], &format!("{here}/target"))?,
+                https_url(&entry["targetUrl"], &format!("{here}/targetUrl"))?,
+            ))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok(Confirm { confirmation_id, acknowledgement, canonical_domain, confirmed_fetch_hosts, targets })
+    Ok(Confirm {
+        confirmation_id,
+        acknowledgement,
+        canonical_domain,
+        confirmed_fetch_hosts,
+        targets,
+    })
 }

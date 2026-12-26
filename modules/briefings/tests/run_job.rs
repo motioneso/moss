@@ -64,13 +64,19 @@ fn a_manual_run_is_queued_then_stored_with_the_fallback_text() {
     let (fake, id) = setup();
     let (status, out) = fake.route("POST", "/definitions/:id/run", &[("id", &id)], json!({}));
     assert_eq!(status, 202);
-    let (job, run) = (out["jobId"].as_str().unwrap(), out["runId"].as_str().unwrap());
+    let (job, run) = (
+        out["jobId"].as_str().unwrap(),
+        out["runId"].as_str().unwrap(),
+    );
     let path = &[("id", id.as_str()), ("run_id", run)];
     let request = |query: Option<&str>| {
         let mut r = moss_module_sdk::RouteRequest {
             method: "GET".into(),
             path: "/definitions/:id/runs/:run_id".into(),
-            params: path.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect(),
+            params: path
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
             query: Default::default(),
             body: json!({}),
         };
@@ -85,7 +91,10 @@ fn a_manual_run_is_queued_then_stored_with_the_fallback_text() {
     assert_eq!((status, body["state"].as_str()), (200, Some("pending")));
     assert_eq!(fake.runs.borrow().len(), 0);
     let out = outcome(fake.deliver(&StubComposer, MANUAL, manual(&id, run)));
-    assert_eq!(out, json!({"status":"created","runId":run,"notified":false}));
+    assert_eq!(
+        out,
+        json!({"status":"created","runId":run,"notified":false})
+    );
     let (status, body) = request(None);
     assert_eq!((status, body["state"].as_str()), (200, Some("ready")));
     // The stored text is the fallback. A run with no model reads back with empty text.
@@ -101,7 +110,10 @@ fn a_manual_run_is_queued_then_stored_with_the_fallback_text() {
 fn a_queued_run_reads_pending_then_failed_and_a_stranger_sees_nothing() {
     let (fake, id) = setup();
     let (_, out) = fake.route("POST", "/definitions/:id/run", &[("id", &id)], json!({}));
-    let (job, run) = (out["jobId"].as_str().unwrap().to_owned(), out["runId"].as_str().unwrap().to_owned());
+    let (job, run) = (
+        out["jobId"].as_str().unwrap().to_owned(),
+        out["runId"].as_str().unwrap().to_owned(),
+    );
     let read = |as_b: bool, job: &str| {
         if as_b {
             fake.as_actor(B);
@@ -109,7 +121,10 @@ fn a_queued_run_reads_pending_then_failed_and_a_stranger_sees_nothing() {
         let mut r = moss_module_sdk::RouteRequest {
             method: "GET".into(),
             path: "/definitions/:id/runs/:run_id".into(),
-            params: [("id", id.as_str()), ("run_id", run.as_str())].iter().map(|(k, v)| ((*k).into(), (*v).into())).collect(),
+            params: [("id", id.as_str()), ("run_id", run.as_str())]
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
             query: Default::default(),
             body: json!({}),
         };
@@ -121,7 +136,10 @@ fn a_queued_run_reads_pending_then_failed_and_a_stranger_sees_nothing() {
     assert_eq!(read(false, &job).1["state"], "pending");
     fake.finish_job(&job, "failed");
     let (status, body) = read(false, &job);
-    assert_eq!((status, body["state"].as_str(), body["run"].is_null()), (200, Some("failed"), true));
+    assert_eq!(
+        (status, body["state"].as_str(), body["run"].is_null()),
+        (200, Some("failed"), true)
+    );
     // A job id that is not the caller's own is not found, and so is a made-up one.
     assert_eq!(read(true, &job).0, 404);
     assert_eq!(read(false, "00000000-0000-4000-8000-0000000000ff").0, 404);
@@ -137,7 +155,10 @@ fn a_repeated_key_is_refused_while_running_and_reusable_after() {
     let (status, first) = go(json!({"idempotencyKey":"abc"}));
     assert_eq!(status, 202);
     let (status, again) = go(json!({"idempotencyKey":"abc"}));
-    assert_eq!((status, again["code"].as_str()), (409, Some("briefing_run_in_flight")));
+    assert_eq!(
+        (status, again["code"].as_str()),
+        (409, Some("briefing_run_in_flight"))
+    );
     assert_eq!(fake.queue.borrow().len(), 1);
     fake.finish_job(first["jobId"].as_str().unwrap(), "completed");
     let (status, next) = go(json!({"idempotencyKey":"abc"}));
@@ -166,12 +187,18 @@ fn a_scheduled_run_stores_once_a_day_and_notifies_once() {
     // The same local day: no second run and no second notification.
     fake.advance(60_000);
     let again = outcome(fake.deliver(&StubComposer, SCHEDULED, scheduled(&id)));
-    assert_eq!((again["status"].as_str(), again["notified"].as_bool()), (Some("duplicate"), Some(false)));
+    assert_eq!(
+        (again["status"].as_str(), again["notified"].as_bool()),
+        (Some("duplicate"), Some(false))
+    );
     assert_eq!(fake.runs.borrow().len(), 1);
     assert_eq!(fake.notifications.borrow().len(), 1);
     // The next local day runs again.
     fake.advance(24 * 3_600_000);
-    assert_eq!(outcome(fake.deliver(&StubComposer, SCHEDULED, scheduled(&id)))["status"], "created");
+    assert_eq!(
+        outcome(fake.deliver(&StubComposer, SCHEDULED, scheduled(&id)))["status"],
+        "created"
+    );
     assert_eq!(fake.runs.borrow().len(), 2);
     assert_eq!(fake.notifications.borrow().len(), 2);
 }
@@ -187,7 +214,10 @@ fn the_notification_carries_metadata_only() {
     let run = fake.runs.borrow()[0]["id"].as_str().unwrap().to_owned();
     assert_eq!(sent["eventKey"], format!("briefing-run-{run}"));
     // The briefing text is stored on the run and nowhere else.
-    assert!(fake.runs.borrow()[0]["summary_text"].as_str().unwrap().contains(SECRET));
+    assert!(fake.runs.borrow()[0]["summary_text"]
+        .as_str()
+        .unwrap()
+        .contains(SECRET));
     let elsewhere = json!([
         fake.notifications.borrow().clone(),
         fake.queue.borrow().clone(),
@@ -219,7 +249,10 @@ fn a_definition_with_a_write_tool_stores_a_blocked_run_and_stays_quiet() {
     let (fake, id) = setup();
     fake.definitions.borrow_mut()[0]["selected_tool_names"] = json!(["tasks.delete"]);
     let out = outcome(fake.deliver(&StubComposer, SCHEDULED, scheduled(&id)));
-    assert_eq!((out["status"].as_str(), out["notified"].as_bool()), (Some("blocked"), Some(false)));
+    assert_eq!(
+        (out["status"].as_str(), out["notified"].as_bool()),
+        (Some("blocked"), Some(false))
+    );
     assert_eq!(fake.runs.borrow()[0]["status"], "blocked");
     assert!(fake.notifications.borrow().is_empty());
 }
@@ -228,13 +261,26 @@ fn a_definition_with_a_write_tool_stores_a_blocked_run_and_stays_quiet() {
 fn another_persons_definition_and_a_stored_run_are_not_run_again() {
     let (fake, id) = setup();
     fake.as_actor(B);
-    assert_eq!(outcome(fake.deliver(&StubComposer, MANUAL, manual(&id, "00000000-0000-4000-8000-0000000000c1")))["status"], "gone");
+    assert_eq!(
+        outcome(fake.deliver(
+            &StubComposer,
+            MANUAL,
+            manual(&id, "00000000-0000-4000-8000-0000000000c1")
+        ))["status"],
+        "gone"
+    );
     assert!(fake.runs.borrow().is_empty());
     fake.as_actor(A);
     let run = "00000000-0000-4000-8000-0000000000c2";
-    assert_eq!(outcome(fake.deliver(&StubComposer, MANUAL, manual(&id, run)))["status"], "created");
+    assert_eq!(
+        outcome(fake.deliver(&StubComposer, MANUAL, manual(&id, run)))["status"],
+        "created"
+    );
     // A redelivery of the same run changes nothing.
-    assert_eq!(outcome(fake.deliver(&StubComposer, MANUAL, manual(&id, run)))["status"], "duplicate");
+    assert_eq!(
+        outcome(fake.deliver(&StubComposer, MANUAL, manual(&id, run)))["status"],
+        "duplicate"
+    );
     assert_eq!(fake.runs.borrow().len(), 1);
 }
 
@@ -251,7 +297,10 @@ fn deliveries_that_are_not_metadata_only_are_refused() {
         "not json".to_owned(),
     ];
     for payload in bad {
-        assert!(fake.deliver_raw(&StubComposer, &payload).is_err(), "{payload}");
+        assert!(
+            fake.deliver_raw(&StubComposer, &payload).is_err(),
+            "{payload}"
+        );
     }
     assert!(fake.runs.borrow().is_empty());
 }

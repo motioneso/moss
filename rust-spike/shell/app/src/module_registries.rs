@@ -95,9 +95,10 @@ fn first_party_key(instance: &FsPath) -> Result<String> {
         .map(|r| &r.first_party_key)
         .filter(|key| !key.is_empty());
     let Some(key) = keys.next() else {
-        // Without provisioned first-party authority, nonempty validated publisher keys
-        // cannot match this value. Namespaced third-party sources can still be added.
-        return Ok(String::new());
+        // Default to Moss's pinned production first-party registry key when no host override
+        // has been provisioned. Namespaced third-party sources can still be added; untrusted
+        // sources claiming un-namespaced first-party modules are refused.
+        return Ok(moss_module_host::trust::RELEASE_REGISTRY_PUBLIC_KEY.into());
     };
     ensure!(
         keys.all(|other| other == key),

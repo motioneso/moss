@@ -24,7 +24,9 @@ pub struct Lenses {
 }
 
 fn instant(text: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(text).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 /// The owner's calendar date for a time, or `None` when the text is not a time.
@@ -38,7 +40,9 @@ pub fn local_day_start(now: DateTime<Utc>, zone: Tz) -> Option<DateTime<Utc>> {
     let day = now.with_timezone(&zone).date_naive();
     // A zone that skips midnight starts its day at the first hour that exists.
     (0..4).find_map(|hour| {
-        zone.from_local_datetime(&day.and_hms_opt(hour, 0, 0)?).earliest().map(|t| t.with_timezone(&Utc))
+        zone.from_local_datetime(&day.and_hms_opt(hour, 0, 0)?)
+            .earliest()
+            .map(|t| t.with_timezone(&Utc))
     })
 }
 
@@ -60,7 +64,12 @@ pub fn partition(completed: &[Value], open: &[Value], now: DateTime<Utc>, zone: 
     let today = now.with_timezone(&zone).date_naive();
     let mut out = Lenses::default();
     for item in completed.iter().filter_map(task) {
-        if item.completed_at.as_deref().and_then(|t| local_day(&Value::from(t), zone)) == Some(today) {
+        if item
+            .completed_at
+            .as_deref()
+            .and_then(|t| local_day(&Value::from(t), zone))
+            == Some(today)
+        {
             out.completed_today.push(item);
         }
     }
@@ -84,7 +93,9 @@ fn date_of(text: &str) -> Option<NaiveDate> {
 
 /// All-day rows are UTC midnights with an exclusive end date, so they compare as dates.
 fn all_day_covers(event: &Value, starts: &str, day: NaiveDate) -> bool {
-    let Some(start) = date_of(starts) else { return false };
+    let Some(start) = date_of(starts) else {
+        return false;
+    };
     match event["endsAt"].as_str().and_then(date_of) {
         Some(end) if end > start => start <= day && day < end,
         _ => start == day,
@@ -98,8 +109,12 @@ pub fn filter_calendar(events: &[Value], now: DateTime<Utc>, zone: Tz) -> Vec<Va
     events
         .iter()
         .filter(|event| {
-            let Some(starts) = event["startsAt"].as_str() else { return false };
-            let Some(start) = instant(starts) else { return false };
+            let Some(starts) = event["startsAt"].as_str() else {
+                return false;
+            };
+            let Some(start) = instant(starts) else {
+                return false;
+            };
             if event["allDay"] == true {
                 return all_day_covers(event, starts, tomorrow);
             }

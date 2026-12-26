@@ -30,7 +30,10 @@ struct Seen(Mutex<Vec<Call>>);
 
 impl Ports for Seen {
     fn invoke(&self, _: &CallScope, port: &str, request: &Request) -> anyhow::Result<Value> {
-        let name = request.parameters["name"].as_str().unwrap_or(&request.operation).to_string();
+        let name = request.parameters["name"]
+            .as_str()
+            .unwrap_or(&request.operation)
+            .to_string();
         self.0.lock().unwrap().push(Call {
             port: port.into(),
             resource: request.resource.clone(),
@@ -38,7 +41,9 @@ impl Ports for Seen {
             params: request.parameters.clone(),
         });
         Ok(match (port, name.as_str()) {
-            ("context", "read") => json!({"now":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)}),
+            ("context", "read") => {
+                json!({"now":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)})
+            }
             ("context", _) => json!({"id":Uuid::new_v4().to_string()}),
             ("jobs", _) => json!({"id":Uuid::new_v4().to_string()}),
             ("api", _) => json!({"unconfirmed":0}),
@@ -89,21 +94,49 @@ impl Fixture {
         let seen = Arc::new(Seen::default());
         let binding = OutlookBinding::new(&page.endpoint(), a, ADDRESS);
         assert!(binding.is_some());
-        let ports = Arc::new(ConnectorsPorts::new(db, seen.clone(), KEY).unwrap().with_outlook(binding));
-        Self { rt, root, page, seen, ports, a, b, cursor: Mutex::new(0) }
+        let ports = Arc::new(
+            ConnectorsPorts::new(db, seen.clone(), KEY)
+                .unwrap()
+                .with_outlook(binding),
+        );
+        Self {
+            rt,
+            root,
+            page,
+            seen,
+            ports,
+            a,
+            b,
+            cursor: Mutex::new(0),
+        }
     }
 
     fn call(&self, actor: Uuid, entry: &str, payload: Value) -> Value {
-        let wasm = package::component(&std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM")).unwrap()).unwrap();
+        let wasm = package::component(
+            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
+                .unwrap(),
+        )
+        .unwrap();
         let out = Host::new(Limits::default())
             .unwrap()
-            .call(&wasm, Arc::new(package::manifest().unwrap()), AccessContext::new(actor, "outlook-proof"), self.ports.clone(), entry, &payload.to_string())
+            .call(
+                &wasm,
+                Arc::new(package::manifest().unwrap()),
+                AccessContext::new(actor, "outlook-proof"),
+                self.ports.clone(),
+                entry,
+                &payload.to_string(),
+            )
             .unwrap_or_else(|e| panic!("{entry}: {e}"));
         serde_json::from_str(&out).unwrap()
     }
 
     fn route(&self, actor: Uuid, method: &str, path: &str) -> (u64, Value) {
-        let reply = self.call(actor, "route", json!({"method":method,"path":path,"params":{},"query":{},"body":null}));
+        let reply = self.call(
+            actor,
+            "route",
+            json!({"method":method,"path":path,"params":{},"query":{},"body":null}),
+        );
         (reply["status"].as_u64().unwrap(), reply["body"].clone())
     }
 
@@ -116,14 +149,20 @@ impl Fixture {
             *self.cursor.lock().unwrap() = all.len();
             let jobs: Vec<Call> = all[start..]
                 .iter()
-                .filter(|c| c.port == "jobs" && c.operation == "enqueue-options" && c.resource == QUEUE)
+                .filter(|c| {
+                    c.port == "jobs" && c.operation == "enqueue-options" && c.resource == QUEUE
+                })
                 .cloned()
                 .collect();
             if jobs.is_empty() {
                 return outcomes;
             }
             for job in jobs {
-                outcomes.push(self.call(actor, "job", json!({"queue":QUEUE,"parameters":job.params["params"]})));
+                outcomes.push(self.call(
+                    actor,
+                    "job",
+                    json!({"queue":QUEUE,"parameters":job.params["params"]}),
+                ));
             }
         }
     }
@@ -133,7 +172,12 @@ impl Fixture {
             "SELECT value_json FROM app.preferences WHERE key LIKE 'connector.%.outlook_calendar_health' AND owner_user_id IN ('{}','{}')",
             self.a, self.b
         );
-        self.rt.block_on(self.root.query(&sql, &[])).unwrap().iter().map(|r| r.get(0)).collect()
+        self.rt
+            .block_on(self.root.query(&sql, &[]))
+            .unwrap()
+            .iter()
+            .map(|r| r.get(0))
+            .collect()
     }
 }
 
@@ -142,21 +186,46 @@ impl Fixture {
 fn a_connected_account_is_read_week_by_week_and_reaches_calendar_through_its_public_call() {
     let f = Fixture::new();
     let (status, body) = f.route(f.a, "POST", "/outlook-calendar/connect");
-    assert_eq!((status, body["connected"].clone()), (200, json!(true)), "{body}");
+    assert_eq!(
+        (status, body["connected"].clone()),
+        (200, json!(true)),
+        "{body}"
+    );
     let outcomes = f.drain(f.a);
-    assert!(outcomes.iter().filter(|o| o["outcome"] == "continued").count() >= 4, "{outcomes:?}");
-    assert_eq!(outcomes.last().unwrap()["outcome"], "imported", "{outcomes:?}");
+    assert!(
+        outcomes
+            .iter()
+            .filter(|o| o["outcome"] == "continued")
+            .count()
+            >= 4,
+        "{outcomes:?}"
+    );
+    assert_eq!(
+        outcomes.last().unwrap()["outcome"],
+        "imported",
+        "{outcomes:?}"
+    );
     let (_, shown) = f.route(f.a, "GET", "/outlook-calendar");
     assert_eq!(shown["state"], "current", "{shown}");
-    let imports: Vec<Call> = f.seen.all().into_iter().filter(|c| c.port == "api" && c.resource == "calendar").collect();
+    let imports: Vec<Call> = f
+        .seen
+        .all()
+        .into_iter()
+        .filter(|c| c.port == "api" && c.resource == "calendar")
+        .collect();
     assert_eq!(imports.len(), 1);
     assert_eq!(imports[0].params["name"], "importCalendarMirror");
-    let events = imports[0].params["parameters"]["batch"]["events"].as_array().unwrap();
+    let events = imports[0].params["parameters"]["batch"]["events"]
+        .as_array()
+        .unwrap();
     assert_eq!(events.len(), 2, "{events:?}");
     assert!(events.iter().any(|e| e["title"] == TITLE));
     // The stand-in saw the helper protocol and was closed after the run.
     let ops = f.page.ops();
-    assert!(ops.contains(&"read-week".to_string()) && ops.last().unwrap() == "close", "{ops:?}");
+    assert!(
+        ops.contains(&"read-week".to_string()) && ops.last().unwrap() == "close",
+        "{ops:?}"
+    );
 }
 
 #[test]
@@ -170,14 +239,33 @@ fn no_page_text_or_account_address_reaches_a_job_payload_a_health_row_or_a_statu
     assert_eq!(rows.len(), 1);
     // Calendar receives the events by design, so only the queue, the status and the saved
     // health are searched for the page's text.
-    let queued: Vec<Call> = f.seen.all().into_iter().filter(|c| c.port == "jobs").collect();
+    let queued: Vec<Call> = f
+        .seen
+        .all()
+        .into_iter()
+        .filter(|c| c.port == "jobs")
+        .collect();
     assert!(!queued.is_empty());
     for call in &queued {
-        for value in call.params["params"].as_object().into_iter().flatten().map(|(_, v)| v) {
-            assert!(value.is_string() || value.is_boolean(), "ids and flags only");
+        for value in call.params["params"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(_, v)| v)
+        {
+            assert!(
+                value.is_string() || value.is_boolean(),
+                "ids and flags only"
+            );
         }
     }
-    let everything = format!("{} {} {}", serde_json::to_string(&queued.iter().map(|c| c.params.clone()).collect::<Vec<_>>()).unwrap(), status, serde_json::to_string(&rows).unwrap());
+    let everything = format!(
+        "{} {} {}",
+        serde_json::to_string(&queued.iter().map(|c| c.params.clone()).collect::<Vec<_>>())
+            .unwrap(),
+        status,
+        serde_json::to_string(&rows).unwrap()
+    );
     for text in [ADDRESS, "SENTINEL-EVENT", "Later invented review", "10 AM"] {
         assert!(!everything.contains(text), "{text} leaked");
     }
@@ -191,18 +279,38 @@ fn another_person_cannot_connect_refresh_disconnect_or_read_the_owners_copy() {
     f.route(f.a, "POST", "/outlook-calendar/connect");
     f.drain(f.a);
     let asked = f.page.ops().len();
-    for path in ["/outlook-calendar/connect", "/outlook-calendar/refresh", "/outlook-calendar/disconnect"] {
+    for path in [
+        "/outlook-calendar/connect",
+        "/outlook-calendar/refresh",
+        "/outlook-calendar/disconnect",
+    ] {
         let (status, body) = f.route(f.b, "POST", path);
         assert_eq!(status, 403, "{path} {body}");
     }
     let (_, theirs) = f.route(f.b, "GET", "/outlook-calendar");
-    assert_eq!((theirs["available"].clone(), theirs["connected"].clone()), (json!(false), json!(false)), "{theirs}");
+    assert_eq!(
+        (theirs["available"].clone(), theirs["connected"].clone()),
+        (json!(false), json!(false)),
+        "{theirs}"
+    );
     // A job for the owner's account, run as the other person, finds no account and asks nothing.
-    let owner_job = f.seen.all().into_iter().find(|c| c.port == "jobs" && c.resource == QUEUE).unwrap();
-    let out = f.call(f.b, "job", json!({"queue":QUEUE,"parameters":owner_job.params["params"]}));
+    let owner_job = f
+        .seen
+        .all()
+        .into_iter()
+        .find(|c| c.port == "jobs" && c.resource == QUEUE)
+        .unwrap();
+    let out = f.call(
+        f.b,
+        "job",
+        json!({"queue":QUEUE,"parameters":owner_job.params["params"]}),
+    );
     assert_eq!(out["outcome"], "inactive", "{out}");
     assert_eq!(f.page.ops().len(), asked);
-    assert_eq!(f.route(f.a, "GET", "/outlook-calendar").1["state"], "current");
+    assert_eq!(
+        f.route(f.a, "GET", "/outlook-calendar").1["state"],
+        "current"
+    );
 }
 
 #[test]
@@ -212,21 +320,52 @@ fn a_signed_out_page_stops_the_reader_and_a_moved_binding_refuses_the_next_conne
     f.route(f.a, "POST", "/outlook-calendar/connect");
     f.page.sign_out();
     let outcomes = f.drain(f.a);
-    assert_eq!(outcomes.last().unwrap()["outcome"], "failed", "{outcomes:?}");
-    assert_eq!(f.route(f.a, "GET", "/outlook-calendar").1["state"], "sign-in-needed");
-    assert!(f.seen.all().iter().all(|c| !(c.port == "api" && c.resource == "calendar")), "nothing was imported");
+    assert_eq!(
+        outcomes.last().unwrap()["outcome"],
+        "failed",
+        "{outcomes:?}"
+    );
+    assert_eq!(
+        f.route(f.a, "GET", "/outlook-calendar").1["state"],
+        "sign-in-needed"
+    );
+    assert!(
+        f.seen
+            .all()
+            .iter()
+            .all(|c| !(c.port == "api" && c.resource == "calendar")),
+        "nothing was imported"
+    );
     // The same person with the helper now pointing at another account is a changed binding.
     let moved = OutlookBinding::new(&f.page.endpoint(), f.a, "someone-else@example.invalid");
-    let ports = Arc::new(ConnectorsPorts::new(
-        f.rt.block_on(Database::connect(&std::env::var("JS48_APP_URL").unwrap(), 4, RuntimeRole::App)).unwrap(),
-        f.seen.clone(),
-        KEY,
-    ).unwrap().with_outlook(moved));
-    let wasm = package::component(&std::fs::read(std::env::var("CONNECTORS_CORE_WASM").unwrap()).unwrap()).unwrap();
+    let ports = Arc::new(
+        ConnectorsPorts::new(
+            f.rt.block_on(Database::connect(
+                &std::env::var("JS48_APP_URL").unwrap(),
+                4,
+                RuntimeRole::App,
+            ))
+            .unwrap(),
+            f.seen.clone(),
+            KEY,
+        )
+        .unwrap()
+        .with_outlook(moved),
+    );
+    let wasm =
+        package::component(&std::fs::read(std::env::var("CONNECTORS_CORE_WASM").unwrap()).unwrap())
+            .unwrap();
     let request = json!({"method":"POST","path":"/outlook-calendar/connect","params":{},"query":{},"body":null});
     let out = Host::new(Limits::default())
         .unwrap()
-        .call(&wasm, Arc::new(package::manifest().unwrap()), AccessContext::new(f.a, "outlook-proof"), ports, "route", &request.to_string())
+        .call(
+            &wasm,
+            Arc::new(package::manifest().unwrap()),
+            AccessContext::new(f.a, "outlook-proof"),
+            ports,
+            "route",
+            &request.to_string(),
+        )
         .unwrap();
     let reply: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(reply["status"], 409, "{reply}");

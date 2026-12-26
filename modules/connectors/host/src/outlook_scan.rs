@@ -53,8 +53,15 @@ struct Http {
 
 impl Http {
     fn call(&self, op: &str, args: Value) -> Read<Value> {
-        let sent = self.client.post(&self.endpoint).json(&json!({"op":op,"args":args})).send();
-        let body: Value = sent.ok().and_then(|r| r.json().ok()).ok_or(SourceError::new("partial"))?;
+        let sent = self
+            .client
+            .post(&self.endpoint)
+            .json(&json!({"op":op,"args":args}))
+            .send();
+        let body: Value = sent
+            .ok()
+            .and_then(|r| r.json().ok())
+            .ok_or(SourceError::new("partial"))?;
         match body["error"].as_str() {
             Some("sign-in-needed") => Err(SourceError::new("sign-in-needed")),
             Some("settings-not-found") => Err(SourceError::new("settings-not-found")),
@@ -64,7 +71,10 @@ impl Http {
     }
 
     fn text(&self, op: &str) -> Read<String> {
-        self.call(op, json!({}))?.as_str().map(str::to_string).ok_or(SourceError::new("source-changed"))
+        self.call(op, json!({}))?
+            .as_str()
+            .map(str::to_string)
+            .ok_or(SourceError::new("source-changed"))
     }
 }
 
@@ -75,9 +85,10 @@ impl Browser for Http {
     fn display(&mut self) -> Read<Display> {
         let value = self.call("display", json!({}))?;
         match (value["timeZone"].as_str(), value["language"].as_str()) {
-            (Some(time_zone), Some(language)) => {
-                Ok(Display { time_zone: time_zone.into(), language: language.into() })
-            }
+            (Some(time_zone), Some(language)) => Ok(Display {
+                time_zone: time_zone.into(),
+                language: language.into(),
+            }),
             _ => Err(SourceError::new("source-changed")),
         }
     }
@@ -93,16 +104,21 @@ impl Browser for Http {
             .ok_or(SourceError::new("source-changed"))?
             .iter()
             .map(|r| match (r["id"].as_str(), r["label"].as_str()) {
-                (Some(id), Some(label)) => Ok(RawItem { id: id.into(), label: label.into() }),
+                (Some(id), Some(label)) => Ok(RawItem {
+                    id: id.into(),
+                    label: label.into(),
+                }),
                 _ => Err(SourceError::new("source-changed")),
             })
             .collect()
     }
     fn step_week(&mut self, forward: bool) -> Read<()> {
-        self.call("step-week", json!({"forward":forward})).map(|_| ())
+        self.call("step-week", json!({"forward":forward}))
+            .map(|_| ())
     }
     fn interrupted(&mut self) -> bool {
-        self.call("interrupted", json!({})).map_or(true, |v| v != false)
+        self.call("interrupted", json!({}))
+            .map_or(true, |v| v != false)
     }
 }
 
@@ -159,7 +175,10 @@ fn step_blocking(
         session: Session::new(&b.account, chrono::Utc::now()),
         browser: Http {
             endpoint: b.endpoint.clone(),
-            client: reqwest::blocking::Client::builder().timeout(CALL_TIMEOUT).build().expect("client"),
+            client: reqwest::blocking::Client::builder()
+                .timeout(CALL_TIMEOUT)
+                .build()
+                .expect("client"),
         },
         started: Instant::now(),
     });

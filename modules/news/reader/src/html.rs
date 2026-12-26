@@ -84,18 +84,27 @@ fn publisher_https(raw: &str, base: &Url) -> Option<String> {
 
 /// Up to three feed links the page names, on the same publisher and over https.
 pub fn discover_feed_urls(html: &str, base_url: &str) -> Vec<String> {
-    let Some(base) = Url::parse(base_url) else { return Vec::new() };
+    let Some(base) = Url::parse(base_url) else {
+        return Vec::new();
+    };
     let document = Html::parse_document(html);
     let mut urls: Vec<String> = Vec::new();
     for node in document.tree.nodes() {
-        let Node::Element(element) = node.value() else { continue };
+        let Node::Element(element) = node.value() else {
+            continue;
+        };
         if element.name() != "link" || urls.len() >= 3 {
             continue;
         }
         let rel = element.attr("rel").unwrap_or("").to_lowercase();
         let kind = element.attr("type").unwrap_or("").to_lowercase();
         let is_alternate = rel.split_whitespace().any(|part| part == "alternate");
-        if !is_alternate || !matches!(kind.as_str(), "application/rss+xml" | "application/atom+xml") {
+        if !is_alternate
+            || !matches!(
+                kind.as_str(),
+                "application/rss+xml" | "application/atom+xml"
+            )
+        {
             continue;
         }
         if let Some(found) = publisher_https(element.attr("href").unwrap_or(""), &base) {
@@ -109,11 +118,15 @@ pub fn discover_feed_urls(html: &str, base_url: &str) -> Vec<String> {
 
 /// Page links with a long enough text to be a headline, on the same publisher.
 pub fn extract_listing_headlines(html: &str, base_url: &str, cap: usize) -> Vec<SampleHeadline> {
-    let Some(base) = Url::parse(base_url) else { return Vec::new() };
+    let Some(base) = Url::parse(base_url) else {
+        return Vec::new();
+    };
     let document = Html::parse_document(html);
     let mut results: Vec<SampleHeadline> = Vec::new();
     for node in document.tree.nodes() {
-        let Node::Element(element) = node.value() else { continue };
+        let Node::Element(element) = node.value() else {
+            continue;
+        };
         if element.name() != "a" {
             continue;
         }
@@ -124,9 +137,15 @@ pub fn extract_listing_headlines(html: &str, base_url: &str, cap: usize) -> Vec<
             .map(|e| e.text().collect())
             .unwrap_or_default();
         let headline = sanitize_feed_text(Some(&text), TITLE_CHAR_CAP);
-        let Some(url) = publisher_https(element.attr("href").unwrap_or(""), &base) else { continue };
+        let Some(url) = publisher_https(element.attr("href").unwrap_or(""), &base) else {
+            continue;
+        };
         if headline.encode_utf16().count() >= 20 && !results.iter().any(|r| r.url == url) {
-            results.push(SampleHeadline { headline, url, published_at: None });
+            results.push(SampleHeadline {
+                headline,
+                url,
+                published_at: None,
+            });
         }
     }
     results.truncate(cap);
@@ -141,7 +160,9 @@ pub fn sample_feed_headlines(feed_xml: &str, cap: usize) -> Vec<SampleHeadline> 
             break;
         }
         let headline = sanitize_feed_text(Some(&item.title), TITLE_CHAR_CAP);
-        let Some(url) = sanitize_item_url(Some(&item.link)) else { continue };
+        let Some(url) = sanitize_item_url(Some(&item.link)) else {
+            continue;
+        };
         if headline.is_empty() || !url.starts_with("https://") {
             continue;
         }
@@ -162,7 +183,9 @@ pub fn html_metadata(html: &str) -> HtmlMetadata {
     let mut description = String::new();
     let mut canonical: Option<String> = None;
     for node in document.tree.nodes() {
-        let Node::Element(element) = node.value() else { continue };
+        let Node::Element(element) = node.value() else {
+            continue;
+        };
         match element.name() {
             "title" if !title_done => {
                 title = scraper::ElementRef::wrap(node)

@@ -17,13 +17,21 @@ pub const POLICY: &str = "app.news_policy_verdicts";
 const EXCLUSION_LIMIT: usize = 100;
 
 fn text<'a>(row: &'a Value, key: &str) -> Result<&'a str> {
-    row[key].as_str().ok_or_else(|| Error::new("Invalid news row"))
+    row[key]
+        .as_str()
+        .ok_or_else(|| Error::new("Invalid news row"))
 }
 
 fn newest_first() -> Vec<Order> {
     vec![
-        Order { column: "created_at".into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "created_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ]
 }
 
@@ -71,8 +79,13 @@ fn list<H: Host + ?Sized>(host: &H, table: &str) -> Result<Vec<Value>> {
 
 /// The saved feed's dates and article count. The package never changes the saved feed.
 fn snapshot_meta(row: Option<&Value>) -> Result<Value> {
-    let Some(row) = row else { return Ok(Value::Null) };
-    let count = row["payload"]["articles"].as_array().map(Vec::len).unwrap_or(0);
+    let Some(row) = row else {
+        return Ok(Value::Null);
+    };
+    let count = row["payload"]["articles"]
+        .as_array()
+        .map(Vec::len)
+        .unwrap_or(0);
     Ok(json!({
         "compiledAt": iso(&row["compiled_at"])?,
         "expiresAt": iso(&row["expires_at"])?,
@@ -116,9 +129,18 @@ fn refresh_dto(row: Option<&Value>) -> Result<Value> {
 /// free-form topics need web search and stay off.
 pub fn get<H: Host + ?Sized>(host: &H) -> Result<Response> {
     let client = Client(host);
-    let sources = list(host, SOURCES)?.iter().map(source_dto).collect::<Result<Vec<_>>>()?;
-    let topics = list(host, TOPICS)?.iter().map(topic_dto).collect::<Result<Vec<_>>>()?;
-    let exclusions = list(host, EXCLUSIONS)?.iter().map(exclusion_dto).collect::<Result<Vec<_>>>()?;
+    let sources = list(host, SOURCES)?
+        .iter()
+        .map(source_dto)
+        .collect::<Result<Vec<_>>>()?;
+    let topics = list(host, TOPICS)?
+        .iter()
+        .map(topic_dto)
+        .collect::<Result<Vec<_>>>()?;
+    let exclusions = list(host, EXCLUSIONS)?
+        .iter()
+        .map(exclusion_dto)
+        .collect::<Result<Vec<_>>>()?;
     let snapshot = client.query(SNAPSHOTS, &Query::select(Filter::All))?;
     let refresh = client.query(REFRESH, &Query::select(Filter::All))?;
     crate::refresh::ensure(host, snapshot_stale(snapshot.first(), host)?);
@@ -169,11 +191,15 @@ pub fn add_exclusion<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Resu
             let mut insert = Query::insert(values(vec![("canonical_domain", json!(canonical))]));
             insert.conflict = Conflict::Ignore;
             Client(host).query(EXCLUSIONS, &insert)?;
-            exclusion_by_domain(host, &canonical)?.ok_or_else(|| Error::new("Exclusion could not be saved"))?
+            exclusion_by_domain(host, &canonical)?
+                .ok_or_else(|| Error::new("Exclusion could not be saved"))?
         }
     };
     crate::refresh::request(host);
-    Ok(Response::new(200, json!({"exclusion":exclusion_dto(&row)?})))
+    Ok(Response::new(
+        200,
+        json!({"exclusion":exclusion_dto(&row)?}),
+    ))
 }
 
 /// `DELETE /source-exclusions/:id`.

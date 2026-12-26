@@ -20,16 +20,7 @@ pub(crate) fn actor_zone(saved_zone: &str) -> chrono_tz::Tz {
     } else {
         ""
     };
-    saved_zone
-        .parse::<chrono_tz::Tz>()
-        .ok()
-        .or_else(|| {
-            chrono_tz::TZ_VARIANTS
-                .iter()
-                .copied()
-                .find(|zone| zone.name().eq_ignore_ascii_case(saved_zone))
-        })
-        .unwrap_or(chrono_tz::America::Los_Angeles)
+    moss_zone::parse(saved_zone).unwrap_or(chrono_tz::America::Los_Angeles)
 }
 
 fn actor_day(now: DateTime<chrono::FixedOffset>, saved_zone: &str) -> chrono::NaiveDate {

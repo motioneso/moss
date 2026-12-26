@@ -1,3 +1,5 @@
+// This integration target uses only the release subset of the shared fixture.
+#[allow(dead_code)]
 mod support;
 use serde_json::Value;
 use std::{fs, process::Command};

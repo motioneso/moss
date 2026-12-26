@@ -73,7 +73,10 @@ fn read_table<H: Host + ?Sized>(client: &Client<'_, H>, table: &str) -> Result<V
         let mut query = Query::select(Filter::Owned);
         query.order = key_columns(table)
             .iter()
-            .map(|column| Order { column: (*column).to_owned(), descending: false })
+            .map(|column| Order {
+                column: (*column).to_owned(),
+                descending: false,
+            })
             .collect();
         query.limit = Some(PAGE);
         query.offset = rows.len() as u32;

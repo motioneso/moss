@@ -6,7 +6,10 @@ fn is_ip_literal(host: &str) -> bool {
         return true;
     }
     let parts: Vec<&str> = host.split('.').collect();
-    parts.len() == 4 && parts.iter().all(|p| !p.is_empty() && p.len() <= 3 && p.chars().all(|c| c.is_ascii_digit()))
+    parts.len() == 4
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= 3 && p.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// The registrable domain of `hostname`, or `None` for an address, a bare suffix or a single label.
@@ -16,7 +19,9 @@ pub fn publisher_identity(hostname: &str) -> Option<String> {
         return None;
     }
     let domain = psl::domain(host.as_bytes())?;
-    std::str::from_utf8(domain.as_bytes()).ok().map(str::to_string)
+    std::str::from_utf8(domain.as_bytes())
+        .ok()
+        .map(str::to_string)
 }
 
 pub fn same_publisher(left: &str, right: &str) -> bool {

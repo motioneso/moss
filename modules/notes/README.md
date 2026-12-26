@@ -184,7 +184,7 @@ archive file behavior are separate from this managed source export. Existing lin
 
 ## Connections checkpoint
 
-The package declares `/settings/connections`, without a Notes navigation entry.
+The package declares `/settings/notes`, without a Notes navigation entry.
 Its Leptos screen uses the shared UI kit and the opaque-frame bridge. Authenticated
 requests go through `/api/m/notes/notes-source`, `/notes-source/directories` and
 `/notes-last-sync`. The host must use `Application::open_extended_with` to connect

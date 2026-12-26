@@ -141,11 +141,25 @@ impl Registry {
         }
         Ok(())
     }
+    /// Phase 2 parity projects the TypeScript app, matching buildAppMap's default runtime.
+    /// The installed Rust app's authoritative declarations are built separately.
     pub fn app_map(&self, core: &Value, version: &str, build_id: &str, narrative: &str) -> Value {
         let core_array = |key: &str| {
             core.get(key)
                 .and_then(Value::as_array)
-                .cloned()
+                .map(|entries| {
+                    entries
+                        .iter()
+                        .filter(|entry| {
+                            entry
+                                .get("runtime")
+                                .and_then(Value::as_str)
+                                .unwrap_or("typescript")
+                                == "typescript"
+                        })
+                        .cloned()
+                        .collect::<Vec<_>>()
+                })
                 .unwrap_or_default()
         };
         let core_screens = core_array("screens");
@@ -210,4 +224,27 @@ fn owned(v: &Value, module: &str, feature: Option<&Value>) -> Value {
         result.as_object_mut().unwrap().extend(fields.clone());
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parity_map_uses_the_typescript_runtime_declarations() {
+        let registry = Registry::load(vec![]).unwrap();
+        let core = json!({
+            "screens": [{"id":"web", "path":"/notifications"}, {"id":"rust", "path":"/notifications", "runtime":"rust"}],
+            "settings": [{"id":"web-settings"}, {"id":"rust-settings", "runtime":"rust"}],
+            "errors": [{"code":"web.unavailable"}, {"code":"core.notifications.unavailable", "runtime":"rust"}],
+            "remediations": [{"id":"web-retry"}, {"id":"rust-notifications-retry", "runtime":"rust"}]
+        });
+        let map = registry.app_map(&core, "test", "parity", "fixture");
+        for key in ["screens", "settings", "errors", "remediations"] {
+            assert_eq!(map[key].as_array().unwrap().len(), 1, "{key}");
+            assert_eq!(map[key][0], owned(&core[key][0], "core", None));
+        }
+        // The projection must not remove the authoritative Rust declaration from its input.
+        assert_eq!(core["errors"][1]["code"], "core.notifications.unavailable");
+    }
 }

@@ -20,7 +20,12 @@ pub fn source_path(segment_id: &str) -> String {
 }
 
 fn memory<H: Host + ?Sized>(host: &H, name: &str, parameters: Value) -> Result<Value> {
-    let reply = host.call("api", "call", "memory", json!({"name": name, "parameters": parameters}))?;
+    let reply = host.call(
+        "api",
+        "call",
+        "memory",
+        json!({"name": name, "parameters": parameters}),
+    )?;
     if reply.get("error").is_some() {
         return Err(Error::new("Memory refused the screen chunks"));
     }
@@ -31,13 +36,24 @@ fn memory<H: Host + ?Sized>(host: &H, name: &str, parameters: Value) -> Result<V
 pub fn remove_chunks<H: Host + ?Sized>(host: &H, ids: &[String]) -> Result<()> {
     for batch in ids.chunks(DELETE_BATCH) {
         let paths: Vec<String> = batch.iter().map(|id| source_path(id)).collect();
-        memory(host, "deleteChunksForSources", json!({"sourceKind": SOURCE_KIND, "sourcePaths": paths}))?;
+        memory(
+            host,
+            "deleteChunksForSources",
+            json!({"sourceKind": SOURCE_KIND, "sourcePaths": paths}),
+        )?;
     }
     Ok(())
 }
 
 pub fn ids(value: &Value) -> Vec<String> {
-    value["ids"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default()
+    value["ids"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Asks for an index run once the current request commits. A failure never fails the request,
@@ -46,7 +62,12 @@ pub fn enqueue<H: Host + ?Sized>(host: &H) {
     let _ = (|| -> Result<()> {
         let key = call(host, "index-key", json!({}))?;
         let at = now(host)?.to_rfc3339_opts(SecondsFormat::Millis, true);
-        host.call("jobs", "enqueue-after-commit", QUEUE, json!({"params": {}, "idempotencyKey": key["key"], "availableAt": at}))?;
+        host.call(
+            "jobs",
+            "enqueue-after-commit",
+            QUEUE,
+            json!({"params": {}, "idempotencyKey": key["key"], "availableAt": at}),
+        )?;
         Ok(())
     })();
 }
@@ -67,8 +88,10 @@ pub fn run<H: Host + ?Sized>(host: &H) -> Result<String> {
             segment["body"].as_str().unwrap_or_default(),
         );
         if !chunks.is_empty() {
-            let rows: Vec<Value> =
-                chunks.iter().map(|c| json!({"lineStart": c.line_start, "lineEnd": c.line_end, "text": c.text})).collect();
+            let rows: Vec<Value> = chunks
+                .iter()
+                .map(|c| json!({"lineStart": c.line_start, "lineEnd": c.line_end, "text": c.text}))
+                .collect();
             let sent = memory(
                 host,
                 "upsertChunks",

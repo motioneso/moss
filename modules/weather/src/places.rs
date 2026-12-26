@@ -32,14 +32,23 @@ pub fn saved_place<H: Host + ?Sized>(host: &H) -> Result<Option<Place>> {
 
 pub fn save_place<H: Host + ?Sized>(host: &H, place: Option<&Place>) -> Result<()> {
     let value = place.map(Place::json).unwrap_or(Value::Null);
-    host.call("kv", "preference.write", "location", json!({"value": value}))?;
+    host.call(
+        "kv",
+        "preference.write",
+        "location",
+        json!({"value": value}),
+    )?;
     Ok(())
 }
 
 /// The unit is imperial until the person picks metric.
 pub fn unit<H: Host + ?Sized>(host: &H) -> Result<&'static str> {
     let read = host.call("kv", "preference.read", "unit", json!({}))?;
-    Ok(if read["value"] == "metric" { "metric" } else { "imperial" })
+    Ok(if read["value"] == "metric" {
+        "metric"
+    } else {
+        "imperial"
+    })
 }
 
 pub fn save_unit<H: Host + ?Sized>(host: &H, unit: &str) -> Result<()> {
@@ -48,7 +57,11 @@ pub fn save_unit<H: Host + ?Sized>(host: &H, unit: &str) -> Result<()> {
 }
 
 /// Open-Meteo place search, up to `limit` matches named "town, region, country".
-pub fn search<H: Host + ?Sized>(host: &H, query: &str, limit: usize) -> std::result::Result<Vec<Place>, Down> {
+pub fn search<H: Host + ?Sized>(
+    host: &H,
+    query: &str,
+    limit: usize,
+) -> std::result::Result<Vec<Place>, Down> {
     let url = format!(
         "https://{GEOCODING}/v1/search?name={}&count=10&language=en&format=json",
         encode(query)
@@ -61,10 +74,18 @@ pub fn search<H: Host + ?Sized>(host: &H, query: &str, limit: usize) -> std::res
         .filter_map(|r| {
             let admin = r["admin1"].as_str().filter(|a| !a.is_empty());
             let label = match admin {
-                Some(admin) => format!("{}, {admin}, {}", r["name"].as_str()?, r["country"].as_str()?),
+                Some(admin) => format!(
+                    "{}, {admin}, {}",
+                    r["name"].as_str()?,
+                    r["country"].as_str()?
+                ),
                 None => format!("{}, {}", r["name"].as_str()?, r["country"].as_str()?),
             };
-            Some(Place { lat: r["latitude"].as_f64()?, lon: r["longitude"].as_f64()?, label })
+            Some(Place {
+                lat: r["latitude"].as_f64()?,
+                lon: r["longitude"].as_f64()?,
+                label,
+            })
         })
         .collect())
 }
@@ -86,6 +107,10 @@ pub fn reverse<H: Host + ?Sized>(host: &H, lat: f64, lon: f64) -> std::result::R
         .flatten()
         .filter(|p| !p.trim().is_empty())
         .collect();
-    let label = if parts.is_empty() { format!("{lat:.3}, {lon:.3}") } else { parts.join(", ") };
+    let label = if parts.is_empty() {
+        format!("{lat:.3}, {lon:.3}")
+    } else {
+        parts.join(", ")
+    };
     Ok(Place { lat, lon, label })
 }

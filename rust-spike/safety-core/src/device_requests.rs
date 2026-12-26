@@ -18,7 +18,10 @@ impl DeviceRequests {
     }
 
     pub fn insert(&self, request_id: &str, device_id: Uuid) {
-        self.0.lock().expect("device map").insert(request_id.to_owned(), device_id);
+        self.0
+            .lock()
+            .expect("device map")
+            .insert(request_id.to_owned(), device_id);
     }
 
     pub fn get(&self, request_id: &str) -> Option<Uuid> {

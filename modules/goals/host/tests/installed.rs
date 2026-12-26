@@ -117,7 +117,7 @@ impl World {
                 compiled_cache: None,
                 fuel_ceiling: Some(250_000_000),
             },
-            |next| Ok(next),
+            Ok,
         )
         .unwrap();
         let source = app

@@ -2,7 +2,8 @@
 //! script it. In the package it is the host's `ai` port, which the router answers.
 use crate::output_chunks::{note_citation_keys, plan, shift_evidence, split, Chunk};
 use crate::output_prompt::{
-    bytes, prompt, shrink_earlier_evidence, truncate_earlier_text, truncate_longest_text, PROMPT_MAX_BYTES,
+    bytes, prompt, shrink_earlier_evidence, truncate_earlier_text, truncate_longest_text,
+    PROMPT_MAX_BYTES,
 };
 use crate::output_validation::{validate, Content, Inputs};
 use serde_json::Value;
@@ -29,7 +30,10 @@ pub struct RunError {
     pub bad_request: bool,
 }
 fn fail(code: &str) -> RunError {
-    RunError { code: code.into(), bad_request: false }
+    RunError {
+        code: code.into(),
+        bad_request: false,
+    }
 }
 
 pub struct Generated {
@@ -55,13 +59,23 @@ pub fn generate(
     template_version: i64,
     owner_context: Option<&Value>,
 ) -> Result<Generated, RunError> {
-    let build = |piece: &Inputs, previous: Option<&Content>| prompt(piece, previous, template_id, template_version, owner_context);
+    let build = |piece: &Inputs, previous: Option<&Content>| {
+        prompt(
+            piece,
+            previous,
+            template_id,
+            template_version,
+            owner_context,
+        )
+    };
     // Pieces target half the cap, which leaves room for the running summary in later prompts.
     let target = PROMPT_MAX_BYTES / 2;
     let chunks: Vec<Chunk> = if bytes(&build(inputs, None)) <= PROMPT_MAX_BYTES {
         plan(inputs, &mut |_| true)
     } else {
-        plan(inputs, &mut |candidate| bytes(&build(candidate, None)) <= target)
+        plan(inputs, &mut |candidate| {
+            bytes(&build(candidate, None)) <= target
+        })
     };
     let mut notes: Vec<String> = vec![];
     let mut note = |text: &str| {
@@ -93,7 +107,10 @@ pub fn generate(
                 piece_inputs = cut;
                 note("Part of a very long passage was cut to fit, so this summary may miss it.");
             } else {
-                return Err(RunError { code: "meeting_output_input_too_large".into(), bad_request: true });
+                return Err(RunError {
+                    code: "meeting_output_input_too_large".into(),
+                    bad_request: true,
+                });
             }
             text = build(&piece_inputs, previous.as_ref());
         }
@@ -118,12 +135,17 @@ pub fn generate(
                 }
                 return Err(fail("meeting_output_rejected_json_parse"));
             };
-            let preserved = content.as_ref().map(|c| note_citation_keys(&serde_json::to_value(c).unwrap_or_default())).unwrap_or_default();
+            let preserved = content
+                .as_ref()
+                .map(|c| note_citation_keys(&serde_json::to_value(c).unwrap_or_default()))
+                .unwrap_or_default();
             let shifted = shift_evidence(&object, piece.notes_start, &preserved);
             match validate(&shifted, &piece.seen) {
                 Ok(valid) => piece_content = Some(valid),
                 Err(_) if attempt == 0 => continue,
-                Err(reason) => return Err(fail(&format!("meeting_output_rejected_{}", reason.code()))),
+                Err(reason) => {
+                    return Err(fail(&format!("meeting_output_rejected_{}", reason.code())))
+                }
             }
         }
         content = Some(piece_content.ok_or_else(|| fail("meeting_output_generation_failed"))?);
@@ -138,5 +160,8 @@ pub fn generate(
     }
     warnings.truncate(MAX_WARNINGS);
     content.warnings = warnings;
-    Ok(Generated { content, model_route: MODEL_ROUTE })
+    Ok(Generated {
+        content,
+        model_route: MODEL_ROUTE,
+    })
 }

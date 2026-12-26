@@ -17,7 +17,12 @@ fn inputs(texts: &[&str], notes: &str) -> Inputs {
         segments: texts
             .iter()
             .enumerate()
-            .map(|(i, t)| InputSegment { meeting_id: M.into(), segment_id: format!("s{i}"), revision: 1, text: (*t).into() })
+            .map(|(i, t)| InputSegment {
+                meeting_id: M.into(),
+                segment_id: format!("s{i}"),
+                revision: 1,
+                text: (*t).into(),
+            })
             .collect(),
         recording: None,
     }
@@ -40,14 +45,21 @@ struct Script {
 }
 impl Script {
     fn new(replies: Vec<Result<String, ModelFail>>) -> Self {
-        Self { replies: RefCell::new(replies), prompts: RefCell::new(vec![]) }
+        Self {
+            replies: RefCell::new(replies),
+            prompts: RefCell::new(vec![]),
+        }
     }
 }
 impl Model for Script {
     fn generate(&self, prompt: &str) -> Result<String, ModelFail> {
         self.prompts.borrow_mut().push(prompt.into());
         let mut replies = self.replies.borrow_mut();
-        if replies.is_empty() { Err(ModelFail::Failed) } else { replies.remove(0) }
+        if replies.is_empty() {
+            Err(ModelFail::Failed)
+        } else {
+            replies.remove(0)
+        }
     }
 }
 
@@ -70,7 +82,13 @@ fn prompt_carries_meeting_text_only_as_escaped_data() {
 #[test]
 fn a_good_answer_validates_and_keeps_the_stored_field_order() {
     let content = validate(&good(), &inputs(&["Ship it now"], "")).unwrap();
-    let keys: Vec<String> = serde_json::to_value(&content).unwrap().as_object().unwrap().keys().cloned().collect();
+    let keys: Vec<String> = serde_json::to_value(&content)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
     assert_eq!(keys.len(), 5);
     assert_eq!(content.decisions[0].text, "Ship it");
 }
@@ -117,7 +135,10 @@ fn a_range_may_not_cut_a_surrogate_pair() {
     let mut answer = good();
     answer["decisions"][0]["evidence"][0]["startCharacter"] = json!(0);
     answer["decisions"][0]["evidence"][0]["endCharacter"] = json!(2);
-    assert_eq!(validate(&answer, &base).unwrap_err(), Reason::Utf16RangeInvalid);
+    assert_eq!(
+        validate(&answer, &base).unwrap_err(),
+        Reason::Utf16RangeInvalid
+    );
     answer["decisions"][0]["evidence"][0]["endCharacter"] = json!(3);
     answer["actions"] = json!([]);
     assert!(validate(&answer, &base).is_ok());
@@ -127,7 +148,10 @@ fn a_range_may_not_cut_a_surrogate_pair() {
 fn the_total_character_cap_is_enforced() {
     let mut answer = good();
     answer["openQuestions"] = json!((0..30).map(|_| "q".repeat(1500)).collect::<Vec<_>>());
-    assert_eq!(validate(&answer, &inputs(&["Ship it now"], "")).unwrap_err(), Reason::LengthExceeded);
+    assert_eq!(
+        validate(&answer, &inputs(&["Ship it now"], "")).unwrap_err(),
+        Reason::LengthExceeded
+    );
 }
 
 #[test]
@@ -137,11 +161,23 @@ fn one_retry_then_a_stored_rejection() {
     assert!(generate(&model, &base, "general", 1, None).is_ok());
     assert_eq!(model.prompts.borrow().len(), 2);
     let model = Script::new(vec![Ok("not json".into()), Ok("still not".into())]);
-    assert_eq!(generate(&model, &base, "general", 1, None).err().unwrap().code, "meeting_output_rejected_json_parse");
+    assert_eq!(
+        generate(&model, &base, "general", 1, None)
+            .err()
+            .unwrap()
+            .code,
+        "meeting_output_rejected_json_parse"
+    );
     let mut bad = good();
     bad["decisions"][0]["evidence"] = json!([]);
     let model = Script::new(vec![Ok(bad.to_string()), Ok(bad.to_string())]);
-    assert_eq!(generate(&model, &base, "general", 1, None).err().unwrap().code, "meeting_output_rejected_source_binding_missing");
+    assert_eq!(
+        generate(&model, &base, "general", 1, None)
+            .err()
+            .unwrap()
+            .code,
+        "meeting_output_rejected_source_binding_missing"
+    );
 }
 
 #[test]
@@ -154,9 +190,21 @@ fn a_fenced_answer_is_accepted() {
 fn model_failures_map_to_codes() {
     let base = inputs(&["Ship it now"], "");
     let model = Script::new(vec![Err(ModelFail::TimedOut)]);
-    assert_eq!(generate(&model, &base, "general", 1, None).err().unwrap().code, "meeting_output_timed_out");
+    assert_eq!(
+        generate(&model, &base, "general", 1, None)
+            .err()
+            .unwrap()
+            .code,
+        "meeting_output_timed_out"
+    );
     let model = Script::new(vec![Err(ModelFail::Failed)]);
-    assert_eq!(generate(&model, &base, "general", 1, None).err().unwrap().code, "meeting_output_provider_failed");
+    assert_eq!(
+        generate(&model, &base, "general", 1, None)
+            .err()
+            .unwrap()
+            .code,
+        "meeting_output_provider_failed"
+    );
 }
 
 #[test]
@@ -181,16 +229,28 @@ fn a_single_huge_segment_is_cut_with_a_warning_and_never_sent_oversized() {
     let base = inputs(&[&huge], "");
     let model = Script::new((0..4).map(|_| Ok(good().to_string())).collect());
     let done = generate(&model, &base, "general", 1, None).unwrap();
-    assert!(model.prompts.borrow().iter().all(|p| p.len() <= PROMPT_MAX_BYTES));
-    assert!(done.content.warnings.iter().any(|w| w.contains("cut to fit")));
+    assert!(model
+        .prompts
+        .borrow()
+        .iter()
+        .all(|p| p.len() <= PROMPT_MAX_BYTES));
+    assert!(done
+        .content
+        .warnings
+        .iter()
+        .any(|w| w.contains("cut to fit")));
 }
 
 #[test]
 fn pieces_cover_every_segment_in_order() {
-    let texts: Vec<String> = (0..50).map(|i| format!("{i} {}", "a".repeat(300))).collect();
+    let texts: Vec<String> = (0..50)
+        .map(|i| format!("{i} {}", "a".repeat(300)))
+        .collect();
     let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
     let base = inputs(&refs, &"n ".repeat(1800));
-    let chunks = plan(&base, &mut |c| prompt(c, None, "general", 1, None).len() <= 6000);
+    let chunks = plan(&base, &mut |c| {
+        prompt(c, None, "general", 1, None).len() <= 6000
+    });
     assert!(chunks.len() > 1);
     assert_eq!(chunks[0].segment_start, 0);
     for pair in chunks.windows(2) {
@@ -198,7 +258,10 @@ fn pieces_cover_every_segment_in_order() {
         assert_eq!(pair[0].notes_end, pair[1].notes_start);
     }
     assert_eq!(chunks.last().unwrap().segment_end, 50);
-    assert_eq!(chunks.last().unwrap().notes_end, base.personal_notes.encode_utf16().count());
+    assert_eq!(
+        chunks.last().unwrap().notes_end,
+        base.personal_notes.encode_utf16().count()
+    );
 }
 
 #[test]
@@ -212,11 +275,12 @@ fn notes_citations_shift_back_to_full_offsets_except_carried_ones() {
 
 #[test]
 fn odd_notes_offsets_are_left_for_validation_to_refuse() {
-    let cite = |a: serde_json::Value, b: serde_json::Value| {
-        json!({"kind":"personal-note","meetingId":"m","notesRevision":1,"startCharacter":a,"endCharacter":b})
-    };
+    let cite = |a: serde_json::Value, b: serde_json::Value| json!({"kind":"personal-note","meetingId":"m","notesRevision":1,"startCharacter":a,"endCharacter":b});
     let huge = cite(json!(1e100), json!(1e100));
     assert_eq!(shift_evidence(&huge, 1000, &Default::default()), huge);
     let fractional = cite(json!(0.5), json!(4.5));
-    assert_eq!(shift_evidence(&fractional, 1000, &Default::default()), fractional);
+    assert_eq!(
+        shift_evidence(&fractional, 1000, &Default::default()),
+        fractional
+    );
 }

@@ -77,9 +77,9 @@ async fn context(admin: &Admin, access: &AccessContext) -> anyhow::Result<DataCo
         .await??;
         crate::module_install::prepare_host_schema(&url).await?;
     }
-    Ok(DataContext::open(&admin.platform.app, access)
+    DataContext::open(&admin.platform.app, access)
         .await
-        .map_err(|_| anyhow::anyhow!("Cannot open install request context"))?)
+        .map_err(|_| anyhow::anyhow!("Cannot open install request context"))
 }
 
 fn view(admin: &Admin, row: &tokio_postgres::Row) -> InstallRequest {
@@ -137,14 +137,21 @@ async fn notify_admins(
             &[&actor],
         )
         .await?;
-    if admins.is_empty() || db.query_one("SELECT app.current_actor_is_admin()", &[]).await?.get(0) {
+    if admins.is_empty()
+        || db
+            .query_one("SELECT app.current_actor_is_admin()", &[])
+            .await?
+            .get(0)
+    {
         return Ok(0);
     }
     let name: Option<String> = db
         .query_opt("SELECT name FROM app.get_user_by_id($1)", &[&actor])
         .await?
         .and_then(|row| row.get(0));
-    let who = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "A member".into());
+    let who = name
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "A member".into());
     let who: String = who.chars().take(100).collect();
     let body = format!("{who} asked to install {}", request.module);
     let mut held = 0;
@@ -299,7 +306,7 @@ async fn approve(
     };
     let record = match module_management::owned(&admin, &access, &decision.operation) {
         Ok(record) => record,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     let Some(review) = &record.view.review else {
         return module_admin::say(
@@ -345,7 +352,7 @@ async fn approve(
         let same_operation = saved.operation_id.as_deref() == Some(decision.operation.as_str());
         let fresh_review = !record.approved && record.view.stage == ModuleOperationStage::Reviewed;
         let retryable = saved.operation_id.is_none() || saved.status == "failed";
-        if !same_operation && !(retryable && fresh_review) {
+        if !(same_operation || retryable && fresh_review) {
             return module_admin::say(
                 StatusCode::CONFLICT,
                 "Use the request's saved operation, or obtain a fresh review before approval",

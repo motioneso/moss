@@ -23,10 +23,21 @@ pub struct Photo {
 
 /// Asks the host to decode and re-encode a downloaded picture. `Err(reason)` says why it was
 /// refused ("too-small" or "undecodable").
-pub fn reencode<H: Host + ?Sized>(host: &H, body_base64: &str) -> Result<std::result::Result<Photo, String>> {
-    let answer = host.call("kv", "reencode", FILES, json!({"bodyBase64": body_base64, "maxWidth": 1280, "maxHeight": 720}))?;
+pub fn reencode<H: Host + ?Sized>(
+    host: &H,
+    body_base64: &str,
+) -> Result<std::result::Result<Photo, String>> {
+    let answer = host.call(
+        "kv",
+        "reencode",
+        FILES,
+        json!({"bodyBase64": body_base64, "maxWidth": 1280, "maxHeight": 720}),
+    )?;
     if answer["ok"].as_bool() != Some(true) {
-        return Ok(Err(answer["reason"].as_str().unwrap_or("undecodable").to_owned()));
+        return Ok(Err(answer["reason"]
+            .as_str()
+            .unwrap_or("undecodable")
+            .to_owned()));
     }
     let number = |key: &str| answer[key].as_u64().unwrap_or(0);
     Ok(Ok(Photo {
@@ -47,14 +58,31 @@ fn record_name(key: &str) -> String {
 }
 
 /// Stores a copy, record first.
-pub fn put<H: Host + ?Sized>(host: &H, key: &str, source_id: &str, publisher_url: &str, photo: &Photo, now_ms: i64) -> Result<()> {
+pub fn put<H: Host + ?Sized>(
+    host: &H,
+    key: &str,
+    source_id: &str,
+    publisher_url: &str,
+    photo: &Photo,
+    now_ms: i64,
+) -> Result<()> {
     let record = json!({
         "sourceId": source_id, "publisherUrl": publisher_url, "fetchedAt": now_ms, "lastServedAt": now_ms,
         "originalWidth": photo.original_width, "originalHeight": photo.original_height,
         "width": photo.width, "height": photo.height, "bytes": photo.bytes,
     });
-    host.call("kv", "put", FILES, json!({"name": record_name(key), "text": record.to_string()}))?;
-    host.call("kv", "put", FILES, json!({"name": image_name(key), "bodyBase64": photo.body_base64}))?;
+    host.call(
+        "kv",
+        "put",
+        FILES,
+        json!({"name": record_name(key), "text": record.to_string()}),
+    )?;
+    host.call(
+        "kv",
+        "put",
+        FILES,
+        json!({"name": image_name(key), "bodyBase64": photo.body_base64}),
+    )?;
     Ok(())
 }
 
@@ -66,7 +94,12 @@ pub fn serve<H: Host + ?Sized>(host: &H, key: &str, now_ms: i64) -> Result<Optio
     }
     if let Some(mut record) = record(host, key)? {
         record["lastServedAt"] = json!(now_ms);
-        host.call("kv", "put", FILES, json!({"name": record_name(key), "text": record.to_string()}))?;
+        host.call(
+            "kv",
+            "put",
+            FILES,
+            json!({"name": record_name(key), "text": record.to_string()}),
+        )?;
     }
     Ok(answer["bodyBase64"].as_str().map(str::to_owned))
 }
@@ -74,12 +107,21 @@ pub fn serve<H: Host + ?Sized>(host: &H, key: &str, now_ms: i64) -> Result<Optio
 /// Keys of the copies that have an image file.
 pub fn existing<H: Host + ?Sized>(host: &H) -> Result<std::collections::HashSet<String>> {
     let names = host.call("kv", "list", FILES, json!({}))?;
-    Ok(names["names"].as_array().map(|a| a.iter().filter_map(|n| n.as_str()?.strip_suffix(".jpg").map(str::to_owned)).collect()).unwrap_or_default())
+    Ok(names["names"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|n| n.as_str()?.strip_suffix(".jpg").map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 fn record<H: Host + ?Sized>(host: &H, key: &str) -> Result<Option<Value>> {
     let answer = host.call("kv", "get", FILES, json!({"name": record_name(key)}))?;
-    Ok(answer["text"].as_str().and_then(|t| serde_json::from_str(t).ok()))
+    Ok(answer["text"]
+        .as_str()
+        .and_then(|t| serde_json::from_str(t).ok()))
 }
 
 fn remove<H: Host + ?Sized>(host: &H, key: &str) -> Result<()> {
@@ -93,7 +135,13 @@ fn keys<H: Host + ?Sized>(host: &H) -> Result<Vec<String>> {
     let names = host.call("kv", "list", FILES, json!({}))?;
     let mut keys: Vec<String> = names["names"]
         .as_array()
-        .map(|a| a.iter().filter_map(|n| n.as_str()).filter_map(|n| n.strip_suffix(".json").or_else(|| n.strip_suffix(".jpg"))).map(str::to_owned).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|n| n.as_str())
+                .filter_map(|n| n.strip_suffix(".json").or_else(|| n.strip_suffix(".jpg")))
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default();
     keys.sort();
     keys.dedup();
@@ -107,7 +155,11 @@ pub fn sweep<H: Host + ?Sized>(host: &H, now_ms: i64) -> Result<()> {
     for key in keys(host)? {
         match record(host, &key)? {
             Some(r) if now_ms - r["lastServedAt"].as_i64().unwrap_or(0) <= RETENTION_MS => {
-                kept.push((key, r["lastServedAt"].as_i64().unwrap_or(0), r["bytes"].as_u64().unwrap_or(0)));
+                kept.push((
+                    key,
+                    r["lastServedAt"].as_i64().unwrap_or(0),
+                    r["bytes"].as_u64().unwrap_or(0),
+                ));
             }
             _ => remove(host, &key)?,
         }
@@ -136,7 +188,8 @@ pub fn remove_source<H: Host + ?Sized>(host: &H, source_id: &str) -> Result<()> 
     let mut links = links(host)?;
     let prefix = format!("{source_id}:");
     links.retain(|headline, _| !headline.starts_with(&prefix));
-    host.call("kv", "set", LINKS, Value::Object(links)).map(|_| ())
+    host.call("kv", "set", LINKS, Value::Object(links))
+        .map(|_| ())
 }
 
 fn links<H: Host + ?Sized>(host: &H) -> Result<Map<String, Value>> {
@@ -147,7 +200,10 @@ fn links<H: Host + ?Sized>(host: &H) -> Result<Map<String, Value>> {
 }
 
 pub fn link<H: Host + ?Sized>(host: &H, headline_id: &str) -> Result<Option<String>> {
-    Ok(links(host)?.get(headline_id).and_then(|v| v["k"].as_str()).map(str::to_owned))
+    Ok(links(host)?
+        .get(headline_id)
+        .and_then(|v| v["k"].as_str())
+        .map(str::to_owned))
 }
 
 /// Remembers which copy belongs to which story. Past the limit the oldest links go first.
@@ -160,8 +216,15 @@ pub fn set_links<H: Host + ?Sized>(host: &H, new: &[(String, String)], now_ms: i
         map.insert(headline.clone(), json!({"k": key, "at": now_ms}));
     }
     while map.len() > MAX_LINKS {
-        let Some(oldest) = map.iter().min_by_key(|(_, v)| v["at"].as_i64().unwrap_or(0)).map(|(k, _)| k.clone()) else { break };
+        let Some(oldest) = map
+            .iter()
+            .min_by_key(|(_, v)| v["at"].as_i64().unwrap_or(0))
+            .map(|(k, _)| k.clone())
+        else {
+            break;
+        };
         map.remove(&oldest);
     }
-    host.call("kv", "set", LINKS, Value::Object(map)).map(|_| ())
+    host.call("kv", "set", LINKS, Value::Object(map))
+        .map(|_| ())
 }

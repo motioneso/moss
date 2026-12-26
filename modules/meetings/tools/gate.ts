@@ -8,6 +8,9 @@ const suites = [
   "transcripts",
   "exports",
   "reading",
+  "chat_store",
+  "chat_saved",
+  "chat_voice",
   "ring",
   "capture",
   "devices"
@@ -50,7 +53,7 @@ for (const name of selected ? [selected] : suites) {
         JS48_BOOTSTRAP_URL: urls.bootstrap,
         JS48_WORKER_URL: urls.worker,
         JS48_AUTH_URL: urls.auth,
-        MEETINGS_COMPONENT_WASM: `${process.env.CARGO_TARGET_DIR ?? "/tmp/moss-meetings-host"}/module.wasm`,
+        MEETINGS_COMPONENT_WASM: `${process.env.CARGO_TARGET_DIR ?? "/tmp/moss-meetings-host"}/meetings.wasm`,
         MEMORY_CORE_WASM: `${process.env.CARGO_TARGET_DIR ?? "/tmp/moss-meetings-host"}/memory-guest/wasm32-unknown-unknown/release/moss_memory.wasm`
       }
     }

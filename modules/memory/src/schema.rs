@@ -331,4 +331,3 @@ fn js_number_string(number: &Number) -> String {
 pub fn as_object(value: &Value) -> Option<&Map<String, Value>> {
     value.as_object()
 }
-

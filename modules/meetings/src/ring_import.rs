@@ -36,22 +36,41 @@ fn row<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
 }
 
 fn update<H: Host + ?Sized>(host: &H, id: &str, fields: Vec<(&str, Value)>) -> Result<()> {
-    Client(host).query(IMPORTS, &Query::update(Filter::eq("id", id), values(fields)))?;
+    Client(host).query(
+        IMPORTS,
+        &Query::update(Filter::eq("id", id), values(fields)),
+    )?;
     Ok(())
 }
 
-fn fail<H: Host + ?Sized>(host: &H, row: &Value, code: RingCode, retryable: bool) -> Result<String> {
+fn fail<H: Host + ?Sized>(
+    host: &H,
+    row: &Value,
+    code: RingCode,
+    retryable: bool,
+) -> Result<String> {
     let id = row["id"].as_str().unwrap_or_default();
     let attempts = row["attempts"].as_i64().unwrap_or(0) + 1;
     update(
         host,
         id,
-        vec![("state", json!("failed")), ("code", json!(code.as_str())), ("retryable", json!(retryable)), ("attempts", json!(attempts))],
+        vec![
+            ("state", json!("failed")),
+            ("code", json!(code.as_str())),
+            ("retryable", json!(retryable)),
+            ("attempts", json!(attempts)),
+        ],
     )?;
     done("failed")
 }
 
-fn enqueue<H: Host + ?Sized>(host: &H, id: &str, kind: &str, window: Option<u64>, at: &str) -> Result<()> {
+fn enqueue<H: Host + ?Sized>(
+    host: &H,
+    id: &str,
+    kind: &str,
+    window: Option<u64>,
+    at: &str,
+) -> Result<()> {
     // The manifest schema needs every parameter on every job.
     let params = json!({"import-id": id, "kind": kind, "window": window.unwrap_or(0)});
     host.call(
@@ -69,11 +88,16 @@ fn enqueue<H: Host + ?Sized>(host: &H, id: &str, kind: &str, window: Option<u64>
 
 /// Runs one job. `parameters` holds only `import-id`, `kind` and `window`.
 pub fn run<H: Host + ?Sized>(host: &H, parameters: &Value) -> Result<String> {
-    let Some(id) = parameters["import-id"].as_str().filter(|id| crate::text::is_uuid(id)) else {
+    let Some(id) = parameters["import-id"]
+        .as_str()
+        .filter(|id| crate::text::is_uuid(id))
+    else {
         return Err(moss_module_sdk::Error::new("Invalid job"));
     };
     let id = id.to_lowercase();
-    let Some(row) = row(host, &id)? else { return done("gone") };
+    let Some(row) = row(host, &id)? else {
+        return done("gone");
+    };
     match parameters["kind"].as_str() {
         Some("abandoned") => abandoned(host, &row),
         Some("transcribe") => transcribe(host, &row, parameters["window"].as_u64().unwrap_or(0)),
@@ -89,10 +113,16 @@ fn abandoned<H: Host + ?Sized>(host: &H, row: &Value) -> Result<String> {
     let id = row["id"].as_str().unwrap_or_default();
     host.call("kv", "purge", FILES, json!({"importId": id}))?;
     let client = Client(host);
-    client.query("app.meeting_recording_chunks", &Query::delete(Filter::eq("import_id", id)))?;
+    client.query(
+        "app.meeting_recording_chunks",
+        &Query::delete(Filter::eq("import_id", id)),
+    )?;
     client.query(IMPORTS, &Query::delete(Filter::eq("id", id)))?;
     if let Some(meeting) = row["meeting_id"].as_str() {
-        client.query("app.meeting_records", &Query::delete(Filter::eq("id", meeting)))?;
+        client.query(
+            "app.meeting_records",
+            &Query::delete(Filter::eq("id", meeting)),
+        )?;
     }
     done("purged")
 }
@@ -120,7 +150,10 @@ fn transcribe<H: Host + ?Sized>(host: &H, row: &Value, window: u64) -> Result<St
         return finish(host, row);
     }
     let availability = host.call("transcribe", "availability", "audio", json!({}))?;
-    let Some(route) = availability["route"].as_str().filter(|_| availability["available"] == json!(true)) else {
+    let Some(route) = availability["route"]
+        .as_str()
+        .filter(|_| availability["available"] == json!(true))
+    else {
         return fail(host, row, RingCode::TranscriptionUnavailable, true);
     };
     let cut = host.call(
@@ -129,7 +162,12 @@ fn transcribe<H: Host + ?Sized>(host: &H, row: &Value, window: u64) -> Result<St
         FILES,
         json!({"importId": id, "startMs": start, "lengthMs": WINDOW_MS, "totalMs": total}),
     )?;
-    let reply = host.call("transcribe", "create", "audio", json!({"audioBase64": cut["audio"], "expectedRoute": route}))?;
+    let reply = host.call(
+        "transcribe",
+        "create",
+        "audio",
+        json!({"audioBase64": cut["audio"], "expectedRoute": route}),
+    )?;
     if reply["ok"] != json!(true) {
         let retryable = reply["retryable"] == json!(true);
         let code = if reply["reason"] == json!("configuration-unavailable") {
@@ -143,11 +181,25 @@ fn transcribe<H: Host + ?Sized>(host: &H, row: &Value, window: u64) -> Result<St
     let segments = reply["segments"].as_array().cloned().unwrap_or_default();
     let last = end >= total;
     if let Some(meeting) = row["meeting_id"].as_str() {
-        if append(host, meeting, id, window, start, end, last.then_some(total), &segments)?.is_none() {
+        if append(
+            host,
+            meeting,
+            id,
+            window,
+            start,
+            end,
+            last.then_some(total),
+            &segments,
+        )?
+        .is_none()
+        {
             return fail(host, row, RingCode::TranscriptionFailed, false);
         }
     } else {
-        let mut text = row["voice_transcript"].as_str().unwrap_or_default().to_owned();
+        let mut text = row["voice_transcript"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         for segment in &segments {
             let piece = segment["text"].as_str().unwrap_or_default().trim();
             if !piece.is_empty() {
@@ -158,12 +210,22 @@ fn transcribe<H: Host + ?Sized>(host: &H, row: &Value, window: u64) -> Result<St
             }
         }
         if text.len() > VOICE_TEXT_MAX {
-            let cut = (0..=VOICE_TEXT_MAX).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+            let cut = (0..=VOICE_TEXT_MAX)
+                .rev()
+                .find(|i| text.is_char_boundary(*i))
+                .unwrap_or(0);
             text.truncate(cut);
         }
         update(host, id, vec![("voice_transcript", json!(text))])?;
     }
-    update(host, id, vec![("state", json!("transcribing")), ("next_window_ms", json!(end))])?;
+    update(
+        host,
+        id,
+        vec![
+            ("state", json!("transcribing")),
+            ("next_window_ms", json!(end)),
+        ],
+    )?;
     if last {
         let fresh = row_after(host, id)?;
         return finish(host, &fresh);
@@ -182,7 +244,14 @@ fn window_key(import: &str, window: u64) -> String {
     let flat: String = import.chars().filter(|c| *c != '-').collect();
     let tail = u64::from_str_radix(&flat[20..], 16).unwrap_or(0);
     let tail = (tail + window) & 0xffff_ffff_ffff;
-    format!("{}-{}-{}-{}-{:012x}", &flat[..8], &flat[8..12], &flat[12..16], &flat[16..20], tail)
+    format!(
+        "{}-{}-{}-{}-{:012x}",
+        &flat[..8],
+        &flat[8..12],
+        &flat[12..16],
+        &flat[16..20],
+        tail
+    )
 }
 
 /// Adds one window's segments to the meeting's transcript. `None` means the store refused it.
@@ -197,7 +266,9 @@ fn append<H: Host + ?Sized>(
     cutoff: Option<u64>,
     segments: &[Value],
 ) -> Result<Option<i64>> {
-    let Ok(Some(state)) = store::load(host, meeting, true)? else { return Ok(None) };
+    let Ok(Some(state)) = store::load(host, meeting, true)? else {
+        return Ok(None);
+    };
     let version = state.receipt().version;
     let cursor = state.ledger.as_ref().map_or(0, |ledger| ledger.cursor);
     let mut events = Vec::new();
@@ -226,8 +297,12 @@ fn append<H: Host + ?Sized>(
     );
     input.insert("events".into(), Value::Array(events));
     input.insert("stopCutoffMs".into(), json!(cutoff));
-    let Ok((encoded, parsed)) = batch::encode(&input) else { return Ok(None) };
-    let Ok(ledger) = batch::apply(state.ledger, &state.owner, None, &parsed) else { return Ok(None) };
+    let Ok((encoded, parsed)) = batch::encode(&input) else {
+        return Ok(None);
+    };
+    let Ok(ledger) = batch::apply(state.ledger, &state.owner, None, &parsed) else {
+        return Ok(None);
+    };
     store::save(host, &parsed, &encoded, &ledger)?;
     Ok(Some(ledger.transcript_revision))
 }
@@ -240,7 +315,14 @@ fn finish<H: Host + ?Sized>(host: &H, row: &Value) -> Result<String> {
             Ok(Some(state)) => state.receipt().transcript_revision,
             _ => return fail(host, row, RingCode::TranscriptionFailed, false),
         };
-        update(host, id, vec![("state", json!("complete")), ("transcript_version", json!(revision))])?;
+        update(
+            host,
+            id,
+            vec![
+                ("state", json!("complete")),
+                ("transcript_version", json!(revision)),
+            ],
+        )?;
         if revision > 0 {
             stop_summary::schedule_manual(host, meeting, revision, "general")?;
         }
@@ -248,8 +330,16 @@ fn finish<H: Host + ?Sized>(host: &H, row: &Value) -> Result<String> {
     }
     let transcript = row["voice_transcript"].as_str().unwrap_or_default();
     let current = now(host)?;
-    let captured = row["voice_captured_at"].as_str().and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok()).map(|at| at.timestamp_millis());
-    let state = hand_off_state(!transcript.trim().is_empty(), row["voice_automatic"] == json!(true), captured, current.timestamp_millis());
+    let captured = row["voice_captured_at"]
+        .as_str()
+        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+        .map(|at| at.timestamp_millis());
+    let state = hand_off_state(
+        !transcript.trim().is_empty(),
+        row["voice_automatic"] == json!(true),
+        captured,
+        current.timestamp_millis(),
+    );
     let reply = host.call(
         "kv",
         "hand-off",
@@ -260,7 +350,16 @@ fn finish<H: Host + ?Sized>(host: &H, row: &Value) -> Result<String> {
             "capturedAt": row["voice_captured_at"], "automatic": row["voice_automatic"], "state": state.as_str(),
         }),
     )?;
-    let request = reply["requestId"].as_str().ok_or_else(|| moss_module_sdk::Error::new("Chat gave no request id"))?;
-    update(host, id, vec![("state", json!("complete")), ("voice_request_id", json!(request))])?;
+    let request = reply["requestId"]
+        .as_str()
+        .ok_or_else(|| moss_module_sdk::Error::new("Chat gave no request id"))?;
+    update(
+        host,
+        id,
+        vec![
+            ("state", json!("complete")),
+            ("voice_request_id", json!(request)),
+        ],
+    )?;
     done("complete")
 }

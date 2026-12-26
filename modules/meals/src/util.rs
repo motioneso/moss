@@ -88,7 +88,11 @@ pub fn epoch_ms(stamp: &str) -> Option<i64> {
         Some(b'+' | b'-') => {
             let (h, m) = zone[1..].split_once(':').unwrap_or((&zone[1..], "0"));
             let minutes = h.parse::<i64>().ok()? * 60 + m.parse::<i64>().ok()?;
-            if zone.starts_with('-') { -minutes } else { minutes }
+            if zone.starts_with('-') {
+                -minutes
+            } else {
+                minutes
+            }
         }
         _ => 0,
     };

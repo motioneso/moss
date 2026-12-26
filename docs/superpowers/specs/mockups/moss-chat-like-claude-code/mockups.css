@@ -1,0 +1,298 @@
+/* Proposed chat drawer pieces for the "Moss chat like Claude Code" spec, section 5.
+   Layout and colour come from shipped tokens only. Everything else is the shipped shell CSS. */
+
+/* Static frame: the page behind the drawer. */
+
+.mk-page {
+  padding: var(--space-6) var(--space-6) var(--space-8);
+  max-width: 1220px;
+}
+
+.mk-page__eyebrow {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.mk-page__title {
+  margin: 0 0 var(--space-5);
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  color: var(--text);
+}
+
+.mk-page__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.mk-page__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.mk-page__row span:last-child {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* 1. Live steps under the person's message. */
+
+.chatd-steps {
+  margin: 0 0 var(--space-3) 36px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.chatd-step {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.chatd-step__icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-fg);
+}
+
+.chatd-step__meta {
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.chatd-step--now {
+  color: var(--text);
+}
+
+.chatd-step--now .chatd-step__text {
+  animation: chatd-thinking 1.6s ease-in-out infinite;
+}
+
+.chatd-spin {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent-fg);
+  animation: spin 0.9s linear infinite;
+}
+
+.chatd-peek--quiet .chatd-steps {
+  margin: 0;
+}
+
+.chatd-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--accent-fg);
+  animation: chatd-thinking 1s steps(2, start) infinite;
+}
+
+/* 2. Job card for a long job. */
+
+.chatd-job {
+  margin: 0 0 var(--space-4);
+}
+
+.chatd-job__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.chatd-job__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.chatd-job__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-snug);
+  color: var(--text);
+}
+
+.chatd-job__now {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.chatd-job__meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.chatd-job__track {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-track);
+  overflow: hidden;
+}
+
+.chatd-job__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-meter);
+}
+
+.chatd-job__summary {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.chatd-job__warn {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+  color: var(--warn-soft-fg);
+  font-size: var(--text-sm);
+}
+
+.chatd-job__warn p {
+  margin: 0;
+}
+
+.chatd-peek--quiet.chatd-job__steps {
+  margin: 0;
+}
+
+.chatd-job__steps .chatd-peek__summary {
+  padding: 0;
+}
+
+.chatd-peek--quiet .chatd-peek__body {
+  padding: var(--space-3) 0 0;
+}
+
+/* 3. Action card: shipped markup. Before and after values in one field. */
+
+.chatd-was {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.action-request-card {
+  margin: 0 0 var(--space-4);
+}
+
+/* The shipped preview label is 10px. Mockups show the 11px floor. */
+.action-request-card .action-request-preview__label {
+  font-size: 11px;
+}
+
+/* 4. Remembered note: the completed-change receipt plus undo. */
+
+.chatd-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-4) 36px;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.chatd-receipt__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.chatd-receipt .action-request-field {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-4);
+}
+
+.chatd-receipt .action-request-fields {
+  margin-top: var(--space-1);
+}
+
+@media (max-width: 600px) {
+  .chatd-receipt .action-request-field {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-1);
+  }
+}
+
+.chatd-receipt .chatd-status {
+  margin: 0;
+}
+
+.chatd-receipt__note {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.chatd-receipt__note.chatd-was {
+  color: var(--text-muted);
+}
+
+/* 5. Report: what changed first, then links to the screens it touched. */
+
+.chatd-report__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0;
+}
+
+.chatd-report__links .jds-btn--link {
+  font-size: 13px;
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+
+.chatd-report__links svg {
+  margin-left: var(--space-2);
+  vertical-align: -0.1em;
+}
