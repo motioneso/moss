@@ -322,9 +322,9 @@ try {
     await expect(
       page.getByRole("listitem").filter({ hasText: "Store and read this module's data" })
     ).toHaveCount(1);
-    await expect(
-      page.getByRole("listitem").filter({ hasText: /Moss registry\s*Today$/ })
-    ).toHaveCount(1);
+    const recent = page.getByRole("listitem").filter({ hasText: /Moss registry\s*Today$/ });
+    await expect(recent).toHaveCount(1);
+    await expect(recent).toBeVisible();
     await expect(
       page.getByText("Registry notice: Publisher maintenance notice", { exact: true })
     ).toBeVisible();

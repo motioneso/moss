@@ -98,6 +98,12 @@ test("a frame can ask the page around it to dim, with a plain on or off only", a
   await plain.send({ type: "shade", on: true });
   assert.equal(plain.replies.at(-1).ok, false);
 });
+// Waits for port messages, which a busy machine can deliver late.
+const until = async (ready) => {
+  for (let tries = 0; !ready() && tries < 100; tries += 1)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+};
+
 test("the guest reports a dialog once when it opens and once when it closes", async () => {
   let look;
   let open = false;
@@ -131,12 +137,15 @@ test("the guest reports a dialog once when it opens and once when it closes", as
   look();
   open = false;
   look();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.deepEqual(sent, [
-    ["shade", true],
-    ["shade", false]
-  ]);
-  client.dispose();
+  try {
+    await until(() => sent.length >= 2);
+    assert.deepEqual(sent, [
+      ["shade", true],
+      ["shade", false]
+    ]);
+  } finally {
+    client.dispose();
+  }
 });
 test("an async theme callback replies with its value, not a promise", async () => {
   const s = setup({ theme: async () => ({ theme: "sage", displayName: "Ben" }) });
@@ -828,11 +837,21 @@ test("a plain screen without a script shows as it is, and any other silent page 
 
 test("a screen takes its theme from the address, then from the host, and refuses odd names", async () => {
   const values = {};
+  const themes = [];
+  const root = attributes(values);
   let transport;
   const client = moduleClient({
     guestWindow: {
       location: { hash: "#moss-bootstrap=a&moss-theme=canyon&moss-mode=dark" },
-      document: { documentElement: attributes(values) },
+      document: {
+        documentElement: {
+          ...root,
+          setAttribute(name, value) {
+            themes.push(value);
+            root.setAttribute(name, value);
+          }
+        }
+      },
       parent: {
         postMessage: (_message, _origin, ports) => {
           transport = ports[0];
@@ -841,16 +860,18 @@ test("a screen takes its theme from the address, then from the host, and refuses
     }
   });
   assert.deepEqual(values, { "data-theme": "canyon", "data-color-mode": "dark" });
-  const push = async (theme, colorMode) => {
+  const push = (theme, colorMode) =>
     transport.postMessage({ channel: "moss.module.v1", type: "theme", theme, colorMode });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  };
-  await push("teal", "light");
-  assert.deepEqual(values, { "data-theme": "teal", "data-color-mode": "light" });
-  await push('x" onload="y', "sepia");
-  assert.deepEqual(values, { "data-theme": "teal", "data-color-mode": "light" });
-  client.dispose();
-  transport.close();
+  try {
+    push("teal", "light");
+    push('x" onload="y', "sepia");
+    push("sage", "dark");
+    await until(() => values["data-theme"] === "sage" && values["data-color-mode"] === "dark");
+    assert.deepEqual(themes, ["canyon", "dark", "teal", "light", "sage", "dark"]);
+  } finally {
+    client.dispose();
+    transport.close();
+  }
 });
 
 test("every module ships the shared guest bridge unchanged and sets no theme of its own", () => {
