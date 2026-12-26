@@ -21,7 +21,10 @@ impl Host for Vault {
                 "content":self.files.borrow().get(&path)
             })),
             "notes.compare-write" => {
-                assert!(query["expected"].is_null(), "only create-if-absent is allowed");
+                assert!(
+                    query["expected"].is_null(),
+                    "only create-if-absent is allowed"
+                );
                 let mut files = self.files.borrow_mut();
                 if files.contains_key(&path) {
                     return Err(Error::new("changed"));
@@ -35,7 +38,8 @@ impl Host for Vault {
 }
 const ID: &str = "0F8FAD5B-D9CB-469F-A165-70867728950E";
 fn api(host: &Vault, name: &str, version: u64, content: &str) -> Result<Value> {
-    let payload = json!({"name":name,"parameters":{"sourceId":ID,"version":version,"content":content}});
+    let payload =
+        json!({"name":name,"parameters":{"sourceId":ID,"version":version,"content":content}});
     handle(host, "api", &payload.to_string()).map(|s| serde_json::from_str(&s).unwrap())
 }
 
@@ -54,8 +58,14 @@ fn export_creates_once_then_reports_unchanged_or_conflict() {
         first["contentHash"],
         "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
     );
-    assert_eq!(api(&vault, "exportPrivateNote", 1, "hello").unwrap()["status"], "unchanged");
-    assert_eq!(api(&vault, "exportPrivateNote", 1, "other").unwrap()["status"], "conflict");
+    assert_eq!(
+        api(&vault, "exportPrivateNote", 1, "hello").unwrap()["status"],
+        "unchanged"
+    );
+    assert_eq!(
+        api(&vault, "exportPrivateNote", 1, "other").unwrap()["status"],
+        "conflict"
+    );
     assert_eq!(
         vault.files.borrow()["0f8fad5b-d9cb-469f-a165-70867728950e/v1.md"],
         "hello",
@@ -66,11 +76,20 @@ fn export_creates_once_then_reports_unchanged_or_conflict() {
 #[test]
 fn inspect_never_writes() {
     let vault = Vault::default();
-    assert_eq!(api(&vault, "inspectPrivateNote", 2, "x").unwrap()["status"], "missing");
+    assert_eq!(
+        api(&vault, "inspectPrivateNote", 2, "x").unwrap()["status"],
+        "missing"
+    );
     assert!(vault.files.borrow().is_empty());
     api(&vault, "exportPrivateNote", 2, "x").unwrap();
-    assert_eq!(api(&vault, "inspectPrivateNote", 2, "x").unwrap()["status"], "unchanged");
-    assert_eq!(api(&vault, "inspectPrivateNote", 2, "y").unwrap()["status"], "conflict");
+    assert_eq!(
+        api(&vault, "inspectPrivateNote", 2, "x").unwrap()["status"],
+        "unchanged"
+    );
+    assert_eq!(
+        api(&vault, "inspectPrivateNote", 2, "y").unwrap()["status"],
+        "conflict"
+    );
 }
 
 #[test]

@@ -41,21 +41,33 @@ fn fetch_into<H: Host + ?Sized>(
             if let Ok(value) = serde_json::to_value(&teams) {
                 store.put(key, value, cache::TEAMS_TTL_MS, now);
             }
-            Roster { teams, degraded: false }
+            Roster {
+                teams,
+                degraded: false,
+            }
         }
-        Err(_) => Roster { teams: vec![], degraded: true },
+        Err(_) => Roster {
+            teams: vec![],
+            degraded: true,
+        },
     }
 }
 
 /// `GET /leagues/:competitionKey/teams`. A news-only competition has no ESPN roster.
 pub fn league_teams<H: Host + ?Sized>(host: &H, key: &str) -> Result<Roster> {
     if catalog::entry(key).is_some_and(|e| e.news_feed_url.is_some()) {
-        return Ok(Roster { teams: vec![], degraded: false });
+        return Ok(Roster {
+            teams: vec![],
+            degraded: false,
+        });
     }
     let now = cache::now_ms(host)?;
     let mut store = Store::load(host, cache::TEAMS)?;
     if let Some(teams) = store.get(key, now).and_then(parse_cached) {
-        return Ok(Roster { teams, degraded: false });
+        return Ok(Roster {
+            teams,
+            degraded: false,
+        });
     }
     let roster = fetch_into(host, &mut store, key, now, None);
     store.save(host);
@@ -73,7 +85,11 @@ pub struct Search {
 pub fn search<H: Host + ?Sized>(host: &H, query: &str) -> Result<Search> {
     let q = query.trim().to_lowercase();
     if q.chars().count() < 2 {
-        return Ok(Search { teams: vec![], partial: false, degraded: false });
+        return Ok(Search {
+            teams: vec![],
+            partial: false,
+            degraded: false,
+        });
     }
     let now = cache::now_ms(host)?;
     let mut store = Store::load(host, cache::TEAMS)?;
@@ -89,20 +105,30 @@ pub fn search<H: Host + ?Sized>(host: &H, query: &str) -> Result<Search> {
             }
             None => {
                 warmed += 1;
-                let roster = fetch_into(host, &mut store, entry.key, now, Some(now + SEARCH_PAGE_WALK_BUDGET_MS));
+                let roster = fetch_into(
+                    host,
+                    &mut store,
+                    entry.key,
+                    now,
+                    Some(now + SEARCH_PAGE_WALK_BUDGET_MS),
+                );
                 degraded |= roster.degraded;
                 roster.teams
             }
         };
-        found.extend(
-            roster
-                .into_iter()
-                .filter(|t| format!("{} {}", t.name, t.short_name).to_lowercase().contains(&q)),
-        );
+        found.extend(roster.into_iter().filter(|t| {
+            format!("{} {}", t.name, t.short_name)
+                .to_lowercase()
+                .contains(&q)
+        }));
     }
     store.save(host);
     found.truncate(SEARCH_RESULT_CAP);
-    Ok(Search { teams: found, partial, degraded })
+    Ok(Search {
+        teams: found,
+        partial,
+        degraded,
+    })
 }
 
 pub fn roster_body(roster: &Roster) -> Value {

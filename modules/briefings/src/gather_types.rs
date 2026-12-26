@@ -61,7 +61,11 @@ pub struct Section {
 
 impl Section {
     pub fn empty(key: &'static str, label: &'static str) -> Self {
-        Self { key, label, ..Default::default() }
+        Self {
+            key,
+            label,
+            ..Default::default()
+        }
     }
 }
 

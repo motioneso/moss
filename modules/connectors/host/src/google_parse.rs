@@ -13,7 +13,11 @@ fn header(message: &Value, name: &str) -> Option<String> {
     message["payload"]["headers"]
         .as_array()?
         .iter()
-        .find(|h| h["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+        .find(|h| {
+            h["name"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        })
         .and_then(|h| h["value"].as_str())
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
@@ -36,11 +40,16 @@ fn split_addresses(list: &str) -> Vec<String> {
         current.push(c);
     }
     out.push(current);
-    out.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect()
+    out.into_iter()
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty())
+        .collect()
 }
 
 fn iso(ms: i64) -> Option<String> {
-    Utc.timestamp_millis_opt(ms).single().map(|t| t.format(FORMAT).to_string())
+    Utc.timestamp_millis_opt(ms)
+        .single()
+        .map(|t| t.format(FORMAT).to_string())
 }
 
 /// The cache fields of one Gmail message, or None when it has no usable id or date.
@@ -99,6 +108,63 @@ fn attendee_names(event: &Value) -> Vec<String> {
         .collect()
 }
 
+fn attendee_entries(event: &Value) -> Vec<Value> {
+    event["attendees"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(ATTENDEES_MAX)
+        .filter_map(|a| {
+            let email = a["email"]
+                .as_str()
+                .map(str::trim)
+                .filter(|e| !e.is_empty())?;
+            let mut obj = Map::new();
+            obj.insert("email".into(), json!(email));
+            if let Some(name) = a["displayName"]
+                .as_str()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+            {
+                obj.insert(
+                    "displayName".into(),
+                    json!(name.chars().take(ATTENDEE_CHARS).collect::<String>()),
+                );
+            }
+            if let Some(status) = a["responseStatus"].as_str() {
+                obj.insert("responseStatus".into(), json!(status));
+            }
+            if a["self"] == true {
+                obj.insert("self".into(), json!(true));
+            }
+            if a["organizer"] == true {
+                obj.insert("organizer".into(), json!(true));
+            }
+            Some(Value::Object(obj))
+        })
+        .collect()
+}
+
+fn organizer_entry(event: &Value) -> Option<Value> {
+    let email = event["organizer"]["email"]
+        .as_str()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())?;
+    let mut obj = Map::new();
+    obj.insert("email".into(), json!(email));
+    if let Some(name) = event["organizer"]["displayName"]
+        .as_str()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        obj.insert(
+            "displayName".into(),
+            json!(name.chars().take(ATTENDEE_CHARS).collect::<String>()),
+        );
+    }
+    Some(Value::Object(obj))
+}
+
 /// The cache fields of one calendar event. A cancelled event, one without an id and one
 /// without a readable start or end give None.
 pub fn calendar_event(event: &Value) -> Option<Value> {
@@ -111,8 +177,18 @@ pub fn calendar_event(event: &Value) -> Option<Value> {
     let mut metadata = Map::new();
     metadata.insert("status".into(), event["status"].clone());
     metadata.insert("htmlLink".into(), event["htmlLink"].clone());
-    metadata.insert("attendeeCount".into(), json!(event["attendees"].as_array().map_or(0, Vec::len)));
+    metadata.insert(
+        "attendeeCount".into(),
+        json!(event["attendees"].as_array().map_or(0, Vec::len)),
+    );
     metadata.insert("attendeeNames".into(), json!(attendee_names(event)));
+    let attendees = attendee_entries(event);
+    if !attendees.is_empty() {
+        metadata.insert("attendees".into(), Value::Array(attendees));
+    }
+    if let Some(organizer) = organizer_entry(event) {
+        metadata.insert("organizer".into(), organizer);
+    }
     metadata.insert("allDay".into(), json!(all_day));
     Some(json!({
         "externalId": id,
@@ -145,7 +221,14 @@ mod tests {
               "body":{"data":"U0VDUkVULUJPRFk"}}
         });
         let parsed = gmail_message(&message).unwrap();
-        assert_eq!(parsed["recipients"], json!(["\"Doe, Bob\" <bob@example.com>", "cy@example.com", "di@example.com"]));
+        assert_eq!(
+            parsed["recipients"],
+            json!([
+                "\"Doe, Bob\" <bob@example.com>",
+                "cy@example.com",
+                "di@example.com"
+            ])
+        );
         assert_eq!(parsed["references"], json!(["<r1@x>", "<r2@x>"]));
         assert_eq!(parsed["receivedAt"], "2026-03-02T09:15:00.000Z");
         assert!(!parsed.to_string().contains("SECRET"));
@@ -167,7 +250,10 @@ mod tests {
         assert_eq!(parsed["event"]["title"], "(no title)");
         assert_eq!(parsed["event"]["startsAt"], "2026-03-05T00:00:00.000Z");
         assert_eq!(parsed["event"]["externalMetadata"]["allDay"], true);
-        assert_eq!(parsed["event"]["externalMetadata"]["attendeeNames"], json!(["Ann"]));
+        assert_eq!(
+            parsed["event"]["externalMetadata"]["attendeeNames"],
+            json!(["Ann"])
+        );
         assert_eq!(parsed["event"]["externalMetadata"]["attendeeCount"], 4);
     }
 
@@ -181,6 +267,9 @@ mod tests {
         assert!(calendar_event(&times).is_none());
         let mut live = times;
         live["id"] = json!("e");
-        assert_eq!(calendar_event(&live).unwrap()["event"]["startsAt"], "2026-03-05T09:00:00.000Z");
+        assert_eq!(
+            calendar_event(&live).unwrap()["event"]["startsAt"],
+            "2026-03-05T09:00:00.000Z"
+        );
     }
 }

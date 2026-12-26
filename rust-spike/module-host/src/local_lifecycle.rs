@@ -25,8 +25,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
-        self.recover_locked()?;
+        let _disk = self.change_lock()?;
         let state = self.catalog.load()?;
         let owner = access.actor_user_id();
         if let Some(old) = state
