@@ -357,6 +357,18 @@ impl Runner {
                     .map_err(RunnerError::Folders)?;
             }
         }
+        if setup.kind == AgentKind::OpenCode {
+            let mark = |folder: &Path| {
+                crate::opencode_folder::mark_installed(folder, &base).map_err(RunnerError::Folders)
+            };
+            mark(&f.agent_home.join("opencode"))?;
+
+            // OpenCode also loads this folder when it exists. A person's own copy is theirs.
+            let in_home = setup.sign_in_home.join(".opencode");
+            if !setup.person_home && in_home.is_dir() {
+                mark(&in_home)?;
+            }
+        }
         Ok(f)
     }
 
@@ -394,6 +406,9 @@ impl Runner {
             AgentKind::OpenCode => {
                 env.push(("XDG_CONFIG_HOME".into(), agent_home));
                 env.push(("XDG_DATA_HOME".into(), format!("{home}/.local/share")));
+                // Without this OpenCode loads, and installs into, every `.opencode` folder from the
+                // work folder up to the disk root.
+                env.push(("OPENCODE_DISABLE_PROJECT_CONFIG".into(), "true".into()));
             }
             // Claude is kept to Moss's settings by its launch flags.
             AgentKind::Claude => {}
