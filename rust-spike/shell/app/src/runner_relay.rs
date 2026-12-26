@@ -350,6 +350,12 @@ async fn transmit(
         .header("authorization", authorization)
         .header("content-type", "application/json")
         .body(serde_json::to_vec(&body)?);
+    if kind == "opencode" {
+        // OpenCode Go refuses inference without the agent's conversation id.
+        request = request
+            .header("x-opencode-session", session_id(headers))
+            .header("user-agent", "moss");
+    }
     if kind == "claude" {
         request = request.header("anthropic-version", "2023-06-01");
         let beta = headers
@@ -395,6 +401,18 @@ async fn transmit(
     anyhow::ensure!(!echoes(&output, key.expose_secret()), "Model reply refused");
     // No upstream headers, remote errors, redirects or credential-bearing diagnostics escape.
     Ok((content_type, output))
+}
+/// The agent's own id keeps one conversation on one route. Only a plain token is passed on.
+fn session_id(headers: &HeaderMap) -> String {
+    headers
+        .get("x-opencode-session")
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| {
+            v.len() <= 128
+                && v.starts_with("ses_")
+                && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+        .map_or_else(|| format!("ses_{}", Uuid::new_v4().simple()), str::to_owned)
 }
 fn echoes(output: &[u8], key: &str) -> bool {
     if key.is_empty() {
@@ -563,6 +581,42 @@ mod tests {
         assert!(!allowed_path("opencode", "/v1/files"));
         assert!(echoes(br#"{"text":"se\u0063ret"}"#, "secret"));
         assert!(echoes(b"data: {\"text\":\"se\\u0063ret\"}\n\n", "secret"));
+    }
+    #[tokio::test]
+    async fn shared_chat_passes_on_the_agents_conversation_id() {
+        // Replays OpenCode Go, which answers 400 MissingSessionID without the header.
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(|headers: HeaderMap| async move {
+                match headers.get("x-opencode-session") {
+                    Some(id) => (StatusCode::OK, id.to_str().unwrap().to_owned()),
+                    None => (StatusCode::BAD_REQUEST, "MissingSessionID".into()),
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = reqwest::Url::parse(&format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let key = Secret::new("provider-key");
+        let send = |headers: HeaderMap| {
+            let (url, key) = (url.clone(), &key);
+            async move {
+                let client = reqwest::Client::new();
+                let (_, output) =
+                    transmit(&client, url, key, "opencode", json!({}), &headers).await?;
+                anyhow::Ok(String::from_utf8(output)?)
+            }
+        };
+        let mut agent = HeaderMap::new();
+        agent.insert("x-opencode-session", "ses_abc123".parse().unwrap());
+        assert_eq!(send(agent.clone()).await.unwrap(), "ses_abc123");
+        agent.insert("x-opencode-session", "not a session".parse().unwrap());
+        assert!(send(agent).await.unwrap().starts_with("ses_"));
+        assert!(send(HeaderMap::new()).await.unwrap().starts_with("ses_"));
     }
     #[tokio::test]
     async fn relay_rejects_missing_expired_and_wrong_model_authorization_before_database_access() {

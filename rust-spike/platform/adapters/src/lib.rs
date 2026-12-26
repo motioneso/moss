@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use moss_platform_contracts::{Actor, Error};
 use moss_platform_routing::{CapabilityTransport, Generated, Model, Turn, Usage};
 use reqwest::{
-    header::{HeaderMap, HeaderValue, AUTHORIZATION},
+    header::{HeaderMap, HeaderValue, AUTHORIZATION, USER_AGENT},
     Client, Url,
 };
 use serde::{Deserialize, Serialize};
@@ -102,6 +102,14 @@ fn request(
     let (path, body) = match endpoint.protocol {
         Protocol::OpenaiCompatible => {
             set_secret(AUTHORIZATION.as_str(), format!("Bearer {key}"))?;
+            // Some gateways (OpenCode Go) refuse inference without a conversation id and a
+            // client name. Other compatible services ignore both.
+            let session = format!("ses_{}", Uuid::new_v4().simple());
+            headers.insert(
+                "x-opencode-session",
+                HeaderValue::from_str(&session).map_err(|_| Error::Transport)?,
+            );
+            headers.insert(USER_AGENT, HeaderValue::from_static("moss"));
             (
                 "v1/chat/completions".to_owned(),
                 json!({"model":model,"messages":messages,"max_tokens":max}),
@@ -360,5 +368,74 @@ mod usage_tests {
             counts(Protocol::OpenaiCompatible, v),
             ("hi".into(), Some((Some(3), None)))
         );
+    }
+}
+
+#[cfg(test)]
+mod session_header_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    struct Stub(String);
+    #[async_trait]
+    impl EndpointStore for Stub {
+        async fn for_model(&self, _: Actor, _: Uuid) -> Result<Endpoint, Error> {
+            Ok(Endpoint {
+                protocol: Protocol::OpenaiCompatible,
+                base_url: self.0.clone(),
+                credential: Secret::from_cipher_plaintext("key".to_owned()),
+            })
+        }
+    }
+
+    /// Replays OpenCode Go, which answers 400 MissingSessionID without the header.
+    fn gateway() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() == 1 {
+                head.push(byte[0]);
+            }
+            let head = String::from_utf8_lossy(&head).to_lowercase();
+            let length = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length: "))
+                .map_or(0, |v| v.parse().unwrap());
+            stream.read_exact(&mut vec![0; length]).unwrap();
+            let (status, body) = if head.contains("x-opencode-session: ses_") {
+                ("200 OK", r#"{"choices":[{"message":{"content":"OK"}}]}"#)
+            } else {
+                (
+                    "400 Bad Request",
+                    r#"{"error":{"type":"MissingSessionID"}}"#,
+                )
+            };
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        address
+    }
+
+    #[tokio::test]
+    async fn compatible_requests_carry_a_conversation_id() {
+        let actor = Actor::from_authenticated_session(Uuid::new_v4(), Uuid::new_v4());
+        let model: Model = serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "providerId": Uuid::new_v4(), "providerModelId": "go-model",
+            "capabilities": [], "tier": "economy", "active": true, "providerActive": true,
+            "assistant": true, "automaticEligible": true, "defaultSentinel": false,
+            "sharedTranscriptionEligible": false, "voiceEndpoint": false,
+            "releasedAt": null, "createdAt": ""
+        }))
+        .unwrap();
+        let transport = HttpAdapters::new(Stub(gateway())).unwrap();
+        let reply = transport.generate(actor, &model, &[], 64).await;
+        assert_eq!(reply.ok().as_deref(), Some("OK"));
     }
 }

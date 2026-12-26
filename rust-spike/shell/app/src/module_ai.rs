@@ -459,6 +459,9 @@ pub fn job_model<E: EmbeddingStore + 'static>(
     }))
 }
 
+/// Reasoning models spend this budget on thinking first, so a small one can leave the reply empty.
+const PROBE_TOKENS: u32 = 1024;
+
 /// Check a discovered owned model through the same transport used by module jobs. The checks
 /// return only success/failure, never the provider reply or its credential.
 pub async fn probe(
@@ -513,7 +516,7 @@ pub async fn probe(
                     role: moss_platform_routing::TurnRole::User,
                     content: prompt.into(),
                 }],
-                64,
+                PROBE_TOKENS,
             ),
         )
         .await??;
