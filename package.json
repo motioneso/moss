@@ -453,6 +453,7 @@
     "test:rust-phase6-local-isolation": "tsx rust-spike/module-host/tools/phase6-local-isolation-gate.ts",
     "test:rust-phase6-local-trust": "tsx rust-spike/module-host/tools/phase6-local-trust-gate.ts",
     "test:rust-phase6-registry-artifacts": "bash rust-spike/module-publisher/tools/artifacts-check.sh",
+    "test:rust-state-machines-accounts": "tsx rust-spike/safety-core/tools/state-machines-gate.ts",
     "test:rust-module-publisher": "bash rust-spike/module-publisher/tools/check.sh"
   },
   "dependencies": {
