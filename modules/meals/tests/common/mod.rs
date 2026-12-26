@@ -13,6 +13,9 @@ use std::collections::{BTreeMap, VecDeque};
 pub const A: &str = "00000000-0000-4000-8000-00000000000a";
 pub const B: &str = "00000000-0000-4000-8000-00000000000b";
 
+/// What happens while one model call runs.
+pub type DuringModel = Box<dyn FnOnce(&Fake)>;
+
 pub struct Fake {
     pub actor: Cell<&'static str>,
     pub tables: RefCell<BTreeMap<String, Vec<Value>>>,
@@ -32,7 +35,7 @@ pub struct Fake {
     /// The host clock in milliseconds.
     pub now_ms: Cell<i64>,
     /// Runs once, just before the model answers, as another call that commits meanwhile.
-    pub during_model: RefCell<Option<Box<dyn FnOnce(&Fake)>>>,
+    pub during_model: RefCell<Option<DuringModel>>,
     /// Minutes east of UTC at an instant, for the person's time zone.
     pub zone: Cell<fn(i64) -> i64>,
     ids: Cell<u32>,
