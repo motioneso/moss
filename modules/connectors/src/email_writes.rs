@@ -347,13 +347,19 @@ fn parse_recipient_list(
         return Ok(Vec::new());
     }
     let Some(items) = raw.as_array() else {
-        return Err(Error::new(400, format!("{field} must be a list of email addresses")));
+        return Err(Error::new(
+            400,
+            format!("{field} must be a list of email addresses"),
+        ));
     };
     let mut out = Vec::new();
     let mut seen = Vec::new();
     for item in items {
         let Some(raw_str) = item.as_str() else {
-            return Err(Error::new(400, format!("Each {field} entry must be an email address")));
+            return Err(Error::new(
+                400,
+                format!("Each {field} entry must be an email address"),
+            ));
         };
         if raw_str.contains(['\r', '\n', ',', ';']) {
             return Err(Error::new(
@@ -364,10 +370,7 @@ fn parse_recipient_list(
         let cleaned = raw_str.trim().to_string();
         let bare = address(&cleaned);
         if cleaned.is_empty() || !valid_bare_email(&bare) {
-            return Err(Error::new(
-                400,
-                format!("Invalid email address in {field}"),
-            ));
+            return Err(Error::new(400, format!("Invalid email address in {field}")));
         }
         let key = bare.to_ascii_lowercase();
         if !seen.contains(&key) {
@@ -376,7 +379,10 @@ fn parse_recipient_list(
         }
     }
     if required && out.is_empty() {
-        return Err(Error::new(400, format!("At least one {field} address is required")));
+        return Err(Error::new(
+            400,
+            format!("At least one {field} address is required"),
+        ));
     }
     if out.len() > RECIPIENTS_MAX {
         return Err(Error::new(
@@ -390,10 +396,7 @@ fn parse_recipient_list(
 fn parse_to_cc(parameters: &Value) -> std::result::Result<(Vec<String>, Vec<String>), Error> {
     reject_bcc(parameters)?;
     let to = parse_recipient_list(parameters, "to", true)?;
-    let to_keys: Vec<String> = to
-        .iter()
-        .map(|a| address(a).to_ascii_lowercase())
-        .collect();
+    let to_keys: Vec<String> = to.iter().map(|a| address(a).to_ascii_lowercase()).collect();
     let cc: Vec<String> = parse_recipient_list(parameters, "cc", false)?
         .into_iter()
         .filter(|a| !to_keys.contains(&address(a).to_ascii_lowercase()))
@@ -1320,7 +1323,10 @@ mod compose_tests {
                 "{tool}: {}",
                 err.message
             );
-            assert!(h.writes().is_empty(), "{tool} must never fall through to SMTP");
+            assert!(
+                h.writes().is_empty(),
+                "{tool} must never fall through to SMTP"
+            );
         }
     }
 }

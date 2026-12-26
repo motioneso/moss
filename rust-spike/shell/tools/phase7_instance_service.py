@@ -59,12 +59,12 @@ def assert_linux_restart_limit(launcher, scratch):
         return dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
     try:
         command([broken_launcher, 'service-start', folder])
-        wait_for(lambda: state().get('ActiveState') == 'failed' and int(state().get('NRestarts', '0')) >= 3,
-                 'broken database reaches the native restart limit', seconds=30)
+        wait_for(lambda: state().get('ActiveState') == 'failed' and int(state().get('NRestarts', '0')) >= 5,
+                 'broken database reaches the native restart limit', seconds=60)
         before = state()
         assert before['ActiveState'] == 'failed', before
-        assert before['StartLimitBurst'] == '3', before
-        assert before['StartLimitIntervalUSec'] == 'infinity', before
+        assert before['StartLimitBurst'] == '5', before
+        assert before['StartLimitIntervalUSec'] == '10min', before
         time.sleep(6)
         after = state()
         assert after['NRestarts'] == before['NRestarts'], (before, after)

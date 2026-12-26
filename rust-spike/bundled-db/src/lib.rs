@@ -13,6 +13,7 @@ pub mod procs;
 #[path = "procs_windows.rs"]
 pub mod procs;
 pub mod secrets;
+pub mod stop_request;
 pub mod supervisor_lock;
 
 /// Database the app uses inside the private cluster.

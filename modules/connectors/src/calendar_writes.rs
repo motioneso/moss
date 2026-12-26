@@ -189,7 +189,10 @@ fn parse_guests(input: &Value) -> Result<Vec<String>> {
                         .is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.'))
             })
             .ok_or_else(|| Error::new(400, "guests must be valid email addresses"))?;
-        if !out.iter().any(|seen: &String| seen.eq_ignore_ascii_case(email)) {
+        if !out
+            .iter()
+            .any(|seen: &String| seen.eq_ignore_ascii_case(email))
+        {
             out.push(email.to_string());
         }
     }
@@ -524,7 +527,12 @@ pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
     if !guests.is_empty() {
         insert_params["sendUpdates"] = json!("all");
     }
-    let write = kv(host, "set", "connectors.write-calendar-insert", insert_params)?;
+    let write = kv(
+        host,
+        "set",
+        "connectors.write-calendar-insert",
+        insert_params,
+    )?;
     let mut out = json!({
         "created": false, "resolvedStart": iso(from), "resolvedEnd": iso(to),
         "shifted": at != start, "conflict": if at != start { "shifted" } else { "none" },
@@ -694,7 +702,12 @@ pub fn delete(host: &impl Host, input: &Value) -> Result<Value> {
     if has_guests {
         delete_params["sendUpdates"] = json!("all");
     }
-    let write = kv(host, "set", "connectors.write-calendar-delete", delete_params)?;
+    let write = kv(
+        host,
+        "set",
+        "connectors.write-calendar-delete",
+        delete_params,
+    )?;
     if write["result"] != "ok" {
         let (text, why) = google_failed(&write, "Couldn't delete the event — try again.");
         let text = if why == Some("denied") {
@@ -726,10 +739,11 @@ pub fn reschedule(host: &impl Host, input: &Value) -> Result<Value> {
             "eventRef, newStart and newEnd are required",
         ));
     };
-    let has_time_input =
-        input.get("newStart").is_some_and(|v| !v.is_null()) || input.get("newEnd").is_some_and(|v| !v.is_null());
+    let has_time_input = input.get("newStart").is_some_and(|v| !v.is_null())
+        || input.get("newEnd").is_some_and(|v| !v.is_null());
     let new_times = if has_time_input {
-        let (Some(start), Some(end)) = (instant(&input["newStart"]), instant(&input["newEnd"])) else {
+        let (Some(start), Some(end)) = (instant(&input["newStart"]), instant(&input["newEnd"]))
+        else {
             return Ok(fail(
                 "not_found",
                 "eventRef, newStart and newEnd are required",
@@ -872,13 +886,19 @@ pub fn reschedule(host: &impl Host, input: &Value) -> Result<Value> {
         changed.push(json!({"label":"Event end","before":event["endsAt"].as_str().unwrap_or(""),"after":iso(end)}));
     }
     if let Some(t) = new_title.as_deref() {
-        changed.push(json!({"label":"Title","before":event["title"].as_str().unwrap_or(""),"after":t}));
+        changed.push(
+            json!({"label":"Title","before":event["title"].as_str().unwrap_or(""),"after":t}),
+        );
     }
     if let Some(loc) = new_location.as_deref() {
-        changed.push(json!({"label":"Where","before":event["location"].as_str().unwrap_or(""),"after":loc}));
+        changed.push(
+            json!({"label":"Where","before":event["location"].as_str().unwrap_or(""),"after":loc}),
+        );
     }
     if let Some(desc) = new_description.as_deref() {
-        changed.push(json!({"label":"Notes","before":event["summary"].as_str().unwrap_or(""),"after":desc}));
+        changed.push(
+            json!({"label":"Notes","before":event["summary"].as_str().unwrap_or(""),"after":desc}),
+        );
     }
     Ok(json!({
         "ok": true,
@@ -1914,10 +1934,7 @@ mod tests {
                 params: Value,
             ) -> moss_module_sdk::Result<Value> {
                 if (port, operation, resource) == ("kv", "set", "connectors.write-calendar-patch") {
-                    self.0
-                        .effects
-                        .borrow_mut()
-                        .push((resource.into(), params));
+                    self.0.effects.borrow_mut().push((resource.into(), params));
                     return Ok(json!({"result": "ok", "eventId": "g-invite-1"}));
                 }
                 self.0.call(port, operation, resource, params)
