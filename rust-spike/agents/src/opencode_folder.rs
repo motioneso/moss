@@ -31,7 +31,7 @@ pub(crate) fn mark_installed(folder: &Path) -> std::io::Result<()> {
     }
     let content = json!({"packages": {"": {"dependencies": wanted(folder)}}});
 
-    // `create_new` refuses a link, so this never writes outside `folder`.
+    // `create_new` fails if the agent puts a link here first.
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -109,5 +109,19 @@ mod tests {
         );
         let lock = std::fs::read_to_string(folder.join(LOCK_FILE)).unwrap();
         assert!(lock.contains(PLUGIN));
+    }
+
+    #[test]
+    fn a_linked_package_file_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let (outside, folder) = (dir.path().join("theirs.json"), dir.path().join("opencode"));
+        std::fs::write(&outside, r#"{"dependencies":{"private-name":"1"}}"#).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        symlink(&outside, folder.join(PACKAGE_FILE)).unwrap();
+
+        mark_installed(&folder).unwrap();
+
+        let lock = std::fs::read_to_string(folder.join(LOCK_FILE)).unwrap();
+        assert!(!lock.contains("private-name"));
     }
 }
