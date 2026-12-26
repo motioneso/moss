@@ -75,8 +75,9 @@ Notes:
 - `run_one` renews the lease three times per lease. `Installer::run_job` never renews. It relies on
   the 30 second call ceiling staying under the 60 second lease.
 - Enqueue with a used key does nothing, even when the earlier row is `failed` or `cancelled`.
-- `Queue` reopens its Postgres connection (and checks the runtime role again) whenever its previous
-  connection closes or fails with a connection error, for both producer and worker handles.
+- `Queue` checks its Postgres connection before each use and opens a new one, with the role check, when
+  the old one does not answer within 10 seconds. No statement is sent twice. A connection lost in the
+  middle of a call fails that call, and an unfinished lease expires as usual.
 
 ### 1.2 Schedule row (`moss_queue.schedules`)
 
@@ -1919,6 +1920,6 @@ queue and tables. F-11-1 uses a stand-in agent program behind the real runner.
 
 | ID     | Was                                                                                   | Now                                                                   | Where                                                                                             | Tests                                                                                                                                                                                                      |
 | ------ | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F-04-3 | Every host job stopped until Moss restarted, once the database dropped one connection | The queue opens a new connection when the old one is gone             | `platform/jobs/src/lib.rs` `open_client`                                                          | `host-jobs` `host_queue_works_again_after_its_connection_drops`, `producer_and_worker_queues_deliver_jobs_after_connections_drop`                                                                          |
+| F-04-3 | Every host job stopped until Moss restarted, once the database dropped one connection | The queue opens a new connection when the old one is gone             | `platform/jobs/src/lib.rs` `connection`                                                           | `host-jobs` `host_queue_works_again_after_its_connection_drops`, `producer_and_worker_queues_deliver_jobs_after_connections_drop`                                                                          |
 | F-08-2 | A database that exited under a running server stayed down                             | The service starts it again, with a growing wait after repeated exits | `shell/launcher/src/database.rs` `DatabaseWatch`                                                  | `shell/launcher` `a_database_that_exits_under_a_running_server_is_started_again`, `a_restart_cut_off_by_stop_leaves_no_database_behind`                                                                    |
 | F-08-3 | The service started a server against a database that was not ready                    | `moss-db status` reports `ready`, and the service waits for it        | `bundled-db/src/cluster.rs` `readiness`, `shell/launcher/src/database.rs` `ensure_database_inner` | `bundled-db` `state_file_tracks_not_ready_until_marked_ready`, `shell/launcher` `ensure_database_waits_until_a_starting_supervisor_is_ready`, `ensure_database_restarts_after_a_stopping_supervisor_exits` |
