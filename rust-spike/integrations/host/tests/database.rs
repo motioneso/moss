@@ -507,3 +507,198 @@ fn deleting_the_account_removes_its_connections() {
         200
     );
 }
+
+#[test]
+#[ignore]
+fn connection_changes_commit_sort_and_prepare_jobs_in_the_same_transaction() {
+    let f = Fixture::new(false);
+    // Attach a dedicated standalone producer connection and kill only that backend so any
+    // post-commit enqueue through Integrations.queue fails while the pool stays healthy.
+    let app = f.rt.block_on(async {
+        let mut url = env("JS48_APP_URL");
+        url.push_str(if url.contains('?') { "&" } else { "?" });
+        url.push_str("application_name=integrations-dead-producer");
+        let dead_producer =
+            Arc::new(Queue::connect(&url, Role::Producer, queue_specs()).await.unwrap());
+        let killed: i64 = f
+            .root
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity \
+                 WHERE application_name = 'integrations-dead-producer' \
+                   AND pg_terminate_backend(pid)",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(killed, 1, "must terminate the standalone producer backend");
+        router(Arc::new(Integrations {
+            db: f.state.db.clone(),
+            cipher: f.state.cipher.clone(),
+            discoverer: f.state.discoverer.clone(),
+            model: f.state.model.clone(),
+            queue: Some(dead_producer),
+        }))
+    });
+    let call = |method: &str, path: &str, body: Option<Value>| -> (u16, Value) {
+        f.rt.block_on(async {
+            let mut request = Request::builder().method(method).uri(path);
+            let payload = match body {
+                Some(v) => {
+                    request = request.header("content-type", "application/json");
+                    v.to_string()
+                }
+                None => String::new(),
+            };
+            let mut request = request.body(Body::from(payload)).unwrap();
+            request
+                .extensions_mut()
+                .insert(AccessContext::new(f.a, "integrations-atomic"));
+            let response = app.clone().oneshot(request).await.unwrap();
+            let status = response.status().as_u16();
+            let text = String::from_utf8(
+                response
+                    .into_body()
+                    .collect()
+                    .await
+                    .unwrap()
+                    .to_bytes()
+                    .to_vec(),
+            )
+            .unwrap();
+            (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+        })
+    };
+    let jobs_for = |id: &str, kind: &str| -> i64 {
+        f.rt.block_on(async {
+            f.root
+                .query_one(
+                    "SELECT count(*) FROM moss_queue.jobs \
+                     WHERE queue = $1 AND payload->'params'->>'connectionId' = $2 AND state = 'pending'",
+                    &[&kind, &id],
+                )
+                .await
+                .unwrap()
+                .get(0)
+        })
+    };
+
+    let (status, body) = call(
+        "POST",
+        "/api/integrations",
+        Some(json!({"name": "atomic-sort", "kind": "mcp", "url": "http://127.0.0.1:9/mcp",
+            "credential": CREDENTIAL, "credentialPlacement": {"kind": "bearer"}})),
+    );
+    assert_eq!(status, 201, "{body}");
+    let id = body["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        jobs_for(&id, moss_integrations_host::manifest::SORT_QUEUE),
+        1,
+        "creating a connection must commit its sort job with the row"
+    );
+
+    let base = format!("/api/integrations/{id}");
+    let (s, _) = call("POST", &format!("{base}/refresh"), None);
+    assert_eq!(s, 200);
+    assert_eq!(
+        jobs_for(&id, moss_integrations_host::manifest::SORT_QUEUE),
+        2,
+        "refreshing a connection must commit its sort job with the updated tools"
+    );
+
+    let (s, _) = call(
+        "PATCH",
+        &base,
+        Some(json!({"classifierEnabled": true, "enabledTools": ["list_things"]})),
+    );
+    assert_eq!(s, 200);
+    assert_eq!(
+        jobs_for(&id, moss_integrations_host::manifest::SORT_QUEUE),
+        3,
+        "enabling the classifier must commit a sort job"
+    );
+    assert_eq!(
+        jobs_for(&id, moss_integrations_host::manifest::PREPARE_QUEUE),
+        1,
+        "changing enabled tools with the classifier on must commit a prepare job"
+    );
+}
+
+#[test]
+#[ignore]
+fn an_interrupted_sort_job_retries_after_its_lease_expires() {
+    let f = Fixture::new(false);
+    let id = f.create(f.a, "interrupted-sort");
+    f.rt.block_on(async {
+        let mut claimed = None;
+        for _ in 0..200 {
+            let Some(job) = f.worker.claim().await.unwrap() else {
+                break;
+            };
+            if job.metadata.params().and_then(|p| p["connectionId"].as_str()) == Some(id.as_str()) {
+                claimed = Some(job);
+                break;
+            }
+            f.worker.finish(&job, true).await.unwrap();
+        }
+        let job = claimed.expect("sort job for the new connection");
+        // Simulate Moss stopping while the sort job was running, then its lease expiring.
+        drop(job);
+        f.root
+            .execute(
+                "UPDATE moss_queue.jobs SET lease_until = now() - interval '1 second' \
+                 WHERE payload->'params'->>'connectionId' = $1 AND state = 'running'",
+                &[&id],
+            )
+            .await
+            .unwrap();
+        let jobs = SortJobs {
+            db: f.worker_db.clone(),
+            cipher: f.state.cipher.clone(),
+            model: f.model.clone(),
+            queue: None,
+        };
+        let mut ran = false;
+        for _ in 0..20 {
+            f.root
+                .execute(
+                    "UPDATE moss_queue.jobs SET run_at = now() - interval '1 second' \
+                     WHERE payload->'params'->>'connectionId' = $1 AND state = 'pending'",
+                    &[&id],
+                )
+                .await
+                .unwrap();
+            if f.worker.run_one(&jobs).await.unwrap() {
+                ran = true;
+            }
+            let state: String = f
+                .root
+                .query_one(
+                    "SELECT state FROM moss_queue.jobs WHERE payload->'params'->>'connectionId' = $1 \
+                     ORDER BY id LIMIT 1",
+                    &[&id],
+                )
+                .await
+                .unwrap()
+                .get(0);
+            if state == "completed" {
+                break;
+            }
+        }
+        assert!(ran, "the interrupted sort job must be claimed again");
+        let state: String = f
+            .root
+            .query_one(
+                "SELECT state FROM moss_queue.jobs WHERE payload->'params'->>'connectionId' = $1 \
+                 ORDER BY id LIMIT 1",
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(
+            state, "completed",
+            "an interrupted sort job must retry and complete instead of failing on lease expiry"
+        );
+    });
+}

@@ -13,7 +13,8 @@ const suites = [
   "chat_voice",
   "ring",
   "capture",
-  "devices"
+  "devices",
+  "state_machine_findings"
 ];
 const selected = process.env.MEETINGS_SUITE || process.env.MEETINGS_ONLY;
 if (selected && !suites.includes(selected)) throw new Error("Unknown Meetings test suite");
