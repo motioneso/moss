@@ -108,6 +108,11 @@ The job is saved in the transaction of the call, like every other one-off job, s
 `module-host/src/after_commit_jobs.rs` still holds jobs in memory until the commit, but only for a queue
 outside that database. The application does not use it.
 
+A job shares the transaction of the call, which is also the one the module's own queries use. Some host
+adapters, such as those of Connectors and Email, save on their own connection at once. When the call then
+fails, their rows stay and the job does not. The send mark of an email refresh therefore joins the transaction
+of the call (13.3). The others find their work again through a schedule, a job retry or a check for stalled runs.
+
 ### 1.4 Start-up warm-up gate (`Installer.warm`)
 
 States: `Some(set)` while modules compile, `None` when done or failed. Jobs are claimed only for
@@ -1036,9 +1041,13 @@ Queue states: `pending`, `running`, `completed`, `failed`. A job starts up to th
 because a tool counts as in use for 30 minutes after its last try. The lease is 30 minutes. One loop runs
 the jobs in order. A change to a connection and its job share one transaction, so a refused job fails the
 request and saves nothing. A sort job queues the preparation at its end and runs again if that fails. Asking
-for a sort or a preparation by hand saves no row and returns the refusal.
+for a sort or a preparation by hand saves no row and returns the refusal. Opening a connection also queues the
+tools that waited for a model. A refusal there is logged and the page still opens.
 
-At start-up the server queues a sort for every connection with a tool that was never sorted.
+The 31 minutes apply to every failed run, because a queue has one delay for all its retries.
+
+At start-up the server queues a sort for every connection with a tool that was never sorted. A refused one is
+logged and does not stop the others. A lost preparation is not looked for.
 
 ## 13. Connectors, email and calendar
 
@@ -1083,14 +1092,14 @@ States of both rows: `queued`, `running`, `succeeded`, `partial`, `failed`. An a
 | `completed_at` is set exactly in an end state     | table checks                 |
 | The parent ends only when every account has ended | `aggregate` under a row lock |
 
-| From (account)      | Event             | To                               | Guard                                        | Where        |
-| ------------------- | ----------------- | -------------------------------- | -------------------------------------------- | ------------ |
-| none                | start             | `queued`, `pending`              | no active refresh, else that one is returned | `refresh.rs` |
-| `queued`, `pending` | job queued        | `queued`, `dispatched`           | both states match                            | `refresh.rs` |
-| `queued`, `pending` | third queue error | `failed`                         | `queued`                                     | `refresh.rs` |
-| `queued`, `running` | job starts        | `running`                        | row locked and checked                       | `refresh.rs` |
-| `queued`, `running` | job ends          | `succeeded`, `partial`, `failed` | not ended                                    | `refresh.rs` |
-| `queued`, `running` | sweep             | `failed`                         | `dispatched`, refresh older than 15 minutes  | `refresh.rs` |
+| From (account)      | Event             | To                                         | Guard                                        | Where        |
+| ------------------- | ----------------- | ------------------------------------------ | -------------------------------------------- | ------------ |
+| none                | start             | `queued`, `pending`                        | no active refresh, else that one is returned | `refresh.rs` |
+| `queued`, `pending` | job queued        | `queued`, `dispatched`, saved with the job | both states match                            | `refresh.rs` |
+| `queued`, `pending` | third queue error | `failed`                                   | `queued`                                     | `refresh.rs` |
+| `queued`, `running` | job starts        | `running`                                  | row locked and checked                       | `refresh.rs` |
+| `queued`, `running` | job ends          | `succeeded`, `partial`, `failed`           | not ended                                    | `refresh.rs` |
+| `queued`, `running` | sweep             | `failed`                                   | `dispatched`, refresh older than 15 minutes  | `refresh.rs` |
 
 ### 13.4 Live mail watcher (`imap_idle.rs`, in memory, per account)
 
@@ -1367,7 +1376,7 @@ version, notes revision and transcript revision it saw.
 
 ### 15.6 Automatic summary (`app.meeting_stop_summaries.status`)
 
-States: `waiting`, `submitted`, `skipped`. Jobs are published after commit.
+States: `waiting`, `submitted`, `skipped`. A job is saved in the transaction of the call that needs it.
 
 | From      | Event                                             | To           | Guard                                     | Where                      |
 | --------- | ------------------------------------------------- | ------------ | ----------------------------------------- | -------------------------- |
@@ -1918,9 +1927,9 @@ queue and tables. F-11-1 uses a stand-in agent program behind the real runner.
 
 ### Fixed
 
-| Id     | What went wrong                                                                 | Fix                                                                                                   | Files                                                                                                           | Tests                                                                                                                                                                                                                                                                            |
-| ------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F-01-1 | A module job ran before the rows it needs were saved, and its work was lost     | The job is saved in the transaction of the call                                                       | `module-host/src/jobs.rs`, `transactional_database.rs`                                                          | `a_meal_gets_its_estimate_when_the_worker_starts_before_the_save_ends` (gate `test:rust-meals`), `a_retried_recording_is_transcribed_when_the_worker_starts_before_the_save_ends` (gate `test:rust-meetings`)                                                                    |
-| F-01-2 | A module job cut off by an update never ran again                               | A version change also rebinds `running` rows                                                          | `module-host/src/jobs.rs` `reconcile`                                                                           | `a_job_cut_off_by_an_update_runs_on_the_new_version` (gate `test:rust-module-host-database`)                                                                                                                                                                                     |
-| F-01-3 | A deferred job was lost when Moss stopped or the queue refused after the commit | The job is saved in the transaction of the call                                                       | `module-host/src/jobs.rs`, `application_extended.rs`                                                            | `a_deferred_job_commits_with_its_rows_even_when_the_producer_connection_is_broken` (gate `test:rust-module-host-database`)                                                                                                                                                       |
-| F-12-6 | Tools were never sorted or prepared after a refused or interrupted job          | The job is saved with the change and retries. Start-up queues a sort for connections that lost theirs | `integrations/host/src/routes.rs`, `jobs.rs`, `prepare_jobs.rs`, `manifest.rs`, `shell/app/src/integrations.rs` | `connection_changes_commit_sort_and_prepare_jobs_in_the_same_transaction`, `an_interrupted_sort_job_runs_again_and_sorts_its_tools`, `an_interrupted_preparation_runs_again`, `the_start_sweep_queues_a_sort_for_a_connection_that_lost_its_job` (gate `test:rust-integrations`) |
+| Id     | What went wrong                                                                 | Fix                                                                                                   | Files                                                                                                           | Tests                                                                                                                                                                                                                                                                                                                |
+| ------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F-01-1 | A module job ran before the rows it needs were saved, and its work was lost     | The job is saved in the transaction of the call                                                       | `module-host/src/jobs.rs`, `transactional_database.rs`                                                          | `a_meal_gets_its_estimate_when_the_worker_starts_before_the_save_ends` (gate `test:rust-meals`), `a_retried_recording_is_transcribed_when_the_worker_starts_before_the_save_ends` (gate `test:rust-meetings`)                                                                                                        |
+| F-01-2 | A module job cut off by an update never ran again                               | A version change also rebinds `running` rows                                                          | `module-host/src/jobs.rs` `reconcile`                                                                           | `a_job_cut_off_by_an_update_runs_on_the_new_version` (gate `test:rust-module-host-database`)                                                                                                                                                                                                                         |
+| F-01-3 | A deferred job was lost when Moss stopped or the queue refused after the commit | The job is saved in the transaction of the call                                                       | `module-host/src/jobs.rs`, `application_extended.rs`                                                            | `a_deferred_job_commits_with_its_rows_even_when_the_producer_connection_is_broken` (gate `test:rust-module-host-database`)                                                                                                                                                                                           |
+| F-12-6 | Tools were never sorted or prepared after a refused or interrupted job          | The job is saved with the change and retries. Start-up queues a sort for connections that lost theirs | `integrations/host/src/routes.rs`, `jobs.rs`, `prepare_jobs.rs`, `manifest.rs`, `shell/app/src/integrations.rs` | `connection_changes_commit_sort_and_prepare_jobs_in_the_same_transaction`, `an_interrupted_sort_job_runs_again_and_sorts_its_tools`, `an_interrupted_preparation_runs_again`, the same two for a model-ready job, `the_start_sweep_queues_a_sort_for_a_connection_that_lost_its_job` (gate `test:rust-integrations`) |
