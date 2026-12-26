@@ -77,7 +77,8 @@ impl Installer {
     }
 
     fn begin_change(&self, id: &str, snapshot: &str, target: Option<String>) -> Result<()> {
-        let before = self.catalog.load()?;
+        // A late save from an earlier change must land before this revision is recorded.
+        let before = self.catalog.load_settled()?;
         let now = Utc::now();
         let meta = Snapshot {
             module: id.into(),

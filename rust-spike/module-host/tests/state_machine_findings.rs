@@ -36,11 +36,16 @@ struct Catalog {
     /// A change the database is still saving after its client lost the connection.
     in_flight: Mutex<Option<State>>,
 }
-impl CatalogStore for Catalog {
-    fn load_settled(&self) -> Result<State> {
+impl Catalog {
+    fn finish_in_flight(&self) {
         if let Some(saved) = self.in_flight.lock().unwrap().take() {
             *self.state.lock().unwrap() = saved;
         }
+    }
+}
+impl CatalogStore for Catalog {
+    fn load_settled(&self) -> Result<State> {
+        self.finish_in_flight();
         self.load()
     }
     fn load(&self) -> Result<State> {
@@ -56,6 +61,7 @@ impl CatalogStore for Catalog {
             self.mode.store(DOWN, SeqCst);
             bail!("Catalog down");
         }
+        self.finish_in_flight();
         let mut state = self.state.lock().unwrap();
         ensure!(state.revision == expected, "Stale catalog");
         if self.mode.load(SeqCst) == COMMITS_LATE {
@@ -399,6 +405,45 @@ fn a_catalog_save_never_hides_an_unfinished_restore() {
     assert!(
         hidden.is_empty(),
         "The restore was never saved, so it must be undone: {hidden:#?}"
+    );
+}
+
+#[test]
+fn a_late_save_from_an_earlier_change_never_blocks_the_next_one() {
+    let mut wrong = Vec::new();
+    for restore in [false, true] {
+        let (data, registry) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let keys = common::Keys::new();
+        let f = installed(data.path(), registry.path(), &keys);
+        let (saved, live) = ready_to_restore(&f, data.path(), registry.path(), &keys);
+        let before = f.catalog.load().unwrap().revision;
+        f.catalog.mode.store(COMMITS_LATE, SeqCst);
+        assert!(f.installer.pin(&f.access, "sample.counter", None).is_err());
+        assert_eq!(f.catalog.load().unwrap().revision, before);
+
+        f.catalog.mode.store(WORKS, SeqCst);
+        let changed = if restore {
+            f.installer
+                .restore_snapshot(&f.access, &saved, "Sample counter", true)
+        } else {
+            f.installer
+                .remove(&f.access, "sample.counter", Some("Sample counter"))
+        };
+        assert_eq!(f.catalog.load().unwrap().revision, before + 1);
+        let refused = changed.is_err();
+        let data_kept = std::fs::read_to_string(&live).is_ok_and(|text| text == "live");
+        let recovered = f.installer.recover_lifecycle().is_ok();
+        let jobs_run = f.lifecycle.paused.lock().unwrap().is_empty();
+        if !(refused && data_kept && recovered && jobs_run) {
+            wrong.push(format!(
+                "restore {restore}: refused {refused}, data kept {data_kept}, \
+                 recovered {recovered}, jobs run {jobs_run}"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "Only the earlier save landed, so the next change must be undone: {wrong:#?}"
     );
 }
 
