@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "id": "goals",
   "name": "Goals",
-  "description": "Private long-running goals and evidence, with five chat tools under the host's approval rules and an active-goals data call for Today. The Today screen shows active goals. No memory sync jobs yet.",
+  "description": "Long-running goals with the evidence behind them, shown on Today.",
   "publisher": "Moss",
-  "version": "0.1.3",
+  "version": "0.1.6",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",
@@ -23,6 +23,16 @@
       "port": "tools",
       "operations": ["offer", "run"],
       "resources": ["goals.list", "goals.get", "goals.create", "goals.update", "goals.addEvidence"]
+    },
+    {
+      "port": "jobs",
+      "operations": ["enqueue-options", "enqueue-after-commit"],
+      "resources": ["goals-memory-sync"]
+    },
+    {
+      "port": "api",
+      "operations": ["call"],
+      "resources": ["memory"]
     }
   ],
   "database": {
@@ -46,40 +56,85 @@
     {
       "method": "GET",
       "path": "/goals",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List your goals"
+      }
     },
     {
       "method": "POST",
       "path": "/goals",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create goal"
+      }
     },
     {
       "method": "GET",
       "path": "/goals/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read goal details"
+      }
     },
     {
       "method": "PATCH",
       "path": "/goals/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update goal"
+      }
     },
     {
       "method": "POST",
       "path": "/goals/:id/evidence",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Add evidence to goal"
+      }
     },
     {
       "method": "GET",
       "path": "/goals/today",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Today goals focus"
+      }
     },
     {
       "method": "POST",
       "path": "/goals/tools/run",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "internal_transport"
+      }
     }
   ],
   "requires": {},
+  "optionalRequires": {
+    "memory": ">=0.1.0, <1.0.0"
+  },
+  "jobs": {
+    "goals-memory-sync": {
+      "goal-id": {
+        "kind": "id"
+      }
+    }
+  },
+  "jobRetries": {
+    "goals-memory-sync": 3
+  },
+  "jobRetryDelays": {
+    "goals-memory-sync": 60
+  },
+  "jobFailureNotices": ["goals-memory-sync"],
   "provides": {
     "prepareChatAction": "1.0.0"
   },
@@ -133,18 +188,23 @@
       "description": "Moss can read, create and change goals and add evidence. Ordinary changes run without a card unless you have chosen to approve them. Cards show the proposed values and completed changes show before and after values. Source labels and references are shown as proposed evidence values. Oversized approval cards are refused; long completed values are marked as truncated."
     },
     {
+      "id": "goals.memory-sync",
+      "description": "When a goal is changed or given evidence, Moss copies it into its memory in the background, with the outcome, status, priority, target, progress, blockers, next action and the ten newest evidence lines. An archived or removed goal is forgotten there. A failed copy is tried again up to three times, a minute apart at first. The goal keeps the kind of failure when a copy cannot be saved.",
+      "errors": []
+    },
+    {
       "id": "goals.today-data",
       "description": "The Today data call returns only the signed-in person’s active goals in priority order, newest first at equal priority. An empty list stays empty. The Today screen uses this call.",
       "errors": []
     },
     {
       "id": "goals.today-screen",
-      "description": "Today shows the signed-in person’s active goals under Focus and Long-term goals, with their target icon, priority and desired outcome, in the existing priority order. Completed and archived goals stay hidden. An empty list draws nothing. Loading is a quiet status line; a failed request offers Retry. This package screen has no editing or settings controls.",
+      "description": "Today shows the signed-in person’s active goals in a Long-term goals block, on the right of the page on a wide screen and below the day on a phone, with their desired outcome, in the existing priority order. A goal shows its priority only when it differs from the usual three. Completed and archived goals stay hidden. An empty list draws nothing. Loading shows a small ring; a failed request offers Try again. This package screen has no editing or settings controls.",
       "errors": [
         {
           "code": "goals-screen-request-failed",
           "class": "transient",
-          "description": "Your goals could not be loaded. Retry the request, or reload Today if the screen itself could not open."
+          "description": "Your goals could not be loaded. Choose Try again, or reload Today if the screen itself could not open."
         }
       ]
     }
@@ -319,5 +379,8 @@
         ]
       }
     }
+  },
+  "chatDefaults": {
+    "content": "own"
   }
 }

@@ -47,15 +47,15 @@ export const PATHS = {
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
 };
 
-export function sectionHead(number, title, meta) {
+export function sectionHead(title) {
   return h(
     "div",
-    { class: "jds-section-head" },
-    h("span", { class: "jds-section-head__number" }, number),
-    h("h2", { class: "jds-section-head__title" }, title),
-    meta ? h("span", { class: "jds-section-head__meta" }, meta) : null
+    { class: "jds-section-head jds-section-head--center jds-section-head--rule" },
+    h("h2", { class: "jds-section-head__title" }, title)
   );
 }
+
+export const loading = (text) => h("div", { class: "jds-load", role: "status" }, text);
 
 export function button(label, { variant = "primary", size = "md", iconPaths, ...rest } = {}) {
   const classes = ["jds-btn", `jds-btn--${variant}`, size !== "md" ? `jds-btn--${size}` : null];

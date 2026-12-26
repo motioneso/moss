@@ -232,7 +232,7 @@ describe("morning hero vertical rhythm (day mode only)", () => {
       '.today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__summary { margin-top: 18px; }'
     );
     expect(block).toContain(
-      '.today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__prepared { flex-wrap: wrap; gap: 12px; margin-top: 20px; }'
+      '.today-hero:is([data-mode="day"], [data-mode="evening"]) .today-hero__prepared { flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 20px; }'
     );
   });
 

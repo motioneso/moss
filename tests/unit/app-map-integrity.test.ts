@@ -21,13 +21,13 @@ describe("app-map integrity and truthfulness", () => {
   const lifecycleErrorStates = {
     "core.modules.lifecycle_unavailable": {
       file: "module_lifecycle.rs",
-      evidence: ["Change failed", "Snapshot unavailable."],
+      evidence: ["Change failed", "This snapshot is not available."],
       remediationRef: "core.modules.lifecycle_result",
       screenId: "rust-module-restore"
     },
     "core.modules.update_failed": {
       file: "module_update.rs",
-      evidence: ["Update failed", "This update is no longer available."],
+      evidence: ["Update failed", "This update is no longer available"],
       remediationRef: "core.modules.update_choice_refused",
       screenId: "rust-sign-in"
     }
@@ -35,7 +35,7 @@ describe("app-map integrity and truthfulness", () => {
   const trustErrorStates = {
     "core.modules.registry_unavailable": {
       file: "module_registries.rs",
-      evidence: ["Registries unavailable.", "Trust and add"],
+      evidence: ["Registries could not be loaded", "Trust and add"],
       remediationRef: "core.modules.registry_retry",
       screenId: "rust-module-registries"
     },
@@ -47,7 +47,7 @@ describe("app-map integrity and truthfulness", () => {
     },
     "core.modules.trust_unavailable": {
       file: "module_trust.rs",
-      evidence: ["Package details unavailable."],
+      evidence: ["Package details could not be loaded"],
       remediationRef: "core.modules.trust_retry",
       screenId: "rust-module-trust-details"
     },
@@ -63,7 +63,9 @@ describe("app-map integrity and truthfulness", () => {
       ...[
         "../../rust-spike/network/src/web.rs",
         "../../rust-spike/shell/app/src/main.rs",
+        "../../rust-spike/shell/app/src/shell_routes.rs",
         "../../rust-spike/shell/app/src/backups.rs",
+        "../../rust-spike/shell/app/src/data_export.rs",
         "../../rust-spike/shell/app/src/updates.rs"
       ].flatMap((file) => [
         ...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/\.route\(\s*"([^" ]+)"/g)
@@ -97,7 +99,8 @@ describe("app-map integrity and truthfulness", () => {
       "../../rust-spike/backup/src/bin/moss-docker-export.rs",
       "../../rust-spike/portability/src/installed_instances.rs",
       "../../rust-spike/update-switch/src/main.rs",
-      "../../rust-spike/update-switch/src/recovery.rs"
+      "../../rust-spike/update-switch/src/recovery.rs",
+      "../../rust-spike/safety-core/src/auth.rs"
     ].flatMap((file) =>
       [...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/"([a-z_]+)"/g)].map(
         (match) => match[1]
@@ -138,8 +141,25 @@ describe("app-map integrity and truthfulness", () => {
       "rust-modules-installed",
       "rust-modules-browse",
       "rust-module-detail",
+      "rust-ai-settings",
       "rust-sign-in",
       "rust-today",
+      "rust-briefing",
+      "rust-notifications",
+      "rust-agents",
+      "rust-agents-space",
+      "rust-agents-move",
+      "rust-settings",
+      "rust-profile",
+      "rust-appearance",
+      "rust-assistant",
+      "rust-alerts",
+      "rust-activity",
+      "rust-whats-new",
+      "rust-server-log",
+      "rust-people",
+      "rust-devices",
+      "rust-data-export",
       "rust-desktop-restore",
       "rust-docker-import",
       "rust-desktop-connect",
@@ -149,6 +169,7 @@ describe("app-map integrity and truthfulness", () => {
       "rust-desktop-updates"
     ]);
     expect(rustMap.settings.map((entry) => entry.id)).toEqual([
+      "rust-ai-model-choice",
       "rust-module-account-switch",
       "rust-module-server-controls",
       "rust-module-settings-cog",
@@ -171,6 +192,24 @@ describe("app-map integrity and truthfulness", () => {
       // Catalog failures are a UI state rather than an emitted HTTP error code.
       // Verify that state separately below; keep checking every wire error in Rust.
       if (entry.code === "core.modules.catalog_unavailable") continue;
+      // A failed first-start install is a banner and a log line, checked in its own test below.
+      if (entry.code === "core.modules.default_install_failed") continue;
+      if (entry.code === "core.notifications.unavailable") {
+        const reader = readFileSync(
+          new URL("../../rust-spike/shell/ui/src/notifications.rs", import.meta.url),
+          "utf8"
+        );
+        for (const message of [
+          "Notifications could not be loaded",
+          "Notifications could not be refreshed. ",
+          "This notification could not be marked read.",
+          "The notifications could not be marked read.",
+          "Try again"
+        ])
+          expect(reader).toContain(message);
+        expect(entry.remediationRef).toBe("rust-notifications-retry");
+        continue;
+      }
       if (entry.code && entry.code in installErrorStates) continue;
       if (entry.code && entry.code in lifecycleErrorStates) continue;
       if (entry.code && entry.code in trustErrorStates) continue;
@@ -235,9 +274,9 @@ describe("app-map integrity and truthfulness", () => {
       "utf8"
     );
     expect(catalogScreen).toContain(
-      'Some(Err(_)) => view!{<EmptyState title="Modules could not be read."'
+      'Some(Err(message)) => view!{<PaneHead title="Modules"/><EmptyState title="Modules could not be loaded" description=message'
     );
-    expect(catalogScreen).toMatch(/reload\.run\(\(\)\).*"Retry"/);
+    expect(catalogScreen).toMatch(/reload\.run\(\(\)\).*"Try again"/);
     expect(CORE_APP_ERRORS).toContainEqual(
       expect.objectContaining({
         code: "core.modules.catalog_unavailable",
@@ -252,6 +291,28 @@ describe("app-map integrity and truthfulness", () => {
         runtime: "rust",
         path: "/settings/modules"
       })
+    );
+  });
+
+  it("documents the failed first-start install state the server and screens really use", () => {
+    const sentence =
+      "Default modules could not be installed. Moss will try again; the server log has the reason.";
+    for (const file of ["app/src/modules.rs", "ui/src/frame.rs"]) {
+      const source = readFileSync(
+        new URL(`../../rust-spike/shell/${file}`, import.meta.url),
+        "utf8"
+      );
+      expect(source, file).toContain(sentence);
+    }
+    expect(CORE_APP_ERRORS).toContainEqual(
+      expect.objectContaining({
+        code: "core.modules.default_install_failed",
+        runtime: "rust",
+        remediationRef: "core.modules.check_default_install"
+      })
+    );
+    expect(CORE_APP_REMEDIATIONS).toContainEqual(
+      expect.objectContaining({ id: "core.modules.check_default_install", runtime: "rust" })
     );
   });
 
@@ -410,7 +471,9 @@ describe("app-map integrity and truthfulness", () => {
       ...webRoutes.map((r) => r.path),
       // Same runtime-contributed workshop route as above: invisible to this test's
       // static import but reachable in the app, so an error link there stays valid.
-      "/workshop"
+      "/workshop",
+      // The Briefings module declares this settings screen in its own manifest.
+      "/settings/briefings"
     ]);
     const validSectionPattern = /^\/settings\?section=([a-z0-9_-]+)(&module=([a-z0-9_-]+))?$/;
 

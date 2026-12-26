@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { taskFields, visibleTasks, quadrant, viewMode } from "./model.mjs";
+import { overviewFacts, taskFields, visibleTasks, quadrant, viewMode } from "./model.mjs";
 
 test("editing a title preserves saved instants, suggested state and exceptional recurrence", () => {
   const previous = {
@@ -124,4 +124,26 @@ test("saved-zone editing preserves untouched instants and writes selected days a
       day: "2-digit"
     }).format(new Date())
   );
+});
+
+test("the band states overdue and due-today counts in the account's zone", () => {
+  const now = new Date("2026-11-10T03:00:00Z");
+  const task = (dueAt, status = "todo", parentTaskId = null) => ({ dueAt, status, parentTaskId });
+  const facts = (tasks, zone = "America/Los_Angeles") => overviewFacts(tasks, now, zone);
+  assert.deepEqual(
+    facts([
+      task("2026-11-08T20:00:00Z"),
+      task("2026-11-09T20:00:00Z"),
+      task("2026-11-09T20:00:00Z"),
+      task("2026-11-08T20:00:00Z", "done"),
+      task("2026-11-08T20:00:00Z", "todo", "parent"),
+      task(null),
+      task(null, "suggested")
+    ]),
+    { headline: "1 overdue, 2 due today", detail: "4 open tasks, 1 suggested" }
+  );
+  // The same instant is already the next day in UTC.
+  assert.equal(facts([task("2026-11-09T20:00:00Z")], "UTC").headline, "1 overdue");
+  assert.deepEqual(facts([task(null)]), { headline: "1 open task", detail: "" });
+  assert.deepEqual(facts([]), { headline: "All clear", detail: "" });
 });

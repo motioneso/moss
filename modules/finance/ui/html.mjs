@@ -33,15 +33,17 @@ export const sectionHead = (title, meta = "", { rule = true } = {}) =>
 export const eyebrow = (text) =>
   `<span class="jds-eyebrow jds-eyebrow--strong">${esc(text)}</span>`;
 
-export const note = (variant, text) => `<p class="jds-note jds-note--${variant}">${esc(text)}</p>`;
+export const note = (variant, text) =>
+  `<p class="jds-hint${variant === "danger" || variant === "warning" ? " jds-hint--error" : ""}" role="${variant === "danger" ? "alert" : "status"}">${esc(text)}</p>`;
 
-export const emptyState = (title, body = "", actions = "") =>
-  `<div class="jds-empty"><div class="jds-empty__title">${esc(title)}</div>${body ? `<div class="jds-empty__sub">${esc(body)}</div>` : ""}${actions ? `<div class="jds-empty__actions">${actions}</div>` : ""}</div>`;
+/** `page` is for a screen with nothing else on it. */
+export const emptyState = (title, body = "", actions = "", page = false) =>
+  `<div class="jds-empty${page ? " jds-empty--page" : ""}"><div class="jds-empty__title">${esc(title)}</div>${body ? `<div class="jds-empty__sub">${esc(body)}</div>` : ""}${actions ? `<div class="jds-empty__actions">${actions}</div>` : ""}</div>`;
 
-export const loadingLine = (label) => `<p class="jds-hint" role="status">${esc(label)}…</p>`;
+export const loadingLine = (label) => `<div class="jds-load" role="status">${esc(label)}</div>`;
 
 export const errorState = (message, retry) =>
-  `<div class="jds-card jds-card--sunken" role="alert"><div class="fnm-state">${eyebrow("Something went wrong")}<p>${esc(message)}</p>${retry ?? ""}</div></div>`;
+  `<div class="jds-empty" role="alert"><div class="jds-empty__title">${esc(message)}</div>${retry ? `<div class="jds-empty__actions">${retry}</div>` : ""}</div>`;
 
 export const stepper = ({ label, prev, next, prevText, nextText }) =>
   `<div class="jds-stepper"><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="${prev}" aria-label="Previous period">${prevText ?? icons.prev()}</button><span class="jds-stepper__label" aria-live="polite">${esc(label)}</span><button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-act="${next}" aria-label="Next period">${nextText ?? icons.next()}</button></div>`;
@@ -54,14 +56,26 @@ export const segmented = (label, options, value) =>
     )
     .join("")}</div>`;
 
-export const masthead = ({ eyebrowText, title, aside = "", field = true }) =>
-  `<header class="jds-masthead${field ? " jds-masthead--field" : ""}"><div class="jds-masthead__row"><div class="jds-masthead__main"><p class="jds-masthead__eyebrow">${esc(eyebrowText)}</p><h1 class="jds-masthead__title">${title}</h1></div>${aside ? `<div class="jds-masthead__aside">${aside}</div>` : ""}</div></header>`;
+/** Underline tabs that switch the page's views, with the view's own actions on the same row. */
+export const tabBar = (label, options, value, actions = "") =>
+  `<div class="jds-tabbar"><nav class="jds-tabs__list" aria-label="${esc(label)}">${options
+    .map(
+      (o) =>
+        `<button type="button" class="jds-tabs__tab" data-act="${o.act}"${o.data ?? ""}${o.value === value ? ' aria-current="page"' : ""}>${o.label}</button>`
+    )
+    .join("")}</nav>${actions ? `<div class="jds-tabbar__actions">${actions}</div>` : ""}</div>`;
 
-export const statTile = ({ label, value, act, warn = false, extra = "" }) =>
-  `<button type="button" class="jds-stat-tile${warn ? " jds-stat-tile--warn" : ""}" data-act="${act}"${extra}><div class="jds-stat-tile__label">${esc(label)}<span class="jds-stat-tile__go" aria-hidden="true">›</span></div><div class="jds-stat-tile__value">${esc(value)}</div></button>`;
+/** On a phone the tab row scrolls, so bring the current tab into it after a redraw. */
+export function showCurrentTab(root) {
+  const tab = root.querySelector('.jds-tabs__tab[aria-current="page"]');
+  if (tab?.parentElement) tab.parentElement.scrollLeft = tab.offsetLeft - 48;
+}
+
+export const masthead = ({ eyebrowText = "", title, aside = "" }) =>
+  `<header class="jds-masthead jds-masthead--field jds-masthead--compact"><div class="jds-masthead__row"><div class="jds-masthead__main">${eyebrowText ? `<p class="jds-masthead__eyebrow">${esc(eyebrowText)}</p>` : ""}<h1 class="jds-masthead__title">${title}</h1></div>${aside ? `<div class="jds-masthead__aside">${aside}</div>` : ""}</div></header>`;
 
 export function dialogHtml({ title, body, footer = "", closeLabel = "Close" }) {
-  return `<div class="jds-dialog-scrim" data-scrim><div class="jds-dialog" tabindex="-1" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title">${esc(title)}</div><button type="button" class="jds-iconbtn" aria-label="${esc(closeLabel)}" data-act="dialog-close">×</button></div></div><div class="jds-dialog__body">${body}</div>${footer ? `<div class="jds-dialog__foot">${footer}</div>` : ""}</div></div>`;
+  return `<div class="jds-dialog-scrim" data-scrim><div class="jds-dialog" tabindex="-1" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title">${esc(title)}</div><button type="button" class="jds-iconbtn" aria-label="${esc(closeLabel)}" data-act="dialog-close"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></div><div class="jds-dialog__body">${body}</div>${footer ? `<div class="jds-dialog__foot">${footer}</div>` : ""}</div></div>`;
 }
 
 /** A random operation id. randomUUID needs https, and the app also loads over plain http. */

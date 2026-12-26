@@ -1,5 +1,9 @@
 # Web Research package
 
+## 0.1.2
+
+- The module list describes Web Research in one short line.
+
 ## 0.1.1
 
 - Offer validated search and public-page reading tools to chat. These read-only tools run without an approval card.

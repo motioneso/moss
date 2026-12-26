@@ -122,7 +122,7 @@ const PREVIEW_REJECTION_COPY = {
   redirected:
     "That site redirects somewhere else, so we can't add it. Try the address it sends you to.",
   invalid_input: "That doesn't look like a source we can check — try a homepage link.",
-  unreachable: "We couldn't reach that site. Check the address and try again.",
+  unreachable: "That site could not be reached. Check the address and try again.",
   not_https: "Only HTTPS links or bare domains are accepted.",
   blocked: "That site doesn't allow automatic access, so we can't add it.",
   rate_limited: REDDIT_RATE_LIMIT,
@@ -148,7 +148,7 @@ export function addSourceErrorMessage(error) {
     return "Adding sources needs a configured JSON-capable economy model.";
   }
   if (error.class === "transient") {
-    return "Source discovery is temporarily unavailable — try again shortly.";
+    return "Source discovery is temporarily unavailable. Try again shortly.";
   }
   return "This source could not be added.";
 }
@@ -168,40 +168,40 @@ export function describedTopicsGate(reason) {
     case "model-has-no-search":
       return {
         requirement: "Your chat model has no built-in search.",
-        href: "/settings?section=assistant",
-        linkLabel: "Pick a model under Your assistant, or ask an admin to add a Brave key"
+        href: "/settings/assistant",
+        linkLabel: "Pick another model"
       };
     case "native-disabled":
       return {
         requirement: "Built-in web search is switched off for this instance.",
-        href: "/settings?section=aiproviders",
-        linkLabel: "Turn it on or add a Brave key under AI providers"
+        href: "/settings/ai",
+        linkLabel: "Open AI settings"
       };
     case "no-key-no-native-model":
       return {
         requirement: "No web search is set up.",
-        href: "/settings?section=aiproviders",
-        linkLabel: "Add a model with built-in search or a Brave key under AI providers"
+        href: "/settings/ai",
+        linkLabel: "Open AI settings"
       };
     default:
       return {
         requirement: "Described topics need an AI model and web search.",
-        href: "/settings?section=aiproviders",
-        linkLabel: "Set it up in AI providers"
+        href: "/settings/ai",
+        linkLabel: "Open AI settings"
       };
   }
 }
 
 export const ADD_SOURCE_GATE = {
-  requirement: "Adding sources needs an AI model with structured output.",
-  href: "/settings?section=aiproviders",
-  linkLabel: "Set it up in AI providers"
+  requirement: "Adding sources needs an AI model.",
+  href: "/settings/ai",
+  linkLabel: "Open AI settings"
 };
 
 /** Words for a failed topic save. 422 and 503 are the route's own policy and availability answers. */
 export function topicErrorMessage(error) {
   if (error?.status === 422) return "That topic isn't allowed by the content policy.";
-  if (error?.status === 503) return "Topic checking is unavailable right now — try again shortly.";
+  if (error?.status === 503) return "Topic checking is unavailable right now. Try again shortly.";
   if (error?.status && error.message && error.message !== "News request failed")
     return error.message;
   return "Could not add that topic. Try again.";

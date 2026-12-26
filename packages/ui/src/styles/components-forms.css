@@ -14,6 +14,11 @@
   font-size: var(--text-xs);
   color: var(--text-subtle);
 }
+.jds-hint .jds-btn--link {
+  display: inline;
+  text-align: start;
+  white-space: normal;
+}
 .jds-hint--error,
 .jds-hint.jds-hint--error {
   color: var(--danger-fg);
@@ -24,6 +29,7 @@
 .jds-select {
   font-family: var(--font-sans);
   font-size: var(--text-md);
+  font-weight: var(--weight-regular);
   color: var(--text);
   background: var(--surface);
   border: var(--border-w) solid var(--border-strong);
@@ -72,7 +78,7 @@
    The wrap pulls left by the text inset and takes one line of height, so the value sits on the
    same line as the text beside it. */
 .jds-selectwrap--quiet {
-  margin-inline-start: calc(-1 * var(--space-2));
+  margin-inline-start: calc(-1 * (var(--space-2) + var(--border-w)));
   margin-block: calc((1lh - 32px) / 2);
 }
 .jds-selectwrap .jds-select.jds-select--quiet {
@@ -182,6 +188,7 @@
   font-weight: var(--weight-medium);
   color: var(--text-muted);
   border-radius: var(--radius-md);
+  white-space: nowrap;
 }
 .jds-segmented__opt:hover {
   color: var(--text);

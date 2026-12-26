@@ -1,5 +1,17 @@
 # Wellness package
 
+## 0.1.2
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+- Wellness opens with what is left today: doses, mood and streak.
+- The check-in, medication, export and settings screens have a new, tighter layout on desktop and phone.
+- The trends chart uses the full width of the screen.
+
+## Unreleased
+
+- Today shows a Wellness quick-actions rail: log a medication dose or save a mood check-in without leaving Today.
+- The rail's medication dialog has a Manage button, and the plus button is a real icon.
+
 ## 0.1.1
 
 - Offer validated Rust chat tools and approval cards where actions ask first.

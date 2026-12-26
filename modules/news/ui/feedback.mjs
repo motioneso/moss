@@ -1,10 +1,14 @@
-import { h, button, note, fill } from "./dom.mjs";
-import { failure, status } from "./parts.mjs";
+import { h, button, fill } from "./dom.mjs";
+import { failure, field, formActions, row, rows, section, status } from "./parts.mjs";
 
 const stamp = (iso, locale) => {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Date unavailable";
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    month: "short",
+    day: "numeric"
+  }).format(date);
 };
 
 /** The stories the person marked more or less like this. Hidden until there is something to manage. */
@@ -43,7 +47,7 @@ export function storyPreferences({ api, refreshOverview, locale }) {
       const { feedback } = await api.updateFeedback(item.id, reason);
       items = items.map((entry) => (entry.id === item.id ? feedback : entry));
       editingId = null;
-      notice = `Reason saved for ${headline(item)}.`;
+      notice = `Reason saved.`;
       void refreshOverview();
     } catch {
       rowError = { id: item.id, kind: "save" };
@@ -61,7 +65,7 @@ export function storyPreferences({ api, refreshOverview, locale }) {
     try {
       await api.removeFeedback(item.id);
       items = items.filter((entry) => entry.id !== item.id);
-      notice = `Preference removed for ${headline(item)}.`;
+      notice = `Preference removed.`;
       void refreshOverview();
     } catch {
       rowError = { id: item.id, kind: "remove" };
@@ -72,97 +76,86 @@ export function storyPreferences({ api, refreshOverview, locale }) {
 
   const headline = (item) => item.headline ?? "News story";
 
-  function row(item) {
+  function itemRow(item) {
     const mine = busy?.id === item.id;
     const less = item.kind === "less_like_this";
-    const editing = editingId === item.id;
-    return h(
-      "li",
-      { class: "nw-set__feedback-item" },
-      h(
-        "div",
-        {},
-        h("strong", {}, headline(item)),
-        h(
-          "div",
-          { class: "nw-set__item-meta" },
-          `${item.sourceLabel ?? "Unknown source"} · ${less ? "Less like this" : "More like this"}`
-        ),
-        h("div", { class: "nw-set__item-meta" }, stamp(item.updatedAt, locale))
-      ),
-      less && !editing ? h("div", { class: "nw-set__feedback-reason" }, item.reason ?? "") : null,
-      less && editing
-        ? h(
-            "form",
-            {
-              class: "nw-set__feedback-edit",
-              onSubmit: (event) => {
-                event.preventDefault();
-                void save(item);
-              }
-            },
-            h("label", { for: `news-feedback-${item.id}` }, "Reason"),
-            h("textarea", {
-              id: `news-feedback-${item.id}`,
-              maxlength: "500",
-              disabled: mine,
-              value: editText,
-              onInput: (event) => {
-                editText = event.target.value;
-              }
-            }),
-            h(
-              "div",
-              { class: "nw-set__addrow" },
-              button(mine ? "Saving reason…" : "Save reason", {
-                size: "sm",
-                type: "submit",
-                disabled: mine
-              }),
-              button("Cancel", {
-                variant: "quiet",
-                size: "sm",
-                disabled: mine,
-                onClick: () => {
-                  editingId = null;
-                  paint();
-                }
-              })
-            )
-          )
-        : null,
-      h(
-        "div",
-        { class: "nw-set__feedback-actions" },
-        less && !editing
-          ? button("Edit reason", {
-              variant: "secondary",
-              size: "sm",
-              disabled: mine,
-              onClick: () => {
-                notice = null;
-                rowError = null;
-                editingId = item.id;
-                editText = item.reason ?? "";
-                paint();
-              }
-            })
+    const editing = less && editingId === item.id;
+    const failed = rowError?.id === item.id ? rowError.kind : null;
+    return row({
+      title: headline(item),
+      detail: [
+        less ? "Less like this" : "More like this",
+        item.sourceLabel ?? "Unknown source",
+        stamp(item.updatedAt, locale)
+      ].join(" · "),
+      below: [
+        less && !editing && item.reason
+          ? h("span", { class: "jds-rows__detail" }, item.reason)
           : null,
-        button(mine && busy.kind === "remove" ? "Removing…" : "Remove", {
-          variant: "quiet",
-          size: "sm",
-          disabled: mine,
-          onClick: () => void remove(item)
-        })
-      ),
-      mine ? status(busy.kind === "save" ? "Saving reason…" : "Removing preference…") : null,
-      rowError?.id === item.id && rowError.kind === "save"
-        ? failure("Could not save that reason. Try again.")
-        : null,
-      rowError?.id === item.id && rowError.kind === "remove"
-        ? failure("Could not remove that preference. Try again.")
-        : null
-    );
+        editing
+          ? h(
+              "form",
+              {
+                class: "nw-form",
+                onSubmit: (event) => {
+                  event.preventDefault();
+                  void save(item);
+                }
+              },
+              field({
+                id: `news-feedback-${item.id}`,
+                label: "Reason",
+                value: editText,
+                multiline: true,
+                disabled: mine,
+                onInput: (value) => {
+                  editText = value;
+                }
+              }),
+              formActions(
+                button(mine ? "Saving" : "Save", { size: "sm", type: "submit", disabled: mine }),
+                button("Cancel", {
+                  variant: "quiet",
+                  size: "sm",
+                  disabled: mine,
+                  onClick: () => {
+                    editingId = null;
+                    paint();
+                  }
+                })
+              )
+            )
+          : null,
+        failed === "save" ? failure("That reason could not be saved. Try again.") : null,
+        failed === "remove" ? failure("That could not be removed. Try again.") : null
+      ],
+      actions: editing
+        ? []
+        : [
+            less
+              ? button("Edit", {
+                  variant: "quiet",
+                  size: "sm",
+                  "aria-label": `Edit the reason for ${headline(item)}`,
+                  disabled: mine,
+                  onClick: () => {
+                    notice = null;
+                    rowError = null;
+                    editingId = item.id;
+                    editText = item.reason ?? "";
+                    paint();
+                  }
+                })
+              : null,
+            button(mine && busy.kind === "remove" ? "Removing" : "Remove", {
+              variant: "quiet",
+              size: "sm",
+              "aria-label": `Remove the preference for ${headline(item)}`,
+              disabled: mine,
+              onClick: () => void remove(item)
+            })
+          ]
+    });
   }
 
   function paint() {
@@ -172,32 +165,21 @@ export function storyPreferences({ api, refreshOverview, locale }) {
     }
     fill(
       root,
-      h(
-        "section",
-        { class: "nw-set", "aria-label": "Story preferences" },
-        h(
-          "div",
-          { class: "nw-set__head" },
-          h("h2", { class: "jds-section-title" }, "Story preferences"),
-          h(
-            "p",
-            { class: "jds-section-sub" },
-            "What shapes your News: major stories about subjects you asked to see less of may still appear."
-          )
-        ),
-        notice ? status(notice) : null,
+      section(
+        "Story preferences",
+        null,
+        items.length > 0 ? rows(items.map(itemRow)) : null,
         loadFailed
-          ? note(
-              "Could not load your News feedback. ",
-              button("Retry feedback", {
-                variant: "quiet",
-                size: "sm",
+          ? failure(
+              "Story preferences could not be loaded. ",
+              button("Try again", {
+                variant: "link",
                 disabled: loading,
                 onClick: () => void load()
               })
             )
           : null,
-        h("ul", { class: "nw-set__list" }, items.map(row))
+        notice ? status(notice) : null
       )
     );
   }

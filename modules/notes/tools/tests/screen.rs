@@ -1,12 +1,13 @@
 #[test]
-fn connections_screen_uses_shared_controls_and_offers_sync_now() {
+fn notes_settings_screen_uses_shared_controls_and_offers_sync_now() {
     let page = moss_notes_checks::screen::render();
-    assert!(page.contains("Connections"));
+    assert!(page.contains("Notes settings · Moss"));
+    assert!(!page.contains("Connections"));
     for text in [
         "Notes folder",
-        "Choose a folder",
+        "Choose a notes folder",
         "Folder path",
-        "Link folder",
+        "Use this folder",
         "Unlink this folder?",
         "Your files are untouched.",
         "Sync now",

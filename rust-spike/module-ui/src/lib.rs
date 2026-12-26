@@ -6,6 +6,13 @@ mod controls;
 mod report;
 pub use controls::{DisclosureToggle, IconButton, Segmented};
 pub use report::{Dialog, PlanNote, ReportDialog, SectionHead};
+mod rows;
+pub use rows::{RowIndex, RowIndexItem};
+mod status;
+pub use status::{
+    ActionFailure, ActionProgress, ActionState, ActionStatus, ActionStore, StepState,
+    StoredActionStatus, ToastItem, Toasts,
+};
 #[derive(Clone, Copy, Default)]
 pub enum ButtonVariant {
     #[default]
@@ -83,9 +90,12 @@ pub fn FormLabel(#[prop(into)] control_id: String, children: Children) -> impl I
 pub fn EmptyState(
     #[prop(into)] title: String,
     #[prop(optional, into)] description: Option<String>,
+    /// Set when this is the whole page, not one part of it.
+    #[prop(optional)]
+    page: bool,
     #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
-    view! {<div class="jds-empty"><div class="jds-empty__title">{title}</div>{description.map(|text|view!{<div class="jds-empty__sub">{text}</div>})}{children.map(|actions|view!{<div class="jds-empty__actions">{actions()}</div>})}</div>}
+    view! {<div class="jds-empty" class=("jds-empty--page", page)><div class="jds-empty__title">{title}</div>{description.map(|text|view!{<div class="jds-empty__sub">{text}</div>})}{children.map(|actions|view!{<div class="jds-empty__actions">{actions()}</div>})}</div>}
 }
 #[component]
 pub fn Masthead(

@@ -1,10 +1,9 @@
 /** Pure rendering and range maths for the Backtrack settings screen. Server text is escaped here. */
+import { momentText } from "./guest-bridge.mjs";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
 const HOUR_MS = 60 * 60 * 1000;
-const INFO =
-  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>';
 
 export const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
@@ -14,18 +13,8 @@ export function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function formatReceived(iso, timeZone) {
-  const date = new Date(iso);
-  if (!iso || Number.isNaN(date.getTime())) return "Unknown";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone
-  });
-}
+export const formatReceived = (iso, timeZone, now = new Date()) =>
+  momentText(iso, { now, timeZone }) || "Unknown";
 
 /** [from, to) for the last hour. Days come from the server in the account's time zone. */
 export const lastHourRange = (now) => ({
@@ -52,26 +41,31 @@ export const formatDay = (fromIso, timeZone) =>
     timeZone
   });
 
-const head =
-  '<div class="pane__head"><h1 class="pane__title">Backtrack</h1><p class="pane__desc">Your day memory: the text Trail Marker read from your screen, kept in Moss.</p></div>';
-const note = (text, role = "status") =>
-  `<p class="set2-note" role="${role}">${INFO}<span>${esc(text)}</span></p>`;
-const button = (tone, label, act, extra = "") =>
-  `<button class="jds-btn jds-btn--${tone} jds-btn--sm" data-act="${act}"${extra}>${esc(label)}</button>`;
-const group = (title, desc, body, action = "") =>
-  `<section class="pane__card"><header class="pane__cardhead"><div class="pane__cardheadmain"><h2 class="pane__cardtitle">${esc(title)}</h2><div class="pane__carddesc">${esc(desc)}</div></div>${
-    action ? `<div class="pane__cardaction">${action}</div>` : ""
-  }</header><div class="pane__cardbody">${body}</div></section>`;
-const row = (name, desc, control, cls = "") =>
-  `<div class="set-row${cls ? ` ${cls}` : ""}"><div class="set-row__main"><div class="set-row__name">${esc(name)}</div>${
-    desc ? `<div class="set-row__desc">${esc(desc)}</div>` : ""
-  }</div><div class="set-row__control">${control}</div></div>`;
+const problem = (text) => `<p class="jds-hint jds-hint--error" role="alert">${esc(text)}</p>`;
+const hint = (text) => `<p class="jds-hint" role="status">${esc(text)}</p>`;
+const button = (tone, label, act, extra = "", size = " jds-btn--sm") =>
+  `<button type="button" class="jds-btn jds-btn--${tone}${size}" data-act="${act}"${extra}>${esc(label)}</button>`;
+const group = (title, body) =>
+  `<section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">${esc(title)}</h2></div>${body}</section>`;
+const row = (name, detail, control) =>
+  `<div class="jds-setting"><span class="jds-setting__label">${esc(name)}${
+    detail ? `<span class="jds-setting__detail">${esc(detail)}</span>` : ""
+  }</span><div class="jds-setting__control">${control}</div></div>`;
+const empty = (title, sub, action = "", role = "") =>
+  `<div class="jds-empty"${role ? ` role="${role}"` : ""}><div class="jds-empty__title">${esc(title)}</div>${
+    sub ? `<div class="jds-empty__sub">${esc(sub)}</div>` : ""
+  }${action ? `<div class="jds-empty__actions">${action}</div>` : ""}</div>`;
 
-export const loading = () => `${head}${note("Loading Backtrack…")}`;
+export const loading = () => `<div class="jds-load" role="status">Loading Backtrack</div>`;
 export const broken = () =>
-  `${head}${note("Could not load Backtrack.", "alert")}<div class="bt-actions">${button("secondary", "Try again", "retry")}</div>`;
+  empty(
+    "Backtrack could not be loaded",
+    "",
+    button("secondary", "Try again", "retry", "", ""),
+    "alert"
+  );
 export const noMac = () =>
-  `${head}<div class="jds-empty"><div class="jds-empty__title">No Mac is linked</div><div class="jds-empty__sub">Link Trail Marker for Mac, then turn Backtrack on in its Settings. Link it from Account settings.</div></div>`;
+  empty("No Mac is linked", "Link Trail Marker on your Mac, then turn Backtrack on there.");
 
 /** What each Delete button asks before it deletes. */
 export function confirmation(kind, data, range) {
@@ -104,60 +98,53 @@ export function confirmation(kind, data, range) {
   };
 }
 
-function confirmBox(confirming) {
+function confirmDialog(confirming) {
   if (!confirming) return "";
-  return `<div class="bt-confirm" role="alertdialog" aria-labelledby="bt-confirm-title" aria-describedby="bt-confirm-desc"><div class="bt-confirm__title" id="bt-confirm-title">${esc(
+  return `<div class="jds-dialog-scrim"><div class="jds-dialog bt-dialog" role="alertdialog" aria-modal="true" aria-labelledby="bt-confirm-title" aria-describedby="bt-confirm-desc"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title" id="bt-confirm-title">${esc(
     confirming.title
-  )}</div><div class="bt-confirm__desc" id="bt-confirm-desc">${esc(confirming.description)}</div><div class="bt-actions">${button(
-    "secondary",
-    "Cancel",
-    "cancel",
-    ' id="bt-cancel"'
-  )}${button("danger", confirming.action, "confirm")}</div></div>`;
+  )}</div></div></div><div class="jds-dialog__body"><p id="bt-confirm-desc">${esc(confirming.description)}</p></div><div class="jds-dialog__foot"><button type="button" class="jds-btn jds-btn--quiet" data-act="cancel" id="bt-cancel">Cancel</button><button type="button" class="jds-btn jds-btn--danger" data-act="confirm" id="bt-confirm">${esc(
+    confirming.action
+  )}</button></div></div></div>`;
+}
+
+function outcome(ui) {
+  if (ui.deleteFailed) return problem("That could not be deleted. Try again.");
+  if (!ui.result) return "";
+  return hint(
+    ui.result.deleted === 0
+      ? "Nothing was kept in that time"
+      : `Deleted ${plural(ui.result.deleted, "stored segment", "stored segments")}`
+  );
 }
 
 function deleteGroup(ui) {
   const off = ui.pending ? " disabled" : "";
   const dayOff = ui.pending || ui.tz.state !== "ready" ? " disabled" : "";
-  const buttons = `<span class="bt-actions">${button("secondary", "Last hour", "hour", off)}${button(
+  const badDay = daysBack(ui.tz.date, ui.day) === undefined ? " disabled" : dayOff;
+  const recent = `${button("secondary", "Last hour", "hour", off)}${button("secondary", "Today", "today", dayOff)}${button(
     "secondary",
-    "Today",
-    "today",
-    dayOff
-  )}${button("secondary", "Choose a day…", "choose", dayOff)}${button("danger", "Everything…", "all", off)}</span>`;
+    "Another day",
+    "choose",
+    `${dayOff} aria-expanded="${ui.choosingDay}"`
+  )}`;
   const dayRow = ui.choosingDay
     ? row(
-        "Delete one day",
-        "The day runs from midnight to midnight in your time zone.",
-        `<span class="bt-actions"><input type="date" class="jds-input" id="bt-day" aria-label="Day to delete" max="${esc(ui.tz.date ?? "")}" value="${esc(ui.day)}">${button(
-          "danger",
-          "Delete that day",
-          "day",
-          ui.pending || ui.tz.state !== "ready" || daysBack(ui.tz.date, ui.day) === undefined
-            ? " disabled"
-            : ""
-        )}</span>`,
-        "set-row--stack-narrow"
+        "Day to delete",
+        "",
+        `<input type="date" class="jds-input" id="bt-day" aria-label="Day to delete" max="${esc(ui.tz.date ?? "")}" value="${esc(ui.day)}">${button("danger", "Delete day", "day", badDay)}`
       )
     : "";
-  let result = "";
-  if (ui.result) {
-    result =
-      ui.result.deleted === 0
-        ? note("Nothing was kept in that time.")
-        : note(`Deleted ${plural(ui.result.deleted, "stored segment", "stored segments")}.`);
-  }
-  if (ui.deleteFailed) result = note("Could not delete. Try again.", "alert");
   const zone =
     ui.tz.state === "failed"
-      ? `${note("Could not load your time zone, so deleting by day is off.", "alert")}<div class="bt-actions">${button("secondary", "Try again", "retry-tz")}</div>`
+      ? row(
+          "Your time zone could not be loaded",
+          "Deleting by day is off",
+          button("secondary", "Try again", "retry-tz")
+        )
       : "";
   return group(
     "Delete",
-    "Deleting is permanent, and it works whether or not a Mac is linked.",
-    `${row("Delete recent history", "Removes what Backtrack kept in that time, for you only.", buttons, "set-row--stack-narrow")}${dayRow}${confirmBox(
-      ui.confirming
-    )}${result}${zone}`
+    `${row("Recent", "", recent)}${dayRow}${zone}${row("All history", "", button("danger", "Delete everything", "all", off))}${outcome(ui)}`
   );
 }
 
@@ -165,47 +152,35 @@ function deleteGroup(ui) {
 export function screen(data, ui) {
   const hasHistory = data.days > 0 || data.bytes > 0;
   if (data.storage === "off") {
-    return `${head}${note("Backtrack storage isn't available on this Moss yet. An admin has to turn it on.")}${
-      hasHistory
-        ? `${note("Text kept from an earlier time is still stored, and you can delete it here.")}${deleteGroup(ui)}`
-        : ""
-    }`;
+    const off = empty("Backtrack is not available", "An admin needs to turn its storage on.");
+    return hasHistory ? `${off}${deleteGroup(ui)}${confirmDialog(ui.confirming)}` : off;
   }
   if (data.macs === 0 && !hasHistory) return noMac();
-  const badge = `<span class="jds-badge jds-badge--${data.paused ? "amber" : "forest"}"><span class="jds-badge__dot"></span>${esc(
-    data.paused ? "Paused" : `On · ${plural(data.macs, "Mac", "Macs")}`
-  )}</span>`;
+  const state = data.macs === 0 ? "No Mac is linked" : `${plural(data.macs, "Mac", "Macs")} linked`;
   const sw = `<label class="jds-switch"><input type="checkbox" id="bt-recording" aria-label="Recording"${
     data.paused ? "" : " checked"
   }${ui.pausing ? " disabled" : ""}><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span></label>`;
   const recording = group(
     "Recording",
-    "Turning a Mac's recording on happens on that Mac, with its consent. This switch pauses Backtrack for every Mac.",
-    `${row(
-      "Recording",
-      data.paused ? "Paused from Moss: nothing new is stored." : "Moss stores what your Macs send.",
-      sw
-    )}${data.macs === 0 ? note("No Mac is linked. Link Trail Marker for Mac to record more.") : ""}${
-      ui.pauseFailed ? note("Could not change recording. Try again.", "alert") : ""
-    }`,
-    badge
+    `${row("Record from your Macs", data.paused ? `Paused, ${state}` : state, sw)}${
+      ui.pauseFailed ? problem("Recording could not be changed. Try again.") : ""
+    }`
   );
   const kept = group(
     "Kept",
-    "Backtrack keeps text for 37 days, plus up to one hourly run, then deletes it.",
-    `${row("Days kept", "", `<span>${esc(plural(data.days, "day", "days"))}</span>`)}${row(
-      "Stored",
+    `${row("Days", "Each day is deleted after 37 days", esc(plural(data.days, "day", "days")))}${row(
+      "Size",
       "",
-      `<span>${esc(formatBytes(data.bytes))}</span>`
+      esc(formatBytes(data.bytes))
     )}${
       data.lastReceivedAt
         ? row(
             "Last received",
             "",
-            `<span>${esc(formatReceived(data.lastReceivedAt, ui.tz.timezone ?? undefined))}</span>`
+            esc(formatReceived(data.lastReceivedAt, ui.tz.timezone ?? undefined, ui.now()))
           )
         : ""
     }`
   );
-  return `${head}${recording}${kept}${deleteGroup(ui)}`;
+  return `${recording}${kept}${deleteGroup(ui)}${confirmDialog(ui.confirming)}`;
 }

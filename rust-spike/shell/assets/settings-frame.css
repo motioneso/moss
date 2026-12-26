@@ -1,0 +1,360 @@
+/* Settings page layout. Colours and type come from the set2 nav pieces and the panes. */
+
+.settings-frame {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  min-height: 100%;
+}
+
+.settings-nav {
+  position: sticky;
+  top: var(--topbar-h);
+  align-self: start;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  height: calc(100dvh - var(--topbar-h));
+  overflow-y: auto;
+  padding: var(--page-top) var(--space-3) var(--space-6) var(--space-5);
+  border-right: 1px solid var(--border);
+
+  /* A shade at the edge shows there are more items above or below. */
+  background:
+    linear-gradient(var(--bg) 40%, transparent) top / 100% 48px local,
+    linear-gradient(transparent, var(--bg) 60%) bottom / 100% 48px local,
+    linear-gradient(var(--border), transparent) top / 100% 16px scroll,
+    linear-gradient(transparent, var(--border)) bottom / 100% 16px scroll;
+  background-repeat: no-repeat;
+}
+.you-failed {
+  color: var(--danger-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.settings-nav__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-nav__label {
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-2);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.settings-nav__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  scroll-margin-block: var(--space-8);
+  text-decoration: none;
+}
+
+.settings-nav__item .lbl {
+  flex: 1;
+}
+
+.settings-nav__chev {
+  display: none;
+  color: var(--text-faint);
+}
+
+.settings-pane {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: calc(960px + 2 * var(--page-gutter));
+}
+
+/* A module's settings page fills the pane under the shared title and scrolls by itself. */
+.settings-pane:has(> .settings-module) {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--topbar-h));
+}
+
+.settings-module {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.settings-module .module-screen {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+
+  /* The module page keeps this much room for a focus ring at its top. */
+  margin-top: calc(-1 * var(--space-1));
+}
+
+/* The title row every pane opens with. */
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: 36px;
+  margin-bottom: var(--space-5);
+}
+.pane-head__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.pane-head__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pane-head__back {
+  display: none;
+  flex: none;
+  margin-left: calc(-1 * var(--space-2));
+}
+.pane-head--sub .pane-head__back {
+  display: inline-flex;
+}
+.pane-head__actions > .jds-iconbtn:last-child {
+  margin-right: calc(-1 * var(--space-2));
+}
+.settings-module > .pane-head,
+.settings-pane > .pane-head {
+  box-sizing: content-box;
+  margin: 0;
+  padding: var(--page-top) var(--page-gutter) var(--space-5);
+}
+.settings-fragment {
+  padding: 0 var(--page-gutter) var(--space-8);
+}
+
+/* Several controls or a result line in one row stay at the right end. */
+.jds-setting__control--stack {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+.jds-setting__control--stack .jds-input,
+.jds-setting__control--stack .jds-selectwrap {
+  width: 300px;
+}
+.jds-setting__control--stack .jds-action-status {
+  margin-top: 0;
+}
+
+/* A tall control goes under its label at full width. */
+.jds-setting.you-wide {
+  flex-direction: column;
+  align-items: stretch;
+  padding: var(--space-3) 0;
+}
+.you-wide > .jds-setting__control {
+  align-items: stretch;
+}
+
+/* A name box and its Save fill the same width as the lists under them. */
+form.you-inline {
+  flex-wrap: nowrap;
+  width: 300px;
+  max-width: 100%;
+}
+form.you-inline .jds-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.you-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.you-task-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3) 0;
+}
+
+.you-task-color {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.you-task-color__input {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  cursor: pointer;
+}
+
+.you-task-color__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.you-task-color__label {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.you-task-color__value {
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.you-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.you-stack .jds-textarea {
+  width: 100%;
+}
+
+.you-told {
+  margin: 0;
+  max-width: 72ch;
+  padding: var(--space-3) 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+}
+
+.you-themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-3);
+  padding-block: var(--space-2) var(--space-3);
+}
+
+.you-theme {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Phone: the index is its own screen; a pane opens full width with a back arrow. */
+
+@media (max-width: 720px) {
+  .settings-frame {
+    display: block;
+  }
+
+  .settings-frame[data-view="pane"] .settings-nav,
+  .settings-frame[data-view="index"] .settings-pane {
+    display: none;
+  }
+
+  .settings-nav {
+    position: static;
+    height: auto;
+    overflow: visible;
+    border-right: 0;
+    background: none;
+    padding: var(--space-4);
+  }
+
+  .settings-nav__item {
+    min-height: 48px;
+    border-bottom: 1px solid var(--border-subtle);
+    border-radius: 0;
+  }
+
+  /* The phone index shows no open pane, so no item is marked current. */
+  .settings-frame[data-view="index"] .set2__navitem.is-active {
+    background: transparent;
+    border-color: transparent;
+    border-bottom-color: var(--border-subtle);
+    color: var(--text-muted);
+  }
+
+  .settings-frame[data-view="index"] .set2__navitem.is-active .ic {
+    color: var(--text-faint);
+  }
+
+  .settings-nav__chev {
+    display: inline-flex;
+  }
+
+  .pane-head {
+    flex-wrap: wrap;
+    margin-bottom: var(--space-4);
+  }
+  .pane-head__back {
+    display: inline-flex;
+  }
+  .settings-module > .pane-head,
+  .settings-pane > .pane-head {
+    padding-bottom: var(--space-4);
+  }
+
+  /* Wide controls go under their label; switches and small buttons stay on the line. */
+  .settings-pane .jds-setting:has(.jds-input, .jds-select, .jds-textarea, .jds-seg) {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--space-3) 0;
+  }
+  .settings-pane
+    .jds-setting:has(.jds-input, .jds-select, .jds-textarea, .jds-seg)
+    > .jds-setting__control {
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+  .settings-pane .jds-setting .jds-selectwrap,
+  .settings-pane .jds-setting__control--stack .jds-input {
+    width: 100%;
+  }
+  .settings-pane .jds-setting .jds-selectwrap + .jds-btn--quiet {
+    margin-left: calc(-1 * var(--btn-sm-inset));
+  }
+  .you-inline {
+    justify-content: flex-start;
+  }
+  .you-inline .jds-input {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
+  }
+
+  /* The model and its Save button share a line, with the refresh button under them. */
+  .settings-pane .jds-setting .ai-settings__model .jds-selectwrap {
+    flex: 1 1 60%;
+    width: auto;
+  }
+  .ai-settings__model > .jds-btn--quiet {
+    order: 1;
+    margin-right: auto;
+  }
+}

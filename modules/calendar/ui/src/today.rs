@@ -1,10 +1,10 @@
 //! Calendar owns Today’s saved plan and review actions.
 use crate::{
     model,
-    today_model::{self as plan, Item},
+    today_model::{self as plan, Item, Phase},
 };
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonVariant, DisclosureToggle, PlanNote, SectionHead};
+use moss_module_ui::{Button, ButtonSize, DisclosureToggle, SectionHead};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -163,106 +163,108 @@ pub fn Today() -> impl IntoView {
         });
     });
     view! {
-        <section class="jds-brief jds-brief--timeline" id="schedule" aria-busy=move||busy.get()>
-            <SectionHead title="Your day, laid out" />
+        <section id="schedule" class="today-day" aria-busy=move||busy.get()>
+            <SectionHead title="Your day">
+                <Show when=move||state.get().is_some_and(|s|s.count()>0)>
+                    <Button size=ButtonSize::Small on_click=open>{move||if state.get().is_some_and(|s|s.automatic) {"Adjust task blocks"} else {"Review task blocks"}}</Button>
+                </Show>
+            </SectionHead>
+            {move||open_failed.get().then(||view! {<p class="jds-hint jds-hint--error" role="alert">"Task blocks could not be opened. Try again."</p>})}
             <Show when=move||state.get().is_some() fallback=move|| {
-                if failed.get() {view! {<p class="cmd-empty" role="status" data-error-code="calendar_today_unavailable">"Your day plan couldn't load."</p><Button variant=ButtonVariant::Quiet disabled=busy on_click=Callback::new(move |_|refresh.run(()))>"Try again"</Button>}.into_any()}
-                else {view! {<p class="agenda-clear" role="status">"Gathering your day plan…"</p>}.into_any()}
-            }><LoadedToday state=state busy=busy on_open=open refresh=refresh /></Show>
-            {move||open_failed.get().then(||view! {<p class="cmd-empty" role="status">"Review couldn't open. Try again."</p>})}
+                if failed.get() {view! {<p class="jds-hint jds-hint--error" role="alert" data-error-code="calendar_today_unavailable">"Your day could not be loaded. "<button type="button" class="jds-btn jds-btn--link" disabled=busy on:click=move |_|refresh.run(())>"Try again"</button></p>}.into_any()}
+                else {view! {<div class="jds-load" role="status">"Loading your day"</div>}.into_any()}
+            }><LoadedToday state=state busy=busy refresh=refresh /></Show>
         </section>
         {move||review.get().then(||reader.get_value().map(|ctl|view! {<crate::today_review::Review ctl=ctl on_close=close />}))}
     }
 }
-// Keep the review trigger mounted when writes refresh the timeline, so the shared
-// dialog can restore focus to the same button after closing.
 #[component]
 fn LoadedToday(
     state: RwSignal<Option<Snapshot>>,
     busy: RwSignal<bool>,
-    on_open: Callback<leptos::ev::MouseEvent>,
     refresh: Callback<()>,
 ) -> impl IntoView {
     let snapshot = Signal::derive(move || state.get().expect("loaded Today"));
-    let count = Signal::derive(move || snapshot.get().count());
-    let proposed = Signal::derive(move || {
-        snapshot
-            .get()
-            .items()
-            .iter()
-            .any(|i| matches!(i.state, "proposed" | "pending"))
-    });
     let notice = Signal::derive(move || {
         match (
             snapshot.get().saved.is_none(),
             snapshot.get().events.is_none(),
         ) {
-            (true, true) => Some("Calendar and saved plan aren't available right now."),
-            (true, false) => Some("Saved plan unavailable; showing calendar events only"),
-            (false, true) => Some("Calendar isn't available right now; showing your saved plan."),
+            (true, true) => Some("Your calendar and saved plan could not be loaded."),
+            (true, false) => {
+                Some("Your saved plan could not be loaded. These are your calendar events.")
+            }
+            (false, true) => Some("Your calendar could not be loaded. This is your saved plan."),
             _ => None,
         }
     });
     view! {
-        <Show when=move||{count.get()>0 || notice.get().is_some()}>
-            <PlanNote>
-                <Show when=move||{count.get()>0}>
-                    <p class="tl-note__text"><strong>{move||if proposed.get() {"Your proposed plan."} else {"Your task blocks are on the calendar."}}</strong>" "
-                        {move||if proposed.get() {format!("{} task {} around your commitments.",count.get(),if count.get()==1 {"block fits"} else {"blocks fit"})} else {format!("{} can adjust its blocks when the day changes.",snapshot.get().name())}}
-                    </p>
-                </Show>
-                {move||notice.get().map(|text|view! {<p class="cmd-empty" role="status" data-error-code="calendar_today_unavailable">{text}</p>})}
-                <Show when=move||{count.get()>0}><Button on_click=on_open>{move||if snapshot.get().automatic {"Adjust task blocks"} else {"Review task blocks"}}</Button></Show>
-            </PlanNote>
-        </Show>
-        {move||notice.get().map(|_|view! {<Button variant=ButtonVariant::Quiet disabled=busy on_click=Callback::new(move |_|refresh.run(()))>"Try again"</Button>})}
-        {move||if snapshot.get().items().is_empty() {view! {<p class="cmd-empty">"Nothing on the schedule yet."</p>}.into_any()} else {view! {<Schedule snapshot=snapshot.get() />}.into_any()}}
+        {move||notice.get().map(|text|view! {<p class="today-day__notice jds-hint jds-hint--error" role="alert" data-error-code="calendar_today_unavailable">{text}" "<button type="button" class="jds-btn jds-btn--link" disabled=busy on:click=move |_|refresh.run(())>"Try again"</button></p>})}
+        {move||if !snapshot.get().items().is_empty() {
+            view! {<Schedule snapshot=snapshot.get() />}.into_any()
+        } else if notice.get().is_none() {
+            view! {<p class="jds-hint">"Nothing on the schedule"</p>}.into_any()
+        } else {
+            ().into_any()
+        }}
     }
 }
 #[component]
 fn Schedule(snapshot: Snapshot) -> impl IntoView {
     let rows = snapshot.items();
     let (gaps, closing) = plan::gaps(&rows);
-    let proposed = rows
-        .iter()
-        .any(|i| matches!(i.state, "proposed" | "pending"));
-    let name = snapshot.name();
     let zone = snapshot.zone();
     let twelve = snapshot.twelve();
+    let now = RwSignal::new(js_sys::Date::now() as i64);
+    if let Ok(clock) = set_interval_with_handle(
+        move || now.set(js_sys::Date::now() as i64),
+        std::time::Duration::from_secs(30),
+    ) {
+        on_cleanup(move || clock.clear());
+    }
+    let starts = StoredValue::new(rows.clone());
+    let next = Memo::new(move |_| starts.with_value(|rows| plan::next_start(rows, now.get())));
     view! {
-        <div class="tl-legend">
-            <span><i class="tl-legend__filled" aria-hidden="true"></i>{if proposed {"Proposed task".into()} else {format!("{name}-planned task")}}</span>
-            <span><i class="tl-legend__open" aria-hidden="true"></i>"Calendar commitment"</span>
-            {(!gaps.is_empty()).then(||view! {<span><i class="tl-legend__gap" aria-hidden="true"></i>"Open time"</span>})}
-        </div>
-        <div class="day-list">{rows.into_iter().map(|item| {
+        <ol class="jds-dayplan">{rows.into_iter().map(|item| {
             let gap=gaps.iter().find(|g|g.after==item.id);
-            view! {<TimelineRow item=item zone=zone twelve=twelve />
-                {gap.map(|gap|view! {<div class="tl-slot tl-slot--gap"><div class="day-ev__t tl-time">{plan::clock(gap.start,zone,twelve)}<small>{plan::clock(gap.end,zone,twelve)}</small></div><div class="tl-body">{gap.label}</div></div>})}
+            view! {<TimelineRow item=item zone=zone twelve=twelve now=now.into() next=next.into() />
+                {gap.map(|gap|view! {<li class="jds-dayplan__row jds-dayplan__row--gap" class:jds-dayplan__row--past={let end=gap.end;move||end<=now.get()}><div class="jds-dayplan__time">{plan::clock(gap.start,zone,twelve)}</div><div class="jds-dayplan__block">{gap.label}</div></li>})}
             }
-        }).collect_view()}</div>
-        {closing.map(|end|view! {<p class="tl-closing">{format!("The evening is open. No more commitments after {}.",plan::clock(end,zone,twelve))}</p>})}
+        }).collect_view()}</ol>
+        {closing.map(|end|view! {<p class="jds-dayplan__closing">{format!("Nothing after {}",plan::clock(end,zone,twelve))}</p>})}
     }
 }
 #[component]
-fn TimelineRow(item: Item, zone: chrono_tz::Tz, twelve: bool) -> impl IntoView {
+fn TimelineRow(
+    item: Item,
+    zone: chrono_tz::Tz,
+    twelve: bool,
+    now: Signal<i64>,
+    next: Signal<Option<i64>>,
+) -> impl IntoView {
+    let (start, end) = (item.start, item.end);
+    let phase = Memo::new(move |_| plan::phase(start, end, next.get(), now.get()));
     let event = item.state == "event";
-    view! {<div class=format!("{} tl-slot tl-slot--{}",if event {"day-ev"} else {"jds-task"},item.state) data-state=item.state>
-        <div class="day-ev__t tl-time">{item.start.map(|at|plan::clock(at,zone,twelve)).unwrap_or_else(||"No time yet".into())}<small>{item.end.map(|at|plan::clock(at,zone,twelve)).unwrap_or_default()}</small></div>
-        <div class="tl-body"><div class=if event {"tl-block"} else {"jds-task__main"}>
-            <div class=if event {"day-ev__title"} else if item.state=="completed" {"jds-task__title tl-done"} else {"jds-task__title"}>{item.title}</div>
-            <div class=if event {"day-ev__where"} else {"jds-task__meta"}>
-                <span class="tl-meta-len">{plan::length(item.minutes)}</span>
-                {(item.minutes.is_some_and(|m|m>0) && !event).then(||view! {<span class="tl-meta-divider" aria-hidden="true">"·"</span>})}
-                <span class="jds-task__source">{item.kind_label}</span>
-                {item.reason.map(|reason|view! {<span class="jds-task__source">{reason}</span>})}
-                <span class="jds-task__state">{if item.first_proposal {"Proposed"} else {item.label}}</span>
-                {item.flexible.then(||view! {<span class="jds-task__source">"Flexible"</span>})}
-                {item.unavailable.then(||view! {<span class="jds-task__source">"Task no longer visible"</span>})}
-                {item.location.map(|location|view! {<span>{format!(" · {location}")}</span>})}
+    let length = plan::length(item.minutes);
+    view! {<li class=format!("jds-dayplan__row jds-dayplan__row--{}",item.state) data-state=item.state class:jds-dayplan__row--past=move||phase.get()==Phase::Past class:jds-dayplan__row--now=move||phase.get()==Phase::Now>
+        <div class="jds-dayplan__time">{item.start.map(|at|plan::clock(at,zone,twelve)).unwrap_or_else(||if item.all_day {"All day"} else {"No time"}.into())}<small>{item.end.map(|at|plan::clock(at,zone,twelve)).unwrap_or_default()}</small></div>
+        <div class="jds-dayplan__block">
+            <div class="jds-dayplan__title">{item.title}{move||match phase.get() {
+                Phase::Now=>Some("Now"),
+                Phase::Next=>Some("Next"),
+                _=>None,
+            }.map(|word|view! {<span class="jds-dayplan__mark">{word}</span>})}</div>
+            <div class="jds-dayplan__meta">
+                {(!length.is_empty()).then(||view! {<span>{length}</span>})}
+                {item.location.map(|location|view! {<span>{location}</span>})}
+                {(!event).then(||view! {<span>{item.kind_label}</span>})}
+                {item.reason.map(|reason|view! {<span>{reason}</span>})}
+                {(!event).then(||view! {<span>{if item.first_proposal {"Proposed"} else {item.label}}</span>})}
+                {item.flexible.then(||view! {<span>"Flexible"</span>})}
+                {item.unavailable.then(||view! {<span>"Task no longer visible"</span>})}
             </div>
-        </div></div>
-    </div>}
+        </div>
+    </li>}
 }
 #[component]
 pub(crate) fn ReviewSchedule(snapshot: Signal<Snapshot>) -> impl IntoView {
@@ -284,7 +286,7 @@ pub(crate) fn ReviewSchedule(snapshot: Signal<Snapshot>) -> impl IntoView {
                         <section class="jds-brief brief-snapshot"><div class="day-list">{move||snapshot.get().items().into_iter().map(|item| {
                             let caption=if item.first_proposal {"Proposed"} else if item.state=="committed" {"On calendar"} else if item.state=="event" {"Calendar"} else {item.label};
                             view! {<div class=if item.state=="event" {"day-ev brief-snapshot__row"} else {"jds-task brief-snapshot__row brief-snapshot__row--task"} data-state=item.state>
-                                <span class="brief-snapshot__time">{item.start.map(|s|plan::clock(s,zone,twelve)).unwrap_or_else(||"No time yet".into())}</span>
+                                <span class="brief-snapshot__time">{item.start.map(|s|plan::clock(s,zone,twelve)).unwrap_or_else(||if item.all_day {"All day"} else {"No time yet"}.into())}</span>
                                 <div class="brief-snapshot__main"><span class="jds-task__title">{item.title}</span><small class="jds-task__state">{format!("{}{caption}{}",item.end.map(|e|format!("{} · ",plan::clock(e,zone,twelve))).unwrap_or_default(),if item.unavailable {" · Task no longer visible"} else {""})}</small></div>
                             </div>}
                         }).collect_view()}</div></section>

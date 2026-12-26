@@ -21,7 +21,13 @@ fn approval_card_keeps_every_typescript_class() {
     // Summary shares a conditional class attribute in the port.
     let conditional = classes(rust, "{ \"");
     let actual: BTreeSet<_> = actual.union(&conditional).cloned().collect();
-    let missing: Vec<_> = expected.difference(&actual).collect();
+    // Rust lists the recipient and subject with the card's other details, above the message.
+    let listed_above =
+        ["meta", "row", "label", "value"].map(|part| format!("action-request-preview__{part}"));
+    let missing: Vec<_> = expected
+        .difference(&actual)
+        .filter(|class| !listed_above.contains(class))
+        .collect();
     assert!(
         missing.is_empty(),
         "TypeScript card classes missing from Rust: {missing:?}"

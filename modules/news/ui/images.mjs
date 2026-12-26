@@ -3,12 +3,22 @@
 
 const MAX_AT_ONCE = 4;
 
-export function createImages(api, { onSettled = () => {}, onFail = () => {} } = {}) {
+export function createImages(
+  api,
+  { onSettled = () => {}, onFail = () => {}, retryMs = 1500 } = {}
+) {
   const cache = new Map();
   const failed = new Set();
   const waiting = [];
   const loading = new Set();
   let active = 0;
+
+  // A busy server can drop one request, so a picture gets a second try.
+  const load = (url) =>
+    api
+      .picture(url)
+      .catch(() => new Promise((next) => setTimeout(next, retryMs)))
+      .then((dataUrl) => dataUrl ?? api.picture(url));
 
   function apply(root, url, dataUrl) {
     for (const img of root.querySelectorAll("img[data-img]")) {
@@ -22,8 +32,7 @@ export function createImages(api, { onSettled = () => {}, onFail = () => {} } = 
     while (active < MAX_AT_ONCE && waiting.length > 0) {
       const url = waiting.shift();
       active += 1;
-      api
-        .picture(url)
+      load(url)
         .then((dataUrl) => {
           cache.set(url, dataUrl);
           apply(root, url, dataUrl);

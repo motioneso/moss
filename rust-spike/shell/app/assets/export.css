@@ -1,0 +1,7 @@
+/* Layout only; controls, surfaces and typography come from the Rust shell's app.css. */
+.export-page [hidden] {
+  display: none;
+}
+.export-page #status {
+  margin: var(--space-2) 0 0;
+}

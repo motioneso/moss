@@ -1,5 +1,27 @@
 # Tasks package changes
 
+## 0.1.13
+
+- The Tasks screen opens with what is overdue and due today, keeps lists in an index beside the tasks, and gathers the rarer filters under one Filter button.
+- A task opens on one page with its details in a side column, and lists and tags are edited in place.
+- Task settings have their own page, `/settings/tasks`, inside the settings frame.
+
+## 0.1.12
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
+## 0.1.11
+
+- Request the same execution budget as the other data-heavy shipped modules. Reading forty saved tasks exhausted the old default and returned an empty HTTP 400. Existing backups retain their installed Tasks version; update that package to receive the new budget.
+
+## 0.1.10
+
+- Add the public `createCalendarTask` call. It makes one open task from a calendar signal and returns the existing one when the same signal asks again, so a repeated briefing never doubles the task.
+
+## 0.1.9
+
+- Add the public `listDriftTasks` call. It rolls the caller's recurring series forward, then returns the caller's overdue and at-risk tasks (id, title, priority, due time, do time, effort) so the proactive scan can raise Today cards. It reads only the caller's own tasks.
+
 ## 0.1.8
 
 - Required modules are installed automatically after owner setup on a fresh native installation.

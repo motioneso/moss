@@ -2,14 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  writeFileSync
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -218,7 +211,7 @@ try {
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("Garden planner");
     await page.getByLabel("Search", { exact: true }).fill("nothing-matches-js418");
-    await expect(page.getByText("No modules match.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No modules match", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(rows).toHaveCount(2);
     await page.getByLabel("Source", { exact: true }).selectOption("community-fixture");
@@ -239,7 +232,7 @@ try {
     const page = await context.newPage();
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
     await page.goto(`${origin}/not-yet-built-js418`);
-    await expect(page.getByText("Not built in the Rust app yet", { exact: true })).toBeVisible({
+    await expect(page.getByText("Not available yet", { exact: true })).toBeVisible({
       timeout: 60_000
     });
     await expect(page.getByText("Module settings unavailable.", { exact: true })).toHaveCount(0);
@@ -348,7 +341,7 @@ try {
     console.log(
       `PASS ${role} ${width}: shell navigation, filters/no-results, own switch reload, screenshot paging, settings cog, overflow`
     );
-    // Slow the real transport, then remove real source configuration for the error path.
+    // Slow the real transport, then corrupt real source configuration for the error path.
     const cdp = await context.newCDPSession(page);
     await cdp.send("Network.enable");
     await cdp.send("Network.emulateNetworkConditions", {
@@ -358,7 +351,7 @@ try {
       uploadThroughput: -1
     });
     await page.goto(`${origin}/settings/modules?view=browse`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Checking registries…", { exact: true })).toBeVisible();
+    await expect(page.getByText("Checking registries", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Browse", exact: true })).toBeVisible({
       timeout: 60_000
     });
@@ -369,7 +362,8 @@ try {
       uploadThroughput: -1
     });
     const config = join(instance, "registry.json");
-    renameSync(config, config + ".held");
+    const held = readFileSync(config);
+    writeFileSync(config, "not json");
     try {
       await page.goto(`${origin}/settings/modules`);
       await expect(
@@ -382,7 +376,7 @@ try {
       ).toBeVisible();
       await page.screenshot({ path: join(out, `${role}-${width}-error.png`), fullPage: true });
     } finally {
-      renameSync(config + ".held", config);
+      writeFileSync(config, held);
     }
     await cdp.send("Network.emulateNetworkConditions", {
       offline: true,
@@ -390,8 +384,8 @@ try {
       downloadThroughput: -1,
       uploadThroughput: -1
     });
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await expect(page.getByText("Modules could not be read.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(page.getByText("Modules could not be loaded", { exact: true })).toBeVisible();
     await page.screenshot({
       path: join(out, `${role}-${width}-transport-error.png`),
       fullPage: true
@@ -402,7 +396,7 @@ try {
       downloadThroughput: -1,
       uploadThroughput: -1
     });
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(
       page.getByRole("checkbox", { name: "Notes on for you", exact: true }).locator("..")
     ).toBeVisible({ timeout: 60_000 });

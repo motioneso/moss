@@ -38,5 +38,5 @@ pub fn TabLink(
     #[prop(into, default=false.into())] active: Signal<bool>,
     children: Children,
 ) -> impl IntoView {
-    view! {<a class="jds-tab" href=href aria-current=move ||active.get().then_some("page")>{children()}</a>}
+    view! {<a class="jds-tabs__tab" href=href aria-current=move ||active.get().then_some("page")>{children()}</a>}
 }

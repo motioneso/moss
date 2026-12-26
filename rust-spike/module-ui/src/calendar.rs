@@ -29,7 +29,7 @@ pub fn EventChip(
         }
     );
     view! {<button type="button" data-cal-focus=focus_key class=format!("cal-ev {variant}") style=style on:click=move |_| on_pick.run(())>
-        <span class="cal-ev__bar"></span><span class="cal-ev__body"><span class="cal-ev__title">
+        <span class="cal-ev__body"><span class="cal-ev__title">
             {block.then(||view!{<span class="cal-ev__hold"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M3 12h6m6 0h6"/></svg></span>})}
             <span class="cal-ev__titletext">{title}</span></span>
             {(!hide_time && !time.is_empty()).then(||view!{<span class="cal-ev__meta">{time}</span>})}
@@ -100,12 +100,12 @@ pub fn PeekPanel(on_close: Callback<()>, children: Children) -> impl IntoView {
                 }
             }
         }>
-        <super::Button variant=super::ButtonVariant::Quiet on_click=Callback::new(move |_| {
+        <button type="button" class="cal-peek__x" aria-label="Close" on:click=move |_| {
             #[cfg(target_arch = "wasm32")]
             if let Some(element)=dialog.get() {element.close();}
             #[cfg(not(target_arch = "wasm32"))]
             on_close.run(());
-        })>"Close"</super::Button>
+        }><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         {children()}
     </dialog>}
 }

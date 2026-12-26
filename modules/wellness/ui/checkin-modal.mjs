@@ -1,4 +1,4 @@
-// The check-in dialog: pick a feeling, sensations, strength and a note.
+// The check-in dialog: the feelings wheel beside the questions it leads to.
 import {
   EMOTIONS,
   MOOD_BAND_LABELS,
@@ -8,7 +8,7 @@ import {
   moodBand,
   moodIndex
 } from "./core.mjs";
-import { button, dialogHtml, esc, radioCards, signed } from "./html.mjs";
+import { button, chip, choices, dialogHtml, esc, signed } from "./html.mjs";
 
 function pol(cx, cy, r, deg) {
   const a = ((deg - 90) * Math.PI) / 180;
@@ -23,24 +23,21 @@ function sector(cx, cy, ri, ro, a0, a1) {
   return `M${x0o} ${y0o} A${ro} ${ro} 0 ${large} 1 ${x1o} ${y1o} L${x1i} ${y1i} A${ri} ${ri} 0 ${large} 0 ${x0i} ${y0i} Z`;
 }
 
+const CORES = EMOTIONS.map((e) => ({ value: e.core, label: coreLabel(e.core) }));
+
+/** The wheel on a wide screen and the same six feelings as chips on a phone. CSS shows one. */
 export function dial(value) {
-  const [cx, cy, ri, ro, pad] = [150, 150, 92, 130, 2.4];
+  const [cx, cy, ri, ro, pad] = [150, 150, 88, 140, 1.6];
   const n = EMOTIONS.length;
   const segs = EMOTIONS.map((e, i) => {
     const a0 = i * (360 / n) + pad;
     const a1 = (i + 1) * (360 / n) - pad;
     const [lx, ly] = pol(cx, cy, (ri + ro) / 2, (a0 + a1) / 2);
     const on = value === e.core;
-    return `<g class="wl-dial__seg" data-act="pick-core" data-core="${e.core}" style="cursor:pointer"><path d="${sector(cx, cy, ri, ro, a0, a1)}" fill="var(--wellness-${e.core}-${on ? "tint" : "soft"})" stroke="var(--surface)" stroke-width="2.5"/>${on ? `<path d="${sector(cx, cy, ro + 3, ro + 5, a0, a1)}" fill="var(--wellness-${e.core}-tint)"/>` : ""}<text x="${lx}" y="${ly + 3.5}" text-anchor="middle" font-size="11" font-family="inherit" style="fill:var(--wellness-${e.core}-${on ? "on-tint" : "ink"});user-select:none;pointer-events:none">${coreLabel(e.core)}</text></g>`;
+    return `<g class="wl-wheel__seg${on ? " is-on" : ""}" role="radio" tabindex="0" aria-checked="${on}" aria-label="${coreLabel(e.core)}" data-act="pick-core" data-core="${e.core}" style="${emoVars(e.core)};--em-on:var(--wellness-${e.core}-on-tint)"><path d="${sector(cx, cy, ri, ro, a0, a1)}"/><text x="${lx}" y="${ly + 4.5}" text-anchor="middle">${coreLabel(e.core)}</text></g>`;
   }).join("");
-  return `<div class="wl-dial" aria-hidden="true"><svg aria-hidden="true" focusable="false" viewBox="0 0 300 300" class="wl-dial__svg" style="width:100%;max-width:300px;height:auto;aspect-ratio:1">${segs}</svg>
-    <div class="wl-dial__hub"><span style="font-size:11px;color:var(--text-subtle);display:block">${value ? "Feeling" : "Choose"}</span><span style="font-size:15px;font-weight:600;color:var(--text)">${value ? coreLabel(value) : "How do you feel?"}</span></div></div>
-    <div class="wl-emotion-choices">${radioCards(
-      "checkin-core",
-      "Core emotion",
-      EMOTIONS.map((e) => ({ value: e.core, label: coreLabel(e.core) })),
-      value
-    )}</div>`;
+  return `<div class="wl-wheel" role="radiogroup" aria-label="Core feeling"><svg viewBox="0 0 300 300">${segs}</svg><div class="wl-wheel__hub" aria-hidden="true">${value ? coreLabel(value) : "How do<br>you feel?"}</div></div>
+    ${choices("checkin-core", "Core feeling", CORES, value, { vars: emoVars, className: "wl-choices--cores" })}`;
 }
 
 export function searchHits(query) {
@@ -69,50 +66,43 @@ export const orderedSensations = (emotion, feeling) => {
   return out;
 };
 
+const question = (text, end = "", attrs = "") =>
+  `<div class="wl-question"><h3${attrs}>${text}</h3>${end ? `<span>${end}</span>` : ""}</div>`;
+
 function detailFields(m) {
   const v = moodIndex(m.emotion, m.intensity);
   const chips = orderedSensations(m.emotion, m.feeling)
-    .map((s) => {
-      const on = m.sensations.includes(s);
-      return `<button type="button" class="jds-btn jds-btn--chip jds-btn--sm${on ? " jds-btn--active" : ""}" aria-pressed="${on}" data-act="sensation" data-value="${esc(s)}">${esc(s)}</button>`;
-    })
+    .map((s) => chip(s, m.sensations.includes(s), "sensation", { value: s }))
     .join("");
-  return `<div style="${emoVars(m.emotion)}"><h3 tabindex="-1" class="wl-q" style="margin-top:4px" data-reveal>Where do you feel it?</h3>
-    <div class="wl-qsub">Body sensations that come with &ldquo;${esc(m.feeling)}.&rdquo; Pick any that fit — or none.</div>
-    <div class="wl-chipwrap">${chips}</div>
-    <div class="wl-q" style="margin-top:22px">How strong is it?</div><div class="wl-qsub">This sets where the day lands on your mood trend.</div>
-    ${radioCards(
+  return `<div class="wl-step">${question("Where do you feel it?", "", ' tabindex="-1" data-reveal')}<div class="jds-chiprow">${chips}</div></div>
+    <div class="wl-step">${question("How strong is it?", `${signed(v)}, ${esc((MOOD_BAND_LABELS[moodBand(v)] ?? "").toLowerCase())}`)}${choices(
       "checkin-intensity",
-      "Intensity",
+      "Strength",
       [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) })),
-      String(m.intensity)
-    )}
-    <div class="wl-intends"><span>Barely there</span><span>Overwhelming</span></div>
-    <div class="wl-moodpreview"><span class="wl-moodpreview__k">Logs to your mood trend as</span><span class="wl-moodpreview__v"><span class="wl-moodpreview__num">${signed(v)}</span><span class="wl-moodpreview__band">${MOOD_BAND_LABELS[moodBand(v)]}</span></span></div>
-    <textarea aria-label="Check-in note (optional)" class="wl-note-field" data-field="note" placeholder="Anything you want to remember about this — a trigger, a thought? Optional.">${esc(m.note)}</textarea></div>`;
+      String(m.intensity),
+      { className: "wl-choices--scale" }
+    )}<div class="wl-scale"><span>Barely there</span><span>Overwhelming</span></div></div>
+    <div class="wl-step">${question("Note")}<textarea class="jds-textarea" rows="3" aria-label="Note" data-field="note" placeholder="Optional">${esc(m.note)}</textarea></div>`;
 }
 
 export function checkinModalHtml(m) {
-  let lower = "";
-  if (m.emotion && m.feeling) {
-    lower = `<div style="margin-top:22px;padding-top:20px;border-top:1px solid var(--border-subtle);${emoVars(m.emotion)}">${detailFields(m)}</div>`;
-  } else if (m.emotion) {
-    const feelings = findEmotion(m.emotion).feelings.map((f) => ({
-      value: f.label,
-      label: f.label
-    }));
-    lower = `<div style="margin-top:18px"><h3 tabindex="-1" class="wl-q wl-q--sub" data-reveal>Which shade of ${coreLabel(m.emotion)}?</h3>${radioCards("checkin-feeling", `Shade of ${coreLabel(m.emotion)}`, feelings, m.feeling)}</div>`;
-  }
-  const body = `<div><div class="wl-q">What are you feeling?</div><div class="wl-qsub">Search by name or choose your core emotion.</div>
-    <div class="wl-search"><input type="text" class="wl-search__input" aria-label="Search feelings" placeholder="Search feelings…" value="${esc(m.search)}" autocomplete="off" data-field="search"><div class="wl-search__results" data-results hidden></div></div>
-    <div class="wl-dial-wrap">${dial(m.emotion)}</div>${lower}</div>`;
-  const footer = `${m.failed ? `<span role="alert">Couldn't save your check-in. Your note is still here, so try again.</span>` : ""}
-    ${button("Cancel", { act: "modal-close", disabled: m.saving, size: "md" })}
-    ${button(m.saving ? "Saving…" : m.editing ? "Update check-in" : "Save check-in", { act: "checkin-save", variant: "primary", size: "md", disabled: !(m.emotion && m.feeling) || m.saving })}`;
+  const feelings = m.emotion
+    ? `<div class="wl-step">${question("Which fits best?", "", m.feeling ? "" : ' tabindex="-1" data-reveal')}${choices(
+        "checkin-feeling",
+        `Kinds of ${coreLabel(m.emotion)}`,
+        findEmotion(m.emotion).feelings.map((f) => ({ value: f.label, label: f.label })),
+        m.feeling
+      )}</div>`
+    : "";
+  const body = `<div class="wl-checkin${m.emotion ? "" : " is-start"}"><div class="wl-checkin__wheel">${dial(m.emotion)}</div><div class="wl-checkin__steps" style="${emoVars(m.emotion)}">
+    <div class="wl-find"><input type="search" class="jds-input" aria-label="Search feelings" placeholder="Search feelings" value="${esc(m.search)}" autocomplete="off" data-field="search"><div class="wl-find__results" data-results hidden></div></div>
+    ${feelings}${m.emotion && m.feeling ? detailFields(m) : ""}</div></div>`;
+  const footer = `${m.failed ? `<span class="wl-footerror" role="alert">That could not be saved. Try again.</span>` : ""}
+    ${button("Cancel", { act: "modal-close", variant: "quiet", disabled: m.saving, size: "md" })}
+    ${button(m.saving ? "Saving" : m.editing ? "Save changes" : "Save check-in", { act: "checkin-save", variant: "primary", size: "md", disabled: !(m.emotion && m.feeling) || m.saving })}`;
   return dialogHtml({
-    title: "How are you feeling right now?",
-    desc: m.editing ? "Edit check-in" : "Mental-health check-in",
-    className: "wl-dialog wl-dialog--checkin",
+    title: m.editing ? "Edit check-in" : "Check in",
+    className: "jds-dialog--scroll-body wl-dialog--checkin",
     body,
     footer,
     closeLabel: "Close check-in",
@@ -124,7 +114,7 @@ export function resultsHtml(query) {
   return searchHits(query)
     .map(
       (hit, i) =>
-        `<button type="button" class="wl-search__item" data-act="pick-hit" data-i="${i}"><span class="wl-search__core">${hit.isCore ? esc(hit.label) : coreLabel(hit.core)}</span>${hit.isCore ? "" : `<span class="wl-search__arrow">›</span><span class="wl-search__label">${esc(hit.label)}</span>`}</button>`
+        `<button type="button" class="wl-find__item" data-act="pick-hit" data-i="${i}"><span class="wl-dot" style="${emoVars(hit.core)}"></span>${esc(hit.label)}${hit.isCore ? "" : `<span class="jds-caption">${coreLabel(hit.core)}</span>`}</button>`
     )
     .join("");
 }

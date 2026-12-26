@@ -1,5 +1,10 @@
 # Weather package
 
+## 0.1.2
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+- Weather settings use the same rows as every other settings page, and place search answers the Enter key.
+
 ## 0.1.1
 
 - Offer validated Rust chat tools and approval cards where actions ask first.

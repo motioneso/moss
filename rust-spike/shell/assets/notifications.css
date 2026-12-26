@@ -1,0 +1,63 @@
+/* Notifications: shared rows with an unread dot. */
+.notifications-page {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+}
+.notifications-page > .jds-toolbar {
+  flex-wrap: nowrap;
+}
+.notifications-list > .notifications-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) max-content 36px;
+  align-items: start;
+  gap: 2px var(--space-3);
+  padding: var(--space-3) 0;
+}
+.notifications-row__date {
+  padding-top: 2px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.notifications-row__action {
+  align-self: center;
+  margin-block: -6px;
+}
+.notifications-row__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+}
+.notifications-row--unread .notifications-row__dot {
+  background: var(--accent);
+}
+.notifications-row:not(.notifications-row--unread) .jds-rows__title {
+  font-weight: var(--weight-medium);
+}
+.notifications-row .jds-rows__title a {
+  color: inherit;
+  text-decoration: none;
+}
+.notifications-row .jds-rows__title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.notifications-row__body {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .notifications-list > .notifications-row {
+    grid-template-columns: 8px minmax(0, 1fr) 36px;
+  }
+  .notifications-row__date {
+    grid-area: 2 / 2;
+  }
+  .notifications-row__action {
+    grid-area: 1 / 3 / span 2;
+  }
+}

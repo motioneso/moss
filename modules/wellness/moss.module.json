@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "id": "wellness",
   "name": "Wellness",
-  "description": "Private mood check-ins, medications with their schedules and dose records, therapy notes, a selective export of check-ins and therapy notes, and the choice of whether the assistant may use them. Insights worked out in code, two assistant tools that answer only while assistant access is on, and the choice of whether the assistant may use them.",
+  "description": "Mood check-ins, medications and therapy notes, private to you.",
   "publisher": "Moss",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",
@@ -16,7 +16,8 @@
         "app.wellness_checkins",
         "app.wellness_therapy_notes",
         "app.medications",
-        "app.medication_logs"
+        "app.medication_logs",
+        "app.wellness_medication_reminders"
       ]
     },
     {
@@ -31,8 +32,13 @@
     },
     {
       "port": "jobs",
-      "operations": ["enqueue-options"],
-      "resources": ["wellness-export"]
+      "operations": ["enqueue-options", "schedule", "unschedule"],
+      "resources": ["wellness-export", "wellness-medication-reminder"]
+    },
+    {
+      "port": "notify",
+      "operations": ["post"],
+      "resources": ["wellness"]
     },
     {
       "port": "tools",
@@ -57,16 +63,21 @@
       "sql/0139_wellness_worker_read_policies.sql",
       "sql/0143_wellness_checkins_local_date_backfill.sql",
       "sql/0194_wellness_medication_schedule_v2.sql",
-      "sql/0197_wellness_medication_start_date_reminders.sql"
+      "sql/0197_wellness_medication_start_date_reminders.sql",
+      "sql/0373_wellness_medication_reminders.sql"
     ],
     "ownedTables": [
       "app.wellness_checkins",
       "app.medications",
       "app.medication_logs",
+      "app.wellness_medication_reminders",
       "app.wellness_therapy_notes"
     ],
     "ledger": "core-legacy",
     "access": {
+      "app.wellness_medication_reminders": {
+        "access": "owner-only"
+      },
       "app.wellness_checkins": {
         "access": "owner-only"
       },
@@ -85,102 +96,182 @@
     {
       "method": "GET",
       "path": "/wellness/local-day",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Wellness Today summary"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/ai-consent",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Wellness AI consent status"
+      }
     },
     {
       "method": "PUT",
       "path": "/wellness/ai-consent",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/checkins",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Record Wellness check-in"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/checkins",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List Wellness check-ins"
+      }
     },
     {
       "method": "PATCH",
       "path": "/wellness/checkins/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update Wellness check-in"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/medications",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/medications",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "PATCH",
       "path": "/wellness/medications/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/medications/schedule",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/medications/logs",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/medications/:id/logs",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/insights",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Wellness trends and insights"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/tools/run",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "internal_transport"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/therapy-notes",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/therapy-notes",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "DELETE",
       "path": "/wellness/therapy-notes/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "POST",
       "path": "/wellness/export",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Start Wellness data export"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/export/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Check Wellness data export status"
+      }
     },
     {
       "method": "GET",
       "path": "/wellness/export/:id/download",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "binary_stream"
+      }
     }
   ],
   "requires": {},
@@ -201,6 +292,7 @@
   },
   "screens": {
     "/wellness": "ui/index.html",
+    "/today": "ui/today-rail.html",
     "/settings/wellness": "ui/settings.html"
   },
   "navigation": [
@@ -246,7 +338,7 @@
     },
     {
       "id": "wellness.medications",
-      "description": "A person can keep a list of their medicines with dose, form and notes, and set a schedule of one of eight kinds (daily times, chosen weekdays, every few hours, repeating cycles, every few days, weeks or months, and monthly by date or by weekday). They see each day's doses with taken, skipped or pending, log a dose taken or skipped or an as-needed dose, and read thirty-day adherence counts. Each person sees only their own medicines. A reminder queue is declared but nothing sends reminders yet. The Wellness screen lists each day's doses, logs and corrects them, and adds, edits and removes medicines.",
+      "description": "A person can keep a list of their medicines with dose, form and notes, and set a schedule of one of eight kinds (daily times, chosen weekdays, every few hours, repeating cycles, every few days, weeks or months, and monthly by date or by weekday). They see each day's doses with taken, skipped or pending, log a dose taken or skipped or an as-needed dose, and read thirty-day adherence counts. Each person sees only their own medicines. Opted-in medicines create one generic owner notification per due pending dose, with a link back to Wellness; taken, skipped, disabled and changed doses do not alert, and retries do not repeat the notice. Notification preferences and quiet hours apply. The Wellness screen lists each day's doses, logs and corrects them, and adds, edits and removes medicines. Today shows a Wellness quick-actions rail with the day's medication count, a button that opens the day's doses to log, and a Check in button that opens the mood check-in.",
       "errors": [
         {
           "code": "wellness_medication_invalid",
@@ -385,11 +477,22 @@
     }
   },
   "jobs": {
-    "wellness-medication-reminder": {},
+    "wellness-medication-reminder": {
+      "medication-id": {
+        "kind": "id"
+      }
+    },
     "wellness-export": {
       "export-id": {
         "kind": "id"
       }
     }
+  },
+  "jobRetentions": {
+    "wellness-export": 300
+  },
+  "chatDefaults": {
+    "content": "own",
+    "consent": "ai"
   }
 }

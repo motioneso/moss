@@ -1,67 +1,62 @@
 /* Module-owned layout only; identity comes from the shared Park Press stylesheet. */
-body {
-  margin: 0;
+.conn-status {
+  margin: 0 0 var(--space-4);
 }
-.conn {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: var(--space-5, 24px) var(--space-4, 16px);
-}
-.conn-list {
-  list-style: none;
-  margin: var(--space-4, 16px) 0 0;
-  padding: 0;
-}
-.conn-row {
+.conn-row__name {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3, 12px) var(--space-4, 16px);
-  padding: var(--space-3, 12px) 0;
-  border-top: 1px solid var(--hairline, currentColor);
+  gap: var(--space-1) var(--space-3);
 }
-.conn-row__main {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3, 12px);
-  flex: 1 1 220px;
-}
-.conn-row__name {
+.conn-row__name > h3,
+.conn-rows .jds-rows__detail {
   margin: 0;
 }
 .conn-row__switches {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
-  gap: var(--space-4, 16px);
+  gap: var(--space-2) var(--space-5);
 }
-@media (max-width: 620px) {
-  .conn-row__actions {
-    width: 100%;
-  }
+.conn-row__switches > .jds-switch {
+  flex-direction: row-reverse;
+}
+.conn-rows > li {
+  column-gap: var(--space-6);
 }
 
 .conn-google {
   display: grid;
-  gap: var(--space-3, 12px);
-  max-width: 40rem;
-  margin-block: var(--space-4, 16px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-5) var(--space-8);
+  padding-top: var(--space-3);
 }
 .conn-google__steps {
-  margin: 0;
-  padding-left: 1.25rem;
   display: grid;
-  gap: var(--space-1, 4px);
+  gap: var(--space-3);
+  margin: 0;
+  padding-left: var(--space-5);
 }
 .conn-google__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2, 8px);
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
-.conn-google__error {
-  margin: 0;
-  color: var(--danger, #b3261e);
-}
-.conn-google__hint {
-  margin: 0;
-  opacity: 0.7;
+@media (max-width: 720px) {
+  .conn-google {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .conn-rows.jds-rows--inline > li:has(.jds-rows__actions) {
+    flex-wrap: wrap;
+  }
+  .conn-row__switches {
+    order: 1;
+    flex-basis: 100%;
+    flex-direction: column;
+  }
+  .conn-row__switches > .jds-switch {
+    justify-content: space-between;
+  }
 }

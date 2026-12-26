@@ -1,5 +1,32 @@
 # Calendar package
 
+## 0.35.5
+
+- The Calendar screen, event details and settings share the app's page layout. The week fits a phone without scrolling sideways, and an empty calendar offers a way to connect one.
+- The day plan on Today lines up times, titles and open time, and marks events, tasks and suggestions by shape.
+- All-day events lead the day plan on every date they cover. They used to appear as timed rows, a day early in US time zones.
+
+## 0.35.4
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
+## 0.35.3
+
+- Add the `countCachedEvents` public API so Connectors can tell a person how many saved events go with a connection they remove, without reading Calendar's tables.
+
+## 0.35.2
+
+- Give Calendar an explicit, bounded execution budget so repeated morning briefings can reserve time blocks as the day's plan grows, instead of failing before the briefing is saved.
+
+## 0.35.1
+
+- The `getBriefingSettings` call answers `readFailed` when the saved choices cannot be read, so Briefings can fail its run and retry instead of treating Calendar as not installed.
+
+## 0.35.0
+
+- Add the public `getBriefingSettings` call. It returns the caller's own saved look-ahead days, prep task mode and time block mode (or the defaults), so a briefing run attaches the automatic actions the person chose.
+- When Briefings is installed, check a plan's source briefing run through Briefings' public API, so a run's day plan can be reserved in a real install.
+
 ## 0.34.1
 
 - Required modules are installed automatically after owner setup on a fresh native installation.

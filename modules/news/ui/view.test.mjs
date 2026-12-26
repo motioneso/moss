@@ -23,28 +23,57 @@ const pic = (id) => `/api/news/images/${id}`;
 const feedback = () => "";
 const labelFor = (key) => ({ us: "U.S." })[key] ?? key;
 
-test("the mosaic picks a feature with a photo and a summary, then two major cards with photos", () => {
-  const pool = [
-    story("a", { imageUrl: pic("a") }),
-    story("b", { imageUrl: pic("b"), summary: "dek" }),
-    story("c", { imageUrl: pic("c") }),
-    story("d", { imageUrl: pic("d") }),
-    ...["e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t"].map((id) =>
-      story(id)
-    )
-  ];
-  const plan = v.composeMosaic(pool);
-  assert.equal(plan.feature.id, "b");
-  assert.deepEqual([...plan.majorIds], ["a", "c"]);
-  assert.equal(plan.mosaic.length, 2 + 6);
-  assert.equal(plan.briefs.length, 10);
-  assert.ok(!plan.briefs.some((h) => plan.mosaic.includes(h)));
+test("the lead is the first top story with a picture and a summary, and no story repeats", () => {
+  const top = [story("a"), story("b", { imageUrl: pic("b"), summary: "dek" }), story("c")];
+  const pictured = ["d", "e", "f", "g", "h", "i", "j"].map((id) =>
+    story(id, { imageUrl: pic(id) })
+  );
+  const plain = Array.from({ length: 20 }, (_, i) => story(`p${i}`));
+  const ranked = [...top, ...plain, ...pictured];
+  const plan = v.composePage({
+    topStories: top,
+    ranked,
+    groups: [{ sourceKey: "s1", headlines: ranked }]
+  });
+  assert.equal(plan.lead.id, "b");
+  assert.deepEqual(
+    plan.top.map((h) => h.id),
+    ["a", "c"]
+  );
+  assert.equal(plan.cards.length, 6);
+  assert.ok(plan.cards.every((h) => h.imageUrl));
+  assert.equal(plan.briefs.length, 12);
+  assert.equal(plan.sources[0].headlines.length, 5);
+  const ids = [
+    plan.lead,
+    ...plan.top,
+    ...plan.cards,
+    ...plan.briefs,
+    ...plan.sources[0].headlines
+  ].map((h) => h.id);
+  assert.equal(new Set(ids).size, ids.length);
 });
 
-test("with no photo and summary there is no feature and no major card", () => {
-  const plan = v.composeMosaic([story("a"), story("b", { imageUrl: pic("b") })]);
-  assert.equal(plan.feature, null);
-  assert.deepEqual([...plan.majorIds], ["b"]);
+test("without pictures the first top story leads, and one leftover adds no source section", () => {
+  const ranked = Array.from({ length: 18 }, (_, i) => story(`p${i}`));
+  const plan = v.composePage({
+    topStories: ranked.slice(0, 5),
+    ranked,
+    groups: [{ sourceKey: "s1", headlines: ranked }]
+  });
+  assert.equal(plan.lead.id, "p0");
+  assert.deepEqual(plan.cards, []);
+  assert.equal(plan.briefs.length, 12);
+  assert.deepEqual(plan.sources, []);
+});
+
+test("story age reads in minutes, hours and days, and a bad time shows nothing", () => {
+  const now = Date.parse("2026-11-17T12:00:00.000Z");
+  assert.equal(v.ago("2026-11-17T11:59:40.000Z", now), "Just now");
+  assert.equal(v.ago("2026-11-17T11:15:00.000Z", now), "45m ago");
+  assert.equal(v.ago("2026-11-17T09:00:00.000Z", now), "3h ago");
+  assert.equal(v.ago("2026-11-14T11:00:00.000Z", now), "3d ago");
+  assert.equal(v.ago(null, now), "");
 });
 
 test("source groups interleave one story from each source at a time", () => {
@@ -66,7 +95,7 @@ test("a topic filter matches the key, the label and the story's own labels, igno
   assert.ok(v.matchesTopic(story("b", { topicKey: "WORLD" }), "world", labelFor));
 });
 
-test("a dismissed story leaves every list and the carousel refills from the ranked list", () => {
+test("a dismissed story leaves every list and the lead stories refill from the ranked list", () => {
   const ranked = ["a", "b", "c", "d", "e", "f", "g"].map((id) => story(id));
   const data = {
     topStories: ranked.slice(0, 5),
@@ -101,7 +130,10 @@ test("story text is escaped and only web links are written", () => {
     url: "javascript:alert(1)",
     summary: "a & b"
   });
-  const html = v.mosaic(v.composeMosaic([nasty]), feedback) + v.briefs([nasty], feedback);
+  const html =
+    v.front({ lead: nasty, top: [nasty] }, feedback) +
+    v.cards([nasty], feedback) +
+    v.briefs([nasty], feedback);
   assert.ok(!html.includes("<img src=x"));
   assert.ok(html.includes("&lt;img src=x onerror=1&gt;"));
   assert.ok(!html.includes("javascript:"));
@@ -120,37 +152,38 @@ const page = (data, extra = {}) =>
     data,
     filter: null,
     labelFor,
-    slide: 0,
     feedbackHtml: feedback,
     receipt: "",
     failed: false,
     ...extra
   });
 
+test("the page waits only while the first fetch has stored nothing", () => {
+  assert.equal(v.awaitingFirstFetch({ ...base, degraded: true }), true);
+  assert.equal(v.awaitingFirstFetch(base), false);
+  assert.equal(v.awaitingFirstFetch({ ...base, degraded: true, enabledSources: [] }), false);
+  const group = { sourceKey: "s1", label: "Wire", headlines: [story("a")] };
+  assert.equal(v.awaitingFirstFetch({ ...base, degraded: true, sourceGroups: [group] }), false);
+});
+
 test("the empty states say what is wrong and offer the way out", () => {
-  assert.match(page({ ...base, enabledSources: [] }), /Choose your sources/);
-  assert.match(page({ ...base, degraded: true }), /News is unavailable/);
-  const quiet = page(base);
-  assert.match(quiet, /Nothing on the wire/);
-  assert.match(
-    quiet,
-    /data-nav="\/settings\?section=modules&amp;module=news"|data-nav="\/settings\?section=modules&module=news"/
-  );
+  const none = page({ ...base, enabledSources: [] });
+  assert.match(none, /No sources yet/);
+  assert.match(none, /data-nav="\/settings\/news"/);
+  assert.match(page({ ...base, degraded: true }), /Your sources did not respond/);
+  assert.match(page(base), /No stories yet.*data-retry/);
   const filtered = page({ ...base, activeTopics: ["us"] }, { filter: "us" });
   assert.match(filtered, /No stories for U\.S\./);
   assert.match(filtered, /Show all stories/);
 });
 
-test("the loading and broken lines match the TypeScript screen", () => {
-  assert.match(v.loadingLine(), /Loading news…/);
-  assert.match(v.failureLine(false), /News is unavailable right now\..*Try again/);
-  assert.match(
-    v.failureLine(true),
-    /Could not refresh news\. Showing the last loaded front page\./
-  );
+test("loading, a failed first load and a failed refresh each have their own shape", () => {
+  assert.match(v.loadingLine(), /jds-load.*Loading news/);
+  assert.match(v.failureState(), /News could not be loaded.*Try again/);
+  assert.match(v.staleLine(), /News could not be refreshed\..*Try again/);
 });
 
-test("a loaded page shows the carousel, the rail, the brief list and the degraded note", () => {
+test("a loaded page shows the lead, the cards, the lists, the topics and the degraded note", () => {
   const stories = Array.from({ length: 30 }, (_, i) =>
     story(`s${i}`, i < 8 ? { imageUrl: pic(`s${i}`), summary: "dek" } : {})
   );
@@ -170,16 +203,16 @@ test("a loaded page shows the carousel, the rail, the brief list and the degrade
     degraded: true
   };
   const html = page(data);
-  assert.match(html, /Your front page/);
-  assert.equal((html.match(/aria-roledescription="slide"/g) ?? []).length, 5);
-  assert.match(html, /aria-label="Story 5 of 5"/);
-  assert.match(html, /From your sources/);
+  assert.equal((html.match(/jds-story-lead__title/g) ?? []).length, 1);
+  assert.equal((html.match(/class="jds-story-top__item/g) ?? []).length, 4);
+  assert.equal((html.match(/class="jds-story-card /g) ?? []).length, 3);
+  assert.equal((html.match(/class="jds-story-line /g) ?? []).length, 12 + 5);
+  assert.match(html, /More stories/);
   assert.match(html, /In brief/);
-  assert.match(html, /Some sources didn’t respond just now/);
+  assert.match(html, /From your sources/);
+  assert.match(html, /Some sources did not respond/);
   assert.match(html, />U\.S\.</);
-  assert.equal((html.match(/nw-rail__item/g) ?? []).length, 12);
-  assert.ok(!html.includes("Front pages from your sources"));
-  assert.match(page({ ...data, activeTopics: [] }), /Front pages from your sources/);
+  assert.ok(!page({ ...data, activeTopics: [] }).includes("nw-topics"));
 });
 
 test("the Today widget draws nothing without stories and a lead plus three rows with them", () => {
@@ -187,16 +220,12 @@ test("the Today widget draws nothing without stories and a lead plus three rows 
     v.widgetHtml(base, feedback, () => ""),
     ""
   );
-  const stories = ["a", "b", "c", "d", "e"].map((id) =>
-    story(id, { summary: "dek", faviconUrl: `/api/news/favicon/${id}.com` })
-  );
+  const stories = ["a", "b", "c", "d", "e"].map((id) => story(id, { summary: "dek" }));
   const html = v.widgetHtml({ ...base, topStories: stories }, feedback, () => "<ART/>");
   assert.match(html, /aria-label="News desk"/);
   assert.match(html, /The wider world/);
   assert.match(html, /<ART\/>/);
-  assert.match(html, /Read the story/);
-  assert.equal((html.match(/nw-twlist__item/g) ?? []).length, 3);
-  assert.match(html, /Your news, in context/);
+  assert.equal((html.match(/class="jds-story-top__item/g) ?? []).length, 3);
 });
 
 test("picture requests reach only the two picture routes and need an image reply", async () => {

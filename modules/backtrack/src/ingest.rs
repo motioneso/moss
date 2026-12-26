@@ -103,17 +103,32 @@ pub fn post<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
             continue;
         };
         let (started, ended) = (cs + skew, ce + skew);
-        if received - started > Duration::milliseconds(MAX_AGE) || ended > received || ended < started {
+        if received - started > Duration::milliseconds(MAX_AGE)
+            || ended > received
+            || ended < started
+        {
             rejected_clock += 1;
             continue;
         }
-        candidates.push(Candidate { segment, client_started: write(cs), started, ended });
+        candidates.push(Candidate {
+            segment,
+            client_started: write(cs),
+            started,
+            ended,
+        });
     }
-    let windows: Vec<Value> = candidates.iter().map(|c| json!([write(c.started), write(c.ended)])).collect();
+    let windows: Vec<Value> = candidates
+        .iter()
+        .map(|c| json!([write(c.started), write(c.ended)]))
+        .collect();
     let overlapping = call(host, "overlaps", json!({"windows": windows}))?;
     let hits: Vec<usize> = overlapping["indexes"]
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_u64().map(|n| n as usize)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_u64().map(|n| n as usize))
+                .collect()
+        })
         .unwrap_or_default();
     let discarded = hits.len();
 
@@ -135,7 +150,10 @@ pub fn post<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
         {
             continue;
         }
-        let hash: String = Sha256::digest(body.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        let hash: String = Sha256::digest(body.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         rows.push(json!({
             "startedAt": write(c.started), "endedAt": write(c.ended), "appName": s.app_name,
             "bundleId": s.bundle_id, "windowTitle": title, "address": address, "body": body,
@@ -146,7 +164,13 @@ pub fn post<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
     let inserted = if rows.is_empty() {
         0
     } else {
-        call(host, "insert", json!({"deviceId": device, "segments": rows}))?["inserted"].as_u64().unwrap_or(0) as usize
+        call(
+            host,
+            "insert",
+            json!({"deviceId": device, "segments": rows}),
+        )?["inserted"]
+            .as_u64()
+            .unwrap_or(0) as usize
     };
     if inserted > 0 {
         crate::upkeep::keep_scheduled(host);

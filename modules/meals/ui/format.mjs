@@ -32,10 +32,10 @@ function parts(iso) {
 
 export const weekdayName = (iso) => WEEKDAY_NAMES[parts(iso).weekday];
 
-/** "Monday, Nov 2" */
+/** "Mon, Nov 2" */
 export function dayTitle(iso) {
   const { month, day } = parts(iso);
-  return `${weekdayName(iso)}, ${MONTHS[month - 1]} ${day}`;
+  return `${weekdayName(iso).slice(0, 3)}, ${MONTHS[month - 1]} ${day}`;
 }
 
 /** "Nov 2 to 8", or "Nov 28 to Dec 4" across a month. One day reads "Nov 2". */

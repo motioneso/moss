@@ -2,7 +2,6 @@ import { h, svg, button } from "./dom.mjs";
 
 const CHEVRON_RIGHT = "m9 18 6-6-6-6";
 const CHEVRON_DOWN = "m6 9 6 6 6-6";
-const INFO_RING = "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z";
 
 export function chevron(open) {
   return svg(
@@ -21,24 +20,13 @@ export function chevron(open) {
   );
 }
 
-/** A quiet note with the small info mark, like the notes on the other settings panes. */
-export function note(...children) {
-  const mark = svg(
-    {
-      viewBox: "0 0 24 24",
-      width: 13,
-      height: 13,
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": 2,
-      "aria-hidden": "true"
-    },
-    INFO_RING,
-    "M12 16v-4",
-    "M12 8h.01"
-  );
-  return h("p", { class: "set2-note" }, mark, h("span", {}, ...children));
-}
+export const loading = (text) => h("div", { class: "jds-load", role: "status" }, text);
+
+/** One quiet line, such as an empty list or a search with no matches. */
+export const hint = (...children) => h("p", { class: "jds-hint" }, ...children);
+
+export const errorHint = (...children) =>
+  h("p", { class: "jds-hint jds-hint--error", role: "alert" }, ...children);
 
 export function badge(label, tone = "neutral", pill = false) {
   return h(
@@ -48,13 +36,19 @@ export function badge(label, tone = "neutral", pill = false) {
   );
 }
 
-export function sectionHead(title, titleId) {
-  return h(
-    "div",
-    { class: "jds-section-head" },
-    h("h3", { class: "jds-section-head__title", id: titleId }, title)
+/** A settings section: its title, an optional control at the right end, then its body. */
+export const settingSection = ({ title, id, end }, ...children) =>
+  h(
+    "section",
+    { class: "jds-setting-section", "aria-labelledby": id },
+    h(
+      "div",
+      { class: "jds-setting-section__head" },
+      h("h2", { class: "jds-setting-section__title", id }, title),
+      end
+    ),
+    ...children
   );
-}
 
 export function disclosure({ className, expanded, controls, onClick, id }, ...children) {
   return h(

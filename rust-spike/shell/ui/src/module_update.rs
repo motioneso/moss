@@ -1,10 +1,11 @@
 //! S6 uses the added permissions in the host's digest-bound review.
+use crate::pane_head::{PaneHead, MODULES};
 use crate::{
     module_catalog,
     module_install::{go, poll, remember},
 };
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Badge, BadgeTone, Button, ButtonVariant, Dialog};
+use moss_module_ui::{Badge, BadgeTone, Button, ButtonVariant, Dialog, EmptyState};
 use moss_shell_contract::module_management::{ModuleOperation, ModuleOperationStage as Stage};
 use serde_json::json;
 
@@ -38,7 +39,7 @@ pub fn ModuleUpdate() -> impl IntoView {
                     remember(&saved.id);
                     operation.set(Some(saved));
                 }
-                Err(_) => error.set(Some("This update is no longer available.".into())),
+                Err(_) => error.set(Some("This update is no longer available".into())),
             }
             pending.set(false);
         });
@@ -114,14 +115,14 @@ pub fn ModuleUpdate() -> impl IntoView {
         });
     });
     view! {<div class="catalog-page catalog-install">
-        <header class="catalog-head"><div><p class="jds-eyebrow">"Settings / Modules"</p></div><a class="jds-btn jds-btn--quiet" href="/settings/modules">"Modules"</a></header>
-        {move || error.get().map(|message|view!{<div role="alert" class="catalog-install"><p>{message}</p><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
+        <PaneHead title="Update" back=MODULES />
+        {move || error.get().map(|message|view!{<EmptyState title=message><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|{
             if let Some(saved)=operation.get_untracked(){poll(saved.id,operation,error,alive);}else if let Some(id)=module_catalog::query("operation"){poll(id,operation,error,alive);}else{review.run(());}
-        })>"Retry"</Button></div>})}
+        })>"Try again"</Button></EmptyState>})}
         {move ||match operation.get() {
-            None=>view!{<p role="status">"Comparing versions…"</p>}.into_any(),
+            None=>view!{{error.with(Option::is_none).then(||view!{<p class="jds-load" role="status">"Comparing versions"</p>})}}.into_any(),
             Some(saved)=> {
-                let Some(package)=saved.review else {return view!{<p role="alert">"Update unavailable."</p>}.into_any();};
+                let Some(package)=saved.review else {return view!{<EmptyState title="This update is not available"><a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></EmptyState>}.into_any();};
                 let source=if package.source_name.is_empty(){package.source.clone()}else{package.source_name.clone()};
                 let meta=format!("{} · {} → {}",source,package.previous_version.clone().unwrap_or_default(),package.version);
                 if saved.stage==Stage::Reviewed {
@@ -129,22 +130,22 @@ pub fn ModuleUpdate() -> impl IntoView {
                         <div class="jds-dialog__head"><h2 class="jds-dialog__title">{format!("Update {}",package.name)}</h2><p class="jds-dialog__desc">{meta}</p></div>
                         <div class="jds-dialog__body catalog-install">
                             <div class="catalog-actions">{package.urgent.then(||view!{<Badge tone=BadgeTone::Amber>"Urgent"</Badge>})}{(!package.new_migrations.is_empty()).then(||view!{<Badge>"Data update"</Badge>})}</div>
-                            <section class="jds-brief"><h3>"What’s new"</h3><p>{package.changelog}</p></section>
-                            <section class="jds-brief"><h3>"New permission"</h3>{if package.permissions.is_empty(){view!{<p>"No new permissions."</p>}.into_any()}else{view!{<ul class="catalog-permissions">{package.permissions.into_iter().map(|p|view!{<li><strong>{p.headline}</strong>{p.details.into_iter().map(|d|view!{<p>{d}</p>}).collect_view()}</li>}).collect_view()}</ul>}.into_any()}}</section>
-                            {move ||error.get().map(|message|view!{<p role="alert">{message}</p>})}
+                            <section class="catalog-dialog-section"><h3>"What’s new"</h3><p>{package.changelog}</p></section>
+                            <section class="catalog-dialog-section"><h3>"New permissions"</h3>{if package.permissions.is_empty(){view!{<p>"None"</p>}.into_any()}else{view!{<module_catalog::Permissions list=package.permissions/>}.into_any()}}</section>
+                            {move ||error.get().map(|message|view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
                         </div>
-                        <div class="jds-dialog__foot catalog-actions"><Button disabled=pending on_click=execute>"Update"</Button><Button variant=ButtonVariant::Secondary disabled=pending on_click=skip>"Skip"</Button></div>
+                        <div class="jds-dialog__foot"><Button variant=ButtonVariant::Quiet disabled=pending on_click=skip>"Skip"</Button><Button disabled=pending on_click=execute>"Update"</Button></div>
                     </Dialog>}.into_any();
                 }
                 let failed=saved.stage==Stage::Failed;
                 let restored=saved.result.as_ref().and_then(|r|r.restored_version.clone());
-                let message=saved.result.map(|r|r.message).unwrap_or_else(||"Updating…".into());
-                view!{<h2>{if failed{"Update failed"}else if saved.stage==Stage::Succeeded{"Updated"}else{"Updating…"}}</h2><p class="jds-caption">{meta}</p>
+                let message=saved.result.map(|r|r.message).unwrap_or_else(||"Updating".into());
+                view!{<h2 class="jds-setting-section__title">{if failed{"Update failed"}else if saved.stage==Stage::Succeeded{"Updated"}else{"Updating"}}</h2><p class="jds-caption">{meta}</p>
                     <div role=if failed{"alert"}else{"status"} class="catalog-install">
                         <p>{message}</p>
                         {restored.map(|version|view!{<p>{format!("{} {} was restored.",package.name,version)}</p>})}
                     </div>
-                    <div class="catalog-actions">{failed.then(||view!{<Button disabled=pending on_click=Callback::new(move |_|review.run(()))>"Retry"</Button>})}<a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></div>
+                    <div class="catalog-actions">{failed.then(||view!{<Button disabled=pending on_click=Callback::new(move |_|review.run(()))>"Try again"</Button>})}<a class="jds-btn jds-btn--secondary" href="/settings/modules">"Modules"</a></div>
                 }.into_any()
             }
         }}

@@ -1,15 +1,16 @@
 import { noticeFor } from "./api.mjs";
 import { dayTitle, esc, titleCase, todayIso } from "./format.mjs";
 import {
-  backLink,
   btn,
   caption,
   checkbox,
   empty,
   field,
   input,
+  loading,
   sectionHead,
-  select
+  select,
+  subBar
 } from "./kit.mjs";
 
 /**
@@ -73,12 +74,12 @@ function mealScreen(ctx, { title, extra, body, reset }) {
 
   function render() {
     if (s.kind === "loading") {
-      return `<div class="mls-stack">${backLink}${caption("Loading this meal", ' role="status"')}</div>`;
+      return `<div class="mls-stack">${subBar()}${loading("Loading this meal")}</div>`;
     }
     if (s.kind === "error") {
-      return `<div class="mls-stack">${backLink}${empty("Couldn't load this meal", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
+      return `<div class="mls-stack">${subBar()}${empty("This meal could not be loaded", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
     }
-    return `<div class="mls-stack">${backLink}${sectionHead(title, { rule: true })}${body(s, { save, note })}</div>`;
+    return `<div class="mls-stack">${subBar()}${sectionHead(title, { meta: mealName(s.recipe) })}${body(s, { save, note })}</div>`;
   }
 
   return {
@@ -150,8 +151,8 @@ export function moveScreen(ctx) {
         const slot = s.pick.slot ?? recipe.meal.slotName;
         const form =
           plan === null || plan === undefined
-            ? caption("Loading the days", ' role="status"')
-            : `<div class="mls-form"><div class="mls-row" role="group" aria-label="Day to move to">${plan.days
+            ? loading("Loading the days")
+            : `<div class="jds-form"><div class="mls-row" role="group" aria-label="Day to move to">${plan.days
                 .map((d) =>
                   btn(esc(dayTitle(d.date)), "pick-day", {
                     variant: d.dayId === chosen ? "primary" : "secondary",
@@ -168,7 +169,7 @@ export function moveScreen(ctx) {
                   slot
                 )
               )}</div>`;
-        return `<div class="mls-stack mls-stack--tight"><p class="mls-meal__title">${mealName(recipe)}</p>${form}${note()}${
+        return `<div class="jds-form mls-narrow">${form}${note()}${
           plan
             ? `<div class="mls-row">${btn("Move meal", "move", { disabled: s.busy || chosen === null })}</div>`
             : ""
@@ -206,15 +207,15 @@ export function eatersScreen(ctx) {
     },
     {
       title: "Who eats this",
-      extra: (api) => api.read("meals.kitchen.get", {}),
+      extra: (api) => api.read("meals.kitchen.get"),
       reset: () => ({ eaters: null }),
       body: (s, { note }) => {
         const kitchen = s.extra;
         const chosen = selected(s);
         const form =
           kitchen === null
-            ? caption("Loading the household", ' role="status"')
-            : `<div class="mls-form">${kitchen.members
+            ? loading("Loading the household")
+            : `<div class="jds-form">${kitchen.members
                 .map((p) =>
                   checkbox(
                     p.name,
@@ -226,7 +227,7 @@ export function eatersScreen(ctx) {
                   )
                 )
                 .join("")}</div>`;
-        return `<div class="mls-stack mls-stack--tight"><p class="mls-meal__title">${mealName(s.recipe)}</p>${form}${note()}${
+        return `<div class="jds-form mls-narrow">${form}${note()}${
           kitchen
             ? `<div class="mls-row">${btn("Save eaters", "save-eaters", { disabled: s.busy || chosen.length === 0 })}</div>`
             : ""
@@ -249,15 +250,14 @@ export function textScreen(ctx) {
       })
     },
     {
-      title: "Text for this meal",
+      title: "Meal text",
       reset: () => ({ text: null }),
       body: (s, { note }) =>
-        `<div class="mls-stack mls-stack--tight"><div class="mls-form">${field(
+        `<div class="jds-form mls-narrow"><div class="jds-form">${field(
           "t-text",
-          "Text for this meal",
+          "Text",
           input("t-text", value(s), {
-            label: "Text for this meal",
-            placeholder: "eating out",
+            placeholder: "Eating out",
             extra: 'maxlength="200"'
           })
         )}</div>${note()}<div class="mls-row">${btn("Save text", "save-text", {

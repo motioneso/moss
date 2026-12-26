@@ -1,7 +1,7 @@
 /* global document */
 import { noticeFor } from "./api.mjs";
 import { esc } from "./format.mjs";
-import { backLink, btn, caption, empty, indicator, sectionHead } from "./kit.mjs";
+import { btn, caption, empty, indicator, loading, sectionHead, subBar } from "./kit.mjs";
 
 const POLL_MS = 3000;
 const waiting = (choice) => choice.status === "pending" || choice.status === "writing";
@@ -86,36 +86,29 @@ export function swapScreen(ctx) {
 
   function render() {
     if (s.kind === "loading") {
-      return `<div class="mls-stack">${backLink}${caption("Loading the options", ' role="status"')}</div>`;
+      return `<div class="mls-stack">${subBar()}${loading("Loading the options")}</div>`;
     }
     if (s.kind === "error") {
-      return `<div class="mls-stack">${backLink}${empty("Couldn't load this meal", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
+      return `<div class="mls-stack">${subBar()}${empty("This meal could not be loaded", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
     }
     const { recipe } = s;
     const choices = recipe.swapChoices;
-    return `<div class="mls-stack">${backLink}${sectionHead(
+    return `<div class="mls-stack">${subBar()}${sectionHead(
       `Swap ${esc(recipe.meal.title ?? "this meal")}`,
       {
-        meta: esc(recipe.meal.slotName),
-        rule: true
+        actions: choices.some(waiting)
+          ? ""
+          : btn(choices.length > 0 ? "Find other options" : "Find options", "find", {
+              variant: "secondary",
+              sm: true,
+              disabled: s.busy
+            })
       }
     )}${
       choices.length > 0
         ? `<ul class="mls-choices" aria-label="Replacement options">${choices.map(choice).join("")}</ul>`
         : ""
-    }${s.failed ? caption(esc(s.failed), ' role="alert"') : ""}${
-      !choices.some(waiting)
-        ? `<div class="mls-row">${btn(
-            choices.length > 0 ? "Find different options" : "Find options",
-            "find",
-            {
-              variant: "secondary",
-              sm: true,
-              disabled: s.busy
-            }
-          )}</div>`
-        : ""
-    }</div>`;
+    }${s.failed ? caption(esc(s.failed), ' role="alert"') : ""}</div>`;
   }
 
   return {

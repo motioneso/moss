@@ -3,12 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script src="/boot-theme.js"></script>
     <title>Moss module</title>
     <link rel="stylesheet" href="/app.css" />
     <link rel="stylesheet" href="/module-frame.css" />
   </head>
   <body>
-    <p id="failure" hidden>This screen could not be opened.</p>
+    <div id="failure" class="jds-page" role="alert" hidden>
+      <div class="jds-empty jds-empty--page">
+        <div class="jds-empty__title">This screen could not be opened</div>
+        <div class="jds-empty__actions">
+          <button id="retry" type="button" class="jds-btn jds-btn--secondary">Try again</button>
+        </div>
+      </div>
+    </div>
+    <p id="loading" class="jds-load" role="status">Loading</p>
     <iframe id="frame" title="Module screen" sandbox="allow-scripts allow-forms"></iframe>
     <script type="module" src="/module-frame.js"></script>
   </body>

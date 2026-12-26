@@ -61,11 +61,11 @@ export const categoryName = (view, id) =>
   view.categories.find((c) => c.id === id)?.name ?? "Archived category";
 
 const CADENCE = {
-  once: "one time",
-  weekly: "weekly",
-  fortnightly: "every two weeks",
-  monthly: "monthly",
-  yearly: "yearly"
+  once: "One time",
+  weekly: "Weekly",
+  fortnightly: "Every two weeks",
+  monthly: "Monthly",
+  yearly: "Yearly"
 };
 export const cadenceLabel = (c) => CADENCE[c] ?? c;
 

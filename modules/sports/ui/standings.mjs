@@ -1,9 +1,9 @@
-import { clear, h } from "./dom.mjs";
+import { button, clear, h } from "./dom.mjs";
 import { isFollowed } from "./ranking.mjs";
 import { formatDate, formatTime } from "./locale.mjs";
 import { buildStandingsPickerGroups, standingsPicker } from "./picker.mjs";
-import { SETTINGS_PATH } from "./ticker.mjs";
-import { trophyIcon } from "./parts.mjs";
+import { settingsLink } from "./settings-link.mjs";
+import { sectionHead } from "./parts.mjs";
 
 /** A pickable view of a standings table: the whole league, a conference, or one division. */
 export function buildViews(sections) {
@@ -97,13 +97,9 @@ export function resolveStandingsViewKey(remembered, views, fallbackKey) {
   return fallbackKey;
 }
 
-function qualificationStyle(color) {
-  const c = color ?? "var(--text-faint)";
-  return {
-    background: `color-mix(in srgb, ${c} 14%, transparent)`,
-    "box-shadow": `inset 3px 0 0 ${c}`
-  };
-}
+const ROWS_CAP = 12;
+
+const rankTone = (color) => ({ "--rank-tone": color ?? "var(--text-faint)" });
 
 const recordLine = (row) =>
   row.draws !== null && row.draws > 0
@@ -111,119 +107,138 @@ const recordLine = (row) =>
     : `${row.wins}-${row.losses}`;
 const formatPct = (pct) => (pct === null ? "–" : pct.toFixed(3).replace(/^0/, ""));
 
-function standingsTable({ group, section, label, followed, renumber }) {
-  const record = group.standingsShape === "record";
-  const rows = [...section.rows].sort(
-    record
-      ? (a, b) =>
-          (b.points ?? -1) - (a.points ?? -1) ||
-          (b.winPercent ?? -1) - (a.winPercent ?? -1) ||
-          b.wins - a.wins
-      : (a, b) => (b.points ?? -1) - (a.points ?? -1) || a.rank - b.rank
+/** Some leagues send games behind in the points field. Real points are whole and never below zero. */
+export function hasRealPoints(group) {
+  const points = group.sections
+    .flatMap((section) => section.rows.map((row) => row.points))
+    .filter((value) => value !== null);
+  return points.length > 0 && points.every((value) => Number.isInteger(value) && value >= 0);
+}
+
+export function sortedRows(group, rows) {
+  const byPoints = (a, b) => (b.points ?? -1) - (a.points ?? -1);
+  const byRecord = (a, b) => (b.winPercent ?? -1) - (a.winPercent ?? -1) || b.wins - a.wins;
+  if (group.standingsShape !== "record")
+    return [...rows].sort((a, b) => byPoints(a, b) || a.rank - b.rank);
+  return [...rows].sort(
+    hasRealPoints(group) ? (a, b) => byPoints(a, b) || byRecord(a, b) : byRecord
   );
-  return h(
+}
+
+function standingsTable({ group, section, label, followed, all, onShowAll }) {
+  const record = group.standingsShape === "record";
+  const points = hasRealPoints(group);
+  const rows = sortedRows(group, section.rows);
+  const capped = !all && rows.length > ROWS_CAP + 2;
+  const mine = (row) => isFollowed(followed, group.competitionKey, row.sourceTeamId);
+  // A followed team stays in view even when it sits below the cut.
+  const shown = rows
+    .map((row, index) => ({ row, place: index + 1 }))
+    .filter(({ row, place }) => !capped || place <= ROWS_CAP || mine(row));
+  const table = h(
     "table",
-    { class: "sp-tbl" },
+    { class: "jds-standings" },
+    h("caption", { class: "jds-sr-only" }, label),
     h(
       "thead",
       {},
       h(
         "tr",
         {},
-        record ? null : h("th", { class: "pos" }, "#"),
-        h("th", { class: "tm" }, label),
-        record
-          ? [
-              h("th", {}, "W-L"),
-              h("th", {}, section.rows.some((r) => r.points !== null) ? "Pts" : "Pct")
-            ]
-          : h("th", {}, "Pts")
+        h("th", { class: "jds-standings__place", scope: "col" }, "#"),
+        h("th", { scope: "col" }, "Team"),
+        record ? h("th", { class: "jds-standings__num", scope: "col" }, "W-L") : null,
+        h("th", { class: "jds-standings__num", scope: "col" }, record && !points ? "Pct" : "Pts")
       )
     ),
     h(
       "tbody",
       {},
-      rows.map((row, index) =>
+      shown.map(({ row, place }) =>
         h(
           "tr",
-          {
-            class: isFollowed(followed, group.competitionKey, row.sourceTeamId) ? "is-you" : null,
-            title: row.qualificationNote ?? null,
-            style: row.qualifies ? qualificationStyle(row.qualificationColor) : undefined
-          },
-          record
-            ? null
-            : h(
-                "td",
-                { class: "pos" },
-                row.qualifies && row.qualificationNote
-                  ? h("span", { class: "sp-tbl__advtext" }, row.qualificationNote)
-                  : null,
-                String(renumber ? index + 1 : row.rank)
-              ),
-          h("td", { class: "tm" }, h("span", { class: "nm" }, row.name)),
-          record
-            ? [
-                h("td", {}, recordLine(row)),
-                h("td", {}, String(row.points ?? formatPct(row.winPercent)))
-              ]
-            : h("td", {}, String(row.points ?? "–"))
+          { class: mine(row) ? "jds-standings__mine" : null },
+          h(
+            "td",
+            { class: "jds-standings__place" },
+            h(
+              "span",
+              {
+                class: row.qualifies ? "jds-rank jds-rank--through" : "jds-rank",
+                style: row.qualifies ? rankTone(row.qualificationColor) : undefined,
+                title: row.qualificationNote ?? null
+              },
+              String(place)
+            )
+          ),
+          h("td", { class: "jds-standings__team" }, row.name),
+          record ? h("td", { class: "jds-standings__num" }, recordLine(row)) : null,
+          h(
+            "td",
+            { class: "jds-standings__num" },
+            record && !points ? formatPct(row.winPercent) : String(row.points ?? "–")
+          )
         )
       )
     )
   );
-}
-
-function knockTeam(side, edge, decided) {
-  const state = decided ? (side.winner ? " is-winner" : " is-loser") : "";
-  const caret = decided && side.winner;
-  return h(
-    "span",
-    {
-      class: `sp-knock__team sp-knock__team--${edge}${state}`,
-      "aria-label": caret ? `${side.shortName}, winner` : null
-    },
-    edge === "home" && caret
-      ? h("span", { class: "sp-knock__won", "aria-hidden": "true" }, "◂ ")
-      : null,
-    side.shortName,
-    edge === "away" && caret
-      ? h("span", { class: "sp-knock__won", "aria-hidden": "true" }, " ▸")
-      : null
-  );
+  if (!capped) return table;
+  return [
+    table,
+    h(
+      "div",
+      { class: "sp-foot" },
+      button(`Show all ${rows.length}`, {
+        variant: "secondary",
+        size: "sm",
+        "aria-label": `Show all ${rows.length} teams`,
+        onClick: onShowAll
+      })
+    )
+  ];
 }
 
 function knockoutFixtures(fixtures, locale) {
   return h(
-    "div",
-    {},
-    h("p", { class: "sp-knock__kicker" }, "Knockout stage"),
-    h(
-      "ul",
-      { class: "sp-knock__list", "aria-label": "Current round fixtures" },
-      fixtures.map((game) => {
-        const decided = game.state === "final" && game.home.winner !== game.away.winner;
-        const pre = game.state === "pre";
-        return h(
-          "li",
-          { class: "sp-knock__row" },
-          knockTeam(game.away, "away", decided),
-          h(
-            "span",
-            { class: "sp-knock__score" },
-            pre ? "v" : `${game.away.score ?? 0}–${game.home.score ?? 0}`
-          ),
-          knockTeam(game.home, "home", decided),
-          h(
-            "span",
-            { class: "sp-knock__status" },
-            pre
-              ? `${formatDate(game.startsAt, locale, { weekday: "short" })} ${formatTime(game.startsAt, locale)}`
-              : game.statusDetail
-          )
+    "ul",
+    { class: "jds-fixtures", "aria-label": "Knockout stage" },
+    fixtures.map((game) => {
+      const decided = game.state === "final" && game.home.winner !== game.away.winner;
+      const pre = game.state === "pre";
+      const team = (side, end) =>
+        h(
+          "span",
+          {
+            class: [
+              "jds-fixture__team",
+              end ? "jds-fixture__team--end" : null,
+              decided && !side.winner ? "jds-fixture__team--out" : null
+            ]
+              .filter(Boolean)
+              .join(" "),
+            "aria-label": decided && side.winner ? `${side.shortName}, winner` : null
+          },
+          side.shortName
         );
-      })
-    )
+      return h(
+        "li",
+        { class: "jds-fixture" },
+        team(game.away, false),
+        h(
+          "span",
+          { class: "jds-fixture__score" },
+          pre ? "v" : `${game.away.score ?? 0}–${game.home.score ?? 0}`
+        ),
+        team(game.home, true),
+        h(
+          "span",
+          { class: "jds-fixture__status" },
+          pre
+            ? `${formatDate(game.startsAt, locale, { weekday: "short" })} ${formatTime(game.startsAt, locale)}`
+            : game.statusDetail
+        )
+      );
+    })
   );
 }
 
@@ -255,7 +270,7 @@ function viewSelect(views, value, onChange) {
   const select = h(
     "select",
     {
-      class: "jds-select",
+      class: "jds-input jds-select",
       "aria-label": "Select standings view",
       onChange: () => onChange(select.value)
     },
@@ -280,25 +295,17 @@ export function standingsRail({ groups, followed, activeKeys, api, ctx }) {
     viewPicked: false,
     lazy: new Map(),
     loading: false,
-    picker: null
+    picker: null,
+    all: false
   };
   const byKey = new Map(groups.map((g) => [g.competitionKey, g]));
-  const root = h("section", { class: "sp-standings", "aria-label": "Standings" });
-  const nav = h("span", { class: "sp-standings__nav" });
-  const body = h("div", { class: "sp-standings__body" });
-  const fade = h("div", { class: "sp-standings__fade", "aria-hidden": "true" });
-  root.append(
-    h(
-      "div",
-      { class: "sp-standings__hd" },
-      h(
-        "h2",
-        { class: "jds-eyebrow jds-eyebrow--strong jds-eyebrow--muted sp-standings__title" },
-        trophyIcon(),
-        "Standings"
-      ),
-      nav
-    ),
+  const nav = h("div", { class: "sp-standings__nav" });
+  const body = h("div", {});
+  const root = h(
+    "section",
+    { class: "sp-standings", "aria-label": "Standings" },
+    sectionHead("Standings"),
+    nav,
     body
   );
 
@@ -340,6 +347,7 @@ export function standingsRail({ groups, followed, activeKeys, api, ctx }) {
     state.viewPicked = false;
     state.selectedKey = key;
     state.viewOverride = null;
+    state.all = false;
     api.saveLastViewed({ competitionKey: key, viewKey: null, viewLabel: null }).catch(() => {});
     paint();
     ensureLazy(key);
@@ -348,6 +356,7 @@ export function standingsRail({ groups, followed, activeKeys, api, ctx }) {
   function selectView(key, views, ak) {
     state.viewPicked = true;
     state.viewOverride = key;
+    state.all = false;
     const view = views.find((v) => v.key === key);
     api
       .saveLastViewed({ competitionKey: ak, viewKey: key, viewLabel: view?.label ?? null })
@@ -416,59 +425,60 @@ export function standingsRail({ groups, followed, activeKeys, api, ctx }) {
       body.append(
         h(
           "p",
-          { class: "sp-lede", role: "status" },
-          "Standings could not be updated just now, so they may be missing or out of date."
+          { class: "jds-note jds-note--practical", role: "status" },
+          "These standings may be out of date."
         )
       );
     if (!ak) {
-      body.append(
-        h(
-          "p",
-          {},
-          "No standings leagues selected. ",
+      if (state.ready)
+        body.append(
           h(
-            "a",
-            {
-              class: "jds-btn jds-btn--link",
-              href: SETTINGS_PATH,
-              onClick: (e) => {
-                e.preventDefault();
-                ctx.navigate(SETTINGS_PATH);
-              }
-            },
-            "Choose leagues in Settings."
+            "p",
+            { class: "jds-hint" },
+            "No leagues chosen. ",
+            settingsLink(ctx, "Choose leagues", "link")
           )
-        )
-      );
+        );
     } else if (knockout) {
       body.append(knockoutFixtures(fixtures, ctx.locale));
     } else if (group && shown.length > 0) {
-      for (const section of shown)
+      for (const section of shown) {
+        const label = section.label ?? group.competitionLabel;
+        if (shown.length > 1) body.append(h("h3", { class: "jds-leaguename" }, label));
         body.append(
-          standingsTable({
-            group,
-            section,
-            label: section.label ?? group.competitionLabel,
-            followed,
-            renumber: merge !== null
-          })
+          ...[
+            standingsTable({
+              group,
+              section,
+              label,
+              followed,
+              all: state.all,
+              onShowAll: () => {
+                state.all = true;
+                paint();
+              }
+            })
+          ].flat()
         );
+      }
+    } else if (state.loading) {
+      body.append(h("div", { class: "jds-load", role: "status" }, "Loading standings"));
     } else {
-      body.append(h("p", {}, state.loading ? "Loading standings…" : "No standings available."));
+      body.append(h("p", { class: "jds-hint" }, "No standings right now"));
     }
     if (legend.length > 0) {
       body.append(
         h(
           "ul",
-          { class: "sp-legend", "aria-label": "Qualification key" },
+          { class: "jds-rankkey", "aria-label": "Qualification" },
           legend.map((row) =>
             h(
               "li",
-              { class: "sp-legend__item" },
+              {},
               h("span", {
-                class: "sp-legend__marker",
+                class: "jds-rankkey__swatch",
                 "aria-hidden": "true",
-                style: qualificationStyle(row.qualificationColor)
+                style: rankTone(row.qualificationColor)
               }),
               row.qualificationNote
             )
@@ -476,17 +486,7 @@ export function standingsRail({ groups, followed, activeKeys, api, ctx }) {
         )
       );
     }
-    body.append(fade);
-    measure();
   }
-
-  function measure() {
-    root.classList.toggle(
-      "sp-standings--more",
-      body.scrollHeight - body.scrollTop - body.clientHeight > 8
-    );
-  }
-  body.addEventListener("scroll", measure, { passive: true });
 
   (async () => {
     const [catalog, follows, prefs] = await Promise.all([
@@ -494,6 +494,7 @@ export function standingsRail({ groups, followed, activeKeys, api, ctx }) {
       api.follows().catch(() => ({ follows: [] })),
       api.standingsPreferences().catch(() => ({ selectedCompetitionKeys: null, lastViewed: null }))
     ]);
+    state.ready = true;
     state.catalog = catalog.competitions ?? [];
     state.follows = follows.follows ?? [];
     state.selected = prefs.selectedCompetitionKeys ?? null;
@@ -510,5 +511,6 @@ export function standingsRail({ groups, followed, activeKeys, api, ctx }) {
     ensureLazy(activeKey());
   })();
 
+  root.dispose = () => state.picker?.dispose?.();
   return root;
 }

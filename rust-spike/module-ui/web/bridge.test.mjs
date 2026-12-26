@@ -1,6 +1,7 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { connectModuleFrame } from "./host-bridge.mjs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { connectModuleFrame, readScreen } from "./host-bridge.mjs";
 import { moduleClient } from "./guest-bridge.mjs";
 function setup({
   loadsBeforeConnect = 0,
@@ -12,7 +13,9 @@ function setup({
   save,
   minimumHeight,
   resized,
-  present
+  fixedHeight,
+  present,
+  shade
 } = {}) {
   let listener;
   const replies = [];
@@ -35,8 +38,10 @@ function setup({
     },
     theme,
     minimumHeight,
+    fixedHeight,
     resized,
     present,
+    shade,
     ...(save ? { save } : {}),
     navigate: () => null,
     open: (url) => {
@@ -79,6 +84,59 @@ test("embedded sections can collapse to zero height without changing page defaul
   const page = setup();
   await page.send({ type: "resize", height: 0 });
   assert.equal(page.frame.style.height, "160px");
+});
+test("a frame can ask the page around it to dim, with a plain on or off only", async () => {
+  const seen = [];
+  const s = setup({ shade: (on) => (seen.push(on), null) });
+  await s.send({ type: "shade", on: true });
+  assert.equal(s.replies.at(-1).ok, true);
+  await s.send({ type: "shade", on: "yes" });
+  assert.equal(s.replies.at(-1).ok, false);
+  await s.send({ type: "shade", on: false });
+  assert.deepEqual(seen, [true, false]);
+  const plain = setup();
+  await plain.send({ type: "shade", on: true });
+  assert.equal(plain.replies.at(-1).ok, false);
+});
+test("the guest reports a dialog once when it opens and once when it closes", async () => {
+  let look;
+  let open = false;
+  const sent = [];
+  const client = moduleClient({
+    guestWindow: {
+      parent: {
+        postMessage: (_message, _origin, [port]) => {
+          port.onmessage = ({ data }) => {
+            sent.push([data.type, data.on]);
+          };
+        }
+      },
+      document: {
+        documentElement: {
+          querySelectorAll: () => (open ? [{ getClientRects: () => [{}] }] : []),
+          setAttribute() {}
+        }
+      },
+      MutationObserver: class {
+        constructor(fn) {
+          look = fn;
+        }
+        observe() {}
+      }
+    }
+  });
+  look();
+  open = true;
+  look();
+  look();
+  open = false;
+  look();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(sent, [
+    ["shade", true],
+    ["shade", false]
+  ]);
+  client.dispose();
 });
 test("an async theme callback replies with its value, not a promise", async () => {
   const s = setup({ theme: async () => ({ theme: "sage", displayName: "Ben" }) });
@@ -480,6 +538,16 @@ test("embedded sections opt into zero height while keeping the upper bound", asy
   s.dispose();
 });
 
+test("a full-page screen keeps the height the page gives it", async () => {
+  const heights = [];
+  const s = setup({ fixedHeight: true, resized: (height) => heights.push(height) });
+  await s.send({ type: "resize", height: 2400 });
+  assert.equal(s.replies.at(-1).ok, true);
+  assert.equal(s.frame.style.height, undefined);
+  assert.deepEqual(heights, [2400]);
+  s.dispose();
+});
+
 test("a module can enter and leave the host's modal presentation", async () => {
   const modes = [];
   const s = setup({
@@ -516,6 +584,7 @@ test("leaving host modal presentation restores its original guest control after 
     }
   };
   const client = moduleClient({ guestWindow });
+  frames.length = 0; // the paint report
   try {
     await client.present(true);
     guestWindow.document.activeElement = {};
@@ -528,4 +597,216 @@ test("leaving host modal presentation restores its original guest control after 
     client.dispose();
     transport.close();
   }
+});
+
+const attributes = (values) => ({
+  getAttribute: (name) => values[name] ?? null,
+  setAttribute: (name, value) => {
+    values[name] = value;
+  }
+});
+
+test("the screen address carries the page theme and later changes follow on the bound port", async () => {
+  const { openModuleFrame } = await import("./host-bridge.mjs");
+  let receive, changed, watched, stopped;
+  let shown = false;
+  const values = { "data-theme": "canyon", "data-color-mode": "dark", "data-clock": "12" };
+  const themeRoot = attributes(values);
+  const frame = new EventTarget();
+  frame.contentWindow = {};
+  frame.style = {};
+  const hostWindow = {
+    location: new URL("https://moss.example.test/calendar"),
+    crypto: { getRandomValues: (bytes) => bytes },
+    MutationObserver: class {
+      constructor(callback) {
+        changed = callback;
+      }
+      observe(target, options) {
+        watched = { target, options };
+      }
+      disconnect() {
+        stopped = true;
+      }
+    },
+    addEventListener: (_, fn) => {
+      receive = fn;
+    },
+    removeEventListener() {}
+  };
+  const dispose = openModuleFrame(frame, "calendar", "/module-ui/calendar/d/ui/index.html", {
+    hostWindow,
+    themeRoot,
+    shown: () => {
+      shown = true;
+    },
+    request: () => null,
+    theme: () => null,
+    navigate: () => null,
+    chat: () => null
+  });
+  const hash = new URLSearchParams(new URL(frame.src).hash.slice(1));
+  assert.equal(hash.get("moss-theme"), "canyon");
+  assert.equal(hash.get("moss-mode"), "dark");
+  assert.equal(hash.get("moss-clock"), "12");
+  assert.equal(frame.style.visibility, "hidden", "nothing shows before the theme is set");
+  const sent = [];
+  const port = { postMessage: (value) => sent.push(value), start() {}, close() {} };
+  receive({
+    source: frame.contentWindow,
+    origin: "null",
+    data: {
+      channel: "moss.module.v1",
+      type: "connect",
+      bootstrapToken: hash.get("moss-bootstrap")
+    },
+    ports: [port]
+  });
+  assert.equal(frame.style.visibility, "hidden", "connecting comes before the first themed frame");
+  assert.equal(shown, false);
+  port.onmessage({ data: { channel: "moss.module.v1", type: "painted" } });
+  assert.equal(frame.style.visibility, "");
+  assert.equal(shown, true, "the page around the screen takes its loading line away");
+  assert.equal(watched.target, themeRoot);
+  values["data-theme"] = "light";
+  values["data-color-mode"] = "light";
+  values["data-clock"] = "24";
+  changed();
+  assert.deepEqual(sent.at(-1), {
+    channel: "moss.module.v1",
+    type: "theme",
+    theme: "light",
+    colorMode: "light",
+    clock: "24"
+  });
+  dispose();
+  assert.equal(stopped, true);
+});
+
+test("a screen whose files never arrive stays hidden, then reports failure", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { openModuleFrame } = await import("./host-bridge.mjs");
+  const open = (failed) => {
+    let receive;
+    const frame = Object.assign(new EventTarget(), { contentWindow: {}, style: {} });
+    const hostWindow = {
+      location: new URL("https://moss.example.test/calendar"),
+      crypto: { getRandomValues: (bytes) => bytes },
+      addEventListener: (_, listener) => {
+        receive = listener;
+      },
+      removeEventListener() {}
+    };
+    openModuleFrame(frame, "calendar", "/module-ui/calendar/d/ui/index.html", {
+      hostWindow,
+      failed
+    });
+    const connect = () =>
+      receive({
+        source: frame.contentWindow,
+        origin: "null",
+        data: {
+          channel: "moss.module.v1",
+          type: "connect",
+          bootstrapToken: new URLSearchParams(new URL(frame.src).hash.slice(1)).get(
+            "moss-bootstrap"
+          )
+        },
+        ports: [{ postMessage() {}, start() {}, close() {} }]
+      });
+    return { frame, connect };
+  };
+  let failures = 0;
+  const broken = open(() => (failures += 1));
+  broken.frame.dispatchEvent(new Event("load"));
+  t.mock.timers.tick(14_999);
+  assert.equal(broken.frame.style.visibility, "hidden", "an empty screen is never shown");
+  assert.equal(failures, 0);
+  t.mock.timers.tick(1);
+  assert.equal(failures, 1);
+
+  const slow = open(() => (failures += 1));
+  slow.frame.dispatchEvent(new Event("load"));
+  t.mock.timers.tick(5_000);
+  slow.connect();
+  t.mock.timers.tick(20_000);
+  assert.equal(slow.frame.style.visibility, "", "a slow screen still shows");
+  assert.equal(failures, 1);
+});
+
+test("a screen takes its theme from the address, then from the host, and refuses odd names", async () => {
+  const values = {};
+  let transport;
+  const client = moduleClient({
+    guestWindow: {
+      location: { hash: "#moss-bootstrap=a&moss-theme=canyon&moss-mode=dark" },
+      document: { documentElement: attributes(values) },
+      parent: {
+        postMessage: (_message, _origin, ports) => {
+          transport = ports[0];
+        }
+      }
+    }
+  });
+  assert.deepEqual(values, { "data-theme": "canyon", "data-color-mode": "dark" });
+  const push = async (theme, colorMode) => {
+    transport.postMessage({ channel: "moss.module.v1", type: "theme", theme, colorMode });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  await push("teal", "light");
+  assert.deepEqual(values, { "data-theme": "teal", "data-color-mode": "light" });
+  await push('x" onload="y', "sepia");
+  assert.deepEqual(values, { "data-theme": "teal", "data-color-mode": "light" });
+  client.dispose();
+  transport.close();
+});
+
+test("every module ships the shared guest bridge unchanged and sets no theme of its own", () => {
+  const shared = readFileSync(new URL("./guest-bridge.mjs", import.meta.url), "utf8");
+  const modules = new URL("../../../modules/", import.meta.url);
+  for (const name of readdirSync(modules)) {
+    const ui = new URL(`${name}/ui/`, modules);
+    if (!existsSync(ui)) continue;
+    const copy = new URL("guest-bridge.mjs", ui);
+    if (existsSync(copy)) assert.equal(readFileSync(copy, "utf8"), shared, `${name} bridge`);
+    for (const file of readdirSync(ui, { recursive: true }))
+      if (file.endsWith(".html"))
+        assert.doesNotMatch(
+          readFileSync(new URL(file, ui), "utf8"),
+          /<html[^>]*data-theme/,
+          `${name}/${file}`
+        );
+  }
+});
+
+test("stamps read as today, yesterday or a short date on the chosen clock", async () => {
+  const { momentText } = await import("./guest-bridge.mjs");
+  const at = { now: new Date("2026-12-23T18:00:00Z"), timeZone: "UTC" };
+  assert.equal(momentText("2026-12-23T14:05:00Z", at), "Today 14:05");
+  assert.equal(momentText("2026-12-22T09:30:00Z", at), "Yesterday 09:30");
+  assert.equal(momentText("2026-12-21T09:30:00Z", at), "Mon, Dec 21, 09:30");
+  assert.equal(momentText("2025-12-21T09:30:00Z", at), "Dec 21, 2025, 09:30");
+  assert.equal(momentText("nonsense", at), "");
+  assert.equal(momentText(null, at), "");
+  globalThis.document = { documentElement: { getAttribute: () => "12" } };
+  try {
+    assert.equal(momentText("2026-12-23T14:05:00Z", at), "Today 2:05 PM");
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("a screen address is asked for again while modules start, then given up on", async () => {
+  const answers = [503, 429, 200];
+  const asked = [];
+  const read = async (address) => {
+    asked.push(address);
+    return { status: answers.shift() ?? 503 };
+  };
+  const reply = await readScreen("tasks", "/today", { read, pause: 0 });
+  assert.equal(reply.status, 200);
+  assert.equal(asked.length, 3);
+  assert.equal(asked[0], "/api/modules/tasks/screen?path=%2Ftoday");
+  assert.equal((await readScreen("tasks", "/today", { read, pause: 0, tries: 2 })).status, 503);
+  assert.equal(asked.length, 6);
 });

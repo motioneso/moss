@@ -10,7 +10,7 @@ import {
 import { buildGroups, saveFailure, amountFieldText } from "./budget-model.mjs";
 import { buildAccountsView, accountKind, syncedAgo } from "./accounts-model.mjs";
 import { requestParams, emptyFilters, filterCount, PAGE } from "./transactions-model.mjs";
-import { accountRequest, entryRequest } from "./dialogs.mjs";
+import { accountRequest, entryDialog, entryRequest } from "./dialogs.mjs";
 
 test("amount text reads into whole cents and rejects anything else", () => {
   assert.equal(parseAmountToCents("1,234.56"), 123456);
@@ -154,4 +154,22 @@ test("dialog requests send cents, sign money in and out, and leave an empty cate
     { today: "2026-11-02" }
   );
   assert.equal(card.body.openingBalanceCents, 5000);
+});
+
+test("without an account the transaction dialog asks for one and saves to the pick", () => {
+  const accounts = [
+    { accountId: "a", name: "Checking", isoCurrency: "USD" },
+    { accountId: "b", name: "Euro cash", isoCurrency: "EUR" }
+  ];
+  const d = { accountId: "a", accountName: "Checking", isoCurrency: "USD", accounts };
+  const html = entryDialog(d, {});
+  assert.match(html, /name="accountId"/);
+  assert.doesNotMatch(entryDialog({ ...d, accounts: undefined }, {}), /name="accountId"/);
+  const { body } = entryRequest(
+    { name: "Cafe", amount: "4", direction: "out", accountId: "b" },
+    d,
+    {}
+  );
+  assert.equal(body.accountId, "b");
+  assert.equal(body.isoCurrency, "EUR");
 });

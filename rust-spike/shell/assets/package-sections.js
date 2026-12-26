@@ -1,19 +1,31 @@
 /* global document, location, MutationObserver */
 // The shell embeds verified package screens; the package owns its section's content and actions.
-import { openModuleFrame } from "/module-shared/host-bridge.mjs";
+import {
+  failureLine,
+  openModuleFrame,
+  pageTheme,
+  readScreen,
+  sectionTitle
+} from "/module-shared/host-bridge.mjs";
 
 const active = new Map();
 async function mount(slot) {
   const moduleId = slot.dataset.moduleSection;
   let dispose = () => {};
   active.set(slot, () => dispose());
+  function fail() {
+    dispose();
+    if (!slot.isConnected) return;
+    slot.hidden = false;
+    const line = failureLine(`${slot.dataset.sectionName} could not be loaded.`, load);
+    line.dataset.errorCode = `${moduleId}_today_unavailable`;
+    slot.replaceChildren(sectionTitle(slot.dataset.sectionName), line);
+  }
   async function load() {
     dispose();
     slot.replaceChildren();
     try {
-      const response = await fetch(
-        `/api/modules/${encodeURIComponent(moduleId)}/screen?path=${encodeURIComponent(slot.dataset.screenPath)}`
-      );
+      const response = await readScreen(moduleId, slot.dataset.screenPath);
       // Optional packages without this screen occupy no space.
       if (response.status === 404) return;
       if (!response.ok) throw new Error();
@@ -51,6 +63,7 @@ async function mount(slot) {
       });
       const disconnect = openModuleFrame(frame, moduleId, screen.src, {
         minimumHeight: 0,
+        failed: fail,
         present,
         navigate: (path) => {
           location.href = path;
@@ -67,10 +80,8 @@ async function mount(slot) {
           if (!reply.ok) throw Object.assign(new Error(), { status: reply.status });
           return reply.status === 204 ? null : reply.json();
         },
-        theme: () => ({
-          theme: document.documentElement.dataset.theme ?? "park-press",
-          colorMode: document.documentElement.dataset.colorMode ?? "light"
-        })
+        themeRoot: document.documentElement,
+        theme: () => pageTheme(document.documentElement)
       });
       dispose = () => {
         if (surface.classList.contains("is-modal")) document.body.style.overflow = overflow;
@@ -78,18 +89,7 @@ async function mount(slot) {
         surface.remove();
       };
     } catch {
-      if (!slot.isConnected) return;
-      const message = document.createElement("p");
-      message.className = "cmd-empty";
-      message.setAttribute("role", "status");
-      message.dataset.errorCode = `${moduleId}_today_unavailable`;
-      message.textContent = "This section couldn't load.";
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.className = "jds-btn jds-btn--quiet";
-      retry.textContent = "Try again";
-      retry.onclick = load;
-      slot.replaceChildren(message, retry);
+      fail();
     }
   }
   await load();

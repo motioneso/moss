@@ -57,7 +57,10 @@ export async function checkTimezoneScroll(
             scroll.evaluate((el) => {
               const marker = el.querySelector<HTMLElement>(".cal-now")!;
               const center = parseFloat(marker.style.top) - el.clientHeight / 2;
-              const expected = Math.max(0, Math.min(center, el.scrollHeight - el.clientHeight));
+              const expected = Math.min(
+                Math.max(7 * 58 - 12, center),
+                el.scrollHeight - el.clientHeight
+              );
               return Math.abs(el.scrollTop - expected);
             })
           )

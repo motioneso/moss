@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sportsApi } from "./api.mjs";
-import { demoteEarlyGameday, hasLiveGame, leadWidePhotoFirst } from "./gameday.mjs";
+import { readOverview, sportsApi } from "./api.mjs";
+import { gamesOnNow, hasLiveGame } from "./gameday.mjs";
 import { buildStandingsPickerGroups } from "./picker.mjs";
-import { autoAdvance } from "./rotation.mjs";
+import { createImages } from "./images.mjs";
 import { followedTeamIndex, isFollowed } from "./ranking.mjs";
-import { orderFollowedCards } from "./ticker.mjs";
+import { hasRealPoints } from "./standings.mjs";
+import { splitStories, storySummary, storyPool } from "./stories.mjs";
+import { nextGameOf, orderFollowedCards } from "./teams.mjs";
 import {
   ELSEWHERE_SCORES_MAX,
   TONIGHT_ROWS_MAX,
@@ -124,41 +126,28 @@ test("the desk is empty only when there is nothing to show", () => {
   assert.equal(buildDesk(data([]), ctx, now), null);
 });
 
-test("a game more than 15 minutes from kickoff leaves the gameday hero", () => {
+test("a game more than 15 minutes from kickoff stays out of the score bar", () => {
   const soon = new Date(Date.now() + 5 * 60_000).toISOString();
   const later = new Date(Date.now() + 3 * 3_600_000).toISOString();
   const entry = (g) => ({ game: g, competitionLabel: "NFL" });
-  const hero = demoteEarlyGameday({
+  const games = gamesOnNow({
     ...data([]),
     hero: {
       mode: "gameday",
       games: [entry(game("a", "pre", soon)), entry(game("b", "pre", later))]
     }
   });
-  assert.equal(hero.mode, "gameday");
   assert.deepEqual(
-    hero.games.map((e) => e.game.id),
+    games.map((e) => e.game.id),
     ["a"]
   );
-  const none = demoteEarlyGameday({
-    ...data([]),
-    hero: { mode: "gameday", games: [entry(game("b", "pre", later))] }
-  });
-  assert.equal(none.mode, "story");
+  assert.deepEqual(gamesOnNow(data([])), []);
 });
 
 test("polling is wanted only while something is live", () => {
   assert.equal(hasLiveGame(data([game("1", "final", "2026-11-17T17:00:00Z")])), false);
   assert.equal(hasLiveGame(data([game("1", "live", "2026-11-17T17:00:00Z")])), true);
   assert.equal(hasLiveGame(undefined), false);
-});
-
-test("a wide photo story leads the carousel", () => {
-  const list = [{ id: "a" }, { id: "b", imageWidth: 1200 }, { id: "c" }];
-  assert.deepEqual(
-    leadWidePhotoFirst(list).map((x) => x.id),
-    ["b", "a", "c"]
-  );
 });
 
 test("followed cards order live first, then in season", () => {
@@ -200,29 +189,102 @@ test("the api turns failures into errors with a status and wraps the saved view"
   assert.deepEqual(seen[2], ["POST", "/follows/f%201/team", { sourceTeamId: "9" }]);
 });
 
-test("a carousel's rotation can be built before it paints its controls", () => {
-  globalThis.window = {
-    matchMedia: () => ({ matches: false }),
-    setInterval: () => 1,
-    clearInterval: () => {}
+test("a summary that repeats the title is left out", () => {
+  assert.equal(storySummary({ title: "Star returns", summary: " star returns " }), "");
+  assert.equal(
+    storySummary({ title: "Star returns", summary: "Back in January." }),
+    "Back in January."
+  );
+  assert.equal(storySummary({ title: "Star returns" }), "");
+});
+
+test("a story with a real photo leads, and a badge graphic never does", () => {
+  const story = (id, extra = {}) => ({ id, competitionKey: "nfl", title: id, url: id, ...extra });
+  const pool = storyPool({
+    topStories: [story("drawn", { imageUrl: "https://a.espncdn.com/stitcher/x.png" })],
+    leagueNews: [],
+    followed: followedTeamIndex([])
+  });
+  const photo = story("photo", { imageUrl: "https://a.espncdn.com/photo/1.jpg" });
+  const { lead, top, rest } = splitStories([...pool, photo]);
+  assert.equal(lead.id, "photo");
+  assert.deepEqual(
+    top.map((s) => s.id),
+    ["drawn"]
+  );
+  assert.deepEqual(rest, []);
+});
+
+test("games-behind numbers are not shown as points", () => {
+  const group = (...points) => ({
+    sections: [{ rows: points.map((value) => ({ points: value })) }]
+  });
+  assert.equal(hasRealPoints(group(30, 28, null)), true);
+  assert.equal(hasRealPoints(group(-3.5, 0)), false);
+  assert.equal(hasRealPoints(group(null)), false);
+});
+
+test("a team without a next match takes it from the scoreboard", () => {
+  const later = new Date(Date.now() + 3_600_000).toISOString();
+  const g = game("1", "pre", later, { home: side("lal", "Lakers"), away: side("bos", "Celtics") });
+  const card = { competitionKey: "nfl", teamKey: "lal", nextMatch: null };
+  const next = nextGameOf(card, data([g]).scoreboard);
+  assert.equal(next?.homeAway, "home");
+  assert.equal(next?.opponentName, "Celtics");
+});
+
+test("pictures are asked for by address, and a source's own photo by headline", async () => {
+  const seen = [];
+  const api = sportsApi({
+    async request(method, path) {
+      seen.push(path);
+      if (path.startsWith("/pictures")) return { dataUrl: "data:image/png;base64,AA" };
+      return { status: 200, body: { contentType: "image/jpeg", bodyBase64: "BB" } };
+    }
+  });
+  assert.equal(await api.picture("https://a.espncdn.com/i/x.png"), "data:image/png;base64,AA");
+  assert.equal(await api.picture("headline:h 1"), "data:image/jpeg;base64,BB");
+  assert.deepEqual(seen, [
+    "/pictures?url=https%3A%2F%2Fa.espncdn.com%2Fi%2Fx.png",
+    "/headlines/h%201/photo"
+  ]);
+});
+
+test("the overview is asked for up to three more times, then the failure stands", async () => {
+  let calls = 0;
+  const failing = (times) => ({
+    overview: async () => {
+      calls += 1;
+      if (calls <= times) throw new Error("failed");
+      return { calls };
+    }
+  });
+  assert.deepEqual(await readOverview(failing(3), 0), { calls: 4 });
+  calls = 0;
+  await assert.rejects(readOverview(failing(4), 0));
+  assert.equal(calls, 4);
+});
+
+test("a picture reaches every part of the page that waits for it", async () => {
+  const image = (url) => {
+    const at = { "data-img": url };
+    return { getAttribute: (name) => at[name] ?? null, setAttribute: (name, v) => (at[name] = v) };
   };
-  try {
-    const root = { addEventListener() {}, contains: () => false };
-    let notified = 0;
-    const rotation = autoAdvance({
-      root,
-      count: () => 3,
-      advance: () => {},
-      intervalMs: 1000,
-      onChange: () => {
-        notified += 1;
-        assert.ok(rotation, "onChange must not run while the rotation is still being built");
-      }
-    });
-    assert.equal(notified, 0);
-    rotation.refresh();
-    assert.equal(notified, 1);
-  } finally {
-    delete globalThis.window;
+  const part = (...images) => ({ images, querySelectorAll: () => images });
+  const waiting = [];
+  const images = createImages({
+    picture: (url) => new Promise((done) => waiting.push(() => done(`data:${url}`)))
+  });
+  const first = part(image("a"), image("b"), image("c"), image("d"));
+  const second = part(image("e"), image("a"));
+  images.hydrate(first);
+  images.hydrate(second);
+  while (waiting.length > 0) {
+    waiting.shift()();
+    await new Promise((done) => setTimeout(done));
   }
+  assert.deepEqual(
+    [...first.images, ...second.images].map((img) => img.getAttribute("src")),
+    ["data:a", "data:b", "data:c", "data:d", "data:e", "data:a"]
+  );
 });

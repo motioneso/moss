@@ -1,27 +1,16 @@
-/** Pure helpers for the Weather screens. Wording follows the current Profile pane and chat card. */
+/** Pure helpers for the Weather screens. */
+import { clockOptions } from "./guest-bridge.mjs";
 
-export function locationHint(location, source) {
-  if (!location) {
-    return "No place chosen yet, so the forecast is for the main city of your time zone.";
-  }
-  if (source === "auto") return `Using ${location.label}, found with Use my location.`;
-  if (source === "search") return `Using ${location.label}, set by searching.`;
-  return `Using ${location.label}.`;
-}
-
-export const unitDescription = (unit) =>
-  `Temperatures are shown in ${unit === "imperial" ? "Fahrenheit" : "Celsius"}.`;
+export const locationText = (location) => location?.label ?? "Found automatically";
 
 export const savedMessage = (location) =>
-  location
-    ? `Weather location saved: ${location.label}.`
-    : "Weather location reset to automatic detection.";
+  location ? `Location set to ${location.label}.` : "Location is found automatically.";
 
 /** Message for a failed browser position request. */
 export function positionFailure(error) {
   return error?.code === 1
     ? "Location access was blocked. Allow it in the browser, or search for a place."
-    : "Your location couldn't be found right now. Search for a place instead.";
+    : "Your location could not be found. Search for a place instead.";
 }
 
 /** Asks the browser for a position, with the same limits and messages as the current app. */
@@ -49,12 +38,14 @@ export function readBrowserPosition(env = globalThis) {
 /* ---- Forecast card ---- */
 
 const clock = (at, zone) =>
-  new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: true, timeZone: zone }).format(at);
+  new Intl.DateTimeFormat("en-US", { ...clockOptions(), timeZone: zone })
+    .format(at)
+    .replace(/:00(?= [AP]M$)/, "");
 
 export function intervalLabel(start, end, zone) {
   const from = clock(start, zone);
   const to = clock(end, zone);
-  const same = from.slice(-2) === to.slice(-2);
+  const same = /[AP]M$/.test(from) && from.slice(-2) === to.slice(-2);
   return `${same ? from.slice(0, -3) : from}–${to}`;
 }
 
@@ -141,8 +132,6 @@ export function conditionIcon(condition, at, zone) {
 
 export const updatedTime = (v) =>
   new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
+    ...clockOptions(),
     timeZone: v.timeZone
   }).format(Date.parse(v.retrievedAt));

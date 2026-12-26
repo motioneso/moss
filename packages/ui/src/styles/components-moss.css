@@ -58,12 +58,39 @@
 }
 .jds-dialog {
   background: var(--surface);
+  color: var(--text);
   border: var(--border-w) solid var(--border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-xl);
   width: 100%;
   max-width: 460px;
   max-height: calc(100dvh - var(--space-8));
+  overflow-y: auto;
+}
+/* The dialog takes focus itself when it opens without a first field, so it draws no ring. */
+.jds-dialog:focus-visible {
+  outline: none;
+}
+/* The browser's own dialog element takes the same width, margin and shade. */
+dialog.jds-dialog {
+  width: calc(100% - 2 * var(--space-4));
+  margin: auto;
+  padding: 0;
+}
+dialog.jds-dialog::backdrop {
+  background: var(--scrim);
+}
+/* A long dialog keeps its title and buttons in view. Only the middle scrolls. */
+.jds-dialog:is([open], :not(dialog)):has(> .jds-dialog__body) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.jds-dialog > :is(.jds-dialog__head, .jds-dialog__foot) {
+  flex-shrink: 0;
+}
+.jds-dialog > .jds-dialog__body {
+  min-height: 0;
   overflow-y: auto;
 }
 .jds-dialog--scroll-body {
@@ -75,6 +102,26 @@
 .jds-dialog--scroll-body > .jds-dialog__foot {
   flex-shrink: 0;
 }
+@media (max-width: 720px) {
+  .jds-dialog-scrim {
+    padding: var(--space-4);
+  }
+  .jds-dialog__head {
+    padding: var(--space-4) var(--space-5) var(--space-3);
+  }
+  .jds-dialog__body {
+    padding-inline: var(--space-5);
+  }
+  .jds-dialog__foot {
+    padding: var(--space-5);
+  }
+  .jds-dialog__foot > :is(.jds-btn, :has(> .jds-btn)) {
+    flex: 1 1 0;
+  }
+  .jds-dialog__foot > * > .jds-btn {
+    width: 100%;
+  }
+}
 .jds-dialog--scroll-body > .jds-dialog__body {
   min-height: 0;
   overflow-y: auto;
@@ -85,17 +132,22 @@
 }
 .jds-dialog__heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
+.jds-dialog__heading > .jds-iconbtn {
+  flex: none;
+  margin-inline-end: calc(-1 * var(--space-2));
+}
 .jds-dialog__title {
   flex: 1;
+  margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: var(--text-xl);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-snug);
 }
 .jds-dialog__desc {
@@ -105,7 +157,31 @@
   line-height: var(--leading-normal);
 }
 .jds-dialog__body {
-  padding: 0 var(--space-6);
+  padding: var(--space-1) var(--space-6);
+}
+.jds-dialog__body > p {
+  margin: 0;
+  color: var(--text-muted);
+}
+.jds-dialog__body > * + :is(p, .jds-field, .jds-recovery) {
+  margin-top: var(--space-4);
+}
+.jds-dialog__body > p + .jds-rows {
+  margin-top: var(--space-3);
+}
+.jds-form {
+  display: grid;
+  gap: var(--space-4);
+}
+.jds-form > p {
+  margin: 0;
+}
+.jds-form > label:not([class]) {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
 }
 .jds-dialog__foot {
   display: flex;
@@ -113,6 +189,16 @@
   justify-content: flex-end;
   gap: var(--space-3);
   padding: var(--space-5) var(--space-6);
+}
+
+/* An action that is neither cancel nor confirm, such as Remove, sits at the start of the foot. */
+.jds-dialog__foot > .jds-dialog__foot-start {
+  margin-inline-end: auto;
+}
+@media (min-width: 721px) {
+  .jds-dialog__foot > .jds-dialog__foot-start:is(.jds-btn--quiet, :has(> .jds-btn--quiet)) {
+    margin-inline-start: calc(-1 * var(--space-4));
+  }
 }
 
 /* #1059 — owner-gated CLI-provider terminal modal. Widened past the 460px default dialog

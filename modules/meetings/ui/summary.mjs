@@ -9,7 +9,7 @@ import {
   SELF_CONTAINED,
   summaryFailure
 } from "./format.mjs";
-import { btn, eyebrow, field, hint, note, sectionHead, select, status } from "./kit.mjs";
+import { btn, empty, field, hint, load as loading, note, select, status } from "./kit.mjs";
 import {
   artifactContent,
   candidateHtml,
@@ -19,11 +19,11 @@ import {
 } from "./summary-parts.mjs";
 
 const POLL_MS = 3000;
-const DENIED = "Summary access is unavailable. Return to history or sign in again.";
+const DENIED = "The summary is unavailable";
 const TOOL_TITLE = {
   rewrite: "Rewrite summary",
   versions: "Earlier versions",
-  vault: "Save to vault",
+  vault: "Save to notes",
   copy: "Copy as Markdown"
 };
 
@@ -209,7 +209,7 @@ export function summaryPane(ctx, ws) {
           templateVersion: template.version
         };
     s.generated = undefined;
-    s.gen = { input, status: "running", message: "Writing summary…" };
+    s.gen = { input, status: "running", message: "Writing summary" };
     draw();
     const mine = () => stillHere(id) && s.gen?.input.requestKey === input.requestKey;
     try {
@@ -257,7 +257,7 @@ export function summaryPane(ctx, ws) {
       e.op?.status === "retry"
         ? e.op.input
         : { requestKey: randomKey(), expectedOutputVersion: head(), content: e.content };
-    e.op = { input, status: "running", message: "Saving a new version…" };
+    e.op = { input, status: "running", message: "Saving a new version" };
     draw();
     const mine = () => stillHere(id) && e.op?.input.requestKey === input.requestKey;
     try {
@@ -294,7 +294,7 @@ export function summaryPane(ctx, ws) {
               ? { title: rv.title.trim(), dueAt: null, createDespitePossibleMatches: uncertain }
               : {})
           };
-    rv.op = { input, status: "running", message: "Saving review…" };
+    rv.op = { input, status: "running", message: "Saving review" };
     draw();
     try {
       const saved = await api.review(id, candidateId, input);
@@ -337,7 +337,7 @@ export function summaryPane(ctx, ws) {
       v.op?.status === "retry"
         ? v.op.input
         : { requestKey: randomKey(), artifactVersion: artifact.version };
-    v.op = { input, status: "running", message: "Saving private copy…" };
+    v.op = { input, status: "running", message: "Saving private copy" };
     draw();
     try {
       const { receipt } = await api.saveExport(id, input);
@@ -368,41 +368,35 @@ export function summaryPane(ctx, ws) {
 
   /* ---------- rendering ---------- */
 
-  const aiLink = () => btn("Settings → AI providers", "ai-settings", { variant: "link" });
+  const aiLink = () => btn("AI settings", "ai-settings", { variant: "link" });
 
   // Admins can change the AI settings. Members are told to ask one.
   const settingsHint = () =>
-    hint(
-      ctx.isAdmin?.()
-        ? `Check your AI settings in ${aiLink()}.`
-        : "Ask an admin to check the AI settings."
-    );
+    hint(ctx.isAdmin?.() ? `Check your ${aiLink()}.` : "Ask an admin to check the AI settings.");
 
   function modelRecovery() {
     const lead = ctx.isAdmin?.()
-      ? `Check your default model in ${aiLink()}.`
-      : "Contact an instance admin to check your default model.";
-    return hint(
-      `${lead} Refresh summaries after the configuration is updated, then generate again.`
-    );
+      ? `Check the chat model in ${aiLink()}.`
+      : "Ask an admin to check the chat model.";
+    return hint(lead);
   }
 
   function automaticNotices(data, artifact) {
     const auto = data.automaticSummary;
     if (!auto) return "";
-    if (auto.status === "waiting") return status("Preparing automatic summary…");
-    if (auto.status === "pending") return status("Writing summary…");
+    if (auto.status === "waiting") return status("Preparing automatic summary");
+    if (auto.status === "pending") return status("Writing summary");
     if (auto.status === "failed") {
       const self = SELF_CONTAINED.has(auto.code ?? "");
-      return `<div>${status(esc(summaryFailure(auto.code).message) + (self ? "" : " Use Rewrite summary to try again."))}${self ? settingsHint() : ""}</div>`;
+      return `<div>${status(esc(summaryFailure(auto.code).message))}${self ? settingsHint() : ""}</div>`;
     }
     if (auto.status === "skipped" && !artifact)
       return hint(
         auto.code === "setting-off"
           ? "Automatic summaries are off in Settings."
           : auto.code === "transcript-changed"
-            ? "The transcript changed after import. Use Rewrite summary to use the latest evidence."
-            : "There wasn’t enough finalized transcript to write a summary."
+            ? "The transcript has changed since the last summary."
+            : "The transcript is too short to summarise."
       );
     return "";
   }
@@ -417,7 +411,7 @@ export function summaryPane(ctx, ws) {
     const blocked = avail !== "available";
     const unsaved = !!ctx.notesDirty?.();
     const styleField = type
-      ? hint(`Summary style follows the recording type: ${esc(type.name)}.`)
+      ? `<span class="jds-hint">${esc(type.name)} style</span>`
       : field(
           "meeting-template",
           "Summary style",
@@ -431,7 +425,7 @@ export function summaryPane(ctx, ws) {
     const sourceLoading = ws.transcript.phase === "loading";
     const blockedText =
       avail === "checking"
-        ? "Checking summary model availability…"
+        ? "Checking the model"
         : avail === "subscription-unsupported"
           ? summaryFailure("meeting_output_subscription_unsupported").message
           : avail === "subscription-isolation-unavailable"
@@ -440,14 +434,14 @@ export function summaryPane(ctx, ws) {
               ? summaryFailure("meeting_output_route_unavailable").message
               : avail === "runner-offline"
                 ? summaryFailure("meeting_output_runner_offline").message
-                : "Couldn’t check summary model availability. Refresh summaries to try again.";
+                : "The model could not be checked.";
     return `<div class="meetings-actions">${styleField}${btn(
-      retry ? "Check or retry summary" : data.headVersion ? "Rewrite summary" : "Write summary",
+      retry ? "Try again" : data.headVersion ? "Rewrite summary" : "Write summary",
       "generate",
       { disabled: busy || (!retry && (blocked || !template || sourceLoading || unsaved)) }
-    )}${btn("Refresh summaries", "refresh", { variant: "quiet", disabled: busy })}</div>${
+    )}${blocked ? btn("Check again", "refresh", { variant: "quiet", disabled: busy }) : ""}</div>${
       blocked ? status(esc(blockedText)) : ""
-    }${unsaved ? note("Waiting for your notes to finish saving before rewriting.") : ""}`;
+    }${unsaved ? hint("Your notes are still saving.") : ""}`;
   }
 
   function versionSelect(data, artifact) {
@@ -461,10 +455,12 @@ export function summaryPane(ctx, ws) {
       ]);
     return field(
       "meeting-output-version",
-      "Saved version",
+      "Version",
       select("meeting-output-version", options, artifact?.version ?? "", { model: "version" })
     );
   }
+
+  const summarizing = (data) => ["waiting", "pending"].includes(data.automaticSummary?.status);
 
   function artifactBlock(data, artifact, latest) {
     const tool = ws.tool;
@@ -477,30 +473,31 @@ export function summaryPane(ctx, ws) {
       ...s.vault,
       receipts: s.vault.receipts
     };
-    return `<p class="jds-hint">${esc(template)} · ${artifact.origin === "manual" ? "Edited by you" : "Generated from saved sources"}</p>${
-      artifact.stale ? note("Source text changed. This version may be out of date.") : ""
-    }${artifact.inputs.transcript?.containsProvisional ? hint("Still being finalised") : ""}${
-      (artifact.inputs.transcript?.omittedSegments ?? 0) > 0
-        ? note(
-            `Generated from a partial transcript: ${artifact.inputs.transcript.omittedSegments} segments omitted.`
-          )
-        : ""
-    }${artifactContent(artifact, typeId)}<div class="meetings-actions">${btn(
-      artifact.version === data.headVersion ? "Edit summary" : "Review kept edits",
-      "edit-toggle",
-      { variant: "secondary" }
-    )}${
+    const actions = `<div class="meetings-actions">${
       tool === "versions" && latest && latest.version !== artifact.version
-        ? btn(s.compare ? "Hide latest comparison" : "Compare with latest", "compare-toggle", {
-            variant: "quiet"
+        ? btn(s.compare ? "Hide latest" : "Compare with latest", "compare-toggle", {
+            variant: "quiet",
+            sm: true
           })
         : ""
-    }</div>${
+    }${btn(artifact.version === data.headVersion ? "Edit" : "Continue editing", "edit-toggle", {
+      variant: "secondary",
+      sm: true
+    })}</div>`;
+    return `<div${tool === "vault" ? "" : " hidden"}>${vaultHtml(artifact.version, vault)}</div><div class="meetings-subhead"><p class="jds-hint">${esc(template)} · ${artifact.origin === "manual" ? "Edited by you" : "Written by Moss"}</p>${s.editing ? "" : actions}</div>${
+      artifact.stale ? note("The transcript or notes changed after this was written.") : ""
+    }${artifact.inputs.transcript?.containsProvisional ? hint("Still being written") : ""}${
+      (artifact.inputs.transcript?.omittedSegments ?? 0) > 0
+        ? note(`${artifact.inputs.transcript.omittedSegments} transcript lines were left out.`)
+        : ""
+    }${s.editing ? "" : artifactContent(artifact, typeId)}${
       comparing
-        ? `<section class="meetings-section"><h3 class="jds-eyebrow jds-eyebrow--strong">Latest · version ${latest.version}</h3>${artifactContent(latest)}</section>`
+        ? `<section class="meetings-section"><h3 class="meetings-subhead__title">Latest, version ${latest.version}</h3>${artifactContent(latest)}</section>`
         : ""
     }${s.editing ? editorHtml(artifact, data.headVersion, { ...edit(artifact), dirty: dirty(artifact) }) : ""}${
-      shown.length ? sectionHead("Suggested tasks") : ""
+      shown.length
+        ? '<div class="meetings-subhead"><h3 class="meetings-subhead__title">Suggested tasks</h3></div>'
+        : ""
     }${shown
       .map((c) => {
         const own = data.artifacts.find((a) => a.version === c.artifactVersion);
@@ -510,9 +507,7 @@ export function summaryPane(ctx, ws) {
           sourceFailed: s.sources[c.artifactVersion]?.state === "failed"
         });
       })
-      .join(
-        ""
-      )}<div${tool === "vault" ? "" : " hidden"}>${vaultHtml(artifact.version, vault)}</div>`;
+      .join("")}`;
   }
 
   function render() {
@@ -520,14 +515,19 @@ export function summaryPane(ctx, ws) {
     const o = out();
     const { data, artifact, latest } = current();
     let body;
-    if (o.phase === "denied") body = `<p role="alert" class="jds-hint">${DENIED}</p>`;
+    if (o.phase === "denied") body = empty(DENIED, "", "", "alert");
     else if (o.phase === "failed")
-      body = `<p role="alert" class="jds-hint">Couldn’t load summaries. Retry to continue.</p>${btn("Retry loading summaries", "outputs-retry", { variant: "secondary" })}`;
-    else if (!data) body = status("Loading summaries…");
+      body = empty(
+        "The summary could not be loaded",
+        "",
+        btn("Try again", "outputs-retry", { variant: "secondary" }),
+        "alert"
+      );
+    else if (!data) body = loading("Loading summary");
     else {
       const generatedHint =
         s.generated && artifact?.version !== s.generated
-          ? `<div class="meetings-actions"><p class="jds-hint">The new version is ready. Your kept edits stay with their original version.</p>${btn("View generated version", "view-generated", { variant: "secondary" })}</div>`
+          ? `<div class="meetings-actions"><p class="jds-hint">A new version is ready.</p>${btn("Show it", "view-generated", { variant: "secondary" })}</div>`
           : "";
       const op = s.gen;
       const avail = availability();
@@ -539,21 +539,26 @@ export function summaryPane(ctx, ws) {
           ? settingsHint()
           : ""
       }${op?.remediation === "ai-providers" ? modelRecovery() : ""}${generatedHint}${
-        data.omittedArtifactCount
-          ? hint("Showing recent versions. Open an older task suggestion to see its source text.")
-          : ""
+        data.omittedArtifactCount ? hint("Only recent versions are listed.") : ""
       }${
         data.artifacts.length
           ? `<div${tool === "versions" ? "" : " hidden"}>${versionSelect(data, artifact)}</div>`
           : !artifact && tool !== "rewrite"
-            ? hint(
-                "A summary appears after Stop or completed import when enabled in Settings. Use Rewrite summary to create one yourself."
-              )
+            ? summarizing(data)
+              ? ""
+              : empty(
+                  "No summary yet",
+                  "",
+                  btn("Write summary", "tool", {
+                    variant: "secondary",
+                    data: 'data-tool="rewrite"'
+                  })
+                )
             : ""
-      }${artifact ? artifactBlock(data, artifact, latest) : ""}`;
+      }${artifact && tool !== "copy" ? artifactBlock(data, artifact, latest) : ""}`;
     }
     const header = tool
-      ? `<div class="meetings-actions">${eyebrow(TOOL_TITLE[tool])}${btn("Done", "tool-done", { variant: "link" })}</div>`
+      ? `<div class="meetings-subhead"><h2 class="meetings-subhead__title">${TOOL_TITLE[tool]}</h2>${btn("Close", "tool-done", { variant: "quiet", sm: true })}</div>`
       : "";
     const copy =
       tool === "copy"
@@ -617,7 +622,7 @@ export function summaryPane(ctx, ws) {
     review: (el) => void review(el.dataset.cand, el.dataset.decision),
     "cand-source": (el) => void loadSource(Number(el.dataset.version)),
     "go-tasks": () => ctx.navigate?.("/tasks"),
-    "ai-settings": () => ctx.navigate?.("/settings?section=aiproviders"),
+    "ai-settings": () => ctx.navigate?.("/settings/ai"),
     "vault-save": () => void saveVault(),
     "copy-md": async () => {
       const { artifact } = current();

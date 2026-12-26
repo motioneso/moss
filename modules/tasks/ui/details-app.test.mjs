@@ -93,8 +93,8 @@ for (const failed of ["subtasks", "tags"]) {
           "utf8"
         );
         source = source.replace(
-          'import { moduleClient } from "./guest-bridge.mjs";',
-          "const moduleClient = () => globalThis.__tasksDetails;"
+          'import { moduleClient, momentText } from "./guest-bridge.mjs";',
+          "const momentText = (stamp) => stamp; const moduleClient = () => globalThis.__tasksDetails;"
         );
         source = source.replaceAll(
           /from "(\.\/.+?\.mjs)"/g,
@@ -104,7 +104,7 @@ for (const failed of ["subtasks", "tags"]) {
           `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#${failed}`
         );
         await settled();
-        await click("#task-results .jds-btn");
+        await click("#task-results .tasks-row-title button");
         assert.equal(
           $("task-extras").hidden,
           false,
@@ -174,7 +174,7 @@ for (const failed of ["subtasks", "tags"]) {
         task = { ...task, id: "two", title: "Other task", tags: [] };
         failReads = true;
         await click('[data-action="reload"] button');
-        await click("#task-results .jds-btn");
+        await click("#task-results .tasks-row-title button");
         assert.equal($("subtasks").textContent, "", "switching tasks clears prior children");
         assert.equal($("task-tags").textContent, "", "switching tasks clears prior tags");
         assert.equal($(`${panel}-error`).hidden, false);

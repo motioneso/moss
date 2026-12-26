@@ -20,11 +20,12 @@ ENTRIES = [
     WEB / "src/chat/chat-model-pill.css",
     *(STYLES / f"{name}.css" for name in [
         "wellness-1", "wellness-2", "wellness-3", "kit-tasks-modal", "kit-today",
-        "kit-today-hero", "kit-today-timeline", "kit-today-desks", "kit-today-feeds",
+        "kit-today-timeline", "kit-today-desks", "kit-today-feeds",
         "kit-today-misc", "kit-evening-loops", "kit-briefing-reader", "kit-day-plan-review",
         "kit-evening-planning",
     ]),
 ]
+ENTRIES.append(Path(__file__).with_name("notifications.css"))
 ENTRIES.append(ROOT / "rust-spike/module-ui/web/dialog.css")
 ALIASES = {"@moss/ui/styles.css": ROOT / "packages/ui/src/styles.css"}
 IMPORT = re.compile(r'@import\s+"([^"]+)";')
@@ -46,7 +47,8 @@ out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
 seen: set = set()
 (out / "app.css").write_text(
-    "\n".join(flatten(p, seen) for p in ENTRIES) + "\n" + (Path(__file__).parent / "shell-extra.css").read_text() + "\n" + (Path(__file__).parent / "module-catalog.css").read_text()
+    "\n".join(flatten(p, seen) for p in ENTRIES) + "\n" + (Path(__file__).parent / "shell-extra.css").read_text() + "\n" + (Path(__file__).parent / "today.css").read_text() + "\n" + (Path(__file__).parent / "module-catalog.css").read_text()
+    + "\n" + (Path(__file__).parent / "settings-frame.css").read_text()
 )
 for folder in ["fonts", "textures"]:
     shutil.copytree(WEB / "public" / folder, out / folder, dirs_exist_ok=True)

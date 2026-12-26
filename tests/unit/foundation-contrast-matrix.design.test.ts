@@ -150,7 +150,7 @@ describe("shared selector and ground contracts", () => {
       expect(read(file)).not.toMatch(/font-size:\s*(?:[0-9](?:\.\d+)?|10(?:\.\d+)?)px\s*;/);
     }
     expect(read("packages/ui/src/styles/components-moss-today.css")).toContain(
-      "transition: box-shadow var(--dur-fast) var(--ease-out)"
+      "transition: opacity var(--dur-fast) var(--ease-out)"
     );
     expect(css).not.toMatch(/--shadow-(?:xs|sm):[^;]*(?:rgba|rgb)\(/);
   });
@@ -158,7 +158,7 @@ describe("shared selector and ground contracts", () => {
     const rootBlocks = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((block) =>
       block[1]?.split(",").some((selector) => selector.trim() === ":root")
     );
-    expect(rootBlocks).toHaveLength(3);
+    expect(rootBlocks).toHaveLength(4);
     for (const block of rootBlocks) {
       expect(block[1]?.split(",").map((selector) => selector.trim())).toContain(".jds-theme-scope");
     }
@@ -169,6 +169,7 @@ describe("shared selector and ground contracts", () => {
     expect(rootBlocks[0]?.[2]).toContain("--text-on-accent: #ffffff");
     expect(rootBlocks[0]?.[2]).toContain("--accent-fg: var(--forest)");
     expect(rootBlocks[2]?.[2]).toContain("--dur-fast: 0ms");
+    expect(rootBlocks[3]?.[2]).toContain("--page-gutter: 16px");
   });
   it("retains selected-chip emphasis after the chip base rule", () => {
     const rules = read("packages/ui/src/styles/components-sections.css");

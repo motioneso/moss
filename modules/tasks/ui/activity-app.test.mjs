@@ -110,8 +110,8 @@ test(
         "utf8"
       );
       source = source.replace(
-        'import { moduleClient } from "./guest-bridge.mjs";',
-        "const moduleClient = () => globalThis.__tasksActivity;"
+        'import { moduleClient, momentText } from "./guest-bridge.mjs";',
+        "const momentText = (stamp) => stamp; const moduleClient = () => globalThis.__tasksActivity;"
       );
       source = source.replaceAll(
         /from "(\.\/.+?\.mjs)"/g,
@@ -119,7 +119,7 @@ test(
       );
       await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
       await settled();
-      await click("#task-results .jds-btn");
+      await click("#task-results .tasks-row-title button");
       assert.equal(
         $("task-extras").hidden,
         false,
@@ -193,7 +193,7 @@ test(
         if (path.endsWith("/tags")) return { tags: [] };
         throw new Error(`Unexpected ${method} ${path}`);
       };
-      await click("#task-results .jds-btn");
+      await click("#task-results .tasks-row-title button");
       assert.equal(
         $("activity").textContent,
         "",

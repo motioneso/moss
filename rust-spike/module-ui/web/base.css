@@ -8,6 +8,10 @@ html {
 }
 body {
   margin: 0;
+  overflow-x: clip;
+}
+[hidden] {
+  display: none !important;
 }
 h1,
 h2,
@@ -45,5 +49,31 @@ body:has(.module-report-dialog[open]) {
 @media (max-width: 1080px) {
   .module-report-dialog {
     padding: 0;
+  }
+}
+
+:where(a) {
+  color: var(--accent-fg);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+/* A narrow frame on a desktop page keeps the pointer-sized controls. */
+@media (max-width: 720px) and (pointer: fine) {
+  .jds-btn,
+  .jds-segmented__opt,
+  .jds-input,
+  .jds-select,
+  .jds-iconbtn {
+    min-height: 0;
+  }
+  .jds-iconbtn {
+    min-width: 0;
+  }
+  :root {
+    --btn-sm-inset: var(--space-3);
+  }
+  .jds-btn--sm:not(.jds-btn--link) {
+    padding-inline: var(--btn-sm-inset);
   }
 }

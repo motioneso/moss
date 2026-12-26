@@ -2,11 +2,12 @@
   "schemaVersion": 2,
   "id": "tasks",
   "name": "Tasks",
-  "description": "Tasks component with package screens for lists, priority views, task editing, subtasks, tags, activity, focus, at-risk, overdue and summary reads. Full legacy parity remains unfinished.",
+  "description": "Lists, priorities, due dates and subtasks, with tasks Moss suggests.",
   "publisher": "Moss",
-  "version": "0.1.8",
+  "version": "0.1.13",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
+  "fuelLimit": 200000000,
   "capabilities": [
     {
       "port": "db",
@@ -93,10 +94,12 @@
     "ledger": "core-legacy"
   },
   "provides": {
+    "createCalendarTask": "1.0.0",
     "createFollowUpTask": "1.0.0",
     "createMeetingTask": "1.0.0",
     "getTaskReference": "1.0.0",
     "listBriefingTasks": "1.0.0",
+    "listDriftTasks": "1.0.0",
     "prepareTaskAction": "1.0.0",
     "prepareTaskRoute": "1.0.0",
     "setBriefingTaskStatus": "1.0.0",
@@ -115,16 +118,16 @@
   "settings": [
     {
       "id": "tasks.assistant-actions",
-      "label": "Task settings",
-      "path": "/tasks",
+      "label": "Tasks",
+      "path": "/settings/tasks",
       "scope": "user",
-      "description": "Open Task settings in Tasks to read or save your assistant task-change preference. Chat uses your saved task-change approval preference."
+      "description": "Open Settings, Tasks, or the settings button beside the Tasks title, to read or save whether your assistant may create and update tasks without asking. Chat uses your saved task-change approval preference."
     }
   ],
   "features": [
     {
       "id": "tasks.package-data",
-      "description": "Tasks component with validated task, list, tag, activity, view preference and ordered breakdown routes. Other modules can change a suggested task's status (to open or archived) and add a follow-up task through two public calls, both limited to the caller's own tasks. Twenty-three tool handlers cover ten reads and thirteen task, list, tag, activity and breakdown actions. Full parity and full background-job parity remain unfinished.",
+      "description": "Tasks component with validated task, list, tag, activity, view preference and ordered breakdown routes. The package declares a larger execution budget for saved task reads, subject to host limits. Older backups retain their installed package version and need a Tasks package update to receive this budget. Other modules can change a suggested task's status (to open or archived) and add a follow-up task through two public calls, both limited to the caller's own tasks. Twenty-three tool handlers cover ten reads and thirteen task, list, tag, activity and breakdown actions. Full parity and full background-job parity remain unfinished.",
       "errors": [
         {
           "code": "tasks-invalid-input",
@@ -145,11 +148,11 @@
     },
     {
       "id": "tasks.package-screens",
-      "description": "Package screen using the shared UI kit, authored typography and parent bridge: task loading; priority groups (Critical through Someday, then No priority) and four-quadrant grid, each ordered by due date then title; status and text search; list inclusion, show-only and exclusion with counts after status and tags but before search; multiple tag filters matching any selected tag, individually removable; Clear filters resets to open tasks across all lists; quick-add a task by title with Enter or Add task in the sole Show only list, otherwise Personal, or choose Details to carry the title into the unsaved editor; create and edit tasks, including draft tags and editable subtasks before saving a new task, offering up to eight unselected tags from the chosen list and refreshing suggestions when switching lists; typed existing tags are reused in task details; retry acknowledged partial saves without recreating the parent, replaying unchanged completion or recurrence, or repeating completed child writes; completion and suggestion review; Do First, At risk and Done today focus presets in List and Grid, overriding status while retaining list, tag and search filters and updating list counts; Do First uses open high-priority tasks due within forty-eight hours, At risk uses open tasks overdue or due within two calendar days in the saved timezone, and Done today uses the saved timezone; opening the Tasks address with focus=priorities, focus=atrisk or focus=donetoday (for example /tasks?focus=atrisk) starts the screen with that preset and any other focus value is ignored; a removable focus chip, choosing a status or clearing filters leaves focus; an interpreted search that supplies a status leaves focus so the interpreted status applies; list creation and renaming; subtasks; tag creation and assignment; activity comments with Enter to post and Shift+Enter for a new line; independent subtask, list-tag and activity read retries preserving loaded details and drafts; assigned tags remain available when list tags fail to load; after detail actions, untouched editor fields follow the saved task, including parent completion from the last subtask, while unsaved fields and comments are kept; saved subtask actions do not trigger unsaved-draft prompts; saved default view. Open Choose lists for list choices; remove tag filters or clear filters to recover hidden tasks. Due and do dates use the saved account timezone. Selected dates save at local noon; unrelated edits preserve stored timestamps. Search due-day filters use the same zone. The screen waits for the saved timezone before opening a date editor. Full legacy screen and setting parity is unfinished. The task editor shows an Assigned to field with the signed-in name (plain \"You\" when the host gives none), and the assistant-created tasks footer uses the saved assistant name (Moss when none).",
+      "description": "Package screen using the shared UI kit, authored typography and parent bridge: task loading; priority groups (Critical through Someday, then No priority) and four-quadrant grid, each ordered by due date then title; status and text search; list inclusion, show-only and exclusion with counts after status and tags but before search; multiple tag filters matching any selected tag, individually removable; Clear filters resets to open tasks across all lists; quick-add a task by title with Enter or Add task in the sole Show only list, otherwise Personal, or choose Details to carry the title into the unsaved editor; create and edit tasks, including draft tags and editable subtasks before saving a new task, offering up to eight unselected tags from the chosen list and refreshing suggestions when switching lists; typed existing tags are reused in task details; retry acknowledged partial saves without recreating the parent, replaying unchanged completion or recurrence, or repeating completed child writes; completion and suggestion review; Do First, At risk and Done today focus presets in List and Grid, overriding status while retaining list, tag and search filters and updating list counts; Do First uses open high-priority tasks due within forty-eight hours, At risk uses open tasks overdue or due within two calendar days in the saved timezone, and Done today uses the saved timezone; opening the Tasks address with focus=priorities, focus=atrisk or focus=donetoday (for example /tasks?focus=atrisk) starts the screen with that preset and any other focus value is ignored; a removable focus chip, choosing a status or clearing filters leaves focus; an interpreted search that supplies a status leaves focus so the interpreted status applies; list creation and renaming; subtasks; tag creation and assignment; activity comments with Enter to post and Shift+Enter for a new line; independent subtask, list-tag and activity read retries preserving loaded details and drafts; assigned tags remain available when list tags fail to load; after detail actions, untouched editor fields follow the saved task, including parent completion from the last subtask, while unsaved fields and comments are kept; saved subtask actions do not trigger unsaved-draft prompts; saved default view. The band at the top states how many open tasks are overdue and due today, with the List or Grid layout and New task beside it. Lists sit in an index at the left with their counts, and in a picker on a narrow screen. Open Filter to set a focus, add a tag, or include, show only or hide lists; remove filter chips or use Clear filters to recover hidden tasks. Due and do dates use the saved account timezone. Selected dates save at local noon; unrelated edits preserve stored timestamps. Search due-day filters use the same zone. The screen waits for the saved timezone before opening a date editor. Full legacy screen and setting parity is unfinished. The task editor shows an Assigned to field with the signed-in name (plain \"You\" when the host gives none), and the assistant-created tasks footer uses the saved assistant name (Moss when none).",
       "remediations": [
         {
           "id": "reload-tasks",
-          "description": "Retry loading Tasks after checking the connection. Quick capture keeps a failed title; after an acknowledged create with a failed refresh, use Refresh saved task to reload without creating a duplicate. Use Retry subtasks, Retry list tags or Retry activity after a failed detail read; previously loaded details remain shown and retries keep unsaved fields. Stale subtask controls stay unavailable until a successful read. Successful retries return focus to the panel input. A failed detail read does not hide the other panels. A rejected comment keeps its text; after an acknowledged post, retrying the activity read does not post again. Unsaved editor fields are retained on request failure. If a new task was created before a tag or subtask write failed, retry Save task to finish; its list and child drafts stay locked during that retry. If list tag suggestions fail to load, use Retry list tags or type a tag; other drafts are kept. If the account timezone cannot load, retry loading Tasks before editing dates. Change the saved timezone in Profile when the local day is incorrect.",
+          "description": "Retry loading Tasks after checking the connection. Quick capture keeps a failed title; after an acknowledged create with a failed refresh, use Refresh saved task to reload without creating a duplicate. Use Try again beside Subtasks, Tags or Activity after a failed detail read; previously loaded details remain shown and retries keep unsaved fields. Stale subtask controls stay unavailable until a successful read. Successful retries return focus to the panel input. A failed detail read does not hide the other panels. A rejected comment keeps its text; after an acknowledged post, retrying the activity read does not post again. Unsaved editor fields are retained on request failure. If a new task was created before a tag or subtask write failed, press Save task again to finish; its list and child drafts stay locked during that retry. If list tag suggestions fail to load, use Try again or type a tag; other drafts are kept. If the account timezone cannot load, retry loading Tasks before editing dates. Change the saved timezone in Profile when the local day is incorrect.",
           "path": "/tasks"
         }
       ],
@@ -168,7 +171,7 @@
     },
     {
       "id": "tasks.package-actions",
-      "description": "Moss can read tasks, lists, tags, activity and summaries, and create or change tasks, lists, tags and subtasks. Ordinary changes run without a card unless you have chosen to approve them. Deleting lists or tags asks first. Cards show the proposed values; completed changes show before and after values. Chat cannot clear nullable task fields yet. Oversized approval cards are refused; completed text that exceeds the display limit is marked as truncated."
+      "description": "Moss can read tasks, lists, tags, activity and summaries, and create or change tasks, lists, tags and subtasks. Ordinary changes run without a card unless you have chosen to approve them. Deleting lists or tags asks first unless you turned off Ask before deleting. Cards show the proposed values; completed changes show before and after values. Chat cannot clear nullable task fields yet. Oversized approval cards are refused; completed text that exceeds the display limit is marked as truncated."
     },
     {
       "id": "tasks.package-queue",
@@ -210,7 +213,7 @@
     },
     {
       "id": "tasks.account_policy_routes",
-      "description": "Open Task settings in Tasks to read or change your account’s task-change assistant preference. Canonical policy takes precedence over the older toggle; legacy opt-outs are preserved. The switch stays unavailable until a saved value loads, keeps the last confirmed value after failed refreshes or saves, and offers Retry loading. Chat uses this saved preference when deciding whether to ask first.",
+      "description": "Open Task settings in Tasks to read or change your account’s task-change assistant preference. Canonical policy takes precedence over the older toggle; legacy opt-outs are preserved. The switch stays unavailable until a saved value loads, keeps the last confirmed value after failed refreshes or saves, and offers Try again. Chat uses this saved preference when deciding whether to ask first.",
       "errors": [
         {
           "code": "tasks-preference-unavailable",
@@ -222,14 +225,15 @@
       "remediations": [
         {
           "id": "tasks-retry-preference",
-          "description": "Open Task settings and choose Retry loading after checking your connection. If a save failed, change the switch again to retry.",
+          "description": "Open Task settings and choose Try again after checking your connection. If a save failed, change the switch again to retry.",
           "path": "/tasks"
         }
       ]
     }
   ],
   "screens": {
-    "/tasks": "ui/index.html"
+    "/tasks": "ui/index.html",
+    "/settings/tasks": "ui/settings.html"
   },
   "icons": ["icons/tasks.svg"],
   "accounts": {
@@ -240,142 +244,254 @@
     {
       "method": "GET",
       "path": "/tasks/local-day",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Tasks Today view"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List tasks"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/focus",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List focused tasks"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/at-risk",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List at-risk tasks"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/overdue",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List overdue tasks"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read task details"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/:id/subtasks",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List subtasks for a task"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/preferences",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read task display and planning preferences"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/lists",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List task lists"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/lists/:list_id/tags",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List tags in a task list"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/:id/activity",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read task activity log"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create task"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/lists",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create task list"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/search/interpret",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Interpret natural-language task search"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/lists/:list_id/tags",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Create task tag"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/:id/tags",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Assign tag to task"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/:id/activity",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Add comment or activity to task"
+      }
     },
     {
       "method": "PATCH",
       "path": "/tasks/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update task"
+      }
     },
     {
       "method": "PATCH",
       "path": "/tasks/preferences",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update task preferences"
+      }
     },
     {
       "method": "PATCH",
       "path": "/tasks/lists/:list_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Rename or update task list"
+      }
     },
     {
       "method": "PATCH",
       "path": "/tasks/lists/:list_id/tags/:tag_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update task tag"
+      }
     },
     {
       "method": "DELETE",
       "path": "/tasks/:id/tags/:tag_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Remove tag from task"
+      }
     },
     {
       "method": "DELETE",
       "path": "/tasks/lists/:list_id/tags/:tag_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete task tag"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/:id/breakdown",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Break task down into subtasks"
+      }
     },
     {
       "method": "POST",
       "path": "/tasks/:id/deferred-status",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Snooze or defer task"
+      }
     },
     {
       "method": "DELETE",
       "path": "/tasks/lists/:list_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete task list"
+      }
     },
     {
       "method": "GET",
       "path": "/tasks/agency-auto-execute",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read task automatic execution setting"
+      }
     },
     {
       "method": "PATCH",
       "path": "/tasks/agency-auto-execute",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
     }
   ],
   "tools": {
@@ -999,5 +1115,12 @@
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "jobRetentions": {
+    "tasks-recurrence": 60,
+    "tasks-deferred-status": 60
+  },
+  "chatDefaults": {
+    "content": "own"
   }
 }

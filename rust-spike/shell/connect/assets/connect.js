@@ -21,8 +21,7 @@ function el(tag, attrs = {}, ...children) {
 
 const button = (label, kind, onclick) =>
   el("button", { class: `jds-btn jds-btn--${kind}`, type: "button", onclick }, label);
-const heading = (text) =>
-  el("div", {}, el("p", { class: "jds-eyebrow" }, "Moss"), el("h1", {}, text));
+const heading = (text) => el("h1", {}, text);
 const muted = (text) => el("p", { class: "connect-muted" }, text);
 const back = (label, message) =>
   el(

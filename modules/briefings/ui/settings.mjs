@@ -1,6 +1,7 @@
 /* global document */
 import { moduleClient } from "./guest-bridge.mjs";
 import { briefingsApi } from "./api.mjs";
+import { mountCheckins } from "./checkins.mjs";
 import {
   MORNING_NEWS_TOOL,
   MORNING_SPORTS_TOOL,
@@ -9,8 +10,7 @@ import {
   toggleToolName,
   createRequest,
   updateRequest,
-  sourceLabels,
-  sourceListDescription
+  sourceLabels
 } from "./view.mjs";
 
 const api = briefingsApi(moduleClient());
@@ -40,40 +40,44 @@ const localZone = () => {
 };
 
 const SIGNALS = [
-  {
-    key: "email",
-    label: "Include email signal",
-    desc: "Surface important threads in scheduled briefings."
-  },
-  {
-    key: "calendar",
-    label: "Include calendar signal",
-    desc: "Use calendar-derived readiness signals in scheduled briefings."
-  }
+  { key: "email", label: "Email" },
+  { key: "calendar", label: "Calendar" }
 ];
 
-const toggle = (name, label, desc, checked, disabled) => `
-  <div class="set-row">
-    <div class="set-row__main"><div class="set-row__name">${esc(label)}</div>${desc ? `<div class="set-row__desc">${esc(desc)}</div>` : ""}</div>
-    <div class="set-row__control"><label class="jds-switch"><input type="checkbox" aria-label="${esc(label)}" data-switch="${esc(name)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} /><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span></label></div>
+const row = (label, detail, control) => `
+  <div class="jds-setting">
+    <span class="jds-setting__label">${esc(label)}${detail ? `<span class="jds-setting__detail">${esc(detail)}</span>` : ""}</span>
+    ${control}
   </div>`;
 
-const timeField = (label, id, value, hint, disabled) => `
-  <div class="fld">
-    <label class="fld__lbl" for="${id}">${esc(label)}</label>
-    <div class="fld__row"><input class="jds-input" type="time" id="${id}" value="${esc(value)}" aria-label="${esc(label)}" ${disabled ? "disabled" : ""} /></div>
-    ${hint ? `<div class="fld__hint">${esc(hint)}</div>` : ""}
-  </div>`;
+const toggle = (name, label, checked, disabled, detail = "") =>
+  row(
+    label,
+    detail,
+    `<label class="jds-setting__control jds-switch"><input type="checkbox" aria-label="${esc(label)}" data-switch="${esc(name)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} /><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span></label>`
+  );
+
+const timeRow = (label, id, value, disabled) =>
+  row(
+    label,
+    "",
+    `<div class="jds-setting__control"><input class="jds-input" type="time" id="${id}" value="${esc(value)}" aria-label="${esc(label)}" ${disabled ? "disabled" : ""} /></div>`
+  );
+
+const section = (title, body) => `
+  <section class="jds-setting-section">
+    <div class="jds-setting-section__head"><h2 class="jds-setting-section__title">${esc(title)}</h2></div>
+    ${body}
+  </section>`;
 
 function render() {
   if (state.phase === "loading") {
-    root.innerHTML = `<section class="pane__card" aria-busy="true"><p class="pane__carddesc" role="status">Loading briefing settings…</p></section>`;
+    root.innerHTML = `<div class="jds-load" role="status">Loading briefing settings</div>`;
     return;
   }
   if (state.phase === "error") {
-    root.innerHTML = `<section class="pane__card"><header class="pane__cardhead"><div class="pane__cardheadmain"><h3 class="pane__cardtitle">Briefings</h3></div></header>
-      <p class="pane__carddesc" role="status">Briefing settings couldn't load.</p>
-      <button type="button" class="jds-btn jds-btn--sm" id="retry">Try again</button></section>`;
+    root.innerHTML = `<div class="jds-empty" role="alert"><div class="jds-empty__title">Briefing settings could not be loaded</div>
+      <div class="jds-empty__actions"><button type="button" class="jds-btn jds-btn--secondary" id="retry">Try again</button></div></div>`;
     document.getElementById("retry").onclick = load;
     return;
   }
@@ -81,44 +85,49 @@ function render() {
   const evening = findDefinition(state.definitions, "evening");
   const d = state.busy;
   const morningTools = morning?.selectedToolNames ?? [];
-  const labels = sourceLabels(morningTools);
+  const switched = [
+    "News",
+    "Sports",
+    ...state.externalSources.map((s) => s.label),
+    ...SIGNALS.filter((x) => x.key in state.signals).map((x) => x.label)
+  ];
+  const labels = sourceLabels(morningTools).filter((label) => !switched.includes(label));
   const external = state.externalSources
     .map((s) =>
-      toggle(
-        `ext:${s.toolName}`,
-        s.label,
-        `Include ${s.label} in the morning briefing.`,
-        morningTools.includes(s.toolName),
-        d || !morning
-      )
+      toggle(`ext:${s.toolName}`, s.label, morningTools.includes(s.toolName), d || !morning)
     )
     .join("");
   const signalRows = SIGNALS.filter((x) => x.key in state.signals)
-    .map((x) => toggle(`sig:${x.key}`, x.label, x.desc, state.signals[x.key], d))
+    .map((x) => toggle(`sig:${x.key}`, x.label, state.signals[x.key], d))
     .join("");
+  const keep = document.getElementById("checkins");
   root.innerHTML = `
-  ${state.error ? `<p class="briefings-note briefings-note--drift" role="status">${esc(state.error)}</p>` : ""}
-  <section class="pane__card">
-    <header class="pane__cardhead"><div class="pane__cardheadmain">
-      <h3 class="pane__cardtitle">Cadence</h3>
-      <div class="pane__carddesc">When Moss prepares your reading. It waits for you, nothing is pushed before this.</div>
-    </div></header>
-    <div class="pane__cardbody">
-      ${timeField("Morning briefing time", "morning-time", targetTimeFor(morning, "morning"), "Ready when you wake. Tone follows your assistant persona.", d)}
-      ${toggle("evening", "Evening wind-down", "A short look back, and a glance at tomorrow.", evening?.enabled ?? false, d)}
-      ${evening?.enabled ? timeField("Evening time", "evening-time", targetTimeFor(evening, "evening"), "", d) : ""}
-    </div>
-  </section>
-  <section class="pane__card">
-    <header class="pane__cardhead"><div class="pane__cardheadmain"><h3 class="pane__cardtitle">Sources</h3></div></header>
-    <div class="pane__cardbody">
-      <div class="set-row"><div class="set-row__main"><div class="set-row__name">Read tools</div><div class="set-row__desc">${esc(sourceListDescription(labels))}</div></div></div>
-      ${toggle("news", "Morning news", "Include today's top headlines in the morning briefing.", morningTools.includes(MORNING_NEWS_TOOL), d || !morning)}
-      ${toggle("sports", "Morning sports", "Include today's followed-team facts in the morning briefing.", morningTools.includes(MORNING_SPORTS_TOOL), d || !morning)}
-      ${external}
-      ${signalRows}
-    </div>
-  </section>`;
+  ${state.error ? `<p class="jds-hint jds-hint--error" role="alert">${esc(state.error)}</p>` : ""}
+  ${section(
+    "Schedule",
+    `${timeRow("Morning briefing", "morning-time", targetTimeFor(morning, "morning"), d)}
+    ${toggle("evening", "Evening review", evening?.enabled ?? false, d)}
+    ${evening?.enabled ? timeRow("Evening review time", "evening-time", targetTimeFor(evening, "evening"), d) : ""}`
+  )}
+  ${section(
+    "Morning sources",
+    `${toggle("news", "News", morningTools.includes(MORNING_NEWS_TOOL), d || !morning)}
+    ${toggle("sports", "Sports", morningTools.includes(MORNING_SPORTS_TOOL), d || !morning)}
+    ${external}
+    ${signalRows}
+    ${labels.length ? row("Also reads", labels.join(", "), "") : ""}`
+  )}
+  <div id="checkins"></div>`;
+  const slot = document.getElementById("checkins");
+  if (keep) slot.replaceWith(keep);
+  else
+    mountCheckins(slot, {
+      api,
+      openAi: () =>
+        moduleClient()
+          .navigate("/settings/ai")
+          .catch(() => {})
+    });
   for (const input of root.querySelectorAll("[data-switch]")) {
     input.onchange = () => onSwitch(input.dataset.switch, input.checked);
   }
@@ -159,7 +168,10 @@ async function save(type, patch) {
     }
     await refresh();
   } catch (error) {
-    state.error = error instanceof Error && error.message ? error.message : "Save failed";
+    state.error =
+      error instanceof Error && error.message
+        ? error.message
+        : "That could not be saved. Try again.";
   }
   state.busy = false;
   render();
@@ -173,7 +185,10 @@ async function saveSignal(key, enabled) {
   try {
     state.signals = await api.setSourceSignals({ [key]: enabled });
   } catch (error) {
-    state.error = error instanceof Error && error.message ? error.message : "Save failed";
+    state.error =
+      error instanceof Error && error.message
+        ? error.message
+        : "That could not be saved. Try again.";
   }
   state.busy = false;
   render();

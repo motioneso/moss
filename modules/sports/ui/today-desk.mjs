@@ -1,16 +1,11 @@
-import { SOCCER_COMPETITIONS } from "./competitions.mjs";
-import { formatDate, formatTime, formatTimeZoneShort, localDay } from "./locale.mjs";
 import { isFollowed } from "./ranking.mjs";
-import { orderGameSides } from "./board.mjs";
+import { localDay } from "./locale.mjs";
 
 /** Second-group cap. Followed games are uncapped, the rest of the league slate is not. */
 export const ELSEWHERE_SCORES_MAX = 4;
 
 /** Tonight band cap, by start time after the followed-first split. */
 export const TONIGHT_ROWS_MAX = 6;
-
-export const QUIET_NIGHT_LINE =
-  "A quiet night. No games for your followed teams or other featured matchups tonight.";
 
 const POSTPONED_PATTERN = /postpon|ppd|cancel/i;
 
@@ -114,13 +109,3 @@ export function hasGameStartedToday(data, now, locale) {
     return phase === "final" && localDay(game.startsAt, locale) === localDay(now, locale);
   });
 }
-
-export function followingSummary(teams, leagues) {
-  const parts = [
-    teams > 0 ? `${teams} ${teams === 1 ? "team" : "teams"}` : "",
-    leagues > 0 ? `${leagues} ${leagues === 1 ? "league" : "leagues"}` : ""
-  ].filter(Boolean);
-  return parts.length > 0 ? `Following ${parts.join(" and ")}` : "";
-}
-
-export { formatDate, formatTime, formatTimeZoneShort, orderGameSides, SOCCER_COMPETITIONS };

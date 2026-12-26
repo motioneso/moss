@@ -82,8 +82,8 @@ for (const dirtyStatus of [false, true, null]) {
           "utf8"
         )
           .replace(
-            'import { moduleClient } from "./guest-bridge.mjs";',
-            "const moduleClient = () => globalThis.__tasksRefresh;"
+            'import { moduleClient, momentText } from "./guest-bridge.mjs";',
+            "const momentText = (stamp) => stamp; const moduleClient = () => globalThis.__tasksRefresh;"
           )
           .replaceAll(
             /from "(\.\/.+?\.mjs)"/g,
@@ -93,7 +93,7 @@ for (const dirtyStatus of [false, true, null]) {
           `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#${dirtyStatus}`
         );
         await settled();
-        await click("#task-results .jds-btn");
+        await click("#task-results .tasks-row-title button");
         if (dirtyStatus !== null) {
           $("title").value = "My draft title";
           $("comment").value = "My draft comment";

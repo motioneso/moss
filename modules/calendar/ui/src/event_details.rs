@@ -84,38 +84,20 @@ pub fn EventDetails(
     } else {
         "On your calendar".into()
     };
-    let detail_status = if event.is_moss_block {
-        format!("{assistant_name} focus block")
-    } else if event.read_only {
-        if event.unconfirmed {
-            "Needs verification".into()
-        } else {
-            "Observed in Outlook".into()
-        }
-    } else if tentative {
-        "Pending RSVP".into()
-    } else {
-        "Accepted".into()
-    };
     let icon = if event.is_moss_block {
         Icon::Block
     } else {
         Icon::Calendar
     };
-    let color = if event.is_moss_block {
-        "--ev:var(--accent-fg)"
-    } else {
-        "--ev:var(--steel)"
-    };
     view! {<PeekPanel on_close=on_close>
         <div class="cal-peek__head"><span class=if event.is_moss_block {"cal-peek__kind cal-peek__kind--block"} else {"cal-peek__kind"}><DetailIcon icon=icon size=13/>{state}</span></div>
-        <div class="cal-peek__titlewrap"><span class="cal-peek__mark" style=color><DetailIcon icon=icon size=18/></span><h2 class="cal-peek__title">{event.title}</h2></div>
-        {event.read_only.then(||view!{<p>"Outlook · Read only. Check or change this event in Outlook."</p>})}
+        <h2 class="cal-peek__title">{event.title}</h2>
+        {event.read_only.then(||view!{<p class="jds-hint cal-peek__readonly">"Read only. Change it in Outlook."</p>})}
         <div class="cal-peek__rows">
             <div class="cal-peek__row"><span class="ic"><DetailIcon icon=Icon::Clock/></span><div>
                 <div class="cal-peek__rowmain">{time}{duration.map(|value|view!{<span class="cal-peek__dur">{format!(" · {value}")}</span>})}</div>
                 <div class="cal-peek__rowsub">{dates}</div>
-                <div class="cal-peek__rowsub">{timezone}</div>
+                <div class="cal-peek__rowsub">{timezone.replace('_', " ")}</div>
             </div></div>
             {event.location.filter(|value|!value.is_empty()).map(|where_|view!{
                 <div class="cal-peek__row"><span class="ic"><DetailIcon icon=Icon::Location/></span><div class="cal-peek__rowmain">{where_}</div></div>
@@ -123,8 +105,6 @@ pub fn EventDetails(
             {event.attendee_count.filter(|count| *count>0.0).map(|count|view!{
                 <div class="cal-peek__row"><span class="ic"><DetailIcon icon=Icon::People/></span><div class="cal-peek__rowmain">{format!("{} {}",count,if count==1.0 {"person"}else{"people"})}</div></div>
             })}
-            <div class="cal-peek__row"><span class="ic"><span class="cal-peek__catdot" style=format!("background:{}", if event.is_moss_block {"var(--accent-fg)"} else {"var(--steel)"}) aria-hidden="true"></span></span><div class="cal-peek__rowmain">{detail_status}</div></div>
         </div>
-        {event.is_moss_block.then(||view!{<div class="cal-peek__held"><DetailIcon icon=Icon::Block size=14/><span>{format!("{assistant_name} can move or shorten this block when your day changes. Hard events always come first.")}</span></div>})}
     </PeekPanel>}
 }

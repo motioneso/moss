@@ -12,26 +12,24 @@ export function escapeHtml(value) {
   );
 }
 
-const target =
-  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>';
+// The priority a goal gets when nobody picks one. It says nothing, so it shows no badge.
+const USUAL_PRIORITY = 3;
+
+export const headHtml =
+  '<div class="jds-section-head jds-section-head--center jds-section-head--rule"><h2 class="jds-section-head__title" id="goals-title">Long-term goals</h2></div>';
 
 export function goalsHtml(goals) {
   const active = goals.filter((g) => g.status === "active");
   if (!active.length) return "";
-  return `<section class="jds-brief" aria-labelledby="goals-title">
-    <div class="jds-brief__head"><span class="jds-brief__kicker">Focus</span></div>
-    <h2 class="jds-brief__title" id="goals-title">Long-term goals</h2>
-    <div class="loose">${active
+  return `<section aria-labelledby="goals-title">${headHtml}
+    <ul class="jds-rows jds-rows--inline">${active
       .map(
-        (g) => `<div class="jds-task">
-      <span class="jds-task__check">${target}</span>
-      <div class="jds-task__main"><div class="jds-task__title">${escapeHtml(g.title)}</div>
-        <div class="jds-task__meta">${g.priority ? `<span class="jds-drift"><span class="jds-drift__dot"></span>P${escapeHtml(g.priority)}</span>` : ""}
-          <span class="jds-task__source">${escapeHtml(g.desiredOutcome)}</span>
-        </div>
-      </div>
-    </div>`
+        (
+          g
+        ) => `<li><span class="jds-rows__main"><span class="jds-rows__title">${escapeHtml(g.title)}</span>
+      ${g.desiredOutcome ? `<span class="jds-rows__detail">${escapeHtml(g.desiredOutcome)}</span>` : ""}</span>
+      ${g.priority && g.priority !== USUAL_PRIORITY ? `<span class="jds-badge jds-badge--neutral">Priority ${escapeHtml(g.priority)}</span>` : ""}</li>`
       )
-      .join("")}</div>
+      .join("")}</ul>
   </section>`;
 }

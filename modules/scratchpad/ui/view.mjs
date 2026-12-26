@@ -48,17 +48,17 @@ export const padMarkup = `
   <div id="notice" class="sc-pad__notice" role="status" hidden></div>
   <div id="conflict" class="sc-pad__conflict" role="alert" hidden>
     <span>Changed elsewhere</span
-    ><button class="jds-btn jds-btn--secondary" id="reload">Reload</button>
+    ><button class="jds-btn jds-btn--secondary jds-btn--sm" id="reload">Reload</button>
   </div>
-  <div id="failure" role="alert" hidden>
+  <div id="failure" class="sc-pad__conflict" role="alert" hidden>
     <span id="error-text"></span>
-    <button class="jds-btn jds-btn--secondary" id="retry">Try again</button>
+    <button class="jds-btn jds-btn--secondary jds-btn--sm" id="retry">Try again</button>
   </div>
   <textarea
     class="jds-textarea sc-pad__text"
     aria-label="Scratchpad text"
     aria-describedby="keyboard-help"
-    placeholder="Jot something down…"
+    placeholder="Jot something down"
     disabled
   ></textarea>
   <p id="count" class="jds-hint sc-pad__count" hidden></p>

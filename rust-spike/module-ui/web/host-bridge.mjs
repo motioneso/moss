@@ -1,6 +1,17 @@
+/* global document */
+/** The theme a page is showing now, read from its root element. */
+export function pageTheme(root) {
+  return {
+    theme: root.getAttribute("data-theme") || "light",
+    colorMode: root.getAttribute("data-color-mode") === "dark" ? "dark" : "light",
+    clock: root.getAttribute("data-clock") === "12" ? "12" : "24"
+  };
+}
+
 /** Supply the verified screenUrl to bind and open the initial document. Commands use its
  * document's transferred port; later frame loads revoke the connection.
  * `request` runs the signed-in own-module route;
+ * `themeRoot` is the element carrying the page theme, and the screen follows it as it changes;
  * theme/navigation/chat/open/save callbacks belong to the host. Account session credentials stay there. */
 export function connectModuleFrame(
   frame,
@@ -10,13 +21,18 @@ export function connectModuleFrame(
     theme,
     navigate,
     present,
+    shade,
     chat,
     open,
     save,
     screenUrl,
     hostWindow = globalThis.window,
     minimumHeight = 160,
+    fixedHeight = false,
+    shown = () => {},
+    failed = () => {},
     resized,
+    themeRoot = null,
     bootstrapToken = null
   }
 ) {
@@ -42,12 +58,17 @@ export function connectModuleFrame(
   if (![0, 160].includes(minimumHeight)) throw new Error("Invalid frame minimum");
   let live = true;
   let commandPort;
+  let themeWatch;
   let loaded = false;
   const pending = new Set();
   const hasControl = (value) => [...value].some((c) => c.charCodeAt(0) < 32);
   const listener = async (event) => {
     if (!live) return;
     const message = event.data;
+    if (message?.channel === "moss.module.v1" && message.type === "painted") {
+      reveal();
+      return;
+    }
     if (
       !message ||
       message.channel !== "moss.module.v1" ||
@@ -161,10 +182,15 @@ export function connectModuleFrame(
           result = await present(message.modal);
           break;
         }
+        case "shade": {
+          if (typeof message.on !== "boolean" || typeof shade !== "function") throw new Error();
+          result = await shade(message.on);
+          break;
+        }
         case "resize": {
           if (!Number.isFinite(message.height)) throw new Error();
           const height = Math.min(10000, Math.max(minimumHeight, Math.ceil(message.height)));
-          frame.style.height = `${height}px`;
+          if (!fixedHeight) frame.style.height = `${height}px`;
           if (resized) resized(height);
           result = null;
           break;
@@ -187,6 +213,17 @@ export function connectModuleFrame(
       replyPort.close();
     }
   };
+  // The screen reports its first themed frame. The timer covers one that never does.
+  let revealTimer;
+  let giveUpTimer;
+  const reveal = () => {
+    clearTimeout(revealTimer);
+    if (frame.style) frame.style.visibility = "";
+    shown();
+  };
+  const revealSoon = () => {
+    revealTimer ??= setTimeout(reveal, 400);
+  };
   const connect = (event) => {
     if (
       !live ||
@@ -202,8 +239,20 @@ export function connectModuleFrame(
     const port = event.ports?.[0];
     if (!port || typeof port.postMessage !== "function") return;
     commandPort = port;
+    clearTimeout(giveUpTimer);
     port.onmessage = listener;
     port.start();
+    if (themeRoot) {
+      const tell = () =>
+        port.postMessage({ channel: "moss.module.v1", type: "theme", ...pageTheme(themeRoot) });
+      themeWatch = new hostWindow.MutationObserver(tell);
+      themeWatch.observe(themeRoot, {
+        attributes: true,
+        attributeFilter: ["data-theme", "data-color-mode", "data-clock"]
+      });
+      tell();
+    }
+    revealSoon();
     hostWindow.removeEventListener("message", connect);
   };
   const onLoad = () => {
@@ -213,10 +262,19 @@ export function connectModuleFrame(
     // Legacy callers without a keyed URL retain the original fail-closed timing.
     if (loaded || (!commandPort && documentKey === null && bootstrapToken === null)) dispose();
     loaded = true;
+    // A screen whose files never arrived loads but never connects. It stays hidden, then fails.
+    if (live && !commandPort)
+      giveUpTimer = setTimeout(() => {
+        dispose();
+        failed();
+      }, 15_000);
   };
   hostWindow.addEventListener("message", connect);
   const dispose = () => {
     live = false;
+    clearTimeout(giveUpTimer);
+    reveal();
+    themeWatch?.disconnect();
     pending.clear();
     hostWindow.removeEventListener("message", connect);
     commandPort?.close();
@@ -232,6 +290,42 @@ export function connectModuleFrame(
  * No token is sent to a replacement document; every later load still revokes the bridge.
  * Signed initial package code is trusted to hold its token, like its private reply ports.
  */
+// Reads where a module's screen lives, waiting while the server is busy or still starting modules.
+export async function readScreen(moduleId, path, options = {}) {
+  const { read = fetch, tries = 20, pause = 500, ...init } = options;
+  const address = `/api/modules/${encodeURIComponent(moduleId)}/screen?path=${encodeURIComponent(path)}`;
+  for (let left = tries; ; left -= 1) {
+    const response = await read(address, { credentials: "same-origin", ...init });
+    if (![429, 503].includes(response.status) || left <= 0) return response;
+    await new Promise((done) => setTimeout(done, pause));
+  }
+}
+
+// One failure line inside a section, with "Try again" at its end.
+export function failureLine(message, retry) {
+  const line = document.createElement("p");
+  line.className = "jds-hint jds-hint--error";
+  line.setAttribute("role", "alert");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "jds-btn jds-btn--link";
+  button.textContent = "Try again";
+  button.onclick = retry;
+  line.append(`${message} `, button);
+  return line;
+}
+
+// The heading of a section that did not load. It keeps the section's place on the page.
+export function sectionTitle(text) {
+  const head = document.createElement("div");
+  head.className = "jds-section-head jds-section-head--rule";
+  const title = document.createElement("h2");
+  title.className = "jds-section-head__title";
+  title.textContent = text;
+  head.append(title);
+  return head;
+}
+
 export function openModuleFrame(frame, moduleId, verifiedSrc, callbacks) {
   const hostWindow = callbacks.hostWindow ?? globalThis.window;
   const url = new URL(verifiedSrc, hostWindow.location.href);
@@ -243,8 +337,20 @@ export function openModuleFrame(frame, moduleId, verifiedSrc, callbacks) {
   const bootstrapToken = Array.from(hostWindow.crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, "0")
   ).join("");
-  url.hash = new URLSearchParams({ "moss-bootstrap": bootstrapToken }).toString();
+  const shown = callbacks.themeRoot ? pageTheme(callbacks.themeRoot) : null;
+  url.hash = new URLSearchParams({
+    "moss-bootstrap": bootstrapToken,
+    ...(shown
+      ? {
+          "moss-theme": shown.theme,
+          "moss-mode": shown.colorMode,
+          "moss-clock": shown.clock
+        }
+      : {})
+  }).toString();
   const dispose = connectModuleFrame(frame, moduleId, { ...callbacks, bootstrapToken });
+  // Dark mode would flash light while the screen loads, so it shows once it has painted the theme.
+  if (frame.style) frame.style.visibility = "hidden";
   frame.src = url.href;
   return dispose;
 }

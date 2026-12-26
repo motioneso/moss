@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "id": "backtrack",
   "name": "Backtrack",
-  "description": "Keeps the screen text a linked Mac sends, private to each account, for 37 days. A person can pause storing, see what is kept and delete it, with or without a Mac linked. A Mac sends its text through the upload route, which checks the Mac's clock, hides secrets again and drops anything inside a time the person already deleted. Each person's text is added to Memory's search so it can be found by meaning, and it leaves the search when it is deleted or expires. An hourly job removes old text. Your account export holds your stored text. The Backtrack screen in Settings shows the recording switch, what is kept and the delete buttons.",
+  "description": "Search what was on your Mac's screen. Text is private to you and kept for 37 days.",
   "publisher": "Moss",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",
@@ -63,27 +63,49 @@
     {
       "method": "GET",
       "path": "/status",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Backtrack status",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/local-day",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read Backtrack timeline for a day"
+      }
     },
     {
       "method": "PUT",
       "path": "/preferences",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update Backtrack preferences",
+        "content": "own"
+      }
     },
     {
       "method": "DELETE",
       "path": "/segments",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete Backtrack history segments"
+      }
     },
     {
       "method": "POST",
       "path": "/ingest",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "companion_protocol"
+      }
     }
   ],
   "requires": {
@@ -152,7 +174,7 @@
     },
     {
       "id": "backtrack.delete_history",
-      "description": "Delete stored Backtrack history through the delete route or in chat. Approval names either all history or the selected time range and says deletion is permanent. It works with no Mac linked, even when storage is off. A later upload from inside a deleted time is discarded.",
+      "description": "Delete stored Backtrack history through the delete route or in chat. Unless you turned off Ask before deleting, chat asks first, and the approval names either all history or the selected time range and says deletion is permanent. It works with no Mac linked, even when storage is off. A later upload from inside a deleted time is discarded.",
       "errors": []
     },
     {
@@ -165,5 +187,11 @@
       "description": "A linked Mac sends about once a minute. Text Moss cannot take yet waits on the Mac, encrypted, up to a day. Uploads hide secrets a second time on the server.",
       "errors": []
     }
-  ]
+  ],
+  "jobRetentions": {
+    "backtrack.index": 600
+  },
+  "chatDefaults": {
+    "content": "outside"
+  }
 }

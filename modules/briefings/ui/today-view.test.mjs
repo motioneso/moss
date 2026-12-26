@@ -39,14 +39,14 @@ test("a row with no live status shows no triage buttons", () => {
   assert.doesNotMatch(html, /data-act=/);
 });
 
-test("nothing to show hides the section, a run with no rows says caught up", () => {
+test("nothing to show hides the section, with or without a run", () => {
   assert.equal(sectionHtml(ready([], "none")), "");
-  assert.match(sectionHtml(ready([], "rows")), /caught up/);
+  assert.equal(sectionHtml(ready([], "rows")), "");
 });
 
 test("a failed save shows the error and keeps the buttons", () => {
-  const html = sectionHtml({ ...ready([row()]), error: "Could not save that. Try again." });
-  assert.match(html, /Could not save that/);
+  const html = sectionHtml({ ...ready([row()]), error: "That could not be saved. Try again." });
+  assert.match(html, /That could not be saved/);
   assert.match(html, /data-act="accept"/);
 });
 
@@ -70,7 +70,7 @@ test("catch-up shows five emails, a Show more button, and the left-out line", ()
   assert.match(html, /Show 1 more/);
   assert.match(html, /Left out 3 newsletters/);
   assert.match(html, /aria-label="Dismiss email from Sender 0"/);
-  assert.doesNotMatch(html, /caught up/);
+  assert.doesNotMatch(html, /No suggestions right now/);
 });
 
 test("a handled email shows its state and Undo, and an error shows its text", () => {
@@ -81,7 +81,7 @@ test("a handled email shows its state and Undo, and an error shows its text", ()
       catchState: {
         marks: { c0: { status: "added" }, c1: { status: "dismissed" } },
         expanded: true,
-        failed: "That did not save. Try again."
+        failed: "That could not be saved. Try again."
       }
     },
     "en"
@@ -89,7 +89,7 @@ test("a handled email shows its state and Undo, and an error shows its text", ()
   assert.match(html, /Added to your tasks/);
   assert.match(html, /Dismissed/);
   assert.equal((html.match(/data-catch="undo"/g) ?? []).length, 2);
-  assert.match(html, /That did not save/);
+  assert.match(html, /That could not be saved/);
   assert.doesNotMatch(html, /Show \d+ more/);
 });
 

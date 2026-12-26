@@ -1,5 +1,15 @@
 import { dayTitle, esc, failureText, isReplaceable, isShown, titleCase } from "./format.mjs";
-import { badge, btn, indicator, recovery, sectionHead, select } from "./kit.mjs";
+import {
+  badge,
+  btn,
+  field,
+  indicator,
+  popover,
+  recovery,
+  sectionHead,
+  segmented,
+  select
+} from "./kit.mjs";
 
 const COOK_LIMITS = [15, 20, 30, 45, 60, 90, 120];
 const DOUBLE_CHECK = "Always double check.";
@@ -16,26 +26,34 @@ function fit(meal) {
     .join("")}</div>`;
 }
 
+/** A warning under one meal. Meals with nothing to report share the line at the end of the plan. */
 function safety(meal) {
   const failed = meal.eaters.filter((eater) => eater.safety === "fail");
   const reasons = meal.eaters.flatMap((eater) =>
-    eater.safetyReason ? [`${eater.name}: ${eater.safetyReason}`] : []
+    eater.safetyReason ? [`${eater.name}: ${eater.safetyReason}.`] : []
   );
-  const checked = meal.eaters.some((eater) => eater.safety === "pass");
-  if (failed.length === 0 && !checked && meal.checkLabelCount === 0) return "";
-  const lead =
+  if (failed.length === 0 && reasons.length === 0 && meal.checkLabelCount === 0) return "";
+  const parts = [
     failed.length > 0
       ? `Found something from the Never serve list for ${failed.map((e) => e.name).join(" and ")}.`
-      : "Nothing from the Never serve list was found outright.";
-  const label =
-    meal.checkLabelCount === 0
-      ? ""
-      : meal.checkLabelCount === 1
-        ? " Check the label on 1 ingredient."
-        : ` Check the label on ${meal.checkLabelCount} ingredients.`;
-  return `<p class="mls-safety jds-caption">${esc(
-    `${lead}${reasons.length > 0 ? ` ${reasons.join(". ")}` : ""}${label} ${DOUBLE_CHECK}`
-  )}</p>`;
+      : "",
+    ...reasons,
+    meal.checkLabelCount > 0
+      ? `Check the label on ${meal.checkLabelCount === 1 ? "1 ingredient" : `${meal.checkLabelCount} ingredients`}.`
+      : ""
+  ];
+  return `<p class="mls-safety jds-caption">${esc(parts.filter(Boolean).join(" "))}</p>`;
+}
+
+/** The safety line for the whole plan, once any shown meal was checked. */
+export function planSafety(days) {
+  const shown = days.flatMap((day) => day.meals).filter(isShown);
+  const eaters = shown.flatMap((m) => m.eaters);
+  if (!eaters.some((eater) => eater.safety === "pass")) return "";
+  const lead = eaters.some((eater) => eater.safety === "fail")
+    ? ""
+    : "Nothing from the Never serve list was found outright. ";
+  return `<p class="jds-caption">${lead}${DOUBLE_CHECK}</p>`;
 }
 
 function mealTools(meal, busy) {
@@ -43,11 +61,19 @@ function mealTools(meal, busy) {
   const d = `data-meal="${esc(meal.mealId)}"`;
   const tool = (label, act) =>
     btn(label, act, { variant: "quiet", sm: true, disabled: busy, data: d });
-  if (meal.kind === "text") return `<div class="mls-meal__tools">${tool("Text", "text")}</div>`;
+  if (meal.kind === "text")
+    return `<div class="mls-meal__tools">${tool("Edit text", "text")}</div>`;
   if (meal.kind !== "recipe") return "";
-  return `<div class="mls-meal__tools">${tool(meal.locked ? "Unlock" : "Lock", meal.locked ? "unlock" : "lock")}${tool("Swap", "swap")}${tool("Quick swap", "quick-swap")}${tool("Move", "move")}${tool("Eaters", "eaters")}${tool("Text", "text")}${
-    isReplaceable(meal) ? tool("Regenerate", "regen-meal") : ""
-  }</div>`;
+  const more = `${tool("Move", "move")}${tool("Who eats this", "eaters")}${tool("Replace with text", "text")}${tool(
+    meal.locked ? "Unlock" : "Lock",
+    meal.locked ? "unlock" : "lock"
+  )}${isReplaceable(meal) ? tool("Regenerate", "regen-meal") : ""}`;
+  return `<div class="mls-meal__tools">${tool("Swap", "swap")}${tool("Quick swap", "quick-swap")}${popover(
+    `meal-${meal.mealId}`,
+    "More",
+    more,
+    { menu: true, start: true, hint: `More for ${meal.title ?? "this meal"}` }
+  )}</div>`;
 }
 
 function meal(m, writes, busy) {
@@ -58,14 +84,14 @@ function meal(m, writes, busy) {
     const message = [failureText(m.failureReason), ...blocked].filter(Boolean).join(" ");
     const retry =
       writes && isReplaceable(m)
-        ? btn("Retry", "regen-meal", {
+        ? btn("Try again", "regen-meal", {
             variant: "secondary",
             sm: true,
             disabled: busy,
             data: `data-meal="${esc(m.mealId)}"`
           })
         : "";
-    return `<div class="mls-meal">${recovery(`No ${esc(m.slotName)} yet`, message ? esc(message) : null, retry)}</div>`;
+    return `<div class="mls-meal"><p class="mls-none">${message ? esc(message) : "Not written"}</p>${retry ? `<div>${retry}</div>` : ""}</div>`;
   }
   if (!isShown(m)) {
     const writing = m.status === "writing";
@@ -93,63 +119,94 @@ function dayTools(day, busy, ui) {
   const slots = [...new Set(day.meals.map((m) => m.slotName))];
   const known = COOK_LIMITS.includes(day.cookTimeLimitMinutes);
   const limits = [
-    ["", "No cook-time limit"],
-    ...COOK_LIMITS.map((n) => [String(n), `${n} min limit`]),
+    ["", "No limit"],
+    ...COOK_LIMITS.map((n) => [String(n), `Up to ${n} minutes`]),
     ...(day.cookTimeLimitMinutes !== null && !known
-      ? [[String(day.cookTimeLimitMinutes), `${day.cookTimeLimitMinutes} min limit`]]
+      ? [[String(day.cookTimeLimitMinutes), `Up to ${day.cookTimeLimitMinutes} minutes`]]
       : [])
   ];
   const slot = ui.oneOffSlot[day.dayId] ?? slots[0] ?? "dinner";
   const member = ui.oneOffMember[day.dayId] ?? [...people.keys()][0] ?? "";
-  return `<div class="mls-row">${select(
+  const time = select(
     `limit-${day.dayId}`,
     limits,
     day.cookTimeLimitMinutes === null ? "" : String(day.cookTimeLimitMinutes),
-    { label: "Cook-time limit", disabled: busy, model: `limit:${day.dayId}` }
-  )}${
+    { disabled: busy, model: `limit:${day.dayId}` }
+  );
+  const together =
+    people.size > 1
+      ? slots
+          .map((name) => {
+            const meals = day.meals.filter((m) => m.slotName === name);
+            const solo = meals.length > 1 || meals[0]?.sharing === "solo";
+            return `<div class="mls-share"><span>${esc(titleCase(name))}</span>${segmented(
+              `${titleCase(name)} is`,
+              [
+                ["shared", "Shared"],
+                ["solo", "Solo"]
+              ],
+              solo ? "solo" : "shared",
+              {
+                act: "sharing",
+                data: `data-day="${esc(day.dayId)}" data-slot="${esc(name)}"`,
+                disabled: busy
+              }
+            )}</div>`;
+          })
+          .join("")
+      : "";
+  const extra =
     slots.length > 0 && people.size > 0
-      ? `${select(
+      ? `<div class="jds-field"><span class="jds-label">Extra meal</span><div class="mls-extra">${select(
           `slot-${day.dayId}`,
-          slots.map((s) => [s, titleCase(s)]),
+          slots.map((name) => [name, titleCase(name)]),
           slot,
-          { label: "One-off meal slot", disabled: busy, model: `slot:${day.dayId}` }
+          { label: "Extra meal slot", disabled: busy, model: `slot:${day.dayId}` }
         )}${select(`who-${day.dayId}`, [...people.entries()], member, {
-          label: "One-off meal for",
+          label: "Extra meal for",
           disabled: busy,
           model: `who:${day.dayId}`
-        })}${btn("Add One-off", "one-off", { variant: "quiet", sm: true, disabled: busy || member === "", data: `data-day="${esc(day.dayId)}"` })}`
-      : ""
-  }</div>`;
+        })}${btn("Add", "one-off", {
+          variant: "secondary",
+          disabled: busy || member === "",
+          data: `data-day="${esc(day.dayId)}"`
+        })}</div></div>`
+      : "";
+  return popover(
+    `day-${day.dayId}`,
+    "Day options",
+    `${field(`limit-${day.dayId}`, "Cooking time", time)}${
+      together
+        ? `<div class="jds-field"><span class="jds-label">Who eats together</span>${together}</div>`
+        : ""
+    }${extra}${
+      day.status === "ready" && day.meals.some(isReplaceable)
+        ? btn("Regenerate day", "regen-day", {
+            variant: "secondary",
+            disabled: busy,
+            data: `data-day="${esc(day.dayId)}"`
+          })
+        : ""
+    }`,
+    { hint: `Options for ${dayTitle(day.date)}` }
+  );
 }
-
 function groups(meals) {
   const map = new Map();
   for (const m of meals) map.set(m.slotName, [...(map.get(m.slotName) ?? []), m]);
   return [...map.entries()];
 }
 
-export function daySection({ day, index, today, planActive, showSharing, writes, busy, ui }) {
+export function daySection({ day, today, planActive, showSharing, writes, busy, ui }) {
   const isToday = day.date === today;
   const title = dayTitle(day.date);
   let meta = "";
   if (day.status === "writing") meta = indicator("ready", "Writing", true);
   else if (day.status === "pending" && planActive) meta = indicator("idle", "Waiting");
-  else if (day.status === "pending") meta = '<span class="jds-caption">Not written</span>';
+  else if (day.status === "pending") meta = '<span class="mls-none">Not written</span>';
   else if (isToday) meta = badge("Today", { tone: "forest" });
-  if (writes && day.status === "ready" && day.meals.some(isReplaceable)) {
-    const regen = btn("Regenerate day", "regen-day", {
-      variant: "quiet",
-      sm: true,
-      disabled: busy,
-      data: `data-day="${esc(day.dayId)}"`
-    });
-    meta = meta ? `<span class="mls-row">${meta}${regen}</span>` : regen;
-  }
-  const head = sectionHead(esc(title), {
-    number: String(index + 1).padStart(2, "0"),
-    meta,
-    level: 3
-  });
+  const options = writes && day.meals.length > 0 ? dayTools(day, busy, ui) : "";
+  const head = sectionHead(esc(title), { actions: `${meta}${options}` });
   const cls = isToday ? "mls-day mls-day--today" : "mls-day";
   const unwritten = day.meals.some((m) => m.status === "pending" || m.status === "writing");
   const dayCard =
@@ -158,7 +215,7 @@ export function daySection({ day, index, today, planActive, showSharing, writes,
           `Moss could not finish ${esc(title.split(",")[0])}`,
           failureText(day.failureReason),
           writes
-            ? btn("Retry", "retry-day", {
+            ? btn("Try again", "retry-day", {
                 variant: "secondary",
                 sm: true,
                 data: `data-day="${esc(day.dayId)}"`
@@ -175,7 +232,8 @@ export function daySection({ day, index, today, planActive, showSharing, writes,
       .find((e) => e.memberId === entry.memberId)?.name;
     return name ? [{ name, fit: entry.fit }] : [];
   });
-  const slots = groups(day.meals);
+  const started = day.status === "writing" || day.meals.some((m) => isShown(m));
+  const slots = started ? groups(day.meals) : [];
   return `<section class="${cls}" aria-label="${esc(title)}">${head}${dayCard}${
     totals.length > 0
       ? `<div class="mls-day__totals">${totals
@@ -185,22 +243,13 @@ export function daySection({ day, index, today, planActive, showSharing, writes,
           )
           .join("")}</div>`
       : ""
-  }${writes ? dayTools(day, busy, ui) : ""}${
+  }${
     slots.length > 0
       ? `<div class="mls-slots" style="--mls-slot-count:${slots.length}">${slots
           .map(([slot, meals]) => {
             const solo = meals.length > 1 || meals[0]?.sharing === "solo";
-            return `<div class="mls-slot"><div class="mls-slot__label"><p class="jds-eyebrow jds-eyebrow--strong">${esc(titleCase(slot))}</p>${
-              showSharing ? `<span class="jds-caption">${solo ? "Solo" : "Shared"}</span>` : ""
-            }${
-              writes
-                ? btn(solo ? "Make Shared" : "Make Solo", "sharing", {
-                    variant: "quiet",
-                    sm: true,
-                    disabled: busy,
-                    data: `data-day="${esc(day.dayId)}" data-slot="${esc(slot)}" data-to="${solo ? "shared" : "solo"}"`
-                  })
-                : ""
+            return `<div class="mls-slot"><div class="mls-slot__label"><h3 class="jds-eyebrow jds-eyebrow--strong">${esc(titleCase(slot))}</h3>${
+              showSharing && solo ? badge("Solo", { outline: true }) : ""
             }</div>${meals.map((m) => meal(m, writes, busy)).join("")}</div>`;
           })
           .join("")}</div>`

@@ -29,13 +29,14 @@ Regenerate the catalogue with `pnpm build:ui-catalogue` after changing a compone
 
 ## Typography
 
-| Token            | Value                                      | Use                             |
-| ---------------- | ------------------------------------------ | ------------------------------- |
-| `--font-display` | `"Archivo", var(--font-sans)`              | Headings, titles, mastheads     |
-| `--font-sans`    | Helvetica Neue, Helvetica, system-ui stack | Body, labels, eyebrows, numbers |
+| Token            | Value                                                   | Use                             |
+| ---------------- | ------------------------------------------------------- | ------------------------------- |
+| `--font-display` | `"Archivo", var(--font-sans)`                           | Headings, titles, mastheads     |
+| `--font-sans`    | `"Archivo"`, Helvetica Neue, Helvetica, system-ui stack | Body, labels, eyebrows, numbers |
 
 - Archivo is self-hosted from `apps/web/public/fonts/archivo/` (weights 400-900). Never add a
   remote font `@import`; it breaks the content security policy.
+- Archivo is the one face for headings and body.
 - Display and sans share one fallback chain, so they cannot drift apart on machines without
   Archivo.
 - Numbers line up with `font-variant-numeric: tabular-nums`, not a fixed-width face.
@@ -79,7 +80,8 @@ retains existing values; do not snap it to a different size during an accessibil
   `--hero-fg` on the hero (see the hero contrast rule under Colour).
 - Masthead eyebrows use the shared eyebrow role. `MastheadDateline` retains its separate date
   treatment: 12px, weight 700 and 0.18em tracking.
-- EmptyState titles retain 21px, and chat empty, error and provider titles retain 19px. Both use
+- EmptyState titles are Archivo 24px, weight 900, or 48px (38px on phones) with `.jds-empty--page`.
+- In the React app, chat empty, error and provider titles retain 19px. Both use
   Archivo, weight 600 and tight leading. Source-tray titles use Archivo 17px, weight 600 and
   1.3 leading. These compact titles do not replace Today's heavier editorial heads.
 
@@ -159,6 +161,7 @@ Page is bone paper, cards are warm white, one living accent (forest) plus decora
   | Lines inside one text block (eyebrow over title, title over meta) | `--space-1` 4px           |
   | Icon and its label; label and its control                         | `--space-2` 8px           |
   | Button, link or chip beside another, including wrapped rows       | `--space-2` 8px both ways |
+  | Date and events inside the month grid                             | 3px, so a day fits more   |
   | Button or control and the text block above or below it            | `--space-3` 12px          |
   | Separate blocks inside a section                                  | `--space-5` 20px          |
   | Sections                                                          | `--space-7` 32px          |
@@ -180,30 +183,126 @@ Page is bone paper, cards are warm white, one living accent (forest) plus decora
 - Sidebar: pale, `--nav-w` 194px (168px at 1180px and below), collapsible to an icon rail.
 - Phone: chat stays a drawer over the page.
 
+## Page contract (every screen)
+
+Screens differ in content. They share one frame.
+
+### Frame
+
+| Part         | Rule                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Page title   | The top bar shows it once. The page does not repeat it                                                                           |
+| Settings cog | Beside the title when the module has settings. No other settings link exists in the page                                         |
+| Page root    | `.jds-page`. `--page-gutter` 32px (16px on a phone), `--page-top` 24px (16px on a phone), `--page-max` 1320px, starting at left  |
+| Settings     | `.jds-page--settings` inside the settings frame. The frame draws the title and, on a sub page, a link back to its parent         |
+| Band         | The dark band sits inside the page gutter on every Home screen, never edge to edge                                               |
+| Sub page     | A back arrow, the title, then its actions at the right end. The band does not show on a sub page or when the page failed to load |
+| Module frame | The module screen fills the area below the top bar and scrolls inside itself                                                     |
+| Narrow frame | A narrow frame on a desktop keeps pointer-sized controls. Only touch devices get the 44px sizes                                  |
+
+### Page types
+
+| Type           | Opens with                                                                     | Screens                                                                    |
+| -------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Home           | `.jds-masthead--field.jds-masthead--compact` whose headline states a live fact | Tasks, Finance, Meals, Wellness. Today keeps its full hero                 |
+| Working screen | One `.jds-toolbar` row: view control left, main action right                   | Calendar, Meetings, Notifications, Agents, News, Sports, Backtrack, Memory |
+| Settings       | The settings index and one pane title                                          | Shell settings and module settings                                         |
+
+`jds-btn--field` is the gold button for a dark band. Do not use it anywhere else.
+
+### Shared pieces
+
+| Piece             | Class                                                                            | Use                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Toolbar           | `.jds-toolbar`, `__end`                                                          | One row above the content. Filters go in one Filter menu, active filters show as removable chips |
+| Tabs              | `.jds-tabbar`, `__actions`                                                       | Switches views. Scrolls sideways on a phone                                                      |
+| Segmented control | `.jds-segmented`                                                                 | Switches a mode of one view, such as Day, Week and Month                                         |
+| Stepper           | `.jds-stepper`                                                                   | Moves through days, weeks or months                                                              |
+| Section head      | `.jds-section-head`                                                              | Archivo 20 / 700, actions at the right end. No numbers outside Today                             |
+| Rows              | `.jds-rows`, `__main`, `__title`, `__actions`                                    | A list of records. `--inline` keeps the detail on the title's line                               |
+| Setting section   | `.jds-setting-section`, `__head`, `__title`                                      | A titled group of settings with an optional action in the head                                   |
+| Setting row       | `.jds-setting`, `__label`, `__detail`, `__control`                               | Label left, control right. `--stack` puts a wide field below its label on a phone                |
+| Editable names    | One row per name with Save shown only after a change, as in Tasks lists and tags |
+| Form              | `.jds-form`, `.jds-field`                                                        | A grid of labelled fields                                                                        |
+| Inset             | `.jds-inset`                                                                     | A quiet panel inside a section, for a form or a detail that opens in place                       |
+| Popover           | `.jds-popover`, `__panel`                                                        | A small panel tied to its button. `__panel--menu` for a list of choices                          |
+| Loading           | `.jds-load`                                                                      | "Loading tasks". No dots after it, and never a ring without words                                |
+| Prose             | `.jds-prose`                                                                     | Written text such as a briefing                                                                  |
+| Stories           | `.jds-story-*` in `components-stories.css`                                       | The News and Sports front page: lead (large headline without a picture), cards, lines, sources   |
+| Sports            | `components-sports-module.css`                                                   | Score bar, team card, standings, crest                                                           |
+| Today             | `components-today.css`                                                           | Main column, rail and day plan rows for the Rust Today page                                      |
+
+### Words and states
+
+| State             | Rule                                                                                                                                                                                                                 |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Empty page        | `.jds-empty`, left-aligned; `.jds-empty--page` adds the contour art when it fills a page: one title without a full stop, one short line, one action, no icon. The toolbar does not repeat that action                |
+| Empty section     | One `.jds-hint` line without a full stop, in settings and in Today blocks                                                                                                                                            |
+| Failed load       | The empty-page shape, titled "Meetings could not be loaded", with a "Try again" button. A shell settings pane uses `LoadFailed`; one section of a pane uses `SectionWait`                                            |
+| Failed section    | One red hint line with a link button at its end: "Requests could not be loaded. Try again". The shell uses `RetryLine`                                                                                               |
+| Failed action     | "That could not be saved. Try again." in `.jds-hint--error` beside the control. Never an error code, web address or internal name on its own                                                                         |
+| Date and time     | "Today 14:05", "Yesterday 09:30", "Mon, Dec 21", in the reader's own locale and 12 or 24 hour clock. No zone names. Modules use `momentText` and `clockText` from the guest bridge, shell screens use `crate::dates` |
+| Explanatory lines | None. Keep a line only when the person needs it to choose, or when it reports a fault                                                                                                                                |
+
+### Forms in the page
+
+- A form is at most 480px wide and has no box around it, unless it opens under a row in a list.
+- Its buttons start at the left edge, primary first and a quiet Cancel after it.
+- Controls at the right end of a setting row keep the dialog order, quiet Cancel first and primary last.
+- The last row of a list or of a setting group has no line under it.
+- A list that can show more ends with a small secondary button inside `.jds-more`.
+
+### Dialogs
+
+- Head, body, foot. The close button sits inside `.jds-dialog__heading`, after the title.
+- The foot starts with a quiet Cancel and ends with the primary or danger button.
+- A dialog with several parts titles each with an `h3` in the shared section style. A dangerous part comes last, under a hairline.
+- A confirmation is titled with a question, such as "Delete the plan?". It has no close button in its head. Escape and the backdrop still close it.
+- Details of a record open in a centred dialog and never replace the page.
+- Every dialog is at most 460px wide and keeps a 16px margin on a phone.
+- The whole window dims with `--scrim`, also when a module opens the dialog inside its own frame.
+- On a phone the foot buttons share the width equally.
+- Modules use the browser's native `<dialog>` with the same classes.
+- A long dialog keeps its head and foot in view and only the body scrolls.
+- A line that opens to more uses `.jds-details` on its `<details>`. A button that does the same ends with a `.jds-details__arrow` span. The arrow turns over while open.
+- An action that is neither cancel nor confirm, such as Remove, is a quiet button at the start of the foot with `.jds-dialog__foot-start`.
+- Permissions are listed one plain line each. A line opens to the exact names behind it, and grants that read the same share a line.
+
+### Themes in modules
+
+- The app passes the theme and mode in the module frame's address and pushes later changes.
+- The app keeps a module frame hidden until its theme is applied, so a dark app never flashes a light page.
+- A module page sets no theme of its own.
+- A module writes layout rules only. Colour, size and weight come from the shared sheets.
+
 ## Page anatomy (Today is the standard)
 
-| Part                  | Shipped as                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Today hero            | `.today-hero` (`kit-today-hero.css`): accent band inset 16px (6px on phones), 3px gold bottom rule and a static topographic contour overlay. Eyebrow, display headline, summary, a hairline, weather row, then underlined links and the prepared time on one row. Only the fallback headline splits into a muted second line; saved morning and evening reports show one plain headline, and a new headline need not split |
-| Section index         | `.today-hero__sections`: a hairline-ruled row of in-page links under the hero, 11px accent text                                                                                                                                                                                                                                                                                                                            |
-| Main grid             | `.cmd-grid`: content column plus 270px rail, 34px gap, ordinary `--border` keyline on the rail's left edge. Quick actions top the rail; the day plan spans both rows. Desks and widgets run full width below. One column at 1080px and below                                                                                                                                                                               |
-| Section               | `.jds-brief`: hairline top rule (`--border`), `--space-5` vertical padding, no card                                                                                                                                                                                                                                                                                                                                        |
-| Section head          | Numbered head: section number (accent, bold, 2px gold underline), display title, meta right-aligned. Day plan (`.tl-head`), desks (`.desk-head`), evening (`.ev-head`). Shared `SectionHead`, see below                                                                                                                                                                                                                    |
-| Desk head             | Numbered head with no rule beneath it. The desk section carries a 1px `--accent-rule` rule above instead                                                                                                                                                                                                                                                                                                                   |
-| Block head            | Smaller blocks inside a section (Start here, Overnight, Focus, Needs you): `.jds-brief__head` + `.jds-brief__kicker` (eyebrow) + `.jds-brief__title`                                                                                                                                                                                                                                                                       |
-| Rail block            | Flat, no card. Eyebrow plus a small accent title over a 2px `--accent-rule` underline, rows split by hairlines (`.well` inside `.cmd-aside`)                                                                                                                                                                                                                                                                               |
-| Next up               | Flat rail block: eyebrow, big display time in accent, sans title, muted note, underlined link, hairline beneath. Not the dark `--rail-*` block                                                                                                                                                                                                                                                                             |
-| Notes                 | Three shared `Note` variants; see below                                                                                                                                                                                                                                                                                                                                                                                    |
-| Links                 | Action links (open the briefing, meeting actions, hero links): `--accent-fg`, underlined, 4px offset, weight 600; `--hero-fg` on the hero. Section index links: accent, no underline at rest, underline on hover. Story headline links: normal ink, no accent. The news reading action still ships a 3px offset; new action links use 4px                                                                                  |
-| Rows                  | `<RowIndex>` (`.jds-index`): one bottom hairline per row (no implicit top rule), meta right-aligned; hover is a straight inset gold marker plus accent title, never a filled block. Rows stack on phones; `narrowMeta="beside"` keeps short meta, such as an amount and a row menu, beside the title                                                                                                                       |
-| Cards                 | `<Card>` (`.jds-card`): `--surface`, `--border`, `--radius-card`. For contained widgets in dialogs and settings. Today's sections and rail are not boxed                                                                                                                                                                                                                                                                   |
-| Hairlines             | `<Divider>` (`.jds-divider`, `--strong`, `--ink`, `--vertical`), `.jds-section-head__rule`                                                                                                                                                                                                                                                                                                                                 |
-| Eyebrows              | `.jds-eyebrow` (`--gold`, `--muted`, `--accent` tones), `.jds-masthead__eyebrow`                                                                                                                                                                                                                                                                                                                                           |
-| Small text            | `.jds-caption`, `.jds-label`                                                                                                                                                                                                                                                                                                                                                                                               |
-| Section-home masthead | Other sections' homes: `<Masthead tone="field">` (`.jds-masthead--field`), forest band, 4px gold bottom rule, eyebrow, Archivo title, optional lede and aside. Action button `<Button variant="field">`. `MastheadFigures` sets labelled figures in the aside, such as the parts of a total in the title                                                                                                                   |
-| Plain masthead        | `<Masthead>`: ink on paper, with `MastheadDateline` and `MastheadClock`                                                                                                                                                                                                                                                                                                                                                    |
-| Footers               | No shared section footer. Dialogs use `.jds-dialog__foot`; the briefing reader uses `.brief-reader__footer-*`                                                                                                                                                                                                                                                                                                              |
-| Paper grain           | `body::after` in `texture.css`; static, `--texture-opacity`                                                                                                                                                                                                                                                                                                                                                                |
+| Part                  | Shipped as                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Today band            | `.jds-band` (`components-band.css`): accent field, edge to edge, touching the bar above, with a 3px gold bottom rule and the contour art (`--band-art`). Eyebrow, headline, one lede that names the task to start with, then a ruled foot. The evening uses the deeper `--hero-bg`. The React app keeps `.today-hero`                                                                                                                      |
+| Day plan              | The current item is marked Now and the following one Next                                                                                                                                                                                                                                                                                                                                                                                  |
+| Split screen          | Sign-in, sign-up and first setup: the accent field with the headline on one side, the form on the other. The field sits on top on phones. Setup steps hide the sidebar and top bar                                                                                                                                                                                                                                                         |
+| Chat opener           | An empty chat shows one large line and three starters. A starter fills the message box and never sends                                                                                                                                                                                                                                                                                                                                     |
+| Report                | The briefing: `.jds-report-title` for the one headline, `.jds-prose--report` for the body                                                                                                                                                                                                                                                                                                                                                  |
+| Section index         | `.today-hero__sections`: a hairline-ruled row of in-page links under the hero, 11px accent text                                                                                                                                                                                                                                                                                                                                            |
+| Main grid             | `.cmd-grid`: content column plus 270px rail, 34px gap, ordinary `--border` keyline on the rail's left edge. Quick actions top the rail; the day plan spans both rows. Desks and widgets run full width below. One column at 1080px and below                                                                                                                                                                                               |
+| Section               | `.jds-brief`: hairline top rule (`--border`), `--space-5` vertical padding, no card                                                                                                                                                                                                                                                                                                                                                        |
+| Section head          | Numbered head: section number (accent, bold, 2px gold underline), display title, meta right-aligned. Day plan (`.tl-head`), desks (`.desk-head`), evening (`.ev-head`). Shared `SectionHead`, see below                                                                                                                                                                                                                                    |
+| Desk head             | Numbered head with no rule beneath it. The desk section carries a 1px `--accent-rule` rule above instead                                                                                                                                                                                                                                                                                                                                   |
+| Block head            | Smaller blocks inside a section (Start here, Overnight, Focus, Needs you): `.jds-brief__head` + `.jds-brief__kicker` (eyebrow) + `.jds-brief__title`                                                                                                                                                                                                                                                                                       |
+| Rail block            | Flat, no card. Eyebrow plus a small accent title over a 2px `--accent-rule` underline, rows split by hairlines (`.well` inside `.cmd-aside`)                                                                                                                                                                                                                                                                                               |
+| Next up               | Flat rail block: eyebrow, big display time in accent, sans title, muted note, underlined link, hairline beneath. Not the dark `--rail-*` block                                                                                                                                                                                                                                                                                             |
+| Notes                 | Three shared `Note` variants; see below                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Links                 | Action links (open the briefing, meeting actions, hero links): `--accent-fg`, underlined, 4px offset, weight 600; `--hero-fg` on the hero. Section index links: accent, no underline at rest, underline on hover. Story headline links: normal ink, no accent. The news reading action still ships a 3px offset; new action links use 4px                                                                                                  |
+| Rows                  | `<RowIndex>` (`.jds-index`): one bottom hairline per row (no implicit top rule), meta right-aligned; hover is a straight inset gold marker plus accent title, never a filled block. Rows stack on phones; `narrowMeta="beside"` keeps short meta, such as an amount and a row menu, beside the title                                                                                                                                       |
+| Cards                 | `<Card>` (`.jds-card`): `--surface`, `--border`, `--radius-card`. For contained widgets in dialogs and settings. Today's sections and rail are not boxed                                                                                                                                                                                                                                                                                   |
+| Hairlines             | `<Divider>` (`.jds-divider`, `--strong`, `--ink`, `--vertical`), `.jds-section-head__rule`                                                                                                                                                                                                                                                                                                                                                 |
+| Eyebrows              | `.jds-eyebrow` (`--gold`, `--muted`, `--accent` tones), `.jds-masthead__eyebrow`                                                                                                                                                                                                                                                                                                                                                           |
+| Small text            | `.jds-caption`, `.jds-label`                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Section-home masthead | Other sections' homes: `<Masthead tone="field">` (`.jds-masthead--field`), accent band, 4px gold bottom rule, eyebrow, Archivo title, optional lede and aside. In the Rust app it runs edge to edge, touches the bar or tabs above, carries `--band-art` and sets the title at 48px, weight 900. Action button `<Button variant="field">`. `MastheadFigures` sets labelled figures in the aside, such as the parts of a total in the title |
+| Plain masthead        | `<Masthead>`: ink on paper, with `MastheadDateline` and `MastheadClock`                                                                                                                                                                                                                                                                                                                                                                    |
+| Footers               | No shared section footer. Dialogs use `.jds-dialog__foot`; the briefing reader uses `.brief-reader__footer-*`                                                                                                                                                                                                                                                                                                                              |
+| Paper grain           | `body::after` in `texture.css`; static, `--texture-opacity`                                                                                                                                                                                                                                                                                                                                                                                |
 
 Workshop project screen: chat fixed to the viewport, only the thread scrolls, composer pinned at
 the bottom; an artifact panel beside it whose tabs appear only once they have content.
@@ -331,13 +430,17 @@ returnFocusRef, dismissOnEscape, backdropRef})`; attach its returned onKeyDown t
 ## Empty and loading states
 
 - Don't render a section that has nothing useful to say (no "No plan yet" panels).
-- Inline, inside a section: one quiet sentence, `role="status"`. Today uses `.cmd-empty` and
-  `.agenda-clear` ("Gathering your morning briefing...").
+- Inline, inside a section: one quiet sentence, `role="status"`. The React Today uses
+  `.cmd-empty` and `.agenda-clear`. The Rust app uses `.jds-hint`.
 - Whole page or panel: `<EmptyState>` (`.jds-empty`) with title, optional description, and buttons
-  passed as `actions` (centred, 8px apart, 20px under the text).
+  passed as `actions` (left-aligned, 8px apart). When it stands in for a whole page, the Rust
+  `EmptyState` takes `page: true` (`.jds-empty--page`): a large title and the contour art.
   Buttons passed as children land in the same slot, after any `actions`; new code should pass
   `actions`.
-- No fake counts, no generic placeholder cards, no spinners in the middle of a page.
+- A page that is still loading shows one `.jds-load` line at its top, never a bare spinner.
+- A module screen appears once it has drawn its theme, so a dark page never flashes light. If that
+  takes longer than 350 ms, the page around it shows `.jds-load` until then.
+- No fake counts, no generic placeholder cards.
 - Copy is sentence case and reads like the product talking, not documentation. Don't repeat the
   section name already on screen.
 
@@ -351,17 +454,16 @@ returnFocusRef, dismissOnEscape, backdropRef})`; attach its returned onKeyDown t
 - A module's settings are reached by the cog icon in the page header, which the shell draws next to
   the module title when the module declares a settings page. A module never adds its own text
   Settings link.
-- News and Sports styling (`packages/news/src/web/styles/`, `packages/sports/src/web/styles/`,
-  `components-news.css`, `components-sports-*.css`) is known debt, not precedent. Both will be
-  redesigned to match Today.
+- The News and Sports modules use the shared story layout. The older React styling
+  (`packages/news/src/web/styles/`, `packages/sports/src/web/styles/`, `components-news.css`,
+  `components-sports-*.css` apart from `components-sports-module.css`) is not precedent.
 - A new module needs agreed mockups naming the primitives each screen uses before it is built.
   See `docs/DEVELOPMENT_STANDARDS.md`.
 
 ## Don'ts
 
-- No curved accent left border on cards or panels. Straight markers are fine: ones that carry
-  meaning (task priority, calendar event colour, the row hover marker) and the 2px gold rule on
-  pull and practical notes.
+- No coloured left edge on a card, panel or row, at rest or on hover. Task priority is a dot and a
+  calendar event uses its fill. The 2px gold rule on pull and practical notes is the one exception.
 - No text below 11px.
 - No text colour under 4.5:1 (3:1 for large text) on any surface it sits on, in any theme or mode.
 - No monospace outside real code.

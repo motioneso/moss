@@ -9,7 +9,7 @@ const MACROS = [
   ["fatG", "Fat (g)"]
 ];
 
-const cancel = btn("Cancel", "dialog-close", { variant: "secondary" });
+const cancel = btn("Cancel", "dialog-close", { variant: "quiet" });
 const TIME = /^\d{2}:\d{2}$/;
 
 /** A typed figure. Blank is unknown (null). Undefined means the text is not a figure. */
@@ -177,7 +177,8 @@ export function readEdit(form) {
 export const deleteDialog = (entry, busy) =>
   dialog({
     id: "mls-log-delete",
-    title: "Delete this meal",
-    body: `<p>${esc(entry.description)} is removed from the Log. This cannot be undone here.</p>`,
+    confirm: true,
+    title: "Delete this meal?",
+    body: `<p>${esc(entry.description)} will be removed from the Log. This cannot be undone.</p>`,
     footer: `${cancel}${btn("Delete", "confirm-delete", { variant: "danger", disabled: busy })}`
   });

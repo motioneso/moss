@@ -1,13 +1,12 @@
 // Pure helpers and markup for the News screen and the Today widget. No DOM access here, so
 // every function can run under node:test.
 
-export const CAROUSEL_CAP = 5;
-const MAJORS_CAP = 2;
-const STANDARDS_CAP = 6;
-const BRIEFS_CAP = 10;
-const RAIL_ITEMS_CAP = 12;
+export const TOP_CAP = 5;
+const CARDS_CAP = 6;
+const BRIEFS_CAP = 12;
+const SOURCE_ITEMS_CAP = 5;
 export const WIDGET_CAP = 4;
-export const SETTINGS_PATH = "/settings?section=modules&module=news";
+export const SETTINGS_PATH = "/settings/news";
 
 export function esc(value) {
   return String(value ?? "")
@@ -47,36 +46,44 @@ export function matchesTopic(headline, filter, labelFor = (key) => key) {
   return candidates.some((value) => value != null && wanted.has(String(value).toLowerCase()));
 }
 
-export function composeMosaic(pool) {
-  const feature = pool.find(featureEligible) ?? null;
-  const rest = pool.filter((headline) => headline !== feature);
-  const majorIds = new Set(
-    rest
-      .filter((headline) => headline.imageUrl)
-      .slice(0, MAJORS_CAP)
-      .map((headline) => headline.id)
-  );
-  const flow = rest.filter((headline) => !majorIds.has(headline.id));
-  const standards = flow.slice(0, STANDARDS_CAP);
-  const mosaicIds = new Set([...majorIds, ...standards.map((headline) => headline.id)]);
+// Every story appears once. The lead is the first top story with a picture, pictured stories
+// become cards, and the rest run as short lists.
+export function composePage({ topStories, ranked, groups }) {
+  const top = topStories.slice(0, TOP_CAP);
+  const lead = top.find(featureEligible) ?? top.find((h) => h.imageUrl) ?? top[0] ?? null;
+  const shown = new Set(top.map((headline) => headline.id));
+  const rest = ranked.filter((headline) => !shown.has(headline.id));
+  const cards = rest.filter((headline) => headline.imageUrl).slice(0, CARDS_CAP);
+  for (const headline of cards) shown.add(headline.id);
+  const briefs = rest.filter((headline) => !shown.has(headline.id)).slice(0, BRIEFS_CAP);
+  for (const headline of briefs) shown.add(headline.id);
+  const sources = groups
+    .map((group) => ({
+      ...group,
+      headlines: group.headlines.filter((h) => !shown.has(h.id)).slice(0, SOURCE_ITEMS_CAP)
+    }))
+    .filter((group) => group.headlines.length > 0);
+  const left = sources.reduce((sum, group) => sum + group.headlines.length, 0);
   return {
-    feature,
-    mosaic: rest.filter((headline) => mosaicIds.has(headline.id)),
-    majorIds,
-    briefs: flow.slice(STANDARDS_CAP, STANDARDS_CAP + BRIEFS_CAP)
+    lead,
+    top: top.filter((headline) => headline !== lead),
+    cards,
+    briefs,
+    // One or two leftovers do not fill a section.
+    sources: lead && left < 3 ? [] : sources
   };
 }
 
-// Drops dismissed stories everywhere and tops the carousel back up from the ranked list.
+// Drops dismissed stories everywhere and tops the lead stories back up from the ranked list.
 export function withoutStories(data, dismissed) {
   if (dismissed.size === 0) return data;
   const keep = (headline) => !dismissed.has(headline.id);
   const topStories = data.topStories.filter(keep);
   const rankedStories = data.rankedStories?.filter(keep);
-  if (topStories.length < CAROUSEL_CAP && rankedStories) {
+  if (topStories.length < TOP_CAP && rankedStories) {
     const present = new Set(topStories.map((headline) => headline.id));
     for (const candidate of rankedStories) {
-      if (topStories.length >= CAROUSEL_CAP) break;
+      if (topStories.length >= TOP_CAP) break;
       if (present.has(candidate.id)) continue;
       topStories.push(candidate);
       present.add(candidate.id);
@@ -103,14 +110,22 @@ export function kicker(headline) {
     : headline.sourceLabel;
 }
 
+// "12m ago", "3h ago", "2d ago". Empty when the source gave no usable time.
+export function ago(publishedAt, now = Date.now()) {
+  const minutes = Math.floor((now - Date.parse(publishedAt ?? "")) / 60_000);
+  if (!Number.isFinite(minutes)) return "";
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h ago`;
+  return `${Math.floor(minutes / 1440)}d ago`;
+}
+
 /* ----------------------------------------------------------------- Pieces */
 
 const svg = (inner, size = 16) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 
 export const ICONS = {
-  left: svg('<path d="m15 18-6-6 6-6"/>'),
-  right: svg('<path d="m9 18 6-6-6-6"/>'),
   more: svg(
     '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
     15
@@ -133,17 +148,28 @@ export const ICONS = {
 const extLink = (headline, className, inner, extra = "") =>
   `<a class="${className}" href="${esc(safeUrl(headline.url))}" data-ext="1" rel="noreferrer"${extra}>${inner}</a>`;
 
-const buttonLink = (headline, inner, extra = "") =>
-  extLink(headline, "jds-btn jds-btn--link", inner, extra);
+// Pictures load through the host, so every img starts empty and the screen fills it in. The
+// headline beside the picture carries the link, so the picture link stays out of the tab order.
+const art = (headline, className) =>
+  headline.imageUrl
+    ? extLink(
+        headline,
+        `jds-story-art ${className}`,
+        `<img class="jds-story-art__img" data-img="${esc(headline.imageUrl)}" alt="">`,
+        ' tabindex="-1" aria-hidden="true"'
+      )
+    : "";
 
-// Pictures load through the host, so every img starts empty and the screen fills it in.
-const imgTag = (headline, className) =>
-  `<img class="${className}" data-img="${esc(headline.imageUrl)}" alt="">`;
+const meta = (headline, feedbackHtml, label = kicker(headline)) => {
+  const parts = [label, ago(headline.publishedAt)].filter(Boolean);
+  return `<div class="jds-story-meta"><span class="jds-story-meta__text">${esc(parts.join(" · "))}</span>${feedbackHtml(headline)}</div>`;
+};
 
-export function emptyState({ icon, title, sub, actions }) {
+const titleLink = (headline) => extLink(headline, "jds-story-title", esc(headline.title));
+
+export function emptyState({ title, sub, actions, page = true }) {
   return (
-    `<div class="jds-empty">` +
-    (icon ? `<span class="jds-empty__mark">${icon}</span>` : "") +
+    `<div class="jds-empty${page ? " jds-empty--page" : ""}">` +
     `<div class="jds-empty__title">${title}</div>` +
     (sub ? `<div class="jds-empty__sub">${esc(sub)}</div>` : "") +
     (actions ? `<div class="jds-empty__actions">${actions}</div>` : "") +
@@ -155,262 +181,188 @@ export function note(text, { variant = "practical", role = "status", id = "" } =
   return `<div class="jds-note jds-note--${variant}"><span role="${role}"${id}>${esc(text)}</span></div>`;
 }
 
-/* --------------------------------------------------------------- Masthead */
+/* ----------------------------------------------------------------- Topics */
 
-export function masthead({ activeTopics, filter, labelFor }) {
-  const chips = (key, label, active) =>
+export function topicBar({ activeTopics, filter, labelFor }) {
+  if (activeTopics.length === 0) return "";
+  const chip = (key, label, active) =>
     `<button type="button" class="jds-btn jds-btn--chip jds-btn--sm${active ? " jds-btn--active" : ""}" data-filter="${esc(key ?? "")}" aria-pressed="${active}">${esc(label)}</button>`;
-  const body =
-    activeTopics.length > 0
-      ? `<nav class="nw-mast__nav" aria-label="Filter by topic">${chips(null, "All", filter === null)}${activeTopics
-          .map((key) => chips(key, labelFor(key), filter === key))
-          .join("")}</nav>`
-      : `<p class="nw-mast__plate">Front pages from your sources</p>`;
+  return `<nav class="nw-topics" aria-label="Filter by topic">${chip(null, "All", filter === null)}${activeTopics
+    .map((key) => chip(key, labelFor(key), filter === key))
+    .join("")}</nav>`;
+}
+
+/* ---------------------------------------------------------------- Sections */
+
+export function front({ lead, top }, feedbackHtml) {
+  if (!lead) return "";
+  const item = (headline) =>
+    `<li class="jds-story-top__item nw-story"><div class="jds-story-top__text">${meta(headline, feedbackHtml)}` +
+    `<h3 class="jds-story-top__title">${titleLink(headline)}</h3>` +
+    (headline.summary ? `<p class="jds-story-top__summary">${esc(headline.summary)}</p>` : "") +
+    `</div>${art(headline, "jds-story-top__art")}</li>`;
   return (
-    `<header class="nw-mast"><div class="jds-section-head">` +
-    `<h1 class="jds-section-head__title">Your front page</h1></div>${body}</header>`
+    `<section class="jds-story-front${top.length === 0 ? " jds-story-front--single" : ""}" aria-label="Top stories">` +
+    `<article class="jds-story-lead nw-story">${art(lead, "jds-story-lead__art")}${meta(lead, feedbackHtml)}` +
+    `<h2 class="jds-story-lead__title">${titleLink(lead)}</h2>` +
+    (lead.summary ? `<p class="jds-story-lead__summary">${esc(lead.summary)}</p>` : "") +
+    `</article>` +
+    (top.length > 0 ? `<ul class="jds-story-top">${top.map(item).join("")}</ul>` : "") +
+    `</section>`
   );
 }
 
-/* --------------------------------------------------------------- Carousel */
+const section = (title, body) =>
+  `<section class="jds-story-section"><div class="jds-section-head"><h2 class="jds-section-head__title">${esc(title)}</h2></div>${body}</section>`;
 
-export function carousel(headlines, active, feedbackHtml) {
-  const slides = headlines.slice(0, CAROUSEL_CAP);
-  const count = slides.length;
-  if (count === 0) return "";
-  const current = Math.min(active, count - 1);
-  const slide = (headline, i) => {
-    const on = i === current;
-    const tab = on ? "" : ' tabindex="-1"';
-    return (
-      `<article class="nw-carousel__slide${on ? " nw-carousel__slide--active" : ""}" role="group" aria-roledescription="slide" aria-hidden="${!on}">` +
-      `<div class="nw-hero nw-fbhost">` +
-      (headline.imageUrl
-        ? imgTag(headline, "nw-hero__photo")
-        : `<div class="nw-hero__photo nw-hero__photo--empty" aria-hidden="true"></div>`) +
-      `<div class="nw-hero__body"><p class="nw-hero__kicker"><span class="nw-hero__kicker-desk">Top story</span>` +
-      `<span class="nw-hero__kicker-src">${esc(kicker(headline))}</span></p>` +
-      `<h2 class="nw-hero__headline">${extLink(headline, "nw-hero__link", esc(headline.title), tab)}</h2>` +
-      (headline.summary ? `<p class="nw-hero__dek">${esc(headline.summary)}</p>` : "") +
-      buttonLink(headline, `Continue reading<span aria-hidden="true"> →</span>`, tab) +
-      `</div>${on ? feedbackHtml(headline) : ""}</div></article>`
-    );
-  };
-  const controls =
-    count > 1
-      ? `<div class="nw-carousel__ctl">` +
-        `<button type="button" class="jds-iconbtn" aria-label="Previous story" data-slide="prev">${ICONS.left}</button>` +
-        `<div class="nw-carousel__dots">${slides
-          .map(
-            (_, i) =>
-              `<button type="button" class="nw-carousel__dot" aria-label="Story ${i + 1} of ${count}"${i === current ? ' aria-current="true"' : ""} data-slide="${i}"></button>`
-          )
-          .join("")}</div>` +
-        `<button type="button" class="jds-iconbtn" aria-label="Next story" data-slide="next">${ICONS.right}</button></div>`
-      : "";
-  return (
-    `<section class="nw-carousel" aria-label="Top stories" aria-roledescription="carousel">` +
-    `<div class="nw-carousel__stage">${slides.map(slide).join("")}</div>${controls}</section>`
-  );
+export function cards(list, feedbackHtml) {
+  if (list.length === 0) return "";
+  const card = (headline) =>
+    `<article class="jds-story-card nw-story">${art(headline, "jds-story-card__art")}${meta(headline, feedbackHtml)}` +
+    `<h3 class="jds-story-card__title">${titleLink(headline)}</h3>` +
+    (headline.summary ? `<p class="jds-story-card__summary">${esc(headline.summary)}</p>` : "") +
+    `</article>`;
+  return section("More stories", `<div class="jds-story-cards">${list.map(card).join("")}</div>`);
 }
 
-/* ----------------------------------------------------------------- Mosaic */
-
-export function mosaic(plan, feedbackHtml) {
-  if (!plan.feature && plan.mosaic.length === 0) return "";
-  const feature = plan.feature
-    ? `<article class="nw-feature nw-fbhost">` +
-      (plan.feature.imageUrl ? imgTag(plan.feature, "nw-feature__img") : "") +
-      `<div class="nw-feature__body"><p class="nw-feature__kicker">${esc(kicker(plan.feature))}</p>` +
-      `<h3 class="nw-feature__title">${esc(plan.feature.title)}</h3>` +
-      (plan.feature.summary
-        ? `<p class="nw-feature__blurb">${esc(plan.feature.summary)}</p>`
-        : "") +
-      buttonLink(plan.feature, "Continue reading →") +
-      `</div>${feedbackHtml(plan.feature)}</article>`
-    : "";
-  const card = (headline) => {
-    const major = plan.majorIds.has(headline.id);
-    const classes = ["nw-mosaic__art", "nw-fbhost"];
-    if (major) classes.push("nw-mosaic__art--major");
-    if (!major && !headline.imageUrl) classes.push("nw-mosaic__art--textonly");
-    return (
-      `<article class="${classes.join(" ")}">` +
-      (headline.imageUrl ? imgTag(headline, "nw-mosaic__img") : "") +
-      `<p class="nw-mosaic__artkicker">${esc(kicker(headline))}</p>` +
-      `<h4 class="nw-mosaic__title">${esc(headline.title)}</h4>` +
-      (headline.summary ? `<p class="nw-mosaic__blurb">${esc(headline.summary)}</p>` : "") +
-      buttonLink(headline, "Continue reading →") +
-      `${feedbackHtml(headline)}</article>`
-    );
-  };
-  return (
-    `<section class="nw-band" aria-label="Today's stories">${feature}` +
-    `<div class="nw-mosaic">${plan.mosaic.map(card).join("")}</div></section>`
-  );
-}
+const lines = (list, feedbackHtml, labelOf) =>
+  `<ul class="jds-story-lines">${list
+    .map(
+      (headline) =>
+        `<li class="jds-story-line nw-story">${meta(headline, feedbackHtml, labelOf(headline))}<h3 class="jds-story-line__title">${titleLink(headline)}</h3></li>`
+    )
+    .join("")}</ul>`;
 
 export function briefs(list, feedbackHtml) {
   if (list.length === 0) return "";
-  return (
-    `<div class="nw-briefs"><p class="nw-briefs__label">In brief</p><ul class="nw-briefs__list">` +
-    list
-      .map(
-        (headline) =>
-          `<li class="nw-briefs__item nw-fbhost">` +
-          extLink(
-            headline,
-            "nw-briefs__link",
-            `<span class="nw-briefs__tag">${esc(headline.sourceLabel)}</span>${esc(headline.title)}`
-          ) +
-          `${feedbackHtml(headline)}</li>`
-      )
-      .join("") +
-    `</ul></div>`
+  return section(
+    "In brief",
+    `<div class="jds-story-shorts">${lines(list, feedbackHtml, kicker)}</div>`
   );
 }
 
-export function sourceRail(groups, feedbackHtml) {
+export function sourceLists(groups, feedbackHtml) {
   if (groups.length === 0) return "";
-  return (
-    `<section aria-label="From your sources"><div class="nw-rail__head"><p class="nw-kicker">From your sources</p>` +
-    `<a class="jds-btn jds-btn--link jds-btn--sm" href="${SETTINGS_PATH}" data-nav="${SETTINGS_PATH}">Manage</a></div>` +
-    groups
+  const topics = (headline) =>
+    (headline.topicLabels?.length ? headline.topicLabels : [headline.topicLabel])
+      .filter(Boolean)
+      .join(" · ");
+  return section(
+    "From your sources",
+    `<div class="jds-story-sources">${groups
       .map(
         (group) =>
-          `<div class="nw-rail__group"><a class="nw-rail__src" href="${esc(safeUrl(group.homepageUrl))}" data-ext="1" rel="noreferrer">${esc(group.sourceLabel)}</a>` +
-          `<ul class="nw-rail__list">${group.headlines
-            .slice(0, RAIL_ITEMS_CAP)
-            .map(
-              (headline) =>
-                `<li class="nw-rail__item nw-fbhost">${extLink(headline, "nw-rail__link", esc(headline.title))}${feedbackHtml(headline)}</li>`
-            )
-            .join("")}</ul></div>`
+          `<div class="jds-story-source"><a class="jds-story-source__name" href="${esc(safeUrl(group.homepageUrl))}" data-ext="1" rel="noreferrer">${esc(group.sourceLabel)}</a>` +
+          `${lines(group.headlines, feedbackHtml, topics)}</div>`
       )
-      .join("") +
-    `</section>`
+      .join("")}</div>`
   );
 }
 
 /* ------------------------------------------------------------ Page states */
 
 export function loadingLine() {
-  return `<p class="nw-lede" role="status">Loading news…</p>`;
+  return `<div class="jds-load" role="status">Loading news</div>`;
 }
 
-export function failureLine(stale) {
-  const text = stale
-    ? "Could not refresh news. Showing the last loaded front page."
-    : "News is unavailable right now.";
-  return `<p class="nw-lede" role="status">${text} <button type="button" class="jds-btn jds-btn--link" data-retry="1">Try again</button></p>`;
+const RETRY = `<button type="button" class="jds-btn jds-btn--secondary" data-retry="1">Try again</button>`;
+
+export function failureState() {
+  return emptyState({ title: "<h2>News could not be loaded</h2>", actions: RETRY, page: false });
 }
+
+export const staleLine = () =>
+  `<p class="jds-hint nw-notice" role="status">News could not be refreshed. <button type="button" class="jds-btn jds-btn--link" data-retry="1">Try again</button></p>`;
 
 export const degradedLine = () =>
-  `<p class="nw-degraded" role="status">Some sources didn’t respond just now — this front page may be incomplete.</p>`;
+  `<p class="jds-hint nw-notice" role="status">Some sources did not respond.</p>`;
+
+/* No story has been stored yet, though sources are on. */
+export const awaitingFirstFetch = (data) =>
+  data.degraded && data.enabledSources.length > 0 && data.sourceGroups.length === 0;
 
 export function emptyPage({ data, filter, labelFor }) {
   if (filter !== null) {
     return emptyState({
       title: `<h2>No stories for ${esc(labelFor(filter))}</h2>`,
-      sub: data.degraded
-        ? "No matching stories in the loaded front page. Some sources are unavailable."
-        : "No matching stories in the loaded front page.",
+      sub: data.degraded ? "Some sources did not respond." : "",
       actions: `<button type="button" class="jds-btn jds-btn--secondary" data-filter="">Show all stories</button>`
     });
   }
-  const noSources = data.enabledSources.length === 0;
+  const choose = `<a class="jds-btn jds-btn--secondary" href="${SETTINGS_PATH}" data-nav="${SETTINGS_PATH}">Choose sources</a>`;
+  if (data.enabledSources.length === 0) {
+    return emptyState({
+      title: "<h2>No sources yet</h2>",
+      sub: "Pick the publications you read.",
+      actions: choose
+    });
+  }
   return emptyState({
-    icon: ICONS.paper,
-    title: `<h2>${noSources ? "Choose your sources" : data.degraded ? "News is unavailable" : "Nothing on the wire"}</h2>`,
-    sub: noSources
-      ? "Pick the publications and topics you care about. This page becomes their combined front page."
-      : data.degraded
-        ? "Your sources could not be updated. Try again shortly."
-        : "Your sources didn't return any stories just now. Check back shortly, or adjust your sources and topics.",
-    actions: `<a class="jds-btn jds-btn--secondary" href="${SETTINGS_PATH}" data-nav="${SETTINGS_PATH}">Choose sources</a>`
+    title: data.degraded ? "<h2>Your sources did not respond</h2>" : "<h2>No stories yet</h2>",
+    actions: RETRY
   });
 }
 
 /* Everything the page shows for one loaded overview. */
-export function pageHtml({ data, filter, labelFor, slide, feedbackHtml, receipt, failed }) {
+export function pageHtml({ data, filter, labelFor, feedbackHtml, receipt, failed }) {
   const matches = (headline) => matchesTopic(headline, filter, labelFor);
   const topStories = data.topStories.filter(matches);
   const groups = data.sourceGroups
     .map((group) => ({ ...group, headlines: group.headlines.filter(matches) }))
     .filter((group) => group.headlines.length > 0);
-  const carouselIds = new Set(topStories.slice(0, CAROUSEL_CAP).map((h) => h.id));
   const ranked = (data.rankedStories ?? interleaveGroups(groups)).filter(matches);
-  const plan = composeMosaic(ranked.filter((h) => !carouselIds.has(h.id)));
-  const hasStories = topStories.length > 0 || groups.length > 0 || ranked.length > 0;
+  const plan = composePage({
+    topStories: topStories.length > 0 ? topStories : ranked,
+    ranked,
+    groups
+  });
   return (
-    masthead({ activeTopics: data.activeTopics, filter, labelFor }) +
+    topicBar({ activeTopics: data.activeTopics, filter, labelFor }) +
     receipt +
-    (failed ? failureLine(true) : "") +
-    (hasStories
-      ? carousel(topStories, slide, feedbackHtml) +
-        `<div class="nw-grid"><div class="nw-grid__main">${mosaic(plan, feedbackHtml)}</div>` +
-        `<aside class="nw-grid__rail">${sourceRail(groups, feedbackHtml)}${briefs(plan.briefs, feedbackHtml)}</aside></div>` +
-        (data.degraded ? degradedLine() : "")
+    (failed ? staleLine() : "") +
+    (plan.lead || plan.sources.length > 0
+      ? (data.degraded ? degradedLine() : "") +
+        front(plan, feedbackHtml) +
+        cards(plan.cards, feedbackHtml) +
+        briefs(plan.briefs, feedbackHtml) +
+        sourceLists(plan.sources, feedbackHtml)
       : emptyPage({ data, filter, labelFor }))
   );
 }
 
 /* ------------------------------------------------------------ Today widget */
 
-// Marks a favicon tile so a picture that fails to load falls back to the publisher name.
-const sourceTag = (headline) =>
-  headline.faviconUrl
-    ? `<span class="nw-twlist__favicon-tile"><img class="nw-twlist__favicon" data-img="${esc(headline.faviconUrl)}" data-fallback="${esc(headline.sourceLabel)}" alt="${esc(headline.sourceLabel)}" title="${esc(headline.sourceLabel)}" width="14" height="14"></span>`
-    : esc(headline.sourceLabel);
-
+// The lead story with a picture (or drawn art when there is none) beside three headlines.
 export function widgetHtml(data, feedbackHtml, leadArt) {
   const stories = data.topStories.slice(0, WIDGET_CAP);
   const lead = stories[0];
   if (!lead) return "";
   const rest = stories.slice(1);
-  const leadFrame = lead.imageUrl
-    ? `<img class="nw-twlead__photo" data-img="${esc(lead.imageUrl)}" data-art="1" alt="">`
+  const picture = lead.imageUrl
+    ? `<img class="jds-story-art__img" data-img="${esc(lead.imageUrl)}" data-art="1" alt="">`
     : leadArt({
         topic: lead.topicLabel ?? lead.topicKey ?? "",
         headline: lead.title,
         publisher: lead.sourceLabel
       });
-  const list =
-    rest.length > 0
-      ? `<div class="desk-listcol"><ul class="nw-twlist">${rest
-          .map(
-            (headline) =>
-              `<li class="nw-twlist__item"><div class="nw-twlist__row nw-fbhost">` +
-              extLink(
-                headline,
-                "nw-twlist__link",
-                `<span class="nw-twlist__tag">${headline.topicLabel ? esc(headline.topicLabel) : sourceTag(headline)}</span>` +
-                  `<span class="nw-twlist__title">${esc(headline.title)}</span>` +
-                  (headline.summary
-                    ? `<span class="nw-twlist__dek">${esc(headline.summary)}</span>`
-                    : "")
-              ) +
-              `${feedbackHtml(headline)}</div></li>`
-          )
-          .join("")}</ul>` +
-        `<div class="jds-note jds-note--pull nw-twnote"><span class="jds-eyebrow jds-eyebrow--strong jds-eyebrow--accent nw-twnote__eyebrow">Your news, in context</span>` +
-        `<p class="nw-twnote__text">A few stories worth knowing, with the reporting a click away.</p></div></div>`
-      : "";
+  const item = (headline) =>
+    `<li class="jds-story-top__item nw-story"><div class="jds-story-top__text">${meta(headline, feedbackHtml)}` +
+    `<h4 class="jds-story-top__title">${titleLink(headline)}</h4>` +
+    (headline.summary ? `<p class="jds-story-top__summary">${esc(headline.summary)}</p>` : "") +
+    `</div></li>`;
   return (
-    `<section class="jds-brief jds-brief--news" aria-label="News desk">` +
-    `<div class="jds-section-head jds-section-head--rule desk-head"><span class="jds-section-head__number">02</span>` +
-    `<h2 class="jds-section-head__title desk-title">The wider world</h2><span class="jds-section-head__meta">News desk</span></div>` +
-    `<div class="desk-cols"><div class="desk-leadcol"><div class="nw-fbhost">` +
+    `<section class="nw-desk" aria-label="News desk">` +
+    `<div class="jds-section-head jds-section-head--rule"><span class="jds-section-head__number">02</span>` +
+    `<h2 class="jds-section-head__title">The wider world</h2><span class="jds-section-head__meta">News desk</span></div>` +
+    `<div class="jds-story-front${rest.length === 0 ? " jds-story-front--single" : ""}"><article class="jds-story-lead nw-story">` +
     extLink(
       lead,
-      "nw-twlead",
-      `<span class="nw-twlead__frame">${leadFrame}</span>` +
-        `<span class="nw-twlead__tag"><span class="nw-twlead__tag-evening">${esc(lead.sourceLabel)}</span>` +
-        `<span class="nw-twlead__tag-morning">${esc(lead.topicLabel ?? lead.sourceLabel)} / THE LEAD STORY</span></span>` +
-        `<span class="nw-twlead__title">${esc(lead.title)}</span>` +
-        (lead.summary ? `<span class="nw-twlead__dek">${esc(lead.summary)}</span>` : "") +
-        `<span class="nw-twlead__link">Read the story ↗</span>`
+      "jds-story-art jds-story-lead__art",
+      picture,
+      ' tabindex="-1" aria-hidden="true"'
     ) +
-    `${feedbackHtml(lead)}</div></div>${list}</div></section>`
+    `${meta(lead, feedbackHtml)}<h3 class="jds-story-lead__title">${titleLink(lead)}</h3>` +
+    (lead.summary ? `<p class="jds-story-lead__summary">${esc(lead.summary)}</p>` : "") +
+    `</article>${rest.length > 0 ? `<ul class="jds-story-top">${rest.map(item).join("")}</ul>` : ""}</div></section>`
   );
 }

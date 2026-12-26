@@ -68,37 +68,47 @@ pub fn EmailRefresh() -> impl IntoView {
         available.get().then(|| {
             let busy = phase.get() == Phase::Running;
             view! {
-                <section class="today-quiet-line" aria-label="Email refresh">
-                    <button
-                        type="button"
-                        class="jds-btn jds-btn--sm"
-                        disabled=busy
-                        on:click=start
-                    >"Refresh email"</button>
-                    {move || match phase.get() {
-                        Phase::Idle => ().into_any(),
-                        Phase::Running => view! {
-                            <p class="cmd-empty" role="status">"Refreshing email…"</p>
-                        }.into_any(),
-                        Phase::Failed => view! {
-                            <p class="cmd-empty" role="status">
-                                "Email couldn’t be refreshed. Your current report and plan choices are still available."
-                            </p>
-                        }.into_any(),
-                        Phase::Done(state) if state.status == "succeeded" => view! {
-                            <p class="cmd-empty" role="status">"Email is up to date."</p>
-                        }.into_any(),
-                        Phase::Done(state) => {
-                            let missing = state.accounts.iter().filter(|a| a.status != "succeeded").count();
-                            view! {
-                                <p class="cmd-empty" role="status">
-                                    {format!("Some email may still be missing. {missing} of {} accounts did not finish.", state.accounts.len())}
-                                </p>
-                            }.into_any()
-                        }
-                    }}
+                <section aria-label="Email refresh">
+                    <div class="jds-section-head jds-section-head--center jds-section-head--rule">
+                        <h2 class="jds-section-head__title">"Email"</h2>
+                    </div>
+                    <ul class="jds-rows jds-rows--inline"><li>
+                        <span class="jds-rows__main">
+                            <span class="jds-rows__title">"Inbox"</span>
+                            <span class="jds-rows__detail" role="status">{status_line(&phase.get())}</span>
+                        </span>
+                        <span class="jds-rows__actions">
+                            <button
+                                type="button"
+                                class="jds-btn jds-btn--secondary jds-btn--sm"
+                                aria-label="Refresh email"
+                                disabled=busy
+                                on:click=start
+                            >"Refresh"</button>
+                        </span>
+                    </li></ul>
                 </section>
             }
         })
+    }
+}
+
+fn status_line(phase: &Phase) -> String {
+    match phase {
+        Phase::Idle => String::new(),
+        Phase::Running => "Refreshing email".into(),
+        Phase::Failed => "Email could not be refreshed. Try again.".into(),
+        Phase::Done(state) if state.status == "succeeded" => "Up to date".into(),
+        Phase::Done(state) => {
+            let missing = state
+                .accounts
+                .iter()
+                .filter(|a| a.status != "succeeded")
+                .count();
+            format!(
+                "{missing} of {} accounts did not finish",
+                state.accounts.len()
+            )
+        }
     }
 }

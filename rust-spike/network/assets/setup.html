@@ -9,54 +9,72 @@
     <script src="/access.js" defer></script>
   </head>
   <body>
-    <main class="auth-screen">
-      <section class="auth-panel" aria-labelledby="auth-title">
-        <div>
-          <p class="jds-eyebrow">Moss</p>
-          <h1 id="auth-title">Create owner account</h1>
-          <p>Set up Moss on this computer first. Sharing with other devices starts off.</p>
+    <main class="auth-screen auth-screen--split">
+      <div class="jds-band auth-band">
+        <div class="auth-band__inner">
+          <div class="brand-lockup auth-brand">
+            <span class="brand-mark"
+              ><svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="4" y="5.5" width="13" height="3" rx="1.5" fill="currentColor" />
+                <rect class="auth-brand__bar" x="4" y="10.5" width="16" height="3" rx="1.5" />
+                <rect x="4" y="15.5" width="9" height="3" rx="1.5" fill="currentColor" /></svg
+            ></span>
+            <span class="brand-wordmark">Moss</span>
+          </div>
+          <div class="auth-band__words">
+            <p class="jds-band__eyebrow">Step 1 of 3</p>
+            <p class="jds-band__title">
+              The chief of staff <span class="jds-band__accent">for your whole life.</span>
+            </p>
+            <p class="jds-band__lede">Helps you prepare, follow through and recover.</p>
+          </div>
         </div>
-        <form id="setup" hidden>
-          <div class="jds-field">
-            <label class="jds-label" for="name">Name</label
-            ><input
-              class="jds-input"
-              id="name"
-              name="name"
-              autocomplete="name"
-              maxlength="120"
-              required
-            />
-          </div>
-          <div class="jds-field">
-            <label class="jds-label" for="email">Email</label
-            ><input
-              class="jds-input"
-              id="email"
-              name="email"
-              type="email"
-              autocomplete="email"
-              required
-            />
-          </div>
-          <div class="jds-field">
-            <label class="jds-label" for="password">Password</label
-            ><input
-              class="jds-input"
-              id="password"
-              name="password"
-              type="password"
-              autocomplete="new-password"
-              minlength="8"
-              maxlength="128"
-              required
-            />
-          </div>
-          <button class="jds-btn jds-btn--primary" type="submit">Create owner account</button>
-        </form>
-        <p id="status" role="status" aria-live="polite">Checking setup…</p>
-        <a href="/sign-in">Back to sign in</a>
-      </section>
+      </div>
+      <div class="auth-card">
+        <section class="auth-panel" aria-labelledby="auth-title">
+          <h1 id="auth-title">Create owner account</h1>
+          <form class="jds-form" id="setup" hidden>
+            <div class="jds-field">
+              <label class="jds-label" for="name">Name</label
+              ><input
+                class="jds-input"
+                id="name"
+                name="name"
+                autocomplete="name"
+                maxlength="120"
+                required
+              />
+            </div>
+            <div class="jds-field">
+              <label class="jds-label" for="email">Email</label
+              ><input
+                class="jds-input"
+                id="email"
+                name="email"
+                type="email"
+                autocomplete="email"
+                required
+              />
+            </div>
+            <div class="jds-field">
+              <label class="jds-label" for="password">Password</label
+              ><input
+                class="jds-input"
+                id="password"
+                name="password"
+                type="password"
+                autocomplete="new-password"
+                minlength="8"
+                maxlength="128"
+                required
+              />
+            </div>
+            <button class="jds-btn jds-btn--primary" type="submit">Create owner account</button>
+          </form>
+          <p class="jds-hint" id="status" role="status" aria-live="polite">Checking</p>
+          <p class="auth-link"><a href="/sign-in">Back to sign in</a></p>
+        </section>
+      </div>
     </main>
   </body>
 </html>

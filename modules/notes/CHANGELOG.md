@@ -1,5 +1,15 @@
 # Notes package
 
+## 0.1.27
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+- Notes settings use the same rows as every other settings page. Choosing and unlinking a folder open in dialogs.
+- The folder Moss keeps for you is named Moss notes, where a long account number showed before.
+
+## 0.1.26
+
+- Notes settings opens its own folder picker instead of the mail and calendar connections screen.
+
 ## 0.1.25
 
 - Required modules are installed automatically after owner setup on a fresh native installation.

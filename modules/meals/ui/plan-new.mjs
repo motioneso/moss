@@ -1,6 +1,6 @@
 import { noticeFor } from "./api.mjs";
 import { esc, PANTRY_LABEL, todayIso } from "./format.mjs";
-import { backLink, btn, caption, empty, field, hint, input, select } from "./kit.mjs";
+import { btn, empty, field, hint, input, loading, sectionHead, select, subBar } from "./kit.mjs";
 
 const MAX_DAYS = 28;
 
@@ -11,7 +11,7 @@ export function planNewScreen(ctx) {
   async function load() {
     let mode = "prefer";
     try {
-      mode = (await ctx.api.read("meals.kitchen.get", {})).defaultPantryMode;
+      mode = (await ctx.api.read("meals.kitchen.get")).defaultPantryMode;
     } catch {
       // The form still works; the Pantry mode starts on the usual default.
     }
@@ -69,14 +69,14 @@ export function planNewScreen(ctx) {
 
   function render() {
     if (s.kind === "loading") {
-      return `<div class="mls-stack">${backLink}${caption("Loading", ' role="status"')}</div>`;
+      return `<div class="mls-stack">${subBar()}${loading("Loading")}</div>`;
     }
     if (s.kind === "error") {
-      return `<div class="mls-stack">${backLink}${empty("Couldn't load this page", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
+      return `<div class="mls-stack">${subBar()}${empty("This page could not be loaded", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
     }
     const f = s.form;
     const modes = Object.keys(PANTRY_LABEL).map((value) => [value, PANTRY_LABEL[value]]);
-    return `<div class="mls-stack">${backLink}<div class="mls-form"><div class="mls-form-grid">${field(
+    return `<div class="mls-stack">${subBar()}${sectionHead("New plan")}<div class="jds-form mls-narrow"><div class="mls-form-grid">${field(
       "n-date",
       "First day",
       input("n-date", f.startDate, { type: "date" })
@@ -90,7 +90,7 @@ export function planNewScreen(ctx) {
       `<textarea id="n-note" class="jds-textarea" rows="3" maxlength="1000" data-in="n-note" placeholder="Optional">${esc(f.note)}</textarea>`
     )}${s.problem ? hint(s.problem) : ""}<div class="mls-row">${btn("Start the plan", "start", {
       disabled: s.busy
-    })}${btn("Cancel", "cancel", { variant: "secondary" })}</div></div></div>`;
+    })}${btn("Cancel", "cancel", { variant: "quiet" })}</div></div></div>`;
   }
 
   return {

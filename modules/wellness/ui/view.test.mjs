@@ -204,12 +204,12 @@ test("history shows loading, empty and error states", () => {
   );
   assert.ok(
     historyView({ ...base, history: { ...h, error: true }, histFilter: "" }).includes(
-      "Could not load check-in history."
+      "Check-in history could not be loaded"
     )
   );
   assert.ok(
     historyView({ ...base, history: { ...h, pages: true }, histFilter: "" }).includes(
-      "Your check-ins will appear here."
+      "No check-ins yet"
     )
   );
 });
@@ -242,7 +242,7 @@ test("trends build one entry per day with its medication share", () => {
     trendsView(
       { ...state, trends: { ...state.trends, checkins: null, adherence: null, error: true } },
       []
-    ).includes("Couldn't load trend data.")
+    ).includes("Trends could not be loaded")
   );
 });
 
@@ -271,11 +271,9 @@ test("the hero shows loading, no data and figures", () => {
     heroStats({ checkins: null, checkinsError: false }, null, 0).includes("Loading check-ins")
   );
   assert.ok(
-    heroStats({ checkins: null, checkinsError: true }, null, 0).includes(
-      "Check-in statistics unavailable."
-    )
+    heroStats({ checkins: null, checkinsError: true }, null, 0).includes("Check-ins unavailable")
   );
-  assert.ok(heroStats({ checkins: [] }, null, 1).includes("1<small title"));
+  assert.ok(heroStats({ checkins: [] }, null, 1).includes("1<small> day<"));
 });
 
 test("the api follows the cursor and reports failures with a status", async () => {

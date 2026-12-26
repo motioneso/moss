@@ -74,7 +74,8 @@ export function CalendarTimeGrid({ days, hourH, onPick }: TimeGridProps) {
     const el = scrollRef.current;
     if (!el) return;
     const nowPx = nowMin(timeZone) * (hourH / 60);
-    el.scrollTop = Math.max(0, nowPx - el.clientHeight / 2);
+    // The grid never opens on the empty hours before 07:00.
+    el.scrollTop = Math.max(7 * hourH - 12, nowPx - el.clientHeight / 2);
   }, [hourH, timeZone]);
 
   const tmpl = `var(--cal-gutter, 60px) repeat(${days.length}, minmax(0, 1fr))`;

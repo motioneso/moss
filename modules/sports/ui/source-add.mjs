@@ -1,7 +1,7 @@
 /* global document */
 import { h, button, clear } from "./dom.mjs";
-import { check, note } from "./settings-ui.mjs";
-import { assignmentPicker, coverageList } from "./source-pick.mjs";
+import { check, errorHint } from "./settings-ui.mjs";
+import { assignmentPicker } from "./source-pick.mjs";
 import {
   PREVIEW_REJECTION_COPY,
   confirmBody,
@@ -9,40 +9,39 @@ import {
   targetKey
 } from "./settings-logic.mjs";
 
-export function sourceError(text) {
-  return h("p", { class: "sp-src__err", role: "alert" }, h("span", {}, text));
-}
-
 /** The "Add a source" flow. A site is checked first and only saved after the person confirms. */
-export function mountAddSource({ api, store, onAdded }) {
+export function mountAddSource({ api, store, onAdded, onCancel }) {
   let selected = new Map();
   let preview = null;
   let accepted = false;
-  let added = false;
   let previewing = false;
   let confirming = false;
   let failure = null;
 
-  const root = h("div", { class: "sp-src__addflow" });
+  const root = h("div", { class: "sp-panel sp-addsource" });
   const field = h("input", {
     id: "sp-addsource-input",
     class: "jds-input",
     type: "text",
     placeholder: "theathletic.com or r/nfl"
   });
-  const checkBtn = button("Check", { size: "sm", type: "submit", disabled: true });
-  const dynamic = h("div", {});
+  const checkBtn = button("Check", { type: "submit", disabled: true });
+  const cancelBtn = button("Cancel", { variant: "quiet", onClick: cancel });
+  const dynamic = h("div", { class: "sp-panel" });
+  const formActions = h("div", { class: "sp-panel__actions" }, checkBtn, cancelBtn);
   const form = h(
     "form",
-    { class: "sp-src__form" },
+    { class: "sp-panel", id: "sp-addsource-form" },
     h(
       "label",
-      { class: "sp-src__label", for: "sp-addsource-input" },
-      "Publication homepage or domain"
+      { class: "jds-field", for: "sp-addsource-input" },
+      h("span", { class: "jds-label" }, "Website or subreddit"),
+      field
     ),
-    h("div", { class: "sp-src__row" }, field, checkBtn)
+    dynamic,
+    formActions
   );
-  root.append(form, dynamic);
+  root.append(form);
 
   const busy = () => previewing || confirming;
 
@@ -53,112 +52,57 @@ export function mountAddSource({ api, store, onAdded }) {
         "That publication can't be added."
       );
     }
-    if (preview?.status === "unavailable")
-      return "Adding sources needs a configured JSON-capable AI model.";
+    if (preview?.status === "unavailable") return "Connect an AI service first, then add a source.";
     return failure;
   }
 
-  function candidateCard() {
+  function candidate() {
     const c = preview.candidate;
     const dupe = Boolean(preview.duplicateOfSourceId);
-    const card = h("div", {
-      class: "sp-src__candidate jds-card jds-card--sunken jds-card--pad-lg"
-    });
-    if (dupe) {
-      card.append(
-        h(
-          "p",
-          { class: "sp-src__dupe", role: "status" },
-          h(
-            "span",
-            {},
-            h("b", {}, "Already added."),
-            ` ${c.label} is one of your custom sources, so there is nothing to add. Edit its coverage in the list above instead.`
-          )
-        )
-      );
-    }
-    card.append(
-      h(
-        "div",
-        { class: "sp-src__candidate-head" },
-        h("p", { class: "sp-src__candidate-label" }, c.label),
-        h("span", { class: "jds-badge jds-badge--neutral jds-badge--pill" }, "Preview")
-      )
-    );
-    if (c.sampleHeadlines?.length > 0) {
-      card.append(
-        h(
-          "div",
-          { class: "sp-src__candidate-block" },
-          h("p", { class: "jds-eyebrow" }, "Sample headlines"),
-          h(
+    return h(
+      "div",
+      { class: "sp-panel" },
+      h("h3", { class: "jds-leaguename" }, c.label),
+      dupe ? h("p", { class: "jds-hint", role: "status" }, "You already have this source.") : null,
+      c.sampleHeadlines?.length > 0
+        ? h(
             "ul",
-            { class: "sp-src__candidate-list" },
-            c.sampleHeadlines.map((x) => h("li", {}, x))
+            { class: "jds-story-lines", "aria-label": "Sample headlines" },
+            c.sampleHeadlines.map((title) =>
+              h(
+                "li",
+                { class: "jds-story-line" },
+                h("p", { class: "jds-story-line__title" }, title)
+              )
+            )
           )
-        )
-      );
-    }
-    if (c.targets.length > 0) {
-      card.append(
-        h(
-          "div",
-          { class: "sp-src__candidate-block" },
-          h("p", { class: "jds-eyebrow" }, "Coverage"),
-          coverageList(
-            "Coverage",
-            c.targets.map((t) => t.label)
-          )
-        )
-      );
-    }
-    if (preview.authorizationAcknowledgement && !dupe) {
-      card.append(
-        check({
-          id: "sp-addsource-ack",
-          label: preview.authorizationAcknowledgement,
-          checked: accepted,
-          disabled: busy(),
-          className: "sp-src__check",
-          onChange: (value) => {
-            accepted = value;
-            paint();
-          }
-        }).el
-      );
-    }
-    card.append(
-      h(
-        "div",
-        { class: "sp-src__addrow" },
-        dupe
-          ? null
-          : button(confirming ? "Adding…" : "Add this source", {
-              size: "sm",
-              disabled: busy() || !accepted,
-              onClick: confirm
-            }),
-        button(dupe ? "Close" : "Cancel", {
-          variant: "secondary",
-          size: "sm",
-          disabled: busy(),
-          onClick: reset
-        })
-      )
+        : null,
+      preview.authorizationAcknowledgement && !dupe
+        ? check({
+            id: "sp-addsource-ack",
+            label: preview.authorizationAcknowledgement,
+            checked: accepted,
+            disabled: busy(),
+            onChange: (value) => {
+              accepted = value;
+              paint();
+            }
+          }).el
+        : null
     );
-    return card;
   }
 
   function paint() {
     const focusId = document.activeElement?.id;
+    const ready = preview?.status === "ok" && Boolean(preview.candidate);
+    const addable = ready && !preview.duplicateOfSourceId;
     clear(dynamic);
-    checkBtn.disabled = busy() || !field.value.trim();
-    checkBtn.textContent = previewing ? "Checking…" : "Check";
     field.disabled = busy();
-    if (field.value.trim()) {
+    cancelBtn.disabled = busy();
+    checkBtn.disabled = busy() || !field.value.trim();
+    checkBtn.textContent = previewing ? "Checking" : "Check";
+    if (field.value.trim())
       dynamic.append(
-        h("p", { class: "sp-src__hint" }, "Coverage (optional. Leave blank to add unassigned):"),
         assignmentPicker({
           store,
           selected: new Set(selected.keys()),
@@ -167,11 +111,18 @@ export function mountAddSource({ api, store, onAdded }) {
           idPrefix: "sp-addsource-assign"
         })
       );
-    }
     const text = errorText();
-    if (text) dynamic.append(sourceError(text));
-    if (preview?.status === "ok" && preview.candidate) dynamic.append(candidateCard());
-    if (added) dynamic.append(note("Source added."));
+    if (text) dynamic.append(errorHint(text));
+    if (ready) dynamic.append(candidate());
+    clear(formActions).append(
+      addable
+        ? button(confirming ? "Adding" : "Add source", {
+            disabled: busy() || !accepted,
+            onClick: confirm
+          })
+        : checkBtn,
+      cancelBtn
+    );
     if (focusId) document.getElementById(focusId)?.focus();
   }
 
@@ -185,11 +136,17 @@ export function mountAddSource({ api, store, onAdded }) {
   }
 
   function reset() {
+    field.value = "";
     preview = null;
     selected = new Map();
     accepted = false;
     failure = null;
     paint();
+  }
+
+  function cancel() {
+    reset();
+    onCancel();
   }
 
   async function confirm() {
@@ -205,13 +162,8 @@ export function mountAddSource({ api, store, onAdded }) {
     paint();
     try {
       await api.confirmSource(confirmBody(preview));
-      field.value = "";
-      preview = null;
-      selected = new Map();
-      accepted = false;
-      added = true;
       confirming = false;
-      paint();
+      reset();
       onAdded();
       return;
     } catch (error) {
@@ -225,7 +177,6 @@ export function mountAddSource({ api, store, onAdded }) {
     event.preventDefault();
     const url = field.value.trim();
     if (!url || busy()) return;
-    added = false;
     preview = null;
     failure = null;
     previewing = true;
@@ -244,13 +195,16 @@ export function mountAddSource({ api, store, onAdded }) {
   });
 
   field.addEventListener("input", () => {
-    added = false;
+    preview = null;
+    accepted = false;
+    failure = null;
     paint();
   });
 
   paint();
   return {
     el: root,
+    focus: () => field.focus(),
     label: (t) =>
       targetDisplayLabel(t, store.follows, store.competitionsByKey, store.teamsByCompetition)
   };

@@ -4,7 +4,9 @@ use moss_module_host::{archive, manifest::Manifest};
 use std::{collections::BTreeMap, path::Path};
 
 pub fn manifest() -> Result<Manifest> {
-    Ok(serde_json::from_str(include_str!("../../moss.module.json"))?)
+    Ok(serde_json::from_str(include_str!(
+        "../../moss.module.json"
+    ))?)
 }
 pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
     let manifest = manifest()?;
@@ -12,39 +14,80 @@ pub fn files(root: &Path, component: &[u8]) -> Result<BTreeMap<String, Vec<u8>>>
     let mut files = BTreeMap::from([
         ("moss.module.json".into(), serde_json::to_vec(&manifest)?),
         ("code/module.wasm".into(), component.to_vec()),
-        ("icons/finance.svg".into(), include_bytes!("../../icons/finance.svg").to_vec()),
+        (
+            "icons/finance.svg".into(),
+            include_bytes!("../../icons/finance.svg").to_vec(),
+        ),
         ("LICENSE".into(), std::fs::read(root.join("LICENSE"))?),
         ("NOTICE".into(), include_bytes!("../../NOTICE").to_vec()),
-        ("CHANGELOG.md".into(), include_bytes!("../../CHANGELOG.md").to_vec()),
+        (
+            "CHANGELOG.md".into(),
+            include_bytes!("../../CHANGELOG.md").to_vec(),
+        ),
     ]);
-    let ui: [(&str, &[u8]); 27] = [
+    let ui: [(&str, &[u8]); 26] = [
         ("index.html", include_bytes!("../../ui/index.html")),
         ("app.mjs", include_bytes!("../../ui/app.mjs")),
         ("api.mjs", include_bytes!("../../ui/api.mjs")),
         ("html.mjs", include_bytes!("../../ui/html.mjs")),
         ("format.mjs", include_bytes!("../../ui/format.mjs")),
-        ("budget-model.mjs", include_bytes!("../../ui/budget-model.mjs")),
+        (
+            "budget-model.mjs",
+            include_bytes!("../../ui/budget-model.mjs"),
+        ),
         ("budget.mjs", include_bytes!("../../ui/budget.mjs")),
-        ("accounts-model.mjs", include_bytes!("../../ui/accounts-model.mjs")),
+        (
+            "accounts-model.mjs",
+            include_bytes!("../../ui/accounts-model.mjs"),
+        ),
         ("accounts.mjs", include_bytes!("../../ui/accounts.mjs")),
-        ("transactions-model.mjs", include_bytes!("../../ui/transactions-model.mjs")),
-        ("transactions.mjs", include_bytes!("../../ui/transactions.mjs")),
+        (
+            "transactions-model.mjs",
+            include_bytes!("../../ui/transactions-model.mjs"),
+        ),
+        (
+            "transactions.mjs",
+            include_bytes!("../../ui/transactions.mjs"),
+        ),
         ("dialogs.mjs", include_bytes!("../../ui/dialogs.mjs")),
-        ("upcoming-model.mjs", include_bytes!("../../ui/upcoming-model.mjs")),
+        (
+            "upcoming-model.mjs",
+            include_bytes!("../../ui/upcoming-model.mjs"),
+        ),
         ("upcoming.mjs", include_bytes!("../../ui/upcoming.mjs")),
-        ("upcoming-ctl.mjs", include_bytes!("../../ui/upcoming-ctl.mjs")),
-        ("bill-dialogs.mjs", include_bytes!("../../ui/bill-dialogs.mjs")),
-        ("reports-model.mjs", include_bytes!("../../ui/reports-model.mjs")),
+        (
+            "upcoming-ctl.mjs",
+            include_bytes!("../../ui/upcoming-ctl.mjs"),
+        ),
+        (
+            "bill-dialogs.mjs",
+            include_bytes!("../../ui/bill-dialogs.mjs"),
+        ),
+        (
+            "reports-model.mjs",
+            include_bytes!("../../ui/reports-model.mjs"),
+        ),
         ("reports.mjs", include_bytes!("../../ui/reports.mjs")),
-        ("reports-ctl.mjs", include_bytes!("../../ui/reports-ctl.mjs")),
+        (
+            "reports-ctl.mjs",
+            include_bytes!("../../ui/reports-ctl.mjs"),
+        ),
         ("start.mjs", include_bytes!("../../ui/start.mjs")),
         ("settings.html", include_bytes!("../../ui/settings.html")),
         ("settings.mjs", include_bytes!("../../ui/settings.mjs")),
-        ("settings-model.mjs", include_bytes!("../../ui/settings-model.mjs")),
-        ("settings.css", include_bytes!("../../ui/settings.css")),
-        ("guest-bridge.mjs", include_bytes!("../../ui/guest-bridge.mjs")),
+        (
+            "settings-model.mjs",
+            include_bytes!("../../ui/settings-model.mjs"),
+        ),
+        (
+            "guest-bridge.mjs",
+            include_bytes!("../../ui/guest-bridge.mjs"),
+        ),
         ("finance.css", include_bytes!("../../ui/finance.css")),
-        ("finance-ledger.css", include_bytes!("../../ui/finance-ledger.css")),
+        (
+            "finance-ledger.css",
+            include_bytes!("../../ui/finance-ledger.css"),
+        ),
     ];
     for (name, bytes) in ui {
         files.insert(format!("ui/{name}"), bytes.to_vec());

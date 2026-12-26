@@ -2,27 +2,28 @@ pub use crate::event_details::EventDetails;
 use crate::model::{self, Event, Segment};
 use chrono::{Datelike, NaiveDate};
 use leptos::prelude::*;
-use moss_module_ui::{calendar::*, Button, ButtonVariant, EmptyState};
+use moss_module_ui::{calendar::*, Button, ButtonSize, ButtonVariant, EmptyState};
 use std::collections::BTreeMap;
 
+/// A key for the blocks the assistant holds. Shown only when the range has one.
 #[component]
-pub fn CalendarLegend(
-    view: String,
-    day: NaiveDate,
-    today: NaiveDate,
-    held: usize,
-    #[prop(default = "Moss".into())] assistant_name: String,
-) -> impl IntoView {
-    // Use the authored Calendar swatch hooks from the shared kit; no local styling.
-    (view != "month").then(|| view! {
+pub fn CalendarLegend(#[prop(default = "Moss".into())] assistant_name: String) -> impl IntoView {
+    view! {
         <div class="cal-legend">
-            <span class="cal-legend__item"><span aria-hidden="true" class="cal-legend__sw cal-legend__sw--hard"></span>"Accepted"</span>
-            <span class="cal-legend__item"><span aria-hidden="true" class="cal-legend__sw cal-legend__sw--hold"></span>{format!("{assistant_name} holding")}</span>
-            {(view == "day" && day == today && held > 0).then(|| view! {
-                <span class="cal-legend__note">{format!("{assistant_name} is holding {held} flexible block{} today.", if held == 1 {""} else {"s"})}</span>
-            })}
+            <span class="cal-legend__item"><span aria-hidden="true" class="cal-legend__sw cal-legend__sw--hold"></span>{format!("Held by {assistant_name}")}</span>
         </div>
-    })
+    }
+}
+
+/// One titled group of rows on the settings page.
+#[component]
+pub fn Section(title: &'static str, children: Children) -> impl IntoView {
+    view! {
+        <section class="jds-setting-section" aria-label=title>
+            <h2 class="jds-setting-section__title">{title}</h2>
+            {children()}
+        </section>
+    }
 }
 
 #[component]
@@ -36,7 +37,7 @@ pub fn Month(
 ) -> impl IntoView {
     let cells = model::month(cursor);
     let rows = cells.len() / 7;
-    view! {<div class="cal-month" style=format!("min-height:{}px",42+rows*144)><div class="cal-month__head">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].into_iter().map(|name| view!{<div class="cal-month__dow">{name}</div>}).collect_view()}</div>
+    view! {<div class="cal-month" style=format!("--cal-rows:{rows}")><div class="cal-month__head">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].into_iter().map(|name| view!{<div class="cal-month__dow">{name}</div>}).collect_view()}</div>
     <div class="cal-month__grid" style=format!("grid-template-rows:repeat({rows},1fr)")>{cells.into_iter().map(|day| {
         let mut entries = events.get(&day).cloned().unwrap_or_default();
         entries.sort_by_key(|e| (!e.event.all_day,e.start_min));
@@ -63,15 +64,7 @@ pub fn TimeGrid(
     on_event: Callback<Event>,
     scroll_position: RwSignal<Option<i32>>,
 ) -> impl IntoView {
-    let template = format!(
-        "grid-template-columns:60px repeat({},minmax(144px,1fr));min-width:{}px",
-        days.len(),
-        if days.len() > 1 {
-            60 + days.len() * 144
-        } else {
-            0
-        }
-    );
+    let template = format!("--cal-days:{}", days.len());
     let dense = days.len() > 3;
     let any_all = days.iter().any(|day| {
         events
@@ -91,11 +84,11 @@ pub fn TimeGrid(
             ));
         }
     });
-    view! {<div class="cal-tg">
+    view! {<div class=if dense {"cal-tg cal-tg--week"} else {"cal-tg"}>
         <div class="cal-tg__head" style=template.clone()><div class="cal-tg__corner"></div>{headings.into_iter().map(|day|view!{
             <div class=if day==today {"cal-tg__dayhd is-today"} else {"cal-tg__dayhd"}><span class="cal-tg__dow">{day.format("%a").to_string()}</span><span class="cal-tg__dnum">{day.day()}</span></div>
         }).collect_view()}</div>
-        {any_all.then(||view!{<div class="cal-tg__allday" style=template.clone()><div class="cal-tg__allday-lbl">"all-day"</div>{days.iter().map(|day|view!{<div class="cal-tg__allday-cell">{all.get(day).cloned().unwrap_or_default().into_iter().filter(|s|s.event.all_day).map(|s|{let e=s.event;let pick=e.clone();view!{<AllDayChip focus_key=format!("{}:{}",day,e.id) title=e.title block=e.is_moss_block on_pick=Callback::new(move |_|on_event.run(pick.clone()))/>}}).collect_view()}</div>}).collect_view()}</div>})}
+        {any_all.then(||view!{<div class="cal-tg__allday" style=template.clone()><div class="cal-tg__allday-lbl">"All day"</div>{days.iter().map(|day|view!{<div class="cal-tg__allday-cell">{all.get(day).cloned().unwrap_or_default().into_iter().filter(|s|s.event.all_day).map(|s|{let e=s.event;let pick=e.clone();view!{<AllDayChip focus_key=format!("{}:{}",day,e.id) title=e.title block=e.is_moss_block on_pick=Callback::new(move |_|on_event.run(pick.clone()))/>}}).collect_view()}</div>}).collect_view()}</div>})}
         <div class="cal-tg__scroll" node_ref=scroll on:scroll=move |_|{if let Some(el)=scroll.get(){scroll_position.set(Some(el.scroll_top()));}}><div class="cal-tg__body" style=format!("{template};height:1392px")>
             <div class="cal-tg__gutter">{(1..24).map(|h|view!{<span class="cal-tg__hr" style=format!("top:{}px",h*58)>{model::time(h*60,twelve)}</span>}).collect_view()}</div>
             {days.into_iter().map(|day|{
@@ -128,8 +121,52 @@ pub fn ReadFailure(
     } else {
         "calendar"
     };
-    view! {<div role="alert">
-        {if retained {view!{<p class="jds-hint jds-hint--error">{if settings_page {"Could not refresh your settings. Previously loaded settings are still shown."} else {"Could not refresh your calendar. Previously loaded events are still shown."}}</p>}.into_any()} else {view!{<EmptyState title=format!("Could not load your {name}") description=format!("Try again to load your {name}.")/>}.into_any()}}
-        <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|on_retry.run(()))>"Try again"</Button>
+    let retry = move || {
+        view! {<Button variant=ButtonVariant::Secondary size=if retained {ButtonSize::Small} else {ButtonSize::Medium} on_click=Callback::new(move |_|on_retry.run(()))>"Try again"</Button>}
+    };
+    view! {<div class=if retained {"cal-failure cal-failure--retained"} else {"cal-failure"} role="alert">
+        {if retained {view!{<p class="jds-hint jds-hint--error">{if settings_page {"Your settings could not be refreshed."} else {"Your calendar could not be refreshed. Previously loaded events are still shown."}}</p>}.into_any()} else {view!{<EmptyState title=format!("Your {name} could not be loaded") description="">{retry()}</EmptyState>}.into_any()}}
+        {retained.then(retry)}
     </div>}
+}
+
+#[component]
+pub fn AskFirstSection(
+    switches: Vec<model::AskFirstSwitch>,
+    disabled: Signal<bool>,
+    #[prop(default = false)] load_failed: bool,
+    #[prop(default = false)] save_failed: bool,
+    on_toggle: Callback<(String, bool)>,
+) -> impl IntoView {
+    view! {
+        <Section title="Ask me first">
+            {load_failed.then(|| view! {
+                <p class="jds-hint jds-hint--error" role="alert">
+                    "These choices could not be loaded. Reload the page to try again."
+                </p>
+            })}
+            {switches.into_iter().map(|item| {
+                let key = item.key.clone();
+                view! {
+                    <label class="jds-setting">
+                        <span class="jds-setting__label">{item.label}</span>
+                        <span class="jds-setting__control jds-switch">
+                            <input
+                                type="checkbox"
+                                checked=item.ask
+                                prop:checked=item.ask
+                                disabled=move || disabled.get()
+                                on:change=move |event| on_toggle.run((key.clone(), event_target_checked(&event)))/>
+                            <span class="jds-switch__track"><span class="jds-switch__thumb"></span></span>
+                        </span>
+                    </label>
+                }
+            }).collect_view()}
+            {save_failed.then(|| view! {
+                <p class="jds-hint jds-hint--error" role="alert">
+                    "That could not be saved. Try again."
+                </p>
+            })}
+        </Section>
+    }
 }

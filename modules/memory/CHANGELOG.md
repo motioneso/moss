@@ -1,5 +1,16 @@
 # Memory package
 
+## 0.1.3
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+- Memory uses the shared tabs, rows and dialogs. A memory opens in a dialog on every screen size, and adding, correcting, replacing, marking stale and forgetting are dialogs too.
+- Search keeps your place while results load, and a search with no results offers to clear the filters.
+- The Search model page offers the model that runs on this server and shows its download.
+
+## 0.1.2
+
+- Add the public `listRecentFiles` call. It returns the caller's files of one kind indexed since a moment, newest first, each with its first few chunks in line order, so the proactive scan can look for notes that mention the caller's priority anchors. It reads only the caller's own files.
+
 ## 0.1.0
 
 - Memory is now a built-in package. It keeps the same tables and saved data as before.

@@ -1,5 +1,14 @@
 # News package
 
+## 0.1.4
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+- The News page opens on one lead story beside four more, with picture cards, short lists and story times below. The rotating carousel is gone.
+- The News block on Today uses the same story layout.
+- News settings use the shared switches, lists and forms.
+- A new account sees News loading until its first stories arrive.
+- A story picture gets a second try before the story shows without it.
+
 ## 0.1.3
 
 - Five News tools are available in chat. Refresh asks with a pinned card before queuing the work.

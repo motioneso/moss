@@ -1,7 +1,7 @@
 //! Markup for the account list. Pure rendering, so tests can render it on the server.
 use crate::model;
 use leptos::prelude::*;
-use moss_module_ui::{Button, ButtonSize, ButtonVariant, EmptyState};
+use moss_module_ui::{Button, ButtonSize, ButtonVariant, Dialog};
 use serde_json::Value;
 
 #[component]
@@ -11,9 +11,13 @@ pub fn AccountRow(
     busy: Signal<bool>,
     on_switch: Callback<(String, String, bool)>,
     on_revoke: Callback<String>,
+    on_delete: Callback<String>,
 ) -> impl IntoView {
     let id = account["id"].as_str().unwrap_or("").to_string();
-    let name = account["providerDisplayName"].as_str().unwrap_or("Account").to_string();
+    let name = account["providerDisplayName"]
+        .as_str()
+        .unwrap_or("Account")
+        .to_string();
     let word = model::health(&account);
     let (label, tone) = model::health_label(word);
     let revoked = word == "revoked";
@@ -36,18 +40,26 @@ pub fn AccountRow(
         })
         .collect_view();
     let revoke_id = id.clone();
+    let delete_id = id.clone();
     view! {
-        <li class="conn-row" data-account=id>
-            <div class="conn-row__main">
-                <h3 class="conn-row__name">{name.clone()}</h3>
-                <span class=format!("jds-badge jds-badge--{tone}")>{label}</span>
+        <li data-account=id>
+            <div class="jds-rows__main">
+                <span class="conn-row__name">
+                    <h3 class="jds-rows__title">{name.clone()}</h3>
+                    <span class=format!("jds-badge jds-badge--{tone}")>{label}</span>
+                </span>
+                {revoked.then(|| view! {
+                    <p class="jds-rows__detail">{model::revoked_note(&account)}</p>
+                })}
             </div>
             <div class="conn-row__switches">{switches}</div>
-            <div class="conn-row__actions">
+            <div class="jds-rows__actions">
                 {(!revoked).then(|| view! {
-                    <Button variant=ButtonVariant::Danger size=ButtonSize::Small disabled=busy
+                    <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=busy
                         on_click=Callback::new(move |_| on_revoke.run(revoke_id.clone()))>"Revoke"</Button>
                 })}
+                <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=busy
+                    on_click=Callback::new(move |_| on_delete.run(delete_id.clone()))>"Delete"</Button>
             </div>
         </li>
     }
@@ -59,20 +71,69 @@ pub fn AccountList(
     busy: Signal<bool>,
     on_switch: Callback<(String, String, bool)>,
     on_revoke: Callback<String>,
+    on_delete: Callback<String>,
 ) -> impl IntoView {
     if accounts.is_empty() {
         return view! {
-            <EmptyState title="No connections yet"
-                description="Mail and calendar accounts you connect will show up here."/>
+            <p class="jds-hint">"No connections yet"</p>
         }
         .into_any();
     }
     view! {
-        <ul class="conn-list">
+        <ul class="jds-rows jds-rows--inline conn-rows">
             {accounts.into_iter().map(|(account, grants)| view! {
-                <AccountRow account grants busy on_switch on_revoke/>
+                <AccountRow account grants busy on_switch on_revoke on_delete/>
             }).collect_view()}
         </ul>
     }
     .into_any()
+}
+
+/// The count with thousands separators, for the confirmation text.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// What the confirmation says will be removed, with counts.
+pub fn removal_sentence(emails: u64, events: u64) -> String {
+    let noun = |n: u64, one: &str, many: &str| {
+        format!("{} {}", grouped(n), if n == 1 { one } else { many })
+    };
+    format!(
+        "{} and {} from this account will be removed, along with its saved sign-in. This cannot be undone.",
+        noun(emails, "saved email", "saved emails"),
+        noun(events, "calendar event", "calendar events"),
+    )
+}
+
+#[component]
+pub fn DeleteConfirm(
+    name: String,
+    emails: u64,
+    events: u64,
+    busy: Signal<bool>,
+    on_confirm: Callback<()>,
+    on_cancel: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <Dialog title=format!("Delete {name}?") on_close=on_cancel>
+            <div class="jds-dialog__head">
+                <h2 class="jds-dialog__title">{format!("Delete {name}?")}</h2>
+            </div>
+            <div class="jds-dialog__body"><p>{removal_sentence(emails, events)}</p></div>
+            <div class="jds-dialog__foot">
+                <Button variant=ButtonVariant::Quiet on_click=Callback::new(move |_| on_cancel.run(()))>"Cancel"</Button>
+                <Button variant=ButtonVariant::Danger disabled=busy
+                    on_click=Callback::new(move |_| on_confirm.run(()))>"Delete connection"</Button>
+            </div>
+        </Dialog>
+    }
 }

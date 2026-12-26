@@ -10,8 +10,19 @@ import {
   todayIso,
   tonight
 } from "./format.mjs";
-import { badge, btn, caption, dialog, empty, field, input, masthead, recovery } from "./kit.mjs";
-import { daySection } from "./plan-day.mjs";
+import {
+  btn,
+  caption,
+  dialog,
+  empty,
+  field,
+  input,
+  loading,
+  masthead,
+  popover,
+  recovery
+} from "./kit.mjs";
+import { daySection, planSafety } from "./plan-day.mjs";
 
 const POLL_MS = 4000;
 
@@ -182,20 +193,30 @@ export function planScreen(ctx) {
   }
 
   function render() {
-    if (s.kind === "loading") return caption("Loading your plan", ' role="status"');
+    if (s.kind === "loading") return loading("Loading your plan");
     if (s.kind === "error") {
-      return recovery(
-        "Couldn't load your plan",
-        "Check the connection, then try again.",
-        btn("Try again", "retry-load", { variant: "secondary", sm: true })
+      return empty(
+        "Your plan could not be loaded",
+        "",
+        btn("Try again", "retry-load", { variant: "secondary" })
       );
     }
     if (s.kind === "empty") {
-      return `${empty("Plan your first week", "", `<div class="mls-row">${btn("Plan with Moss", "ask-moss")}${btn("Start a plan", "new-plan", { variant: "secondary" })}</div>`)}${
+      return `${empty("Plan your first week", "", `${btn("Plan with Moss", "ask-moss")}${btn("Start a plan", "new-plan", { variant: "secondary" })}`, true)}${
         s.notice ? caption(esc(s.notice), ' role="status"') : ""
       }`;
     }
     return plan();
+  }
+
+  function actions() {
+    if (s.kind !== "ready" || isWriting(s.plan)) return "";
+    const p = s.plan;
+    const item = (label, act) => btn(label, act, { variant: "quiet", sm: true, disabled: s.busy });
+    const menu = `${p.days.some((d) => d.date >= todayIso()) ? item("Re-plan the rest", "open-replan") : ""}${
+      p.replaceable > 0 ? item("Regenerate all", "open-regen") : ""
+    }${item("Delete plan", "delete-plan")}`;
+    return `${popover("plan-options", "Plan options", menu, { menu: true })}${btn("New plan", "new-plan", { sm: true })}`;
   }
 
   function plan() {
@@ -208,7 +229,6 @@ export function planScreen(ctx) {
     const people = new Set(
       p.days.flatMap((d) => d.meals.flatMap((m) => m.eaters.map((e) => e.memberId)))
     );
-    const hasDaysToCome = p.days.some((d) => d.date >= today);
     const locked = p.days.reduce((sum, d) => sum + d.meals.filter((m) => m.locked).length, 0);
     const lockedText =
       locked > 0 ? ` ${locked === 1 ? "1 locked meal stays" : `${locked} locked meals stay`}.` : "";
@@ -216,31 +236,29 @@ export function planScreen(ctx) {
     const total = p.progress.total;
     const current =
       p.days.find((d) => d.status === "writing") ?? p.days.find((d) => d.status === "pending");
+    const facts = `<div class="mls-bandfacts"><strong>${esc(range)}</strong><span>${esc(PANTRY_LABEL[p.pantryMode])}</span></div>`;
+    const progress = `<div class="mls-progress"><div class="jds-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}" aria-label="Days written"><div class="jds-progress__fill" style="width:${Math.round((done / Math.max(total, 1)) * 100)}%"></div></div>${btn("Stop", "stop", { variant: "secondary", sm: true, disabled: s.busy })}</div>`;
     const lead = writing
-      ? masthead({ eyebrow: `${esc(range)} · Moss is writing`, title: "Writing your plan" })
+      ? masthead({
+          eyebrow: esc(range),
+          title: "Writing your plan",
+          lede: `${current ? `Day ${p.days.indexOf(current) + 1} now, ` : ""}${done} of ${total} days done`,
+          aside: progress
+        })
       : dinner !== null
         ? masthead({
-            eyebrow: "Tonight · Dinner",
+            eyebrow: "Tonight",
             title: esc(dinner.title),
             lede: esc(
-              `${dinner.cookMinutes !== null ? `${dinner.cookMinutes} minutes, for ` : "For "}${dinner.eaters.map((e) => e.name).join(" and ")}.`
-            )
+              `${dinner.cookMinutes !== null ? `${dinner.cookMinutes} minutes, for ` : "For "}${dinner.eaters.map((e) => e.name).join(" and ")}`
+            ),
+            aside: facts
           })
-        : "";
-    const tools = !writing
-      ? `<div class="mls-row">${p.replaceable > 0 ? btn("Regenerate", "open-regen", { variant: "secondary", sm: true, disabled: s.busy }) : ""}${
-          hasDaysToCome
-            ? btn("Re-plan the rest of the week", "open-replan", {
-                variant: "secondary",
-                sm: true,
-                disabled: s.busy
-              })
-            : ""
-        }${btn("New plan", "new-plan", { variant: "quiet", sm: true })}${btn("Delete plan", "delete-plan", { variant: "quiet", sm: true, disabled: s.busy })}</div>`
-      : "";
-    const progress = writing
-      ? `<div class="mls-progress"><span class="jds-caption" role="status">${current ? `Writing day ${p.days.indexOf(current) + 1}, ` : ""}${done} of ${total} days done</span><div class="jds-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}" aria-label="Days written"><div class="jds-progress__fill" style="width:${Math.round((done / Math.max(total, 1)) * 100)}%"></div></div>${btn("Stop", "stop", { variant: "quiet", sm: true, disabled: s.busy })}</div>`
-      : "";
+        : masthead({
+            eyebrow: "Your plan",
+            title: esc(range),
+            lede: esc(PANTRY_LABEL[p.pantryMode])
+          });
     const stopped =
       p.state !== "active" && p.days.some((d) => d.status === "pending")
         ? recovery(
@@ -254,13 +272,12 @@ export function planScreen(ctx) {
             "status"
           )
         : "";
-    return `<div class="mls-stack">${lead}<div class="mls-planbar"><div class="mls-row"><strong class="mls-num">${esc(range)}</strong>${badge(esc(PANTRY_LABEL[p.pantryMode]), { outline: true })}</div>${tools}${progress}</div>${stopped}${
+    return `<div class="mls-stack">${lead}${stopped}${
       s.failed ? caption(esc(s.failed), ' role="alert"') : ""
     }<div class="mls-week">${p.days
-      .map((day, index) =>
+      .map((day) =>
         daySection({
           day,
-          index,
           today,
           planActive: p.state === "active",
           showSharing: people.size > 1,
@@ -269,15 +286,16 @@ export function planScreen(ctx) {
           ui: s.ui
         })
       )
-      .join("")}</div>${dialogs(p, lockedText)}</div>`;
+      .join("")}</div>${planSafety(p.days)}${dialogs(p, lockedText)}</div>`;
   }
 
   function dialogs(p, lockedText) {
-    const cancel = btn("Cancel", "dialog-close", { variant: "secondary" });
+    const cancel = btn("Cancel", "dialog-close", { variant: "quiet" });
     if (s.dialog === "regen") {
       return dialog({
         id: "mls-regen",
-        title: "Regenerate the plan",
+        confirm: true,
+        title: "Regenerate the plan?",
         body: `<p>${plural(p.replaceable, "meal")} will be replaced.${esc(lockedText)}</p>`,
         footer: `${cancel}${btn("Regenerate", "confirm-regen", { disabled: s.busy })}`
       });
@@ -285,16 +303,18 @@ export function planScreen(ctx) {
     if (s.dialog === "delete") {
       return dialog({
         id: "mls-delete",
-        title: "Delete the plan",
-        body: "<p>The plan and its meals are removed. This cannot be undone here.</p>",
+        confirm: true,
+        title: "Delete the plan?",
+        body: "<p>The plan and all its meals will be deleted. This cannot be undone.</p>",
         footer: `${cancel}${btn("Delete plan", "confirm-delete", { variant: "danger", disabled: s.busy })}`
       });
     }
     if (s.dialog === "replan") {
       return dialog({
         id: "mls-replan",
-        title: "Re-plan the rest of the week",
-        body: `<p>Moss writes the days still to come again, using what is in the Pantry now. Days already written stay.${esc(lockedText)}</p>`,
+        confirm: true,
+        title: "Re-plan the rest of the week?",
+        body: `<p>Moss writes the days still to come again, using what is in the Pantry now.${esc(lockedText)}</p>`,
         footer: `${cancel}${btn("Re-plan", "confirm-replan", { disabled: s.busy })}`
       });
     }
@@ -302,7 +322,7 @@ export function planScreen(ctx) {
       return dialog({
         id: "mls-quick",
         title: "Quick swap",
-        body: `${field("quick-minutes", "Ready in at most, minutes", input("quick-minutes", s.quickMinutes, { type: "number", extra: 'min="5" max="240"' }))}<p>Moss prefers what is on hand. The new recipe shows what is still to buy.</p>`,
+        body: `${field("quick-minutes", "Ready in at most, minutes", input("quick-minutes", s.quickMinutes, { type: "number", extra: 'min="5" max="240"' }))}`,
         footer: `${cancel}${btn("Swap it", "confirm-quick", { disabled: s.busy })}`
       });
     }
@@ -322,6 +342,7 @@ export function planScreen(ctx) {
     },
     stop: () => clearTimeout(timer),
     render,
+    actions,
     acts,
     input: input_,
     setNotice: (text) => {

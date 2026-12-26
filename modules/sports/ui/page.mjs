@@ -1,30 +1,21 @@
 /* global window, document */
-import { aroundLeaguesBoard } from "./board.mjs";
+import { readOverview } from "./api.mjs";
+import { scoresSection } from "./board.mjs";
 import { button, clear, h } from "./dom.mjs";
-import {
-  demoteEarlyGameday,
-  gamedayHero,
-  hasLiveGame,
-  leadWidePhotoFirst,
-  pageHeader
-} from "./gameday.mjs";
-import { heroCarousel, latestColumn, newsBand } from "./news.mjs";
-import { trophyIcon } from "./parts.mjs";
+import { gamedayHero, gamesOnNow, hasLiveGame } from "./gameday.mjs";
+import { createImages } from "./images.mjs";
+import { emptyState, sectionHead } from "./parts.mjs";
 import { followedTeamIndex } from "./ranking.mjs";
+import { settingsLink } from "./settings-link.mjs";
 import { standingsRail } from "./standings.mjs";
-import { SETTINGS_PATH, sportsTicker } from "./ticker.mjs";
+import { moreStories, splitStories, storyFront, storyPool } from "./stories.mjs";
+import { teamGrid } from "./teams.mjs";
 
 const LIVE_REFETCH_INTERVAL_MS = 60000;
 
 /** Mounts the Sports page into `root` and keeps it fresh. Returns a function that stops it. */
 export function mountSportsPage({ root, api, ctx }) {
-  const state = {
-    data: null,
-    error: false,
-    activeGameId: null,
-    resolving: null,
-    resolveError: null
-  };
+  const state = { data: null, error: false, activeGameId: null };
   let timer = null;
   let disposers = [];
   let lastKey = "";
@@ -34,15 +25,10 @@ export function mountSportsPage({ root, api, ctx }) {
     for (const fn of disposers) fn();
     disposers = [];
   };
-  const track = (el) => {
-    if (el?.stop) disposers.push(() => el.stop());
-    if (el?.dispose) disposers.push(() => el.dispose());
-    return el;
-  };
 
   async function load() {
     try {
-      const next = await api.overview();
+      const next = await readOverview(api);
       if (gone) return;
       const key = JSON.stringify(next);
       const changed = key !== lastKey || state.error;
@@ -70,213 +56,147 @@ export function mountSportsPage({ root, api, ctx }) {
   };
   document.addEventListener("visibilitychange", onVisible);
 
-  const retry = () => button("Try again", { variant: "link", onClick: () => load() });
+  const retry = (variant) => button("Try again", { variant, onClick: () => load() });
+  const notice = (text, action) =>
+    h(
+      "p",
+      { class: "jds-note jds-note--practical", role: "status" },
+      text,
+      action ? [" ", action] : null
+    );
 
   function render() {
     cleanUp();
-    clear(root);
-    const wrap = h("div", { class: "sp-wrap" });
-    root.append(wrap);
+    const page = h("div", { class: "sp-page" });
+    clear(root).append(page);
+    const add = (...parts) => page.append(...parts.filter(Boolean));
     const data = state.data;
 
     if (!data) {
-      wrap.append(
+      add(
         state.error
-          ? h(
-              "p",
-              { class: "sp-lede", role: "status" },
-              "Sports are unavailable right now. ",
-              retry()
-            )
-          : h("p", { class: "sp-lede", role: "status" }, "Loading your teams…")
+          ? emptyState({ title: "Sports could not be loaded", action: retry("secondary") })
+          : h("div", { class: "jds-load", role: "status" }, "Loading Sports")
       );
       return;
     }
 
     const followed = followedTeamIndex(data.followedTeams ?? []);
     const hasFollows = data.followed.length > 0 || data.followedLeagues.length > 0;
-    const hero = demoteEarlyGameday(data);
-    const games = hero.mode === "gameday" ? hero.games : [];
-    const activeEntry = games.find((e) => e.game.id === state.activeGameId) ?? games[0] ?? null;
+    const stories = splitStories(
+      storyPool({ topStories: data.topStories, leagueNews: data.leagueNews, followed })
+    );
+    const games = gamesOnNow(data);
 
-    const header = h("div", { class: "sp-mast-slot" });
-    const setHeader = (game) => clear(header).append(...[pageHeader(game)].filter(Boolean));
-    setHeader(activeEntry?.game ?? null);
-    wrap.append(header);
-
-    if (state.error) {
-      wrap.append(
+    if (state.error) add(notice("Scores and stories are from the last update.", retry("link")));
+    else if (data.degraded) add(notice("Some scores and stories are missing right now."));
+    add(ambiguousTeams(data.ambiguousFollows ?? []));
+    if (!hasFollows)
+      add(
+        emptyState({
+          title: "Follow your teams",
+          sub: "Scores, standings and stories for the teams you pick.",
+          action: settingsLink(ctx, "Choose teams"),
+          page: true
+        })
+      );
+    if (games.length > 0)
+      add(
+        gamedayHero({
+          games,
+          activeId: state.activeGameId,
+          ctx,
+          onActive: (game) => (state.activeGameId = game.id),
+          onPaint: showPictures
+        })
+      );
+    if (data.followed.length > 0)
+      add(
         h(
-          "p",
-          { class: "sp-lede", role: "status" },
-          "Could not refresh sports. Showing the last loaded scores and stories. ",
-          retry()
+          "section",
+          { "aria-label": "Your teams" },
+          sectionHead("Your teams"),
+          teamGrid({ teams: data.followed, ctx, scoreboard: data.scoreboard })
         )
       );
-    }
-    const ambiguous = ambiguousNotice(data.ambiguousFollows ?? []);
-    if (ambiguous) wrap.append(ambiguous);
-    if (data.degraded) {
-      wrap.append(
-        h(
-          "p",
-          { class: "sp-lede", role: "status" },
-          "Some sports information could not be updated just now, so parts of this page may be missing."
-        )
-      );
-    }
+    add(storyFront(stories, ctx));
 
-    const grid = (withTopStories) =>
-      h(
-        "div",
-        { class: "sp-grid" },
+    const scores = scoresSection(data.scoreboard, followed, ctx, showPictures);
+    const standings =
+      hasFollows || data.standings.length > 0
+        ? standingsRail({
+            groups: data.standings,
+            followed,
+            activeKeys: data.activeCompetitionKeys,
+            api,
+            ctx
+          })
+        : null;
+    if (standings) disposers.push(() => standings.dispose());
+    if (scores || standings)
+      add(
         h(
           "div",
-          { class: "sp-grid__main" },
-          withTopStories ? latestColumn(data.topStories) : null,
-          aroundLeaguesBoard(data.scoreboard, followed, ctx)
-        ),
-        h(
-          "aside",
-          { class: "sp-grid__rail" },
-          track(
-            standingsRail({
-              groups: data.standings,
-              followed,
-              activeKeys: data.activeCompetitionKeys,
-              api,
-              ctx
-            })
-          )
+          { class: scores && standings ? "sp-split" : "sp-split sp-split--single" },
+          scores,
+          standings
         )
       );
-    const band = () => newsBand({ groups: data.leagueNews, followed });
-
-    if (!hasFollows) {
-      wrap.append(emptyState());
-      const hasSlate =
-        data.topStories.length > 0 || data.standings.length > 0 || data.leagueNews.length > 0;
-      if (hasSlate) wrap.append(h("div", { class: "sp-emptyboard" }, grid(true), band()));
-      return;
-    }
-
-    if (activeEntry) {
-      wrap.append(
-        track(
-          gamedayHero({
-            games,
-            activeId: activeEntry.game.id,
-            overview: data,
-            ctx,
-            onActive: (game) => {
-              state.activeGameId = game.id;
-              setHeader(game);
-            }
-          })
-        )
-      );
-    } else {
-      wrap.append(
-        track(
-          heroCarousel({ headlines: leadWidePhotoFirst(data.topStories), degraded: data.degraded })
-        )
-      );
-    }
-    wrap.append(sportsTicker(data.followed, ctx), grid(hero.mode === "gameday"), band());
+    add(moreStories(stories.rest, ctx, showPictures, storyChoice));
+    showPictures();
   }
 
-  function ambiguousNotice(follows) {
+  const storyChoice = {};
+  const images = createImages(api, { onFail: (img) => img.dispatchEvent(new Event("error")) });
+  const showPictures = () => images.hydrate(root);
+
+  /** Saved teams that match more than one real team. Each one waits for a choice. */
+  function ambiguousTeams(follows) {
     if (follows.length === 0) return null;
     return h(
       "section",
-      { class: "sp-empty", "aria-label": "Saved teams that need a choice" },
-      h(
-        "div",
-        { class: "sp-empty__inner" },
-        h("h2", { class: "sp-empty__title" }, "Which team did you mean?"),
-        follows.map(ambiguousChoice)
-      )
+      { "aria-label": "Teams to confirm" },
+      sectionHead("Which team did you mean?"),
+      follows.map(ambiguousChoice)
     );
   }
 
   function ambiguousChoice(follow) {
     const savedName = follow.savedTeamKey.toUpperCase();
-    if (!follow.teamListLoaded || follow.candidates.length === 0) {
-      return h(
-        "p",
-        { class: "sp-empty__lede" },
-        `We saved a team called ${savedName}, but today's team list could not be loaded, so we cannot ask which team you meant. Scores and standings stay on hold for this team until the list is back.`
-      );
-    }
-    const box = h("div", {});
-    let saving = null;
-    let failed = false;
-    const paint = () => {
-      clear(box).append(
-        h(
-          "p",
-          { class: "sp-empty__lede" },
-          `We saved a team called ${savedName} before teams were pinned to a permanent number. Pick the right one and it comes straight back; until then its scores and standings are on hold.`
-        ),
-        follow.candidates.map((candidate) =>
-          button(
-            saving === candidate.sourceTeamId ? `Saving ${candidate.name}...` : candidate.name,
-            {
-              variant: "secondary",
-              disabled: saving !== null,
-              onClick: async () => {
-                saving = candidate.sourceTeamId;
-                failed = false;
+    const loaded = follow.teamListLoaded && follow.candidates.length > 0;
+    const choices = h("div", { class: "sp-choice__teams" });
+    const failed = h("p", { class: "jds-hint jds-hint--error", role: "alert" });
+    failed.hidden = true;
+    const paint = (saving = null) =>
+      clear(choices).append(
+        ...follow.candidates.map((candidate) =>
+          button(candidate.name, {
+            variant: "secondary",
+            size: "sm",
+            disabled: saving !== null,
+            "aria-busy": saving === candidate.sourceTeamId ? "true" : null,
+            onClick: async () => {
+              paint(candidate.sourceTeamId);
+              failed.hidden = true;
+              try {
+                await api.resolveFollowTeam(follow.followId, candidate.sourceTeamId);
+                await load();
+              } catch {
+                failed.textContent = "That choice wasn't saved. Try again.";
+                failed.hidden = false;
                 paint();
-                try {
-                  await api.resolveFollowTeam(follow.followId, candidate.sourceTeamId);
-                  await load();
-                } catch {
-                  failed = true;
-                } finally {
-                  saving = null;
-                  if (box.isConnected) paint();
-                }
               }
             }
-          )
-        ),
-        failed
-          ? h("p", { class: "sp-empty__lede" }, "That choice could not be saved. Please try again.")
-          : null
-      );
-    };
-    paint();
-    return box;
-  }
-
-  function emptyState() {
-    return h(
-      "section",
-      { class: "sp-empty", "aria-label": "No teams followed" },
-      h(
-        "div",
-        { class: "sp-empty__inner" },
-        h("span", { class: "sp-empty__mark" }, trophyIcon()),
-        h("h2", { class: "sp-empty__title" }, "Follow your teams"),
-        h(
-          "p",
-          { class: "sp-empty__lede" },
-          "Pick the teams and competitions you care about — this page fills with their scores, results, and headlines."
-        ),
-        h(
-          "a",
-          {
-            class: "jds-btn jds-btn--secondary",
-            href: SETTINGS_PATH,
-            onClick: (event) => {
-              event.preventDefault();
-              ctx.navigate(SETTINGS_PATH);
-            }
-          },
-          "Choose teams to follow"
+          })
         )
-      )
+      );
+    if (loaded) paint();
+    return h(
+      "div",
+      { class: "sp-choice" },
+      h("span", { class: "sp-choice__name" }, `Saved as ${savedName}`),
+      loaded ? choices : h("span", { class: "jds-hint" }, "The team list could not be loaded"),
+      failed
     );
   }
 

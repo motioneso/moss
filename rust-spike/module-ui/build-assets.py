@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the shared module stylesheet from authored Park Press sources, not copied rules."""
 from pathlib import Path
+import base64
 import re
 import shutil
 import sys
@@ -25,11 +26,17 @@ def build(out: Path) -> None:
         ROOT / "packages/ui/src/styles.css",
         ROOT / "apps/web/src/styles/components-forms.css",
         ROOT / "apps/web/src/styles/settings.css",
+        ROOT / "apps/web/src/styles/kit-tasks.css",
         ROOT / "rust-spike/module-ui/web/base.css",
         ROOT / "rust-spike/module-ui/web/dialog.css",
         ROOT / "rust-spike/module-ui/web/document.css",
     ])
     css = css.replace('url("/fonts/', 'url("/module-shared/fonts/')
+    # A module screen may load pictures only from its own package or inline.
+    art = base64.b64encode((ROOT / "apps/web/public/textures/hero-contours.svg").read_bytes())
+    css = css.replace(
+        'url("/textures/hero-contours.svg")', f'url("data:image/svg+xml;base64,{art.decode()}")'
+    )
     (out / "park-press.css").write_text(css)
     shutil.copytree(ROOT / "apps/web/public/fonts", out / "fonts", dirs_exist_ok=True)
 

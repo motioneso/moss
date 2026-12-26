@@ -49,7 +49,7 @@ test("rename trims and limits the name", () => {
 
 test("approval wording differs for a Mac and a phone", () => {
   const m = approvalCopy({ deviceName: "Desk", recordingPolicyVersion: 1 });
-  assert.equal(m.title, "Do you recognise this Mac?");
+  assert.equal(m.title, "Do you recognize this Mac?");
   assert.deepEqual(m.can, [
     "Record meetings when you choose Start",
     "Send screen history to Backtrack"

@@ -1,5 +1,5 @@
 // The Manage medications dialog.
-import { esc, icons, dialogHtml } from "./html.mjs";
+import { button, chip, dialogHtml, esc, icons, loading, problem } from "./html.mjs";
 import {
   SCHEDULE_CHOICES,
   WEEKDAY_LABELS,
@@ -13,129 +13,164 @@ import {
   isValidClockTime
 } from "./meds-form.mjs";
 
-const medTint = (index) => `var(--wellness-med-${(index % 7) + 1}-tint)`;
-const sel = (on) => (on ? " wl-freqbtn--active" : "");
-const pressed = (on) => ` aria-pressed="${on ? "true" : "false"}"`;
+const iconBtn = (label, icon, act, attrs) =>
+  `<button type="button" class="jds-iconbtn" aria-label="${esc(label)}" data-act="${act}"${attrs}>${icon}</button>`;
 
-function medRow(m, index) {
-  const freq = m.frequencyType ? String(m.frequencyType).replace(/_/g, " ") : "as needed";
-  const dose = m.dosage ? `<span class="dose">${esc(m.dosage)}</span> &middot; ` : "";
-  const edit =
-    m.frequencyType === "every_n_hours"
-      ? ""
-      : `<button type="button" class="wl-tnote__x" style="opacity:1" aria-label="Edit ${esc(m.name)}" data-act="med-edit" data-id="${esc(m.id)}">${icons.pencil()}</button>`;
-  return `<div class="wl-medrow" style="--em-tint:${medTint(index)};cursor:default"><span class="wl-medrow__dot"></span>
-    <span class="wl-medrow__main">${esc(m.name)}<span class="wl-medrow__sub">${dose}${esc(freq)}</span></span>
-    ${edit}<button type="button" class="wl-tnote__x" style="opacity:1" aria-label="Remove ${esc(m.name)}" data-act="med-remove" data-id="${esc(m.id)}">${icons.trash()}</button></div>`;
+function howOften(m) {
+  const type = m.frequencyType || "as_needed";
+  if (type !== "times_per_day") return String(type).replace(/_/g, " ");
+  const times = m.scheduleTimes?.length ?? 0;
+  if (times === 0) return "every day";
+  return times === 1 ? "once a day" : times === 2 ? "twice a day" : `${times} times a day`;
 }
 
-const num = (field, value, attrs, label) =>
-  `<input type="number" class="wl-medmodal__input wl-medform__num" data-mfield="${field}" value="${value}" ${attrs} aria-label="${esc(label)}">`;
+const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+function medRow(m) {
+  const id = ` data-id="${esc(m.id)}"`;
+  return `<li><span class="jds-rows__main"><span class="jds-rows__title">${esc(m.name)}</span><span class="jds-rows__detail">${esc(sentence([m.dosage, howOften(m)].filter(Boolean).join(", ")))}</span></span><span class="jds-rows__actions">${
+    m.frequencyType === "every_n_hours"
+      ? ""
+      : iconBtn(`Edit ${m.name}`, icons.pencil(16), "med-edit", id)
+  }${iconBtn(`Remove ${m.name}`, icons.trash(16), "med-remove", id)}</span></li>`;
+}
+
+const field = (label, control) =>
+  `<div class="jds-field" role="group" aria-label="${esc(label)}"><span class="jds-label">${esc(label)}</span>${control}</div>`;
+
+const row = (html) => `<div class="wl-inline">${html}</div>`;
+
+const chips = (html) => `<div class="jds-chiprow">${html}</div>`;
+
+const num = (name, value, attrs, label) =>
+  `<input type="number" class="jds-input wl-number" data-mfield="${name}" value="${Number.isFinite(value) ? value : ""}" ${attrs} aria-label="${esc(label)}">`;
+
+const check = (name, on, label) =>
+  `<label class="jds-check"><input type="checkbox" data-mfield="${name}"${on ? " checked" : ""}><span class="jds-check__box">${icons.check(13)}</span>${esc(label)}</label>`;
+
+const dayChips = (isOn, act) =>
+  WEEKDAY_LABELS.map((d) =>
+    chip(d.short, isOn(d.value), act, { value: d.value, aria: d.long })
+  ).join("");
+
+function monthlyFields(f) {
+  const kinds = [
+    ["date", "On a date"],
+    ["weekdayPosition", "On a weekday"]
+  ];
+  const pick = chips(
+    kinds.map(([v, l]) => chip(l, f.monthKind === v, "med-month-kind", { value: v })).join("")
+  );
+  const detail =
+    f.monthKind === "date"
+      ? row(
+          `${num("monthDay", f.monthDay, `min="1" max="31"${f.monthDayIsLast ? " disabled" : ""}`, "Day of the month")}${check("monthDayIsLast", f.monthDayIsLast, "Last day of the month")}`
+        )
+      : `${chips(
+          MONTH_POSITION_LABELS.map((p) =>
+            chip(p.label, f.monthWeekdayPosition === p.value, "med-month-pos", { value: p.value })
+          ).join("")
+        )}${chips(dayChips((day) => f.monthWeekday === day, "med-month-weekday"))}`;
+  return field("Day of the month", pick + detail);
+}
 
 function scheduleFields(f) {
   let html = "";
   if (f.choice === "every_interval") {
-    html += `<div class="wl-medform__field"><label class="wl-hdetail__lbl">How often it repeats</label><div class="wl-medform__inline"><span class="wl-fs13">Every</span>
-      ${num("intervalCount", Number.isFinite(f.intervalCount) ? f.intervalCount : "", 'min="1"', "Repeat every")}
-      ${["days", "weeks", "months"].map((u) => `<button type="button" class="wl-freqbtn${sel(f.intervalUnit === u)}" data-act="med-unit" data-value="${u}"${pressed(f.intervalUnit === u)}>${u}</button>`).join("")}</div></div>`;
+    const units = ["days", "weeks", "months"]
+      .map((u) =>
+        chip(u[0].toUpperCase() + u.slice(1), f.intervalUnit === u, "med-unit", { value: u })
+      )
+      .join("");
+    html += field(
+      "Repeat every",
+      row(`${num("intervalCount", f.intervalCount, 'min="1"', "Repeat every")}${chips(units)}`)
+    );
   }
-  if (f.choice === "monthly") {
-    html += `<div class="wl-medform__field"><label class="wl-hdetail__lbl">Which day of the month</label><div class="wl-medform__choices">
-      ${[
-        ["date", "On a date"],
-        ["weekdayPosition", "On a weekday"]
-      ]
-        .map(
-          ([v, l]) =>
-            `<button type="button" class="wl-freqbtn${sel(f.monthKind === v)}" data-act="med-month-kind" data-value="${v}"${pressed(f.monthKind === v)}>${l}</button>`
-        )
-        .join("")}</div>`;
-    if (f.monthKind === "date") {
-      html += `<div class="wl-medform__inline">${num("monthDay", Number.isFinite(f.monthDay) ? f.monthDay : "", `min="1" max="31"${f.monthDayIsLast ? " disabled" : ""}`, "Day of the month")}
-        <label class="wl-medform__check"><input type="checkbox" data-mfield="monthDayIsLast"${f.monthDayIsLast ? " checked" : ""}> Last day of the month</label></div>`;
-    } else {
-      html += `<div class="wl-medform__stack"><div class="wl-medform__choices">${MONTH_POSITION_LABELS.map((p) => `<button type="button" class="wl-freqbtn${sel(f.monthWeekdayPosition === p.value)}" data-act="med-month-pos" data-value="${p.value}"${pressed(f.monthWeekdayPosition === p.value)}>${p.label}</button>`).join("")}</div>
-        <div class="wl-medform__choices">${WEEKDAY_LABELS.map((d) => `<button type="button" class="wl-freqbtn${sel(f.monthWeekday === d.value)}" data-act="med-month-weekday" data-value="${d.value}" aria-label="${d.long}"${pressed(f.monthWeekday === d.value)}>${d.short}</button>`).join("")}</div></div>`;
-    }
-    html += "</div>";
-  }
+  if (f.choice === "monthly") html += monthlyFields(f);
   if (f.choice === "cycle") {
-    html += `<div class="wl-medform__field"><label class="wl-hdetail__lbl">Days on, then days off</label><div class="wl-medform__inline">
-      ${num("cycleDaysOn", Number.isFinite(f.cycleDaysOn) ? f.cycleDaysOn : "", 'min="1"', "Days on")}<span class="wl-fs13">days on, then</span>
-      ${num("cycleDaysOff", Number.isFinite(f.cycleDaysOff) ? f.cycleDaysOff : "", 'min="0"', "Days off")}<span class="wl-fs13">days off</span></div></div>`;
+    html += field(
+      "Cycle",
+      row(
+        `${num("cycleDaysOn", f.cycleDaysOn, 'min="1"', "Days on")}<span>days on</span>${num("cycleDaysOff", f.cycleDaysOff, 'min="0"', "Days off")}<span>days off</span>`
+      )
+    );
   }
   if (usesWeekdays(f)) {
-    html += `<div class="wl-medform__field"><label class="wl-hdetail__lbl">Days of the week</label><div class="wl-medform__choices">
-      ${WEEKDAY_LABELS.map((d) => {
-        const on = f.weekdays.includes(d.value);
-        return `<button type="button" class="wl-freqbtn${sel(on)}" data-act="med-weekday" data-value="${d.value}" aria-label="${d.long}"${pressed(on)}>${d.short}</button>`;
-      }).join("")}</div></div>`;
+    html += field(
+      "Days of the week",
+      chips(dayChips((day) => f.weekdays.includes(day), "med-weekday"))
+    );
   }
   return html;
 }
 
 function timesField(f) {
-  if (!usesClockTimes(f.choice))
-    return `<div class="wl-medform__field"><p class="wl-subtle-text" style="font-style:italic;margin-top:10px">As-needed medications have no fixed schedule.</p></div>`;
+  if (!usesClockTimes(f.choice)) return "";
   const many = f.times.length > 1;
-  const rows = f.times
+  const times = f.times
     .map((t, i) => {
       const bad = t !== "" && !isValidClockTime(t);
-      return `<div class="wl-medform__timerow"><input type="time" class="wl-medmodal__input wl-medmodal__timeinput${bad ? " wl-medmodal__timeinput--invalid" : ""}" data-mfield="time" data-i="${i}" value="${esc(t)}" aria-label="Dose time ${i + 1}">
-      ${many ? `<button type="button" class="wl-tnote__x" style="opacity:1" aria-label="Remove dose time ${i + 1}" data-act="med-time-remove" data-i="${i}">${icons.x()}</button>` : ""}</div>`;
+      return `<span class="wl-time"><input type="time" class="jds-input" data-mfield="time" data-i="${i}" value="${esc(t)}" aria-label="Dose time ${i + 1}"${bad ? ' aria-invalid="true"' : ""}>${
+        many
+          ? iconBtn(`Remove dose time ${i + 1}`, icons.x(16), "med-time-remove", ` data-i="${i}"`)
+          : ""
+      }</span>`;
     })
     .join("");
   const add =
     f.times.length < MAX_DOSES_PER_DAY
-      ? `<button type="button" class="ghost-button wl-fs13" data-act="med-time-add">${icons.plus()} Add another time</button>`
+      ? button("Add a time", { act: "med-time-add", variant: "quiet" })
       : "";
-  return `<div class="wl-medform__field"><label class="wl-hdetail__lbl">${many ? "Times of day" : "Time of day"}</label><div class="wl-medform__times">${rows}</div>${add}</div>`;
+  return field(many ? "Times of day" : "Time of day", row(times + add));
 }
 
 export function formView(m) {
   const f = m.form;
   const problems = describeFormProblems(f);
-  const hint = SCHEDULE_CHOICES.find((c) => c.value === f.choice)?.hint ?? "";
+  const started = Boolean(m.editingId || f.name.trim());
   const error = m.formFailed
-    ? "That did not save. Check the details and try again."
-    : (problems[0] ?? "");
-  return `<div class="wl-medmodal__addsection" style="padding-top:14px;margin-top:4px">
-    <div class="wl-hdetail__lbl">${m.editingId ? "Edit medication" : "Add a medication"}</div>
-    <div class="wl-medform__row2">
-      <input class="wl-medmodal__input" data-mfield="name" placeholder="Name (e.g. Bupropion)" aria-label="Medication name" value="${esc(f.name)}">
-      <input class="wl-medmodal__input" data-mfield="dose" placeholder="Dose (e.g. 50 mg)" aria-label="Dose" value="${esc(f.dose)}"></div>
-    <div class="wl-medform__field"><label class="wl-hdetail__lbl">Schedule</label>
-      <div class="wl-medform__choices">${SCHEDULE_CHOICES.map((c) => `<button type="button" class="wl-freqbtn${sel(f.choice === c.value)}" data-act="med-choice" data-value="${c.value}"${pressed(f.choice === c.value)}>${c.label}</button>`).join("")}</div>
-      <p class="wl-medform__hint">${esc(hint)}</p></div>
+    ? "That could not be saved. Check the details and try again."
+    : started
+      ? (problems[0] ?? "")
+      : "";
+  return `<section class="wl-medform"><h3 class="wl-subhead">${m.editingId ? "Edit medication" : "Add a medication"}</h3><div class="jds-form">
+    <div class="wl-two"><label class="jds-field"><span class="jds-label">Name</span><input class="jds-input" data-mfield="name" value="${esc(f.name)}"></label>
+      <label class="jds-field"><span class="jds-label">Dose</span><input class="jds-input" data-mfield="dose" placeholder="50 mg" value="${esc(f.dose)}"></label></div>
+    ${field("Schedule", chips(SCHEDULE_CHOICES.map((c) => chip(c.label, f.choice === c.value, "med-choice", { value: c.value })).join("")))}
     ${scheduleFields(f)}${timesField(f)}
-    <div class="wl-medform__field"><label class="wl-hdetail__lbl">${startDateRequired(f.choice) ? "Starts on" : "Starts on (optional)"}</label>
-      <input type="date" class="wl-medmodal__input wl-medform__date" data-mfield="startDate" value="${esc(f.startDate)}" aria-label="Start date"></div>
+    <label class="jds-field wl-date"><span class="jds-label">${startDateRequired(f.choice) ? "Starts on" : "Starts on (optional)"}</span>
+      <input type="date" class="jds-input" data-mfield="startDate" value="${esc(f.startDate)}"></label>
     ${
       supportsReminders(f.choice)
-        ? `<div class="wl-medform__field wl-medform__switchrow"><span class="wl-hdetail__lbl">Remind me when a dose is due</span>
-      <label class="jds-switch"><input type="checkbox" role="switch" data-mfield="remindersEnabled" aria-label="Remind me when a dose is due"${f.remindersEnabled ? " checked" : ""}><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span></label></div>`
+        ? `<div class="wl-switchrow"><span class="jds-label">Remind me when a dose is due</span><label class="jds-switch"><input type="checkbox" role="switch" data-mfield="remindersEnabled" aria-label="Remind me when a dose is due"${f.remindersEnabled ? " checked" : ""}><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span></label></div>`
         : ""
     }
-    <div class="wl-medform__preview"><div class="wl-hdetail__lbl">What this means</div><p class="wl-fs13">Finish filling this in to see what the schedule works out to.</p></div>
-    <div class="wl-medform__actions">
-      <button type="button" class="secondary-button wl-fs13" data-act="med-save"${problems.length > 0 || m.saving ? " disabled" : ""}>${icons.plus()} ${m.editingId ? "Save changes" : "Add medication"}</button>
-      ${m.editingId ? `<button type="button" class="ghost-button wl-fs13" data-act="med-cancel-edit">Cancel</button>` : ""}
-      ${error ? `<span class="wl-medmodal__error" role="alert">${esc(error)}</span>` : ""}</div></div>`;
+    <div class="wl-formfoot">${error ? `<span class="jds-hint jds-hint--error" role="alert" data-med-error>${esc(error)}</span>` : ""}${m.editingId ? button("Cancel", { act: "med-cancel-edit", variant: "quiet", size: "md" }) : ""}${button(
+      m.saving ? "Saving" : m.editingId ? "Save changes" : "Add medication",
+      {
+        act: "med-save",
+        variant: "primary",
+        size: "md",
+        disabled: problems.length > 0 || m.saving
+      }
+    )}</div></div></section>`;
 }
 
 export function listView(m) {
-  if (m.loading) return `<p class="wl-subtle-text" role="status">Loading medications&hellip;</p>`;
-  if (m.loadError)
-    return `<p class="wl-subtle-text" role="alert">Could not load medications. <button type="button" class="jds-btn jds-btn--link" data-act="med-reload">Try again</button></p>`;
-  return `${m.removeFailed ? `<p class="wl-medmodal__error" role="alert">Could not remove that medication. Try again.</p>` : ""}<div class="wl-medlist">${m.items.map(medRow).join("")}</div>`;
+  if (m.loading && !m.items.length) return loading("Loading medication");
+  if (m.loadError) return problem("Medication could not be loaded", "med-reload");
+  const failed = m.removeFailed
+    ? `<p class="jds-hint jds-hint--error" role="alert">That could not be removed. Try again.</p>`
+    : "";
+  return `${failed}${m.items.length ? `<ul class="jds-rows jds-rows--inline">${m.items.map(medRow).join("")}</ul>` : ""}`;
 }
 
 export const medsModalHtml = (m) =>
   dialogHtml({
     title: "Manage medications",
-    desc: "Settings",
-    className: "wl-dialog wl-dialog--medications",
+    className: "jds-dialog--scroll-body wl-dialog--wide",
     closeLabel: "Close medications",
     body: `<div data-meds-list>${listView(m)}</div><div data-meds-form>${formView(m)}</div>`,
-    footer: `<button type="button" class="jds-btn jds-btn--primary" data-act="modal-close">Done</button>`
+    footer: button("Done", { act: "modal-close", size: "md" })
   });

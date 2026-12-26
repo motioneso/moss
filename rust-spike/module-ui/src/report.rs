@@ -21,11 +21,15 @@ pub fn ReportDialog(
     </dialog>}
 }
 
+/// A section title on its hairline, with the section's own actions at the right end.
 #[component]
-pub fn SectionHead(#[prop(into)] title: String) -> impl IntoView {
-    view! {<div class="jds-section-head jds-section-head--center tl-head">
-        <span class="jds-section-head__number">"01"</span>
-        <h2 class="jds-section-head__title tl-title">{title}</h2>
+pub fn SectionHead(
+    #[prop(into)] title: String,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
+    view! {<div class="jds-section-head jds-section-head--center jds-section-head--rule">
+        <h2 class="jds-section-head__title">{title}</h2>
+        {children.map(|actions| view! {<div class="jds-section-head__actions">{actions()}</div>})}
     </div>}
 }
 #[component]

@@ -15,9 +15,13 @@ use std::{
 
 pub struct Registry {
     pub public: String,
+    // Other test binaries use this field; the server fixture only needs the signing key.
+    #[allow(dead_code)]
     pub artifact: Artifact,
 }
 impl Registry {
+    // Other test binaries use this single-package helper; the server creates several packages.
+    #[allow(dead_code)]
     pub fn create(folder: &Path, files: &BTreeMap<String, Vec<u8>>) -> Self {
         Self::create_all(folder, &[files])
     }
