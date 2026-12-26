@@ -437,7 +437,7 @@ class Runner:
                 try:
                     done = subprocess.run([self.tool('moss-db'), 'stop', '--root', folder / 'database'], capture_output=True, timeout=15)
                     if done.returncode:
-                        print('STOP FIXTURE: database, exit', done.returncode, causes(done.stdout), flush=True)
+                        print('STOP FIXTURE: database, exit', done.returncode, causes(done.stdout, done.stderr), flush=True)
                         stopped = False
                 except (OSError, subprocess.TimeoutExpired) as error:
                     print('STOP FIXTURE: database,', type(error).__name__, flush=True)
