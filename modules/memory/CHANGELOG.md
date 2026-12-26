@@ -1,5 +1,9 @@
 # Memory package
 
+## 0.1.3
+
+- Confirming or correcting a memory that was already replaced is refused, so one memory no longer ends up with two current answers.
+
 ## 0.1.2
 
 - Add the public `listRecentFiles` call. It returns the caller's files of one kind indexed since a moment, newest first, each with its first few chunks in line order, so the proactive scan can look for notes that mention the caller's priority anchors. It reads only the caller's own files.

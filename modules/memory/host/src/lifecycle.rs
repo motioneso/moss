@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 const NOT_FOUND: &str = "Memory fact not found";
 const RECORDING_CHANGED: &str =
     "This recording's memory has changed or is being removed; refresh its saved state before continuing";
+const REPLACED: &str = "This memory was already replaced. Open Memory again to see the newer one.";
 
 fn refused(status: u16, message: &str) -> Value {
     json!({"refused": {"status": status, "message": message}})
@@ -25,7 +26,9 @@ fn id_of(p: &Value) -> Result<&str> {
 
 struct Existing {
     group: Option<String>,
-    superseded_by: Option<String>,
+    /// A replaced fact never becomes live again. Deleting its replacement clears the link, so
+    /// the status counts too.
+    replaced: bool,
 }
 
 /// Locks the fact's whole conflict group first (see `lock_family`), then reads the fact.
@@ -34,7 +37,8 @@ async fn existing(cx: &DataContext, id: &str) -> Result<Option<Existing>> {
     Ok(cx
         .db()
         .query_opt(
-            "SELECT conflict_group_id::text, superseded_by_fact_id::text
+            "SELECT conflict_group_id::text,
+                    status = 'superseded' OR superseded_by_fact_id IS NOT NULL
              FROM app.memory_facts
              WHERE owner_user_id = app.current_actor_user_id() AND id = $1::text::uuid
              FOR UPDATE",
@@ -43,7 +47,7 @@ async fn existing(cx: &DataContext, id: &str) -> Result<Option<Existing>> {
         .await?
         .map(|row| Existing {
             group: row.get(0),
-            superseded_by: row.get(1),
+            replaced: row.get(1),
         }))
 }
 
@@ -185,7 +189,7 @@ async fn set_status(cx: &DataContext, p: &Value) -> Result<Value> {
             "conflict-group memory must be resolved with confirm or correct",
         ));
     }
-    if found.superseded_by.is_some() && status == "active" {
+    if found.replaced && matches!(status, "active" | "stale") {
         return Ok(refused(
             400,
             "Cannot reactivate a superseded memory record; create a new fact instead",
@@ -247,6 +251,9 @@ async fn confirm(cx: &DataContext, p: &Value) -> Result<Value> {
     if recording_managed(cx, id).await? {
         return Ok(refused(409, RECORDING_CHANGED));
     }
+    if found.replaced {
+        return Ok(refused(409, REPLACED));
+    }
     if let Some(group) = &found.group {
         let siblings = group_ids(cx, group, Some(id)).await?;
         supersede_ids(cx, &siblings, id).await?;
@@ -293,6 +300,9 @@ async fn correct(cx: &DataContext, p: &Value) -> Result<Value> {
     };
     if recording_managed(cx, id).await? {
         return Ok(refused(409, RECORDING_CHANGED));
+    }
+    if found.replaced {
+        return Ok(refused(409, REPLACED));
     }
     let created = cx
         .db()

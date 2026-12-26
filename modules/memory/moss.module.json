@@ -4,7 +4,7 @@
   "name": "Memory",
   "description": "Keeps what Moss remembers for each account, recalls it for a question, remembers new facts, and sets up the model that turns text into searchable vectors. Facts Moss derives from meeting recordings are kept with receipts, proposals and removal. Suggestions and the Memory screen are not part of this package yet.",
   "publisher": "Moss",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "capabilities": [
@@ -585,7 +585,7 @@
     },
     {
       "id": "memory.lifecycle",
-      "description": "Lets the signed-in person pin or unpin a saved fact, confirm it, correct its wording, mark it stale, expired or rejected, retire it as superseded, or delete it. Confirming a fact that disagrees with others keeps it and retires the others. Correcting saves a new confirmed fact with the same sources and retires the old one. A retired fact cannot be made active again, so a new fact is needed. Facts that come from a meeting recording are changed through recording memory, not here.",
+      "description": "Lets the signed-in person pin or unpin a saved fact, confirm it, correct its wording, mark it stale, expired or rejected, retire it as superseded, or delete it. Confirming a fact that disagrees with others keeps it and retires the others. Correcting saves a new confirmed fact with the same sources and retires the old one. A fact that was already replaced cannot be confirmed, corrected or made active or stale again, so change the newer fact or save a new one. Facts that come from a meeting recording are changed through recording memory, not here.",
       "errors": [
         {
           "code": "memory-fact-not-found",
@@ -601,6 +601,11 @@
           "code": "memory-superseded-reactivation",
           "class": "validation",
           "description": "Cannot reactivate a superseded memory record; create a new fact instead"
+        },
+        {
+          "code": "memory-already-replaced",
+          "class": "validation",
+          "description": "This memory was already replaced. Open Memory again to see the newer one."
         },
         {
           "code": "memory-recording-changed",
