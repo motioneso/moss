@@ -13,9 +13,7 @@ use moss_agent_backend::{
 };
 use moss_chat_store::agents::{self, AgentSender, ImportState, NewAgentThread, ThreadKind};
 use moss_host_jobs::agents_export_file::{EXPECTED_FORMAT, EXPORT_RELATIVE_PATH};
-use moss_host_jobs::agents_import::{
-    run_import_with, EXPORT_IMPORTED, EXPORT_NOT_READABLE,
-};
+use moss_host_jobs::agents_import::{run_import_with, EXPORT_IMPORTED, EXPORT_NOT_READABLE};
 use moss_host_jobs::agents_keep::{keep_chat_for_thread, AgentMessageHook};
 use moss_host_jobs::queue_specs;
 use moss_platform_jobs::{Queue, Role};
@@ -423,7 +421,9 @@ async fn import_walks_overview_imports_export_and_respects_existing_notes() {
     let vault =
         VaultContext::for_access(&vaults, &AccessContext::new(owner, Uuid::new_v4())).unwrap();
     assert_eq!(
-        vault.read_to_string("Agents/alpha/existing-note.md").unwrap(),
+        vault
+            .read_to_string("Agents/alpha/existing-note.md")
+            .unwrap(),
         "Owner edit kept\n"
     );
     assert!(vault

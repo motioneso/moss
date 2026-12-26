@@ -672,8 +672,10 @@ impl Pg<'_> {
         correction: bool,
         agent_space_id: Option<&str>,
     ) -> Result<(), Error> {
-        let allows_supersession =
-            agent_space_id.is_none() && correction && c.kind == "supersession" && c.action == "supersede";
+        let allows_supersession = agent_space_id.is_none()
+            && correction
+            && c.kind == "supersession"
+            && c.action == "supersede";
         let mut grounded = None;
         if allows_supersession {
             for id in c.supersedes_ids.as_deref().unwrap_or_default() {
@@ -702,7 +704,8 @@ impl Pg<'_> {
             let Some(subject) = self.subject(&f.subject).await? else {
                 return Ok(());
             };
-            self.create_fact(episode, subject, c, agent_space_id).await?;
+            self.create_fact(episode, subject, c, agent_space_id)
+                .await?;
             self.mark_promoted(record, reason).await?;
         }
         Ok(())
@@ -752,7 +755,8 @@ impl HostJobs {
         user: Uuid,
         assistant: Uuid,
     ) -> Result<(), Error> {
-        self.extract_facts_inner(actor, thread, user, assistant).await
+        self.extract_facts_inner(actor, thread, user, assistant)
+            .await
     }
 
     async fn extract_facts_inner(

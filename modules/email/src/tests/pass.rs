@@ -223,17 +223,12 @@ struct JobHost {
 
 impl Host for JobHost {
     fn call(&self, port: &str, operation: &str, resource: &str, p: Value) -> Result<Value> {
-        self.calls.borrow_mut().push((
-            port.into(),
-            operation.into(),
-            resource.into(),
-            p.clone(),
-        ));
+        self.calls
+            .borrow_mut()
+            .push((port.into(), operation.into(), resource.into(), p.clone()));
         match (port, operation, resource) {
             ("context", "read", "call") => Ok(json!({"now": self.now})),
-            ("context", "uuid", "new") => {
-                Ok(json!({"id": "00000000-0000-4000-8000-000000000099"}))
-            }
+            ("context", "uuid", "new") => Ok(json!({"id": "00000000-0000-4000-8000-000000000099"})),
             ("jobs", "enqueue-options", "email-understand") => {
                 Ok(json!({"id": "00000000-0000-4000-8000-000000000001"}))
             }
@@ -282,7 +277,10 @@ fn enqueue_understand_queues_metadata_only_sync_job() {
     assert_eq!(job.1, "enqueue-options");
     assert_eq!(job.2, "email-understand");
     assert_eq!(job.3["params"], json!({"trigger": "sync"}));
-    assert_eq!(job.3["idempotencyKey"], "00000000-0000-4000-8000-000000000099");
+    assert_eq!(
+        job.3["idempotencyKey"],
+        "00000000-0000-4000-8000-000000000099"
+    );
     assert_eq!(job.3["availableAt"], "2026-12-17T12:34:05.000Z");
 }
 
@@ -290,7 +288,12 @@ fn enqueue_understand_queues_metadata_only_sync_job() {
 fn job_analyses_24h_window_defers_quiet_hours_and_continues_when_more_remain() {
     let host = JobHost {
         now: "2026-12-17T23:10:00.000Z",
-        messages: json!([message("m10", "Ann <ann@example.test>", "Urgent", "Please reply today.")]),
+        messages: json!([message(
+            "m10",
+            "Ann <ann@example.test>",
+            "Urgent",
+            "Please reply today."
+        )]),
         has_more: true,
         analysed_today: 5,
         alert_reply: json!({"outcome": "deferred", "releaseAt": "2026-12-18T07:00:00Z", "count": 1}),
@@ -315,7 +318,11 @@ fn job_analyses_24h_window_defers_quiet_hours_and_continues_when_more_remain() {
     assert_eq!(fetch.3["recentHours"], 24);
     assert_eq!(fetch.3["dailyCap"], 200);
 
-    let jobs: Vec<&Value> = calls.iter().filter(|c| c.0 == "jobs").map(|c| &c.3).collect();
+    let jobs: Vec<&Value> = calls
+        .iter()
+        .filter(|c| c.0 == "jobs")
+        .map(|c| &c.3)
+        .collect();
     assert_eq!(jobs.len(), 2);
     assert_eq!(jobs[0]["params"]["trigger"], "quiet-release");
     assert_eq!(jobs[0]["availableAt"], "2026-12-18T07:00:00Z");
@@ -337,7 +344,8 @@ fn alert_settings_route_validates_quiet_hours() {
         &host,
         "route",
         &json!({"method":"PUT","path":"/alert-settings","params":{},"query":{},
-                "body":{"quietHours":{"start":"22:00","end":"22:00"}}}).to_string(),
+                "body":{"quietHours":{"start":"22:00","end":"22:00"}}})
+        .to_string(),
     )
     .unwrap();
     let bad: Value = serde_json::from_str(&bad).unwrap();

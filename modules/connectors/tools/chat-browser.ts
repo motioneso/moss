@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, expect as pwExpect, type Page } from "@playwright/test";
+import { chromium, expect as pwExpect } from "@playwright/test";
 
 const env = process.env;
 for (const name of [
