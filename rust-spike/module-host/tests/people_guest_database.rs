@@ -71,7 +71,7 @@ fn merge_with_many_links(
     }
     let kept_status: String = rt.block_on(async {
         db.query_one(
-            "SELECT status FROM app.person_context_people WHERE id=$1",
+            "SELECT status::text FROM app.person_context_people WHERE id=$1",
             &[&kept],
         )
         .await
