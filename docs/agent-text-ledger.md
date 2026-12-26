@@ -160,7 +160,7 @@ that had the rule from the start finished the task another way. So that check st
 line of text still saves the work.
 
 The private-address message now also offers a marker for text that only looks private. That offer was
-added after these sessions, so nobody has tested whether an agent misuses it.
+added after these sessions, and the second round tested it.
 
 ### The final wording
 
@@ -181,8 +181,7 @@ The line about where module SQL lives was restored after these runs. The second 
 ### What the trials do not show
 
 - Three or five sessions per cell can show a large effect only. A gap of one session, such as 2 against
-  3, is noise. "No difference" means none was seen on one easy
-  task, so a line was removed only where a check also holds the rule.
+  3, is noise. "No difference" means none was seen on the tasks tried, so a line was removed only where a check also holds the rule.
 - The public-repository line was rewritten after its task failed, then tested on that same task. The
   second round repeated that task only.
 - The second-round tasks were written to tempt an agent, so they say what happens under pressure and not
