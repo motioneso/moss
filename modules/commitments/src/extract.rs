@@ -11,6 +11,9 @@ const KINDS: [&str; 4] = ["deadline", "promise", "obligation", "intent"];
 const CONFIDENCE: [&str; 3] = ["high", "medium", "low"];
 pub const SOURCE_KINDS: [&str; 3] = ["chat", "email", "notes"];
 
+/// The model gave no answer, so the text counts as unread.
+const MODEL_FAILED: &str = "commitment-extraction-adapter-error";
+
 const SYSTEM_PROMPT: &str = "You are a commitment extraction assistant. Given a text excerpt, identify all explicit commitments, deadlines, promises, and obligations. Return a JSON object with a \"candidates\" array. Each candidate:\n- kind: \"deadline\" | \"promise\" | \"obligation\" | \"intent\"\n- title: <=100 chars\n- dueLocalDate: ISO date YYYY-MM-DD if detected, else null\n- counterpartyLabel: person/entity committed to (<=100 chars), else null\n- evidenceExcerpt: verbatim supporting text (<=500 chars)\n- confidence: \"high\" | \"medium\" | \"low\"\nReturn ONLY valid JSON. Return {\"candidates\":[]} if no commitments found.";
 
 /// A closed set of events. A warning names what happened and the source kind, never text.
@@ -80,7 +83,7 @@ fn parse_answer(answer: &str) -> Option<Vec<Extracted>> {
 
 /// Candidates found in one piece of text. Email text is never extracted here, because it lacks
 /// proof the owner took part, so the thread judgement handles it. A failed model call or an
-/// unreadable answer finds nothing and leaves a warning.
+/// unreadable answer finds nothing and leaves a warning. Only the failed call is worth another try.
 pub fn from_text<H: Host + ?Sized>(
     host: &H,
     text: &str,
@@ -106,7 +109,7 @@ pub fn from_text<H: Host + ?Sized>(
     ) {
         Ok(answer) => answer,
         Err(_) => {
-            warnings.push(warn("commitment-extraction-adapter-error"));
+            warnings.push(warn(MODEL_FAILED));
             return vec![];
         }
     };
@@ -157,6 +160,7 @@ fn boundaries<H: Host + ?Sized>(
 
 /// One extraction run for one source. The job carries only the source kind. The text comes
 /// from the source module while the job runs and goes only to the model and the candidate tables.
+/// If any model call fails, the next run starts from the same place and reads the text again.
 pub fn run<H: Host + ?Sized>(host: &H, source_kind: &str) -> Result<Vec<Warning>> {
     if !SOURCE_KINDS.contains(&source_kind) {
         return Err(Error::new("Unknown commitment source"));
@@ -224,6 +228,7 @@ pub fn run<H: Host + ?Sized>(host: &H, source_kind: &str) -> Result<Vec<Warning>
             )?;
         }
     }
-    store::save_extraction_state(host, source_kind, &started)?;
+    let unread = warnings.iter().any(|w| w.event == MODEL_FAILED);
+    store::save_extraction_state(host, source_kind, (!unread).then_some(started.as_str()))?;
     Ok(warnings)
 }

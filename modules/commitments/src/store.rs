@@ -145,6 +145,33 @@ pub fn upsert_candidate<H: Host + ?Sized>(host: &H, c: &Candidate) -> Result<Val
     Err(Error::new("Candidate could not be saved"))
 }
 
+/// Closes the suggestion a thread left open once nothing is owed. A suggestion the person
+/// accepted or turned down keeps that decision.
+pub fn close_thread_candidate<H: Host + ?Sized>(host: &H, thread_ref: &str) -> Result<()> {
+    let at = now(host)?;
+    let open = Filter::And {
+        filters: vec![
+            Filter::eq("thread_ref", thread_ref),
+            Filter::In {
+                column: "status".into(),
+                values: vec![json!("pending_review"), json!("snoozed")],
+            },
+        ],
+    };
+    Client(host).query(
+        CANDIDATES,
+        &Query::update(
+            open,
+            values(vec![
+                ("status", json!("expired")),
+                ("snoozed_until", Value::Null),
+                ("updated_at", json!(at)),
+            ]),
+        ),
+    )?;
+    Ok(())
+}
+
 /// One short, escaped piece of evidence for a candidate. The sixth piece is dropped.
 pub fn add_evidence<H: Host + ?Sized>(
     host: &H,
@@ -205,10 +232,12 @@ pub fn extraction_state<H: Host + ?Sized>(host: &H, source_kind: &str) -> Result
     one(host, STATE, Filter::eq("source_kind", source_kind))
 }
 
+/// Records a run. `read_up_to` is where the next run starts. None keeps the earlier place,
+/// which is empty before the first run that read everything.
 pub fn save_extraction_state<H: Host + ?Sized>(
     host: &H,
     source_kind: &str,
-    extracted_at: &str,
+    read_up_to: Option<&str>,
 ) -> Result<()> {
     let at = now(host)?;
     let client = Client(host);
@@ -216,23 +245,17 @@ pub fn save_extraction_state<H: Host + ?Sized>(
         let id = row["id"]
             .as_str()
             .ok_or_else(|| Error::new("Invalid state row"))?;
-        client.query(
-            STATE,
-            &Query::update(
-                Filter::eq("id", id),
-                values(vec![
-                    ("last_extracted_at", json!(extracted_at)),
-                    ("last_run_at", json!(at)),
-                    ("updated_at", json!(at)),
-                ]),
-            ),
-        )?;
+        let mut changes = vec![("last_run_at", json!(at)), ("updated_at", json!(at))];
+        if let Some(place) = read_up_to {
+            changes.push(("last_extracted_at", json!(place)));
+        }
+        client.query(STATE, &Query::update(Filter::eq("id", id), values(changes)))?;
     } else {
         client.query(
             STATE,
             &Query::insert(values(vec![
                 ("source_kind", json!(source_kind)),
-                ("last_extracted_at", json!(extracted_at)),
+                ("last_extracted_at", text(read_up_to)),
                 ("last_run_at", json!(at)),
             ])),
         )?;
