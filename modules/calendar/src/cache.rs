@@ -56,6 +56,17 @@ pub fn upsert(host: &impl Host, input: &Value) -> Result<Value> {
     Ok(json!({"event":result}))
 }
 
+/// How many events the account has cached, for the caller's own rows.
+pub fn count(host: &impl Host, input: &Value) -> Result<Value> {
+    let result = host.call(
+        "kv",
+        "get",
+        "calendar.cache-write",
+        json!({"action":"count","connectorAccountId":text(input, "connectorAccountId")?}),
+    )?;
+    Ok(json!({"count":result["count"].as_i64().unwrap_or(0)}))
+}
+
 /// Deletes the account's cached events that no sync has touched since the given time.
 pub fn prune(host: &impl Host, input: &Value) -> Result<Value> {
     let result = host.call(
