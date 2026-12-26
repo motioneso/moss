@@ -143,6 +143,15 @@ impl World {
     }
 }
 
+/// Stops the worker thread when the main call ends, also when it panics.
+struct StopWorker<'a>(&'a AtomicBool);
+
+impl Drop for StopWorker<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, SeqCst);
+    }
+}
+
 #[test]
 #[ignore = "Only through scripts/run-gate.sh"]
 fn a_retried_recording_is_transcribed_when_the_worker_starts_before_the_save_ends() {
@@ -166,9 +175,8 @@ fn a_retried_recording_is_transcribed_when_the_worker_starts_before_the_save_end
                 std::thread::sleep(Duration::from_millis(20));
             }
         });
-        let reply = w.retry();
-        done.store(true, SeqCst);
-        reply
+        let _stop = StopWorker(&done);
+        w.retry()
     });
     w.f.rt
         .block_on(

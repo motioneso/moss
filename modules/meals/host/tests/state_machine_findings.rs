@@ -164,6 +164,15 @@ impl World {
     }
 }
 
+/// Stops the worker thread when the main call ends, also when it panics.
+struct StopWorker<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl Drop for StopWorker<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 #[test]
 #[ignore = "Only through scripts/run-gate.sh"]
 fn a_meal_gets_its_estimate_when_the_worker_starts_before_the_save_ends() {
@@ -187,9 +196,8 @@ fn a_meal_gets_its_estimate_when_the_worker_starts_before_the_save_ends() {
                 std::thread::sleep(Duration::from_millis(20));
             }
         });
-        let entry = w.log_toast();
-        done.store(true, std::sync::atomic::Ordering::SeqCst);
-        entry
+        let _stop = StopWorker(&done);
+        w.log_toast()
     });
     w.f.rt
         .block_on(

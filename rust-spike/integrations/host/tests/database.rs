@@ -10,7 +10,7 @@ use moss_integrations_host::{
     jobs::{Op, SortJobs},
     manifest::{queue_specs, PREPARE_QUEUE},
     ports::{DiscoverRequest, Discoverer, Discovery, ModelFailure, SortModel},
-    prepare_jobs::PrepareJobs,
+    prepare_jobs::{PrepareJobs, PrepareOp},
     routes::{router, Integrations},
 };
 use moss_platform_jobs::{Queue, Role};
@@ -234,6 +234,18 @@ impl Fixture {
                 text,
             )
         })
+    }
+
+    /// Turns the connection's waiting jobs into jobs of one kind.
+    async fn set_op(&self, id: &str, op: &str) {
+        self.root
+            .execute(
+                "UPDATE moss_queue.jobs SET payload = jsonb_set(payload, '{params,op}', to_jsonb($2::text)) \
+                 WHERE payload->'params'->>'connectionId' = $1 AND state = 'pending'",
+                &[&id, &op],
+            )
+            .await
+            .unwrap();
     }
 
     fn create(&self, actor: Uuid, name: &str) -> String {
@@ -660,8 +672,19 @@ impl SortModel for NeverAnswers {
 #[test]
 #[ignore]
 fn an_interrupted_sort_job_runs_again_and_sorts_its_tools() {
+    interrupted_sort("interrupted-sort", Op::Sort);
+}
+
+/// Opening an integration once a model is set up queues this kind of job.
+#[test]
+#[ignore]
+fn an_interrupted_model_ready_sort_runs_again_and_sorts_its_tools() {
+    interrupted_sort("interrupted-ready-sort", Op::ModelReady);
+}
+
+fn interrupted_sort(name: &str, op: Op) {
     let f = Fixture::new(false);
-    let id = f.create(f.a, "interrupted-sort");
+    let id = f.create(f.a, name);
     let sort_jobs = |model: Arc<dyn SortModel>| SortJobs {
         db: f.worker_db.clone(),
         cipher: f.state.cipher.clone(),
@@ -699,6 +722,7 @@ fn an_interrupted_sort_job_runs_again_and_sorts_its_tools() {
             )
             .await
             .unwrap();
+        f.set_op(&id, op.name()).await;
 
         // Moss stops while the model is working on the call.
         let silent = Arc::new(NeverAnswers::default());
@@ -749,8 +773,18 @@ fn an_interrupted_sort_job_runs_again_and_sorts_its_tools() {
 #[test]
 #[ignore]
 fn an_interrupted_preparation_runs_again() {
+    interrupted_preparation("interrupted-prepare", PrepareOp::Prepare);
+}
+
+#[test]
+#[ignore]
+fn an_interrupted_model_ready_preparation_runs_again() {
+    interrupted_preparation("interrupted-ready-prepare", PrepareOp::ModelReady);
+}
+
+fn interrupted_preparation(name: &str, op: PrepareOp) {
     let f = Fixture::new(false);
-    let id = f.create(f.a, "interrupted-prepare");
+    let id = f.create(f.a, name);
     let (status, body, _) = f.call(
         f.a,
         "PATCH",
@@ -790,6 +824,7 @@ fn an_interrupted_preparation_runs_again() {
             )
             .await
             .unwrap();
+        f.set_op(&id, op.name()).await;
 
         // Moss stops while the model is working on the call.
         let silent = Arc::new(NeverAnswers::default());

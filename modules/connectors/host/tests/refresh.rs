@@ -9,13 +9,20 @@ use moss_connectors_host::{
     mail_probe::{Servers, Smtp},
     package, ConnectorsPorts,
 };
-use moss_module_host::runtime::{CallScope, Host, Limits, Ports, Request};
+use moss_module_host::{
+    jobs::JobPorts,
+    runtime::{CallScope, Host, Limits, Ports, Request},
+    transactional_database::TransactionalDatabasePorts,
+};
 use moss_standins::{
     google::{GoogleConfig as FakeGoogle, GoogleStandIn},
     mail::{MailConfig as FakeMailConfig, MailStandIn},
     tls::{self, Identity},
 };
-use safety_core::db::{Database, RuntimeRole};
+use safety_core::{
+    db::{Database, RuntimeRole},
+    secret::Secret,
+};
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -104,6 +111,21 @@ impl Seen {
     }
 }
 
+/// Ends a call as lost, as when Moss stops before the call is saved.
+struct LosesCalls {
+    next: Arc<dyn Ports>,
+    lose_calls: bool,
+}
+
+impl Ports for LosesCalls {
+    fn invoke(&self, scope: &CallScope, port: &str, request: &Request) -> anyhow::Result<Value> {
+        self.next.invoke(scope, port, request)
+    }
+    fn finish_call(&self, scope: &CallScope, success: bool) -> anyhow::Result<()> {
+        self.next.finish_call(scope, success && !self.lose_calls)
+    }
+}
+
 struct Fixture {
     rt: tokio::runtime::Runtime,
     root: Client,
@@ -184,28 +206,82 @@ impl Fixture {
     }
 
     fn call(&self, actor: Uuid, entry: &str, payload: Value) -> Value {
-        let wasm = package::component(
-            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
-                .unwrap(),
-        )
-        .unwrap();
-        let out = Host::new(Limits::default())
-            .unwrap()
-            .call(
-                &wasm,
-                Arc::new(package::manifest().unwrap()),
-                AccessContext::new(actor, "refresh-proof"),
-                self.ports.clone(),
-                entry,
-                &payload.to_string(),
-            )
+        self.call_on(self.ports.clone(), actor, entry, payload.clone())
             .unwrap_or_else(|e| {
                 panic!(
                     "{entry} {}: {e}",
                     payload.to_string().chars().take(400).collect::<String>()
                 )
-            });
-        serde_json::from_str(&out).unwrap()
+            })
+    }
+
+    fn call_on(
+        &self,
+        ports: Arc<dyn Ports>,
+        actor: Uuid,
+        entry: &str,
+        payload: Value,
+    ) -> anyhow::Result<Value> {
+        let wasm = package::component(
+            &std::fs::read(std::env::var("CONNECTORS_CORE_WASM").expect("CONNECTORS_CORE_WASM"))
+                .unwrap(),
+        )
+        .unwrap();
+        let out = Host::new(Limits::default()).unwrap().call(
+            &wasm,
+            Arc::new(package::manifest().unwrap()),
+            AccessContext::new(actor, "refresh-proof"),
+            ports,
+            entry,
+            &payload.to_string(),
+        )?;
+        Ok(serde_json::from_str(&out)?)
+    }
+
+    /// The ports in the order the app stacks them, with the real job queue in the database.
+    fn queued_ports(&self, lose_calls: bool) -> Arc<dyn Ports> {
+        let db = self.rt.block_on(async {
+            let made: bool = self
+                .root
+                .query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[])
+                .await
+                .unwrap()
+                .get(0);
+            if !made {
+                for sql in [
+                    moss_module_host::jobs::QUEUE_MIGRATION,
+                    moss_module_host::jobs::MIGRATION,
+                ] {
+                    self.root.batch_execute(sql).await.unwrap();
+                }
+            }
+            Database::connect(&std::env::var("JS48_APP_URL").unwrap(), 8, RuntimeRole::App)
+                .await
+                .unwrap()
+        });
+        let producer = Secret::new(std::env::var("JS48_APP_URL").unwrap());
+        let jobs = JobPorts::new(producer, db.clone(), self.seen.clone()).unwrap();
+        let connectors = ConnectorsPorts::new(db.clone(), Arc::new(jobs), KEY).unwrap();
+        let ports = TransactionalDatabasePorts::new(db, Arc::new(connectors)).unwrap();
+        Arc::new(LosesCalls {
+            next: Arc::new(ports),
+            lose_calls,
+        })
+    }
+
+    /// The send state of the person's one refresh row, and how many sync jobs are saved.
+    fn sent(&self, actor: Uuid) -> (Value, i64) {
+        let row = self.mine(&["connector_email_refresh_accounts"]);
+        let jobs = self
+            .rt
+            .block_on(self.root.query_one(
+                "SELECT count(*) FROM moss_queue.jobs
+                 WHERE actor_user_id = $1 AND queue NOT LIKE '%email-refresh-sweep'",
+                &[&actor],
+            ))
+            .unwrap()
+            .get(0);
+        (row[0]["dispatch_status"].clone(), jobs)
     }
 
     fn route(
@@ -628,6 +704,26 @@ fn a_failed_send_stays_pending_and_the_sweep_retries_it_then_gives_up_after_thre
         "{done}"
     );
     assert_eq!(done["accounts"][0]["errorCode"], "enqueue-failed");
+}
+
+#[test]
+#[ignore = "Only through verify-gate"]
+fn a_refresh_whose_call_is_lost_stays_pending_and_the_sweep_sends_it() {
+    let f = Fixture::new();
+    f.google(f.a, "code-lost-call");
+    let start = json!({
+        "method":"POST","path":"/email-refresh","params":{},"query":{},
+        "body":{"idempotencyKey":Uuid::new_v4().to_string()},
+    });
+    let _ = f.call_on(f.queued_ports(true), f.a, "route", start);
+    assert_eq!(
+        f.sent(f.a),
+        (json!("pending"), 0),
+        "a lost call must not mark an account as sent when its job is gone"
+    );
+    let sweep = json!({"queue":"email-refresh-sweep","parameters":{"round":0}});
+    f.call_on(f.queued_ports(false), f.a, "job", sweep).unwrap();
+    assert_eq!(f.sent(f.a), (json!("dispatched"), 1));
 }
 
 #[test]
