@@ -16,7 +16,10 @@ const EXCERPT_CAP: usize = 500;
 
 pub fn now<H: Host + ?Sized>(host: &H) -> Result<String> {
     let context = host.call("context", "read", "call", json!({}))?;
-    context["now"].as_str().map(str::to_owned).ok_or_else(|| Error::new("Host clock unavailable"))
+    context["now"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::new("Host clock unavailable"))
 }
 
 fn one<H: Host + ?Sized>(host: &H, table: &str, filter: Filter) -> Result<Option<Value>> {
@@ -57,7 +60,11 @@ pub fn upsert_candidate<H: Host + ?Sized>(host: &H, c: &Candidate) -> Result<Val
     let at = now(host)?;
     let client = Client(host);
     for _ in 0..2 {
-        if let Some(existing) = one(host, CANDIDATES, Filter::eq("candidate_signature", c.signature))? {
+        if let Some(existing) = one(
+            host,
+            CANDIDATES,
+            Filter::eq("candidate_signature", c.signature),
+        )? {
             let count = existing["source_count"].as_i64().unwrap_or(0) + 1;
             let mut changes = vec![
                 ("source_count", json!(count)),
@@ -65,7 +72,10 @@ pub fn upsert_candidate<H: Host + ?Sized>(host: &H, c: &Candidate) -> Result<Val
                 ("updated_at", json!(at)),
             ];
             if let Some(email) = &c.email {
-                let kept = matches!(existing["status"].as_str(), Some("rejected" | "explicit_non_action"));
+                let kept = matches!(
+                    existing["status"].as_str(),
+                    Some("rejected" | "explicit_non_action")
+                );
                 changes.extend([
                     ("title", json!(c.title)),
                     ("due_local_date", text(c.due_local_date)),
@@ -76,16 +86,27 @@ pub fn upsert_candidate<H: Host + ?Sized>(host: &H, c: &Candidate) -> Result<Val
                     ("counterparty_address", text(email.address)),
                     ("proposed_actions", json!(email.actions)),
                     ("why_lines", json!(email.why)),
-                    ("last_judged_external_id", json!(email.last_judged_external_id)),
+                    (
+                        "last_judged_external_id",
+                        json!(email.last_judged_external_id),
+                    ),
                     ("stale", json!(false)),
                 ]);
                 if !kept {
                     changes.push(("status", json!("pending_review")));
                 }
             }
-            let id = existing["id"].as_str().ok_or_else(|| Error::new("Invalid candidate row"))?;
-            let rows = client.query(CANDIDATES, &Query::update(Filter::eq("id", id), values(changes)))?;
-            return rows.into_iter().next().ok_or_else(|| Error::new("Candidate vanished"));
+            let id = existing["id"]
+                .as_str()
+                .ok_or_else(|| Error::new("Invalid candidate row"))?;
+            let rows = client.query(
+                CANDIDATES,
+                &Query::update(Filter::eq("id", id), values(changes)),
+            )?;
+            return rows
+                .into_iter()
+                .next()
+                .ok_or_else(|| Error::new("Candidate vanished"));
         }
         let mut fields = vec![
             ("candidate_signature", json!(c.signature)),
@@ -108,7 +129,10 @@ pub fn upsert_candidate<H: Host + ?Sized>(host: &H, c: &Candidate) -> Result<Val
                 ("proposed_actions", json!(email.actions)),
                 ("why_lines", json!(email.why)),
                 ("thread_ref", json!(email.thread_ref)),
-                ("last_judged_external_id", json!(email.last_judged_external_id)),
+                (
+                    "last_judged_external_id",
+                    json!(email.last_judged_external_id),
+                ),
                 ("stale", json!(false)),
             ]);
         }
@@ -134,7 +158,9 @@ pub fn add_evidence<H: Host + ?Sized>(
     let client = Client(host);
     let owned = Filter::eq("candidate_id", candidate_id);
     let present = client.query(SOURCES, &Query::select(owned.clone()))?;
-    let same = present.iter().find(|row| row["source_kind"] == source_kind && row["source_ref"] == source_ref);
+    let same = present
+        .iter()
+        .find(|row| row["source_kind"] == source_kind && row["source_ref"] == source_ref);
     let cleaned: String = excerpt
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -143,12 +169,17 @@ pub fn add_evidence<H: Host + ?Sized>(
         .take(EXCERPT_CAP)
         .collect();
     if let Some(row) = same {
-        let id = row["id"].as_str().ok_or_else(|| Error::new("Invalid evidence row"))?;
+        let id = row["id"]
+            .as_str()
+            .ok_or_else(|| Error::new("Invalid evidence row"))?;
         client.query(
             SOURCES,
             &Query::update(
                 Filter::eq("id", id),
-                values(vec![("source_version", json!(source_version)), ("evidence_excerpt", json!(cleaned))]),
+                values(vec![
+                    ("source_version", json!(source_version)),
+                    ("evidence_excerpt", json!(cleaned)),
+                ]),
             ),
         )?;
         return Ok(true);
@@ -174,16 +205,26 @@ pub fn extraction_state<H: Host + ?Sized>(host: &H, source_kind: &str) -> Result
     one(host, STATE, Filter::eq("source_kind", source_kind))
 }
 
-pub fn save_extraction_state<H: Host + ?Sized>(host: &H, source_kind: &str, extracted_at: &str) -> Result<()> {
+pub fn save_extraction_state<H: Host + ?Sized>(
+    host: &H,
+    source_kind: &str,
+    extracted_at: &str,
+) -> Result<()> {
     let at = now(host)?;
     let client = Client(host);
     if let Some(row) = extraction_state(host, source_kind)? {
-        let id = row["id"].as_str().ok_or_else(|| Error::new("Invalid state row"))?;
+        let id = row["id"]
+            .as_str()
+            .ok_or_else(|| Error::new("Invalid state row"))?;
         client.query(
             STATE,
             &Query::update(
                 Filter::eq("id", id),
-                values(vec![("last_extracted_at", json!(extracted_at)), ("last_run_at", json!(at)), ("updated_at", json!(at))]),
+                values(vec![
+                    ("last_extracted_at", json!(extracted_at)),
+                    ("last_run_at", json!(at)),
+                    ("updated_at", json!(at)),
+                ]),
             ),
         )?;
     } else {
@@ -218,7 +259,10 @@ pub fn record_thread_judgement<H: Host + ?Sized>(
         ("judged_at", json!(at)),
     ];
     if thread_judgement(host, thread_ref)?.is_some() {
-        client.query(JUDGEMENTS, &Query::update(Filter::eq("thread_ref", thread_ref), values(changes)))?;
+        client.query(
+            JUDGEMENTS,
+            &Query::update(Filter::eq("thread_ref", thread_ref), values(changes)),
+        )?;
     } else {
         let mut fields = changes;
         fields.push(("thread_ref", json!(thread_ref)));
@@ -231,7 +275,13 @@ pub fn judgements_for<H: Host + ?Sized>(host: &H, refs: &[String]) -> Result<Vec
     if refs.is_empty() {
         return Ok(vec![]);
     }
-    let mut query = Query::select(Filter::In { column: "thread_ref".into(), values: refs.iter().map(|r| json!(r)).collect() });
-    query.order = vec![Order { column: "judged_at".into(), descending: true }];
+    let mut query = Query::select(Filter::In {
+        column: "thread_ref".into(),
+        values: refs.iter().map(|r| json!(r)).collect(),
+    });
+    query.order = vec![Order {
+        column: "judged_at".into(),
+        descending: true,
+    }];
     Client(host).query(JUDGEMENTS, &query)
 }

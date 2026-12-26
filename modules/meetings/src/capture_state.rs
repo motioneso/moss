@@ -9,7 +9,9 @@ use sha2::{Digest, Sha256};
 pub const MAX_GAPS: usize = 256;
 
 fn millis(text: &Value) -> Option<i64> {
-    text.as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp_millis())
+    text.as_str()
+        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+        .map(|t| t.timestamp_millis())
 }
 
 /// Milliseconds from the recording's origin to `at`, never negative.
@@ -44,12 +46,22 @@ pub fn initial(inventory: &Value, origin: DateTime<Utc>, last_seen: &str) -> Val
 pub fn retain_gap(state: &mut Value, gap: Value, at: DateTime<Utc>) -> Result<(), Failure> {
     let invalid = || Failure::new(CaptureCode::InvalidInput);
     let epochs = state["epochs"].as_array().cloned().unwrap_or_default();
-    let epoch = epochs.iter().find(|e| e["epoch"] == gap["epoch"]).ok_or_else(invalid)?;
-    let next_start = epochs.iter().find(|e| e["epoch"].as_i64() > gap["epoch"].as_i64()).and_then(|e| e["startMs"].as_i64());
-    let (start, end) = (gap["startMs"].as_i64().ok_or_else(invalid)?, gap["endMs"].as_i64().ok_or_else(invalid)?);
+    let epoch = epochs
+        .iter()
+        .find(|e| e["epoch"] == gap["epoch"])
+        .ok_or_else(invalid)?;
+    let next_start = epochs
+        .iter()
+        .find(|e| e["epoch"].as_i64() > gap["epoch"].as_i64())
+        .and_then(|e| e["startMs"].as_i64());
+    let (start, end) = (
+        gap["startMs"].as_i64().ok_or_else(invalid)?,
+        gap["endMs"].as_i64().ok_or_else(invalid)?,
+    );
     let source = gap["sourceId"].as_str().unwrap_or_default();
     let mic_source = epoch["selection"]["microphone"]["sourceId"].as_str();
-    let output_ok = epoch["selection"]["mode"] != "microphone-only" && epoch["selection"]["outputSourceId"].as_str() == Some(source);
+    let output_ok = epoch["selection"]["mode"] != "microphone-only"
+        && epoch["selection"]["outputSourceId"].as_str() == Some(source);
     if start < epoch["startMs"].as_i64().unwrap_or(0)
         || end <= start
         || end > elapsed(state, at)
@@ -86,9 +98,16 @@ pub fn retain_gap(state: &mut Value, gap: Value, at: DateTime<Utc>) -> Result<()
 }
 
 /// Ends a recording whose Mac stopped reporting. `ids` supply the gap ids, one per source.
-pub fn expire_lease(state: &mut Value, at: DateTime<Utc>, expires_at: Option<DateTime<Utc>>, ids: &[String]) {
+pub fn expire_lease(
+    state: &mut Value,
+    at: DateTime<Utc>,
+    expires_at: Option<DateTime<Utc>>,
+    ids: &[String],
+) {
     let seen = millis(&state["lastSeenAt"]);
-    if state["desired"] != "recording" || seen.is_some_and(|s| at.timestamp_millis() - s <= LEASE_MS) {
+    if state["desired"] != "recording"
+        || seen.is_some_and(|s| at.timestamp_millis() - s <= LEASE_MS)
+    {
         return;
     }
     let origin = millis(&state["originAt"]).unwrap_or(0);
@@ -99,7 +118,10 @@ pub fn expire_lease(state: &mut Value, at: DateTime<Utc>, expires_at: Option<Dat
     let lease_end = DateTime::from_timestamp_millis(end).unwrap_or(at);
     let epoch = state["epochs"].as_array().and_then(|e| e.last()).cloned();
     if let Some(epoch) = &epoch {
-        let start = epoch["startMs"].as_i64().unwrap_or(0).max(seen.map_or(epoch["startMs"].as_i64().unwrap_or(0), |s| s - origin));
+        let start = epoch["startMs"]
+            .as_i64()
+            .unwrap_or(0)
+            .max(seen.map_or(epoch["startMs"].as_i64().unwrap_or(0), |s| s - origin));
         let finish = elapsed(state, lease_end);
         if finish > start {
             let mut sources: Vec<String> = vec![];
@@ -107,7 +129,12 @@ pub fn expire_lease(state: &mut Value, at: DateTime<Utc>, expires_at: Option<Dat
                 sources.push(mic.to_owned());
             }
             if epoch["selection"]["mode"] != "microphone-only" {
-                sources.push(epoch["selection"]["outputSourceId"].as_str().unwrap_or_default().to_owned());
+                sources.push(
+                    epoch["selection"]["outputSourceId"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                );
             }
             for (index, source) in sources.into_iter().enumerate() {
                 let gap = json!({"id": ids.get(index).cloned().unwrap_or_default(), "sourceId": source,
@@ -130,9 +157,14 @@ pub fn expire_lease(state: &mut Value, at: DateTime<Utc>, expires_at: Option<Dat
 /// The browser's view of a grant. The revision changes when anything but the clock changes.
 pub fn view(grant: &Value, state: &Value, at: DateTime<Utc>) -> Value {
     let epoch = state["epochs"].as_array().and_then(|e| e.last());
-    let deadline_passed = millis(&state["finalizationDeadline"]).is_some_and(|d| at.timestamp_millis() >= d);
+    let deadline_passed =
+        millis(&state["finalizationDeadline"]).is_some_and(|d| at.timestamp_millis() >= d);
     let finalization = if state["desired"] == "stopped" {
-        if state["finalized"] == json!(true) || grant["status"] == "complete" || deadline_passed { "complete" } else { "pending" }
+        if state["finalized"] == json!(true) || grant["status"] == "complete" || deadline_passed {
+            "complete"
+        } else {
+            "pending"
+        }
     } else {
         "none"
     };
@@ -142,9 +174,24 @@ pub fn view(grant: &Value, state: &Value, at: DateTime<Utc>) -> Value {
             map.remove(key);
         }
     }
-    let digest = Sha256::digest(json!({"state": semantic, "status": grant["status"]}).to_string().as_bytes());
-    let revision: String = digest.iter().map(|b| format!("{b:02x}")).collect::<String>()[..32].to_owned();
-    let processing = if finalization == "complete" { json!({"status": "ready"}) } else { state["processing"].clone().as_object().map_or(json!({"status": "ready"}), |_| state["processing"].clone()) };
+    let digest = Sha256::digest(
+        json!({"state": semantic, "status": grant["status"]})
+            .to_string()
+            .as_bytes(),
+    );
+    let revision: String = digest
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()[..32]
+        .to_owned();
+    let processing = if finalization == "complete" {
+        json!({"status": "ready"})
+    } else {
+        state["processing"]
+            .clone()
+            .as_object()
+            .map_or(json!({"status": "ready"}), |_| state["processing"].clone())
+    };
     let mut out = json!({
         "revision": revision,
         "transcriptRevision": state["transcriptRevision"].as_i64().unwrap_or(0),
@@ -201,7 +248,9 @@ pub fn stop(state: &mut Value, at: DateTime<Utc>) {
     let at_ms = elapsed(state, at);
     close_epoch(state, at_ms);
     state["stopCutoffMs"] = json!(at_ms);
-    state["finalizationDeadline"] = json!((at + Duration::milliseconds(FINALIZATION_MS)).to_rfc3339_opts(SecondsFormat::Millis, true));
+    state["finalizationDeadline"] =
+        json!((at + Duration::milliseconds(FINALIZATION_MS))
+            .to_rfc3339_opts(SecondsFormat::Millis, true));
     state["desired"] = json!("stopped");
     state["generation"] = json!(state["generation"].as_i64().unwrap_or(0) + 1);
 }

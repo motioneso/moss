@@ -34,6 +34,31 @@ def build_screens():
             '-p', 'moss-app', '--example', 'app-screens-dev']
     print('COMMAND:', subprocess.list2cmdline(argv), flush=True)
     subprocess.run(argv, env=env, check=True)
+    build_web()
+
+
+def server_web():
+    return Path(os.environ['CARGO_TARGET_DIR']) / 'app-screens-web'
+
+
+def build_web():
+    """The web app an installed server serves. Settings / Updates is one of its screens."""
+    env = dict(os.environ, CARGO_BUILD_JOBS='1', CARGO_PROFILE_DEV_DEBUG='0', CARGO_INCREMENTAL='0')
+
+    def run(*argv):
+        argv = list(map(str, argv))
+        print('COMMAND:', subprocess.list2cmdline(argv), flush=True)
+        subprocess.run(argv, env=env, check=True)
+
+    cargo = ['cargo', '+1.95.0', 'build', '--locked', '--manifest-path']
+    run(*cargo, REPO / 'rust-spike/shell/Cargo.toml', '-p', 'moss-shell-ui', '--target', 'wasm32-unknown-unknown')
+    run(*cargo, REPO / 'rust-spike/ui/bindgen/Cargo.toml')
+    target, web = Path(os.environ['CARGO_TARGET_DIR']), server_web()
+    shutil.rmtree(web, ignore_errors=True)
+    run(target / f'debug/ui-bindgen{EXE}', target / 'wasm32-unknown-unknown/debug/moss-shell-ui.wasm', web, 'app')
+    run(sys.executable, REPO / 'rust-spike/shell/assets/build-assets.py', web)
+    run(sys.executable, REPO / 'rust-spike/module-ui/build-assets.py', web / 'module-shared')
+    shutil.copy2(REPO / 'rust-spike/shell/assets/index.html', web / 'index.html')
 
 
 class AppScreens(Rollback):
@@ -59,8 +84,8 @@ class AppScreens(Rollback):
         self.web = self.root / 'web'
         self.web.mkdir()
         command([sys.executable, REPO / 'rust-spike/shell/assets/build-assets.py', self.web])
-        # The server's own Updates page reads the same stylesheet.
-        shutil.copy2(self.web / 'app.css', old / 'web/app.css')
+        # The shared fixture serves a one-line stub page, and serverPage needs the real web app.
+        shutil.copytree(server_web(), old / 'web', dirs_exist_ok=True)
         self.proof = Path(self.args.proof).resolve()
         self.trace = self.root / 'app-screens.trace'
         self.pause_file = self.root / 'app-screens.pause'

@@ -51,6 +51,7 @@ enum Change {
     Added(String),
     Deleted(String),
     LabelsAdded(String, Vec<String>),
+    LabelsRemoved(String, Vec<String>),
 }
 
 struct State_ {
@@ -61,6 +62,8 @@ struct State_ {
     // Access token -> the sign-in (refresh token) it belongs to. The one-account stand-in
     // uses this to let events.get tell two connected accounts apart, as real Google would.
     token_families: HashMap<String, String>,
+    // Authorization code -> the refresh token it was exchanged for.
+    code_refresh: HashMap<String, String>,
     // Event id -> the sign-in that created it. Absent means visible to every account.
     event_owners: HashMap<String, String>,
     counter: u64,
@@ -69,11 +72,21 @@ struct State_ {
     history_id: u64,
     oldest_history_id: u64,
     sent: Vec<String>,
+    // Thread id of every sent message, in send order.
+    sent_threads: Vec<String>,
+    // User-made labels as (id, name).
+    labels: Vec<(String, String)>,
+    // Message ids named by refused permanent deletes.
+    refused_deletes: Vec<String>,
     drafts: Vec<(String, Option<String>)>,
     events: Vec<Value>,
     deleted_events: HashSet<String>,
     rate_limit_left: u32,
+    token_scope: Option<String>,
+    next_token_error: Option<(u16, String)>,
     requests: Vec<String>,
+    // "METHOD eventId sendUpdates" for every event write; the value is empty when the call sent none.
+    send_updates: Vec<String>,
 }
 
 type Shared = Arc<Mutex<State_>>;
@@ -98,6 +111,7 @@ impl GoogleStandIn {
             refresh_tokens: HashMap::new(),
             access_tokens: HashMap::new(),
             token_families: HashMap::new(),
+            code_refresh: HashMap::new(),
             event_owners: HashMap::new(),
             counter: 0,
             messages: vec![],
@@ -105,11 +119,17 @@ impl GoogleStandIn {
             history_id: 4821,
             oldest_history_id: 4821,
             sent: vec![],
+            sent_threads: vec![],
+            labels: vec![],
+            refused_deletes: vec![],
             drafts: vec![],
             events: vec![],
             deleted_events: HashSet::new(),
             rate_limit_left: 0,
+            token_scope: None,
+            next_token_error: None,
             requests: vec![],
+            send_updates: vec![],
         }));
         let app = Router::new()
             .route("/token", post(token))
@@ -117,17 +137,45 @@ impl GoogleStandIn {
             .route("/gmail/v1/users/me/messages", get(list_messages))
             .route("/gmail/v1/users/me/messages/send", post(send))
             .route("/gmail/v1/users/me/drafts", post(create_draft))
+            .route(
+                "/gmail/v1/users/me/labels",
+                get(list_labels).post(create_label),
+            )
+            .route(
+                "/gmail/v1/users/me/messages/batchModify",
+                post(batch_modify),
+            )
+            .route(
+                "/gmail/v1/users/me/messages/batchDelete",
+                post(batch_delete),
+            )
+            .route(
+                "/gmail/v1/users/me/messages/{id}/modify",
+                post(modify_message),
+            )
+            .route(
+                "/gmail/v1/users/me/messages/{id}/trash",
+                post(trash_message),
+            )
             .route("/calendar/v3/freeBusy", post(free_busy))
-            .route("/gmail/v1/users/me/messages/{id}", get(get_message))
+            .route(
+                "/gmail/v1/users/me/messages/{id}",
+                get(get_message).delete(delete_message),
+            )
             .route("/gmail/v1/users/me/history", get(history))
             .route("/calendar/v3/users/me/calendarList", get(calendar_list))
-            .route("/calendar/v3/calendars/{cal}/events", get(list_events).post(insert_event))
+            .route(
+                "/calendar/v3/calendars/{cal}/events",
+                get(list_events).post(insert_event),
+            )
             .route(
                 "/calendar/v3/calendars/{cal}/events/{id}",
                 get(get_event).delete(delete_event).patch(patch_event),
             )
             .with_state(state.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind google");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind google");
         let addr = listener.local_addr().unwrap();
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -161,6 +209,26 @@ impl GoogleStandIn {
         })
     }
 
+    /// Revokes the sign-in that the authorization code produced: its refresh token answers as
+    /// revoked and every access token of that sign-in answers 401. Other sign-ins keep working.
+    pub fn revoke_grant_of_code(&self, code: &str) {
+        self.with(|s| {
+            let Some(refresh) = s.code_refresh.get(code).cloned() else {
+                return;
+            };
+            s.refresh_tokens.insert(refresh.clone(), true);
+            let stale: Vec<String> = s
+                .token_families
+                .iter()
+                .filter(|(_, f)| **f == refresh)
+                .map(|(a, _)| a.clone())
+                .collect();
+            for access in stale {
+                s.access_tokens.insert(access, false);
+            }
+        })
+    }
+
     /// Makes an access token answer 401, as after expiry.
     pub fn expire_access_token(&self, token: &str) {
         self.with(|s| {
@@ -171,6 +239,16 @@ impl GoogleStandIn {
     /// Makes the next `n` API calls answer 429 with a Retry-After header.
     pub fn rate_limit_next(&self, n: u32) {
         self.with(|s| s.rate_limit_left = n)
+    }
+
+    /// Overrides the `scope` string returned by `/token` (or resets to the default fixture when `None`).
+    pub fn set_token_scope(&self, scope: Option<&str>) {
+        self.with(|s| s.token_scope = scope.map(String::from))
+    }
+
+    /// Makes the next `/token` request fail with the given HTTP status and OAuth error code.
+    pub fn fail_next_token(&self, status: u16, error: &str) {
+        self.with(|s| s.next_token_error = Some((status, error.into())))
     }
 
     /// Adds a message (raw RFC 822 text) to the mailbox and returns its Gmail id.
@@ -209,7 +287,8 @@ impl GoogleStandIn {
             }
             s.history_id += 1;
             let hid = s.history_id;
-            s.changes.push((hid, Change::LabelsAdded(id.into(), vec![label.into()])));
+            s.changes
+                .push((hid, Change::LabelsAdded(id.into(), vec![label.into()])));
         })
     }
 
@@ -225,6 +304,26 @@ impl GoogleStandIn {
     /// Messages sent through the send endpoint, as decoded RFC 822 text.
     pub fn sent(&self) -> Vec<String> {
         self.with(|s| s.sent.clone())
+    }
+
+    /// Thread id of every sent message, in send order.
+    pub fn sent_thread_ids(&self) -> Vec<String> {
+        self.with(|s| s.sent_threads.clone())
+    }
+
+    /// Message ids named by permanent deletes the stand-in refused, in call order.
+    pub fn refused_deletes(&self) -> Vec<String> {
+        self.with(|s| s.refused_deletes.clone())
+    }
+
+    /// Current label ids of a message, or `None` when it does not exist.
+    pub fn labels_of(&self, id: &str) -> Option<Vec<String>> {
+        self.with(|s| {
+            s.messages
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| m.labels.clone())
+        })
     }
 
     /// Drafts saved through the drafts endpoint, as decoded RFC 822 text with the thread id sent.
@@ -265,6 +364,47 @@ impl GoogleStandIn {
         self.with(|s| s.events.clone())
     }
 
+    /// Adds an event someone else organises, with this account as a guest answering `my_status`
+    /// (such as "needsAction"), plus the other guests as `(email, responseStatus)` pairs.
+    pub fn add_guest_event(
+        &self,
+        summary: &str,
+        start: &str,
+        end: &str,
+        organizer: &str,
+        my_status: &str,
+        others: &[(&str, &str)],
+    ) -> String {
+        let id = self.add_event(summary, start, end);
+        self.with(|s| {
+            let me = s.cfg.email.clone();
+            let ev = s
+                .events
+                .iter_mut()
+                .find(|e| e["id"] == id.as_str())
+                .unwrap();
+            ev["creator"] = json!({"email": organizer});
+            ev["organizer"] = json!({"email": organizer});
+            let mut guests = vec![
+                json!({"email": organizer, "organizer": true, "responseStatus": "accepted"}),
+                json!({"email": me, "self": true, "responseStatus": my_status}),
+            ];
+            guests.extend(
+                others
+                    .iter()
+                    .map(|(e, st)| json!({"email": e, "responseStatus": st})),
+            );
+            ev["attendees"] = Value::Array(guests);
+        });
+        id
+    }
+
+    /// The `sendUpdates` value of every event write, as "METHOD eventId value". The value is
+    /// empty when the call did not send one.
+    pub fn send_updates(&self) -> Vec<String> {
+        self.with(|s| s.send_updates.clone())
+    }
+
     /// "METHOD /path" for every API call, including refused ones.
     pub fn requests(&self) -> Vec<String> {
         self.with(|s| s.requests.clone())
@@ -272,7 +412,12 @@ impl GoogleStandIn {
 }
 
 fn json_response(status: u16, body: String) -> Response {
-    (StatusCode::from_u16(status).unwrap(), [(header::CONTENT_TYPE, "application/json; charset=UTF-8")], body).into_response()
+    (
+        StatusCode::from_u16(status).unwrap(),
+        [(header::CONTENT_TYPE, "application/json; charset=UTF-8")],
+        body,
+    )
+        .into_response()
 }
 
 fn api_error(status: u16, body: &str, extra: &[(&'static str, &str)]) -> Response {
@@ -284,6 +429,10 @@ fn api_error(status: u16, body: &str, extra: &[(&'static str, &str)]) -> Respons
 }
 
 /// Applies the rate limit and the bearer check shared by every API route.
+#[allow(
+    clippy::result_large_err,
+    reason = "Return the stand-in's HTTP refusal unchanged"
+)]
 fn guard(st: &Shared, method: &str, path: &str, headers: &HeaderMap) -> Result<(), Response> {
     let mut s = st.lock().unwrap();
     s.requests.push(format!("{method} {path}"));
@@ -291,10 +440,20 @@ fn guard(st: &Shared, method: &str, path: &str, headers: &HeaderMap) -> Result<(
         s.rate_limit_left -= 1;
         return Err(api_error(429, fx::ERROR_429, &[("retry-after", "7")]));
     }
-    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
     match token {
         Some(t) if s.access_tokens.get(t) == Some(&true) => Ok(()),
-        _ => Err(api_error(401, fx::ERROR_401, &[("www-authenticate", "Bearer realm=\"https://accounts.google.com/\", error=invalid_token")])),
+        _ => Err(api_error(
+            401,
+            fx::ERROR_401,
+            &[(
+                "www-authenticate",
+                "Bearer realm=\"https://accounts.google.com/\", error=invalid_token",
+            )],
+        )),
     }
 }
 
@@ -315,34 +474,70 @@ async fn token(State(st): State<Shared>, body: Bytes) -> Response {
         .map(|(k, v)| (url_decode(k), url_decode(v)))
         .collect();
     let mut s = st.lock().unwrap();
+    if let Some((status, error)) = s.next_token_error.take() {
+        return json_response(
+            status,
+            json!({"error": error, "error_description": "Simulated refusal"}).to_string(),
+        );
+    }
     let get = |k: &str| form.get(k).cloned().unwrap_or_default();
     if get("client_id") != s.cfg.client_id || get("client_secret") != s.cfg.client_secret {
-        return api_error(401, fx::ERROR_TOKEN_BAD_CLIENT, &[("www-authenticate", "Bearer realm=\"https://accounts.google.com/\"")]);
+        return api_error(
+            401,
+            fx::ERROR_TOKEN_BAD_CLIENT,
+            &[(
+                "www-authenticate",
+                "Bearer realm=\"https://accounts.google.com/\"",
+            )],
+        );
     }
     match get("grant_type").as_str() {
         "authorization_code" => {
-            if !s.codes.remove(&get("code")) {
+            let code = get("code");
+            if !s.codes.remove(&code) {
                 return json_response(400, fx::ERROR_TOKEN_BAD_CODE.into());
             }
             s.counter += 1;
-            let (access, refresh) = (format!("ya29.fake-access-{}", s.counter), format!("1//fake-refresh-{}", s.counter));
+            let (access, refresh) = (
+                format!("ya29.fake-access-{}", s.counter),
+                format!("1//fake-refresh-{}", s.counter),
+            );
             s.access_tokens.insert(access.clone(), true);
             s.refresh_tokens.insert(refresh.clone(), false);
             s.token_families.insert(access.clone(), refresh.clone());
-            json_response(200, fill(fx::TOKEN_AUTHORIZATION_CODE, &[("ACCESS_TOKEN", &access), ("REFRESH_TOKEN", &refresh)]))
+            s.code_refresh.insert(code, refresh.clone());
+            let mut body: Value = serde_json::from_str(&fill(
+                fx::TOKEN_AUTHORIZATION_CODE,
+                &[("ACCESS_TOKEN", &access), ("REFRESH_TOKEN", &refresh)],
+            ))
+            .unwrap();
+            if let Some(scope) = &s.token_scope {
+                body["scope"] = json!(scope);
+            }
+            json_response(200, body.to_string())
         }
         "refresh_token" => match s.refresh_tokens.get(&get("refresh_token")) {
             Some(false) => {
                 s.counter += 1;
                 let access = format!("ya29.fake-access-{}", s.counter);
                 s.access_tokens.insert(access.clone(), true);
-                s.token_families.insert(access.clone(), get("refresh_token"));
-                json_response(200, fill(fx::TOKEN_REFRESH, &[("ACCESS_TOKEN", &access)]))
+                s.token_families
+                    .insert(access.clone(), get("refresh_token"));
+                let mut body: Value =
+                    serde_json::from_str(&fill(fx::TOKEN_REFRESH, &[("ACCESS_TOKEN", &access)]))
+                        .unwrap();
+                if let Some(scope) = &s.token_scope {
+                    body["scope"] = json!(scope);
+                }
+                json_response(200, body.to_string())
             }
             Some(true) => json_response(400, fx::ERROR_TOKEN_REVOKED.into()),
             None => json_response(400, fx::ERROR_TOKEN_BAD_CODE.into()),
         },
-        other => json_response(400, fill(fx::ERROR_UNSUPPORTED_GRANT, &[("GRANT_TYPE", other)])),
+        other => json_response(
+            400,
+            fill(fx::ERROR_UNSUPPORTED_GRANT, &[("GRANT_TYPE", other)]),
+        ),
     }
 }
 
@@ -352,7 +547,9 @@ fn url_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+            if let Ok(v) =
+                u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16)
+            {
                 out.push(v);
                 i += 3;
                 continue;
@@ -375,15 +572,32 @@ async fn profile(State(st): State<Shared>, h: HeaderMap) -> Response {
     )
 }
 
-async fn list_messages(State(st): State<Shared>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+async fn list_messages(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
     guarded!(st, "GET", "/gmail/v1/users/me/messages", h);
     let s = st.lock().unwrap();
-    let max: usize = q.get("maxResults").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let max: usize = q
+        .get("maxResults")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
     let start: usize = q.get("pageToken").and_then(|v| v.parse().ok()).unwrap_or(0);
     let label = q.get("labelIds");
     // Newest first, like Gmail.
-    let all: Vec<&GMessage> = s.messages.iter().rev().filter(|m| label.is_none_or(|l| m.labels.contains(l))).collect();
-    let page: Vec<Value> = all.iter().skip(start).take(max).map(|m| json!({"id": m.id, "threadId": m.thread_id})).collect();
+    let all: Vec<&GMessage> = s
+        .messages
+        .iter()
+        .rev()
+        .filter(|m| label.is_none_or(|l| m.labels.contains(l)))
+        .collect();
+    let page: Vec<Value> = all
+        .iter()
+        .skip(start)
+        .take(max)
+        .map(|m| json!({"id": m.id, "threadId": m.thread_id}))
+        .collect();
     let mut body = json!({"resultSizeEstimate": all.len()});
     if !page.is_empty() {
         body["messages"] = Value::Array(page);
@@ -394,7 +608,12 @@ async fn list_messages(State(st): State<Shared>, h: HeaderMap, Query(q): Query<H
     json_response(200, body.to_string())
 }
 
-async fn get_message(State(st): State<Shared>, h: HeaderMap, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> Response {
+async fn get_message(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
     guarded!(st, "GET", "/gmail/v1/users/me/messages/{id}", h);
     let s = st.lock().unwrap();
     let Some(m) = s.messages.iter().find(|m| m.id == id) else {
@@ -416,10 +635,27 @@ fn message_json(m: &GMessage, format: &str, history_id: u64) -> Value {
             headers.push((k.trim().into(), v.trim().into()));
         }
     }
-    let ctype = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map(|(_, v)| v.clone()).unwrap_or_else(|| "text/plain".into());
-    let header_json: Vec<Value> = headers.iter().map(|(k, v)| json!({"name": k, "value": v})).collect();
-    let text_body = if ctype.starts_with("multipart/") { first_text_part(&ctype, body) } else { body.to_string() };
-    let snippet: String = text_body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(100).collect();
+    let ctype = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.clone())
+        .unwrap_or_else(|| "text/plain".into());
+    let header_json: Vec<Value> = headers
+        .iter()
+        .map(|(k, v)| json!({"name": k, "value": v}))
+        .collect();
+    let text_body = if ctype.starts_with("multipart/") {
+        first_text_part(&ctype, body)
+    } else {
+        body.to_string()
+    };
+    let snippet: String = text_body
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(100)
+        .collect();
     let mut out = json!({
         "id": m.id, "threadId": m.thread_id, "labelIds": m.labels,
         "snippet": snippet, "sizeEstimate": m.raw.len(),
@@ -455,11 +691,22 @@ fn message_json(m: &GMessage, format: &str, history_id: u64) -> Value {
 }
 
 fn mime_of(content_type: &str) -> String {
-    content_type.split(';').next().unwrap_or("text/plain").trim().to_string()
+    content_type
+        .split(';')
+        .next()
+        .unwrap_or("text/plain")
+        .trim()
+        .to_string()
 }
 
 fn split_parts(ctype: &str, body: &str) -> Vec<(String, String)> {
-    let Some(boundary) = ctype.split("boundary=").nth(1).map(|b| b.trim_matches(['"', ' ', ';'])) else { return vec![] };
+    let Some(boundary) = ctype
+        .split("boundary=")
+        .nth(1)
+        .map(|b| b.trim_matches(['"', ' ', ';']))
+    else {
+        return vec![];
+    };
     let marker = format!("--{boundary}");
     body.split(&marker)
         .skip(1)
@@ -467,17 +714,28 @@ fn split_parts(ctype: &str, body: &str) -> Vec<(String, String)> {
         .filter_map(|p| {
             let p = p.trim_start_matches("\r\n");
             let (ph, pb) = p.split_once("\r\n\r\n")?;
-            let ct = ph.lines().find_map(|l| l.strip_prefix("Content-Type: "))?.to_string();
+            let ct = ph
+                .lines()
+                .find_map(|l| l.strip_prefix("Content-Type: "))?
+                .to_string();
             Some((ct, pb.trim_end_matches("\r\n").to_string()))
         })
         .collect()
 }
 
 fn first_text_part(ctype: &str, body: &str) -> String {
-    split_parts(ctype, body).into_iter().find(|(c, _)| c.starts_with("text/plain")).map(|(_, b)| b).unwrap_or_default()
+    split_parts(ctype, body)
+        .into_iter()
+        .find(|(c, _)| c.starts_with("text/plain"))
+        .map(|(_, b)| b)
+        .unwrap_or_default()
 }
 
-async fn history(State(st): State<Shared>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+async fn history(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
     guarded!(st, "GET", "/gmail/v1/users/me/history", h);
     let s = st.lock().unwrap();
     let Some(start) = q.get("startHistoryId").and_then(|v| v.parse::<u64>().ok()) else {
@@ -489,13 +747,27 @@ async fn history(State(st): State<Shared>, h: HeaderMap, Query(q): Query<HashMap
     let mut records: Vec<Value> = Vec::new();
     for (hid, change) in s.changes.iter().filter(|(hid, _)| *hid > start) {
         let msg_ref = |id: &str| {
-            let labels = s.messages.iter().find(|m| m.id == id).map(|m| m.labels.clone()).unwrap_or_default();
+            let labels = s
+                .messages
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| m.labels.clone())
+                .unwrap_or_default();
             json!({"id": id, "threadId": id, "labelIds": labels})
         };
         let rec = match change {
-            Change::Added(id) => json!({"id": hid.to_string(), "messages": [{"id": id, "threadId": id}], "messagesAdded": [{"message": msg_ref(id)}]}),
-            Change::Deleted(id) => json!({"id": hid.to_string(), "messages": [{"id": id, "threadId": id}], "messagesDeleted": [{"message": {"id": id, "threadId": id}}]}),
-            Change::LabelsAdded(id, l) => json!({"id": hid.to_string(), "messages": [{"id": id, "threadId": id}], "labelsAdded": [{"message": msg_ref(id), "labelIds": l}]}),
+            Change::Added(id) => {
+                json!({"id": hid.to_string(), "messages": [{"id": id, "threadId": id}], "messagesAdded": [{"message": msg_ref(id)}]})
+            }
+            Change::Deleted(id) => {
+                json!({"id": hid.to_string(), "messages": [{"id": id, "threadId": id}], "messagesDeleted": [{"message": {"id": id, "threadId": id}}]})
+            }
+            Change::LabelsAdded(id, l) => {
+                json!({"id": hid.to_string(), "messages": [{"id": id, "threadId": id}], "labelsAdded": [{"message": msg_ref(id), "labelIds": l}]})
+            }
+            Change::LabelsRemoved(id, l) => {
+                json!({"id": hid.to_string(), "messages": [{"id": id, "threadId": id}], "labelsRemoved": [{"message": msg_ref(id), "labelIds": l}]})
+            }
         };
         records.push(rec);
     }
@@ -512,12 +784,19 @@ async fn send(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
     let raw = parsed
         .as_ref()
         .and_then(|v| v.get("raw")?.as_str())
-        .and_then(|r| URL_SAFE_NO_PAD.decode(r.trim_end_matches('=')).ok().or_else(|| STANDARD.decode(r).ok()))
+        .and_then(|r| {
+            URL_SAFE_NO_PAD
+                .decode(r.trim_end_matches('='))
+                .ok()
+                .or_else(|| STANDARD.decode(r).ok())
+        })
         .and_then(|b| String::from_utf8(b).ok());
     let Some(raw) = raw else {
         return json_response(400, fx::ERROR_400_INVALID_RAW.into());
     };
-    let thread = parsed.as_ref().and_then(|v| v.get("threadId")?.as_str().map(String::from));
+    let thread = parsed
+        .as_ref()
+        .and_then(|v| v.get("threadId")?.as_str().map(String::from));
     let mut s = st.lock().unwrap();
     s.counter += 1;
     let id = format!("18c3f2a1b4d5e{:03x}", 0x6f7 + s.counter);
@@ -526,9 +805,193 @@ async fn send(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
     let hid = s.history_id;
     s.changes.push((hid, Change::Added(id.clone())));
     let internal_ms = 1_772_442_900_000 + s.counter * 60_000;
-    s.messages.push(GMessage { id: id.clone(), thread_id: thread.clone(), labels: vec!["SENT".into()], raw: raw.clone(), internal_ms });
+    s.messages.push(GMessage {
+        id: id.clone(),
+        thread_id: thread.clone(),
+        labels: vec!["SENT".into()],
+        raw: raw.clone(),
+        internal_ms,
+    });
     s.sent.push(raw);
-    json_response(200, json!({"id": id, "threadId": thread, "labelIds": ["SENT"]}).to_string())
+    s.sent_threads.push(thread.clone());
+    json_response(
+        200,
+        json!({"id": id, "threadId": thread, "labelIds": ["SENT"]}).to_string(),
+    )
+}
+
+const SYSTEM_LABELS: &[&str] = &[
+    "INBOX",
+    "SENT",
+    "DRAFT",
+    "TRASH",
+    "SPAM",
+    "UNREAD",
+    "STARRED",
+    "IMPORTANT",
+];
+
+/// Applies label changes to one message and records them for history. Returns false when the
+/// message does not exist.
+fn apply_labels(s: &mut State_, id: &str, add: &[String], remove: &[String]) -> bool {
+    let Some(m) = s.messages.iter_mut().find(|m| m.id == id) else {
+        return false;
+    };
+    let added: Vec<String> = add
+        .iter()
+        .filter(|l| !m.labels.contains(l))
+        .cloned()
+        .collect();
+    let removed: Vec<String> = remove
+        .iter()
+        .filter(|l| m.labels.contains(l))
+        .cloned()
+        .collect();
+    m.labels.retain(|l| !removed.contains(l));
+    m.labels.extend(added.iter().cloned());
+    if !added.is_empty() {
+        s.history_id += 1;
+        let hid = s.history_id;
+        s.changes.push((hid, Change::LabelsAdded(id.into(), added)));
+    }
+    if !removed.is_empty() {
+        s.history_id += 1;
+        let hid = s.history_id;
+        s.changes
+            .push((hid, Change::LabelsRemoved(id.into(), removed)));
+    }
+    true
+}
+
+fn string_list(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+async fn modify_message(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    guarded!(st, "POST", "/gmail/v1/users/me/messages/{id}/modify", h);
+    let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let (add, remove) = (
+        string_list(&input, "addLabelIds"),
+        string_list(&input, "removeLabelIds"),
+    );
+    let mut s = st.lock().unwrap();
+    if !apply_labels(&mut s, &id, &add, &remove) {
+        return json_response(404, fx::ERROR_404.into());
+    }
+    let m = s.messages.iter().find(|m| m.id == id).unwrap();
+    json_response(
+        200,
+        json!({"id": m.id, "threadId": m.thread_id, "labelIds": m.labels}).to_string(),
+    )
+}
+
+async fn batch_modify(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
+    guarded!(st, "POST", "/gmail/v1/users/me/messages/batchModify", h);
+    let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let ids = string_list(&input, "ids");
+    if ids.is_empty() {
+        return api_error(400, fx::ERROR_400_INVALID_RAW, &[]);
+    }
+    let (add, remove) = (
+        string_list(&input, "addLabelIds"),
+        string_list(&input, "removeLabelIds"),
+    );
+    let mut s = st.lock().unwrap();
+    for id in &ids {
+        apply_labels(&mut s, id, &add, &remove);
+    }
+    // Google answers an empty body with 200.
+    json_response(200, String::new())
+}
+
+async fn trash_message(State(st): State<Shared>, h: HeaderMap, Path(id): Path<String>) -> Response {
+    guarded!(st, "POST", "/gmail/v1/users/me/messages/{id}/trash", h);
+    let mut s = st.lock().unwrap();
+    if !apply_labels(&mut s, &id, &["TRASH".into()], &["INBOX".into()]) {
+        return json_response(404, fx::ERROR_404.into());
+    }
+    let m = s.messages.iter().find(|m| m.id == id).unwrap();
+    json_response(
+        200,
+        json!({"id": m.id, "threadId": m.thread_id, "labelIds": m.labels}).to_string(),
+    )
+}
+
+fn forbidden_delete() -> Response {
+    json_response(
+        403,
+        json!({"error":{"code":403,"message":"Insufficient Permission","errors":[{"message":"Insufficient Permission","domain":"global","reason":"insufficientPermissions"}],"status":"PERMISSION_DENIED"}}).to_string(),
+    )
+}
+
+/// Permanent delete is never allowed. The stand-in records the ids so a test sees any attempt.
+async fn delete_message(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    guarded!(st, "DELETE", "/gmail/v1/users/me/messages/{id}", h);
+    st.lock().unwrap().refused_deletes.push(id);
+    forbidden_delete()
+}
+
+async fn batch_delete(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
+    guarded!(st, "POST", "/gmail/v1/users/me/messages/batchDelete", h);
+    let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    st.lock()
+        .unwrap()
+        .refused_deletes
+        .extend(string_list(&input, "ids"));
+    forbidden_delete()
+}
+
+async fn list_labels(State(st): State<Shared>, h: HeaderMap) -> Response {
+    guarded!(st, "GET", "/gmail/v1/users/me/labels", h);
+    let s = st.lock().unwrap();
+    let mut labels: Vec<Value> = SYSTEM_LABELS
+        .iter()
+        .map(|l| json!({"id": l, "name": l, "type": "system"}))
+        .collect();
+    labels.extend(
+        s.labels
+            .iter()
+            .map(|(id, name)| json!({"id": id, "name": name, "type": "user"})),
+    );
+    json_response(200, json!({"labels": labels}).to_string())
+}
+
+async fn create_label(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
+    guarded!(st, "POST", "/gmail/v1/users/me/labels", h);
+    let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let Some(name) = input["name"].as_str().filter(|n| !n.is_empty()) else {
+        return api_error(400, fx::ERROR_400_INVALID_RAW, &[]);
+    };
+    let mut s = st.lock().unwrap();
+    if SYSTEM_LABELS.contains(&name) || s.labels.iter().any(|(_, n)| n == name) {
+        return json_response(
+            409,
+            json!({"error":{"code":409,"message":"Label name exists or conflicts","status":"ALREADY_EXISTS"}}).to_string(),
+        );
+    }
+    s.counter += 1;
+    let id = format!("Label_{}", s.counter);
+    s.labels.push((id.clone(), name.to_string()));
+    json_response(
+        200,
+        json!({"id": id, "name": name, "type": "user", "messageListVisibility": "show", "labelListVisibility": "labelShow"}).to_string(),
+    )
 }
 
 async fn create_draft(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
@@ -551,7 +1014,8 @@ async fn create_draft(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Re
     let thread = thread.unwrap_or_else(|| message_id.clone());
     json_response(
         200,
-        json!({"id": id, "message": {"id": message_id, "threadId": thread, "labelIds": ["DRAFT"]}}).to_string(),
+        json!({"id": id, "message": {"id": message_id, "threadId": thread, "labelIds": ["DRAFT"]}})
+            .to_string(),
     )
 }
 
@@ -559,16 +1023,31 @@ async fn create_draft(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Re
 async fn free_busy(State(st): State<Shared>, h: HeaderMap, body: Bytes) -> Response {
     guarded!(st, "POST", "/calendar/v3/freeBusy", h);
     let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    let (min, max) = (input["timeMin"].as_str().unwrap_or(""), input["timeMax"].as_str().unwrap_or(""));
-    let id = input["items"][0]["id"].as_str().unwrap_or("primary").to_string();
+    let (min, max) = (
+        input["timeMin"].as_str().unwrap_or(""),
+        input["timeMax"].as_str().unwrap_or(""),
+    );
+    let id = input["items"][0]["id"]
+        .as_str()
+        .unwrap_or("primary")
+        .to_string();
     let s = st.lock().unwrap();
     let busy: Vec<Value> = s
         .events
         .iter()
         .filter_map(|e| {
-            let (a, b) = (e["start"]["dateTime"].as_str()?, e["end"]["dateTime"].as_str()?);
-            let (pa, pb) = (chrono::DateTime::parse_from_rfc3339(a).ok()?, chrono::DateTime::parse_from_rfc3339(b).ok()?);
-            let (lo, hi) = (chrono::DateTime::parse_from_rfc3339(min).ok()?, chrono::DateTime::parse_from_rfc3339(max).ok()?);
+            let (a, b) = (
+                e["start"]["dateTime"].as_str()?,
+                e["end"]["dateTime"].as_str()?,
+            );
+            let (pa, pb) = (
+                chrono::DateTime::parse_from_rfc3339(a).ok()?,
+                chrono::DateTime::parse_from_rfc3339(b).ok()?,
+            );
+            let (lo, hi) = (
+                chrono::DateTime::parse_from_rfc3339(min).ok()?,
+                chrono::DateTime::parse_from_rfc3339(max).ok()?,
+            );
             (pa < hi && pb > lo).then(|| json!({"start": a, "end": b}))
         })
         .collect();
@@ -586,10 +1065,18 @@ async fn calendar_list(State(st): State<Shared>, h: HeaderMap) -> Response {
     json_response(200, fx::CALENDAR_LIST.replace("bob@example.com", &email))
 }
 
-async fn list_events(State(st): State<Shared>, h: HeaderMap, Path(_cal): Path<String>, Query(q): Query<HashMap<String, String>>) -> Response {
+async fn list_events(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path(_cal): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
     guarded!(st, "GET", "/calendar/v3/calendars/{cal}/events", h);
     let s = st.lock().unwrap();
-    let max: usize = q.get("maxResults").and_then(|v| v.parse().ok()).unwrap_or(250);
+    let max: usize = q
+        .get("maxResults")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(250);
     let start: usize = q.get("pageToken").and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut body: Value = serde_json::from_str(fx::CALENDAR_EVENTS_LIST).unwrap();
     body["summary"] = json!(s.cfg.email);
@@ -602,7 +1089,13 @@ async fn list_events(State(st): State<Shared>, h: HeaderMap, Path(_cal): Path<St
     json_response(200, body.to_string())
 }
 
-async fn insert_event(State(st): State<Shared>, h: HeaderMap, Path(_cal): Path<String>, body: Bytes) -> Response {
+async fn insert_event(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path(_cal): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
     guarded!(st, "POST", "/calendar/v3/calendars/{cal}/events", h);
     let Ok(input) = serde_json::from_slice::<Value>(&body) else {
         return json_response(400, fx::ERROR_400_INVALID_RAW.into());
@@ -619,12 +1112,24 @@ async fn insert_event(State(st): State<Shared>, h: HeaderMap, Path(_cal): Path<S
     let id = format!("fakeevent{:04}", s.counter);
     ev["id"] = json!(id);
     ev["iCalUID"] = json!(format!("{id}@google.com"));
-    ev["htmlLink"] = json!(format!("https://www.google.com/calendar/event?eid={}", URL_SAFE_NO_PAD.encode(&id)));
+    ev["htmlLink"] = json!(format!(
+        "https://www.google.com/calendar/event?eid={}",
+        URL_SAFE_NO_PAD.encode(&id)
+    ));
     ev["creator"]["email"] = json!(s.cfg.email);
     ev["organizer"]["email"] = json!(s.cfg.email);
     for (k, v) in input.as_object().cloned().unwrap_or_default() {
         ev[k] = v;
     }
+    if input["attendees"].is_array() {
+        let me = s.cfg.email.clone();
+        ev["attendees"] = with_organizer(&input["attendees"], &me);
+    }
+    let logged_id = ev["id"].as_str().unwrap_or(&id).to_string();
+    s.send_updates.push(format!(
+        "POST {logged_id} {}",
+        q.get("sendUpdates").map_or("", String::as_str)
+    ));
     // The inserting sign-in owns the event, so events.get can tell accounts apart.
     let chosen = input["id"].as_str().map(String::from);
     let family = h
@@ -642,7 +1147,11 @@ async fn insert_event(State(st): State<Shared>, h: HeaderMap, Path(_cal): Path<S
 /// One event by id, as Google's events.get. A deleted id answers gone; an id from another
 /// connected account reads as absent, because the stand-in's one calendar otherwise cannot
 /// show what a second person's own calendar would look like.
-async fn get_event(State(st): State<Shared>, h: HeaderMap, Path((_cal, id)): Path<(String, String)>) -> Response {
+async fn get_event(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path((_cal, id)): Path<(String, String)>,
+) -> Response {
     guarded!(st, "GET", "/calendar/v3/calendars/{cal}/events/{id}", h);
     let s = st.lock().unwrap();
     if s.deleted_events.contains(&id) {
@@ -664,25 +1173,65 @@ async fn get_event(State(st): State<Shared>, h: HeaderMap, Path((_cal, id)): Pat
     json_response(200, ev.to_string())
 }
 
-async fn patch_event(State(st): State<Shared>, h: HeaderMap, Path((_cal, id)): Path<(String, String)>, body: Bytes) -> Response {
+async fn patch_event(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path((_cal, id)): Path<(String, String)>,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
     guarded!(st, "PATCH", "/calendar/v3/calendars/{cal}/events/{id}", h);
     let mut s = st.lock().unwrap();
     if s.deleted_events.contains(&id) {
         return json_response(410, fx::ERROR_410_DELETED.into());
     }
+    let me = s.cfg.email.clone();
+    let logged = format!(
+        "PATCH {id} {}",
+        q.get("sendUpdates").map_or("", String::as_str)
+    );
     let input: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let Some(ev) = s.events.iter_mut().find(|e| e["id"] == id.as_str()) else {
         return json_response(404, fx::ERROR_404.into());
     };
-    for (k, v) in input.as_object().cloned().unwrap_or_default() {
-        ev[k] = v;
+    let guest = ev["organizer"]["email"].as_str().is_some_and(|o| o != me);
+    let fields = input.as_object().cloned().unwrap_or_default();
+    if guest {
+        // A guest may change only their own answer, as Google enforces.
+        if fields.keys().any(|k| k != "attendees") {
+            return json_response(403, json!({"error":{"code":403,"message":"Forbidden for non-organizer","errors":[{"domain":"calendar","reason":"forbiddenForNonOrganizer","message":"Forbidden for non-organizer"}]}}).to_string());
+        }
+        let answer = input["attendees"]
+            .as_array()
+            .and_then(|a| a.iter().find(|g| g["email"] == me.as_str()))
+            .and_then(|g| g["responseStatus"].as_str().map(String::from));
+        if let (Some(answer), Some(list)) = (answer, ev["attendees"].as_array_mut()) {
+            if let Some(g) = list.iter_mut().find(|g| g["email"] == me.as_str()) {
+                g["responseStatus"] = json!(answer);
+            }
+        }
+    } else {
+        for (k, v) in fields {
+            if k == "attendees" {
+                ev[k] = with_organizer(&v, &me);
+            } else {
+                ev[k] = v;
+            }
+        }
     }
     let seq = ev["sequence"].as_i64().unwrap_or(0) + 1;
     ev["sequence"] = json!(seq);
-    json_response(200, ev.to_string())
+    let body = ev.to_string();
+    s.send_updates.push(logged);
+    json_response(200, body)
 }
 
-async fn delete_event(State(st): State<Shared>, h: HeaderMap, Path((_cal, id)): Path<(String, String)>) -> Response {
+async fn delete_event(
+    State(st): State<Shared>,
+    h: HeaderMap,
+    Path((_cal, id)): Path<(String, String)>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
     guarded!(st, "DELETE", "/calendar/v3/calendars/{cal}/events/{id}", h);
     let mut s = st.lock().unwrap();
     if s.deleted_events.contains(&id) {
@@ -693,6 +1242,39 @@ async fn delete_event(State(st): State<Shared>, h: HeaderMap, Path((_cal, id)): 
     if s.events.len() == before {
         return json_response(404, fx::ERROR_404.into());
     }
+    s.send_updates.push(format!(
+        "DELETE {id} {}",
+        q.get("sendUpdates").map_or("", String::as_str)
+    ));
     s.deleted_events.insert(id);
     StatusCode::NO_CONTENT.into_response()
+}
+
+/// Guest list as Google stores it. Every guest answers "needsAction" until they reply, and the
+/// organiser is listed as a guest who accepted once anyone else is invited.
+fn with_organizer(sent: &Value, organizer: &str) -> Value {
+    let mut out: Vec<Value> = sent
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|mut g| {
+            if g["email"] == organizer {
+                g["organizer"] = json!(true);
+                g["self"] = json!(true);
+            }
+            if g["responseStatus"].is_null() {
+                let own = g["email"] == organizer;
+                g["responseStatus"] = json!(if own { "accepted" } else { "needsAction" });
+            }
+            g
+        })
+        .collect();
+    if !out.is_empty() && !out.iter().any(|g| g["email"] == organizer) {
+        out.insert(
+            0,
+            json!({"email": organizer, "organizer": true, "self": true, "responseStatus": "accepted"}),
+        );
+    }
+    Value::Array(out)
 }

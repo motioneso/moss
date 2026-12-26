@@ -140,10 +140,10 @@ jobs:
           done
           # Module server tests live under rust-spike/module-host/tests, and the
           # shared server code in rust-spike/network, rust-spike/shell/app and
-          # rust-spike/module-host/src serves all of them. Map those paths to the
+          # rust-spike/module-host/src and bundled-db serve all of them. Map those paths to the
           # modules whose server jobs prove them, so a shared server change
           # cannot skip every server job on a pull request again.
-          if grep -qE '^(rust-spike/network/|rust-spike/shell/app/|rust-spike/module-host/src/)' files.txt; then
+          if grep -qE '^(rust-spike/network/|rust-spike/shell/app/|rust-spike/module-host/src/|rust-spike/bundled-db/)' files.txt; then
             touched="$touched calendar commitments finance goals meals notes web-research wellness"
           fi
           for pair in calendar_server:calendar commitments_server:commitments finance_server:finance finance_plaid_live:finance goals_server:goals meals_server:meals web_research_server:web-research wellness_server:wellness; do
@@ -248,6 +248,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: pnpm verify:static
+
+      # Format only. Compiling Rust stays with the rust-modules gates.
+      - name: Check Rust formatting
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt
+          bash scripts/check-rust.sh --fmt-only
 
   unit:
     name: Verify unit tests (${{ matrix.shard }}/2)

@@ -15,6 +15,7 @@ const ignoredDirectories = new Set([
   "Jarvis Design System",
   "node_modules",
   "playwright-report",
+  "target",
   "test-results"
 ]);
 // Generated lockfiles are not hand-maintained source.
@@ -46,7 +47,9 @@ const exemptFiles = new Set<string>([
   // reads one file per module.
   "modules/finance/moss.module.json",
   // The Tasks wire manifest now includes its required native-bundle lifecycle alongside tool schemas.
-  "modules/tasks/moss.module.json"
+  "modules/tasks/moss.module.json",
+  // The Phase 8 job dispositions are a data table with one entry per job; length follows the job list.
+  "rust-spike/cutover/parity/phase8-job-dispositions.json"
 ]);
 const checkedExtensions = new Set([
   ".css",

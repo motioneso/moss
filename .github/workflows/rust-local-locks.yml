@@ -10,6 +10,7 @@ on:
       - "rust-spike/Cargo.lock"
       - "rust-spike/shell/Cargo.lock"
       - ".github/workflows/rust-local-locks.yml"
+  workflow_dispatch:
 # Superseded PR commits yield runners; other events get independent groups so
 # even pending main, nightly and manual runs cannot replace one another.
 concurrency:
@@ -85,7 +86,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./rust-spike/portability/proof/windows-child.ps1 -BuildReport '.rust-locks/layout-build.jsonl' -TestTarget bundled_db -Filter 'supervisor_lock::tests' -ExpectedSummary 'test result: ok\. 7 passed; 0 failed; 0 ignored'
+          ./rust-spike/portability/proof/windows-child.ps1 -BuildReport '.rust-locks/layout-build.jsonl' -TestTarget bundled_db -Filter 'supervisor_lock::tests' -ExpectedSummary 'test result: ok\. 9 passed; 0 failed; 0 ignored'
+      - name: Exercise Windows stop requests made at the same moment
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./rust-spike/portability/proof/windows-child.ps1 -BuildReport '.rust-locks/layout-build.jsonl' -TestTarget bundled_db -Filter 'stop_request::tests' -ExpectedSummary 'test result: ok\. 2 passed; 0 failed; 0 ignored'
       - name: Check canonical Windows layout negative controls
         if: runner.os == 'Windows'
         shell: pwsh

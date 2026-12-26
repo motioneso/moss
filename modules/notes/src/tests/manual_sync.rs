@@ -171,8 +171,16 @@ fn scheduled_tick_requests_a_checkpoint_only_when_a_folder_is_linked() {
         fail: None,
         writes: RefCell::new(vec![]),
     };
-    let out = handle(&linked, "job", r#"{"queue":"notes.sync-tick","parameters":{}}"#).unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"checkpointId":ID}));
+    let out = handle(
+        &linked,
+        "job",
+        r#"{"queue":"notes.sync-tick","parameters":{}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&out).unwrap(),
+        json!({"checkpointId":ID})
+    );
     assert_eq!(linked.writes.borrow().len(), 1);
 
     let unlinked = Services {
@@ -180,8 +188,16 @@ fn scheduled_tick_requests_a_checkpoint_only_when_a_folder_is_linked() {
         fail: None,
         writes: RefCell::new(vec![]),
     };
-    let out = handle(&unlinked, "job", r#"{"queue":"notes.sync-tick","parameters":{}}"#).unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"noOp":true}));
+    let out = handle(
+        &unlinked,
+        "job",
+        r#"{"queue":"notes.sync-tick","parameters":{}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&out).unwrap(),
+        json!({"noOp":true})
+    );
     assert!(unlinked.writes.borrow().is_empty());
 }
 
@@ -256,14 +272,25 @@ fn tick_deletes_old_checkpoints_and_republishes_unfinished_ones() {
         }
     }
     let host = Maintenance(RefCell::new(vec![]));
-    let out = handle(&host, "job", r#"{"queue":"notes.sync-tick","parameters":{}}"#).unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"noOp":true}));
+    let out = handle(
+        &host,
+        "job",
+        r#"{"queue":"notes.sync-tick","parameters":{}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&out).unwrap(),
+        json!({"noOp":true})
+    );
     let calls = host.0.borrow();
     let delete = &calls[0];
     assert_eq!(delete["filter"]["column"], "created_at");
     assert_eq!(delete["filter"]["value"], "2026-11-08T12:00:00Z");
     // Only the unfinished checkpoint is published again, with its own identity.
-    let publishes: Vec<_> = calls.iter().filter(|c| c.get("idempotencyKey").is_some()).collect();
+    let publishes: Vec<_> = calls
+        .iter()
+        .filter(|c| c.get("idempotencyKey").is_some())
+        .collect();
     assert_eq!(publishes.len(), 1);
     assert_eq!(publishes[0]["idempotencyKey"], ID);
 }

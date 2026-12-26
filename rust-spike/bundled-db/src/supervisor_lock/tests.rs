@@ -14,6 +14,7 @@ fn child(root: &Path, mode: &str) -> Command {
             "--exact",
             "supervisor_lock::tests::subprocess",
             "--nocapture",
+            "--quiet",
         ])
         .env(ROOT, root)
         .env(MODE, mode)
@@ -122,6 +123,36 @@ fn canonical_lock_is_released_after_supervisor_process_death() {
         }
     };
     drop((guard, layout));
+}
+
+#[test]
+fn a_new_supervisor_drops_a_stop_request_meant_for_an_earlier_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let layout = Layout::create(&temp.path().join("install")).unwrap();
+    crate::stop_request::write(&layout.run, std::process::id() as i32).unwrap();
+    let guard = lock(&layout).unwrap();
+    assert!(!layout.run.join(crate::stop_request::NAME).exists());
+    drop(guard);
+}
+
+/// `status` and `stop` hold a shared lock for a moment while they look for a supervisor.
+#[test]
+fn a_passing_status_check_does_not_stop_a_supervisor_from_starting() {
+    let temp = tempfile::tempdir().unwrap();
+    let layout = Layout::create(&temp.path().join("install")).unwrap();
+    let reader = layout.open_supervisor_lock().unwrap();
+    assert!(portability::file_lock::try_shared(&reader).unwrap());
+    let done = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        drop(reader);
+    });
+    let guard = lock(&layout);
+    done.join().unwrap();
+    assert!(guard.is_ok(), "{}", guard.err().unwrap());
+    // A real supervisor is still refused at once.
+    let clock = Instant::now();
+    assert!(lock(&layout).is_err());
+    assert!(clock.elapsed() < Duration::from_millis(500));
 }
 
 #[cfg(windows)]
