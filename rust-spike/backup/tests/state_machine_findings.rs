@@ -5,9 +5,9 @@ use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
+use moss_backup::import;
 use moss_backup::ledger::{self, Entry};
 use moss_backup::settings::{self, Settings};
-use moss_backup::{import, ARCHIVE_SUFFIX};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -102,7 +102,9 @@ fn a_check_that_could_not_run_does_not_cost_the_only_verified_backup() {
     add_backup(root.path(), "good", 100 * DAY, true);
     add_newer(root.path());
     let archive = ledger::archive_path(root.path(), "good").unwrap();
-    assert!(archive.to_string_lossy().ends_with(ARCHIVE_SUFFIX));
+    assert!(archive
+        .to_string_lossy()
+        .ends_with(moss_backup::ARCHIVE_SUFFIX));
     let bytes = fs::read(&archive).unwrap();
 
     // A link to itself cannot be opened by anyone, root included.

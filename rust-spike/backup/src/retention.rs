@@ -1,6 +1,7 @@
 //! Which backups to keep: the newest of each of the last 7 days with a backup, the newest of
 //! each of the last 4 weeks with a backup, every pinned backup, the newest verified one, and the
-//! newest verified one whose last check did not fail.
+//! newest verified one whose last check did not fail. When each verified one has a failed check,
+//! all of them stay.
 
 use std::collections::BTreeSet;
 
@@ -46,8 +47,12 @@ pub fn keep(candidates: &[Candidate]) -> BTreeSet<String> {
         kept.insert(newest_verified.id.to_owned());
     }
     // A backup that failed its last check may not restore, so it cannot stand in for this one.
-    if let Some(newest_sound) = order.iter().find(|c| c.verified && !c.check_failed) {
-        kept.insert(newest_sound.id.to_owned());
+    match order.iter().find(|c| c.verified && !c.check_failed) {
+        Some(newest_sound) => {
+            kept.insert(newest_sound.id.to_owned());
+        }
+        // Any verified backup may then be the good one.
+        None => kept.extend(order.iter().filter(|c| c.verified).map(|c| c.id.to_owned())),
     }
     kept
 }
@@ -143,5 +148,26 @@ mod tests {
             "the newest without a failure stays"
         );
         assert!(!kept.contains(&names[0]));
+    }
+
+    #[test]
+    fn every_verified_backup_stays_when_each_has_a_failed_check() {
+        let names = ids(20);
+        let list: Vec<Candidate> = (0..20)
+            .map(|i| Candidate {
+                id: &names[i],
+                created_at: START + i as u64 * 8 * DAY,
+                pinned: false,
+                verified: i < 2,
+                check_failed: i < 2,
+            })
+            .collect();
+        let kept = keep(&list);
+        assert!(
+            kept.contains(&names[0]),
+            "the older one may be the good one"
+        );
+        assert!(kept.contains(&names[1]));
+        assert!(!kept.contains(&names[2]));
     }
 }

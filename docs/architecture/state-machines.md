@@ -541,7 +541,7 @@ Invariants:
 
 - One backup, restore or folder move runs at a time. Enforced by `backup-operation.lock`.
 - No program writes during a copy. Enforced by `write-fence.lock`, shared for writers, exclusive for the copy.
-- Pruning keeps 7 daily, 4 weekly, all pinned, the newest verified copy and the newest verified copy whose last check did not fail. Enforced by `retention.rs`.
+- Pruning keeps 7 daily, 4 weekly, all pinned, the newest verified copy and the newest verified copy whose last check did not fail. When each verified copy has a failed check, it keeps all of them. Enforced by `retention.rs`.
 - Every archive on disk has a ledger row. Not enforced.
 
 | From       | Event           | To              | Guard                                       | Where          |
