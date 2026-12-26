@@ -25,7 +25,7 @@ ENTRIES = [
         "kit-evening-planning",
     ]),
 ]
-ENTRIES.append(WEB / "src/notifications/notifications.css")
+ENTRIES.append(Path(__file__).with_name("notifications.css"))
 ENTRIES.append(ROOT / "rust-spike/module-ui/web/dialog.css")
 ALIASES = {"@moss/ui/styles.css": ROOT / "packages/ui/src/styles.css"}
 IMPORT = re.compile(r'@import\s+"([^"]+)";')

@@ -118,6 +118,16 @@ for (const width of WIDTHS) {
       const visits = visitsFor(await readRoutes(browser), area);
       expect(visits.length).toBeGreaterThan(0);
       const context = await browser.newContext({ viewport: { width, height: 1000 } });
+      // The shared styles name the web app's fonts and pictures from its root.
+      for (const folder of ["fonts", "textures"])
+        await context.route(`file:///${folder}/**`, (route) =>
+          route.fulfill({
+            path: path.join(
+              path.resolve("apps/web/public"),
+              new URL(route.request().url()).pathname
+            )
+          })
+        );
 
       for (const visit of visits) {
         await test.step(visit.name, async () => {
