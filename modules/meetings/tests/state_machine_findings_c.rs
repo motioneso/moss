@@ -128,21 +128,30 @@ impl Routes for Fake {
     }
 }
 
-/// One clip with words in it, so the meeting has a transcript.
-fn speak(f: &Fake, meeting: &str, grant: &str) {
+/// The upload of the clip at place `n`, one second long.
+fn clip(f: &Fake, meeting: &str, grant: &str, n: u32) -> Value {
     let pcm: Vec<u8> = (0..8000)
         .flat_map(|n| (((n % 100) as i16 - 50) * 100).to_le_bytes())
         .collect();
-    let (status, clip) = f.route(
-        "POST",
-        "/capture/audio",
-        &[],
-        json!({"meetingId": meeting, "grantId": grant, "requestKey": key(100), "generation": state(f)["generation"],
-            "epoch": 1, "sourceId": "mic", "sequence": 0, "startMs": 0, "endMs": 1000, "sampleRateHz": 8000,
-            "pcmBase64": base64_encode(&pcm)}),
-    );
-    assert_eq!(status, 200, "{clip}");
-    assert_eq!(clip["status"], "saved", "{clip}");
+    json!({"meetingId": meeting, "grantId": grant, "requestKey": key(100 + n), "generation": state(f)["generation"],
+        "epoch": 1, "sourceId": "mic", "sequence": n, "startMs": n * 1000, "endMs": (n + 1) * 1000,
+        "sampleRateHz": 8000, "pcmBase64": base64_encode(&pcm)})
+}
+
+/// One clip with words in it, so the meeting has a transcript.
+fn speak(f: &Fake, meeting: &str, grant: &str) {
+    let (status, saved) = f.route("POST", "/capture/audio", &[], clip(f, meeting, grant, 0));
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(saved["status"], "saved", "{saved}");
+}
+
+/// Ends the two hour limit after the first clip, as a long recording would.
+fn two_hours_pass(f: &Fake) {
+    edit_row(f, GRANTS, "expires_at", json!("2026-11-11T10:00:05Z"));
+}
+
+fn transcript_cutoff(f: &Fake) -> Value {
+    f.batches.borrow().last().unwrap().2["stopCutoffMs"].clone()
 }
 
 /// Moves the finalization deadline into the past.
@@ -304,13 +313,17 @@ fn a_recording_that_reaches_the_two_hour_limit_gets_its_summary_from_the_check_j
     let (f, meeting, grant) = live();
     let host = Summaries::new(&f);
     speak(&f, &meeting, &grant);
-    edit_row(&f, GRANTS, "expires_at", json!(PAST));
+    two_hours_pass(&f);
 
     host.check(&grant);
     assert_eq!(grant_status(&f), "revoked");
     assert_eq!(state(&f)["revocationReason"], "expired");
     minute_passes(&f);
     host.assert_summary_runs(&meeting);
+    assert!(
+        transcript_cutoff(&f).is_i64(),
+        "the transcript was not closed"
+    );
 }
 
 #[test]
@@ -318,12 +331,16 @@ fn a_recording_that_reaches_the_two_hour_limit_gets_its_summary_when_a_screen_se
     let (f, meeting, grant) = live();
     let host = Summaries::new(&f);
     speak(&f, &meeting, &grant);
-    edit_row(&f, GRANTS, "expires_at", json!(PAST));
+    two_hours_pass(&f);
 
     assert_eq!(read_status(&host, &meeting)["revocationReason"], "expired");
     host.check(&grant);
     minute_passes(&f);
     host.assert_summary_runs(&meeting);
+    assert!(
+        transcript_cutoff(&f).is_i64(),
+        "the transcript was not closed"
+    );
 }
 
 #[test]
@@ -383,4 +400,98 @@ fn an_expired_clip_leaves_a_gap_even_when_the_request_that_finds_it_is_refused()
     // Any later report would record the loss if the clip were still open.
     report(&f, &meeting, &grant, "recording", false);
     assert_eq!(state(&f)["gaps"].as_array().unwrap().len(), 1);
+}
+
+/// Stops a recording, then takes the Mac's permission away before its last minute is over.
+fn stopped_then_permission_lost<'a>(f: &'a Fake, meeting: &str, grant: &str) -> Summaries<'a> {
+    let host = Summaries::new(f);
+    speak(f, meeting, grant);
+    let generation = state(f)["generation"].clone();
+    assert_eq!(host.control(meeting, grant, "stop", &generation), 200);
+    f.capture.borrow_mut().recording = None;
+    host
+}
+
+#[test]
+fn a_stopped_recording_keeps_its_summary_when_a_screen_sees_the_mac_lost_access() {
+    let (f, meeting, grant) = live();
+    let host = stopped_then_permission_lost(&f, &meeting, &grant);
+
+    read_status(&host, &meeting);
+    assert_eq!(grant_status(&f), "revoked");
+    minute_passes(&f);
+    host.assert_summary_runs(&meeting);
+}
+
+#[test]
+fn a_stopped_recording_keeps_its_summary_when_the_mac_without_access_reports() {
+    let (f, meeting, grant) = live();
+    let host = stopped_then_permission_lost(&f, &meeting, &grant);
+
+    let (status, answer) = f.route(
+        "POST",
+        "/capture/status",
+        &[],
+        json!({"meetingId": meeting, "grantId": grant, "inventory": inventory(),
+            "observed": {"generation": state(&f)["generation"], "phase": "stopped"}}),
+    );
+    assert_ne!(status, 200, "{answer}");
+    assert_eq!(grant_status(&f), "revoked");
+    minute_passes(&f);
+    host.assert_summary_runs(&meeting);
+}
+
+/// While the speech service works on a third clip, the second one runs out of time and the
+/// transcript stops accepting text past the first.
+struct LateRefusal<'a>(&'a Fake);
+
+impl Host for LateRefusal<'_> {
+    fn call(&self, port: &str, operation: &str, resource: &str, p: Value) -> Result<Value> {
+        if port == "transcribe" && operation == "create" {
+            self.0
+                .tables
+                .borrow_mut()
+                .get_mut("app.meeting_capture_receipts")
+                .unwrap()
+                .iter_mut()
+                .find(|r| r["request_key"] == json!(key(101)))
+                .unwrap()["created_at"] = json!(PAST);
+            self.0.batches.borrow_mut().last_mut().unwrap().2["stopCutoffMs"] = json!(1000);
+        }
+        self.0.call(port, operation, resource, p)
+    }
+}
+
+#[test]
+fn a_refused_clip_does_not_erase_a_gap_recorded_while_it_was_processed() {
+    let (f, meeting, grant) = live();
+    speak(&f, &meeting, &grant);
+    let words = f.speech.borrow().clone();
+    *f.speech.borrow_mut() =
+        json!({"ok": false, "reason": "provider-timeout", "stage": "response", "retryable": true});
+    let (_, failed) = f.route("POST", "/capture/audio", &[], clip(&f, &meeting, &grant, 1));
+    assert_eq!(failed["retryable"], true, "{failed}");
+    *f.speech.borrow_mut() = words;
+
+    let response = moss_meetings_module::route(
+        &LateRefusal(&f),
+        RouteRequest {
+            method: "POST".into(),
+            path: "/capture/audio".into(),
+            params: Default::default(),
+            query: Default::default(),
+            body: clip(&f, &meeting, &grant, 2),
+        },
+    );
+    assert_eq!(
+        response.body["reason"], "transcript-conflict",
+        "{}",
+        response.body
+    );
+    assert_eq!(
+        state(&f)["gaps"][0]["id"],
+        key(101),
+        "{}",
+        state(&f)["gaps"]
+    );
 }

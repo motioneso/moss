@@ -74,6 +74,11 @@ pub fn keep_recording<H: Host + ?Sized>(
     state: &mut Value,
     at: DateTime<Utc>,
 ) -> Result<(), Stop> {
+    // A Stop already planned the summary, so losing the Mac afterwards must not cancel it.
+    if state["desired"] == "stopped" && !state["stopCutoffMs"].is_null() {
+        state["endedRecording"] = json!(true);
+        return Ok(());
+    }
     if grant["status"] != "active"
         || !matches!(state["desired"].as_str(), Some("recording" | "paused"))
     {

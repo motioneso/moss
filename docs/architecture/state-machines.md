@@ -1303,11 +1303,13 @@ Desired: `idle`, `recording`, `paused`, `stopped`, `revoked`.
 | `finalizing`         | Mac reports all clips sent                   | `complete`       | no open clip, current generation            | `capture_status.rs` `native_status`                                        |
 | `finalizing`         | 60 s pass and a status read or new start     | `complete`       | deadline passed                             | `capture_status.rs`, `capture_store.rs`                                    |
 | `approved`, `active` | permission lost, two hours over, Revoke      | `revoked`        | none                                        | `capture_maintenance.rs`, `capture_native.rs`                              |
+| `finalizing`         | permission lost                              | `revoked`        | the summary stays planned                   | `capture_native.rs`, `capture_status.rs`                                   |
 | `approved`, `active` | Mac opens a new connection                   | `revoked`        | plans no summary                            | `capture_store.rs` `revoke_open`                                           |
 | `approved`, `active` | browser reads status after the grant expired | `revoked`        | not stopped                                 | `capture_status.rs` `browser_status`                                       |
 
 When the two hour limit or a lost permission ends a recording in progress, `keep_recording` closes the
-transcript at that point and plans the automatic summary.
+transcript at that point and plans the automatic summary. A recording that was already stopped keeps the
+summary its Stop planned.
 
 A check job runs every 5 seconds per grant and queues the next one. Its key is the grant and a sequence
 number. The chain ends when the grant leaves `approved` or `active`. If one check is lost, the chain stops,
@@ -1813,8 +1815,8 @@ These run with the normal tests: `cargo test` in `modules/meetings/src` and
 | ------ | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | F-15-3 | A finished recording turned into "Recording session expired" two hours after it started      | Expiry ends only a recording in progress                                                              |
 | F-15-4 | A Mac reconnect revoked a stopped recording that was still finishing, so no summary was made | A reconnect leaves a stopped recording alone. Clips still unsent from the old connection stay refused |
-| F-15-5 | Audio could be lost without a gap in the recording                                           | The gap is saved together with the receipt                                                            |
-| F-15-9 | A recording ended by the limit or lost recording permission got no automatic summary         | `keep_recording` closes the transcript and plans the summary                                          |
+| F-15-5 | Audio could be lost without a gap in the recording                                           | The gap is saved together with the receipt, and a later failed clip rereads the grant before saving   |
+| F-15-9 | A recording ended by the limit or lost recording permission got no automatic summary         | `keep_recording` closes the transcript and plans the summary, and keeps one a Stop had planned        |
 | F-19-2 | Notes typed during a save were lost when another meeting opened                              | Unsaved notes are kept by meeting and saved after the reply                                           |
 | new    | Stop answered "unavailable" on the real database when the automatic summary was on           | The summary jobs use UUID keys. The stand-in host now refuses any other key                           |
 

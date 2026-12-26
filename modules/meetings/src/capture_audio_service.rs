@@ -284,6 +284,8 @@ fn settle_failure<H: Host + ?Sized>(
 ) -> Result<Value, Stop> {
     let at = now(host)?;
     let grant_id = grant["id"].as_str().unwrap_or_default();
+    // Filing the text may have saved gaps since this request read the grant.
+    let grant = &store::grant(host, grant_id)?.ok_or_else(native::denied_stop)?;
     let mut state = store::state(grant);
     receipts::reconcile_expired(host, grant, &mut state, at)?;
     let previous = receipts::receipt(host, grant_id, &clip.request_key, &clip.fingerprint)?;
