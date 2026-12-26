@@ -5,7 +5,7 @@ use moss_platform_contracts::{Actor, Error, Metadata, QueueSpec};
 use serde_json::Value;
 use std::{collections::BTreeMap, str::FromStr};
 use tokio::sync::Mutex;
-use tokio_postgres::{Client, NoTls, Transaction};
+use tokio_postgres::{Client, GenericClient, NoTls, Transaction};
 use uuid::Uuid;
 
 pub mod import;
@@ -356,8 +356,25 @@ async fn scope(tx: &Transaction<'_>, actor: Actor) -> Result<(), Error> {
     .map_err(database)?;
     Ok(())
 }
+/// Adds a job on a transaction the caller already opened, so the job and the caller's rows
+/// commit or roll back together. The caller has bound the actor to that transaction.
+pub async fn enqueue_in_transaction(
+    client: &Client,
+    spec: &QueueSpec,
+    actor: Actor,
+    payload: Value,
+    key: Uuid,
+    at: DateTime<Utc>,
+) -> Result<Option<Uuid>, Error> {
+    spec.validate()?;
+    let metadata = spec.parse_payload(payload)?;
+    if metadata.actor_user_id() != actor.user_id() {
+        return Err(Error::InvalidPayload);
+    }
+    insert(client, spec, &metadata, key, at).await
+}
 async fn insert(
-    tx: &Transaction<'_>,
+    tx: &(impl GenericClient + Sync),
     spec: &QueueSpec,
     payload: &Metadata,
     key: Uuid,
