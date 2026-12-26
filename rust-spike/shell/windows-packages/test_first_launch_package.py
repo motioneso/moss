@@ -28,7 +28,7 @@ class FirstLaunchConsoleTests(unittest.TestCase):
             "connect/src/provision.rs",
             "connect/src/notifier.rs",
             "connect/src/link.rs",
-            "connect/src/updates.rs",
+            "launcher/src/app_update.rs",
             "connect/src/disk.rs",
             "app/src/module_admin.rs",
         ]:
