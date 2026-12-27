@@ -29,6 +29,12 @@ Edge builds include the stable history below plus the user-facing changes alread
 the current edge image. This section is intentionally build-bundled so it never advertises a
 feature that is not present in the image you are running.
 
+### 2026-12-26
+
+#### Fixed
+
+- **OpenCode chats no longer stall.** Chats that use OpenCode no longer get stuck for minutes while the agent downloads packages. [PR #4872](https://github.com/motioneso/moss/pull/4872)
+
 ### 2026-12-05
 
 #### Fixed
