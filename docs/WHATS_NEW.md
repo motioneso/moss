@@ -35,6 +35,10 @@ feature that is not present in the image you are running.
 
 - **OpenCode chats no longer stall.** Chats that use OpenCode no longer get stuck for minutes while the agent downloads packages. [PR #4872](https://github.com/motioneso/moss/pull/4872)
 
+#### Changed
+
+- **A new look for Moss.** Moss has a bolder look that carries through every screen, from first setup to settings, with matching margins, titles, buttons and messages on desktop and phone. [PR #4857](https://github.com/motioneso/moss/pull/4857)
+
 ### 2026-12-05
 
 #### Fixed
