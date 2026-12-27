@@ -42,8 +42,8 @@ async function mount(theme) {
   };
   let source = readFileSync(new URL("./app.mjs", import.meta.url), "utf8");
   source = source.replace(
-    'import { moduleClient } from "./guest-bridge.mjs";',
-    "const moduleClient = () => globalThis.__tasksNames;"
+    'import { moduleClient, momentText } from "./guest-bridge.mjs";',
+    "const momentText = (stamp) => stamp; const moduleClient = () => globalThis.__tasksNames;"
   );
   source = source.replaceAll(
     /from "(\.\/.+?\.mjs)"/g,

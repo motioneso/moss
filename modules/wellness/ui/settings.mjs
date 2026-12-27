@@ -1,12 +1,10 @@
 /* global document */
 
 import { moduleClient } from "./guest-bridge.mjs";
-import { h, icon, button } from "./dom.mjs";
+import { h, button, loading } from "./dom.mjs";
 
-const LABEL = "Allow your assistant to read your wellness data";
-const DESCRIPTION =
-  "When on, your assistant can read your mood check-ins and medication adherence to reference them in briefings and answer questions about them. Counts only - never a medication list. Turn off anytime; your assistant will explain how to re-enable if asked.";
-const INFO = '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>';
+const LABEL = "Moss can read Wellness data";
+const DETAIL = "Moods, check-in notes and dose counts";
 
 /** Calls the Wellness routes and turns every failure into an error that carries its status. */
 export function wellnessApi(client) {
@@ -40,15 +38,6 @@ export function renderSettings(root, { api }) {
   let saveFailed = false;
   let run = 0;
 
-  const head = h(
-    "div",
-    { class: "pane__head" },
-    h("h1", { class: "pane__title" }, "Wellness"),
-    h("p", { class: "pane__desc" }, "What your assistant can read from your Wellness data.")
-  );
-  const body = h("div", {});
-  root.replaceChildren(head, body);
-
   async function load() {
     const mine = ++run;
     try {
@@ -78,102 +67,72 @@ export function renderSettings(root, { api }) {
     paint();
   }
 
-  const retry = (text) =>
-    h(
-      "div",
-      { class: "wl-settings-status", role: "status" },
-      h("span", {}, text),
-      button("Try again", {
-        variant: "secondary",
-        size: "sm",
-        onclick: () => {
-          loadFailed = false;
-          paint();
-          void load();
-        }
-      })
-    );
+  const retry = () =>
+    button("Try again", {
+      variant: "secondary",
+      size: "sm",
+      onclick: () => {
+        loadFailed = false;
+        paint();
+        void load();
+      }
+    });
 
   function paint() {
     if (!consent) {
-      body.replaceChildren(
+      root.replaceChildren(
         loadFailed
-          ? retry("Could not load Wellness AI access.")
-          : h("p", { role: "status" }, "Loading Wellness AI access…")
+          ? h(
+              "div",
+              { class: "jds-empty", role: "alert" },
+              h("div", { class: "jds-empty__title" }, "Wellness settings could not be loaded"),
+              h("div", { class: "jds-empty__actions" }, retry())
+            )
+          : loading("Loading settings")
       );
       return;
     }
     const input = h("input", {
       type: "checkbox",
+      role: "switch",
       "aria-label": LABEL,
       checked: consent.effective === true,
       disabled: saving
     });
     input.addEventListener("change", () => void choose(input.checked));
-    const control = h(
-      "div",
-      { class: "set-row__control" },
-      consent.explicit === null
-        ? h("span", { class: "jds-badge jds-badge--neutral" }, "Inherited")
-        : null,
+    root.replaceChildren(
       h(
-        "label",
-        { class: "jds-switch" },
-        input,
-        h("span", { class: "jds-switch__track" }, h("span", { class: "jds-switch__thumb" }))
-      )
-    );
-    body.replaceChildren(
-      ...[
+        "section",
+        { class: "jds-setting-section" },
+        h("h2", { class: "jds-setting-section__title" }, "Moss access"),
         h(
-          "section",
-          { class: "pane__card" },
+          "div",
+          { class: "jds-setting" },
           h(
-            "header",
-            { class: "pane__cardhead" },
-            h(
-              "div",
-              { class: "pane__cardheadmain" },
-              h("h2", { class: "pane__cardtitle" }, "AI access")
-            )
+            "span",
+            { class: "jds-setting__label" },
+            LABEL,
+            h("span", { class: "jds-setting__detail" }, DETAIL),
+            saveFailed
+              ? h(
+                  "span",
+                  { class: "jds-hint jds-hint--error", role: "alert" },
+                  "That could not be saved. Try again."
+                )
+              : null
           ),
           h(
             "div",
-            { class: "pane__cardbody" },
+            { class: "jds-setting__control" },
             h(
-              "div",
-              { class: "set-row" },
-              h(
-                "div",
-                { class: "set-row__main" },
-                h("div", { class: "set-row__name" }, LABEL),
-                h("div", { class: "set-row__desc" }, DESCRIPTION)
-              ),
-              control
+              "label",
+              { class: "jds-switch" },
+              input,
+              h("span", { class: "jds-switch__track" }, h("span", { class: "jds-switch__thumb" }))
             )
-          )
-        ),
-        loadFailed
-          ? retry("Could not refresh Wellness AI access. Showing the last saved choice.")
-          : null,
-        saveFailed
-          ? h(
-              "div",
-              { class: "wl-settings-status", role: "alert" },
-              "Could not save Wellness AI access. Try again."
-            )
-          : null,
-        h(
-          "p",
-          { class: "set2-note" },
-          icon(INFO, { size: 13 }),
-          h(
-            "span",
-            {},
-            "Disabling this does not turn off the Wellness module itself - you'll still log check-ins and meds; your assistant just won't see them."
           )
         )
-      ].filter(Boolean)
+      )
     );
   }
 

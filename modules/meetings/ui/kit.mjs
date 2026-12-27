@@ -19,15 +19,17 @@ export function btn(label, act, opts = {}) {
 export const hint = (text, extra = "") => `<p class="jds-hint"${extra}>${text}</p>`;
 export const status = (text) => `<p role="status" class="jds-hint">${text}</p>`;
 export const alertHint = (text) => `<p role="alert" class="jds-hint jds-hint--error">${text}</p>`;
+/** What is on its way, where the content will appear. */
+export const load = (text = "Loading") => `<div class="jds-load" role="status">${text}</div>`;
 export const note = (text) => `<div class="jds-note jds-note--practical">${text}</div>`;
-export const eyebrow = (text) => `<p class="jds-eyebrow jds-eyebrow--strong">${text}</p>`;
 
-export function sectionHead(title, { number, rule = true, meta } = {}) {
-  return `<div class="jds-section-head${rule ? " jds-section-head--rule" : ""}">${
-    number ? `<span class="jds-section-head__number">${number}</span>` : ""
-  }<h2 class="jds-section-head__title">${title}</h2>${
-    meta ? `<span class="jds-section-head__meta">${meta}</span>` : ""
-  }</div>`;
+export function sectionHead(title, action = "") {
+  return `<div class="jds-section-head jds-section-head--center jds-section-head--rule"><h2 class="jds-section-head__title">${title}</h2>${action}</div>`;
+}
+
+/** A page title with the way back in front of it and its actions at the end. */
+export function pageHead(title, { back, action = "", end = "", disabled = false } = {}) {
+  return `<header class="meetings-head"><button type="button" class="jds-iconbtn meetings-head__back" aria-label="${back}" data-act="back"${disabled ? " disabled" : ""}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7 7-7-7 7-7"/></svg></button><div class="meetings-head__main">${title}</div>${action ? `<div class="meetings-head__action">${action}</div>` : ""}${end}</header>`;
 }
 
 export function field(id, label, control, extra = "") {
@@ -70,19 +72,20 @@ export function textarea(id, value, opts = {}) {
 }
 
 export function select(id, options, value, opts = {}) {
-  const { model = id, disabled = false } = opts;
+  const { model = id, disabled = false, label = "" } = opts;
   return `<span class="jds-selectwrap"><select id="${id}" class="jds-select" data-in="${model}"${
-    disabled ? " disabled" : ""
-  }>${options
+    label ? ` aria-label="${esc(label)}"` : ""
+  }${disabled ? " disabled" : ""}>${options
     .map(
       ([v, label]) =>
         `<option value="${esc(v)}"${String(v) === String(value) ? " selected" : ""}>${esc(label)}</option>`
     )
-    .join("")}</select><span class="jds-selectwrap__chev">${chevron}</span></span>`;
+    .join("")}</select></span>`;
 }
 
-export function empty(title, sub, actions = "") {
-  return `<div class="jds-empty"><p class="jds-empty__title">${title}</p>${
+/** `page` is for a screen with nothing else on it. */
+export function empty(title, sub, actions = "", role = "", page = false) {
+  return `<div class="jds-empty${page ? " jds-empty--page" : ""}"${role ? ` role="${role}"` : ""}><p class="jds-empty__title">${title}</p>${
     sub ? `<p class="jds-empty__sub">${sub}</p>` : ""
   }${actions ? `<div class="jds-empty__actions">${actions}</div>` : ""}</div>`;
 }

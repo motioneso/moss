@@ -59,17 +59,13 @@ pub fn local_stamp(instant: Option<&str>, zone: Option<&str>) -> Option<(u32, u3
 pub struct BriefingState {
     /// The reason there is no morning briefing yet, if any.
     pub note: Option<String>,
-    /// True when a Briefings package answered.
+    /// True when a Briefings package answered with at least one briefing set up.
     pub available: bool,
     pub morning_on: bool,
     /// True once the evening wind-down has started for the person.
     pub evening: bool,
-    /// A readable morning briefing exists for today.
-    pub morning_readable: bool,
-    /// "Prepared 6:58 AM" for that briefing.
+    /// "Prepared 06:58" for that briefing.
     pub prepared: Option<String>,
-    /// Today's evening run has a summary.
-    pub evening_summary: bool,
 }
 
 fn clock_text(instant: &str, zone: Option<&str>) -> Option<String> {
@@ -77,10 +73,7 @@ fn clock_text(instant: &str, zone: Option<&str>) -> Option<String> {
     if date.get_time().is_nan() {
         return None;
     }
-    let options = js_sys::Object::new();
-    for (k, v) in [("hour", "numeric"), ("minute", "2-digit")] {
-        let _ = js_sys::Reflect::set(&options, &k.into(), &v.into());
-    }
+    let options = crate::dates::time_options();
     if let Some(zone) = zone {
         let _ = js_sys::Reflect::set(&options, &"timeZone".into(), &zone.into());
     }
@@ -123,7 +116,7 @@ pub async fn load_state(zone: Option<&str>) -> BriefingState {
         return BriefingState::default();
     };
     let mut state = BriefingState {
-        available: true,
+        available: !defs.is_empty(),
         ..BriefingState::default()
     };
     let morning = defs.iter().find(|d| d.briefing_type == "morning");
@@ -140,15 +133,16 @@ pub async fn load_state(zone: Option<&str>) -> BriefingState {
             .max_by_key(|r| js_sys::Date::parse(&r.created_at) as i64),
         _ => None,
     };
-    state.morning_readable = latest
+    state.prepared = latest
         .as_ref()
-        .is_some_and(|r| !r.summary_text.trim().is_empty());
-    if state.morning_readable {
-        state.prepared = latest
-            .as_ref()
-            .and_then(|r| clock_text(&r.created_at, zone));
-    }
-    state.note = hero_note(&defs, latest.as_ref(), now_minutes);
+        .filter(|r| !r.summary_text.trim().is_empty())
+        .and_then(|r| clock_text(&r.created_at, zone));
+    state.note = hero_note(
+        &defs,
+        latest.as_ref(),
+        now_minutes,
+        crate::dates::twelve_hour(),
+    );
     if let Some(e) = evening.filter(|e| e.enabled) {
         let target = e
             .schedule_metadata
@@ -157,10 +151,6 @@ pub async fn load_state(zone: Option<&str>) -> BriefingState {
             .and_then(moss_shell_contract::hero_note::parse_target_minutes)
             .unwrap_or(19 * 60);
         state.evening = now_minutes >= target;
-        state.evening_summary = runs_today(e, today, zone)
-            .await
-            .iter()
-            .any(|r| !r.summary_text.trim().is_empty());
     }
     state
 }

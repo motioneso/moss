@@ -91,12 +91,12 @@ export function standingsPicker({
   let focusTarget = "current";
   let rowEls = [];
 
-  const root = h("span", { class: "jds-menu sp-standings-picker" });
+  const root = h("span", { class: "jds-menu sp-picker" });
   const trigger = h(
     "button",
     {
       type: "button",
-      class: "jds-btn jds-btn--field jds-btn--sm",
+      class: "jds-select jds-pickbtn",
       "aria-label": "Select standings league",
       "aria-haspopup": "menu",
       "aria-expanded": "false"
@@ -259,13 +259,13 @@ export function standingsPicker({
     popup = h(
       "div",
       {
-        class: "jds-menu__list sp-standings-picker__popup",
+        class: "jds-menu__list sp-picker__popup",
         role: "menu",
         "aria-label": "Standings leagues"
       },
       h(
         "div",
-        { class: "sp-standings-picker__title" },
+        { class: "sp-picker__title" },
         back ? renderRow(back) : null,
         h("span", { class: "jds-eyebrow jds-eyebrow--strong" }, title)
       ),
@@ -273,21 +273,21 @@ export function standingsPicker({
         h(
           "div",
           {
-            class: "sp-standings-picker__group",
+            class: "sp-picker__group",
             role: "group",
             "aria-label": section.label ?? null
           },
           section.label
             ? h(
                 "div",
-                { class: "jds-eyebrow jds-eyebrow--strong sp-standings-picker__heading" },
+                { class: "jds-eyebrow jds-eyebrow--strong sp-picker__heading" },
                 section.label
               )
             : null,
           section.rows.map(renderRow)
         )
       ),
-      rows.length === 0 ? h("span", { role: "status" }, "No leagues available.") : null
+      rows.length === 0 ? h("span", { role: "status" }, "No leagues available") : null
     );
     root.append(popup);
     const currentIndex = rows.findIndex(

@@ -51,6 +51,7 @@ impl ShellData for StubShellData {
                 unread_notifications: 2,
                 owner_id: String::new(),
                 is_admin: false,
+                twelve_hour_clock: false,
             },
             nav: vec![
                 NavSection {

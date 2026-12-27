@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   assistantTrackedCount,
   driftMark,
+  dueMark,
   effortLabel,
   isAssistantSource,
   trackingNote,
@@ -63,4 +64,20 @@ test("assignee shows the account name or plain You", () => {
   assert.equal(assigneeLabel(" Ben "), "Ben · you");
   assert.equal(assigneeLabel(""), "You");
   assert.equal(assigneeLabel(undefined), "You");
+});
+
+test("due marks read as day words with a tone for open tasks", () => {
+  const mark = (dueAt, status) => dueMark(task(dueAt, status), now);
+  assert.deepEqual(mark("2026-11-10T12:00:00Z"), {
+    day: "2026-11-10",
+    tone: "today",
+    label: "Today"
+  });
+  assert.equal(mark("2026-11-11T12:00:00Z").label, "Tomorrow");
+  assert.equal(mark("2026-11-09T12:00:00Z").tone, "overdue");
+  assert.equal(mark("2026-11-09T12:00:00Z", "done").tone, "");
+  assert.match(mark("2026-12-25T12:00:00Z").label, /25/);
+  assert.doesNotMatch(mark("2026-12-25T12:00:00Z").label, /2026/);
+  assert.match(mark("2027-01-05T12:00:00Z").label, /2027/);
+  assert.equal(mark(null), null);
 });

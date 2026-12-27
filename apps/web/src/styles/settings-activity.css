@@ -57,7 +57,6 @@
 
 .act-line:hover {
   background: var(--hover-tint);
-  box-shadow: inset 2px 0 0 var(--gold);
 }
 
 .act-line:hover .act-line__title {
@@ -182,7 +181,6 @@
 
 .act-step[aria-selected="true"] {
   background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .act-step__n {

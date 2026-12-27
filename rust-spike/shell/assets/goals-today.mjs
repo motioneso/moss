@@ -1,5 +1,11 @@
-/* global HTMLElement, customElements, document, matchMedia */
-import { openModuleFrame } from "/module-shared/host-bridge.mjs";
+/* global HTMLElement, customElements, document */
+import {
+  failureLine,
+  openModuleFrame,
+  pageTheme,
+  readScreen,
+  sectionTitle
+} from "/module-shared/host-bridge.mjs";
 
 // Only the shell owns the signed-in requests. The package owns the Goals markup.
 class GoalsToday extends HTMLElement {
@@ -12,9 +18,20 @@ class GoalsToday extends HTMLElement {
     this.dispose?.();
     this.replaceChildren();
   }
+  fail(signal) {
+    if (signal.aborted) return;
+    this.hidden = false;
+    this.replaceChildren(
+      sectionTitle("Long-term goals"),
+      failureLine("Goals could not be loaded.", () => {
+        this.replaceChildren();
+        void this.open(signal);
+      })
+    );
+  }
   async open(signal) {
     try {
-      const response = await fetch("/api/modules/goals/screen?path=%2Fgoals%2Ftoday", { signal });
+      const response = await readScreen("goals", "/goals/today", { signal });
       if (response.status === 404) return; // Package not installed.
       if (!response.ok) throw new Error();
       const screen = await response.json();
@@ -26,6 +43,10 @@ class GoalsToday extends HTMLElement {
       this.replaceChildren(frame);
       this.dispose = openModuleFrame(frame, "goals", screen.src, {
         minimumHeight: 0,
+        failed: () => this.fail(signal),
+        resized: (height) => {
+          this.hidden = height === 0;
+        },
         request: async (method, path, body) => {
           const reply = await fetch(path, {
             method,
@@ -37,12 +58,8 @@ class GoalsToday extends HTMLElement {
           if (!reply.ok) throw Object.assign(new Error(), { status: reply.status });
           return reply.json();
         },
-        theme: () => ({
-          theme: document.documentElement.dataset.theme ?? "park-press",
-          colorMode:
-            document.documentElement.dataset.colorMode ??
-            (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-        }),
+        themeRoot: document.documentElement,
+        theme: () => pageTheme(document.documentElement),
         navigate: async () => {
           throw new Error();
         },
@@ -57,12 +74,7 @@ class GoalsToday extends HTMLElement {
         }
       });
     } catch {
-      if (signal.aborted) return;
-      const text = document.createElement("p");
-      text.className = "cmd-empty";
-      text.setAttribute("role", "status");
-      text.textContent = "Your goals could not be loaded. Reload Today to try again.";
-      this.replaceChildren(text);
+      this.fail(signal);
     }
   }
 }

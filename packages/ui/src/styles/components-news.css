@@ -526,3 +526,20 @@
 .nw-set__exstatus.is-success {
   color: var(--accent-fg);
 }
+
+/* ----- News module screen and its Today block ----- */
+
+.nw-feedback .jds-menu__trigger {
+  border-color: transparent;
+  background: transparent;
+}
+.nw-feedback .jds-menu__trigger:hover,
+.nw-feedback .jds-menu__trigger[aria-expanded="true"] {
+  background: var(--surface-2);
+}
+.nw-feedback__form {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-md);
+}
