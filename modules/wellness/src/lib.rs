@@ -11,11 +11,12 @@ pub mod cursor;
 pub mod export;
 pub mod input;
 pub mod insights;
-pub mod notes;
-pub mod render;
 pub mod medication_input;
 pub mod medications;
+pub mod notes;
 pub mod occurrence;
+pub mod reminders;
+pub mod render;
 pub mod schedule;
 pub mod taxonomy;
 pub mod tools;
@@ -68,7 +69,14 @@ pub fn handle<H: Host + ?Sized>(
             let request: RouteRequest = serde_json::from_str(payload)?;
             Ok(serde_json::to_string(&route(host, request))?)
         }
-        "job" => export::run(host, payload),
+        "job" => {
+            let job: serde_json::Value = serde_json::from_str(payload)?;
+            match job["queue"].as_str() {
+                Some(reminders::QUEUE) => reminders::run(host, &job),
+                Some(export::QUEUE) => export::run(host, payload),
+                _ => Err(moss_module_sdk::Error::new("Unknown Wellness job")),
+            }
+        }
         "tool" => {
             let result = serde_json::from_str(payload)
                 .map_err(|_| moss_module_sdk::Error::new("Invalid Wellness tool request"))
@@ -85,6 +93,8 @@ pub fn handle<H: Host + ?Sized>(
                 .map_err(|_| moss_module_sdk::Error::new("Wellness account operation failed"))?;
             Ok(serde_json::to_string(&call)?)
         }
-        _ => Err(moss_module_sdk::Error::new("Unsupported Wellness invocation")),
+        _ => Err(moss_module_sdk::Error::new(
+            "Unsupported Wellness invocation",
+        )),
     }
 }

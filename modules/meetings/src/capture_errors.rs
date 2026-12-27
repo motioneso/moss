@@ -53,7 +53,10 @@ impl CaptureCode {
     /// so callers that need those build the failure with `Failure::new`.
     pub fn status(self) -> u16 {
         match self {
-            CaptureCode::Busy | CaptureCode::Conflict | CaptureCode::SourceUnavailable | CaptureCode::Interrupted => 409,
+            CaptureCode::Busy
+            | CaptureCode::Conflict
+            | CaptureCode::SourceUnavailable
+            | CaptureCode::Interrupted => 409,
             CaptureCode::Limit => 413,
             CaptureCode::ProcessingUnavailable | CaptureCode::Unavailable => 503,
             CaptureCode::RateLimited => 429,
@@ -74,15 +77,27 @@ pub struct Failure {
 
 impl Failure {
     pub fn new(code: CaptureCode) -> Self {
-        Self { code, status: code.status(), retry_after: None }
+        Self {
+            code,
+            status: code.status(),
+            retry_after: None,
+        }
     }
 
     pub fn with_status(code: CaptureCode, status: u16) -> Self {
-        Self { code, status, retry_after: None }
+        Self {
+            code,
+            status,
+            retry_after: None,
+        }
     }
 
     pub fn rate_limited(seconds: u64) -> Self {
-        Self { code: CaptureCode::RateLimited, status: 429, retry_after: Some(seconds) }
+        Self {
+            code: CaptureCode::RateLimited,
+            status: 429,
+            retry_after: Some(seconds),
+        }
     }
 
     /// The body carries only the code. Meeting text never appears in a failure.

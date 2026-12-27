@@ -20,6 +20,8 @@ impl Host for ComponentHost {
             "db" => moss::module::db::call(&request),
             "tools" => moss::module::tools::call(&request),
             "context" => moss::module::context::call(&request),
+            "jobs" => moss::module::jobs::call(&request),
+            "api" => moss::module::api::call(&request),
             _ => return Err(Error::new("Unsupported Goals host port")),
         }
         .map_err(|_| Error::new("Goals host call failed"))?;

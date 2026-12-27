@@ -49,7 +49,11 @@ fn run(count: u64, cursor: u64, fuel: u64) -> Result<std::time::Duration, String
     let mut manifest = moss_connectors_host::package::manifest().unwrap();
     manifest.fuel_limit = None;
     let wasm = moss_connectors_host::package::component(&core()).unwrap();
-    let limits = Limits { fuel, fuel_ceiling: fuel, ..Limits::default() };
+    let limits = Limits {
+        fuel,
+        fuel_ceiling: fuel,
+        ..Limits::default()
+    };
     let host = Host::new(limits).unwrap();
     let payload = json!({"queue":"imap-sync","parameters":{"account-id":"a","cursor":cursor,"upserted":0,"failures":0}});
     let started = Instant::now();
@@ -68,7 +72,10 @@ fn run(count: u64, cursor: u64, fuel: u64) -> Result<std::time::Duration, String
 /// The least fuel at which the step still finishes.
 fn least_fuel(count: u64, cursor: u64) -> u64 {
     let (mut low, mut high) = (1_000_000u64, 4_000_000_000u64);
-    assert!(run(count, cursor, high).is_ok(), "step does not finish at {high}");
+    assert!(
+        run(count, cursor, high).is_ok(),
+        "step does not finish at {high}"
+    );
     while high - low > high / 20 {
         let mid = (low + high) / 2;
         if run(count, cursor, mid).is_ok() {
@@ -82,7 +89,9 @@ fn least_fuel(count: u64, cursor: u64) -> u64 {
 
 #[test]
 fn one_sync_step_fits_the_manifest_budget_at_every_mailbox_size() {
-    let declared = moss_connectors_host::package::manifest().unwrap().fuel_limit;
+    let declared = moss_connectors_host::package::manifest()
+        .unwrap()
+        .fuel_limit;
     let budget = declared.unwrap_or(10_000_000);
     println!("declared fuel budget {budget}");
     for count in [50u64, 500, 5000] {
@@ -91,8 +100,14 @@ fn one_sync_step_fits_the_manifest_budget_at_every_mailbox_size() {
         for (name, cursor) in [("first", 0), ("last", last)] {
             let fuel = least_fuel(count, cursor);
             let time = run(count, cursor, budget.max(fuel)).unwrap();
-            println!("SPEED messages={count} step={name} fuel={fuel} time_ms={}", time.as_millis());
-            assert!(fuel <= budget, "{count}-message {name} step needs {fuel}, the manifest allows {budget}");
+            println!(
+                "SPEED messages={count} step={name} fuel={fuel} time_ms={}",
+                time.as_millis()
+            );
+            assert!(
+                fuel <= budget,
+                "{count}-message {name} step needs {fuel}, the manifest allows {budget}"
+            );
         }
     }
 }

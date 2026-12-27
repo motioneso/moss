@@ -27,7 +27,12 @@ fn required(map: &Map<String, Value>, names: &[&str]) -> Result<(), String> {
 }
 
 /// A text field as the old schema read it, or `None` when it is absent.
-fn text(map: &Map<String, Value>, name: &str, min: usize, max: usize) -> Result<Option<String>, String> {
+fn text(
+    map: &Map<String, Value>,
+    name: &str,
+    min: usize,
+    max: usize,
+) -> Result<Option<String>, String> {
     let at = format!("body/{name}");
     let value = match map.get(name) {
         None => return Ok(None),

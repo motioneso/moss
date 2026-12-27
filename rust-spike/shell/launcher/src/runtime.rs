@@ -2,6 +2,21 @@
 use std::path::Path;
 use std::process::Command;
 
+/// Background helpers never allocate a Windows console. Keep the caller's standard
+/// streams and exit-status handling intact; redirecting streams alone does not hide a console.
+/// Do not combine CREATE_NO_WINDOW with DETACHED_PROCESS: Windows ignores it in that case.
+pub fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 pub fn bundled_runtime(install: &Path) -> bool {
     cfg!(target_os = "linux") && install.join("runtime").exists()
 }
@@ -10,16 +25,16 @@ pub fn bundled_runtime(install: &Path) -> bool {
 /// moss-run uses exec, preserving the child identity used by lifecycle ownership checks.
 pub fn command(install: &Path, name: &str) -> Command {
     if bundled_runtime(install) {
-        let mut command = Command::new(install.join("moss-run"));
+        let mut command = quiet_command(install.join("moss-run"));
         command.arg(name);
         command
     } else if name == "openssl" {
         match windows_openssl(install) {
             Some(bundled) if cfg!(windows) => bundled_openssl_command(&bundled),
-            _ => Command::new(name),
+            _ => quiet_command(name),
         }
     } else {
-        Command::new(install.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+        quiet_command(install.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
     }
 }
 
@@ -32,7 +47,7 @@ pub fn windows_openssl(install: &Path) -> Option<std::path::PathBuf> {
 /// Runs the shipped OpenSSL with its own config file, so the host's config and any OpenSSL
 /// found on the search path play no part. Its libraries sit beside it, where Windows looks first.
 fn bundled_openssl_command(exe: &Path) -> Command {
-    let mut command = Command::new(exe);
+    let mut command = quiet_command(exe);
     if let Some(folder) = exe.parent() {
         command.env("OPENSSL_CONF", folder.join("openssl.cnf"));
         command.env("OPENSSL_MODULES", folder);

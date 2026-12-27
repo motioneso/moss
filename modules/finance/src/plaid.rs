@@ -40,7 +40,9 @@ fn safe_code(value: &Value, status: u16) -> String {
         Some(code)
             if (1..=80).contains(&code.len())
                 && code.as_bytes()[0].is_ascii_uppercase()
-                && code.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') =>
+                && code
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') =>
         {
             code.to_owned()
         }
@@ -55,13 +57,17 @@ fn boundary(text: &[u8], at: usize) -> bool {
 /// Anything that looks like a Plaid token or a long digit run (account numbers) is replaced,
 /// then the text is capped with an explicit truncation marker.
 pub fn scrub(value: &Value) -> Value {
-    let Some(text) = value.as_str() else { return Value::Null };
+    let Some(text) = value.as_str() else {
+        return Value::Null;
+    };
     let bytes = text.as_bytes();
     let mut out = String::new();
     let mut i = 0;
     while i < bytes.len() {
         let rest = &text[i..];
-        let prefix = ["access-", "public-", "link-", "processor-"].iter().find(|p| rest.starts_with(**p));
+        let prefix = ["access-", "public-", "link-", "processor-"]
+            .iter()
+            .find(|p| rest.starts_with(**p));
         if let (Some(p), true) = (prefix, boundary(bytes, i)) {
             let mut j = i + p.len();
             while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'-') {
@@ -83,7 +89,9 @@ pub fn scrub(value: &Value) -> Value {
     while i < bytes.len() {
         if bytes[i].is_ascii_digit() {
             let mut j = i;
-            while j < bytes.len() && (bytes[j].is_ascii_digit() || bytes[j] == b' ' || bytes[j] == b'-') {
+            while j < bytes.len()
+                && (bytes[j].is_ascii_digit() || bytes[j] == b' ' || bytes[j] == b'-')
+            {
                 j += 1;
             }
             while j > i + 1 && !bytes[j - 1].is_ascii_digit() {
@@ -100,7 +108,10 @@ pub fn scrub(value: &Value) -> Value {
         i += ch.len_utf8();
     }
     json!(if done.chars().count() > MAX_DETAIL {
-        format!("{}...[truncated]", done.chars().take(MAX_DETAIL).collect::<String>())
+        format!(
+            "{}...[truncated]",
+            done.chars().take(MAX_DETAIL).collect::<String>()
+        )
     } else {
         done
     })
@@ -126,13 +137,20 @@ pub fn cents(value: &Value) -> Option<i64> {
     };
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     if (whole.is_empty() && fraction.is_empty())
-        || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit())
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
     {
         return None;
     }
     let digits = format!("{whole}{fraction}");
     let digits = digits.trim_start_matches('0');
-    let mut n: i128 = if digits.is_empty() { 0 } else { digits.parse().ok()? };
+    let mut n: i128 = if digits.is_empty() {
+        0
+    } else {
+        digits.parse().ok()?
+    };
     let shift = 2 + exponent - fraction.len() as i32;
     if shift.abs() > 400 {
         return None;
@@ -165,8 +183,7 @@ pub fn call<H: Host + ?Sized>(
     slot: Option<&str>,
     body: Value,
 ) -> Result<Call> {
-    let mut parameters =
-        json!({"url":format!("https://{HOST}{path}"),"credential":credential,"method":"POST","body":body});
+    let mut parameters = json!({"url":format!("https://{HOST}{path}"),"credential":credential,"method":"POST","body":body});
     if let Some(slot) = slot {
         parameters["slot"] = json!(slot);
     }
@@ -189,7 +206,11 @@ pub fn call<H: Host + ?Sized>(
 
 /// A new link, or an update-mode link for an item that needs a new sign-in. Update mode sends no
 /// products, and the host attaches that item's token from its slot.
-pub fn link_token_create<H: Host + ?Sized>(host: &H, client_user: &str, update_slot: Option<&str>) -> Result<Call> {
+pub fn link_token_create<H: Host + ?Sized>(
+    host: &H,
+    client_user: &str,
+    update_slot: Option<&str>,
+) -> Result<Call> {
     let mut body = json!({
         "user":{"client_user_id":client_user},"client_name":"Moss","language":"en",
         "country_codes":["US"],"transactions":{"days_requested":730},"hosted_link":{}
@@ -202,13 +223,30 @@ pub fn link_token_create<H: Host + ?Sized>(host: &H, client_user: &str, update_s
 }
 
 /// The link's state ("success", "expired" or "pending") and any public tokens it produced.
-pub fn link_token_get<H: Host + ?Sized>(host: &H, link_token: &str) -> Result<std::result::Result<(String, Vec<String>), PlaidError>> {
-    let reply = call(host, "/link/token/get", KEYS, None, json!({"link_token":link_token}))?;
+pub fn link_token_get<H: Host + ?Sized>(
+    host: &H,
+    link_token: &str,
+) -> Result<std::result::Result<(String, Vec<String>), PlaidError>> {
+    let reply = call(
+        host,
+        "/link/token/get",
+        KEYS,
+        None,
+        json!({"link_token":link_token}),
+    )?;
     Ok(reply.map(|body| {
-        let sessions = body["link_sessions"].as_array().cloned().unwrap_or_default();
+        let sessions = body["link_sessions"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         let tokens: Vec<String> = sessions
             .iter()
-            .flat_map(|s| s["results"]["item_add_results"].as_array().cloned().unwrap_or_default())
+            .flat_map(|s| {
+                s["results"]["item_add_results"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+            })
             .filter_map(|a| a["public_token"].as_str().map(str::to_owned))
             .collect();
         let status = if !tokens.is_empty() {
@@ -223,7 +261,11 @@ pub fn link_token_get<H: Host + ?Sized>(host: &H, link_token: &str) -> Result<st
 }
 
 /// Swaps a public token for a stored bank token under `slot`. The reply holds only the item id.
-pub fn exchange<H: Host + ?Sized>(host: &H, slot: &str, public_token: &str) -> Result<std::result::Result<String, String>> {
+pub fn exchange<H: Host + ?Sized>(
+    host: &H,
+    slot: &str,
+    public_token: &str,
+) -> Result<std::result::Result<String, String>> {
     let reply = host.call(
         "credentials",
         "exchange",
@@ -248,7 +290,10 @@ fn map_account(raw: &Value) -> Option<Account> {
         subtype: raw["subtype"].as_str().map(str::to_owned),
         mask: raw["mask"].as_str().map(str::to_owned),
         balance_cents: cents(&raw["balances"]["current"]).unwrap_or(0),
-        currency: raw["balances"]["iso_currency_code"].as_str().unwrap_or("USD").to_owned(),
+        currency: raw["balances"]["iso_currency_code"]
+            .as_str()
+            .unwrap_or("USD")
+            .to_owned(),
     })
 }
 
@@ -259,12 +304,19 @@ pub struct Listing {
 }
 
 /// `/accounts/get` or `/accounts/balance/get` for the bank held under `slot`.
-pub fn accounts<H: Host + ?Sized>(host: &H, slot: &str, path: &str) -> Result<std::result::Result<Listing, PlaidError>> {
+pub fn accounts<H: Host + ?Sized>(
+    host: &H,
+    slot: &str,
+    path: &str,
+) -> Result<std::result::Result<Listing, PlaidError>> {
     let reply = call(host, path, ITEM, Some(slot), json!({}))?;
     Ok(reply.map(|body| Listing {
         item_id: body["item"]["item_id"].as_str().map(str::to_owned),
         institution: body["item"]["institution_id"].as_str().map(str::to_owned),
-        accounts: body["accounts"].as_array().map(|a| a.iter().filter_map(map_account).collect()).unwrap_or_default(),
+        accounts: body["accounts"]
+            .as_array()
+            .map(|a| a.iter().filter_map(map_account).collect())
+            .unwrap_or_default(),
     }))
 }
 
@@ -276,17 +328,30 @@ pub fn keys_saved<H: Host + ?Sized>(host: &H) -> Result<bool> {
 
 /// Whether a bank token is stored under `slot`.
 pub fn configured<H: Host + ?Sized>(host: &H, slot: &str) -> Result<bool> {
-    let reply = host.call("credentials", "status", HOST, json!({"credential":ITEM,"slot":slot}))?;
+    let reply = host.call(
+        "credentials",
+        "status",
+        HOST,
+        json!({"credential":ITEM,"slot":slot}),
+    )?;
     Ok(reply["configured"] == true)
 }
 
 /// Drops the bank token stored under `slot`.
 pub fn forget<H: Host + ?Sized>(host: &H, slot: &str) -> Result<()> {
-    host.call("credentials", "forget", HOST, json!({"credential":ITEM,"slot":slot}))?;
+    host.call(
+        "credentials",
+        "forget",
+        HOST,
+        json!({"credential":ITEM,"slot":slot}),
+    )?;
     Ok(())
 }
 
-pub fn institution_name<H: Host + ?Sized>(host: &H, institution: &str) -> Result<std::result::Result<Option<String>, PlaidError>> {
+pub fn institution_name<H: Host + ?Sized>(
+    host: &H,
+    institution: &str,
+) -> Result<std::result::Result<Option<String>, PlaidError>> {
     let reply = call(
         host,
         "/institutions/get_by_id",
@@ -295,7 +360,10 @@ pub fn institution_name<H: Host + ?Sized>(host: &H, institution: &str) -> Result
         json!({"institution_id":institution,"country_codes":COUNTRIES}),
     )?;
     Ok(reply.map(|body| {
-        body["institution"]["name"].as_str().map(|n| n.trim().to_owned()).filter(|n| !n.is_empty())
+        body["institution"]["name"]
+            .as_str()
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty())
     }))
 }
 
@@ -307,7 +375,11 @@ pub struct Page {
     pub has_more: bool,
 }
 
-pub fn transactions_sync<H: Host + ?Sized>(host: &H, slot: &str, cursor: Option<&str>) -> Result<std::result::Result<Page, PlaidError>> {
+pub fn transactions_sync<H: Host + ?Sized>(
+    host: &H,
+    slot: &str,
+    cursor: Option<&str>,
+) -> Result<std::result::Result<Page, PlaidError>> {
     let mut body = json!({"count":100});
     if let Some(cursor) = cursor {
         body["cursor"] = json!(cursor);
@@ -318,7 +390,11 @@ pub fn transactions_sync<H: Host + ?Sized>(host: &H, slot: &str, cursor: Option<
         modified: body["modified"].as_array().cloned().unwrap_or_default(),
         removed: body["removed"]
             .as_array()
-            .map(|r| r.iter().filter_map(|t| t["transaction_id"].as_str().map(str::to_owned)).collect())
+            .map(|r| {
+                r.iter()
+                    .filter_map(|t| t["transaction_id"].as_str().map(str::to_owned))
+                    .collect()
+            })
             .unwrap_or_default(),
         next_cursor: body["next_cursor"].as_str().unwrap_or_default().to_owned(),
         has_more: body["has_more"] == true,
@@ -342,7 +418,10 @@ mod tests {
     #[test]
     fn scrub_hides_tokens_and_digit_runs() {
         let text = json!("bad access-sandbox-abc123 for acct 1234 5678 9012 and 7");
-        assert_eq!(scrub(&text), json!("bad [redacted] for acct [redacted] and 7"));
+        assert_eq!(
+            scrub(&text),
+            json!("bad [redacted] for acct [redacted] and 7")
+        );
         let long = scrub(&json!("x".repeat(600)));
         assert!(long.as_str().unwrap().ends_with("...[truncated]"));
         assert_eq!(scrub(&json!(5)), Value::Null);
@@ -350,7 +429,10 @@ mod tests {
 
     #[test]
     fn codes_keep_only_upper_snake() {
-        assert_eq!(safe_code(&json!("ITEM_LOGIN_REQUIRED"), 400), "ITEM_LOGIN_REQUIRED");
+        assert_eq!(
+            safe_code(&json!("ITEM_LOGIN_REQUIRED"), 400),
+            "ITEM_LOGIN_REQUIRED"
+        );
         assert_eq!(safe_code(&json!("bad code!"), 502), "http_502");
     }
 }

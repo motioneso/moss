@@ -60,8 +60,13 @@ pub fn finish(
 fn is_uuid(text: &str) -> bool {
     let groups: Vec<&str> = text.split('-').collect();
     groups.len() == 5
-        && [8, 4, 4, 4, 12].iter().zip(&groups).all(|(n, g)| g.len() == *n)
-        && groups.iter().all(|g| g.bytes().all(|b| b.is_ascii_hexdigit()))
+        && [8, 4, 4, 4, 12]
+            .iter()
+            .zip(&groups)
+            .all(|(n, g)| g.len() == *n)
+        && groups
+            .iter()
+            .all(|g| g.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 fn uuid_param(value: &Value, path: &str, place: &str) -> Result<String> {
@@ -69,7 +74,10 @@ fn uuid_param(value: &Value, path: &str, place: &str) -> Result<String> {
     if is_uuid(&text) {
         Ok(text)
     } else {
-        Err(Error::new(400, format!("{place}/{path} must match format \"uuid\"")))
+        Err(Error::new(
+            400,
+            format!("{place}/{path} must match format \"uuid\""),
+        ))
     }
 }
 
@@ -79,20 +87,35 @@ pub fn request(host: &impl Host, body: &Value) -> Result<(u16, Value)> {
     let object = fastify::object(body)?;
     fastify::required(object, &["idempotencyKey"])?;
     let key = uuid_param(&object["idempotencyKey"], "idempotencyKey", "body")?;
-    let made = kv(host, "set", "connectors.refresh-request", json!({"key":key}))?;
-    let id = made["refreshId"].as_str().ok_or_else(|| Error::new(500, "Internal server error"))?;
+    let made = kv(
+        host,
+        "set",
+        "connectors.refresh-request",
+        json!({"key":key}),
+    )?;
+    let id = made["refreshId"]
+        .as_str()
+        .ok_or_else(|| Error::new(500, "Internal server error"))?;
     let mut enqueued = false;
     if made["created"] == true && made["active"] == true {
         ensure_sweep(host);
         enqueued = dispatch(host, Some(id)) > 0;
     }
-    Ok((202, json!({"refreshId":id,"enqueued":enqueued,"deduped":made["deduped"]})))
+    Ok((
+        202,
+        json!({"refreshId":id,"enqueued":enqueued,"deduped":made["deduped"]}),
+    ))
 }
 
 /// GET /email-refresh/:refresh_id. Another person's refresh looks the same as a missing one.
 pub fn status(host: &impl Host, id: &str) -> Result<(u16, Value)> {
     let id = uuid_param(&json!(id), "refreshId", "params")?;
-    let found = kv(host, "get", "connectors.refresh-status", json!({"refreshId":id}))?;
+    let found = kv(
+        host,
+        "get",
+        "connectors.refresh-status",
+        json!({"refreshId":id}),
+    )?;
     if found.is_null() {
         return Err(Error::new(404, NOT_FOUND));
     }
@@ -136,7 +159,12 @@ fn enqueue(host: &impl Host, queue: &str, params: Value, key: &str) -> Result<()
 /// Queues one sync job for every account row still waiting. The key comes from the host and is
 /// fixed per row, so a repeat dispatch never queues a second job. Returns how many rows it queued.
 fn dispatch(host: &impl Host, refresh: Option<&str>) -> usize {
-    let Ok(pending) = kv(host, "get", "connectors.refresh-pending", json!({"refreshId":refresh})) else {
+    let Ok(pending) = kv(
+        host,
+        "get",
+        "connectors.refresh-pending",
+        json!({"refreshId":refresh}),
+    ) else {
         return 0;
     };
     let mut queued = 0;
@@ -150,7 +178,10 @@ fn dispatch(host: &impl Host, refresh: Option<&str>) -> usize {
             continue;
         };
         let (queue, params) = if provider == "google" {
-            (google_sync::REFRESH_QUEUE, google_sync::refresh_first(account, id))
+            (
+                google_sync::REFRESH_QUEUE,
+                google_sync::refresh_first(account, id),
+            )
         } else {
             mail_sync::refresh_first(account, id)
         };
@@ -212,15 +243,30 @@ mod tests {
 
     impl Script {
         fn named(&self, resource: &str) -> Vec<Value> {
-            self.calls.borrow().iter().filter(|c| c.1 == resource).map(|c| c.2.clone()).collect()
+            self.calls
+                .borrow()
+                .iter()
+                .filter(|c| c.1 == resource)
+                .map(|c| c.2.clone())
+                .collect()
         }
     }
 
     impl Host for Script {
-        fn call(&self, port: &str, operation: &str, resource: &str, p: Value) -> moss_module_sdk::Result<Value> {
-            self.calls.borrow_mut().push((port.into(), resource.into(), p.clone()));
+        fn call(
+            &self,
+            port: &str,
+            operation: &str,
+            resource: &str,
+            p: Value,
+        ) -> moss_module_sdk::Result<Value> {
+            self.calls
+                .borrow_mut()
+                .push((port.into(), resource.into(), p.clone()));
             Ok(match (port, operation, resource) {
-                ("jobs", "enqueue-options", _) if self.fail_queue => return Err(HostError::new("queue refused")),
+                ("jobs", "enqueue-options", _) if self.fail_queue => {
+                    return Err(HostError::new("queue refused"))
+                }
                 ("context", "read", _) => json!({"now":"2026-01-01T00:00:00.000Z"}),
                 ("kv", "set", "connectors.refresh-request") => self.request.clone(),
                 ("kv", "get", "connectors.refresh-pending") => Value::Array(self.pending.clone()),
@@ -247,20 +293,44 @@ mod tests {
     fn a_request_queues_one_metadata_only_job_per_account_and_marks_each_sent() {
         let host = fresh();
         let (status, body) = request(&host, &json!({"idempotencyKey":KEY})).unwrap();
-        assert_eq!((status, body["enqueued"].clone(), body["deduped"].clone()), (202, json!(true), json!(false)));
+        assert_eq!(
+            (status, body["enqueued"].clone(), body["deduped"].clone()),
+            (202, json!(true), json!(false))
+        );
         let google = host.named("email-refresh-google");
         let mail = host.named("email-refresh-imap");
         assert_eq!((google.len(), mail.len()), (1, 1));
-        assert_eq!(google[0]["idempotencyKey"], "33333333-3333-4333-8333-333333333333");
-        let mut keys: Vec<&str> = mail[0]["params"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(
+            google[0]["idempotencyKey"],
+            "33333333-3333-4333-8333-333333333333"
+        );
+        let mut keys: Vec<&str> = mail[0]["params"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
         keys.sort();
-        assert_eq!(keys, ["account-id", "cursor", "failures", "refresh-id", "upserted"]);
+        assert_eq!(
+            keys,
+            ["account-id", "cursor", "failures", "refresh-id", "upserted"]
+        );
         assert_eq!(google[0]["params"]["trigger"], "manual");
         assert_eq!(google[0]["params"]["phase"], "email-day");
         assert_eq!(google[0]["params"]["recent-only"], true);
         assert_eq!(google[0]["params"]["calendar-on"], false);
-        assert_eq!(host.named("connectors.refresh-dispatch").iter().filter(|d| d["ok"] == true).count(), 2);
-        assert_eq!(host.named("email-refresh-sweep").len(), 1, "the sweep schedule is created");
+        assert_eq!(
+            host.named("connectors.refresh-dispatch")
+                .iter()
+                .filter(|d| d["ok"] == true)
+                .count(),
+            2
+        );
+        assert_eq!(
+            host.named("email-refresh-sweep").len(),
+            1,
+            "the sweep schedule is created"
+        );
     }
 
     #[test]
@@ -279,17 +349,31 @@ mod tests {
         let mut host = fresh();
         host.request = json!({"refreshId":REFRESH,"created":false,"active":true,"deduped":true});
         let (status, body) = request(&host, &json!({"idempotencyKey":KEY})).unwrap();
-        assert_eq!((status, body["enqueued"].clone(), body["deduped"].clone()), (202, json!(false), json!(true)));
-        assert!(host.named("email-refresh-google").is_empty() && host.named("email-refresh-imap").is_empty());
+        assert_eq!(
+            (status, body["enqueued"].clone(), body["deduped"].clone()),
+            (202, json!(false), json!(true))
+        );
+        assert!(
+            host.named("email-refresh-google").is_empty()
+                && host.named("email-refresh-imap").is_empty()
+        );
     }
 
     #[test]
     fn a_bad_body_is_refused_with_the_old_messages() {
         let host = fresh();
         assert_eq!(request(&host, &json!({})).unwrap_err().status, 400);
-        assert_eq!(request(&host, &json!({"idempotencyKey":"nope"})).unwrap_err().message, "body/idempotencyKey must match format \"uuid\"");
+        assert_eq!(
+            request(&host, &json!({"idempotencyKey":"nope"}))
+                .unwrap_err()
+                .message,
+            "body/idempotencyKey must match format \"uuid\""
+        );
         assert_eq!(status(&host, "nope").unwrap_err().status, 400);
-        assert!(host.calls.borrow().is_empty(), "nothing is stored for a bad request");
+        assert!(
+            host.calls.borrow().is_empty(),
+            "nothing is stored for a bad request"
+        );
     }
 
     #[test]
@@ -304,14 +388,20 @@ mod tests {
             }
         }
         let error = status(&Missing, REFRESH).unwrap_err();
-        assert_eq!((error.status, error.message.as_str()), (404, "Email refresh not found"));
+        assert_eq!(
+            (error.status, error.message.as_str()),
+            (404, "Email refresh not found")
+        );
     }
 
     #[test]
     fn errors_map_to_the_outcome_the_old_server_gave() {
         assert_eq!(outcome("none"), ("succeeded", None));
         assert_eq!(outcome("auth-error"), ("failed", Some("auth-error")));
-        assert_eq!(outcome("email-message-error"), ("partial", Some("email-message-error")));
+        assert_eq!(
+            outcome("email-message-error"),
+            ("partial", Some("email-message-error"))
+        );
         assert_eq!(outcome("email-error"), ("partial", Some("email-error")));
         assert_eq!(outcome("calendar-error"), ("partial", Some("email-error")));
     }
@@ -326,7 +416,13 @@ mod tests {
         let mut idle = fresh();
         idle.sweep = json!({"pending":false,"active":false});
         assert!(handle(&idle, &job).unwrap().contains("idle"));
-        assert!(idle.calls.borrow().iter().any(|c| c.0 == "jobs" && c.2["id"] == "row-1"), "the schedule is cancelled");
+        assert!(
+            idle.calls
+                .borrow()
+                .iter()
+                .any(|c| c.0 == "jobs" && c.2["id"] == "row-1"),
+            "the schedule is cancelled"
+        );
         assert!(idle.named("email-refresh-google").is_empty());
     }
 }

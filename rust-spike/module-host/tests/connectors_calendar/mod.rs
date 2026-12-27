@@ -3,9 +3,17 @@ use reqwest::{blocking::Client, Method};
 use serde_json::{json, Value};
 use std::{io::Write, process::Command};
 
-pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runtime::Runtime,
-    bootstrap_url: &str, google_commands: &mut impl Write, log: impl Fn()->String,
-    saved_events: impl Fn()->Vec<Value>) {
+#[allow(clippy::too_many_arguments)] // test helper; each argument is a distinct fixture value
+pub fn routes(
+    client: &Client,
+    origin: &str,
+    cookie: &str,
+    runtime: &tokio::runtime::Runtime,
+    bootstrap_url: &str,
+    google_commands: &mut impl Write,
+    log: impl Fn() -> String,
+    saved_events: impl Fn() -> Vec<Value>,
+) {
     let civil = |days: i64| {
         let z = days + 719_468;
         let era = z.div_euclid(146_097);
@@ -32,12 +40,21 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let response = request.send().unwrap_or_else(|e| panic!("{path}: {e}\n{}", log()));
+        let response = request
+            .send()
+            .unwrap_or_else(|e| panic!("{path}: {e}\n{}", log()));
         let status = response.status().as_u16();
         let text = response.text().unwrap_or_default();
-        (status, serde_json::from_str::<Value>(&text).unwrap_or(Value::Null))
+        (
+            status,
+            serde_json::from_str::<Value>(&text).unwrap_or(Value::Null),
+        )
     };
-    let (status, created) = plan_call(Method::POST, "/day-plans", Some(json!({"date":tomorrow,"timeZone":"UTC"})));
+    let (status, created) = plan_call(
+        Method::POST,
+        "/day-plans",
+        Some(json!({"date":tomorrow,"timeZone":"UTC"})),
+    );
     assert_eq!(status, 200, "{created}");
     let plan = created["plan"]["id"].as_str().unwrap().to_owned();
     let (status, saved) = plan_call(
@@ -52,7 +69,10 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
         })),
     );
     assert_eq!(status, 200, "{saved}");
-    let block = saved["plan"]["blocks"][0]["id"].as_str().unwrap().to_owned();
+    let block = saved["plan"]["blocks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let (status, applied) = plan_call(
         Method::POST,
         &format!("/day-plans/{plan}/apply"),
@@ -61,7 +81,10 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
     assert_eq!(status, 200, "{applied}");
     assert_eq!(applied["status"], "completed", "{applied}");
     assert_eq!(applied["items"][0]["outcome"], "applied", "{applied}");
-    let event_id = applied["items"][0]["result"]["providerEventId"].as_str().unwrap().to_owned();
+    let event_id = applied["items"][0]["result"]["providerEventId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert!(event_id.starts_with("jap"), "{applied}");
     // The event is on the calendar: the cache mirror carries it with the
     // plan's own provider reference.
@@ -79,9 +102,15 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
     );
     assert_eq!(status, 200, "{replay}");
     assert_eq!(replay["items"][0]["outcome"], "applied");
-    assert_eq!(replay["items"][0]["result"]["providerEventId"], event_id.as_str());
     assert_eq!(
-        saved_events().iter().filter(|e| e["title"] == "Applied block proof").count(),
+        replay["items"][0]["result"]["providerEventId"],
+        event_id.as_str()
+    );
+    assert_eq!(
+        saved_events()
+            .iter()
+            .filter(|e| e["title"] == "Applied block proof")
+            .count(),
         1,
         "a replay duplicated the event"
     );
@@ -90,7 +119,7 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
     // seeded straight onto the block row the plan itself placed: the move
     // may only patch an event this plan created, provenance included.
     runtime.block_on(async {
-        let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls).await.unwrap();
+        let (db, connection) = tokio_postgres::connect(bootstrap_url, tokio_postgres::NoTls).await.unwrap();
         tokio::spawn(async move { let _ = connection.await; });
         let block_uuid = block.parse::<uuid::Uuid>().unwrap();
         db.execute(
@@ -102,7 +131,9 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
     let (status, gated) = plan_call(
         Method::POST,
         &format!("/day-plans/{plan}/apply"),
-        Some(json!({"expectedRevision":3,"idempotencyKey":"live-apply-proof-2","selectedBlockIds":[block]})),
+        Some(
+            json!({"expectedRevision":3,"idempotencyKey":"live-apply-proof-2","selectedBlockIds":[block]}),
+        ),
     );
     assert_eq!(status, 202, "{gated}");
     assert_eq!(gated["status"], "confirmation-required", "{gated}");
@@ -121,7 +152,11 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
         .find(|e| e["title"] == "Applied block proof")
         .unwrap()
         .clone();
-    assert_eq!(placed["startsAt"], format!("{tomorrow}T15:30:00.000Z"), "{placed}");
+    assert_eq!(
+        placed["startsAt"],
+        format!("{tomorrow}T15:30:00.000Z"),
+        "{placed}"
+    );
     let (status, refused) = plan_call(
         Method::POST,
         &format!("/day-plans/{plan}/operations/{move_operation}/confirm"),
@@ -146,11 +181,16 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
         })),
     );
     assert_eq!(status, 200, "{saved}");
-    let second_block = saved["plan"]["blocks"][1]["id"].as_str().unwrap().to_owned();
+    let second_block = saved["plan"]["blocks"][1]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let (status, refused_apply) = plan_call(
         Method::POST,
         &format!("/day-plans/{plan}/apply"),
-        Some(json!({"expectedRevision":5,"idempotencyKey":"live-apply-proof-3","selectedBlockIds":[second_block]})),
+        Some(
+            json!({"expectedRevision":5,"idempotencyKey":"live-apply-proof-3","selectedBlockIds":[second_block]}),
+        ),
     );
     assert_eq!(status, 200, "{refused_apply}");
     assert_eq!(refused_apply["status"], "denied", "{refused_apply}");
@@ -162,9 +202,15 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
         "{refused_apply}"
     );
     // The denial wrote nothing: the item stays pending for a recover.
-    assert_eq!(refused_apply["items"][0]["outcome"], "pending", "{refused_apply}");
+    assert_eq!(
+        refused_apply["items"][0]["outcome"], "pending",
+        "{refused_apply}"
+    );
     let busy_operation = refused_apply["operationId"].as_str().unwrap().to_owned();
-    let busy_item = refused_apply["items"][0]["itemId"].as_str().unwrap().to_owned();
+    let busy_item = refused_apply["items"][0]["itemId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     {
         writeln!(google_commands, "remove-event Planning").unwrap();
         google_commands.flush().unwrap();
@@ -176,7 +222,10 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
     );
     assert_eq!(status, 200, "{retried}");
     assert_eq!(retried["items"][0]["outcome"], "applied", "{retried}");
-    assert!(retried["items"][0]["itemId"] == json!(busy_item), "{retried}");
+    assert!(
+        retried["items"][0]["itemId"] == json!(busy_item),
+        "{retried}"
+    );
     // A settled item is never re-executed: the retry route answers that the
     // selection is not eligible.
     let (status, ineligible) = plan_call(
@@ -190,10 +239,16 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
         "day plan apply retry selection is not eligible"
     );
     assert!(
-        saved_events().iter().any(|e| e["title"] == "Second block proof"),
+        saved_events()
+            .iter()
+            .any(|e| e["title"] == "Second block proof"),
         "the retried addition is on the calendar"
     );
-    let (status, settled) = plan_call(Method::GET, &format!("/day-plans/{plan}/operations/{busy_operation}"), None);
+    let (status, settled) = plan_call(
+        Method::GET,
+        &format!("/day-plans/{plan}/operations/{busy_operation}"),
+        None,
+    );
     assert_eq!(status, 200, "{settled}");
     assert_eq!(settled["status"], "completed", "{settled}");
     // The owner reads the settled operation again through the status route.
@@ -201,17 +256,25 @@ pub fn routes(client: &Client, origin: &str, cookie: &str, runtime: &tokio::runt
 }
 
 pub fn review_browser(origin: &str, public: &str) {
-    let Ok(script)=std::env::var("MOSS_CALENDAR_REVIEW_BROWSER_SCRIPT") else {return;};
-    let out=std::env::var("MOSS_CONNECTORS_BROWSER_OUT").unwrap();
-    let status=Command::new("timeout").args(["--kill-after=10","240","pnpm","exec","tsx",&script])
-        .env("ORIGIN",origin).env("PUBLIC_ORIGIN",public)
-        .env("EMAIL","connectors-owner@example.test")
-        .env("PASSWORD","temporary-connectors-password-224-not-a-real-secret")
-        .env("OUT",out).status().unwrap();
-    assert!(status.success(),"Calendar review browser failed");
-    if let Ok(seconds)=std::env::var("MOSS_CALENDAR_REVIEW_HOLD_SECONDS") {
+    let Ok(script) = std::env::var("MOSS_CALENDAR_REVIEW_BROWSER_SCRIPT") else {
+        return;
+    };
+    let out = std::env::var("MOSS_CONNECTORS_BROWSER_OUT").unwrap();
+    let status = Command::new("timeout")
+        .args(["--kill-after=10", "240", "pnpm", "exec", "tsx", &script])
+        .env("ORIGIN", origin)
+        .env("PUBLIC_ORIGIN", public)
+        .env("EMAIL", "connectors-owner@example.test")
+        .env(
+            "PASSWORD",
+            "temporary-connectors-password-224-not-a-real-secret",
+        )
+        .env("OUT", out)
+        .status()
+        .unwrap();
+    assert!(status.success(), "Calendar review browser failed");
+    if let Ok(seconds) = std::env::var("MOSS_CALENDAR_REVIEW_HOLD_SECONDS") {
         println!("REVIEW HOLD {origin} ({public}) for {seconds}s");
         std::thread::sleep(std::time::Duration::from_secs(seconds.parse().unwrap()));
     }
-
 }

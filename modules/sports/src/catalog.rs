@@ -116,5 +116,9 @@ pub fn is_known(key: &str) -> bool {
 /// The requested keys that are known, in catalog order and without repeats.
 pub fn in_catalog_order<'a, I: IntoIterator<Item = &'a str>>(requested: I) -> Vec<&'static str> {
     let wanted: std::collections::BTreeSet<&str> = requested.into_iter().collect();
-    COMPETITION_KEYS.iter().copied().filter(|key| wanted.contains(key)).collect()
+    COMPETITION_KEYS
+        .iter()
+        .copied()
+        .filter(|key| wanted.contains(key))
+        .collect()
 }

@@ -2,19 +2,17 @@
 //! All effects cross the guest-safe SDK Host interface.
 pub mod action_rows;
 pub mod auto_plan;
-pub mod evening;
-pub mod news;
-pub mod sports;
-pub mod weather;
-pub mod evening_prompt;
 pub mod body;
 pub mod catch_up;
 pub mod chat_card;
 pub mod compose;
 pub mod definitions;
 pub mod email_evidence;
+pub mod evening;
+pub mod evening_prompt;
 pub mod external;
 pub mod feedback;
+pub mod follow_through;
 pub mod gather;
 pub mod gather_types;
 pub mod jobs;
@@ -23,6 +21,7 @@ pub mod lifecycle;
 pub mod morning;
 pub mod morning_order;
 pub mod morning_prompt;
+pub mod news;
 pub mod plan_context;
 pub mod plan_prose;
 pub mod plan_reconcile;
@@ -34,12 +33,14 @@ pub mod schedule;
 pub mod signals;
 pub mod source_signals;
 pub mod sources;
+pub mod sports;
 pub mod status;
 pub mod text;
 pub mod today;
 pub mod tools;
 pub mod trust;
 pub mod util;
+pub mod weather;
 
 #[cfg(target_arch = "wasm32")]
 mod component;
@@ -63,7 +64,9 @@ pub fn route<H: Host + ?Sized>(host: &H, request: RouteRequest) -> Response {
         ("GET", "/today") => today::get(host),
         ("POST", "/today/rows/:task_id") => today::act(host, &request),
         ("POST", "/today/runs/:run_id/catch-up/:item_id/add") => catch_up::add(host, &request),
-        ("POST", "/today/runs/:run_id/catch-up/:item_id/dismiss") => catch_up::dismiss(host, &request),
+        ("POST", "/today/runs/:run_id/catch-up/:item_id/dismiss") => {
+            catch_up::dismiss(host, &request)
+        }
         ("POST", "/today/runs/:run_id/catch-up/:item_id/undo") => catch_up::undo(host, &request),
         _ => return Response::new(404, json!({"message":"Route not found"})),
     };
@@ -90,7 +93,9 @@ pub fn handle<H: Host + ?Sized>(
         }
         "job" => jobs::handle(host, payload),
         "api" => api(host, payload),
-        _ => Err(moss_module_sdk::Error::new("Unsupported Briefings invocation")),
+        _ => Err(moss_module_sdk::Error::new(
+            "Unsupported Briefings invocation",
+        )),
     }
 }
 
@@ -107,6 +112,13 @@ fn api<H: Host + ?Sized>(host: &H, payload: &str) -> moss_module_sdk::Result<Str
         Chat(Value),
         #[serde(rename = "verifyBriefingFeedbackTarget")]
         Verify(feedback::Verify),
+        #[serde(rename = "getBriefingRunReference")]
+        Reference(Reference),
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Reference {
+        id: String,
     }
     // A JSON string keeps the field order the card shows.
     #[derive(serde::Deserialize)]
@@ -120,6 +132,15 @@ fn api<H: Host + ?Sized>(host: &H, payload: &str) -> moss_module_sdk::Result<Str
         Api::Export(_) => json!({"ok":lifecycle::collect(host)?}),
         Api::Prepare(p) => chat_card::prepare(host, &p.tool, &p.input_json),
         Api::Verify(v) => feedback::verify(host, &v),
+        // Calendar checks that a plan's source run exists and belongs to the caller. The read is
+        // under the caller's account, so another account's run is absent.
+        Api::Reference(r) => {
+            let actor = util::call(host)?.actor;
+            match feedback::owned_run(host, &actor, &r.id)? {
+                Some(run) => json!({"run": {"id": run["id"], "ownerUserId": run["owner_user_id"]}}),
+                None => json!({"run": null}),
+            }
+        }
     }
     .to_string())
 }

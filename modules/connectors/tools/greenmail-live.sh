@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 [[ "${JARVIS_GATE_RUN:-}" == 1 ]] || { echo 'Use scripts/run-gate.sh' >&2; exit 4; }
-: "${CARGO_TARGET_DIR:=/tmp/moss-connectors-host}"
+: "${CARGO_TARGET_DIR:=${MOSS_BUILD_ROOT:-/tmp}/moss-connectors-host}"
 export CARGO_TARGET_DIR
 export CONNECTORS_UI_DIR="${CONNECTORS_UI_DIR:-$CARGO_TARGET_DIR/connectors-ui/web}"
 modules/connectors/tools/build-ui.sh

@@ -89,6 +89,26 @@ impl<H: Host + ?Sized> Repository<'_, H> {
         }));
         self.one(TASKS, Query::insert(data))
     }
+    /// Creates the task a calendar signal asks for. The key is the signal's follow-through
+    /// reference, so a repeated or regenerated briefing returns the task made the first time.
+    pub fn create_calendar_task(&self, title: &str, source_ref: &str) -> Result<Task> {
+        let same = and(vec![
+            Filter::Owned,
+            Filter::eq("source", "calendar"),
+            Filter::eq("external_key", source_ref),
+        ]);
+        if let Some(found) = self.first::<Task>(TASKS, same)? {
+            return Ok(found);
+        }
+        let list = self.get_or_create_list("Personal")?.id;
+        let now = self.now()?;
+        let data = values(json!({
+            "title":title,"list_id":list,"status":"todo",
+            "source":"calendar","source_ref":source_ref,"external_key":source_ref,
+            "position":0,"created_at":now,"updated_at":now,
+        }));
+        self.one(TASKS, Query::insert(data))
+    }
     pub fn update_task(&self, id: &str, input: &TaskFields) -> Result<Option<Task>> {
         // Keep the route's pre-read: do not resolve new relationships for a hidden task.
         let Some(prior) = self.task(id)? else {

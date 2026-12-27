@@ -73,14 +73,19 @@ impl DeviceStore {
     }
 
     async fn open(&self, owner: Uuid) -> Result<DataContext> {
-        Ok(DataContext::open(&self.app, &AccessContext::new(owner, "meetings-devices")).await.map_err(|e| anyhow::anyhow!("{e:?}"))?)
+        DataContext::open(&self.app, &AccessContext::new(owner, "meetings-devices"))
+            .await
+            .map_err(|e| anyhow::anyhow!("{e:?}"))
     }
 
     pub async fn list(&self, owner: Uuid) -> Result<Vec<Device>> {
         let cx = self.open(owner).await?;
         let rows = cx
             .db()
-            .query(&format!("SELECT {FIELDS} FROM app.companion_devices_owner ORDER BY created_at"), &[])
+            .query(
+                &format!("SELECT {FIELDS} FROM app.companion_devices_owner ORDER BY created_at"),
+                &[],
+            )
             .await?;
         cx.commit().await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
         Ok(rows.iter().map(Device::from_row).collect())
@@ -90,7 +95,10 @@ impl DeviceStore {
         let cx = self.open(owner).await?;
         let row = cx
             .db()
-            .query_opt(&format!("SELECT {FIELDS} FROM app.companion_devices_owner WHERE id = $1"), &[&id])
+            .query_opt(
+                &format!("SELECT {FIELDS} FROM app.companion_devices_owner WHERE id = $1"),
+                &[&id],
+            )
             .await?;
         cx.commit().await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
         Ok(row.as_ref().map(Device::from_row))
@@ -99,17 +107,30 @@ impl DeviceStore {
     /// `false` when the device is not this account's.
     pub async fn rename(&self, owner: Uuid, id: Uuid, name: &str) -> Result<bool> {
         let cx = self.open(owner).await?;
-        let done: bool = cx.db().query_one("SELECT app.companion_device_rename($1, $2)", &[&id, &name]).await?.get(0);
+        let done: bool = cx
+            .db()
+            .query_one("SELECT app.companion_device_rename($1, $2)", &[&id, &name])
+            .await?
+            .get(0);
         cx.commit().await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
         Ok(done)
     }
 
     /// `false` when the device is not this account's.
-    pub async fn heartbeat(&self, owner: Uuid, id: Uuid, app_version: &str, os_version: &str) -> Result<bool> {
+    pub async fn heartbeat(
+        &self,
+        owner: Uuid,
+        id: Uuid,
+        app_version: &str,
+        os_version: &str,
+    ) -> Result<bool> {
         let cx = self.open(owner).await?;
         let done: bool = cx
             .db()
-            .query_one("SELECT app.companion_device_heartbeat($1, $2, $3)", &[&id, &app_version, &os_version])
+            .query_one(
+                "SELECT app.companion_device_heartbeat($1, $2, $3)",
+                &[&id, &app_version, &os_version],
+            )
             .await?
             .get(0);
         cx.commit().await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
@@ -121,7 +142,9 @@ impl DeviceStore {
         Ok(match self.get(owner, device).await? {
             None => Check::Refused("unlinked"),
             Some(d) if d.platform != "macos" => Check::Refused("wrong_kind"),
-            Some(d) => Check::Allowed { device_name: d.display_name },
+            Some(d) => Check::Allowed {
+                device_name: d.display_name,
+            },
         })
     }
 
@@ -133,11 +156,19 @@ impl DeviceStore {
     /// Runs a store call from a sync port on a fresh thread with its own runtime.
     fn block<T: Send + 'static>(
         &self,
-        run: impl FnOnce(DeviceStore) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T>> + Send>> + Send + 'static,
+        run: impl FnOnce(
+                DeviceStore,
+            )
+                -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T>> + Send>>
+            + Send
+            + 'static,
     ) -> Result<T> {
         let store = self.clone();
         std::thread::spawn(move || {
-            tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(run(store))
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(run(store))
         })
         .join()
         .map_err(|_| anyhow::anyhow!("device lookup panicked"))?
@@ -147,7 +178,9 @@ impl DeviceStore {
 /// Ring uploads are allowed for the account's own Android devices only.
 impl RingDevices for DeviceStore {
     fn allowed(&self, owner: Uuid, device_id: &str) -> Result<bool> {
-        let Ok(id) = Uuid::parse_str(device_id) else { return Ok(false) };
+        let Ok(id) = Uuid::parse_str(device_id) else {
+            return Ok(false);
+        };
         Ok(self
             .block(move |s| Box::pin(async move { s.get(owner, id).await }))?
             .is_some_and(|d| d.platform == "android"))
@@ -172,8 +205,12 @@ impl CaptureAuthority for NativeAuthority {
         Refusing.browser(o, r)
     }
     fn native(&self, owner: Uuid, request_id: &str) -> Result<Option<Native>> {
-        let Some(id) = self.requests.get(request_id) else { return Ok(None) };
-        let found = self.devices.block(move |s| Box::pin(async move { s.get(owner, id).await }))?;
+        let Some(id) = self.requests.get(request_id) else {
+            return Ok(None);
+        };
+        let found = self
+            .devices
+            .block(move |s| Box::pin(async move { s.get(owner, id).await }))?;
         Ok(found.filter(|d| d.platform == "macos").map(|d| Native {
             device_id: d.id.to_string(),
             device_name: d.display_name,

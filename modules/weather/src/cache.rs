@@ -30,9 +30,19 @@ pub fn read<H: Host + ?Sized>(host: &H, key: &str, now: DateTime<Utc>) -> Option
 pub fn write<H: Host + ?Sized>(host: &H, key: &str, value: Value, now: DateTime<Utc>) {
     let mut map = load(host);
     let at = now.timestamp();
-    map.retain(|_, e| e["at"].as_i64().is_some_and(|t| (0..FRESH_SECONDS).contains(&(at - t))));
+    map.retain(|_, e| {
+        e["at"]
+            .as_i64()
+            .is_some_and(|t| (0..FRESH_SECONDS).contains(&(at - t)))
+    });
     while map.len() >= MAX_ENTRIES {
-        let Some(oldest) = map.iter().min_by_key(|(_, e)| e["at"].as_i64()).map(|(k, _)| k.clone()) else { break };
+        let Some(oldest) = map
+            .iter()
+            .min_by_key(|(_, e)| e["at"].as_i64())
+            .map(|(k, _)| k.clone())
+        else {
+            break;
+        };
         map.remove(&oldest);
     }
     map.insert(key.to_owned(), json!({"at": at, "value": value}));

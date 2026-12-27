@@ -25,8 +25,14 @@ fn unavailable() -> Response {
     code(404, "meeting_transcript_unavailable")
 }
 
-const COUNTER: Kind = Kind::Int { min: 0, max: MAX_SAFE };
-const FROM_ONE: Kind = Kind::Int { min: 1, max: MAX_SAFE };
+const COUNTER: Kind = Kind::Int {
+    min: 0,
+    max: MAX_SAFE,
+};
+const FROM_ONE: Kind = Kind::Int {
+    min: 1,
+    max: MAX_SAFE,
+};
 const NAME: Kind = Kind::Text { min: 1, max: 256 };
 const IDENT: Kind = Kind::Ident { min: 1, max: 256 };
 const KINDS: Kind = Kind::Enum(&["microphone", "output", "recording"]);
@@ -35,8 +41,17 @@ const PROVENANCE: Kind = Kind::Enum(&["transcription", "correction"]);
 
 const SOURCE_KEYS: [&str; 6] = ["sourceId", "epoch", "kind", "label", "startMs", "endMs"];
 const SEGMENT_KEYS: [&str; 11] = [
-    "meetingId", "segmentId", "sourceId", "epoch", "startMs", "endMs", "revision", "text", "finality",
-    "provenance", "speakerId",
+    "meetingId",
+    "segmentId",
+    "sourceId",
+    "epoch",
+    "startMs",
+    "endMs",
+    "revision",
+    "text",
+    "finality",
+    "provenance",
+    "speakerId",
 ];
 
 /// The body rules from the route schema, in the order Ajv checks them. Speaker, stop cutoff and
@@ -45,7 +60,13 @@ fn validate_body(body: &mut Value) -> std::result::Result<(), Failure> {
     strict_object(
         "body",
         body,
-        &["requestKey", "expectedVersion", "sources", "events", "stopCutoffMs"],
+        &[
+            "requestKey",
+            "expectedVersion",
+            "sources",
+            "events",
+            "stopCutoffMs",
+        ],
         &[
             ("requestKey", Kind::Uuid),
             ("expectedVersion", Kind::Int { min: 0, max: 4095 }),
@@ -55,7 +76,12 @@ fn validate_body(body: &mut Value) -> std::result::Result<(), Failure> {
         ],
         0,
     )?;
-    let items = |body: &mut Value, key: &str| body[key].as_array_mut().map(std::mem::take).unwrap_or_default();
+    let items = |body: &mut Value, key: &str| {
+        body[key]
+            .as_array_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    };
     let (mut sources, mut events) = (items(body, "sources"), items(body, "events"));
     for (i, source) in sources.iter_mut().enumerate() {
         strict_object(
@@ -75,7 +101,13 @@ fn validate_body(body: &mut Value) -> std::result::Result<(), Failure> {
     }
     for (i, event) in events.iter_mut().enumerate() {
         let at = format!("body/events/{i}");
-        strict_object(&at, event, &["cursor", "segment"], &[("cursor", FROM_ONE), ("segment", Kind::Any)], 0)?;
+        strict_object(
+            &at,
+            event,
+            &["cursor", "segment"],
+            &[("cursor", FROM_ONE), ("segment", Kind::Any)],
+            0,
+        )?;
         strict_object(
             &format!("{at}/segment"),
             &mut event["segment"],
@@ -88,7 +120,13 @@ fn validate_body(body: &mut Value) -> std::result::Result<(), Failure> {
                 ("startMs", COUNTER),
                 ("endMs", COUNTER),
                 ("revision", FROM_ONE),
-                ("text", Kind::Text { min: 0, max: 100_000 }),
+                (
+                    "text",
+                    Kind::Text {
+                        min: 0,
+                        max: 100_000,
+                    },
+                ),
                 ("finality", FINALITY),
                 ("provenance", PROVENANCE),
                 ("speakerId", Kind::Any),
@@ -104,7 +142,10 @@ pub fn post<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
         Value::Object(m) => m.clone(),
         _ => Map::new(),
     };
-    input.insert("meetingId".into(), Value::String(request.params.get("id").cloned().unwrap_or_default()));
+    input.insert(
+        "meetingId".into(),
+        Value::String(request.params.get("id").cloned().unwrap_or_default()),
+    );
     let (encoded, parsed) = match batch::encode(&input) {
         Ok(ok) => ok,
         Err(fail) => return Ok(failed(fail)),
@@ -121,11 +162,18 @@ pub fn post<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
         Ok(None) => return Ok(code(404, "meeting_not_found")),
         Err(fail) => return Ok(failed(fail)),
     };
-    if let Some(previous) = state.batches.iter().find(|b| b.request_key == parsed.request_key) {
+    if let Some(previous) = state
+        .batches
+        .iter()
+        .find(|b| b.request_key == parsed.request_key)
+    {
         return Ok(if previous.input_json != encoded {
             failed(Fail::Conflict)
         } else {
-            Response::new(200, json!({"status":"saved","replayed":true,"receipt":previous.receipt()}))
+            Response::new(
+                200,
+                json!({"status":"saved","replayed":true,"receipt":previous.receipt()}),
+            )
         });
     }
     if state.receipt().version != parsed.expected_version {
@@ -145,11 +193,17 @@ pub fn post<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respon
     store::save(host, &parsed, &encoded, &ledger)?;
     let receipt = json!({"version": parsed.expected_version + 1, "transcriptRevision": ledger.transcript_revision,
         "cursor": ledger.cursor, "stopCutoffMs": parsed.stop_cutoff_ms});
-    Ok(Response::new(201, json!({"status":"saved","replayed":false,"receipt":receipt})))
+    Ok(Response::new(
+        201,
+        json!({"status":"saved","replayed":false,"receipt":receipt}),
+    ))
 }
 
 /// The ledger and bounds a read needs, or the answer to give instead.
-pub(crate) fn open<H: Host + ?Sized>(host: &H, id: &str) -> Result<std::result::Result<(Stored, Ledger), Response>> {
+pub(crate) fn open<H: Host + ?Sized>(
+    host: &H,
+    id: &str,
+) -> Result<std::result::Result<(Stored, Ledger), Response>> {
     let id = id.to_lowercase();
     Ok(match store::load(host, &id, false)? {
         Ok(Some(state)) if state.ledger.is_some() => {
@@ -165,7 +219,12 @@ pub(crate) fn open<H: Host + ?Sized>(host: &H, id: &str) -> Result<std::result::
 /// The query parameters a route names. Others are dropped, as the old server's validator did.
 fn query_value(request: &RouteRequest, known: &[&str]) -> Value {
     Value::Object(
-        request.query.iter().filter(|(k, _)| known.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        request
+            .query
+            .iter()
+            .filter(|(k, _)| known.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
     )
 }
 
@@ -174,7 +233,15 @@ pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respons
         Ok(id) => id,
         Err(f) => return Ok(invalid(f)),
     };
-    let mut query = query_value(request, &["transcriptRevision", "cutoffMs", "maxSegments", "maxCharacters"]);
+    let mut query = query_value(
+        request,
+        &[
+            "transcriptRevision",
+            "cutoffMs",
+            "maxSegments",
+            "maxCharacters",
+        ],
+    );
     if let Err(f) = strict_object(
         "querystring",
         &mut query,
@@ -183,7 +250,13 @@ pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respons
             ("transcriptRevision", COUNTER),
             ("cutoffMs", COUNTER),
             ("maxSegments", Kind::Int { min: 1, max: 500 }),
-            ("maxCharacters", Kind::Int { min: 1, max: 100_000 }),
+            (
+                "maxCharacters",
+                Kind::Int {
+                    min: 1,
+                    max: 100_000,
+                },
+            ),
         ],
         0,
     ) {
@@ -200,11 +273,15 @@ pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respons
     let number = |key: &str| query.get(key).and_then(Value::as_i64);
     let revision = number("transcriptRevision").unwrap_or(ledger.transcript_revision);
     let cutoff = number("cutoffMs").unwrap_or(bound).min(bound);
-    let (max_segments, max_characters) = (number("maxSegments").unwrap_or(0), number("maxCharacters").unwrap_or(0));
-    let snapshot = match transcript::snapshot(&ledger, revision, cutoff, max_segments, max_characters) {
-        Ok(s) => s,
-        Err(_) => return Ok(failed(Fail::Input)),
-    };
+    let (max_segments, max_characters) = (
+        number("maxSegments").unwrap_or(0),
+        number("maxCharacters").unwrap_or(0),
+    );
+    let snapshot =
+        match transcript::snapshot(&ledger, revision, cutoff, max_segments, max_characters) {
+            Ok(s) => s,
+            Err(_) => return Ok(failed(Fail::Input)),
+        };
     Ok(Response::new(
         200,
         json!({"snapshot": {
@@ -222,12 +299,30 @@ pub fn evidence<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Re
         Ok(id) => id,
         Err(f) => return Ok(invalid(f)),
     };
-    let mut query = query_value(request, &["segmentId", "segmentRevision", "startCharacter", "endCharacter"]);
+    let mut query = query_value(
+        request,
+        &[
+            "segmentId",
+            "segmentRevision",
+            "startCharacter",
+            "endCharacter",
+        ],
+    );
     if let Err(f) = strict_object(
         "querystring",
         &mut query,
-        &["segmentId", "segmentRevision", "startCharacter", "endCharacter"],
-        &[("segmentId", IDENT), ("segmentRevision", FROM_ONE), ("startCharacter", COUNTER), ("endCharacter", COUNTER)],
+        &[
+            "segmentId",
+            "segmentRevision",
+            "startCharacter",
+            "endCharacter",
+        ],
+        &[
+            ("segmentId", IDENT),
+            ("segmentRevision", FROM_ONE),
+            ("startCharacter", COUNTER),
+            ("endCharacter", COUNTER),
+        ],
         0,
     ) {
         return Ok(invalid(f));
@@ -245,7 +340,10 @@ pub fn evidence<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Re
         number("endCharacter"),
     );
     Ok(match found {
-        Some((segment, excerpt)) => Response::new(200, json!({"evidence":{"segment":segment,"excerpt":excerpt}})),
+        Some((segment, excerpt)) => Response::new(
+            200,
+            json!({"evidence":{"segment":segment,"excerpt":excerpt}}),
+        ),
         None => unavailable(),
     })
 }
@@ -261,10 +359,16 @@ pub fn history_sources(sources: &[Source]) -> (String, i64) {
     let unique: Vec<Label> = sources
         .iter()
         .filter(|s| seen.insert((s.kind.as_str(), s.label.as_str())))
-        .map(|s| Label { kind: &s.kind, label: &s.label })
+        .map(|s| Label {
+            kind: &s.kind,
+            label: &s.label,
+        })
         .collect();
     let shown = &unique[..unique.len().min(4)];
-    (serde_json::to_string(shown).unwrap_or_default(), unique.len().saturating_sub(4) as i64)
+    (
+        serde_json::to_string(shown).unwrap_or_default(),
+        unique.len().saturating_sub(4) as i64,
+    )
 }
 
 /// Latest revision of each segment in this batch, in order of first appearance.

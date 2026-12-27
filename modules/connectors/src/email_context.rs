@@ -18,7 +18,9 @@ pub const TRIAGE_CAP: usize = 2;
 const TRIAGE_BUDGET_MS: i64 = 1500;
 
 fn instant(text: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(text).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 fn meta(account: &Value) -> Value {
@@ -35,12 +37,20 @@ fn gap(account: &Value, reason: &str) -> Value {
 /// The triage fields of an item, from a saved summary and signals. A sign-in-code message
 /// carries the skip marker and reads as untriaged.
 pub fn triage_fields(summary: &Value, signals: &Value) -> Value {
-    let signals = if signals.is_object() && signals["skipped"] != "otp" { signals } else { &Value::Null };
+    let signals = if signals.is_object() && signals["skipped"] != "otp" {
+        signals
+    } else {
+        &Value::Null
+    };
     let tasks: Vec<Value> = signals["actionability"]["suggestedTasks"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|t| t["text"].as_str().map(|text| json!({"title":text,"dueDate":t["dueDate"].as_str()})))
+        .filter_map(|t| {
+            t["text"]
+                .as_str()
+                .map(|text| json!({"title":text,"dueDate":t["dueDate"].as_str()}))
+        })
         .collect();
     json!({
         "summary": if signals.is_null() { Value::Null } else { summary.clone() },
@@ -79,7 +89,8 @@ pub fn cache_item(row: &Value, meta: &Value, degraded: Value) -> Value {
 
 fn has_decision(row: &Value) -> bool {
     let signals = &row["signals"];
-    signals.is_object() && (signals.get("actionability").is_some() || signals.get("skipped").is_some())
+    signals.is_object()
+        && (signals.get("actionability").is_some() || signals.get("skipped").is_some())
 }
 
 fn live_base(message: &Value, meta: &Value, cached: Option<&Value>) -> Value {
@@ -93,20 +104,33 @@ fn live_base(message: &Value, meta: &Value, cached: Option<&Value>) -> Value {
 }
 
 /// What a read of the cache returns for one account, in the shape of the context.
-fn from_cache(host: &impl Host, account: &Value, degraded: Value, limit: i64) -> Result<Vec<Value>> {
+fn from_cache(
+    host: &impl Host,
+    account: &Value,
+    degraded: Value,
+    limit: i64,
+) -> Result<Vec<Value>> {
     let rows = saved(host, std::slice::from_ref(&account["id"]), limit)?;
     let meta = meta(account);
-    Ok(rows.iter().map(|r| cache_item(r, &meta, degraded.clone())).collect())
+    Ok(rows
+        .iter()
+        .map(|r| cache_item(r, &meta, degraded.clone()))
+        .collect())
 }
 
 fn saved(host: &impl Host, accounts: &[Value], limit: i64) -> Result<Vec<Value>> {
-    let reply = Client(host).api("email", "listSavedMessages", json!({"accountIds":accounts,"limit":limit}))?;
+    let reply = Client(host).api(
+        "email",
+        "listSavedMessages",
+        json!({"accountIds":accounts,"limit":limit}),
+    )?;
     Ok(reply.as_array().cloned().unwrap_or_default())
 }
 
 fn now(host: &impl Host) -> Result<DateTime<Utc>> {
     let clock = host.call("context", "read", "call", json!({}))?;
-    instant(clock["now"].as_str().unwrap_or("")).ok_or_else(|| Error::new(503, "Email clock is unavailable"))
+    instant(clock["now"].as_str().unwrap_or(""))
+        .ok_or_else(|| Error::new(503, "Email clock is unavailable"))
 }
 
 /// Triages one live message, or returns None when the model is unavailable or fails.
@@ -121,12 +145,19 @@ fn triage(host: &impl Host, message: &Value, context: &Value) -> Result<Option<V
         "today": context["today"], "ownAddresses": context["ownAddresses"],
     });
     let reply = Client(host).api("email", "triageMessage", input)?;
-    Ok(if reply["error"].is_null() { Some(reply) } else { None })
+    Ok(if reply["error"].is_null() {
+        Some(reply)
+    } else {
+        None
+    })
 }
 
 pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
     let started = now(host)?;
-    let limit = input["limit"].as_i64().unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let limit = input["limit"]
+        .as_i64()
+        .unwrap_or(DEFAULT_LIMIT)
+        .clamp(1, MAX_LIMIT);
     let setup = kv(host, "get", "connectors.context-setup", json!({}))?;
     let capable: Vec<&Value> = setup["accounts"]
         .as_array()
@@ -135,12 +166,20 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
         .filter(|a| {
             let scopes: Vec<String> = a["scopes"]
                 .as_array()
-                .map(|s| s.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                .map(|s| {
+                    s.iter()
+                        .filter_map(|s| s.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
             grants::effective(&scopes, &Value::Null)["email"] == true
         })
         .collect();
-    let (mut items, mut accounts, mut gaps) = (Vec::<Value>::new(), Vec::<Value>::new(), Vec::<Value>::new());
+    let (mut items, mut accounts, mut gaps) = (
+        Vec::<Value>::new(),
+        Vec::<Value>::new(),
+        Vec::<Value>::new(),
+    );
     let mut context: Option<Value> = None;
     let mut triaged = 0;
     let mut more = false;
@@ -188,8 +227,15 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
         };
         let skipped = live["skipped"].as_u64().unwrap_or(0);
         if skipped > 0 && messages.is_empty() {
-            items.extend(from_cache(host, account, json!("live_read_incomplete"), limit)?);
-            accounts.push(json!({"account":meta,"source":"cache","degradedReason":"live_read_incomplete"}));
+            items.extend(from_cache(
+                host,
+                account,
+                json!("live_read_incomplete"),
+                limit,
+            )?);
+            accounts.push(
+                json!({"account":meta,"source":"cache","degradedReason":"live_read_incomplete"}),
+            );
             continue;
         }
         if skipped > 0 || live["more"] == true {
@@ -206,10 +252,14 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
                     let result = if triaged < TRIAGE_CAP && within {
                         triaged += 1;
                         if context.is_none() {
-                            context = Client(host).api("email", "emailTriageContext", json!({})).ok();
+                            context = Client(host)
+                                .api("email", "emailTriageContext", json!({}))
+                                .ok();
                         }
                         // A failed or slow model call leaves the item untriaged instead of failing the read.
-                        triage(host, message, context.as_ref().unwrap_or(&Value::Null)).ok().flatten()
+                        triage(host, message, context.as_ref().unwrap_or(&Value::Null))
+                            .ok()
+                            .flatten()
                     } else {
                         None
                     };
@@ -232,7 +282,12 @@ pub fn list(host: &impl Host, input: &Value) -> Result<Value> {
 /// The saved-only context for one account, used by the monitor. No live read and no model call.
 pub fn list_saved(host: &impl Host, account_id: &str) -> Result<Value> {
     let setup = kv(host, "get", "connectors.context-setup", json!({}))?;
-    let Some(account) = setup["accounts"].as_array().into_iter().flatten().find(|a| a["id"] == account_id) else {
+    let Some(account) = setup["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|a| a["id"] == account_id)
+    else {
         return Ok(json!({"items":[],"accounts":[],"gaps":[]}));
     };
     let meta = meta(account);
@@ -249,5 +304,7 @@ pub fn list_saved(host: &impl Host, account_id: &str) -> Result<Value> {
         return Ok(json!({"items":[],"accounts":[],"gaps":[gap(account, reason)]}));
     }
     let items = from_cache(host, account, Value::Null, 200)?;
-    Ok(json!({"items":items,"accounts":[{"account":meta,"source":"cache","degradedReason":null}],"gaps":[]}))
+    Ok(
+        json!({"items":items,"accounts":[{"account":meta,"source":"cache","degradedReason":null}],"gaps":[]}),
+    )
 }

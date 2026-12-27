@@ -2,7 +2,9 @@
 //! turned text into numbers, wrapped single values into lists and read null as zero, empty
 //! text or false in several places), then ran the route's own rules on the result. This file
 //! does both steps in that order and reports the first failure with the same words.
-use crate::input::{coerce_text, int_or_null, nullable_text, object, required, trimmed, union, unwrap_single};
+use crate::input::{
+    coerce_text, int_or_null, nullable_text, object, required, trimmed, union, unwrap_single,
+};
 use serde_json::{json, Map, Value};
 
 pub const FREQUENCIES: [&str; 8] = [
@@ -83,25 +85,34 @@ fn boolean(value: &Value) -> Option<bool> {
 fn boolean_or_null(map: &Fields, name: &str) -> Result<Option<bool>, String> {
     match map.get(name) {
         None => Ok(None),
-        Some(v) => boolean(v).map(Some).ok_or_else(|| union(&format!("body/{name}"), &["be boolean", "be null"])),
+        Some(v) => boolean(v)
+            .map(Some)
+            .ok_or_else(|| union(&format!("body/{name}"), &["be boolean", "be null"])),
     }
 }
 
 fn plain_boolean(map: &Fields, name: &str) -> Result<Option<bool>, String> {
     match map.get(name) {
         None => Ok(None),
-        Some(v) => boolean(v).map(Some).ok_or_else(|| format!("body/{name} must be boolean")),
+        Some(v) => boolean(v)
+            .map(Some)
+            .ok_or_else(|| format!("body/{name} must be boolean")),
     }
 }
 
 /// A choice from a list, or null. Empty text and null both mean none.
 fn choice_or_null(map: &Fields, name: &str, allowed: &[&str]) -> Result<Option<String>, String> {
-    let Some(value) = map.get(name) else { return Ok(None) };
+    let Some(value) = map.get(name) else {
+        return Ok(None);
+    };
     let at = format!("body/{name}");
     match coerce_text(value) {
         Some(t) if t.is_empty() => Ok(None),
         Some(t) if allowed.contains(&t.as_str()) => Ok(Some(t)),
-        _ => Err(union(&at, &["be equal to one of the allowed values", "be null"])),
+        _ => Err(union(
+            &at,
+            &["be equal to one of the allowed values", "be null"],
+        )),
     }
 }
 
@@ -111,7 +122,9 @@ fn int(map: &Fields, name: &str, min: i64, max: i64) -> Result<Option<i64>, Stri
 
 /// A list of whole numbers from 1 to 7, or null.
 fn weekdays(map: &Fields) -> Result<Option<Vec<i64>>, String> {
-    let Some(value) = map.get("weekdays") else { return Ok(None) };
+    let Some(value) = map.get("weekdays") else {
+        return Ok(None);
+    };
     if value.is_null() {
         return Ok(None);
     }
@@ -126,7 +139,12 @@ fn weekdays(map: &Fields) -> Result<Option<Vec<i64>>, String> {
             Value::Number(n) => n.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64),
             Value::Bool(b) => Some(*b as i64),
             Value::Null => Some(0),
-            Value::String(t) => t.trim().parse::<f64>().ok().filter(|f| !t.trim().is_empty() && f.fract() == 0.0).map(|f| f as i64),
+            Value::String(t) => t
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|f| !t.trim().is_empty() && f.fract() == 0.0)
+                .map(|f| f as i64),
             _ => None,
         };
         let failure = match whole {
@@ -138,7 +156,10 @@ fn weekdays(map: &Fields) -> Result<Option<Vec<i64>>, String> {
         if let Some(f) = failure {
             // The old validator also tries the null branch, which accepts 0, false and "" (alone or
             // as the only list item) by turning them into null.
-            if matches!(unwrap_single(value), Value::Null | Value::Bool(false)) || unwrap_single(value) == &json!(0) || unwrap_single(value) == &json!("") {
+            if matches!(unwrap_single(value), Value::Null | Value::Bool(false))
+                || unwrap_single(value) == &json!(0)
+                || unwrap_single(value) == &json!("")
+            {
                 return Ok(None);
             }
             return Err(format!("{at} must {f}, body/weekdays must be null, body/weekdays must match a schema in anyOf"));
@@ -149,7 +170,9 @@ fn weekdays(map: &Fields) -> Result<Option<Vec<i64>>, String> {
 }
 
 fn times(map: &Fields) -> Result<Option<Vec<String>>, String> {
-    let Some(value) = map.get("scheduleTimes") else { return Ok(None) };
+    let Some(value) = map.get("scheduleTimes") else {
+        return Ok(None);
+    };
     if value.is_null() {
         return Ok(None);
     }
@@ -177,8 +200,12 @@ fn clock_ok(text: &str) -> bool {
     if !(2..=3).contains(&parts.len()) {
         return false;
     }
-    let number = |p: &str, max: u32| p.len() == 2 && p.chars().all(|c| c.is_ascii_digit()) && p.parse::<u32>().is_ok_and(|n| n <= max);
-    number(parts[0], 23) && number(parts[1], 59) && parts.get(2).map_or(true, |s| number(s, 59))
+    let number = |p: &str, max: u32| {
+        p.len() == 2
+            && p.chars().all(|c| c.is_ascii_digit())
+            && p.parse::<u32>().is_ok_and(|n| n <= max)
+    };
+    number(parts[0], 23) && number(parts[1], 59) && parts.get(2).is_none_or(|s| number(s, 59))
 }
 
 /// A calendar date in `YYYY-MM-DD` form that exists.
@@ -186,7 +213,13 @@ fn date_key(value: &Option<String>, field: &str) -> Result<(), String> {
     let Some(text) = value else { return Ok(()) };
     let bytes = text.as_bytes();
     let shaped = bytes.len() == 10
-        && bytes.iter().enumerate().all(|(i, b)| if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() });
+        && bytes.iter().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                *b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
     if !shaped {
         return Err(format!("{field} must be a date in YYYY-MM-DD form"));
     }
@@ -197,15 +230,18 @@ fn date_key(value: &Option<String>, field: &str) -> Result<(), String> {
 }
 
 fn schedule_fields(map: &Fields) -> Result<Schedule, String> {
-    let mut s = Schedule::default();
     // The route schema reads each field in this order and reports the first failure.
-    s.frequency_type = crate::input::choice(map, "frequencyType", &FREQUENCIES)?.unwrap_or_default();
-    s.times_per_day = int(map, "timesPerDay", 1, 24)?;
-    s.interval_hours = int(map, "intervalHours", 1, 24)?;
-    s.weekdays = weekdays(map)?;
-    s.schedule_times = times(map)?;
-    s.cycle_days_on = int(map, "cycleDaysOn", 1, i64::MAX)?;
-    s.cycle_days_off = int(map, "cycleDaysOff", 0, i64::MAX)?;
+    let mut s = Schedule {
+        frequency_type: crate::input::choice(map, "frequencyType", &FREQUENCIES)?
+            .unwrap_or_default(),
+        times_per_day: int(map, "timesPerDay", 1, 24)?,
+        interval_hours: int(map, "intervalHours", 1, 24)?,
+        weekdays: weekdays(map)?,
+        schedule_times: times(map)?,
+        cycle_days_on: int(map, "cycleDaysOn", 1, i64::MAX)?,
+        cycle_days_off: int(map, "cycleDaysOff", 0, i64::MAX)?,
+        ..Default::default()
+    };
     let anchor = nullable_text(map, "cycleAnchorDate")?;
     s.interval_unit = choice_or_null(map, "intervalUnit", &["days", "weeks", "months"])?;
     s.interval_count = int(map, "intervalCount", 1, i64::MAX)?;
@@ -228,7 +264,9 @@ fn non_empty<T>(value: &Option<Vec<T>>) -> bool {
 
 fn bounds(value: &Option<i64>, field: &str, min: i64, max: i64) -> Result<(), String> {
     match value {
-        Some(n) if !(min..=max).contains(n) => Err(format!("{field} must be an integer from {min} to {max}")),
+        Some(n) if !(min..=max).contains(n) => {
+            Err(format!("{field} must be an integer from {min} to {max}"))
+        }
         _ => Ok(()),
     }
 }
@@ -262,7 +300,15 @@ fn check_schedule(s: &Schedule) -> Result<(), String> {
         iso_weekdays(&s.weekdays)?;
     }
     let has_times = non_empty(&s.schedule_times);
-    if ["once_daily", "times_per_day", "specific_weekdays", "cyclical"].contains(&f) && !has_times {
+    if [
+        "once_daily",
+        "times_per_day",
+        "specific_weekdays",
+        "cyclical",
+    ]
+    .contains(&f)
+        && !has_times
+    {
         return Err(format!("scheduleTimes is required for {f}"));
     }
     if f == "times_per_day" && has_times {
@@ -301,11 +347,19 @@ fn check_schedule(s: &Schedule) -> Result<(), String> {
             return Err("monthKind must be one of date, weekdayPosition".into());
         }
         if kind == Some("date") && s.month_day.is_some() == s.month_day_is_last {
-            return Err("exactly one of monthDay or monthDayIsLast is required for monthly by date".into());
+            return Err(
+                "exactly one of monthDay or monthDayIsLast is required for monthly by date".into(),
+            );
         }
         if kind == Some("weekdayPosition") {
-            if !s.month_weekday_position.as_deref().is_some_and(|p| POSITIONS.contains(&p)) {
-                return Err("monthWeekdayPosition must be one of first, second, third, fourth, last".into());
+            if !s
+                .month_weekday_position
+                .as_deref()
+                .is_some_and(|p| POSITIONS.contains(&p))
+            {
+                return Err(
+                    "monthWeekdayPosition must be one of first, second, third, fourth, last".into(),
+                );
             }
             if s.month_weekday.is_none() {
                 return Err("monthWeekday is required for monthly by weekdayPosition".into());
@@ -318,10 +372,10 @@ fn check_schedule(s: &Schedule) -> Result<(), String> {
     date_key(&s.start_date, "startDate")?;
     date_key(&s.end_date, "endDate")?;
     date_key(&s.cycle_anchor_date, "cycleAnchorDate")?;
-    if f == "every_interval" || f == "monthly" {
-        if s.start_date.as_deref().map_or(true, |d| d.trim().is_empty()) {
-            return Err(format!("startDate is required for {f}"));
-        }
+    if (f == "every_interval" || f == "monthly")
+        && s.start_date.as_deref().is_none_or(|d| d.trim().is_empty())
+    {
+        return Err(format!("startDate is required for {f}"));
     }
     if let (Some(end), Some(start)) = (&s.end_date, &s.start_date) {
         if end < start {
@@ -359,7 +413,9 @@ fn check_schedule(s: &Schedule) -> Result<(), String> {
 
 /// A reminder switch. An as-needed medication has no time for a reminder to fire on.
 fn reminders(map: &Fields, frequency: Option<&str>) -> Result<Option<bool>, String> {
-    let Some(on) = boolean_or_null(map, "remindersEnabled")? else { return Ok(None) };
+    let Some(on) = boolean_or_null(map, "remindersEnabled")? else {
+        return Ok(None);
+    };
     if on && frequency == Some("as_needed") {
         return Err("remindersEnabled is not allowed for as_needed".into());
     }
@@ -380,7 +436,9 @@ fn optional(map: &Fields, name: &str) -> Result<Option<Option<String>>, String> 
 fn plain_text(map: &Fields, name: &str) -> Result<Option<String>, String> {
     match map.get(name) {
         None => Ok(None),
-        Some(v) => coerce_text(v).map(Some).ok_or_else(|| format!("body/{name} must be string")),
+        Some(v) => coerce_text(v)
+            .map(Some)
+            .ok_or_else(|| format!("body/{name} must be string")),
     }
 }
 
@@ -466,7 +524,8 @@ pub fn change(body: &Value) -> Result<MedicationChange, String> {
 pub fn dose(body: &Value) -> Result<NewDose, String> {
     let map = object(body)?;
     required(map, "status")?;
-    let status = crate::input::choice(map, "status", &["taken", "skipped", "prn"])?.unwrap_or_default();
+    let status =
+        crate::input::choice(map, "status", &["taken", "skipped", "prn"])?.unwrap_or_default();
     let dose = optional(map, "dose")?;
     let prn_reason = optional(map, "prnReason")?;
     let scheduled = nullable_text(map, "scheduledFor")?;
@@ -478,5 +537,10 @@ pub fn dose(body: &Value) -> Result<NewDose, String> {
     if status != "prn" && scheduled.is_none() {
         return Err("scheduledFor is required for taken/skipped doses".into());
     }
-    Ok(NewDose { status, dose: dose.flatten(), prn_reason: prn_reason.flatten(), scheduled_for: scheduled })
+    Ok(NewDose {
+        status,
+        dose: dose.flatten(),
+        prn_reason: prn_reason.flatten(),
+        scheduled_for: scheduled,
+    })
 }

@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "id": "notes",
   "name": "Notes",
-  "description": "Choose your notes folder, search your indexed notes, and create, edit or delete notes with your approval.",
+  "description": "Choose your notes folder, search your indexed notes, and create, edit or delete notes with your approval. A delete needs none if you turned off Ask before deleting.",
   "publisher": "Moss",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "capabilities": [
@@ -35,7 +35,8 @@
         "notes.remove",
         "index.sync-open",
         "index.sync-file",
-        "index.sync-cleanup"
+        "index.sync-cleanup",
+        "folder.record-sync"
       ],
       "resources": ["source", "private-export"]
     },
@@ -84,7 +85,7 @@
       "id": "notes.source",
       "label": "Notes folder",
       "description": "Browse, link, change or unlink your allowed notes folder, view saved sync status and sync now. A linked folder also syncs on its own every fifteen minutes.",
-      "path": "/settings/connections",
+      "path": "/settings/notes",
       "scope": "user",
       "entry": "ui/index.html"
     }
@@ -115,7 +116,7 @@
     },
     {
       "id": "notes.daily-chat-archive",
-      "description": "The chat module can save a day's conversations as one Markdown file in a folder inside the linked notes folder, through the writeDailyChatArchive API. Each file starts with a Moss marker, so a later run replaces only its own file. A file of your own with the same name is never touched; the archive goes beside it as a file ending in (moss). With no linked folder, no conversations or an unusable folder name, nothing is written. A write requests a sync. The caller supplies each conversation's time label already formatted for the person. The chat settings screen and the daily trigger are not joined yet."
+      "description": "The chat module can save a day's conversations as one Markdown file in a folder inside the linked notes folder, through the writeDailyChatArchive API. Each file starts with a Moss marker, so a later run replaces only its own file. A file of your own with the same name is never touched; the archive goes beside it as a file ending in (moss). With no linked folder, no conversations or an unusable folder name, nothing is written. A write requests a sync. The caller supplies each conversation's time label already formatted for the person. The chat module's daily job calls it after a saved reply while chat archiving is on, and records a paused or failed status when it cannot write. The chat settings screen is not joined yet."
     },
     {
       "id": "notes.work-mail",
@@ -123,7 +124,7 @@
     },
     {
       "id": "notes.folder-settings",
-      "description": "Settings \u2192 Connections shows the linked folder and its saved last-sync status. Browse allowed folders, enter a path, change the link, or confirm unlinking without deleting files. Folder requests preserve legacy schema validation and coercion; extra fields are ignored and cannot choose another account. Invalid bodies or repeated directory paths receive the legacy validation response. Relative and symlink path behavior still differs. Sync now requests an indexing run on the server and the line shows the saved last-sync status. Linking a folder also creates one fifteen-minute sync schedule for the account; each tick requests a fresh sync and does nothing while no folder is linked. Sync now and each tick reuse a recent unfinished request for the same folder instead of stacking another. Each tick also removes saved sync requests older than a day and asks the server to retry any unfinished request. This package is not yet a replacement for legacy Notes. The host must connect the folder settings adapter with account-specific allowed roots. Symlink selections are refused by the current vault adapter.",
+      "description": "Notes settings shows the linked folder and its saved last-sync status. Browse allowed folders, enter a path, change the link, or confirm unlinking without deleting files. Folder requests preserve legacy schema validation and coercion; extra fields are ignored and cannot choose another account. Invalid bodies or repeated directory paths receive the legacy validation response. Relative and symlink path behavior still differs. Sync now requests an indexing run on the server and the line shows the saved last-sync status. Linking a folder also creates one fifteen-minute sync schedule for the account; each tick requests a fresh sync and does nothing while no folder is linked. Sync now and each tick reuse a recent unfinished request for the same folder instead of stacking another. Each tick also removes saved sync requests older than a day and asks the server to retry any unfinished request. This package is not yet a replacement for legacy Notes. The host must connect the folder settings adapter with account-specific allowed roots. Symlink selections are refused by the current vault adapter.",
       "errors": [
         {
           "code": "notes-folder-invalid-input",
@@ -154,17 +155,17 @@
         {
           "id": "notes.correct-folder-path",
           "description": "Correct a missing path or browse an allowed folder, then link it again.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         },
         {
           "id": "notes.configure-roots",
           "description": "Ask the host administrator to configure allowed folders for your account.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         },
         {
           "id": "notes.retry-folder",
           "description": "Check the connection and use Try again before changing the folder.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         }
       ]
     },
@@ -195,12 +196,12 @@
         {
           "id": "notes.link-action-source",
           "description": "Link an available notes folder within the allowed roots. Ask the administrator to configure roots if none are available.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         },
         {
           "id": "notes.retry-action-details",
           "description": "Check the connection and prepare the action again before approving it.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         }
       ]
     },
@@ -211,7 +212,7 @@
         {
           "id": "notes.configure-ingest",
           "description": "Ask the host administrator to connect core memory ingestion and the configured document embedding service, and link an allowed notes folder.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         }
       ]
     },
@@ -230,7 +231,7 @@
         {
           "id": "notes.configure-search",
           "description": "Ask the host administrator to connect core memory search and the configured query embedding service.",
-          "path": "/settings/connections"
+          "path": "/settings/notes"
         }
       ]
     },
@@ -248,11 +249,11 @@
     },
     {
       "id": "notes.chat-tools",
-      "description": "Moss can search indexed notes and create, edit or permanently delete linked Markdown notes. Every change asks first with a card for the shown note version. Deletion shows a danger button and has no trash or undo. A changed note needs a new request. Oversized approval cards are refused; use your note editor for longer changes."
+      "description": "Moss can search indexed notes and create, edit or permanently delete linked Markdown notes. Every change asks first with a card for the shown note version, except that a delete runs without one for a person who has turned off Ask before deleting. Deletion shows a danger button and has no trash or undo. A changed note needs a new request. Oversized approval cards are refused; use your note editor for longer changes."
     }
   ],
   "screens": {
-    "/settings/connections": "ui/index.html"
+    "/settings/notes": "ui/index.html"
   },
   "icons": ["icons/notes.svg"],
   "accounts": {
@@ -263,27 +264,49 @@
     {
       "method": "GET",
       "path": "/notes-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read linked notes folder status",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/notes-source",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "self_authority"
+      }
     },
     {
       "method": "GET",
       "path": "/notes-source/directories",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "privacy_promise"
+      }
     },
     {
       "method": "GET",
       "path": "/notes-last-sync",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read notes last sync status",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/notes/sync",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Sync linked notes folder now"
+      }
     }
   ],
   "tools": {
@@ -367,7 +390,7 @@
       }
     },
     "notes.delete": {
-      "description": "Delete a Markdown note from the linked notes source immediately and permanently. There is no trash or restore. Always asks first.",
+      "description": "Delete a Markdown note from the linked notes source immediately and permanently. There is no trash or restore. Asks first unless the person has turned off Ask before deleting.",
       "risk": "destructive",
       "approvalVersion": true,
       "card": "prepareChatAction",
@@ -400,5 +423,11 @@
     "required": true,
     "bundled": true,
     "removable": false
+  },
+  "jobRetentions": {
+    "notes.sync": 300
+  },
+  "chatDefaults": {
+    "content": "outside"
   }
 }

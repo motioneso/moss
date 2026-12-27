@@ -376,3 +376,42 @@ fn saved_registry_survives_outage_and_signed_root_rotation_preserves_replay_floo
         3
     );
 }
+
+#[test]
+fn uninstalled_optional_package_is_a_404_without_invoking_a_guest() {
+    let data = tempfile::tempdir().unwrap();
+    let actor = uuid::Uuid::new_v4();
+    let installer = Installer::new(
+        data.path(),
+        Arc::new(MemoryCatalog::default()),
+        Arc::new(FileLifecycle::new(data.path(), BTreeSet::from([actor])).unwrap()),
+        Host::new(Limits::default()).unwrap(),
+        Arc::new(LocalPorts::new(data.path()).unwrap()),
+        "0.1.0".parse().unwrap(),
+        LegacyInventory::default(),
+    )
+    .unwrap();
+    for path in ["/api/m/tasks/tasks/local-day", "/api/m/calendar/events"] {
+        let reply = installer
+            .dispatch_extended(
+                AccessContext::new(actor, "optional-package"),
+                "GET",
+                path,
+                "null",
+            )
+            .unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(
+            reply,
+            serde_json::json!({"status":404,"body":{"code":"module_not_installed"}})
+        );
+    }
+    assert!(installer
+        .dispatch_extended(
+            AccessContext::new(actor, "malformed-route"),
+            "GET",
+            "/elsewhere",
+            "null"
+        )
+        .is_err());
+}

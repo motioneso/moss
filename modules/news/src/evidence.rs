@@ -29,7 +29,11 @@ fn text<'a>(row: &'a Value, key: &str) -> &'a str {
 
 fn web_link(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
-    ["https://", "http://"].iter().any(|scheme| lower.strip_prefix(scheme).is_some_and(|rest| !rest.is_empty()))
+    ["https://", "http://"].iter().any(|scheme| {
+        lower
+            .strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty())
+    })
 }
 
 /// One story as evidence, or `None` when it has no title or no http(s) link.
@@ -51,7 +55,10 @@ fn story(headline: &Value) -> Option<Value> {
 }
 
 fn top(page: &Value) -> Vec<&Value> {
-    page["topStories"].as_array().map(|rows| rows.iter().take(STORIES_MAX).collect()).unwrap_or_default()
+    page["topStories"]
+        .as_array()
+        .map(|rows| rows.iter().take(STORIES_MAX).collect())
+        .unwrap_or_default()
 }
 
 /// `news.topHeadlinesToday` and the `newsTopHeadlinesToday` API: short "Title - Source" lines
@@ -60,7 +67,10 @@ pub fn top_headlines<H: Host + ?Sized>(host: &H) -> Result<Value> {
     let (page, _) = stored_page(host)?;
     let now = crate::util::now(host)?.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let shown = top(&page);
-    let facts: Vec<String> = shown.iter().map(|h| format!("{} \u{2014} {}", text(h, "title"), text(h, "sourceLabel"))).collect();
+    let facts: Vec<String> = shown
+        .iter()
+        .map(|h| format!("{} \u{2014} {}", text(h, "title"), text(h, "sourceLabel")))
+        .collect();
     let stories: Vec<Value> = shown.iter().filter_map(|h| story(h)).collect();
     Ok(json!({
         "facts": facts,
@@ -87,12 +97,22 @@ fn revision(parts: &[String]) -> String {
 /// Anything else, including an owner or user id, is refused.
 pub fn heartbeat_limit(input: &Value) -> Option<usize> {
     let map = input.as_object()?;
-    if map.keys().any(|key| key != "horizonHours" && key != "limit") {
+    if map
+        .keys()
+        .any(|key| key != "horizonHours" && key != "limit")
+    {
         return None;
     }
     let whole = |key: &str, default: i64, max: i64| -> Option<i64> {
-        let Some(value) = map.get(key) else { return Some(default) };
-        let number = value.as_i64().or_else(|| value.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))?;
+        let Some(value) = map.get(key) else {
+            return Some(default);
+        };
+        let number = value.as_i64().or_else(|| {
+            value
+                .as_f64()
+                .filter(|f| f.fract() == 0.0)
+                .map(|f| f as i64)
+        })?;
         (1..=max).contains(&number).then_some(number)
     };
     whole("horizonHours", 24, HEARTBEAT_HOURS_MAX)?;
@@ -112,7 +132,10 @@ pub fn heartbeat<H: Host + ?Sized>(host: &H, limit: usize) -> Result<Value> {
         Freshness::Stale => "stale",
         Freshness::Unknown => "unknown",
     };
-    let parts: Vec<String> = stories.iter().map(|s| format!("{}|{}", text(s, "id"), text(s, "title"))).collect();
+    let parts: Vec<String> = stories
+        .iter()
+        .map(|s| format!("{}|{}", text(s, "id"), text(s, "title")))
+        .collect();
     let items: Vec<Value> = stories
         .iter()
         .take(limit)

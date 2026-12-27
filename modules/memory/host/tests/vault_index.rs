@@ -99,7 +99,12 @@ impl Fixture {
     }
 
     /// A new set of ports each time, which is what a restarted server builds.
-    fn ports(&self, name: &'static str, calls: &Arc<AtomicUsize>, queue: Arc<Queue>) -> Arc<dyn Ports> {
+    fn ports(
+        &self,
+        name: &'static str,
+        calls: &Arc<AtomicUsize>,
+        queue: Arc<Queue>,
+    ) -> Arc<dyn Ports> {
         let db = self
             .rt
             .block_on(Database::connect(
@@ -111,7 +116,10 @@ impl Fixture {
         Arc::new(
             MemoryVaultPorts::new(
                 db,
-                Arc::new(Counting { name, calls: calls.clone() }),
+                Arc::new(Counting {
+                    name,
+                    calls: calls.clone(),
+                }),
                 ("memory".into(), "vault-index".into()),
                 self.base.clone(),
                 vec!["notes/generated".into()],
@@ -248,7 +256,11 @@ fn a_new_model_name_does_not_make_the_sweep_re_embed_and_a_restart_does_not() {
     let f = Fixture::open();
     let actor = f.actors[2];
     let calls = Arc::new(AtomicUsize::new(0));
-    f.write(actor, &note("eeeeeeee-0000-4000-8000-000000000005"), "# Echo\n\nEcho text.\n");
+    f.write(
+        actor,
+        &note("eeeeeeee-0000-4000-8000-000000000005"),
+        "# Echo\n\nEcho text.\n",
+    );
     f.sweep(actor, "fake-a", &calls);
     f.sweep(actor, "fake-a", &calls);
     let before = calls.load(Ordering::SeqCst);
@@ -260,7 +272,11 @@ fn a_new_model_name_does_not_make_the_sweep_re_embed_and_a_restart_does_not() {
     );
     assert!(f.rows(actor).iter().all(|r| r.1 == "fake-a"));
     f.sweep(actor, "fake-b", &calls);
-    assert_eq!(calls.load(Ordering::SeqCst), before, "a restart must not re-embed");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        before,
+        "a restart must not re-embed"
+    );
 }
 
 #[test]
@@ -283,7 +299,11 @@ fn rows_written_by_the_typescript_ingest_are_honoured_and_stay_private() {
     let stamp = ingested(&f);
     // The TypeScript stub model is named "stub", version "0".
     f.sweep(owner, "stub", &calls);
-    assert_eq!(calls.load(Ordering::SeqCst), 0, "TypeScript rows must be honoured");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "TypeScript rows must be honoured"
+    );
     assert_eq!(ingested(&f), stamp);
     assert_eq!(f.rows(owner), before);
     // Another account's index never shows this account's note.
@@ -297,10 +317,17 @@ fn a_tick_registers_one_schedule_and_one_sweep() {
     let queue = Arc::new(Queue::default());
     let calls = Arc::new(AtomicUsize::new(0));
     let ports = f.ports("fake-a", &calls, queue.clone());
-    f.job(f.actors[1], ports.clone(), "memory.vault-ingest-tick", json!({}));
+    f.job(
+        f.actors[1],
+        ports.clone(),
+        "memory.vault-ingest-tick",
+        json!({}),
+    );
     f.job(f.actors[1], ports, "memory.vault-ingest-tick", json!({}));
     let seen = queue.0.lock().unwrap();
     let schedules: Vec<_> = seen.iter().filter(|c| c.1 == "schedule").collect();
     assert_eq!(schedules.len(), 2);
-    assert!(schedules.iter().all(|c| c.2["key"] == "memory-vault-ingest" && c.2["cron"] == "*/15 * * * *"));
+    assert!(schedules
+        .iter()
+        .all(|c| c.2["key"] == "memory-vault-ingest" && c.2["cron"] == "*/15 * * * *"));
 }

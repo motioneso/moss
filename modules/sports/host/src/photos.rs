@@ -95,7 +95,9 @@ impl SportsPorts {
             }
             "get" => match self.folder(access)?.read(&path(p.name.as_deref())?) {
                 Ok(bytes) => {
-                    let text = std::str::from_utf8(&bytes).ok().filter(|_| bytes.len() <= MAX_TEXT);
+                    let text = std::str::from_utf8(&bytes)
+                        .ok()
+                        .filter(|_| bytes.len() <= MAX_TEXT);
                     Ok(json!({"found": true, "bodyBase64": STANDARD.encode(&bytes), "text": text}))
                 }
                 Err(vault::VaultError::NotFound(_)) => Ok(json!({"found": false})),

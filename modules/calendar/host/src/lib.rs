@@ -87,6 +87,16 @@ impl Ports for CalendarPorts {
                 moss_module_host::runtime::authorize(scope.module(), "api", &call)?;
                 return self.next.invoke(scope, "api", &call);
             }
+            if request.resource == "calendar.briefing-reference" && self.references.is_none() {
+                // The Briefings package answers through its public API, under this account.
+                let call = Request {
+                    operation: "call".into(),
+                    resource: "briefings".into(),
+                    parameters: serde_json::json!({"name":"getBriefingRunReference","parameters":{"id":id}}),
+                };
+                moss_module_host::runtime::authorize(scope.module(), "api", &call)?;
+                return self.next.invoke(scope, "api", &call);
+            }
             let references = self
                 .references
                 .as_ref()
@@ -112,9 +122,13 @@ impl Ports for CalendarPorts {
             ensure!(!scope.remaining().is_zero(), "Calendar deadline expired");
             return self.runtime.block_on(async {
                 tokio::time::timeout(scope.remaining(), async {
-                    let cx = DataContext::open_bounded(&self.database, scope.access(), scope.remaining())
-                        .await
-                        .map_err(|_| anyhow::anyhow!("Calendar data unavailable"))?;
+                    let cx = DataContext::open_bounded(
+                        &self.database,
+                        scope.access(),
+                        scope.remaining(),
+                    )
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Calendar data unavailable"))?;
                     let result = cache::run(&cx, request).await?;
                     cx.commit_bounded(scope.remaining())
                         .await

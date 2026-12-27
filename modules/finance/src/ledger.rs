@@ -23,9 +23,17 @@ pub fn values(pairs: Vec<(&str, Value)>) -> BTreeMap<String, Value> {
     pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
 }
 
-pub(crate) fn text<H: Host + ?Sized>(host: &H, port_resource: &str, operation: &str, key: &str) -> Result<String> {
+pub(crate) fn text<H: Host + ?Sized>(
+    host: &H,
+    port_resource: &str,
+    operation: &str,
+    key: &str,
+) -> Result<String> {
     let value = host.call("context", operation, port_resource, json!({}))?;
-    value[key].as_str().map(str::to_owned).ok_or_else(|| Error::new("Host context incomplete"))
+    value[key]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::new("Host context incomplete"))
 }
 /// The person's calendar day.
 pub fn today<H: Host + ?Sized>(host: &H) -> Result<String> {
@@ -35,7 +43,10 @@ pub fn today<H: Host + ?Sized>(host: &H) -> Result<String> {
 /// sha256 of the JSON text of the ordered values, as the old code stored it.
 pub(crate) fn digest(ordered: &Map<String, Value>) -> Result<String> {
     let json = serde_json::to_string(ordered)?;
-    Ok(Sha256::digest(json.as_bytes()).iter().map(|b| format!("{b:02x}")).collect())
+    Ok(Sha256::digest(json.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }
 
 fn done(id: &str, unchanged: bool) -> Outcome {
@@ -43,16 +54,35 @@ fn done(id: &str, unchanged: bool) -> Outcome {
 }
 fn failed(reason: &str) -> Outcome {
     let (code, message) = match reason {
-        "conflict" => ("manual_conflict", "This operation identity belongs to different entries; check the saved result"),
-        "unavailable" => ("manual_unavailable", "This manual account is unavailable, archived or has a different currency"),
-        "invalid_date" => ("manual_invalid_date", "The entry date precedes the account opening balance"),
-        "reconciled_period" => ("manual_reconciled_period", "This date is in a reconciled statement period; choose a later date"),
-        _ => ("manual_overflow", "The resulting balance exceeds supported precision"),
+        "conflict" => (
+            "manual_conflict",
+            "This operation identity belongs to different entries; check the saved result",
+        ),
+        "unavailable" => (
+            "manual_unavailable",
+            "This manual account is unavailable, archived or has a different currency",
+        ),
+        "invalid_date" => (
+            "manual_invalid_date",
+            "The entry date precedes the account opening balance",
+        ),
+        "reconciled_period" => (
+            "manual_reconciled_period",
+            "This date is in a reconciled statement period; choose a later date",
+        ),
+        _ => (
+            "manual_overflow",
+            "The resulting balance exceeds supported precision",
+        ),
     };
     Err(refuse(code, message))
 }
 
-pub(crate) fn first<H: Host + ?Sized>(host: &H, table: &str, filter: Filter) -> Result<Option<Value>> {
+pub(crate) fn first<H: Host + ?Sized>(
+    host: &H,
+    table: &str,
+    filter: Filter,
+) -> Result<Option<Value>> {
     let mut query = Query::select(filter);
     query.limit = Some(1);
     Ok(Client(host).query(table, &query)?.into_iter().next())
@@ -64,10 +94,22 @@ pub(crate) fn log<H: Host + ?Sized>(host: &H, kind: &str, params: Value) -> Resu
 }
 
 /// An activity row for `actor` ("user" or "moss"), with an optional undo record of ids.
-pub(crate) fn log_as<H: Host + ?Sized>(host: &H, actor: &str, kind: &str, params: Value, undo: Option<Value>) -> Result<()> {
+pub(crate) fn log_as<H: Host + ?Sized>(
+    host: &H,
+    actor: &str,
+    kind: &str,
+    params: Value,
+    undo: Option<Value>,
+) -> Result<()> {
     let id = text(host, "new", "uuid", "id")?;
     let at = text(host, "call", "read", "now")?;
-    let mut row = values(vec![("id", json!(id)), ("at", json!(at)), ("actor", json!(actor)), ("kind", json!(kind)), ("params", params)]);
+    let mut row = values(vec![
+        ("id", json!(id)),
+        ("at", json!(at)),
+        ("actor", json!(actor)),
+        ("kind", json!(kind)),
+        ("params", params),
+    ]);
     if let Some(undo) = undo {
         row.insert("undo".into(), undo);
     }
@@ -125,12 +167,19 @@ pub fn create_account<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcom
         return Ok(done(&id, false));
     }
     let prior = first(host, ACCOUNTS, Filter::eq("account_id", id.clone()))?;
-    let same = prior.is_some_and(|p| p["source"] == "manual" && p["creation_digest"] == json!(digest));
-    Ok(if same { done(&id, true) } else { failed("conflict") })
+    let same =
+        prior.is_some_and(|p| p["source"] == "manual" && p["creation_digest"] == json!(digest));
+    Ok(if same {
+        done(&id, true)
+    } else {
+        failed("conflict")
+    })
 }
 
 fn category_is_current<H: Host + ?Sized>(host: &H, id: &str) -> Result<bool> {
-    Ok(crate::accounts::categories(host)?.iter().any(|c| c.id == id))
+    Ok(crate::accounts::categories(host)?
+        .iter()
+        .any(|c| c.id == id))
 }
 
 /// A writer that loses a race on the account rereads once, so a repeated operation answers
@@ -158,7 +207,10 @@ fn create_entry_attempt<H: Host + ?Sized>(host: &H, body: &Value, retry: bool) -
     let category = ask!(input::string(input, "categoryId", false, None)).filter(|c| !c.is_empty());
     if let Some(category) = &category {
         if !category_is_current(host, category)? {
-            return Ok(Err(refuse("invalid_category", "Choose a current category; linked transfers need their separate workflow")));
+            return Ok(Err(refuse(
+                "invalid_category",
+                "Choose a current category; linked transfers need their separate workflow",
+            )));
         }
     }
     let currency = ask!(input::currency(input));
@@ -180,23 +232,45 @@ fn create_entry_attempt<H: Host + ?Sized>(host: &H, body: &Value, retry: bool) -
 
     if let Some(prior) = first(host, TRANSACTIONS, Filter::eq("id", id.clone()))? {
         let same = prior["source"] == "manual" && prior["entry_digest"] == json!(digest);
-        return Ok(if same { done(&id, true) } else { failed("conflict") });
+        return Ok(if same {
+            done(&id, true)
+        } else {
+            failed("conflict")
+        });
     }
-    let account = first(host, ACCOUNTS, Filter::And {
-        filters: vec![Filter::eq("account_id", account_id.clone()), Filter::eq("source", "manual")],
-    })?;
-    let Some(account) = account else { return Ok(failed("unavailable")) };
+    let account = first(
+        host,
+        ACCOUNTS,
+        Filter::And {
+            filters: vec![
+                Filter::eq("account_id", account_id.clone()),
+                Filter::eq("source", "manual"),
+            ],
+        },
+    )?;
+    let Some(account) = account else {
+        return Ok(failed("unavailable"));
+    };
     if !account["archived_at"].is_null() || account["iso_currency"] != json!(currency) {
         return Ok(failed("unavailable"));
     }
     if date.as_str() < account["opening_date"].as_str().unwrap_or("") {
         return Ok(failed("invalid_date"));
     }
-    if account["last_reconciled_date"].as_str().is_some_and(|last| date.as_str() <= last) {
+    if account["last_reconciled_date"]
+        .as_str()
+        .is_some_and(|last| date.as_str() <= last)
+    {
         return Ok(failed("reconciled_period"));
     }
-    let balance = account["balance_cents"].as_i64().ok_or_else(|| Error::new("Invalid balance"))?;
-    let sign: i128 = if matches!(account["type"].as_str(), Some("credit" | "loan")) { 1 } else { -1 };
+    let balance = account["balance_cents"]
+        .as_i64()
+        .ok_or_else(|| Error::new("Invalid balance"))?;
+    let sign: i128 = if matches!(account["type"].as_str(), Some("credit" | "loan")) {
+        1
+    } else {
+        -1
+    };
     let moved = i128::from(balance) + sign * i128::from(amount);
     if moved.abs() > i128::from(MAX_SAFE) {
         return Ok(failed("overflow"));
@@ -234,15 +308,33 @@ fn create_entry_attempt<H: Host + ?Sized>(host: &H, body: &Value, retry: bool) -
         ("amount_cents", json!(amount)),
         ("iso_currency", json!(currency)),
         ("category_id", json!(category)),
-        ("notes", if notes.is_empty() { Value::Null } else { json!(notes) }),
+        (
+            "notes",
+            if notes.is_empty() {
+                Value::Null
+            } else {
+                json!(notes)
+            },
+        ),
         ("pending", json!(false)),
         ("categorized_by", json!("user")),
-        ("review_state", json!(if category.is_none() { "needs_look" } else { "confirmed" })),
+        (
+            "review_state",
+            json!(if category.is_none() {
+                "needs_look"
+            } else {
+                "confirmed"
+            }),
+        ),
         ("source", json!("manual")),
         ("entry_digest", json!(digest)),
         ("cleared", json!(cleared)),
     ]);
     Client(host).query(TRANSACTIONS, &Query::insert(row))?;
-    log(host, "transaction.create", json!({"accountId":account_id,"transactionId":id}))?;
+    log(
+        host,
+        "transaction.create",
+        json!({"accountId":account_id,"transactionId":id}),
+    )?;
     Ok(done(&id, false))
 }

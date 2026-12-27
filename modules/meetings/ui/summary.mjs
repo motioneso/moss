@@ -617,7 +617,7 @@ export function summaryPane(ctx, ws) {
     review: (el) => void review(el.dataset.cand, el.dataset.decision),
     "cand-source": (el) => void loadSource(Number(el.dataset.version)),
     "go-tasks": () => ctx.navigate?.("/tasks"),
-    "ai-settings": () => ctx.navigate?.("/settings?section=aiproviders"),
+    "ai-settings": () => ctx.navigate?.("/settings/ai"),
     "vault-save": () => void saveVault(),
     "copy-md": async () => {
       const { artifact } = current();

@@ -5,9 +5,9 @@ pub mod dashboard;
 pub mod lifecycle;
 pub mod package;
 pub mod ports;
+pub mod public;
 pub mod recording;
 pub mod reembed;
-pub mod public;
 pub mod store;
 
 pub const MODULE_ID: &str = "memory";

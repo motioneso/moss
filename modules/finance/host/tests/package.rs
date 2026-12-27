@@ -31,13 +31,21 @@ fn the_component_loads_with_the_real_host() {
 
 #[test]
 fn an_unknown_route_is_a_plain_404() {
-    let out = call("route", r#"{"method":"GET","path":"/nope","params":{},"query":{},"body":null}"#).unwrap();
+    let out = call(
+        "route",
+        r#"{"method":"GET","path":"/nope","params":{},"query":{},"body":null}"#,
+    )
+    .unwrap();
     assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["status"], 404);
 }
 
 #[test]
 fn an_unsupported_invocation_leaks_no_request_text() {
-    let err = call("job", &json!({"queue":"finance-x","payload":{"title":"SECRET-TITLE"}}).to_string()).unwrap_err();
+    let err = call(
+        "job",
+        &json!({"queue":"finance-x","payload":{"title":"SECRET-TITLE"}}).to_string(),
+    )
+    .unwrap_err();
     assert!(!format!("{err:#}").contains("SECRET-TITLE"));
 }
 
@@ -45,7 +53,13 @@ fn an_unsupported_invocation_leaks_no_request_text() {
 fn the_package_builds_and_the_manifest_validates() {
     let files = moss_finance_host::package::files(&root(), &component()).unwrap();
     assert_eq!(files.keys().filter(|k| k.starts_with("sql/")).count(), 46);
-    for needed in ["moss.module.json", "code/module.wasm", "LICENSE", "NOTICE", "CHANGELOG.md"] {
+    for needed in [
+        "moss.module.json",
+        "code/module.wasm",
+        "LICENSE",
+        "NOTICE",
+        "CHANGELOG.md",
+    ] {
         assert!(files.contains_key(needed), "{needed} missing");
     }
     assert!(moss_finance_host::package::pack(&root(), &component()).is_ok());
@@ -55,24 +69,49 @@ fn the_package_builds_and_the_manifest_validates() {
 fn the_package_asks_only_for_its_own_resources() {
     let manifest = moss_finance_host::package::manifest().unwrap();
     let ask = |port: &str, operation: &str, resource: &str| {
-        authorize(&manifest, port, &Request {
-            operation: operation.into(),
-            resource: resource.into(),
-            parameters: json!({"kind":"select"}),
-        })
+        authorize(
+            &manifest,
+            port,
+            &Request {
+                operation: operation.into(),
+                resource: resource.into(),
+                parameters: json!({"kind":"select"}),
+            },
+        )
     };
     assert!(ask("db", "query", "app.finance_accounts").is_ok());
     assert!(ask("db", "query", "app.finance_transactions").is_ok());
     assert!(ask("db", "query", "app.finance_activity").is_ok());
     assert!(ask("db", "query", "app.finance_imports").is_ok());
     assert!(ask("db", "query", "app.finance_merchant_rules").is_ok());
-    for table in ["budget_policy", "budget_assignments", "budget_drafts", "budget_draft_lines", "balance_snapshots"] {
-        assert!(ask("db", "query", &format!("app.finance_{table}")).is_ok(), "{table}");
+    for table in [
+        "budget_policy",
+        "budget_assignments",
+        "budget_drafts",
+        "budget_draft_lines",
+        "balance_snapshots",
+    ] {
+        assert!(
+            ask("db", "query", &format!("app.finance_{table}")).is_ok(),
+            "{table}"
+        );
     }
     assert!(ask("tools", "run", "finance.budget.assign").is_ok());
     assert!(ask("tools", "run", "finance.budget.status").is_err());
-    for table in ["targets", "bill_plans", "bill_occurrences", "bill_adjustments", "bill_suggestion_dismissals", "flex_policies", "card_policies", "card_assignments"] {
-        assert!(ask("db", "query", &format!("app.finance_{table}")).is_ok(), "{table}");
+    for table in [
+        "targets",
+        "bill_plans",
+        "bill_occurrences",
+        "bill_adjustments",
+        "bill_suggestion_dismissals",
+        "flex_policies",
+        "card_policies",
+        "card_assignments",
+    ] {
+        assert!(
+            ask("db", "query", &format!("app.finance_{table}")).is_ok(),
+            "{table}"
+        );
     }
     assert!(ask("db", "query", "app.finance_reconciliations").is_err());
     assert!(ask("tools", "run", "finance.targets.fund").is_ok());
@@ -124,11 +163,23 @@ fn the_screen_ships_with_every_file_it_loads() {
         assert!(files.contains_key(&format!("ui/{}", linked.trim_start_matches("./"))));
     }
     // Every local module any screen file imports is in the package.
-    for (path, bytes) in files.iter().filter(|(p, _)| p.starts_with("ui/") && p.ends_with(".mjs")) {
+    for (path, bytes) in files
+        .iter()
+        .filter(|(p, _)| p.starts_with("ui/") && p.ends_with(".mjs"))
+    {
         let text = String::from_utf8(bytes.clone()).unwrap();
         for line in text.lines().filter(|l| l.contains("from \"./")) {
-            let name = line.split("\"./").nth(1).unwrap().split('"').next().unwrap();
-            assert!(files.contains_key(&format!("ui/{name}")), "{path} imports ui/{name}, which is not in the package");
+            let name = line
+                .split("\"./")
+                .nth(1)
+                .unwrap()
+                .split('"')
+                .next()
+                .unwrap();
+            assert!(
+                files.contains_key(&format!("ui/{name}")),
+                "{path} imports ui/{name}, which is not in the package"
+            );
         }
     }
 }

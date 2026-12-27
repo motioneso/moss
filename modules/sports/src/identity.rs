@@ -30,7 +30,10 @@ pub struct Resolved {
 pub fn resolve(saved: &Saved, teams: &[Team]) -> Resolved {
     let team_list_loaded = !teams.is_empty();
     if let Some(id) = saved.source_team_id {
-        let team = teams.iter().find(|t| t.source_team_id.as_deref() == Some(id)).cloned();
+        let team = teams
+            .iter()
+            .find(|t| t.source_team_id.as_deref() == Some(id))
+            .cloned();
         return Resolved {
             catalog_key: team.as_ref().map(|t| t.team_key.clone()),
             team,

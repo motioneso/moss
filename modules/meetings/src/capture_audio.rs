@@ -38,7 +38,7 @@ const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 /// Canonical standard base64 only. Wrong characters, wrong padding and loose trailing bits fail.
 pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
     let bytes = text.as_bytes();
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
@@ -50,7 +50,11 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
         }
         let mut value = 0u32;
         for (n, b) in chunk.iter().enumerate() {
-            let digit = if n >= 4 - pad { 0 } else { ALPHABET.iter().position(|a| a == b)? as u32 };
+            let digit = if n >= 4 - pad {
+                0
+            } else {
+                ALPHABET.iter().position(|a| a == b)? as u32
+            };
             value = value << 6 | digit;
         }
         // The padded bits must be zero, or the text is not the canonical encoding.
@@ -65,7 +69,10 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
 pub fn base64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let value = chunk.iter().enumerate().fold(0u32, |v, (n, b)| v | (*b as u32) << (16 - 8 * n));
+        let value = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |v, (n, b)| v | (*b as u32) << (16 - 8 * n));
         for n in 0..4 {
             if n <= chunk.len() {
                 out.push(ALPHABET[(value >> (18 - 6 * n) & 63) as usize] as char);
@@ -89,8 +96,16 @@ fn hex(bytes: &[u8]) -> String {
 /// The body shape was already checked by the route.
 pub fn decode(body: &Value) -> Result<Clip, Failure> {
     let text = |key: &str| body[key].as_str().map(str::to_owned).ok_or_else(invalid);
-    let (generation, epoch, sequence) = (int(body, "generation")?, int(body, "epoch")?, int(body, "sequence")?);
-    let (start_ms, end_ms, rate) = (int(body, "startMs")?, int(body, "endMs")?, int(body, "sampleRateHz")?);
+    let (generation, epoch, sequence) = (
+        int(body, "generation")?,
+        int(body, "epoch")?,
+        int(body, "sequence")?,
+    );
+    let (start_ms, end_ms, rate) = (
+        int(body, "startMs")?,
+        int(body, "endMs")?,
+        int(body, "sampleRateHz")?,
+    );
     let encoded = body["pcmBase64"].as_str().ok_or_else(invalid)?;
     if !(8000..=192_000).contains(&rate)
         || start_ms < 0
@@ -105,10 +120,15 @@ pub fn decode(body: &Value) -> Result<Clip, Failure> {
     }
     let pcm = base64_decode(encoded).ok_or_else(invalid)?;
     let span = (end_ms - start_ms) as f64;
-    if pcm.is_empty() || pcm.len() % 2 != 0 || pcm.len() > MAX_PCM_BYTES || ((pcm.len() as f64 / 2.0 / rate as f64) * 1000.0 - span).abs() > 2.0 {
+    if pcm.is_empty()
+        || pcm.len() % 2 != 0
+        || pcm.len() > MAX_PCM_BYTES
+        || ((pcm.len() as f64 / 2.0 / rate as f64) * 1000.0 - span).abs() > 2.0
+    {
         return Err(invalid());
     }
-    let (meeting_id, grant_id, source_id) = (text("meetingId")?, text("grantId")?, text("sourceId")?);
+    let (meeting_id, grant_id, source_id) =
+        (text("meetingId")?, text("grantId")?, text("sourceId")?);
     // Field order is fixed so a replay computes the same fingerprint.
     let metadata = format!(
         "{{\"meetingId\":{},\"grantId\":{},\"generation\":{generation},\"epoch\":{epoch},\"sourceId\":{},\"sequence\":{sequence},\"startMs\":{start_ms},\"endMs\":{end_ms},\"sampleRateHz\":{rate}}}",
@@ -137,7 +157,8 @@ pub fn decode(body: &Value) -> Result<Clip, Failure> {
 
 /// True when no sample rises above the silence floor.
 pub fn near_silent(pcm: &[u8]) -> bool {
-    pcm.chunks_exact(2).all(|pair| (i16::from_le_bytes([pair[0], pair[1]]) as i32).abs() <= SILENCE_PEAK)
+    pcm.chunks_exact(2)
+        .all(|pair| (i16::from_le_bytes([pair[0], pair[1]]) as i32).abs() <= SILENCE_PEAK)
 }
 
 /// Mono 16 bit WAV around the clip.
@@ -160,7 +181,10 @@ pub fn wave(pcm: &[u8], rate: i64) -> Vec<u8> {
 }
 
 fn millis(value: &Value) -> Option<i64> {
-    value.as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp_millis())
+    value
+        .as_str()
+        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+        .map(|t| t.timestamp_millis())
 }
 
 /// Decides whether the clip may be transcribed now. Returns the epoch it belongs to.
@@ -169,16 +193,23 @@ pub fn admit(state: &Value, clip: &Clip, at: DateTime<Utc>) -> Result<Value, Fai
     let epochs = state["epochs"].as_array().cloned().unwrap_or_default();
     let epoch = epochs
         .iter()
-        .find(|e| e["epoch"].as_i64() == Some(clip.epoch) && e["generation"].as_i64() == Some(clip.generation))
+        .find(|e| {
+            e["epoch"].as_i64() == Some(clip.epoch)
+                && e["generation"].as_i64() == Some(clip.generation)
+        })
         .cloned()
         .ok_or_else(conflict)?;
     let now_ms = elapsed(state, at);
-    if clip.start_ms < epoch["startMs"].as_i64().unwrap_or(0) || clip.end_ms > now_ms || now_ms - clip.end_ms > FINALIZATION_MS {
+    if clip.start_ms < epoch["startMs"].as_i64().unwrap_or(0)
+        || clip.end_ms > now_ms
+        || now_ms - clip.end_ms > FINALIZATION_MS
+    {
         return Err(conflict());
     }
     let selection = &epoch["selection"];
     let mic = selection["microphone"]["sourceId"].as_str();
-    let output = selection["mode"] != "microphone-only" && selection["outputSourceId"].as_str() == Some(clip.source_id.as_str());
+    let output = selection["mode"] != "microphone-only"
+        && selection["outputSourceId"].as_str() == Some(clip.source_id.as_str());
     if mic != Some(clip.source_id.as_str()) && !output {
         return Err(invalid());
     }
@@ -190,7 +221,9 @@ pub fn admit(state: &Value, clip: &Clip, at: DateTime<Utc>) -> Result<Value, Fai
         && observed["phase"] == "stopped"
         && observed_now;
     let resumed_flush = !epoch["endMs"].is_null()
-        && epochs.last().is_some_and(|last| last["epoch"] != epoch["epoch"])
+        && epochs
+            .last()
+            .is_some_and(|last| last["epoch"] != epoch["epoch"])
         && state["desired"] == "recording"
         && observed["phase"] == "recording"
         && observed_now;
@@ -204,7 +237,11 @@ pub fn admit(state: &Value, clip: &Clip, at: DateTime<Utc>) -> Result<Value, Fai
     {
         return Err(Failure::new(CaptureCode::Interrupted));
     }
-    if epoch["endMs"].as_i64().is_some_and(|end| clip.end_ms > end) || state["stopCutoffMs"].as_i64().is_some_and(|cut| clip.end_ms > cut) {
+    if epoch["endMs"].as_i64().is_some_and(|end| clip.end_ms > end)
+        || state["stopCutoffMs"]
+            .as_i64()
+            .is_some_and(|cut| clip.end_ms > cut)
+    {
         return Err(conflict());
     }
     Ok(epoch)

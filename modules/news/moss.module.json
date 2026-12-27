@@ -114,112 +114,215 @@
     {
       "method": "GET",
       "path": "/overview",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read news overview and top stories"
+      }
     },
     {
       "method": "GET",
       "path": "/images/:article_id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "binary_stream"
+      }
     },
     {
       "method": "GET",
       "path": "/favicon/:domain",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "blocked",
+        "blockedBecause": "binary_stream"
+      }
     },
     {
       "method": "POST",
       "path": "/refresh",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Refresh news feeds"
+      }
     },
     {
       "method": "POST",
       "path": "/revalidation",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Revalidate news feeds"
+      }
     },
     {
       "method": "POST",
       "path": "/sources/preview",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Preview news feed URL",
+        "outbound": true
+      }
     },
     {
       "method": "POST",
       "path": "/sources",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Add news feed source",
+        "outbound": true
+      }
     },
     {
       "method": "GET",
       "path": "/catalog",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Browse news feed catalog"
+      }
     },
     {
       "method": "GET",
       "path": "/story-feedback",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "List news story feedback",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/story-feedback",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Save news story feedback",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/story-feedback/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update news story feedback",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/story-feedback/:id/undo",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Undo news story feedback",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/prefs",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read news preferences",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/prefs",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update news preferences",
+        "content": "own"
+      }
     },
     {
       "method": "DELETE",
       "path": "/prefs/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Delete news preference rule",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/personalization",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read news personalization settings",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/source-exclusions",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Mute or exclude a news source",
+        "content": "own"
+      }
     },
     {
       "method": "DELETE",
       "path": "/source-exclusions/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Unmute excluded news source",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/topics",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Follow news topic",
+        "content": "own"
+      }
     },
     {
       "method": "PATCH",
       "path": "/topics/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Update followed news topic",
+        "content": "own"
+      }
     },
     {
       "method": "DELETE",
       "path": "/topics/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Remove followed news topic",
+        "content": "own"
+      }
     },
     {
       "method": "DELETE",
       "path": "/sources/:id",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "destructive",
+        "title": "Remove news feed source"
+      }
     }
   ],
   "requires": {},
@@ -470,5 +573,12 @@
       ]
     }
   ],
-  "optionalRequires": {}
+  "optionalRequires": {},
+  "jobRetentions": {
+    "news-refresh": 60,
+    "news-revalidate": 60
+  },
+  "chatDefaults": {
+    "content": "outside"
+  }
 }

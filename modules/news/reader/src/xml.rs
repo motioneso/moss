@@ -67,7 +67,10 @@ pub(crate) fn attributes(e: &BytesStart<'_>) -> Vec<(String, String)> {
 }
 
 pub(crate) fn attr<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    attrs
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.as_str())
 }
 
 pub(crate) fn new_reader(xml: &str) -> Reader<&[u8]> {

@@ -26,7 +26,8 @@ pub fn decode(content_type: &str, base64: &str) -> Option<Vec<u8>> {
         return None;
     }
     let bytes = STANDARD.decode(base64).ok()?;
-    (!bytes.is_empty() && bytes.len() <= MAX_IMAGE_BYTES && matches_type(content_type, &bytes)).then_some(bytes)
+    (!bytes.is_empty() && bytes.len() <= MAX_IMAGE_BYTES && matches_type(content_type, &bytes))
+        .then_some(bytes)
 }
 
 #[cfg(test)]
@@ -39,7 +40,15 @@ mod tests {
 
     #[test]
     fn a_matching_picture_decodes() {
-        assert_eq!(decode("image/png", &b64(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 1])).unwrap().len(), 9);
+        assert_eq!(
+            decode(
+                "image/png",
+                &b64(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 1])
+            )
+            .unwrap()
+            .len(),
+            9
+        );
         assert!(decode("image/gif", &b64(b"GIF89a....")).is_some());
         assert!(decode("image/x-icon", &b64(&[0, 0, 1, 0, 9])).is_some());
     }

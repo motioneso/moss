@@ -6,5 +6,6 @@ pub mod macos;
 #[path = "../../connect/src/desktop/windows.rs"]
 pub mod windows;
 
+#[cfg(any(target_os = "macos", windows))]
 #[path = "../../connect/src/desktop/identity.rs"]
 mod identity;

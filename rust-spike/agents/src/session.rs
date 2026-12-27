@@ -20,7 +20,11 @@ impl AgentSession {
         })
     }
 
-    pub async fn prompt(&mut self, text: &str, events: &EventSink) -> Result<TurnOutcome, AgentError> {
+    pub async fn prompt(
+        &mut self,
+        text: &str,
+        events: &EventSink,
+    ) -> Result<TurnOutcome, AgentError> {
         match self {
             Self::Claude(s) => s.prompt(text, events).await,
             Self::Codex(s) => s.prompt(text, events).await,

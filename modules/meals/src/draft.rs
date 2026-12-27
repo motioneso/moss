@@ -266,12 +266,11 @@ mod tests {
             pantry: None,
         }
     }
+    type CapturedPrompts = std::rc::Rc<std::cell::RefCell<Vec<String>>>;
+
     fn scripted(
         answers: Vec<Result<String, Reason>>,
-    ) -> (
-        impl FnMut(&str) -> Result<String, Reason>,
-        std::rc::Rc<std::cell::RefCell<Vec<String>>>,
-    ) {
+    ) -> (impl FnMut(&str) -> Result<String, Reason>, CapturedPrompts) {
         let prompts = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
         let seen = prompts.clone();
         let mut it = answers.into_iter();

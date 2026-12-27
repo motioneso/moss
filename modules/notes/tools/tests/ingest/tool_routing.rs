@@ -336,9 +336,8 @@ fn installed_tool_dispatch_writes_syncs_and_searches_with_account_approvals() {
             // Relinking to another folder with the same text must also refuse.
             let alternate = root.join("alternate");
             std::fs::create_dir_all(&alternate).unwrap();
-            match &before {
-                Some(bytes) => std::fs::write(alternate.join("note.md"), bytes).unwrap(),
-                None => (),
+            if let Some(bytes) = &before {
+                std::fs::write(alternate.join("note.md"), bytes).unwrap()
             }
             services
                 .approve_tool_at_version(
@@ -549,8 +548,8 @@ fn installed_tool_dispatch_writes_syncs_and_searches_with_account_approvals() {
                 let found = chunks
                     .iter()
                     .find(|c| c["sourcePath"] == json!(root.join("note.md")));
-                if actor == owner && text.is_some() {
-                    assert_eq!(found.unwrap()["text"], text.unwrap());
+                if let (true, Some(text)) = (actor == owner, text) {
+                    assert_eq!(found.unwrap()["text"], text);
                 } else {
                     assert!(
                         found.is_none(),

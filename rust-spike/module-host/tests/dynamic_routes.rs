@@ -5,6 +5,7 @@ fn route(method: &str, path: &str) -> Route {
         method: method.into(),
         path: path.into(),
         sign_in: true,
+        chat: None,
     }
 }
 #[test]

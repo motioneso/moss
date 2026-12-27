@@ -31,8 +31,14 @@ pub fn dto(row: &Value) -> Result<Value> {
 pub fn list<H: Host + ?Sized>(host: &H) -> Result<Response> {
     let mut query = Query::select(Filter::All);
     query.order = vec![
-        Order { column: "created_at".into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "created_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ];
     let rows = Client(host).query(NOTES, &query)?;
     let notes = rows.iter().map(dto).collect::<Result<Vec<_>>>()?;
@@ -71,7 +77,11 @@ fn parse(body: &Value) -> std::result::Result<Draft, String> {
             return Err("body/linkedEmotion must be equal to one of the allowed values, body/linkedEmotion must be null, body/linkedEmotion must match a schema in anyOf".into())
         }
     };
-    Ok(Draft { body: text, linked_checkin_id, linked_emotion })
+    Ok(Draft {
+        body: text,
+        linked_checkin_id,
+        linked_emotion,
+    })
 }
 
 /// Whether the caller owns the named check-in. Another person's row is invisible, so a missing
@@ -82,7 +92,9 @@ fn owns_checkin<H: Host + ?Sized>(host: &H, id: &str) -> Result<bool> {
     }
     let mut query = Query::select(Filter::eq("id", id));
     query.limit = Some(1);
-    Ok(!Client(host).query(crate::checkins::CHECKINS, &query)?.is_empty())
+    Ok(!Client(host)
+        .query(crate::checkins::CHECKINS, &query)?
+        .is_empty())
 }
 
 /// `POST /wellness/therapy-notes`.
@@ -111,7 +123,11 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
 
 /// `DELETE /wellness/therapy-notes/:id`.
 pub fn remove<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let id = request.params.get("id").map(String::as_str).unwrap_or_default();
+    let id = request
+        .params
+        .get("id")
+        .map(String::as_str)
+        .unwrap_or_default();
     if !is_uuid(id) {
         return Ok(error(404, "Therapy note not found"));
     }

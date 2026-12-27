@@ -90,6 +90,24 @@ fn parse_addresses(bytes: &[u8]) -> Vec<std::net::Ipv4Addr> {
         .collect()
 }
 
+/// Reserve a non-ephemeral port until the caller commits its network configuration.
+pub fn reserve(servers: &Path) -> Option<(u16, TcpListener)> {
+    let taken: Vec<u16> = std::fs::read_dir(servers)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Config::read(&e.path().join(NETWORK_FILE)).ok())
+        .map(|c| c.listen.port())
+        .collect();
+    (7420..7820)
+        .filter(|port| !taken.contains(port))
+        .find_map(|port| {
+            TcpListener::bind(("0.0.0.0", port))
+                .ok()
+                .map(|listener| (port, listener))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,22 +185,4 @@ mod tests {
             assert!(actual.contains(&format!("https://{address}:7420")));
         }
     }
-}
-
-/// Reserve a non-ephemeral port until the caller commits its network configuration.
-pub fn reserve(servers: &Path) -> Option<(u16, TcpListener)> {
-    let taken: Vec<u16> = std::fs::read_dir(servers)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| Config::read(&e.path().join(NETWORK_FILE)).ok())
-        .map(|c| c.listen.port())
-        .collect();
-    (7420..7820)
-        .filter(|port| !taken.contains(port))
-        .find_map(|port| {
-            TcpListener::bind(("0.0.0.0", port))
-                .ok()
-                .map(|listener| (port, listener))
-        })
 }

@@ -1,6 +1,9 @@
 //! Replays the old routes against the installed package, step for step.
 use serde_json::{json, Value};
-use std::{io::Write, process::{Command, Stdio}};
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+};
 
 /// Ids and times differ between two runs, so both sides are compared with them masked.
 pub fn mask(value: &mut Value) {
@@ -26,7 +29,12 @@ pub fn old_routes(actor: uuid::Uuid, steps: &[Value], vars: Value) -> Vec<Value>
 }
 
 /// The old server with an optional fixed clock, shared with stored-date package tests.
-pub fn old_routes_at(actor: uuid::Uuid, steps: &[Value], vars: Value, now: Option<&str>) -> Vec<Value> {
+pub fn old_routes_at(
+    actor: uuid::Uuid,
+    steps: &[Value],
+    vars: Value,
+    now: Option<&str>,
+) -> Vec<Value> {
     let mut child = Command::new("pnpm")
         .args(["exec", "tsx", "modules/news/tools/routes-oracle.ts"])
         .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
@@ -39,10 +47,18 @@ pub fn old_routes_at(actor: uuid::Uuid, steps: &[Value], vars: Value, now: Optio
         .stdin
         .take()
         .unwrap()
-        .write_all(json!({"actor":actor,"steps":steps,"vars":vars,"now":now}).to_string().as_bytes())
+        .write_all(
+            json!({"actor":actor,"steps":steps,"vars":vars,"now":now})
+                .to_string()
+                .as_bytes(),
+        )
         .unwrap();
     let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "Old route oracle failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "Old route oracle failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
     parsed["responses"].as_array().unwrap().clone()
 }
@@ -79,7 +95,11 @@ pub fn steps_before_ids() -> Vec<Value> {
         send("POST", PREFS, json!({"kind":"source","key":"bbc"})),
         send("POST", PREFS, json!({"kind":"source","key":"bbc"})),
         send("POST", PREFS, json!({"kind":"topic","key":"science"})),
-        send("POST", PREFS, json!({"kind":"source_exclude","key":"verge"})),
+        send(
+            "POST",
+            PREFS,
+            json!({"kind":"source_exclude","key":"verge"}),
+        ),
         send("POST", PREFS, json!({"kind":"source","key":"nope"})),
         send("POST", PREFS, json!({"kind":"topic","key":"nope"})),
         send("POST", PREFS, json!({"kind":"source_exclude","key":"nope"})),
@@ -89,17 +109,33 @@ pub fn steps_before_ids() -> Vec<Value> {
         send("POST", PREFS, json!({"kind":"source","key":""})),
         send("POST", PREFS, json!({"kind":"source","key":long})),
         send("POST", PREFS, json!({"kind":"source","key":5})),
-        send("POST", PREFS, json!({"kind":"source","key":"bbc","extra":true})),
+        send(
+            "POST",
+            PREFS,
+            json!({"kind":"source","key":"bbc","extra":true}),
+        ),
         send("POST", PREFS, json!([])),
         get(PREFS),
         send("DELETE", &format!("{PREFS}/not-a-uuid"), Value::Null),
         send("DELETE", &format!("{PREFS}/{MISSING}"), Value::Null),
-        send("POST", EXCLUSIONS, json!({"source":"https://Www.Example.com/news?x=1"})),
+        send(
+            "POST",
+            EXCLUSIONS,
+            json!({"source":"https://Www.Example.com/news?x=1"}),
+        ),
         send("POST", EXCLUSIONS, json!({"source":"www.example.com"})),
         send("POST", EXCLUSIONS, json!({"source":"example.org."})),
         send("POST", EXCLUSIONS, json!({"source":"http://example.com"})),
-        send("POST", EXCLUSIONS, json!({"source":"https://u:p@example.com"})),
-        send("POST", EXCLUSIONS, json!({"source":"https://example.com:8443"})),
+        send(
+            "POST",
+            EXCLUSIONS,
+            json!({"source":"https://u:p@example.com"}),
+        ),
+        send(
+            "POST",
+            EXCLUSIONS,
+            json!({"source":"https://example.com:8443"}),
+        ),
         send("POST", EXCLUSIONS, json!({"source":"https://10.0.0.1"})),
         send("POST", EXCLUSIONS, json!({"source":"localhost"})),
         send("POST", EXCLUSIONS, json!({"source":"bad_label.example"})),
@@ -120,11 +156,23 @@ pub fn steps_before_ids() -> Vec<Value> {
         send("POST", TOPICS, json!({"label":""})),
         send("POST", TOPICS, json!({})),
         send("POST", TOPICS, json!({"label":"x".repeat(81)})),
-        send("POST", TOPICS, json!({"label":"Space","guidance":"y".repeat(1001)})),
-        send("PATCH", &format!("{TOPICS}/{MISSING}"), json!({"label":"Space"})),
+        send(
+            "POST",
+            TOPICS,
+            json!({"label":"Space","guidance":"y".repeat(1001)}),
+        ),
+        send(
+            "PATCH",
+            &format!("{TOPICS}/{MISSING}"),
+            json!({"label":"Space"}),
+        ),
         send("PATCH", &format!("{TOPICS}/{MISSING}"), json!({})),
         send("PATCH", &format!("{TOPICS}/{MISSING}"), json!({"foo":1})),
-        send("PATCH", &format!("{TOPICS}/not-a-uuid"), json!({"label":"Space"})),
+        send(
+            "PATCH",
+            &format!("{TOPICS}/not-a-uuid"),
+            json!({"label":"Space"}),
+        ),
         send("DELETE", &format!("{TOPICS}/not-a-uuid"), Value::Null),
         send("DELETE", &format!("{TOPICS}/{MISSING}"), Value::Null),
         send("DELETE", &format!("{SOURCES}/not-a-uuid"), Value::Null),
@@ -134,7 +182,11 @@ pub fn steps_before_ids() -> Vec<Value> {
     ];
     // The limit: 100 exclusions, then one more, then a repeat.
     for n in 0..100 {
-        steps.push(send("POST", EXCLUSIONS, json!({"source":format!("site{n}.example")})));
+        steps.push(send(
+            "POST",
+            EXCLUSIONS,
+            json!({"source":format!("site{n}.example")}),
+        ));
     }
     steps.push(send("POST", EXCLUSIONS, json!({"source":"site0.example"})));
     steps
@@ -145,13 +197,25 @@ pub fn steps_before_ids() -> Vec<Value> {
 pub fn steps_with_ids() -> Vec<Value> {
     vec![
         get(PERSONALIZATION),
-        send("PATCH", &format!("{TOPICS}/{{topic}}"), json!({"label":"Stars"})),
-        send("PATCH", &format!("{TOPICS}/{{topic}}"), json!({"label":"  "})),
+        send(
+            "PATCH",
+            &format!("{TOPICS}/{{topic}}"),
+            json!({"label":"Stars"}),
+        ),
+        send(
+            "PATCH",
+            &format!("{TOPICS}/{{topic}}"),
+            json!({"label":"  "}),
+        ),
         send("PATCH", &format!("{TOPICS}/{{topic}}"), json!({})),
         send("DELETE", &format!("{SOURCES}/{{src}}"), Value::Null),
         get(PERSONALIZATION),
         send("DELETE", &format!("{SOURCES}/{{src}}"), Value::Null),
-        send("POST", EXCLUSIONS, json!({"source":"https://news.example.net/a"})),
+        send(
+            "POST",
+            EXCLUSIONS,
+            json!({"source":"https://news.example.net/a"}),
+        ),
         get(PERSONALIZATION),
         send("DELETE", &format!("{TOPICS}/{{topic}}"), Value::Null),
         send("DELETE", &format!("{TOPICS}/{{topic}}"), Value::Null),
@@ -170,17 +234,53 @@ pub fn steps_adding_before_save() -> Vec<Value> {
     vec![
         send("POST", &format!("{SOURCES}/preview"), json!({})),
         send("POST", &format!("{SOURCES}/preview"), json!({"input":long})),
-        send("POST", &format!("{SOURCES}/preview"), json!({"input":"daily.sample.test","replaceSourceId":"nope"})),
-        send("POST", &format!("{SOURCES}/preview"), json!({"input":"daily.sample.test","extra":1})),
-        send("POST", &format!("{SOURCES}/preview"), json!({"input":"r/a"})),
-        send("POST", &format!("{SOURCES}/preview"), json!({"input":"http://daily.sample.test"})),
-        send("POST", &format!("{SOURCES}/preview"), json!({"input":"https://10.0.0.1"})),
-        send("POST", &format!("{SOURCES}/preview"), json!({"input":"a newspaper with a name"})),
-        send("POST", &format!("{SOURCES}/preview"), json!({"input":"https://down.sample.test/"})),
-        send("POST", &format!("{SOURCES}/preview"), json!({"input":"https://example.com/"})),
+        send(
+            "POST",
+            &format!("{SOURCES}/preview"),
+            json!({"input":"daily.sample.test","replaceSourceId":"nope"}),
+        ),
+        send(
+            "POST",
+            &format!("{SOURCES}/preview"),
+            json!({"input":"daily.sample.test","extra":1}),
+        ),
+        send(
+            "POST",
+            &format!("{SOURCES}/preview"),
+            json!({"input":"r/a"}),
+        ),
+        send(
+            "POST",
+            &format!("{SOURCES}/preview"),
+            json!({"input":"http://daily.sample.test"}),
+        ),
+        send(
+            "POST",
+            &format!("{SOURCES}/preview"),
+            json!({"input":"https://10.0.0.1"}),
+        ),
+        send(
+            "POST",
+            &format!("{SOURCES}/preview"),
+            json!({"input":"a newspaper with a name"}),
+        ),
+        send(
+            "POST",
+            &format!("{SOURCES}/preview"),
+            json!({"input":"https://down.sample.test/"}),
+        ),
+        send(
+            "POST",
+            &format!("{SOURCES}/preview"),
+            json!({"input":"https://example.com/"}),
+        ),
         send("POST", SOURCES, json!({})),
         send("POST", SOURCES, json!({"confirmationId":MISSING})),
-        send("POST", &format!("{SOURCES}/preview"), json!({"input":"https://daily.sample.test/"})),
+        send(
+            "POST",
+            &format!("{SOURCES}/preview"),
+            json!({"input":"https://daily.sample.test/"}),
+        ),
     ]
 }
 
@@ -189,7 +289,11 @@ pub fn steps_adding_save() -> Vec<Value> {
     vec![
         send("POST", SOURCES, json!({"confirmationId":"{conf}"})),
         send("POST", SOURCES, json!({"confirmationId":"{conf}"})),
-        send("POST", &format!("{SOURCES}/preview"), json!({"input":"daily.sample.test"})),
+        send(
+            "POST",
+            &format!("{SOURCES}/preview"),
+            json!({"input":"daily.sample.test"}),
+        ),
         get(PERSONALIZATION),
     ]
 }

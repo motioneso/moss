@@ -17,7 +17,9 @@ pub fn values(pairs: Vec<(&str, Value)>) -> BTreeMap<String, Value> {
 }
 
 fn parse(value: &Value) -> Result<DateTime<Utc>> {
-    let text = value.as_str().ok_or_else(|| Error::new("Invalid check-in row"))?;
+    let text = value
+        .as_str()
+        .ok_or_else(|| Error::new("Invalid check-in row"))?;
     let at = DateTime::parse_from_rfc3339(text).map_err(|_| Error::new("Invalid check-in row"))?;
     Ok(at.with_timezone(&Utc))
 }
@@ -43,5 +45,8 @@ pub fn iso_or_null(value: &Value) -> Result<Value> {
 pub fn is_uuid(text: &str) -> bool {
     let groups: Vec<&str> = text.split('-').collect();
     groups.len() == 5
-        && [8, 4, 4, 4, 12].iter().zip(&groups).all(|(n, g)| g.len() == *n && g.bytes().all(|b| b.is_ascii_hexdigit()))
+        && [8, 4, 4, 4, 12]
+            .iter()
+            .zip(&groups)
+            .all(|(n, g)| g.len() == *n && g.bytes().all(|b| b.is_ascii_hexdigit()))
 }

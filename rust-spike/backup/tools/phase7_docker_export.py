@@ -29,6 +29,21 @@ def expect(condition, message):
     print("ok: " + message, flush=True)
 
 
+def expect_export(result, words, message):
+    if result.returncode:
+        # Only this fixed product reason is safe to project. Docker stderr and the
+        # recovery pipe may contain credentials; never attach either to an assertion.
+        try:
+            error = json.loads(result.stdout).get("error")
+        except (ValueError, AttributeError):
+            error = None
+        fence = "The old source is not fenced: a container is running or restartable with a source volume or folder mounted."
+        reason = ("the source fence found another running or restartable writable mount; if those mounts are unrelated to this fixture, set PHASE7_DOCKER_SCRATCH to a folder no other container mounts (for example under /var/tmp), otherwise use an isolated Docker host"
+                  if error == fence else "source export refused; private diagnostics withheld")
+        raise AssertionError(f"{message}: {reason}")
+    expect(bool(words), message)
+
+
 def command(args, *, data=None, env=None, check=True, pass_fds=(), timeout=600):
     # Never forward subprocess diagnostics: Docker/migrations may echo generated credentials.
     result = subprocess.run(list(map(str, args)), input=data, capture_output=True,
@@ -59,6 +74,9 @@ class Stack:
         self.port = None
         # Extra host:container bind mounts for the app and worker (phase 8 inventory proof).
         self.extra_volumes = []
+        # Extra environment and host entries for the app and worker (phase 8 reconcile proof).
+        self.extra_env = {}
+        self.extra_hosts = []
         self.images_before = set(command(["docker", "image", "ls", "-q", "--no-trunc"]).stdout.split())
         self.image_ids = set()
         self.secrets = [secrets.token_hex(32) for _ in range(9)]
@@ -74,6 +92,13 @@ class Stack:
 
     def inspect(self, container):
         return json.loads(command(["docker", "inspect", container]).stdout)[0]
+
+    def own_bind_roots(self, owner, *names):
+        command(["docker", "run", "--rm", "--pull=never", "--name", self.project + "-bind-owner",
+                 "--network", "none", "--entrypoint", "chown",
+                 "--mount", f"type=bind,src={self.scratch},dst=/proof",
+                 "pgvector/pgvector:pg17", "-R", owner,
+                 *[f"/proof/{name}" for name in names]])
 
     def sql(self, sql):
         return command(["docker", "exec", "-i", self.container("postgres"), "psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "jarv1s"], data=sql.encode()).stdout
@@ -97,7 +122,7 @@ class Stack:
         expect(5180 <= self.port <= 5299, "throwaway port is reserved in the shared dev range")
         image = os.environ.get("PHASE7_DOCKER_IMAGE", "ghcr.io/motioneso/moss:edge")
         expect(image.startswith("ghcr.io/motioneso/moss:"), "app and worker use the published Moss image")
-        runtime = {"NODE_ENV": "production", "JARVIS_CONNECTOR_SECRET_KEY": self.secrets[1],
+        runtime = {**self.extra_env, "NODE_ENV": "production", "JARVIS_CONNECTOR_SECRET_KEY": self.secrets[1],
                    "JARVIS_AI_SECRET_KEY": self.secrets[2], "JARVIS_CLI_RUNNER_RPC_SECRET": self.secrets[3],
                    "BETTER_AUTH_SECRET": self.secrets[8],
                    "JARVIS_AUTH_BASE_URL": f"http://127.0.0.1:{self.port}",
@@ -112,20 +137,40 @@ class Stack:
         self.secrets.extend([runtime["JARVIS_AI_SECRET_KEYS"], *retired.values()])
         config = {"services": {
             "postgres": {"image": "pgvector/pgvector:pg17", "environment": {"POSTGRES_DB": "jarv1s", "POSTGRES_PASSWORD": self.secrets[0]},
-                         "restart": "always", "volumes": ["database:/var/lib/postgresql/data"]},
+                         "restart": "always", "volumes": [f"{self.scratch / 'database'}:/var/lib/postgresql/data"]},
             "app": {"image": image, "command": ["node", "dist/server.js"], "environment": runtime,
-                    "restart": "always", "ports": [f"127.0.0.1:{self.port}:3000"], "volumes": ["vault:/data/vaults", *self.extra_volumes]},
+                    "restart": "always", "ports": [f"127.0.0.1:{self.port}:3000"], "volumes": [f"{self.scratch / 'vault'}:/data/vaults", *self.extra_volumes],
+                    "extra_hosts": self.extra_hosts},
             "worker": {"image": image, "command": ["node", "dist/worker.js"], "environment": runtime,
-                       "restart": "always", "volumes": ["vault:/data/vaults", *self.extra_volumes]},
+                       "restart": "always", "volumes": [f"{self.scratch / 'vault'}:/data/vaults", *self.extra_volumes],
+                       "extra_hosts": self.extra_hosts},
             "migrate": {"image": image, "command": ["node_modules/.bin/tsx", "scripts/migrate.ts"],
                         "environment": runtime, "profiles": ["ops"]}},
-                  "volumes": {"database": {}, "vault": {}}}
+                  }
+        # Both identities and data roots belong to this run. A foreign container mounting
+        # Docker's shared volume-storage root cannot overlap these private bind roots.
+        # Keep the real one-writer guard: an actual overlapping writer must still refuse.
+        for name, service in config["services"].items():
+            service["container_name"] = f"{self.project}-{name}"
+        for name in ("database", "vault"):
+            (self.scratch / name).mkdir(mode=0o700)
         self.file.write_text(json.dumps(config))
         self.file.chmod(0o600)
         for name in ("pgvector/pgvector:pg17", image):
-            command(["docker", "pull", name])
+            # Sealed rehearsals preload these images before disconnecting the guest.
+            # Inspection still fails if either cached image is missing; never fall
+            # back to a network pull in explicit offline mode.
+            if os.environ.get("PHASE7_DOCKER_OFFLINE") != "1":
+                command(["docker", "pull", name])
             self.image_ids.add(command(["docker", "image", "inspect", "--format", "{{.Id}}", name]).stdout.strip())
             print("ok: published fixture image is available", flush=True)
+        # A private bind does not inherit the image's named-volume ownership. Ask the
+        # actual runtime image for its UID/GID rather than assuming the host is uid 1000.
+        owner = command(["docker", "run", "--rm", "--pull=never", "--name", self.project + "-runtime-owner",
+                         "--network", "none", "--entrypoint", "sh", image,
+                         "-c", "id -u; id -g"]).stdout.decode().split()
+        expect(len(owner) == 2 and all(part.isdigit() for part in owner), "fixture runtime ownership is numeric")
+        self.own_bind_roots(":".join(owner), "vault")
         self.compose("up", "-d", "postgres")
         for _ in range(90):
             ready = command(["docker", "exec", self.container("postgres"), "pg_isready", "-U", "postgres", "-d", "jarv1s"], check=False)
@@ -154,8 +199,16 @@ class Stack:
         command(["docker", "exec", "-i", self.container("app"), "sh", "-c", f"mkdir -p /data/vaults/{self.account}; cat > /data/vaults/{self.account}/attachment.bin"], data=self.attachment)
 
     def close(self):
+        bind_cleanup_error = None
         if self.file.exists():
             self.compose("down", "--volumes", "--remove-orphans", check=False)
+            # Postgres and the published app can create files as their container users.
+            # Restore ownership through a task-named, networkless helper before host cleanup.
+            if any((self.scratch / name).exists() for name in ("database", "vault")):
+                try:
+                    self.own_bind_roots(f"{os.getuid()}:{os.getgid()}", "database", "vault")
+                except Exception as error:
+                    bind_cleanup_error = error
         if self.port is not None:
             command(["devports", "release", self.port], check=False)
         # Never remove an image that existed before this run or force-remove a shared image.
@@ -164,6 +217,8 @@ class Stack:
         remaining = command(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=" + self.project]).stdout.strip()
         volumes = command(["docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + self.project]).stdout.strip()
         expect(not remaining and not volumes, "throwaway containers and volumes are gone")
+        if bind_cleanup_error is not None:
+            raise RuntimeError("proof bind-root ownership cleanup failed; reserved port was released") from bind_cleanup_error
         shutil.rmtree(self.scratch)
 
     def run_export(self, plan, output, env=None):
@@ -248,12 +303,8 @@ class Stack:
             command(["docker", "update", "--restart=always", container])
         output = self.scratch / "move.mossbak"
         result, words = self.run_export(plan, output)
-        # A failed run's diagnostics are safe structured exporter messages, but never echo them
-        # if an accidental change has put a generated secret in the result.
-        if result.returncode:
-            report = json.loads(result.stdout)
-            raise RuntimeError("export refused: " + report.get("error", "unknown error"))
-        expect(bool(words) and len(words.split()) == 24, "fresh move recovery words arrive once through a private pipe")
+        expect_export(result, words, "Docker source exports through the private recovery pipe")
+        expect(len(words.split()) == 24, "fresh move recovery words arrive once through a private pipe")
         content = output.read_bytes()
         expect(all(secret.encode() not in content for secret in [*self.secrets, words.decode().strip()]),
                "byte search finds no plaintext credential or recovery words in the archive")

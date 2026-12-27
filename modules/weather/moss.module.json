@@ -35,42 +35,80 @@
     {
       "method": "GET",
       "path": "/today",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read current weather for saved location"
+      }
     },
     {
       "method": "GET",
       "path": "/forecast",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read multi-day weather forecast"
+      }
     },
     {
       "method": "GET",
       "path": "/location",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read saved weather location",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/location",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Change saved weather location",
+        "content": "own"
+      }
     },
     {
       "method": "GET",
       "path": "/location/search",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Search weather locations by name",
+        "outbound": true
+      }
     },
     {
       "method": "GET",
       "path": "/location/reverse",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Look up weather location from coordinates",
+        "outbound": true
+      }
     },
     {
       "method": "GET",
       "path": "/unit",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read weather temperature unit",
+        "content": "own"
+      }
     },
     {
       "method": "PUT",
       "path": "/unit",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Change weather temperature unit",
+        "content": "own"
+      }
     }
   ],
   "requires": {},
@@ -251,5 +289,8 @@
       "description": "The Forecast screen shows the hourly forecast for the saved place as a temperature curve with rain and wind, and says when the reading is stale or unavailable. Today's header shows the temperature, conditions, and the high and low."
     }
   ],
-  "optionalRequires": {}
+  "optionalRequires": {},
+  "chatDefaults": {
+    "content": "outside"
+  }
 }

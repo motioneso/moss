@@ -105,6 +105,16 @@ jobs:
             options+=(--configured-key)
           fi
           "$CARGO_TARGET_DIR/debug/moss-app-update" release release-input.json feed "$((GITHUB_RUN_ID * 1000 + GITHUB_RUN_ATTEMPT))" "${options[@]}"
+      - name: Refuse a configured feed not signed by the key compiled into release builds
+        if: ${{ inputs.configured_key || false }}
+        run: |
+          # Public values only. A mismatch means the stored signing secrets differ from the pinned key.
+          pinned_key=$(sed -n 's/^pub const RELEASE_SIGNING_PUBLIC_KEY: &str = "\(.*\)";$/\1/p' rust-spike/app-update/src/lib.rs)
+          pinned_id=$(sed -n 's/^pub const RELEASE_SIGNING_KEY_ID: &str = "\(.*\)";$/\1/p' rust-spike/app-update/src/lib.rs)
+          test -n "$pinned_key"
+          test -n "$pinned_id"
+          test "$(cat feed/public-key.txt)" = "$pinned_key" || { echo 'App update signing key does not match the key pinned in release builds' >&2; exit 1; }
+          test "$(python3 -c 'import json; print(json.load(open("feed/index.json"))["signingKey"])')" = "$pinned_id" || { echo 'App update signing key ID does not match the ID pinned in release builds' >&2; exit 1; }
       - name: Publish a test feed, never overwrite the production channel
         env:
           GH_TOKEN: ${{ github.token }}

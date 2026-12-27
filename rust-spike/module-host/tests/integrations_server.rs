@@ -31,7 +31,10 @@ impl Drop for Port {
 static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn claim(name: &str) -> Port {
-    let out = Command::new("devports").args(["claim", &format!("{name}-{}", std::process::id())]).output().unwrap();
+    let out = Command::new("devports")
+        .args(["claim", &format!("{name}-{}", std::process::id())])
+        .output()
+        .unwrap();
     let port = String::from_utf8(out.stdout).unwrap().trim().to_owned();
     assert!(!port.is_empty());
     Port(port)
@@ -56,22 +59,33 @@ fn service(port: &str) {
                     let head = text[..split].to_owned();
                     let length = head
                         .lines()
-                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
                         .unwrap_or(0);
                     if text.len() >= split + 4 + length {
                         break (head, text[split + 4..split + 4 + length].to_owned());
                     }
                 }
             };
-            for line in head.lines().filter(|l| l.to_ascii_lowercase().starts_with("authorization:")) {
+            for line in head
+                .lines()
+                .filter(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+            {
                 SEEN.lock().unwrap().push(line.to_owned());
             }
             let request: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
             let reply = match request["method"].as_str() {
-                Some("initialize") => Some(json!({"jsonrpc":"2.0","id":request["id"],"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"stand-in","version":"1"}}})),
-                Some("tools/list") => Some(json!({"jsonrpc":"2.0","id":request["id"],"result":{"tools":[
+                Some("initialize") => Some(
+                    json!({"jsonrpc":"2.0","id":request["id"],"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"stand-in","version":"1"}}}),
+                ),
+                Some("tools/list") => Some(
+                    json!({"jsonrpc":"2.0","id":request["id"],"result":{"tools":[
                     {"name":"list_things","description":format!("List things. {PRIVATE}"),"inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},
-                    {"name":"fetch_item","description":"Fetch one item.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]}})),
+                    {"name":"fetch_item","description":"Fetch one item.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]}}),
+                ),
                 _ => None,
             };
             let (status, payload) = match reply {
@@ -85,7 +99,12 @@ fn service(port: &str) {
 
 fn private(path: &Path, value: &Value) {
     use std::os::unix::fs::OpenOptionsExt;
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).unwrap();
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .unwrap();
     file.write_all(value.to_string().as_bytes()).unwrap();
 }
 
@@ -110,7 +129,11 @@ fn the_real_server_serves_connected_tools() {
         .unwrap()
         .success());
     fs::create_dir(root.join("web")).unwrap();
-    fs::write(root.join("web/index.html"), "<!doctype html><title>fixture</title>").unwrap();
+    fs::write(
+        root.join("web/index.html"),
+        "<!doctype html><title>fixture</title>",
+    )
+    .unwrap();
     let (app_url, worker_url, bootstrap_url, auth_url) = (
         std::env::var("JS43_APP_URL").unwrap(),
         std::env::var("JS43_WORKER_URL").unwrap(),
@@ -135,16 +158,38 @@ fn the_real_server_serves_connected_tools() {
     let log = || fs::read_to_string(root.join("server.log")).unwrap_or_default();
     let start = |modules: bool| {
         let mut command = Command::new(std::env::var("JS170_SERVER").unwrap());
-        command.arg("--network").arg(root.join("network.json")).arg("--web").arg(root.join("web"));
+        command
+            .arg("--network")
+            .arg(root.join("network.json"))
+            .arg("--web")
+            .arg(root.join("web"));
         if modules {
             command.arg("--modules").arg(root.join("modules.json"));
         }
-        let file = fs::OpenOptions::new().create(true).append(true).open(root.join("server.log")).unwrap();
-        let mut server = Server(command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(file).spawn().unwrap());
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(root.join("server.log"))
+            .unwrap();
+        let mut server = Server(
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(file)
+                .spawn()
+                .unwrap(),
+        );
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            assert!(server.0.try_wait().unwrap().is_none(), "server startup failed");
-            if client.get(format!("{origin}/api/hello")).send().is_ok_and(|r| r.status().is_success()) {
+            assert!(
+                server.0.try_wait().unwrap().is_none(),
+                "server startup failed"
+            );
+            if client
+                .get(format!("{origin}/api/hello"))
+                .send()
+                .is_ok_and(|r| r.status().is_success())
+            {
                 break;
             }
             assert!(Instant::now() < deadline, "server startup deadline");
@@ -160,7 +205,13 @@ fn the_real_server_serves_connected_tools() {
             .send()
             .unwrap();
         assert_eq!(response.status(), 200);
-        response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned()
+        response.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned()
     };
 
     let server = start(false);
@@ -169,7 +220,9 @@ fn the_real_server_serves_connected_tools() {
 
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
-        let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls).await.unwrap();
+        let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls)
+            .await
+            .unwrap();
         tokio::spawn(async move {
             let _ = connection.await;
         });
@@ -182,9 +235,19 @@ fn the_real_server_serves_connected_tools() {
             db.batch_execute(migration).await.unwrap();
         }
         // The gate's migration step already applied the integration SQL; apply it only when absent.
-        let present = db.query_one("SELECT to_regclass('app.integration_connections') IS NOT NULL", &[]).await.unwrap().get::<_, bool>(0);
+        let present = db
+            .query_one(
+                "SELECT to_regclass('app.integration_connections') IS NOT NULL",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get::<_, bool>(0);
         if !present {
-            let dir = format!("{}/../../packages/integrations/sql", env!("CARGO_MANIFEST_DIR"));
+            let dir = format!(
+                "{}/../../packages/integrations/sql",
+                env!("CARGO_MANIFEST_DIR")
+            );
             for file in [
                 "0207_integration_connections.sql",
                 "0208_integration_unsuppressed_tools.sql",
@@ -196,7 +259,9 @@ fn the_real_server_serves_connected_tools() {
                 "0272_integration_classifier_prepare_worker.sql",
                 "0353_integration_classifier_scan.sql",
             ] {
-                db.batch_execute(&fs::read_to_string(format!("{dir}/{file}")).unwrap()).await.unwrap();
+                db.batch_execute(&fs::read_to_string(format!("{dir}/{file}")).unwrap())
+                    .await
+                    .unwrap();
             }
         }
     });
@@ -225,18 +290,28 @@ fn the_real_server_serves_connected_tools() {
             .send()
             .unwrap();
         assert_eq!(signed.status(), 200, "second person sign-in");
-        signed.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned()
+        signed.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned()
     };
 
     let call = |method: reqwest::Method, path: &str, cookie: Option<&str>, body: Option<Value>| {
-        let mut request = client.request(method, format!("{origin}{path}")).header("origin", &origin);
+        let mut request = client
+            .request(method, format!("{origin}{path}"))
+            .header("origin", &origin);
         if let Some(cookie) = cookie {
             request = request.header("cookie", cookie);
         }
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let response = request.send().unwrap_or_else(|e| panic!("{path}: {e}\n{}", log()));
+        let response = request
+            .send()
+            .unwrap_or_else(|e| panic!("{path}: {e}\n{}", log()));
         let status = response.status().as_u16();
         let text = response.text().unwrap_or_default();
         println!("{path} -> {status}");
@@ -252,15 +327,29 @@ fn the_real_server_serves_connected_tools() {
         Method::POST,
         "/api/integrations",
         Some(&cookie_a),
-        Some(json!({"name":"Stand-in service","kind":"mcp","url":url,"credential":CREDENTIAL,"credentialPlacement":{"kind":"bearer"}})),
+        Some(
+            json!({"name":"Stand-in service","kind":"mcp","url":url,"credential":CREDENTIAL,"credentialPlacement":{"kind":"bearer"}}),
+        ),
     );
     assert_eq!(status, 201, "{text}\n{}", log());
     let created: Value = serde_json::from_str(&text).unwrap();
     let id = created["id"].as_str().unwrap().to_owned();
-    assert!(!text.contains(CREDENTIAL), "the create reply must not echo the credential");
+    assert!(
+        !text.contains(CREDENTIAL),
+        "the create reply must not echo the credential"
+    );
     assert_eq!(created["hasCredential"], json!(true));
-    assert!(SEEN.lock().unwrap().iter().any(|h| h.contains(&format!("Bearer {CREDENTIAL}"))), "the service should receive the credential");
-    let names: Vec<&str> = created["tools"].as_array().map(|t| t.iter().filter_map(|t| t["name"].as_str()).collect()).unwrap_or_default();
+    assert!(
+        SEEN.lock()
+            .unwrap()
+            .iter()
+            .any(|h| h.contains(&format!("Bearer {CREDENTIAL}"))),
+        "the service should receive the credential"
+    );
+    let names: Vec<&str> = created["tools"]
+        .as_array()
+        .map(|t| t.iter().filter_map(|t| t["name"].as_str()).collect())
+        .unwrap_or_default();
     println!("tools discovered: {names:?}");
 
     let (status, text) = call(Method::GET, "/api/integrations", Some(&cookie_a), None);
@@ -270,36 +359,98 @@ fn the_real_server_serves_connected_tools() {
     // A second person sees nothing of it.
     let (status, text) = call(Method::GET, "/api/integrations", Some(&cookie_b), None);
     assert_eq!((status, text.contains(&id)), (200, false));
-    assert_eq!(call(Method::GET, &format!("/api/integrations/{id}"), Some(&cookie_b), None).0, 404);
-    assert_eq!(call(Method::DELETE, &format!("/api/integrations/{id}"), Some(&cookie_b), None).0, 404);
+    assert_eq!(
+        call(
+            Method::GET,
+            &format!("/api/integrations/{id}"),
+            Some(&cookie_b),
+            None
+        )
+        .0,
+        404
+    );
+    assert_eq!(
+        call(
+            Method::DELETE,
+            &format!("/api/integrations/{id}"),
+            Some(&cookie_b),
+            None
+        )
+        .0,
+        404
+    );
 
     // The worker picks up the queued sort. No chat model exists, so it records "no model".
     let deadline = Instant::now() + Duration::from_secs(30);
     let detail = loop {
-        let (_, text) = call(Method::GET, &format!("/api/integrations/{id}"), Some(&cookie_a), None);
+        let (_, text) = call(
+            Method::GET,
+            &format!("/api/integrations/{id}"),
+            Some(&cookie_a),
+            None,
+        );
         if text.contains("no_model") || text.contains("noModel") || text.contains("No model") {
             break text;
         }
-        assert!(Instant::now() < deadline, "the worker never recorded a sort result: {text}\n{}", log());
+        assert!(
+            Instant::now() < deadline,
+            "the worker never recorded a sort result: {text}\n{}",
+            log()
+        );
         std::thread::sleep(Duration::from_millis(500));
     };
     assert!(!detail.contains(CREDENTIAL));
 
-    let (status, _) = call(Method::PATCH, &format!("/api/integrations/{id}"), Some(&cookie_a), Some(json!({"name":"Renamed"})));
+    let (status, _) = call(
+        Method::PATCH,
+        &format!("/api/integrations/{id}"),
+        Some(&cookie_a),
+        Some(json!({"name":"Renamed"})),
+    );
     assert_eq!(status, 200);
-    assert_eq!(call(Method::DELETE, &format!("/api/integrations/{id}"), Some(&cookie_a), None).0, 204);
-    assert_eq!(call(Method::GET, &format!("/api/integrations/{id}"), Some(&cookie_a), None).0, 404);
+    assert_eq!(
+        call(
+            Method::DELETE,
+            &format!("/api/integrations/{id}"),
+            Some(&cookie_a),
+            None
+        )
+        .0,
+        204
+    );
+    assert_eq!(
+        call(
+            Method::GET,
+            &format!("/api/integrations/{id}"),
+            Some(&cookie_a),
+            None
+        )
+        .0,
+        404
+    );
 
     // Neither secret nor private tool text reaches the server log or the job queue.
     let logged = log();
-    assert!(!logged.contains(CREDENTIAL) && !logged.contains(PRIVATE), "server log leaked");
+    assert!(
+        !logged.contains(CREDENTIAL) && !logged.contains(PRIVATE),
+        "server log leaked"
+    );
     let payloads: Vec<String> = runtime.block_on(async {
-        let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls).await.unwrap();
+        let (db, connection) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls)
+            .await
+            .unwrap();
         tokio::spawn(async move {
             let _ = connection.await;
         });
-        db.query("SELECT payload::text FROM moss_queue.jobs", &[]).await.unwrap().iter().map(|r| r.get(0)).collect()
+        db.query("SELECT payload::text FROM moss_queue.jobs", &[])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get(0))
+            .collect()
     });
     assert!(!payloads.is_empty());
-    assert!(payloads.iter().all(|p| !p.contains(CREDENTIAL) && !p.contains(PRIVATE)));
+    assert!(payloads
+        .iter()
+        .all(|p| !p.contains(CREDENTIAL) && !p.contains(PRIVATE)));
 }

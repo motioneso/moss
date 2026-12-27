@@ -77,7 +77,9 @@ async fn facts(cx: &DataContext, p: &Value) -> Result<Value> {
     let has_cursor = cursor.is_some();
     let like = format!(
         "%{}%",
-        q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+        q.replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
     );
     let sql = format!(
         "SELECT {fact} AS fact,
@@ -114,8 +116,17 @@ async fn facts(cx: &DataContext, p: &Value) -> Result<Value> {
         .query(
             &sql,
             &[
-                &status, &kind, &source, &q, &like, &has_cursor, &c_pinned, &c_importance,
-                &c_updated, &c_id, &(limit + 1),
+                &status,
+                &kind,
+                &source,
+                &q,
+                &like,
+                &has_cursor,
+                &c_pinned,
+                &c_importance,
+                &c_updated,
+                &c_id,
+                &(limit + 1),
             ],
         )
         .await?;
@@ -170,7 +181,11 @@ async fn candidates(cx: &DataContext, p: &Value) -> Result<Value> {
     let history = p["view"].as_str() == Some("history");
     let limit = p["limit"].as_i64().unwrap_or(5).clamp(1, 50);
     let (c_time, c_id, has_cursor) = match p["cursor"].as_str() {
-        None => ("1970-01-01T00:00:00.000000Z".to_owned(), "00000000-0000-0000-0000-000000000000".to_owned(), false),
+        None => (
+            "1970-01-01T00:00:00.000000Z".to_owned(),
+            "00000000-0000-0000-0000-000000000000".to_owned(),
+            false,
+        ),
         Some(cursor) => match cursor.split_once('_') {
             Some((time, id)) if time.len() == 27 && time.ends_with('Z') && uuid_like(id) => {
                 (time.to_owned(), id.to_owned(), true)
@@ -189,7 +204,10 @@ async fn candidates(cx: &DataContext, p: &Value) -> Result<Value> {
          ORDER BY c.created_at DESC, c.id DESC
          LIMIT $5"
     );
-    let rows = cx.db().query(&sql, &[&history, &has_cursor, &c_time, &c_id, &(limit + 1)]).await?;
+    let rows = cx
+        .db()
+        .query(&sql, &[&history, &has_cursor, &c_time, &c_id, &(limit + 1)])
+        .await?;
     let total: i64 = cx
         .db()
         .query_one(
@@ -221,11 +239,17 @@ async fn candidates(cx: &DataContext, p: &Value) -> Result<Value> {
 /// Adds a pending suggestion. A suggestion the person already decided on keeps its status,
 /// so a dismissed one does not return.
 async fn add_candidate(cx: &DataContext, p: &Value) -> Result<Value> {
-    let (kind, signature) = (p["kind"].as_str().unwrap_or("fact"), p["signature"].as_str().unwrap_or(""));
+    let (kind, signature) = (
+        p["kind"].as_str().unwrap_or("fact"),
+        p["signature"].as_str().unwrap_or(""),
+    );
     if signature.is_empty() {
         bail!("Missing signature");
     }
-    let (confidence, importance) = (p["confidence"].as_f64().unwrap_or(0.5), p["importance"].as_f64().unwrap_or(0.5));
+    let (confidence, importance) = (
+        p["confidence"].as_f64().unwrap_or(0.5),
+        p["importance"].as_f64().unwrap_or(0.5),
+    );
     let provenance = p["provenance"].as_str().unwrap_or("inferred");
     let row = cx
         .db()
@@ -239,7 +263,14 @@ async fn add_candidate(cx: &DataContext, p: &Value) -> Result<Value> {
              ON CONFLICT (owner_user_id, candidate_signature)
              DO UPDATE SET candidate_signature = app.memory_candidates.candidate_signature
              RETURNING id::text, status",
-            &[&kind, &p["payload"], &signature, &confidence, &importance, &provenance],
+            &[
+                &kind,
+                &p["payload"],
+                &signature,
+                &confidence,
+                &importance,
+                &provenance,
+            ],
         )
         .await?;
     Ok(json!({"id": row.get::<_, String>(0), "status": row.get::<_, String>(1)}))
@@ -247,7 +278,10 @@ async fn add_candidate(cx: &DataContext, p: &Value) -> Result<Value> {
 
 /// The entity a suggestion's subject names. Zero matches creates a topic, one match is
 /// used, and several matches are refused so nothing is attached to a guess.
-async fn resolve_subject(cx: &DataContext, subject: &str) -> Result<std::result::Result<Option<String>, String>> {
+async fn resolve_subject(
+    cx: &DataContext,
+    subject: &str,
+) -> Result<std::result::Result<Option<String>, String>> {
     let name = subject.trim();
     if name.is_empty() || SELF_NAMES.contains(&name.to_lowercase().as_str()) {
         return Ok(Ok(None));
@@ -290,10 +324,17 @@ async fn resolve_subject(cx: &DataContext, subject: &str) -> Result<std::result:
 
 fn candidate_summary(payload: &Value) -> String {
     let manual = payload["manualRequest"] == true;
-    match (manual, payload["excerpt"].as_str(), payload["summary"].as_str()) {
+    match (
+        manual,
+        payload["excerpt"].as_str(),
+        payload["summary"].as_str(),
+    ) {
         (true, Some(text), _) if !text.trim().is_empty() => text.trim().to_owned(),
         (_, _, Some(text)) => text.to_owned(),
-        _ => payload["fact"]["objectText"].as_str().unwrap_or("").to_owned(),
+        _ => payload["fact"]["objectText"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned(),
     }
 }
 
@@ -332,10 +373,24 @@ async fn accept(cx: &DataContext, p: &Value) -> Result<Value> {
             Ok(subject) => subject,
             Err(message) => return Ok(refused(409, &message)),
         };
-        let kind = edited["recordKind"].as_str().or(fact["recordKind"].as_str()).unwrap_or("preference");
-        (subject, fact["predicate"].as_str().unwrap_or("related_to").to_owned(), object, kind.to_owned())
+        let kind = edited["recordKind"]
+            .as_str()
+            .or(fact["recordKind"].as_str())
+            .unwrap_or("preference");
+        (
+            subject,
+            fact["predicate"]
+                .as_str()
+                .unwrap_or("related_to")
+                .to_owned(),
+            object,
+            kind.to_owned(),
+        )
     } else {
-        let text = edited["summary"].as_str().map(str::to_owned).unwrap_or_else(|| candidate_summary(&payload));
+        let text = edited["summary"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| candidate_summary(&payload));
         (None, "related_to".to_owned(), text, "preference".to_owned())
     };
     cx.db()
@@ -364,7 +419,10 @@ async fn accept(cx: &DataContext, p: &Value) -> Result<Value> {
 /// suggestion is not offered again.
 async fn decide(cx: &DataContext, p: &Value, status: &str, default_reason: &str) -> Result<Value> {
     let id = p["id"].as_str().unwrap_or("");
-    let reason = p["reason"].as_str().filter(|r| !r.is_empty()).unwrap_or(default_reason);
+    let reason = p["reason"]
+        .as_str()
+        .filter(|r| !r.is_empty())
+        .unwrap_or(default_reason);
     if !uuid_like(id) {
         return Ok(refused(404, "Candidate not found or not pending"));
     }
@@ -405,14 +463,20 @@ async fn patch_fact(cx: &DataContext, p: &Value) -> Result<Value> {
                pinned = COALESCE($8, pinned), updated_at = now()
              WHERE owner_user_id = app.current_actor_user_id() AND id = $1::text::uuid
              RETURNING (valid_to IS NOT NULL AND valid_to <= now())",
-            &[&id, &set_from, &from, &set_to, &to, &set_stale, &stale, &pinned],
+            &[
+                &id, &set_from, &from, &set_to, &to, &set_stale, &stale, &pinned,
+            ],
         )
         .await?;
     let Some(row) = row else {
         return Ok(refused(404, "Fact not found"));
     };
     let ended: bool = row.get(0);
-    let status = if set_to && ended { "inactive" } else { "active" };
+    let status = if set_to && ended {
+        "inactive"
+    } else {
+        "active"
+    };
     cx.db()
         .execute(
             "UPDATE app.memory_search_documents SET status = $2, updated_at = now()
@@ -458,7 +522,10 @@ async fn patch_entity(cx: &DataContext, p: &Value) -> Result<Value> {
     }
     let status = p["status"].as_str();
     if status == Some("archived") && has_facts {
-        return Ok(refused(409, "Entity has associated facts; delete facts first"));
+        return Ok(refused(
+            409,
+            "Entity has associated facts; delete facts first",
+        ));
     }
     let new_name = p["name"].as_str().unwrap_or(&name).to_owned();
     let summary = p["summary"].as_str().map(str::to_owned);
@@ -490,7 +557,10 @@ async fn delete_entity(cx: &DataContext, p: &Value) -> Result<Value> {
         return Ok(refused(403, "The self memory entity cannot be changed"));
     }
     if has_facts {
-        return Ok(refused(409, "Entity has associated facts; delete facts first"));
+        return Ok(refused(
+            409,
+            "Entity has associated facts; delete facts first",
+        ));
     }
     cx.db()
         .execute(

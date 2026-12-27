@@ -19,7 +19,9 @@ pub fn is_valid(shortcut: &str) -> bool {
         .map(|part| part.trim_matches(super::routes::is_js_space).to_lowercase())
         .filter(|part| !part.is_empty())
         .collect();
-    let Some((key, modifiers)) = parts.split_last() else { return false };
+    let Some((key, modifiers)) = parts.split_last() else {
+        return false;
+    };
     if modifiers.is_empty() || !modifiers.iter().all(|m| MODIFIERS.contains(&m.as_str())) {
         return false;
     }

@@ -195,7 +195,10 @@ pub struct LoopbackRedirect {
 impl LoopbackRedirect {
     pub fn new(base: &str) -> Result<Self> {
         let base = Url::parse(base)?;
-        ensure!(base.scheme() == "http", "The stand-in address must be plain http");
+        ensure!(
+            base.scheme() == "http",
+            "The stand-in address must be plain http"
+        );
         let local = match base.host() {
             Some(url::Host::Ipv4(a)) => a.is_loopback(),
             Some(url::Host::Domain(d)) => d == "localhost",
@@ -220,6 +223,9 @@ impl Transport for LoopbackRedirect {
         }
         let reply = call.send()?;
         let status = reply.status().as_u16();
-        Ok(Response { status, body: reply.bytes()?.to_vec() })
+        Ok(Response {
+            status,
+            body: reply.bytes()?.to_vec(),
+        })
     }
 }

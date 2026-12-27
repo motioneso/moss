@@ -3,7 +3,7 @@
 use crate::ledger::{log_as, values, Outcome, TRANSACTIONS};
 use crate::rules::RULES;
 use crate::sorting::{categorize, Context, Policy, Row, Tier};
-use crate::transactions::{and, same, seen_payees, splits_of, split_balanced};
+use crate::transactions::{and, same, seen_payees, split_balanced, splits_of};
 use moss_module_sdk::{
     query::{Filter, Query},
     Client, Host, Result,
@@ -36,22 +36,44 @@ fn row_of(r: &Value) -> Row {
 /// `finance.sorting.run`. Sorts every open row the person owns. Safe to run twice.
 pub fn run<H: Host + ?Sized>(host: &H) -> Result<Outcome> {
     let defaults = Policy::default();
-    let policy = Policy { sorting: tier(host, "sorting", defaults.sorting), sorting_new: tier(host, "sorting_new", defaults.sorting_new) };
+    let policy = Policy {
+        sorting: tier(host, "sorting", defaults.sorting),
+        sorting_new: tier(host, "sorting_new", defaults.sorting_new),
+    };
     let client = Client(host);
     let open = client.query(
         TRANSACTIONS,
         &Query::select(and(vec![
-            Filter::Null { column: "category_id".into(), not: false },
-            Filter::Null { column: "categorized_by".into(), not: false },
+            Filter::Null {
+                column: "category_id".into(),
+                not: false,
+            },
+            Filter::Null {
+                column: "categorized_by".into(),
+                not: false,
+            },
         ])),
     )?;
     let rules: BTreeMap<String, String> = client
         .query(RULES, &Query::select(Filter::eq("enabled", true)))?
         .iter()
-        .filter_map(|r| Some((r["payee_key"].as_str()?.to_owned(), r["category_id"].as_str()?.to_owned())))
+        .filter_map(|r| {
+            Some((
+                r["payee_key"].as_str()?.to_owned(),
+                r["category_id"].as_str()?.to_owned(),
+            ))
+        })
         .collect();
-    let live: Vec<String> = crate::accounts::categories(host)?.into_iter().map(|c| c.id).collect();
-    let context = Context { rules: &rules, live_ids: &live, policy, seen: seen_payees(host)? };
+    let live: Vec<String> = crate::accounts::categories(host)?
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
+    let context = Context {
+        rules: &rules,
+        live_ids: &live,
+        policy,
+        seen: seen_payees(host)?,
+    };
     let rows: Vec<Row> = open.iter().map(row_of).collect();
     let sorted = categorize(rows.clone(), &context, None);
     let mut changed = 0;
@@ -62,7 +84,11 @@ pub fn run<H: Host + ?Sized>(host: &H) -> Result<Outcome> {
         let done = client.query(
             TRANSACTIONS,
             &Query::update(
-                and(vec![Filter::eq("id", old["id"].clone()), same("category_id", &old["category_id"]), same("categorized_by", &old["categorized_by"])]),
+                and(vec![
+                    Filter::eq("id", old["id"].clone()),
+                    same("category_id", &old["category_id"]),
+                    same("categorized_by", &old["categorized_by"]),
+                ]),
                 values(vec![
                     ("category_id", json!(after.category_id)),
                     ("categorized_by", json!(after.categorized_by)),
@@ -74,7 +100,13 @@ pub fn run<H: Host + ?Sized>(host: &H) -> Result<Outcome> {
         changed += usize::from(!done.is_empty());
     }
     if changed > 0 {
-        log_as(host, "moss", "transaction.sort", json!({"count":changed}), None)?;
+        log_as(
+            host,
+            "moss",
+            "transaction.sort",
+            json!({"count":changed}),
+            None,
+        )?;
     }
     Ok(Ok(json!({"status":"ok","sorted":changed})))
 }

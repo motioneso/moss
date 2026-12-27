@@ -29,7 +29,10 @@ pub fn deletion_tables() -> Vec<String> {
     manifest()["dataLifecycle"]["deletion"]["tables"]
         .as_array()
         .map(|tables| {
-            tables.iter().filter_map(|t| t["table"].as_str().map(str::to_owned)).collect()
+            tables
+                .iter()
+                .filter_map(|t| t["table"].as_str().map(str::to_owned))
+                .collect()
         })
         .unwrap_or_default()
 }
@@ -41,11 +44,19 @@ pub fn declared_routes() -> Vec<(String, String)> {
         .map(|routes| {
             routes
                 .iter()
-                .filter_map(|r| Some((r["method"].as_str()?.to_owned(), r["path"].as_str()?.to_owned())))
+                .filter_map(|r| {
+                    Some((
+                        r["method"].as_str()?.to_owned(),
+                        r["path"].as_str()?.to_owned(),
+                    ))
+                })
                 .collect()
         })
         .unwrap_or_default()
 }
+
+/// The old classifier queues deleted finished jobs after five minutes.
+const RETENTION_SECONDS: u32 = 300;
 
 fn spec(name: &str, fields: BTreeMap<String, ParamSchema>) -> QueueSpec {
     QueueSpec {
@@ -57,6 +68,7 @@ fn spec(name: &str, fields: BTreeMap<String, ParamSchema>) -> QueueSpec {
         retry_delay_seconds: 0,
         retry_backoff: false,
         lease_seconds: 1800,
+        retention_seconds: RETENTION_SECONDS,
     }
 }
 
@@ -66,9 +78,22 @@ pub fn queue_specs() -> Vec<QueueSpec> {
         ("connectionId".to_owned(), ParamSchema::Uuid),
         (
             "op".to_owned(),
-            ParamSchema::Enum { values: vec!["sort".into(), "retry".into(), "model_ready".into()] },
+            ParamSchema::Enum {
+                values: vec!["sort".into(), "retry".into(), "model_ready".into()],
+            },
         ),
     ]);
-    let prepare_fields = BTreeMap::from([("connectionId".to_owned(), ParamSchema::Uuid)]);
-    vec![spec(SORT_QUEUE, sort_fields), spec(PREPARE_QUEUE, prepare_fields)]
+    let prepare_fields = BTreeMap::from([
+        ("connectionId".to_owned(), ParamSchema::Uuid),
+        (
+            "op".to_owned(),
+            ParamSchema::Enum {
+                values: vec!["prepare".into(), "retry".into(), "model_ready".into()],
+            },
+        ),
+    ]);
+    vec![
+        spec(SORT_QUEUE, sort_fields),
+        spec(PREPARE_QUEUE, prepare_fields),
+    ]
 }

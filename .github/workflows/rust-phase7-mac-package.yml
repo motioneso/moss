@@ -96,6 +96,15 @@ jobs:
             --dmg "$RUNNER_TEMP/mac-packages/out/Moss-7.0.0.dmg" \
             --scratch "$RUNNER_TEMP/mac-package-proof" \
             --evidence "$RUNNER_TEMP/mac-package-evidence"
+      - name: Publish the disk image and fixture for the Mac parity run
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase8-mac-parity-inputs
+          path: |
+            ${{ runner.temp }}/mac-packages/out/Moss-7.0.0.dmg
+            ${{ runner.temp }}/mac-packages/out/instance-fixture
+          retention-days: 7
+          if-no-files-found: error
       - name: Retain package record and gate result only
         if: always()
         uses: actions/upload-artifact@v4

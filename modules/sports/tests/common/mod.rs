@@ -35,7 +35,11 @@ pub struct Fake {
 pub struct Teams(pub Vec<(String, Vec<Team>)>);
 impl TeamList for Teams {
     fn teams(&self, competition_key: &str) -> Vec<Team> {
-        self.0.iter().find(|(k, _)| k == competition_key).map(|(_, t)| t.clone()).unwrap_or_default()
+        self.0
+            .iter()
+            .find(|(k, _)| k == competition_key)
+            .map(|(_, t)| t.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -64,8 +68,20 @@ impl Fake {
     pub fn as_actor(&self, actor: &'static str) {
         self.actor.set(actor);
     }
-    pub fn route(&self, method: &str, path: &str, params: &[(&str, &str)], body: Value) -> (u16, Value) {
-        self.route_with(&moss_sports_module::teams::Unavailable, method, path, params, body)
+    pub fn route(
+        &self,
+        method: &str,
+        path: &str,
+        params: &[(&str, &str)],
+        body: Value,
+    ) -> (u16, Value) {
+        self.route_with(
+            &moss_sports_module::teams::Unavailable,
+            method,
+            path,
+            params,
+            body,
+        )
     }
     pub fn route_with(
         &self,
@@ -78,7 +94,10 @@ impl Fake {
         let request = RouteRequest {
             method: method.into(),
             path: path.into(),
-            params: params.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect(),
+            params: params
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
             query: Default::default(),
             body,
         };
@@ -97,7 +116,14 @@ impl Fake {
         self.ids.set(n + 1);
         format!("00000000-0000-4000-8000-{n:012x}")
     }
-    fn row(&self, id: &str, owner: &str, competition: &str, team_key: Value, source: Value) -> Value {
+    fn row(
+        &self,
+        id: &str,
+        owner: &str,
+        competition: &str,
+        team_key: Value,
+        source: Value,
+    ) -> Value {
         let tick = self.clock.get();
         self.clock.set(tick + 1);
         json!({
@@ -106,7 +132,11 @@ impl Fake {
         })
     }
     pub fn setting(&self, person: &str, resource: &str) -> Option<Value> {
-        self.settings.borrow().iter().find(|(p, r, _)| p == person && r == resource).map(|(_, _, v)| v.clone())
+        self.settings
+            .borrow()
+            .iter()
+            .find(|(p, r, _)| p == person && r == resource)
+            .map(|(_, _, v)| v.clone())
     }
     pub fn put_setting(&self, person: &str, resource: &str, value: Value) {
         let mut all = self.settings.borrow_mut();
@@ -139,8 +169,19 @@ fn clash(a: &Value, b: &Value) -> bool {
 }
 
 impl Host for Fake {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
-        self.calls.borrow_mut().push((port.into(), operation.into(), resource.into(), parameters.clone()));
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
+        self.calls.borrow_mut().push((
+            port.into(),
+            operation.into(),
+            resource.into(),
+            parameters.clone(),
+        ));
         let actor = self.actor.get();
         match (port, operation) {
             ("kv", "preference.read") => {
@@ -160,7 +201,10 @@ impl Host for Fake {
                     Kind::Select => {
                         let mut rows: Vec<Value> = follows
                             .iter()
-                            .filter(|r| (self.rls_off.get() || r["owner_user_id"] == actor) && matches(r, &query.filter))
+                            .filter(|r| {
+                                (self.rls_off.get() || r["owner_user_id"] == actor)
+                                    && matches(r, &query.filter)
+                            })
                             .cloned()
                             .collect();
                         for order in query.order.iter().rev() {
@@ -169,18 +213,35 @@ impl Host for Fake {
                                     a[order.column.as_str()].as_str().unwrap_or(""),
                                     b[order.column.as_str()].as_str().unwrap_or(""),
                                 );
-                                if order.descending { y.cmp(x) } else { x.cmp(y) }
+                                if order.descending {
+                                    y.cmp(x)
+                                } else {
+                                    x.cmp(y)
+                                }
                             });
                         }
-                        let rows: Vec<Value> = rows.into_iter().take(query.limit.unwrap_or(1000) as usize).collect();
+                        let rows: Vec<Value> = rows
+                            .into_iter()
+                            .take(query.limit.unwrap_or(1000) as usize)
+                            .collect();
                         Ok(json!(rows))
                     }
                     Kind::Insert => {
                         let v = |k: &str| query.values.get(k).cloned().unwrap_or(Value::Null);
                         let id = self.next_id();
-                        let row = self.row(&id, actor, v("competition_key").as_str().unwrap(), v("team_key"), v("source_team_id"));
+                        let row = self.row(
+                            &id,
+                            actor,
+                            v("competition_key").as_str().unwrap(),
+                            v("team_key"),
+                            v("source_team_id"),
+                        );
                         if follows.iter().any(|r| clash(r, &row)) {
-                            assert_eq!(query.conflict, Conflict::Ignore, "a clash needs the ignore rule");
+                            assert_eq!(
+                                query.conflict,
+                                Conflict::Ignore,
+                                "a clash needs the ignore rule"
+                            );
                             return Ok(json!([]));
                         }
                         follows.push(row.clone());
@@ -188,7 +249,10 @@ impl Host for Fake {
                     }
                     Kind::Update => {
                         let mut changed = vec![];
-                        for row in follows.iter_mut().filter(|r| r["owner_user_id"] == actor && matches(r, &query.filter)) {
+                        for row in follows
+                            .iter_mut()
+                            .filter(|r| r["owner_user_id"] == actor && matches(r, &query.filter))
+                        {
                             for (k, v) in &query.values {
                                 row[k.as_str()] = v.clone();
                             }
@@ -197,9 +261,11 @@ impl Host for Fake {
                         Ok(json!(changed))
                     }
                     Kind::Delete => {
-                        let (gone, kept): (Vec<Value>, Vec<Value>) = follows
-                            .drain(..)
-                            .partition(|r| (self.rls_off.get() || r["owner_user_id"] == actor) && matches(r, &query.filter));
+                        let (gone, kept): (Vec<Value>, Vec<Value>) =
+                            follows.drain(..).partition(|r| {
+                                (self.rls_off.get() || r["owner_user_id"] == actor)
+                                    && matches(r, &query.filter)
+                            });
                         *follows = kept;
                         Ok(json!(gone))
                     }

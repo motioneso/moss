@@ -1,0 +1,39 @@
+<!-- A Settings pane. The Settings page loads it into its pane and runs its scripts. -->
+<div
+  class="export-page"
+  data-pane-styles="/export-screen.css"
+  data-pane-scripts="/export-screen.js"
+>
+  <header>
+    <p class="jds-eyebrow">You</p>
+    <h1>Your data</h1>
+    <p class="export-meta">Your records from Moss, packaged as a portable archive.</p>
+  </header>
+  <ul class="export-included" id="included"></ul>
+  <p id="status" role="status" aria-live="polite" hidden></p>
+  <div class="export-bar" id="idle">
+    <span class="export-meta">A single archive — structured JSON.</span>
+    <button class="jds-btn jds-btn--primary" id="prepare" type="button">Prepare export</button>
+  </div>
+  <div class="export-bar" id="working" hidden>
+    <div>
+      <strong id="working-title">Queued…</strong>
+      <p class="export-meta">
+        Gathering your data into a portable archive. You can leave this page.
+      </p>
+    </div>
+  </div>
+  <div class="export-bar" id="ready" hidden>
+    <span>Your archive is ready.</span>
+    <span class="export-actions">
+      <a class="jds-btn jds-btn--primary" id="download" href="#" download>Download</a>
+      <button class="jds-btn jds-btn--secondary" id="again" type="button">
+        Prepare a new export
+      </button>
+    </span>
+  </div>
+  <div class="export-bar" id="failed" hidden>
+    <span>Export failed. Please try again.</span>
+    <button class="jds-btn jds-btn--primary" id="retry" type="button">Try again</button>
+  </div>
+</div>

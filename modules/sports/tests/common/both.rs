@@ -17,19 +17,31 @@ pub struct Both {
 
 impl Both {
     pub fn new() -> Self {
-        let both = Self { follows: Fake::new(), espn: EspnHost::new(), headlines_on: Cell::new(true), coverage_rows: RefCell::new(vec![]) };
+        let both = Self {
+            follows: Fake::new(),
+            espn: EspnHost::new(),
+            headlines_on: Cell::new(true),
+            coverage_rows: RefCell::new(vec![]),
+        };
         both.follows.as_actor(super::espn::ACTOR);
         both
     }
     pub fn at(&self, iso: &str) {
-        self.espn.now_ms.set(chrono::DateTime::parse_from_rfc3339(iso).unwrap().timestamp_millis());
+        self.espn.now_ms.set(
+            chrono::DateTime::parse_from_rfc3339(iso)
+                .unwrap()
+                .timestamp_millis(),
+        );
     }
     pub fn get(&self, path: &str, query: &[(&str, &str)]) -> (u16, Value) {
         let request = RouteRequest {
             method: "GET".into(),
             path: path.into(),
             params: Default::default(),
-            query: query.iter().map(|(k, v)| ((*k).into(), Value::String((*v).into()))).collect(),
+            query: query
+                .iter()
+                .map(|(k, v)| ((*k).into(), Value::String((*v).into())))
+                .collect(),
             body: Value::Null,
         };
         let r = moss_sports_module::route(self, request);
@@ -48,9 +60,19 @@ impl Both {
 }
 
 impl Host for Both {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
         if port == "db" && resource == "app.sports_headline_prefs" {
-            return Ok(if self.headlines_on.get() { json!([]) } else { json!([{"espn_headlines_enabled": false}]) });
+            return Ok(if self.headlines_on.get() {
+                json!([])
+            } else {
+                json!([{"espn_headlines_enabled": false}])
+            });
         }
         if port == "db" && resource == "app.sports_espn_source_assignments" {
             return Ok(Value::Array(self.coverage_rows.borrow().clone()));

@@ -42,6 +42,8 @@ async-trait = "0.1"
 test-tool-dispatch = []
 # Proof only. Adds controls that weaken the browser's isolation so tests can see each guard fail.
 browser-proof = []
+# Proof only. Lets one named test site resolve to a local address with one extra trusted certificate.
+fixture-web = []
 
 [target.'cfg(unix)'.dependencies]
 keystore = { path = "../keystore" }

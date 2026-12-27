@@ -50,7 +50,11 @@ fn job_key(meal_id: &str, mode: &str, generation: i64) -> String {
 
 /// Raises the meal's job generation, guarded by the one it read, and returns the new number.
 /// A quick swap also stores its time cap in the same write.
-fn start_meal_job<H: Host + ?Sized>(host: &H, meal_id: &str, quick_max: Option<i64>) -> Result<Option<i64>> {
+fn start_meal_job<H: Host + ?Sized>(
+    host: &H,
+    meal_id: &str,
+    quick_max: Option<i64>,
+) -> Result<Option<i64>> {
     for _ in 0..5 {
         let Some(meal) = store::find(host, MEALS, Filter::eq("meal_id", meal_id))? else {
             return Ok(None);
@@ -100,12 +104,18 @@ pub fn enqueue_safety_recheck<H: Host + ?Sized>(host: &H, meal_id: &str) -> Resu
 
 fn eater_ids(input: &Fields) -> Checked<Vec<String>> {
     let msg = "eaterIds must name at least one person";
-    let Some(items) = input.get("eaterIds").and_then(Value::as_array).filter(|a| !a.is_empty() && a.len() <= 40) else {
+    let Some(items) = input
+        .get("eaterIds")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty() && a.len() <= 40)
+    else {
         return invalid(msg);
     };
     let mut ids: Vec<String> = vec![];
     for item in items {
-        let Some(id) = item.as_str() else { return invalid(msg) };
+        let Some(id) = item.as_str() else {
+            return invalid(msg);
+        };
         if !ids.iter().any(|i| i == id) {
             ids.push(id.to_owned());
         }
@@ -115,15 +125,25 @@ fn eater_ids(input: &Fields) -> Checked<Vec<String>> {
 
 /// Replaces who eats a written meal. Each new eater starts with Safety pending, and the
 /// re-check job fills in the verdicts. Eaters who stay keep their row.
-pub fn set_eaters<H: Host + ?Sized>(host: &H, meal: &Value, plan_id: &str, input: &Fields) -> Result<Checked<()>> {
-    let Some(recipe_id) = meal["recipe_id"].as_str().filter(|_| meal["kind"] == "recipe") else {
+pub fn set_eaters<H: Host + ?Sized>(
+    host: &H,
+    meal: &Value,
+    plan_id: &str,
+    input: &Fields,
+) -> Result<Checked<()>> {
+    let Some(recipe_id) = meal["recipe_id"]
+        .as_str()
+        .filter(|_| meal["kind"] == "recipe")
+    else {
         return Ok(invalid("Only a recipe meal has eaters to change"));
     };
     if !meal["cooked_at"].is_null() {
         return Ok(invalid("A cooked meal's eaters cannot change"));
     }
     if !matches!(meal["status"].as_str(), Some("ready" | "failed")) {
-        return Ok(invalid("Wait for this meal to finish writing before changing its eaters"));
+        return Ok(invalid(
+            "Wait for this meal to finish writing before changing its eaters",
+        ));
     }
     let ids = match eater_ids(input) {
         Ok(ids) => ids,
@@ -134,7 +154,10 @@ pub fn set_eaters<H: Host + ?Sized>(host: &H, meal: &Value, plan_id: &str, input
     if ids.iter().any(|id| !members.contains_key(id)) {
         return Ok(invalid("That person is not in the household"));
     }
-    let Some(recipe) = store::get_recipes(host, &[recipe_id.to_owned()])?.into_iter().next() else {
+    let Some(recipe) = store::get_recipes(host, &[recipe_id.to_owned()])?
+        .into_iter()
+        .next()
+    else {
         return Ok(invalid("That meal has no recipe yet"));
     };
     let meal_id = text(meal, "meal_id");
@@ -151,7 +174,10 @@ pub fn set_eaters<H: Host + ?Sized>(host: &H, meal: &Value, plan_id: &str, input
     }
     let kitchen_id = text(meal, "kitchen_id");
     for id in &ids {
-        let portion = portion_for(members.get(id).and_then(|m| view::share_kcal(m, &slot)), kcal);
+        let portion = portion_for(
+            members.get(id).and_then(|m| view::share_kcal(m, &slot)),
+            kcal,
+        );
         store::insert_ignore(
             host,
             EATERS,
@@ -193,8 +219,15 @@ pub fn set_eaters<H: Host + ?Sized>(host: &H, meal: &Value, plan_id: &str, input
 /// Joins the ordinary meals of a slot into the first one. A One-off meal is one person's own
 /// dinner and stays. Every verdict goes back to pending because the kept meal has a different
 /// recipe from the ones those verdicts judged, and Safety runs again for it.
-pub fn merge_slot<H: Host + ?Sized>(host: &H, _day_id: &str, meals: &[Value]) -> Result<Checked<()>> {
-    let mergeable: Vec<&Value> = meals.iter().filter(|m| m["one_off_for"].is_null()).collect();
+pub fn merge_slot<H: Host + ?Sized>(
+    host: &H,
+    _day_id: &str,
+    meals: &[Value],
+) -> Result<Checked<()>> {
+    let mergeable: Vec<&Value> = meals
+        .iter()
+        .filter(|m| m["one_off_for"].is_null())
+        .collect();
     let Some(keeper) = mergeable.first() else {
         return Ok(Ok(()));
     };
@@ -216,7 +249,15 @@ pub fn merge_slot<H: Host + ?Sized>(host: &H, _day_id: &str, meals: &[Value]) ->
         ne("status", "writing"),
         uncooked(),
     ]);
-    if !store::update(host, MEALS, guard, vec![("sharing", json!("shared")), ("servings_override", Value::Null)])? {
+    if !store::update(
+        host,
+        MEALS,
+        guard,
+        vec![
+            ("sharing", json!("shared")),
+            ("servings_override", Value::Null),
+        ],
+    )? {
         return Ok(invalid("That slot's sharing cannot change"));
     }
     for eater in &union {
@@ -239,7 +280,10 @@ pub fn merge_slot<H: Host + ?Sized>(host: &H, _day_id: &str, meals: &[Value]) ->
         store::write_eaters(host, &keeper_id, &rows)?;
     }
     for meal in mergeable.iter().skip(1) {
-        Client(host).query(MEALS, &Query::delete(Filter::eq("meal_id", text(meal, "meal_id"))))?;
+        Client(host).query(
+            MEALS,
+            &Query::delete(Filter::eq("meal_id", text(meal, "meal_id"))),
+        )?;
     }
     enqueue_safety_recheck(host, &keeper_id)?;
     Ok(Ok(()))
@@ -284,7 +328,10 @@ fn request_choices<H: Host + ?Sized>(host: &H, meal: &Value, plan_id: &str) -> R
     let Some(generation) = start_meal_job(host, &meal_id, None)? else {
         return Ok(invalid("No meal with that id"));
     };
-    Client(host).query(SWAP_CHOICES, &Query::delete(Filter::eq("meal_id", meal_id.as_str())))?;
+    Client(host).query(
+        SWAP_CHOICES,
+        &Query::delete(Filter::eq("meal_id", meal_id.as_str())),
+    )?;
     let mut ids = vec![];
     for position in 1..=SWAP_CHOICE_COUNT {
         let choice_id = new_id(host)?;
@@ -310,30 +357,42 @@ fn request_choices<H: Host + ?Sized>(host: &H, meal: &Value, plan_id: &str) -> R
     Ok(Ok(()))
 }
 
-fn choose<H: Host + ?Sized>(host: &H, meal: &Value, plan_id: &str, choice_id: &str) -> Result<Checked<()>> {
+fn choose<H: Host + ?Sized>(
+    host: &H,
+    meal: &Value,
+    plan_id: &str,
+    choice_id: &str,
+) -> Result<Checked<()>> {
     let meal_id = text(meal, "meal_id");
     let not_ready = || invalid("That choice is not ready");
     let choices = store::list_swap_choices(host, &meal_id)?;
     let Some(choice) = choices.iter().find(|c| c["choice_id"] == choice_id) else {
         return Ok(not_ready());
     };
-    let Some(recipe_id) = choice["recipe_id"].as_str().filter(|_| choice["status"] == "ready") else {
+    let Some(recipe_id) = choice["recipe_id"]
+        .as_str()
+        .filter(|_| choice["status"] == "ready")
+    else {
         return Ok(not_ready());
     };
-    let Some(recipe) = store::get_recipes(host, &[recipe_id.to_owned()])?.into_iter().next() else {
+    let Some(recipe) = store::get_recipes(host, &[recipe_id.to_owned()])?
+        .into_iter()
+        .next()
+    else {
         return Ok(not_ready());
     };
     let kitchen_view = kitchen::view(host)?;
-    let rows: Vec<EaterRow> = view::choice_eaters(meal, &recipe, &view::members_by_id(&kitchen_view))
-        .iter()
-        .map(|e| EaterRow {
-            member_id: text(e, "member_id"),
-            portion: num(&e["portion"]).unwrap_or(1.0),
-            estimated_kcal: e["estimated_kcal"].as_i64(),
-            safety: "pass".into(),
-            safety_reason: None,
-        })
-        .collect();
+    let rows: Vec<EaterRow> =
+        view::choice_eaters(meal, &recipe, &view::members_by_id(&kitchen_view))
+            .iter()
+            .map(|e| EaterRow {
+                member_id: text(e, "member_id"),
+                portion: num(&e["portion"]).unwrap_or(1.0),
+                estimated_kcal: e["estimated_kcal"].as_i64(),
+                safety: "pass".into(),
+                safety_reason: None,
+            })
+            .collect();
     let guard = and(vec![
         Filter::eq("meal_id", meal_id.as_str()),
         Filter::eq("kind", "recipe"),
@@ -350,13 +409,20 @@ fn choose<H: Host + ?Sized>(host: &H, meal: &Value, plan_id: &str, choice_id: &s
         return Ok(invalid("That choice can no longer be used"));
     }
     store::write_eaters(host, &meal_id, &rows)?;
-    Client(host).query(SWAP_CHOICES, &Query::delete(Filter::eq("meal_id", meal_id.as_str())))?;
+    Client(host).query(
+        SWAP_CHOICES,
+        &Query::delete(Filter::eq("meal_id", meal_id.as_str())),
+    )?;
     shopping::on_plan_change(host, plan_id)?;
     Ok(Ok(()))
 }
 
 fn quick<H: Host + ?Sized>(host: &H, meal_id: &str, input: &Fields) -> Result<Checked<()>> {
-    let Some(minutes) = input.get("maxMinutes").and_then(Value::as_i64).filter(|m| (5..=240).contains(m)) else {
+    let Some(minutes) = input
+        .get("maxMinutes")
+        .and_then(Value::as_i64)
+        .filter(|m| (5..=240).contains(m))
+    else {
         return Ok(invalid("maxMinutes must be a whole number from 5 to 240"));
     };
     let Some(meal) = store::get_meal(host, meal_id)? else {
@@ -379,7 +445,10 @@ pub fn meal_swap<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<V
         Ok(id) => id.unwrap_or_default(),
         Err(e) => return Ok(Err(e)),
     };
-    let action = input.get("action").and_then(Value::as_str).unwrap_or_default();
+    let action = input
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if !["request_choices", "choose", "quick"].contains(&action) {
         return Ok(invalid("action must be request_choices, choose or quick"));
     }
@@ -392,7 +461,9 @@ pub fn meal_swap<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<V
         if let Err(e) = require_swappable(&meal) {
             return Ok(Err(e));
         }
-        let plan_id = store::get_day(host, &text(&meal, "day_id"))?.map(|d| text(&d, "plan_id")).unwrap_or_default();
+        let plan_id = store::get_day(host, &text(&meal, "day_id"))?
+            .map(|d| text(&d, "plan_id"))
+            .unwrap_or_default();
         if action == "request_choices" {
             request_choices(host, &meal, &plan_id)?
         } else {
@@ -420,7 +491,12 @@ pub enum MealJobOutcome {
 pub(crate) fn draft_of(recipe: &Value) -> Draft {
     Draft {
         title: text(recipe, "title"),
-        steps: recipe["steps"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_owned)).collect(),
+        steps: recipe["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s.as_str().map(str::to_owned))
+            .collect(),
         cook_minutes: recipe["cook_minutes"].as_i64().unwrap_or(0),
         base_servings: num(&recipe["base_servings"]).unwrap_or(1.0),
         ingredients: recipe["ingredients"]
@@ -442,17 +518,33 @@ pub(crate) fn draft_of(recipe: &Value) -> Draft {
 /// Calories per serving of a written recipe, through the meal estimator. None when the
 /// estimate fails or is out of range, so calorie fit reads as unknown rather than wrong.
 pub(crate) fn kcal_per_serving<H: Host + ?Sized>(host: &H, draft: &Draft) -> Option<i64> {
-    let lines: Vec<&str> = draft.ingredients.iter().map(|i| i.original_text.as_str()).collect();
+    let lines: Vec<&str> = draft
+        .ingredients
+        .iter()
+        .map(|i| i.original_text.as_str())
+        .collect();
     let description = format!("{}. Ingredients: {}", draft.title, lines.join("; "));
-    let note = format!("The whole recipe, which makes {} servings", number(draft.base_servings));
-    let estimate::Outcome::Estimated { totals, .. } = estimate::estimate(&mut AiModel(host), &description, Some(&note)) else {
+    let note = format!(
+        "The whole recipe, which makes {} servings",
+        number(draft.base_servings)
+    );
+    let estimate::Outcome::Estimated { totals, .. } =
+        estimate::estimate(&mut AiModel(host), &description, Some(&note))
+    else {
         return None;
     };
     let per = (totals[0]? / draft.base_servings).round();
-    (0.0..=MAX_KCAL_PER_SERVING).contains(&per).then_some(per as i64)
+    (0.0..=MAX_KCAL_PER_SERVING)
+        .contains(&per)
+        .then_some(per as i64)
 }
 
-fn new_recipe<H: Host + ?Sized>(host: &H, draft: &Draft, key: &str, kcal: Option<i64>) -> Result<NewRecipe> {
+fn new_recipe<H: Host + ?Sized>(
+    host: &H,
+    draft: &Draft,
+    key: &str,
+    kcal: Option<i64>,
+) -> Result<NewRecipe> {
     Ok(NewRecipe {
         recipe_id: new_id(host)?,
         title: draft.title.clone(),
@@ -467,15 +559,31 @@ fn new_recipe<H: Host + ?Sized>(host: &H, draft: &Draft, key: &str, kcal: Option
 
 /// The one-star rule the day job applies. A dish that anyone eating this meal rated one star
 /// is not offered, unless the plan's own request names it.
-pub(crate) fn vetoes<H: Host + ?Sized>(host: &H, meal: &Value, plan: &Value) -> Result<Vec<(String, String)>> {
-    let eaters: Vec<&str> = meal["eaters"].as_array().into_iter().flatten().filter_map(|e| e["member_id"].as_str()).collect();
-    let rated = store::select(host, cooking::RATINGS, Query::select(Filter::eq("stars", 1)))?;
+pub(crate) fn vetoes<H: Host + ?Sized>(
+    host: &H,
+    meal: &Value,
+    plan: &Value,
+) -> Result<Vec<(String, String)>> {
+    let eaters: Vec<&str> = meal["eaters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["member_id"].as_str())
+        .collect();
+    let rated = store::select(
+        host,
+        cooking::RATINGS,
+        Query::select(Filter::eq("stars", 1)),
+    )?;
     let ids: Vec<String> = rated
         .iter()
         .filter(|r| eaters.contains(&r["member_id"].as_str().unwrap_or_default()))
         .filter_map(|r| r["recipe_id"].as_str().map(str::to_owned))
         .collect();
-    let asked = format!(" {} ", title_key(plan["request_text"].as_str().unwrap_or_default()));
+    let asked = format!(
+        " {} ",
+        title_key(plan["request_text"].as_str().unwrap_or_default())
+    );
     Ok(store::get_recipes(host, &ids)?
         .iter()
         .map(|r| (text(r, "title"), text(r, "title_key")))
@@ -494,7 +602,12 @@ struct Work {
 
 fn person_of(member: &Value, slot: &str) -> Person {
     let list = |key: &str| -> Vec<String> {
-        member[key].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect()
+        member[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
     };
     Person {
         restrictions: list("restrictions"),
@@ -519,14 +632,23 @@ fn prepare<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Option<Work>> {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|e| e["member_id"].as_str().and_then(|id| members.get(id)).map(|m| person_of(m, &slot)))
+        .map(|e| {
+            e["member_id"]
+                .as_str()
+                .and_then(|id| members.get(id))
+                .map(|m| person_of(m, &slot))
+        })
         .collect();
     let veto_list = vetoes(host, meal, &plan)?;
     let date = text(&day, "day_date");
     let recent = if plan["allow_repeats"] == true {
         vec![]
     } else {
-        store::recent_titles(host, &add_days(&date, -NO_REPEAT_DAYS).unwrap_or(date.clone()), &date)?
+        store::recent_titles(
+            host,
+            &add_days(&date, -NO_REPEAT_DAYS).unwrap_or(date.clone()),
+            &date,
+        )?
     };
     let current = match meal["recipe_id"].as_str() {
         Some(id) => store::get_recipes(host, &[id.to_owned()])?
@@ -538,7 +660,14 @@ fn prepare<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Option<Work>> {
     let vetoed = veto_list.iter().map(|v| v.1.clone()).collect();
     let avoid = recent.into_iter().chain(current).chain(veto_list).collect();
     drop(members);
-    Ok(Some(Work { plan, day, kitchen: kitchen_view, people, vetoed, avoid }))
+    Ok(Some(Work {
+        plan,
+        day,
+        kitchen: kitchen_view,
+        people,
+        vetoed,
+        avoid,
+    }))
 }
 
 fn pantry_for<H: Host + ?Sized>(host: &H, mode: &str) -> Result<Option<PantryInput>> {
@@ -575,7 +704,11 @@ fn draft_for<H: Host + ?Sized>(
     draft_safe_recipe(&mut AiModel(host), &ask)
 }
 
-fn swap_choices<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> Result<MealJobOutcome> {
+fn swap_choices<H: Host + ?Sized>(
+    host: &H,
+    meal_id: &str,
+    generation: i64,
+) -> Result<MealJobOutcome> {
     let Some(meal) = store::get_meal(host, meal_id)? else {
         return Ok(MealJobOutcome::Missing);
     };
@@ -583,7 +716,10 @@ fn swap_choices<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> R
         return Ok(MealJobOutcome::Missing);
     };
     let choices = store::list_swap_choices(host, meal_id)?;
-    if !choices.iter().any(|c| c["generation"].as_i64() == Some(generation)) {
+    if !choices
+        .iter()
+        .any(|c| c["generation"].as_i64() == Some(generation))
+    {
         return Ok(MealJobOutcome::Stale);
     }
     let mut avoid_titles: Vec<String> = work.avoid.iter().map(|a| a.0.clone()).collect();
@@ -591,7 +727,10 @@ fn swap_choices<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> R
     let mode = text(&work.plan, "pantry_mode");
     let pantry = pantry_for(host, &mode)?;
     let kitchen_id = text(&work.plan, "kitchen_id");
-    for choice in choices.iter().filter(|c| c["generation"].as_i64() == Some(generation)) {
+    for choice in choices
+        .iter()
+        .filter(|c| c["generation"].as_i64() == Some(generation))
+    {
         let choice_id = text(choice, "choice_id");
         let claimed = store::update(
             host,
@@ -607,9 +746,15 @@ fn swap_choices<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> R
             continue;
         }
         let cap = work.day["cook_time_limit_minutes"].as_i64();
-        let Outcome::Ready { draft, key, .. } =
-            draft_for(host, &work, &meal, cap, pantry.as_ref(), &avoid_titles, &recent_keys)
-        else {
+        let Outcome::Ready { draft, key, .. } = draft_for(
+            host,
+            &work,
+            &meal,
+            cap,
+            pantry.as_ref(),
+            &avoid_titles,
+            &recent_keys,
+        ) else {
             fail_choice(host, &choice_id, generation)?;
             continue;
         };
@@ -623,10 +768,16 @@ fn swap_choices<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> R
                 Filter::eq("generation", generation),
                 Filter::eq("status", "writing"),
             ]),
-            vec![("status", json!("ready")), ("recipe_id", json!(recipe.recipe_id))],
+            vec![
+                ("status", json!("ready")),
+                ("recipe_id", json!(recipe.recipe_id)),
+            ],
         )?;
         if !saved {
-            Client(host).query(store::RECIPES, &Query::delete(Filter::eq("recipe_id", recipe.recipe_id.as_str())))?;
+            Client(host).query(
+                store::RECIPES,
+                &Query::delete(Filter::eq("recipe_id", recipe.recipe_id.as_str())),
+            )?;
             return Ok(MealJobOutcome::Stale);
         }
         avoid_titles.push(draft.title);
@@ -635,14 +786,21 @@ fn swap_choices<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> R
     Ok(MealJobOutcome::Done)
 }
 
-fn safety_recheck<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> Result<MealJobOutcome> {
+fn safety_recheck<H: Host + ?Sized>(
+    host: &H,
+    meal_id: &str,
+    generation: i64,
+) -> Result<MealJobOutcome> {
     let Some(meal) = store::get_meal(host, meal_id)? else {
         return Ok(MealJobOutcome::Missing);
     };
     let Some(recipe_id) = meal["recipe_id"].as_str().map(str::to_owned) else {
         return Ok(MealJobOutcome::Missing);
     };
-    let Some(recipe) = store::get_recipes(host, &[recipe_id.clone()])?.into_iter().next() else {
+    let Some(recipe) = store::get_recipes(host, std::slice::from_ref(&recipe_id))?
+        .into_iter()
+        .next()
+    else {
         return Ok(MealJobOutcome::Missing);
     };
     let kitchen_view = kitchen::view(host)?;
@@ -654,13 +812,25 @@ fn safety_recheck<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) ->
             e["member_id"]
                 .as_str()
                 .and_then(|id| members.get(id))
-                .map(|m| m["restrictions"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+                .map(|m| {
+                    m["restrictions"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
                 .unwrap_or_default()
         })
         .collect();
-    let verdicts: Vec<Verdict> = check_safety(&mut AiModel(host), &draft_of(&recipe), &restrictions)
-        .map_err(|reason| Error::new(format!("meal-job: safety check failed ({reason})")))?;
-    let rows: Vec<EaterRow> = eaters.iter().enumerate().map(|(i, e)| verdict_row(e, verdicts.get(i))).collect();
+    let verdicts: Vec<Verdict> =
+        check_safety(&mut AiModel(host), &draft_of(&recipe), &restrictions)
+            .map_err(|reason| Error::new(format!("meal-job: safety check failed ({reason})")))?;
+    let rows: Vec<EaterRow> = eaters
+        .iter()
+        .enumerate()
+        .map(|(i, e)| verdict_row(e, verdicts.get(i)))
+        .collect();
     // A re-check queued before a newer job, or before the recipe was replaced, must not
     // overwrite newer verdicts. Touching the meal under both guards is the check.
     let current = store::update(
@@ -680,7 +850,11 @@ fn safety_recheck<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) ->
     Ok(MealJobOutcome::Done)
 }
 
-fn quick_swap<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> Result<MealJobOutcome> {
+fn quick_swap<H: Host + ?Sized>(
+    host: &H,
+    meal_id: &str,
+    generation: i64,
+) -> Result<MealJobOutcome> {
     let Some(meal) = store::get_meal(host, meal_id)? else {
         return Ok(MealJobOutcome::Missing);
     };
@@ -697,7 +871,10 @@ fn quick_swap<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> Res
             uncooked(),
             in_status(&["ready", "failed"]),
         ]),
-        vec![("status", json!("writing")), ("failure_reason", Value::Null)],
+        vec![
+            ("status", json!("writing")),
+            ("failure_reason", Value::Null),
+        ],
     )?;
     if !claimed {
         return Ok(MealJobOutcome::Stale);
@@ -705,7 +882,9 @@ fn quick_swap<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> Res
     let Some(work) = prepare(host, &meal)? else {
         return Ok(MealJobOutcome::Missing);
     };
-    let cap = work.day["cook_time_limit_minutes"].as_i64().map_or(max, |d| d.min(max));
+    let cap = work.day["cook_time_limit_minutes"]
+        .as_i64()
+        .map_or(max, |d| d.min(max));
     // The Pantry is read in prefer mode even when the plan ignores it.
     let pantry = read_pantry(host, "prefer")?;
     let avoid_titles: Vec<String> = work.avoid.iter().map(|a| a.0.clone()).collect();
@@ -716,29 +895,59 @@ fn quick_swap<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> Res
         Filter::eq("job_generation", generation),
         Filter::eq("status", "writing"),
     ]);
-    match draft_for(host, &work, &meal, Some(cap), Some(&pantry), &avoid_titles, &recent_keys) {
-        Outcome::Failed { reason, attempts, verdicts } => {
-            let rows: Option<Vec<EaterRow>> =
-                verdicts.map(|v| eaters.iter().enumerate().map(|(i, e)| verdict_row(e, v.get(i))).collect());
+    match draft_for(
+        host,
+        &work,
+        &meal,
+        Some(cap),
+        Some(&pantry),
+        &avoid_titles,
+        &recent_keys,
+    ) {
+        Outcome::Failed {
+            reason,
+            attempts,
+            verdicts,
+        } => {
+            let rows: Option<Vec<EaterRow>> = verdicts.map(|v| {
+                eaters
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| verdict_row(e, v.get(i)))
+                    .collect()
+            });
             let failed = store::update(
                 host,
                 MEALS,
                 guard,
-                vec![("status", json!("failed")), ("failure_reason", json!(reason)), ("attempts", json!(attempts))],
+                vec![
+                    ("status", json!("failed")),
+                    ("failure_reason", json!(reason)),
+                    ("attempts", json!(attempts)),
+                ],
             )?;
             if let (true, Some(rows)) = (failed, rows) {
                 store::write_eaters(host, meal_id, &rows)?;
             }
             Ok(MealJobOutcome::Done)
         }
-        Outcome::Ready { draft, key, verdicts, attempts } => {
+        Outcome::Ready {
+            draft,
+            key,
+            verdicts,
+            attempts,
+        } => {
             let kcal = kcal_per_serving(host, &draft);
             let recipe = new_recipe(host, &draft, &key, kcal)?;
             let rows: Vec<EaterRow> = eaters
                 .iter()
                 .enumerate()
                 .map(|(i, e)| {
-                    let share = work.people.get(i).and_then(Option::as_ref).and_then(|p| p.share_kcal);
+                    let share = work
+                        .people
+                        .get(i)
+                        .and_then(Option::as_ref)
+                        .and_then(|p| p.share_kcal);
                     let portion = portion_for(share, kcal.map(|k| k as f64));
                     EaterRow {
                         portion,
@@ -760,7 +969,10 @@ fn quick_swap<H: Host + ?Sized>(host: &H, meal_id: &str, generation: i64) -> Res
                 ],
             )?;
             if !saved {
-                Client(host).query(store::RECIPES, &Query::delete(Filter::eq("recipe_id", recipe.recipe_id.as_str())))?;
+                Client(host).query(
+                    store::RECIPES,
+                    &Query::delete(Filter::eq("recipe_id", recipe.recipe_id.as_str())),
+                )?;
                 return Ok(MealJobOutcome::Stale);
             }
             store::write_eaters(host, meal_id, &rows)?;
@@ -774,7 +986,10 @@ pub fn run_meal_job<H: Host + ?Sized>(host: &H, params: &Value) -> Result<MealJo
     let Some(meal_id) = params["meal-id"].as_str().filter(|s| input::is_uuid(s)) else {
         return Err(Error::new("meal-job: bad meal id"));
     };
-    let Some(generation) = params["generation"].as_i64().filter(|g| (1..=100_000).contains(g)) else {
+    let Some(generation) = params["generation"]
+        .as_i64()
+        .filter(|g| (1..=100_000).contains(g))
+    else {
         return Err(Error::new("meal-job: bad generation"));
     };
     match params["mode"].as_str() {

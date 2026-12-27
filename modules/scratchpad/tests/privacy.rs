@@ -12,7 +12,7 @@ const MARKER: &str = "PLANTED-NOTE-MARKER-5c1e88";
 struct Leaky;
 impl Host for Leaky {
     fn call(&self, _: &str, _: &str, _: &str, parameters: Value) -> Result<Value> {
-        Err(Error::new(&format!("database said no to {parameters}")))
+        Err(Error::new(format!("database said no to {parameters}")))
     }
 }
 

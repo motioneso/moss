@@ -1,0 +1,161 @@
+/* ---------------------------------------------------------------
+   ACTION STATUS — the result line under the control a person used
+   --------------------------------------------------------------- */
+
+.jds-action-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--space-2);
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  color: var(--text);
+}
+
+.jds-action-status:empty {
+  display: none;
+}
+
+.jds-action-status__msg {
+  min-width: 0;
+}
+
+.jds-action-status__msg svg {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.jds-action-status--working {
+  color: var(--text-muted);
+}
+
+.jds-action-status--working svg {
+  animation: jds-action-spin 0.9s linear infinite;
+}
+
+.jds-action-status--done svg {
+  color: var(--accent-fg);
+}
+
+.jds-action-status--settled {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.jds-action-status--failed {
+  color: var(--danger-fg);
+}
+
+.jds-action-status--unknown {
+  color: var(--warn-fg);
+}
+
+.jds-action-status__time {
+  color: var(--text-muted);
+}
+
+.jds-action-status .jds-btn {
+  min-height: 0;
+  padding: 0;
+}
+
+@keyframes jds-action-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jds-action-status--working svg {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------
+   ACTION PROGRESS — bar and steps for actions longer than 2 seconds
+   --------------------------------------------------------------- */
+
+.jds-action-progress {
+  max-width: 420px;
+  margin-top: var(--space-3);
+}
+
+.jds-action-progress .jds-action-status {
+  margin-top: var(--space-2);
+}
+
+.jds-steps {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.jds-steps__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.jds-steps__mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+}
+
+.jds-steps__mark svg {
+  width: 12px;
+  height: 12px;
+}
+
+.jds-steps__item--done .jds-steps__mark {
+  border-color: var(--accent-fg);
+  color: var(--accent-fg);
+}
+
+.jds-steps__item--now .jds-steps__mark {
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.jds-steps__item--next {
+  color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------
+   TOAST STACK — background results, bottom right above the page
+   --------------------------------------------------------------- */
+
+.jds-toasts {
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(380px, calc(100vw - 2 * var(--space-4)));
+}
+
+.jds-toasts:empty {
+  display: none;
+}
+
+.jds-toasts .jds-toast {
+  max-width: none;
+}
+
+.jds-toast__act {
+  margin-top: var(--space-2);
+}

@@ -294,6 +294,16 @@ button {
   font-weight: 700;
 }
 
+.install-banner {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--danger-soft);
+  border-bottom: var(--border-w) solid var(--line);
+  color: var(--danger-soft-fg);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .app-frame {
   min-height: 100vh;
   display: grid;

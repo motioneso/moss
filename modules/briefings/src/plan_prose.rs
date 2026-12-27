@@ -13,10 +13,15 @@ const NO_BLOCKS_LINE: &str = "No task blocks were planned for today.";
 
 fn committed(block: &Value, zone: chrono_tz::Tz) -> String {
     let place = &block["actualPlacement"];
-    let start = place["startsAt"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Utc));
+    let start = place["startsAt"]
+        .as_str()
+        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+        .map(|t| t.with_timezone(&Utc));
     match (start, place["durationMinutes"].as_i64().filter(|m| *m > 0)) {
         (Some(start), Some(mins)) => {
-            let end = (start + Duration::minutes(mins)).with_timezone(&zone).format("%H:%M");
+            let end = (start + Duration::minutes(mins))
+                .with_timezone(&zone)
+                .format("%H:%M");
             format!("committed {}-{end}", stamp(&place["startsAt"], zone))
         }
         _ => "committed".to_owned(),
@@ -24,8 +29,16 @@ fn committed(block: &Value, zone: chrono_tz::Tz) -> String {
 }
 
 fn block_line(block: &Value, zone: chrono_tz::Tz) -> String {
-    let title = block["title"].as_str().filter(|t| !t.is_empty()).or_else(|| block["id"].as_str()).unwrap_or_default();
-    let name = format!("{} \"{title}\" (position {})", block["kind"].as_str().unwrap_or("block"), block["position"]);
+    let title = block["title"]
+        .as_str()
+        .filter(|t| !t.is_empty())
+        .or_else(|| block["id"].as_str())
+        .unwrap_or_default();
+    let name = format!(
+        "{} \"{title}\" (position {})",
+        block["kind"].as_str().unwrap_or("block"),
+        block["position"]
+    );
     if let Some(change) = block["pendingChange"].as_str() {
         return format!("{name}: pending change: {change}");
     }
@@ -36,7 +49,13 @@ fn block_line(block: &Value, zone: chrono_tz::Tz) -> String {
 }
 
 /// `calendar` is `None` when the calendar was not read.
-pub fn section(plan: &Value, tasks: &[Value], calendar: Option<&[Value]>, zone: chrono_tz::Tz, now: chrono::DateTime<chrono::Utc>) -> Section {
+pub fn section(
+    plan: &Value,
+    tasks: &[Value],
+    calendar: Option<&[Value]>,
+    zone: chrono_tz::Tz,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Section {
     if !plan.is_object() {
         return Section::empty(KEY, LABEL);
     }
@@ -46,7 +65,10 @@ pub fn section(plan: &Value, tasks: &[Value], calendar: Option<&[Value]>, zone: 
     if intent.is_object() {
         for id in list(&intent["priorityTaskIds"]) {
             let id = id.as_str().unwrap_or_default();
-            lines.push(format!("Priority (saved last evening): {}", name_of(tasks, Some(id), id)));
+            lines.push(format!(
+                "Priority (saved last evening): {}",
+                name_of(tasks, Some(id), id)
+            ));
         }
         if let Some(capacity) = intent["capacity"].as_str().filter(|c| !c.is_empty()) {
             lines.push(format!("Capacity (saved last evening): {capacity}"));
@@ -55,10 +77,18 @@ pub fn section(plan: &Value, tasks: &[Value], calendar: Option<&[Value]>, zone: 
             lines.push(format!("Note (saved last evening): {note}"));
         }
         for c in list(&intent["corrections"]) {
-            lines.push(format!("Correction ({}): {}", c["source"].as_str().unwrap_or("user"), c["note"].as_str().unwrap_or_default()));
+            lines.push(format!(
+                "Correction ({}): {}",
+                c["source"].as_str().unwrap_or("user"),
+                c["note"].as_str().unwrap_or_default()
+            ));
         }
         for c in list(&intent["commitments"]) {
-            lines.push(format!("Commitment: {} {}", c["taskId"].as_str().unwrap_or_default(), c["decision"].as_str().unwrap_or_default()));
+            lines.push(format!(
+                "Commitment: {} {}",
+                c["taskId"].as_str().unwrap_or_default(),
+                c["decision"].as_str().unwrap_or_default()
+            ));
         }
     }
     let blocks = list(&plan["blocks"]);
@@ -67,8 +97,18 @@ pub fn section(plan: &Value, tasks: &[Value], calendar: Option<&[Value]>, zone: 
     if intent.is_object() && blocks.is_empty() {
         lines.push(NO_BLOCKS_LINE.to_owned());
     }
-    let cleaned: Vec<String> = lines.into_iter().map(|l| sanitize_external(&Value::from(l))).filter(|l| !l.is_empty()).collect();
+    let cleaned: Vec<String> = lines
+        .into_iter()
+        .map(|l| sanitize_external(&Value::from(l)))
+        .filter(|l| !l.is_empty())
+        .collect();
     let count = cleaned.len();
     let (lines, _) = cap_lines(cleaned);
-    Section { key: KEY, label: LABEL, lines, count, raw: vec![] }
+    Section {
+        key: KEY,
+        label: LABEL,
+        lines,
+        count,
+        raw: vec![],
+    }
 }

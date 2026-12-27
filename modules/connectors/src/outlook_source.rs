@@ -17,7 +17,10 @@ impl SourceError {
         Self { code, stage: None }
     }
     pub const fn at(code: &'static str, stage: &'static str) -> Self {
-        Self { code, stage: Some(stage) }
+        Self {
+            code,
+            stage: Some(stage),
+        }
     }
 }
 
@@ -38,10 +41,28 @@ pub struct Observation {
 }
 
 const MONTHS: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September",
-    "October", "November", "December",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
-const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const DAYS: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
 
 pub fn zone(name: &str) -> Option<Tz> {
     name.parse::<Tz>().ok()
@@ -53,12 +74,19 @@ fn units(text: &str) -> usize {
 }
 
 fn digits(text: &str, min: usize, max: usize) -> Option<(&str, &str)> {
-    let n = text.bytes().take(max).take_while(u8::is_ascii_digit).count();
+    let n = text
+        .bytes()
+        .take(max)
+        .take_while(u8::is_ascii_digit)
+        .count();
     (n >= min).then(|| text.split_at(n))
 }
 
 fn word<'a>(text: &'a str, names: &[&str]) -> Option<(usize, &'a str)> {
-    names.iter().position(|name| text.starts_with(name)).map(|i| (i, &text[names[i].len()..]))
+    names
+        .iter()
+        .position(|name| text.starts_with(name))
+        .map(|i| (i, &text[names[i].len()..]))
 }
 
 fn strip<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
@@ -106,19 +134,32 @@ fn hit_at(from: &str) -> Option<(usize, Hit<'_>)> {
         let (w, m, d, y, rest) = date_at(rest)?;
         if let Some((w2, m2, d2, y2, after)) = strip(rest, " to ").and_then(date_at) {
             if at_boundary(after) {
-                return Some((from.len() - after.len(), Hit::AllDay((w, m, d, y), Some((w2, m2, d2, y2)))));
+                return Some((
+                    from.len() - after.len(),
+                    Hit::AllDay((w, m, d, y), Some((w2, m2, d2, y2))),
+                ));
             }
         }
-        return at_boundary(rest).then(|| (from.len() - rest.len(), Hit::AllDay((w, m, d, y), None)));
+        return at_boundary(rest)
+            .then(|| (from.len() - rest.len(), Hit::AllDay((w, m, d, y), None)));
     }
     let (first, rest) = clock_at(body)?;
     let (second, rest) = clock_at(strip(rest, " to ")?)?;
     let (w, m, d, y, rest) = date_at(strip(rest, ", ")?)?;
-    at_boundary(rest).then(|| (from.len() - rest.len(), Hit::Timed(first, second, (w, m, d, y))))
+    at_boundary(rest).then(|| {
+        (
+            from.len() - rest.len(),
+            Hit::Timed(first, second, (w, m, d, y)),
+        )
+    })
 }
 
 fn day_key(month: usize, day: &str, year: &str) -> Result<NaiveDate> {
-    let (y, m, d) = (year.parse::<i32>().map_err(|_| PARTIAL)?, month as u32 + 1, day.parse::<u32>().map_err(|_| PARTIAL)?);
+    let (y, m, d) = (
+        year.parse::<i32>().map_err(|_| PARTIAL)?,
+        month as u32 + 1,
+        day.parse::<u32>().map_err(|_| PARTIAL)?,
+    );
     NaiveDate::from_ymd_opt(y, m, d).ok_or(PARTIAL)
 }
 
@@ -158,9 +199,13 @@ fn iso(at: DateTime<Utc>) -> String {
 
 /// Drops the `Name icon, ` prefix Outlook may put before a title.
 fn without_charm(text: &str) -> &str {
-    let Some(comma) = text.find(',') else { return text };
+    let Some(comma) = text.find(',') else {
+        return text;
+    };
     let name = &text[..comma];
-    let Some(name) = name.strip_suffix(" icon") else { return text };
+    let Some(name) = name.strip_suffix(" icon") else {
+        return text;
+    };
     let long = name.chars().count();
     if (1..=40).contains(&long) && text[comma..].starts_with(", ") {
         &text[comma + 2..]
@@ -170,7 +215,9 @@ fn without_charm(text: &str) -> &str {
 }
 
 pub fn normalize_label(occurrence_key: &str, label: &str, time_zone: &str) -> Result<Observation> {
-    let Some(tz) = zone(time_zone) else { return Err(PARTIAL) };
+    let Some(tz) = zone(time_zone) else {
+        return Err(PARTIAL);
+    };
     if occurrence_key.is_empty() || units(occurrence_key) > 512 || units(label) > 4000 {
         return Err(PARTIAL);
     }
@@ -186,7 +233,9 @@ pub fn normalize_label(occurrence_key: &str, label: &str, time_zone: &str) -> Re
             None => at = start + 1,
         }
     }
-    let [(index, hit)] = hits.as_slice() else { return Err(PARTIAL) };
+    let [(index, hit)] = hits.as_slice() else {
+        return Err(PARTIAL);
+    };
     let title = without_charm(&label[..*index]).trim();
     if title.is_empty() || units(title) > 1000 {
         return Err(PARTIAL);
@@ -211,11 +260,18 @@ pub fn normalize_label(occurrence_key: &str, label: &str, time_zone: &str) -> Re
             if last < start {
                 return Err(PARTIAL);
             }
-            Ok(base(midnight(start), midnight(last + Duration::days(1)), true))
+            Ok(base(
+                midnight(start),
+                midnight(last + Duration::days(1)),
+                true,
+            ))
         }
         Hit::Timed(from, to, day) => {
             let date = check_weekday(day)?;
-            let (start, end) = (instant(date, clock(from)?, tz)?, instant(date, clock(to)?, tz)?);
+            let (start, end) = (
+                instant(date, clock(from)?, tz)?,
+                instant(date, clock(to)?, tz)?,
+            );
             if end <= start {
                 return Err(PARTIAL);
             }
@@ -242,12 +298,15 @@ pub fn add_days(day: &str, days: i64) -> Result<String> {
 }
 
 fn dash(text: &str) -> Option<&str> {
-    text.strip_prefix('\u{2013}').or_else(|| text.strip_prefix('-'))
+    text.strip_prefix('\u{2013}')
+        .or_else(|| text.strip_prefix('-'))
 }
 
 /// `October 18-24, 2026, Jump to a specific date or date range.` as (first day, day after the last).
 pub fn parse_week_header(label: &str) -> Result<(String, String)> {
-    let head = label.strip_suffix(", Jump to a specific date or date range.").ok_or(CHANGED)?;
+    let head = label
+        .strip_suffix(", Jump to a specific date or date range.")
+        .ok_or(CHANGED)?;
     let (m1, rest) = word(head, &MONTHS).ok_or(CHANGED)?;
     let (d1, rest) = digits(strip(rest, " ").ok_or(CHANGED)?, 1, 2).ok_or(CHANGED)?;
     let (start, last) = if let Some(rest) = dash(rest) {
@@ -262,14 +321,20 @@ pub fn parse_week_header(label: &str) -> Result<(String, String)> {
             Some((year, rest)) => (Some(year), rest),
             None => (None, rest),
         };
-        let rest = strip(rest, " ").and_then(dash).and_then(|r| strip(r, " ")).ok_or(CHANGED)?;
+        let rest = strip(rest, " ")
+            .and_then(dash)
+            .and_then(|r| strip(r, " "))
+            .ok_or(CHANGED)?;
         let (m2, rest) = word(rest, &MONTHS).ok_or(CHANGED)?;
         let (d2, rest) = digits(strip(rest, " ").ok_or(CHANGED)?, 1, 2).ok_or(CHANGED)?;
         let (year, rest) = digits(strip(rest, ", ").ok_or(CHANGED)?, 4, 4).ok_or(CHANGED)?;
         if !rest.is_empty() {
             return Err(CHANGED);
         }
-        (day_key(m1, d1, first_year.unwrap_or(year))?, day_key(m2, d2, year)?)
+        (
+            day_key(m1, d1, first_year.unwrap_or(year))?,
+            day_key(m2, d2, year)?,
+        )
     };
     let end = last + Duration::days(1);
     if start + Duration::days(7) != end {
@@ -283,15 +348,19 @@ pub fn parse_week_header(label: &str) -> Result<(String, String)> {
 pub fn day_start(day: &str, time_zone: &str) -> Option<DateTime<Utc>> {
     let tz = zone(time_zone)?;
     let date = NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
-    (0..24).find_map(|hour| {
-        match tz.from_local_datetime(&date.and_hms_opt(hour, 0, 0)?) {
+    (0..24).find_map(
+        |hour| match tz.from_local_datetime(&date.and_hms_opt(hour, 0, 0)?) {
             LocalResult::Single(at) => Some(at.with_timezone(&Utc)),
             LocalResult::Ambiguous(first, _) => Some(first.with_timezone(&Utc)),
             LocalResult::None => None,
-        }
-    })
+        },
+    )
 }
 
 pub fn day_key_of(at: DateTime<Utc>, time_zone: &str) -> Option<String> {
-    Some(at.with_timezone(&zone(time_zone)?).format("%Y-%m-%d").to_string())
+    Some(
+        at.with_timezone(&zone(time_zone)?)
+            .format("%Y-%m-%d")
+            .to_string(),
+    )
 }

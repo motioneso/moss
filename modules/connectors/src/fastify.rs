@@ -9,7 +9,8 @@ fn invalid(message: impl Into<String>) -> Error {
 }
 
 pub fn object(body: &Value) -> Result<&Map<String, Value>> {
-    body.as_object().ok_or_else(|| invalid("body must be object"))
+    body.as_object()
+        .ok_or_else(|| invalid("body must be object"))
 }
 
 pub fn required(body: &Map<String, Value>, names: &[&str]) -> Result<()> {
@@ -67,7 +68,9 @@ pub fn status(value: &Value) -> Result<String> {
     if matches!(text.as_str(), "active" | "error") {
         Ok(text)
     } else {
-        Err(invalid("body/status must be equal to one of the allowed values"))
+        Err(invalid(
+            "body/status must be equal to one of the allowed values",
+        ))
     }
 }
 

@@ -24,8 +24,14 @@ fn dto(row: &Value) -> Result<Value> {
 pub fn list<H: Host + ?Sized>(host: &H) -> Result<Response> {
     let mut query = Query::select(Filter::All);
     query.order = vec![
-        Order { column: "created_at".into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "created_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ];
     let rows = Client(host).query(TABLE, &query)?;
     let prefs = rows.iter().map(dto).collect::<Result<Vec<_>>>()?;
@@ -33,8 +39,9 @@ pub fn list<H: Host + ?Sized>(host: &H) -> Result<Response> {
 }
 
 fn find<H: Host + ?Sized>(host: &H, kind: &str, key: &str) -> Result<Option<Value>> {
-    let mut query =
-        Query::select(Filter::And { filters: vec![Filter::eq("kind", kind), Filter::eq("key", key)] });
+    let mut query = Query::select(Filter::And {
+        filters: vec![Filter::eq("kind", kind), Filter::eq("key", key)],
+    });
     query.limit = Some(1);
     Ok(Client(host).query(TABLE, &query)?.into_iter().next())
 }

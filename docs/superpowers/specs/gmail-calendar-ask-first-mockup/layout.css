@@ -1,0 +1,11 @@
+/* Layout only. Look comes from moss-ui.css (shared with the Outlook mail mockup). */
+body { margin: 0; }
+.mk--phone { max-width: 390px; }
+.email-settings { max-width: 720px; margin: 0 auto; padding: var(--space-5) var(--space-4); }
+.email-settings-section { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--hairline, currentColor); }
+.email-settings-section h2 { margin: 0; }
+.mk-chat { max-width: 640px; margin: 0 auto; padding: var(--space-5) var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
+.mk-msg { align-self: flex-end; margin: 0; }
+.mk { min-height: 100vh; }
+/* The shell stylesheet spaces these; the frozen copy predates it. */
+.action-request-actions { display: flex; gap: var(--space-2); }

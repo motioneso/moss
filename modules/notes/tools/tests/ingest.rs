@@ -263,7 +263,7 @@ impl Fixture {
             )
             .unwrap(),
         );
-        let ingest = Arc::new(
+        Arc::new(
             MemoryIngestPorts::new(
                 db,
                 embeddings,
@@ -278,8 +278,7 @@ impl Fixture {
                 cleanup,
             )
             .unwrap(),
-        );
-        ingest
+        )
     }
 }
 

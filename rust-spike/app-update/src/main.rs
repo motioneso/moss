@@ -71,6 +71,8 @@ struct Input {
     file: PathBuf,
     schema_min: u64,
     schema_max: u64,
+    #[serde(default)]
+    notes: String,
 }
 fn release(args: &[String]) -> Result<()> {
     ensure!(
@@ -116,6 +118,7 @@ fn release(args: &[String]) -> Result<()> {
             size: bytes.len() as u64,
             schema_min: input.schema_min,
             schema_max: input.schema_max,
+            notes: input.notes,
         });
     }
     let index = Index {

@@ -30,7 +30,12 @@ pub struct Pending {
 }
 
 async fn module_role(cx: &DataContext) -> Result<()> {
-    cx.db().batch_execute(&format!("SET LOCAL ROLE {}", runtime_role(crate::MODULE_ID))).await?;
+    cx.db()
+        .batch_execute(&format!(
+            "SET LOCAL ROLE {}",
+            runtime_role(crate::MODULE_ID)
+        ))
+        .await?;
     Ok(())
 }
 
@@ -136,7 +141,9 @@ pub async fn start(cx: &DataContext, model: &(String, String)) -> Result<Value> 
         .await?
         .map(|row| row.get(0));
     app_role(cx).await?;
-    let Some(id) = id else { return Ok(refused(409, "A re-embed is already running")) };
+    let Some(id) = id else {
+        return Ok(refused(409, "A re-embed is already running"));
+    };
     Ok(json!({"id": id, "status": "running", "total": total, "staged": 0}))
 }
 
@@ -174,7 +181,12 @@ pub async fn next_batch(cx: &DataContext, run: &str, model: &str) -> Result<Vec<
              ORDER BY t.id LIMIT $3"
         );
         for row in cx.db().query(&sql, &[&model, &done, &left]).await? {
-            out.push(Pending { kind, id: row.get(0), hash: row.get(1), text: row.get(2) });
+            out.push(Pending {
+                kind,
+                id: row.get(0),
+                hash: row.get(1),
+                text: row.get(2),
+            });
         }
     }
     Ok(out)
@@ -269,7 +281,10 @@ pub async fn close(cx: &DataContext, run: &str, status: &str) -> Result<()> {
         )
         .await?;
     cx.db()
-        .execute("DELETE FROM app.memory_reembed_staged WHERE run_id = $1::text::uuid", &[&run])
+        .execute(
+            "DELETE FROM app.memory_reembed_staged WHERE run_id = $1::text::uuid",
+            &[&run],
+        )
         .await?;
     app_role(cx).await?;
     Ok(())
@@ -288,7 +303,9 @@ pub async fn cancel(cx: &DataContext) -> Result<Value> {
         .await?
         .map(|row| row.get(0));
     app_role(cx).await?;
-    let Some(run) = run else { return Ok(json!({"cancelled": false})) };
+    let Some(run) = run else {
+        return Ok(json!({"cancelled": false}));
+    };
     close(cx, &run, "cancelled").await?;
     Ok(json!({"cancelled": true}))
 }

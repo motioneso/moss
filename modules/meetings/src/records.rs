@@ -34,7 +34,9 @@ pub(crate) fn iso(value: &Value) -> Result<String> {
         .ok_or_else(|| moss_module_sdk::Error::new("Invalid meeting row"))?;
     let at = DateTime::parse_from_rfc3339(text)
         .map_err(|_| moss_module_sdk::Error::new("Invalid meeting row"))?;
-    Ok(at.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Millis, true))
+    Ok(at
+        .with_timezone(&Utc)
+        .to_rfc3339_opts(SecondsFormat::Millis, true))
 }
 
 /// What a person sees of one meeting. Replays build this from stored snapshots.
@@ -113,20 +115,30 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
         ) {
             return Ok(bad_request(failure));
         }
-        let (key, raw) = (body["requestKey"].as_str().unwrap_or_default(), body["title"].as_str().unwrap_or_default());
+        let (key, raw) = (
+            body["requestKey"].as_str().unwrap_or_default(),
+            body["title"].as_str().unwrap_or_default(),
+        );
         if !bounded(raw, 240, true) {
             return Ok(invalid());
         }
         Ok(match self.create_record(key, js_trim(raw))? {
-            Created::New(snapshot) => Response::new(201, json!({"created":true,"meeting":snapshot.dto()})),
-            Created::Replay(snapshot) => Response::new(200, json!({"created":false,"meeting":snapshot.dto()})),
+            Created::New(snapshot) => {
+                Response::new(201, json!({"created":true,"meeting":snapshot.dto()}))
+            }
+            Created::Replay(snapshot) => {
+                Response::new(200, json!({"created":false,"meeting":snapshot.dto()}))
+            }
             Created::Conflict => code(409, "meeting_request_conflict"),
         })
     }
 
     /// Inserts a record, or finds the one this request key already made.
     pub(crate) fn create_record(&self, key: &str, title: &str) -> Result<Created> {
-        let mut insert = Query::insert(values(vec![("request_key", json!(key)), ("title", json!(title))]));
+        let mut insert = Query::insert(values(vec![
+            ("request_key", json!(key)),
+            ("title", json!(title)),
+        ]));
         insert.conflict = Conflict::Ignore;
         if let Some(row) = self.client().query(RECORDS, &insert)?.first() {
             return Ok(Created::New(Snapshot::from_row(row)?));
@@ -153,7 +165,8 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
     }
 
     pub fn list(&self, request: &RouteRequest) -> Result<Response> {
-        let mut query_object = Value::Object(request.query.clone().into_iter().collect::<Map<_, _>>());
+        let mut query_object =
+            Value::Object(request.query.clone().into_iter().collect::<Map<_, _>>());
         if let Err(failure) = strict_object(
             "querystring",
             &mut query_object,
@@ -161,43 +174,77 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
             &[
                 ("limit", Kind::Int { min: 1, max: 100 }),
                 ("beforeId", Kind::Uuid),
-                ("beforeCreatedAt", Kind::Text { min: 0, max: usize::MAX }),
+                (
+                    "beforeCreatedAt",
+                    Kind::Text {
+                        min: 0,
+                        max: usize::MAX,
+                    },
+                ),
             ],
             0,
         ) {
             return Ok(bad_request(failure));
         }
-        let (id, at) = (query_object.get("beforeId"), query_object.get("beforeCreatedAt"));
+        let (id, at) = (
+            query_object.get("beforeId"),
+            query_object.get("beforeCreatedAt"),
+        );
         if id.is_some() && at.is_none() {
-            return Ok(bad_request("querystring must have property beforeCreatedAt when property beforeId is present".into()));
+            return Ok(bad_request(
+                "querystring must have property beforeCreatedAt when property beforeId is present"
+                    .into(),
+            ));
         }
         if at.is_some() && id.is_none() {
-            return Ok(bad_request("querystring must have property beforeId when property beforeCreatedAt is present".into()));
+            return Ok(bad_request(
+                "querystring must have property beforeId when property beforeCreatedAt is present"
+                    .into(),
+            ));
         }
-        let limit = query_object.get("limit").and_then(Value::as_u64).unwrap_or(50) as u32;
+        let limit = query_object
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(50) as u32;
         let mut query = Query::select(Filter::All);
         if let (Some(id), Some(at)) = (id.and_then(Value::as_str), at.and_then(Value::as_str)) {
             if DateTime::parse_from_rfc3339(at).is_err() {
-                return Ok(bad_request("querystring/beforeCreatedAt must match format \"date-time\"".into()));
+                return Ok(bad_request(
+                    "querystring/beforeCreatedAt must match format \"date-time\"".into(),
+                ));
             }
             if !is_iso_millis(at) {
                 return Ok(invalid());
             }
             query.filter = Filter::Or {
                 filters: vec![
-                    Filter::Compare { column: "created_at".into(), op: Compare::Lt, value: json!(at) },
+                    Filter::Compare {
+                        column: "created_at".into(),
+                        op: Compare::Lt,
+                        value: json!(at),
+                    },
                     Filter::And {
                         filters: vec![
                             Filter::eq("created_at", at),
-                            Filter::Compare { column: "id".into(), op: Compare::Lt, value: json!(id) },
+                            Filter::Compare {
+                                column: "id".into(),
+                                op: Compare::Lt,
+                                value: json!(id),
+                            },
                         ],
                     },
                 ],
             };
         }
         query.order = vec![
-            Order { column: "created_at".into(), descending: true },
-            Order { column: "id".into(), descending: true },
+            Order {
+                column: "created_at".into(),
+                descending: true,
+            },
+            Order {
+                column: "id".into(),
+                descending: true,
+            },
         ];
         query.limit = Some(limit);
         let meetings = self
@@ -231,7 +278,8 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
         if self.row(&id)?.is_some() {
             crate::chat_read::delete_threads(self.host, &id)?;
         }
-        self.client().query(RECORDS, &Query::delete(Filter::eq("id", id)))?;
+        self.client()
+            .query(RECORDS, &Query::delete(Filter::eq("id", id)))?;
         Ok(Response::new(204, Value::Null))
     }
 
@@ -271,7 +319,10 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
         }
         self.mark_user_title(&id, &current.title)?;
         if current.title == title {
-            return Ok(Response::new(200, json!({"status":"saved","meeting":current.dto()})));
+            return Ok(Response::new(
+                200,
+                json!({"status":"saved","meeting":current.dto()}),
+            ));
         }
         // The expected current title is part of the update filter, so a concurrent rename
         // that landed first leaves this update with no row and the caller sees the conflict.
@@ -284,18 +335,27 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
                         Filter::eq("title", current.title.as_str()),
                     ],
                 },
-                values(vec![("title", json!(title)), ("updated_at", json!(self.now()?))]),
+                values(vec![
+                    ("title", json!(title)),
+                    ("updated_at", json!(self.now()?)),
+                ]),
             ),
         )?;
         if let Some(row) = updated.first() {
-            return Ok(Response::new(200, json!({"status":"saved","meeting":Snapshot::from_row(row)?.dto()})));
+            return Ok(Response::new(
+                200,
+                json!({"status":"saved","meeting":Snapshot::from_row(row)?.dto()}),
+            ));
         }
         let Some(row) = self.row(&id)? else {
             return Ok(code(404, "meeting_not_found"));
         };
         let now = Snapshot::from_row(&row)?;
         if now.title == title {
-            return Ok(Response::new(200, json!({"status":"saved","meeting":now.dto()})));
+            return Ok(Response::new(
+                200,
+                json!({"status":"saved","meeting":now.dto()}),
+            ));
         }
         Ok(Response::new(
             409,
@@ -306,8 +366,15 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
     /// A person's own rename stops later automatic titling. The metadata row belongs to recording
     /// identity (a later part) but exists in the migrated schema.
     fn mark_user_title(&self, id: &str, title: &str) -> Result<()> {
-        let source = if title == "Untitled meeting" { "automatic" } else { "user" };
-        let mut seed = Query::insert(values(vec![("meeting_id", json!(id)), ("title_source", json!(source))]));
+        let source = if title == "Untitled meeting" {
+            "automatic"
+        } else {
+            "user"
+        };
+        let mut seed = Query::insert(values(vec![
+            ("meeting_id", json!(id)),
+            ("title_source", json!(source)),
+        ]));
         seed.conflict = Conflict::Ignore;
         self.client().query(METADATA, &seed)?;
         let mut find = Query::select(Filter::eq("meeting_id", id));
@@ -320,9 +387,15 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
             METADATA,
             &Query::update(
                 Filter::And {
-                    filters: vec![Filter::eq("meeting_id", id), Filter::eq("revision", revision)],
+                    filters: vec![
+                        Filter::eq("meeting_id", id),
+                        Filter::eq("revision", revision),
+                    ],
                 },
-                values(vec![("title_source", json!("user")), ("revision", json!(revision + 1))]),
+                values(vec![
+                    ("title_source", json!("user")),
+                    ("revision", json!(revision + 1)),
+                ]),
             ),
         )?;
         Ok(())
@@ -340,8 +413,20 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
             &["requestKey", "expectedRevision", "personalNotes"],
             &[
                 ("requestKey", Kind::Uuid),
-                ("expectedRevision", Kind::Int { min: 0, max: 2_147_483_646 }),
-                ("personalNotes", Kind::Text { min: 0, max: 64_000 }),
+                (
+                    "expectedRevision",
+                    Kind::Int {
+                        min: 0,
+                        max: 2_147_483_646,
+                    },
+                ),
+                (
+                    "personalNotes",
+                    Kind::Text {
+                        min: 0,
+                        max: 64_000,
+                    },
+                ),
             ],
             0,
         ) {
@@ -349,7 +434,10 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
         }
         let key = body["requestKey"].as_str().unwrap_or_default().to_owned();
         let expected = crate::schema::int_value(&body["expectedRevision"]).unwrap_or_default();
-        let notes = body["personalNotes"].as_str().unwrap_or_default().to_owned();
+        let notes = body["personalNotes"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         if !bounded(&notes, 64_000, false) {
             return Ok(invalid());
         }
@@ -370,7 +458,10 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
             RECORDS,
             &Query::update(
                 Filter::And {
-                    filters: vec![Filter::eq("id", id.as_str()), Filter::eq("notes_revision", expected)],
+                    filters: vec![
+                        Filter::eq("id", id.as_str()),
+                        Filter::eq("notes_revision", expected),
+                    ],
                 },
                 values(vec![
                     ("personal_notes", json!(notes)),
@@ -414,7 +505,14 @@ impl<'a, H: Host + ?Sized> Records<'a, H> {
 
     /// A stored receipt answers a repeated key. The same input gets the original result, and
     /// different input is a conflict.
-    fn replay(&self, row: &Value, id: &str, key: &str, expected: i64, notes: &str) -> Result<Option<Response>> {
+    fn replay(
+        &self,
+        row: &Value,
+        id: &str,
+        key: &str,
+        expected: i64,
+        notes: &str,
+    ) -> Result<Option<Response>> {
         let mut find = Query::select(Filter::And {
             filters: vec![Filter::eq("meeting_id", id), Filter::eq("request_key", key)],
         });

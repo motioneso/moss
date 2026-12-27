@@ -195,9 +195,13 @@ impl World {
         Self::with(pace, true)
     }
     fn with(pace: Duration, declare: bool) -> Self {
+        Self::build(pace, declare, true)
+    }
+    /// `trust` false leaves the site's certificate out of the trusted set, as in a release build.
+    fn build(pace: Duration, declare: bool, trust: bool) -> Self {
         let site = Site::start();
         let data = tempfile::tempdir().unwrap();
-        let web = PublicWeb::new(site.resolver(), Some(site.pem.clone()), pace);
+        let web = PublicWeb::new(site.resolver(), trust.then(|| site.pem.clone()), pace);
         let services = Arc::new(
             ServicePorts::new(
                 data.path(),
@@ -299,6 +303,13 @@ fn redirects_are_followed_and_counted() {
         "/redirect?to=/redirect%3Fto=/redirect%3Fto=/redirect%3Fto=/x",
     );
     is(&v, "network");
+}
+
+#[test]
+fn a_certificate_nobody_trusts_is_refused() {
+    let w = World::build(Duration::ZERO, true, false);
+    let v = w.ok("ok.test", "/page");
+    assert_eq!(v["ok"], false, "{v}");
 }
 
 #[test]
@@ -410,7 +421,13 @@ fn only_the_reddit_feed_address_may_skip_robots() {
     assert_eq!(v["ok"], true, "{v}");
     let v = w.get(json!({"url":w.url("deny.test","/x"),"skipRobots":true}));
     is(&v, "robots");
-    for path in ["/message/inbox", "/r/rust/", "/r/rust/hot.rss?x=1", "/r/ru%73t/hot.rss", "/r/rust/hot.json"] {
+    for path in [
+        "/message/inbox",
+        "/r/rust/",
+        "/r/rust/hot.rss?x=1",
+        "/r/ru%73t/hot.rss",
+        "/r/rust/hot.json",
+    ] {
         let v = w.get(json!({"url":w.url("www.reddit.com",path),"skipRobots":true}));
         is(&v, "robots");
     }

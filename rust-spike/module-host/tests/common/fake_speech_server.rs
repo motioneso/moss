@@ -12,6 +12,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+type OnRequest = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
+
 #[derive(Clone, PartialEq, Eq)]
 pub enum Mode {
     Normal,
@@ -38,7 +40,7 @@ pub struct FakeSpeechServer {
     pub received: Arc<Mutex<Vec<Received>>>,
     pub mode: Arc<Mutex<Mode>>,
     /// Runs once the request has arrived and before the answer goes out.
-    pub on_request: Arc<Mutex<Option<Box<dyn Fn() + Send>>>>,
+    pub on_request: OnRequest,
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -55,14 +57,29 @@ pub fn segments_for(hash: &str) -> Vec<Value> {
 }
 
 fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    haystack[from..].windows(needle.len()).position(|w| w == needle).map(|p| p + from)
+    haystack[from..]
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|p| p + from)
 }
 
 fn parse(head: &str, body: &[u8]) -> Received {
-    let path = head.lines().next().unwrap_or_default().split(' ').nth(1).unwrap_or_default().to_owned();
+    let path = head
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .split(' ')
+        .nth(1)
+        .unwrap_or_default()
+        .to_owned();
     let boundary = head
         .lines()
-        .find_map(|l| l.to_ascii_lowercase().contains("content-type:").then(|| l.split("boundary=").nth(1).map(str::to_owned)).flatten())
+        .find_map(|l| {
+            l.to_ascii_lowercase()
+                .contains("content-type:")
+                .then(|| l.split("boundary=").nth(1).map(str::to_owned))
+                .flatten()
+        })
         .unwrap_or_default();
     let marker = format!("--{boundary}").into_bytes();
     let mut fields = BTreeMap::new();
@@ -70,23 +87,50 @@ fn parse(head: &str, body: &[u8]) -> Received {
     let mut at = 0;
     while let Some(start) = find(body, &marker, at) {
         let part_start = start + marker.len();
-        let Some(end) = find(body, &marker, part_start) else { break };
+        let Some(end) = find(body, &marker, part_start) else {
+            break;
+        };
         let part = &body[part_start..end];
         at = end;
-        let Some(split) = find(part, b"\r\n\r\n", 0) else { continue };
+        let Some(split) = find(part, b"\r\n\r\n", 0) else {
+            continue;
+        };
         let headers = String::from_utf8_lossy(&part[..split]).to_string();
         let mut data = &part[split + 4..];
         data = data.strip_suffix(b"\r\n").unwrap_or(data);
-        let name = headers.split("name=\"").nth(1).and_then(|n| n.split('"').next()).unwrap_or_default().to_owned();
+        let name = headers
+            .split("name=\"")
+            .nth(1)
+            .and_then(|n| n.split('"').next())
+            .unwrap_or_default()
+            .to_owned();
         if name == "file" {
-            fields.insert("file-name".into(), headers.split("filename=\"").nth(1).and_then(|n| n.split('"').next()).unwrap_or_default().to_owned());
+            fields.insert(
+                "file-name".into(),
+                headers
+                    .split("filename=\"")
+                    .nth(1)
+                    .and_then(|n| n.split('"').next())
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
             audio = data.to_vec();
         } else {
             fields.insert(name, String::from_utf8_lossy(data).to_string());
         }
     }
-    let authorization = head.lines().find(|l| l.to_ascii_lowercase().starts_with("authorization:")).unwrap_or_default().to_owned();
-    Received { path, sha256: hex(&Sha256::digest(&audio)), audio, fields, authorization }
+    let authorization = head
+        .lines()
+        .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+        .unwrap_or_default()
+        .to_owned();
+    Received {
+        path,
+        sha256: hex(&Sha256::digest(&audio)),
+        audio,
+        fields,
+        authorization,
+    }
 }
 
 impl FakeSpeechServer {
@@ -95,7 +139,7 @@ impl FakeSpeechServer {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let received = Arc::new(Mutex::new(Vec::new()));
         let mode = Arc::new(Mutex::new(Mode::Normal));
-        let on_request: Arc<Mutex<Option<Box<dyn Fn() + Send>>>> = Arc::new(Mutex::new(None));
+        let on_request: OnRequest = Arc::new(Mutex::new(None));
         let (r, m, hook) = (received.clone(), mode.clone(), on_request.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -114,7 +158,11 @@ impl FakeSpeechServer {
                             let head = String::from_utf8_lossy(&data[..at]).to_string();
                             let length = head
                                 .lines()
-                                .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                                .find_map(|l| {
+                                    l.to_ascii_lowercase()
+                                        .strip_prefix("content-length:")
+                                        .map(|v| v.trim().parse::<usize>().unwrap())
+                                })
                                 .unwrap_or(0);
                             if data.len() >= at + 4 + length {
                                 break (head, data[at + 4..at + 4 + length].to_vec());
@@ -151,7 +199,12 @@ impl FakeSpeechServer {
                 });
             }
         });
-        Self { url, received, mode, on_request }
+        Self {
+            url,
+            received,
+            mode,
+            on_request,
+        }
     }
     pub fn set_mode(&self, mode: Mode) {
         *self.mode.lock().unwrap() = mode;

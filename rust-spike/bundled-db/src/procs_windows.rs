@@ -48,7 +48,8 @@ pub fn is_supervisor(pid: i32) -> bool {
 pub fn belongs(args: &[&str], data: &Path, cluster: &str) -> bool {
     let data = data.to_string_lossy();
     let title = format!("postgres: {cluster}: ");
-    args.windows(2).any(|pair| pair[0] == "-D" && pair[1] == data)
+    args.windows(2)
+        .any(|pair| pair[0] == "-D" && pair[1] == data)
         || args.first().is_some_and(|first| first.starts_with(&title))
 }
 

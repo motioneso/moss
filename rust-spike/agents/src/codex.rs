@@ -4,6 +4,7 @@
 //! Rust talks to it directly. Command and file-change approvals arrive as server requests and
 //! are answered with `accept` or `decline`. Codex keeps its own OS sandbox underneath.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -11,13 +12,15 @@ use serde_json::{json, Value};
 use crate::driver::*;
 use crate::transport::{Inbound, JsonLines, JsonRpc};
 
-const TURN_QUIET: Duration = Duration::from_secs(180);
+const TURN_QUIET: Duration = Duration::from_secs(600);
 
 pub struct CodexSession {
     rpc: JsonRpc,
     approver: Approver,
     thread_id: String,
     pub model: String,
+    /// Files removed by each `fileChange` item, by item id.
+    deletes: HashMap<String, Vec<String>>,
 }
 
 /// A TOML string literal. JSON string escapes are valid TOML basic-string escapes.
@@ -31,7 +34,12 @@ impl CodexSession {
         // settings never start inside a Moss chat.
         let servers = match &spec.tools {
             Some(tools) => {
-                let list = tools.args.iter().map(|a| toml_str(a)).collect::<Vec<_>>().join(",");
+                let list = tools
+                    .args
+                    .iter()
+                    .map(|a| toml_str(a))
+                    .collect::<Vec<_>>()
+                    .join(",");
                 let env = tools
                     .env
                     .iter()
@@ -83,10 +91,15 @@ impl CodexSession {
             approver,
             thread_id,
             model,
+            deletes: HashMap::new(),
         })
     }
 
-    pub async fn prompt(&mut self, text: &str, events: &EventSink) -> Result<TurnOutcome, AgentError> {
+    pub async fn prompt(
+        &mut self,
+        text: &str,
+        events: &EventSink,
+    ) -> Result<TurnOutcome, AgentError> {
         let turn_req = self
             .rpc
             .start_request(
@@ -99,6 +112,8 @@ impl CodexSession {
             .await?;
         let mut tools_used = Vec::new();
         let mut text_out = String::new();
+        // Each update reports the latest model call; the turn's count is their sum.
+        let (mut input, mut output): (Option<u64>, Option<u64>) = (None, None);
         loop {
             match self.rpc.next(TURN_QUIET).await? {
                 Inbound::Response { id, result: Err(e) } if id == turn_req => {
@@ -112,6 +127,12 @@ impl CodexSession {
                         text_out.push_str(d);
                     }
                     "item/started" => {
+                        let removed = deleted_paths(&params["item"]);
+                        if let Some(id) = params["item"]["id"].as_str() {
+                            if !removed.is_empty() {
+                                self.deletes.insert(id.into(), removed);
+                            }
+                        }
                         if let Some(name) = tool_name_of(&params["item"]) {
                             events(AgentEvent::ToolStarted {
                                 id: params["item"]["id"].as_str().unwrap_or_default().into(),
@@ -129,6 +150,23 @@ impl CodexSession {
                             });
                         }
                     }
+                    "thread/tokenUsage/updated" => {
+                        let last = &params["tokenUsage"]["last"];
+                        let last_in = last["inputTokens"].as_u64();
+                        let last_out = last["outputTokens"].as_u64();
+                        if let Some(n) = last_in {
+                            input = Some(input.unwrap_or(0) + n);
+                        }
+                        if let Some(n) = last_out {
+                            output = Some(output.unwrap_or(0) + n);
+                        }
+                        if last_in.is_some() || last_out.is_some() {
+                            events(AgentEvent::Usage {
+                                input_tokens: last_in,
+                                output_tokens: last_out,
+                            });
+                        }
+                    }
                     "turn/completed" => {
                         let turn = &params["turn"];
                         if turn["status"] == "failed" {
@@ -137,38 +175,63 @@ impl CodexSession {
                         return Ok(TurnOutcome {
                             text: text_out,
                             tools_used,
+                            usage: (input.is_some() || output.is_some()).then_some(
+                                crate::driver::TurnUsage {
+                                    input_tokens: input,
+                                    output_tokens: output,
+                                },
+                            ),
+                            model: None,
                         });
                     }
-                    "error" => {
-                        if params["willRetry"] != true {
-                            return Err(classify_error(&params["error"].to_string()));
-                        }
+                    "error" if params["willRetry"] != true => {
+                        return Err(classify_error(&params["error"].to_string()));
                     }
                     _ => {}
                 },
-                Inbound::Request { id, method, params } => self.answer(id, &method, &params).await?,
+                Inbound::Request { id, method, params } => {
+                    self.answer(id, &method, &params).await?
+                }
             }
         }
     }
 
     async fn answer(&mut self, id: Value, method: &str, params: &Value) -> Result<(), AgentError> {
+        let removed = self
+            .deletes
+            .get(params["itemId"].as_str().unwrap_or_default());
         let (tool, input) = match method {
-            "item/commandExecution/requestApproval" => ("Bash", json!({"command": params["command"]})),
+            "item/commandExecution/requestApproval" => {
+                ("Bash", json!({"command": params["command"]}))
+            }
             "item/fileChange/requestApproval" => ("Edit", json!({"path": params["grantRoot"]})),
             // Moss's own tools: the gateway decides the real call, so the agent may make it.
             "mcpServer/elicitation/request" if params["serverName"] == "moss" => {
-                return self.rpc.respond(id, json!({"action": "accept", "content": null})).await;
+                return self
+                    .rpc
+                    .respond(id, json!({"action": "accept", "content": null}))
+                    .await;
             }
             _ => {
                 // Anything else (other permissions, user input, auth refresh) is refused.
-                return self.rpc.respond_error(id, -32601, "not supported by Moss").await;
+                return self
+                    .rpc
+                    .respond_error(id, -32601, "not supported by Moss")
+                    .await;
             }
         };
+        let paths = crate::policy::paths_in(&input);
+        // Added after the paths are read, so naming the files never changes the folder rules.
+        let mut input = input;
+        if let Some(removed) = removed {
+            input["deletes"] = json!(removed);
+        }
         let ask = PermissionAsk {
             tool_name: Some(tool.into()),
             tool_call_id: params["itemId"].as_str().unwrap_or_default().into(),
             title: params["reason"].as_str().unwrap_or(tool).into(),
-            paths: crate::policy::paths_in(&input),
+            deletes: removed.is_some(),
+            paths,
             raw_input: input,
         };
         let decision = match (self.approver)(ask).await {
@@ -185,6 +248,17 @@ impl CodexSession {
     pub async fn shutdown(self) {
         self.rpc.lines.shutdown().await
     }
+}
+
+/// The files a `fileChange` item removes.
+fn deleted_paths(item: &Value) -> Vec<String> {
+    item["changes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|change| change["kind"]["type"] == "delete")
+        .filter_map(|change| change["path"].as_str().map(str::to_string))
+        .collect()
 }
 
 fn tool_name_of(item: &Value) -> Option<String> {

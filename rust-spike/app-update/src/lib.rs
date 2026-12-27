@@ -9,6 +9,10 @@ use std::{collections::BTreeSet, fs, path::Path};
 pub mod trust;
 
 pub const MAX_INDEX: usize = 8 * 1024 * 1024;
+/// Production app update signing key ID set by `moss-signing-keys` (F93 / F97, Ben 2026-12-14).
+pub const RELEASE_SIGNING_KEY_ID: &str = "moss-app-2026";
+/// Production app update Ed25519 public key (44-char base64, F93 / F97, Ben 2026-12-14).
+pub const RELEASE_SIGNING_PUBLIC_KEY: &str = "1uBvRhQOhD0JULsL6WkeMvaF5TXiUl4TnL1lXsTPCEY=";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Artifact {
@@ -20,6 +24,10 @@ pub struct Artifact {
     pub size: u64,
     pub schema_min: u64,
     pub schema_max: u64,
+    /// Release text shown with the upgrade notice. Left out of the signed bytes when empty, so a
+    /// feed without notes stays readable by installed apps that predate this field.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -45,6 +53,16 @@ pub struct Client {
     pub schema: u64,
 }
 impl Client {
+    /// Release verifier pinned to Moss's production app update public key and key ID.
+    pub fn release(os: impl Into<String>, arch: impl Into<String>, schema: u64) -> Self {
+        Self {
+            key_id: RELEASE_SIGNING_KEY_ID.into(),
+            public_key: RELEASE_SIGNING_PUBLIC_KEY.into(),
+            os: os.into(),
+            arch: arch.into(),
+            schema,
+        }
+    }
     /// Verifies exact signed bytes, then serial, expiry and local compatibility.
     /// The caller must durably save `next` before offering this release. On refusal
     /// the old record remains unchanged. Neither this method nor the CLI stops servers.

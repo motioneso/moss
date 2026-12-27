@@ -50,12 +50,22 @@
     {
       "method": "GET",
       "path": "/status",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "read",
+        "title": "Read public web reader status",
+        "content": "own"
+      }
     },
     {
       "method": "POST",
       "path": "/read",
-      "signIn": true
+      "signIn": true,
+      "chat": {
+        "class": "write",
+        "title": "Read a public web page",
+        "outbound": true
+      }
     }
   ],
   "requires": {},
@@ -128,7 +138,7 @@
     {
       "id": "web.search_engine",
       "label": "Web search",
-      "path": "/settings?section=ai",
+      "path": "/settings/ai",
       "scope": "admin",
       "description": "Which search engine is used follows the saved Brave Search key, then the built-in model search switch, then the person's chat model. The Rust server has no screen yet to save the key or turn the switch off, so both keep their defaults."
     }
@@ -173,7 +183,7 @@
         {
           "id": "web.configure",
           "description": "An administrator can pick a chat model that can search the web, or save a Brave Search key.",
-          "path": "/settings?section=ai"
+          "path": "/settings/ai"
         }
       ]
     },
@@ -215,5 +225,8 @@
       "description": "Moss can search and read public web pages through installed Web Research tools without an approval card."
     }
   ],
-  "optionalRequires": {}
+  "optionalRequires": {},
+  "chatDefaults": {
+    "content": "outside"
+  }
 }

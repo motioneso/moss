@@ -25,19 +25,41 @@ const VOLUME: &[(&str, f64)] = &[
 ];
 
 const ALIASES: &[(&str, &str)] = &[
-    ("gram", "g"), ("grams", "g"), ("gr", "g"),
-    ("kilogram", "kg"), ("kilograms", "kg"), ("kgs", "kg"),
-    ("ounce", "oz"), ("ounces", "oz"),
-    ("pound", "lb"), ("pounds", "lb"), ("lbs", "lb"),
-    ("milliliter", "ml"), ("milliliters", "ml"), ("millilitre", "ml"), ("millilitres", "ml"),
-    ("liter", "l"), ("liters", "l"), ("litre", "l"), ("litres", "l"),
-    ("teaspoon", "tsp"), ("teaspoons", "tsp"),
-    ("tablespoon", "tbsp"), ("tablespoons", "tbsp"), ("tbs", "tbsp"),
-    ("cups", "cup"), ("c", "cup"),
-    ("fluid ounce", "fl oz"), ("fluid ounces", "fl oz"), ("floz", "fl oz"),
-    ("pints", "pint"), ("pt", "pint"),
-    ("quarts", "quart"), ("qt", "quart"),
-    ("gallons", "gallon"), ("gal", "gallon"),
+    ("gram", "g"),
+    ("grams", "g"),
+    ("gr", "g"),
+    ("kilogram", "kg"),
+    ("kilograms", "kg"),
+    ("kgs", "kg"),
+    ("ounce", "oz"),
+    ("ounces", "oz"),
+    ("pound", "lb"),
+    ("pounds", "lb"),
+    ("lbs", "lb"),
+    ("milliliter", "ml"),
+    ("milliliters", "ml"),
+    ("millilitre", "ml"),
+    ("millilitres", "ml"),
+    ("liter", "l"),
+    ("liters", "l"),
+    ("litre", "l"),
+    ("litres", "l"),
+    ("teaspoon", "tsp"),
+    ("teaspoons", "tsp"),
+    ("tablespoon", "tbsp"),
+    ("tablespoons", "tbsp"),
+    ("tbs", "tbsp"),
+    ("cups", "cup"),
+    ("c", "cup"),
+    ("fluid ounce", "fl oz"),
+    ("fluid ounces", "fl oz"),
+    ("floz", "fl oz"),
+    ("pints", "pint"),
+    ("pt", "pint"),
+    ("quarts", "quart"),
+    ("qt", "quart"),
+    ("gallons", "gallon"),
+    ("gal", "gallon"),
 ];
 
 fn factor(table: &[(&str, f64)], unit: &str) -> Option<f64> {
@@ -51,7 +73,13 @@ pub fn normalise_unit(unit: Option<&str>) -> Option<String> {
     if text.is_empty() {
         return None;
     }
-    Some(ALIASES.iter().find(|(k, _)| *k == text).map_or(text, |(_, v)| v).to_owned())
+    Some(
+        ALIASES
+            .iter()
+            .find(|(k, _)| *k == text)
+            .map_or(text, |(_, v)| v)
+            .to_owned(),
+    )
 }
 
 pub fn unit_family(unit: Option<&str>) -> Family {
@@ -78,7 +106,11 @@ pub fn convert(quantity: f64, from: &str, to: &str) -> Option<f64> {
 }
 
 fn plain(value: f64) -> String {
-    let r = if value >= 10.0 { value.round() } else { (value * 100.0).round() / 100.0 };
+    let r = if value >= 10.0 {
+        value.round()
+    } else {
+        (value * 100.0).round() / 100.0
+    };
     format!("{r}")
 }
 
@@ -88,7 +120,11 @@ pub fn format_number(value: f64) -> String {
     let rest = value - whole;
     for (fraction, glyph) in [(0.25, "¼"), (0.5, "½"), (0.75, "¾")] {
         if (rest - fraction).abs() < 0.02 {
-            return if whole == 0.0 { glyph.to_owned() } else { format!("{whole}{glyph}") };
+            return if whole == 0.0 {
+                glyph.to_owned()
+            } else {
+                format!("{whole}{glyph}")
+            };
         }
     }
     plain(value)

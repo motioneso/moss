@@ -243,7 +243,11 @@ impl OnDevice {
                 } else {
                     format!(
                         "The search model is still downloading ({}%)",
-                        if total == 0 { 0 } else { done * 100 / total }
+                        if total == 0 {
+                            0
+                        } else {
+                            (done * 100).checked_div(total).unwrap_or(0)
+                        }
                     )
                 }))
             }

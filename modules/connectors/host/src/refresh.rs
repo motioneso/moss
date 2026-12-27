@@ -33,9 +33,23 @@ pub async fn run(cx: &DataContext, request: &Request) -> Result<Value> {
         ("set", "connectors.refresh-request") => start_refresh(cx, id(p, "key")?).await,
         ("get", "connectors.refresh-status") => status(cx, id(p, "refreshId")?).await,
         ("get", "connectors.refresh-pending") => pending(cx, p["refreshId"].as_str()).await,
-        ("set", "connectors.refresh-dispatch") => dispatched(cx, id(p, "refreshId")?, id(p, "accountId")?, p["ok"] == true).await,
+        ("set", "connectors.refresh-dispatch") => {
+            dispatched(
+                cx,
+                id(p, "refreshId")?,
+                id(p, "accountId")?,
+                p["ok"] == true,
+            )
+            .await
+        }
         ("set", "connectors.refresh-account-start") => {
-            begin(cx, id(p, "refreshId")?, id(p, "accountId")?, text(p, "provider")?).await
+            begin(
+                cx,
+                id(p, "refreshId")?,
+                id(p, "accountId")?,
+                text(p, "provider")?,
+            )
+            .await
         }
         ("set", "connectors.refresh-account-finish") => finish(cx, p).await,
         ("set", "connectors.refresh-sweep") => sweep(cx).await,
@@ -59,10 +73,15 @@ fn eligible(account: &Value, stored: &Value) -> bool {
 async fn eligible_accounts(cx: &DataContext) -> Result<Vec<(Uuid, String)>> {
     let mut found = Vec::new();
     for account in store::accounts(cx, "", None).await? {
-        let Some(account_id) = account["id"].as_str() else { continue };
+        let Some(account_id) = account["id"].as_str() else {
+            continue;
+        };
         let stored = store::preference(cx, &moss_connectors::grants::key(account_id)).await?;
         if eligible(&account, &stored) {
-            found.push((Uuid::parse_str(account_id)?, account["providerType"].as_str().unwrap_or("").to_string()));
+            found.push((
+                Uuid::parse_str(account_id)?,
+                account["providerType"].as_str().unwrap_or("").to_string(),
+            ));
         }
     }
     found.sort();
@@ -73,8 +92,11 @@ async fn eligible_accounts(cx: &DataContext) -> Result<Vec<(Uuid, String)>> {
 /// starts a new one. The advisory lock makes concurrent requests agree on one refresh.
 async fn start_refresh(cx: &DataContext, key: Uuid) -> Result<Value> {
     let db = cx.db();
-    db.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&format!("email-refresh:{}", cx.actor_user_id())])
-        .await?;
+    db.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        &[&format!("email-refresh:{}", cx.actor_user_id())],
+    )
+    .await?;
     if let Some(row) = db
         .query_opt("SELECT refresh_id, (SELECT status IN ('queued','running') FROM app.connector_email_refreshes r WHERE r.id = k.refresh_id) FROM app.connector_email_refresh_keys k WHERE idempotency_key = $1", &[&key])
         .await?
@@ -83,7 +105,8 @@ async fn start_refresh(cx: &DataContext, key: Uuid) -> Result<Value> {
         let active: Option<bool> = row.get(1);
         return Ok(json!({"refreshId":refresh.to_string(),"created":false,"active":active.unwrap_or(false),"deduped":true}));
     }
-    let alias = "INSERT INTO app.connector_email_refresh_keys(owner_user_id, idempotency_key, refresh_id)
+    let alias =
+        "INSERT INTO app.connector_email_refresh_keys(owner_user_id, idempotency_key, refresh_id)
                  VALUES (app.current_actor_user_id(), $1, $2) ON CONFLICT DO NOTHING";
     if let Some(row) = db
         .query_opt("SELECT id FROM app.connector_email_refreshes WHERE status IN ('queued','running') LIMIT 1", &[])
@@ -103,7 +126,9 @@ async fn start_refresh(cx: &DataContext, key: Uuid) -> Result<Value> {
         )
         .await?;
         db.execute(alias, &[&key, &refresh]).await?;
-        return Ok(json!({"refreshId":refresh.to_string(),"created":true,"active":false,"deduped":false}));
+        return Ok(
+            json!({"refreshId":refresh.to_string(),"created":true,"active":false,"deduped":false}),
+        );
     }
     db.execute(
         "INSERT INTO app.connector_email_refreshes(id, owner_user_id, status) VALUES ($1, app.current_actor_user_id(), 'queued')",
@@ -142,7 +167,11 @@ async fn status(cx: &DataContext, refresh: Uuid) -> Result<Value> {
         a_started = iso("a.started_at"),
         a_completed = iso("a.completed_at"),
     );
-    Ok(cx.db().query_opt(&sql, &[&refresh]).await?.map_or(Value::Null, |row| row.get(0)))
+    Ok(cx
+        .db()
+        .query_opt(&sql, &[&refresh])
+        .await?
+        .map_or(Value::Null, |row| row.get(0)))
 }
 
 /// Account rows still waiting for a job. The key is fixed per row, so queuing a row twice
@@ -203,7 +232,10 @@ async fn dispatched(cx: &DataContext, refresh: Uuid, account: Uuid, ok: bool) ->
 async fn lock_parent(cx: &DataContext, refresh: Uuid) -> Result<Option<String>> {
     Ok(cx
         .db()
-        .query_opt("SELECT status FROM app.connector_email_refreshes WHERE id = $1 FOR UPDATE", &[&refresh])
+        .query_opt(
+            "SELECT status FROM app.connector_email_refreshes WHERE id = $1 FOR UPDATE",
+            &[&refresh],
+        )
         .await?
         .map(|row| row.get(0)))
 }
@@ -218,8 +250,13 @@ async fn aggregate(cx: &DataContext, refresh: Uuid) -> Result<()> {
             &[&refresh],
         )
         .await?;
-    let accounts: Vec<(String, Option<String>)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
-    if accounts.is_empty() || accounts.iter().any(|(s, _)| s == "queued" || s == "running") {
+    let accounts: Vec<(String, Option<String>)> =
+        rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+    if accounts.is_empty()
+        || accounts
+            .iter()
+            .any(|(s, _)| s == "queued" || s == "running")
+    {
         return Ok(());
     }
     let status = if accounts.iter().all(|(s, _)| s == "succeeded") {
@@ -268,14 +305,24 @@ async fn begin(cx: &DataContext, refresh: Uuid, account: Uuid, provider: &str) -
         "queued" => {}
         _ => return skip(),
     }
-    let found = store::accounts(cx, "WHERE a.id::text = $1::text", Some(&account.to_string())).await?;
+    let found = store::accounts(
+        cx,
+        "WHERE a.id::text = $1::text",
+        Some(&account.to_string()),
+    )
+    .await?;
     let problem = match found.first() {
         None => Some("no-active-connection"),
-        Some(a) if a["status"] != "active" || a["providerType"] != provider || row_provider != provider => {
+        Some(a)
+            if a["status"] != "active"
+                || a["providerType"] != provider
+                || row_provider != provider =>
+        {
             Some("no-active-connection")
         }
         Some(a) => {
-            let stored = store::preference(cx, &moss_connectors::grants::key(&account.to_string())).await?;
+            let stored =
+                store::preference(cx, &moss_connectors::grants::key(&account.to_string())).await?;
             (!eligible(a, &stored)).then_some("email-needs-config")
         }
     };
@@ -300,11 +347,25 @@ async fn begin(cx: &DataContext, refresh: Uuid, account: Uuid, provider: &str) -
 
 /// Records one account's outcome, then rolls the refresh up. A row that already finished keeps
 /// its first outcome.
-async fn settle(cx: &DataContext, refresh: Uuid, account: Uuid, status: &str, error: Option<&str>, upserted: i32, failures: i32) -> Result<()> {
+async fn settle(
+    cx: &DataContext,
+    refresh: Uuid,
+    account: Uuid,
+    status: &str,
+    error: Option<&str>,
+    upserted: i32,
+    failures: i32,
+) -> Result<()> {
     if !matches!(status, "succeeded" | "partial" | "failed") {
         bail!("Invalid status");
     }
-    let error = error.map(|e| if ERROR_CODES.contains(&e) { e } else { "email-error" });
+    let error = error.map(|e| {
+        if ERROR_CODES.contains(&e) {
+            e
+        } else {
+            "email-error"
+        }
+    });
     lock_parent(cx, refresh).await?;
     cx.db()
         .execute(
@@ -318,7 +379,8 @@ async fn settle(cx: &DataContext, refresh: Uuid, account: Uuid, status: &str, er
 }
 
 async fn finish(cx: &DataContext, p: &Value) -> Result<Value> {
-    let count = |name: &str| i32::try_from(p["counts"][name].as_u64().unwrap_or(0)).unwrap_or(i32::MAX);
+    let count =
+        |name: &str| i32::try_from(p["counts"][name].as_u64().unwrap_or(0)).unwrap_or(i32::MAX);
     settle(
         cx,
         id(p, "refreshId")?,

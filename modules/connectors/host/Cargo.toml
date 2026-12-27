@@ -35,7 +35,7 @@ wat = "=1.239.0"
 moss-standins = { path = "../../../rust-spike/standins" }
 moss-platform-jobs = { path = "../../../rust-spike/module-host/bridges/jobs" }
 base64 = "0.22"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
 ring = "0.17"
 chrono = "0.4"
 tempfile = "3"

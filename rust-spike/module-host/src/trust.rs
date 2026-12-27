@@ -7,6 +7,13 @@ use std::collections::{BTreeMap, BTreeSet};
 mod crypto;
 pub use crypto::{digest, valid_digest, verify};
 
+/// Canonical production first-party registry identifier.
+pub const RELEASE_REGISTRY_ID: &str = "moss";
+/// Production module registry signing key ID set by `moss-signing-keys` (F93 / F97, Ben 2026-12-14).
+pub const RELEASE_REGISTRY_KEY_ID: &str = "moss-registry-2026";
+/// Production module registry Ed25519 root and first-party public key (44-char base64, F93 / F97, Ben 2026-12-14).
+pub const RELEASE_REGISTRY_PUBLIC_KEY: &str = "m7/GNptTPDpD5TBbC3AIKWruIb6R8o84JM7WvG11xbM=";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Publisher {
@@ -58,6 +65,30 @@ impl TrustedRegistry {
             },
             first_party_key: key.into(),
         })
+    }
+    /// Release-compiled first-party trust pinned to Moss's production module registry key.
+    pub fn bundled_release() -> Result<Self> {
+        Self::bundled(RELEASE_REGISTRY_ID, RELEASE_REGISTRY_PUBLIC_KEY)
+    }
+    /// Opens a signed production registry pinned to Moss's real root, first-party, and index signing key.
+    pub fn open_release(bytes: &[u8], signature: &str) -> Result<Self> {
+        let trusted = Self::open(
+            bytes,
+            signature,
+            RELEASE_REGISTRY_PUBLIC_KEY,
+            RELEASE_REGISTRY_PUBLIC_KEY,
+        )?;
+        ensure!(
+            trusted.identity.id == RELEASE_REGISTRY_ID
+                && trusted
+                    .identity
+                    .index_keys
+                    .get(RELEASE_REGISTRY_KEY_ID)
+                    .map(String::as_str)
+                    == Some(RELEASE_REGISTRY_PUBLIC_KEY),
+            "The registry does not match Moss's release signing key"
+        );
+        Ok(trusted)
     }
     /// Root trust is supplied by the host's approved configuration, never by the download.
     pub fn open(

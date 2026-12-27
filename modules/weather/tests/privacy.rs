@@ -9,16 +9,32 @@ const SECRET_IP: &str = "203.0.113.77";
 #[test]
 fn failures_never_repeat_a_place_or_an_address() {
     let host = Fake::new("2026-11-13T20:00:00Z");
-    host.prefs.borrow_mut().insert("location".into(), place(SECRET_LABEL));
+    host.prefs
+        .borrow_mut()
+        .insert("location".into(), place(SECRET_LABEL));
     let mut seen = vec![];
-    for (m, p, q) in [("GET", "/today", json!({})), ("GET", "/forecast", json!({})), ("GET", "/location/search", json!({"query": SECRET_LABEL})), ("GET", "/location/reverse", json!({"lat": "1", "lon": "2"}))] {
+    for (m, p, q) in [
+        ("GET", "/today", json!({})),
+        ("GET", "/forecast", json!({})),
+        ("GET", "/location/search", json!({"query": SECRET_LABEL})),
+        ("GET", "/location/reverse", json!({"lat": "1", "lon": "2"})),
+    ] {
         let (_, body) = host.route(m, p, q, json!(null), Some(SECRET_IP));
         seen.push(body.to_string());
     }
-    seen.push(host.tool("weather.forecast", json!({"place": SECRET_LABEL})).to_string());
-    seen.push(host.tool("weather.searchLocations", json!({"query": SECRET_LABEL})).to_string());
+    seen.push(
+        host.tool("weather.forecast", json!({"place": SECRET_LABEL}))
+            .to_string(),
+    );
+    seen.push(
+        host.tool("weather.searchLocations", json!({"query": SECRET_LABEL}))
+            .to_string(),
+    );
     for text in seen {
-        assert!(!text.contains("no route") && !text.contains(SECRET_IP), "{text}");
+        assert!(
+            !text.contains("no route") && !text.contains(SECRET_IP),
+            "{text}"
+        );
     }
     let out = moss_weather_module::handle(&host, "route", &json!({"method":"GET","path":"/today","params":{},"query":{},"body":null,"client":SECRET_IP}).to_string()).unwrap();
     assert!(!out.contains(SECRET_IP));

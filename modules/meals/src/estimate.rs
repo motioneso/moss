@@ -17,14 +17,8 @@ pub struct Item {
 
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
-    Estimated {
-        items: Vec<Item>,
-        totals: Figures,
-    },
-    NeedsDetails {
-        missing: String,
-        question: String,
-    },
+    Estimated { items: Vec<Item>, totals: Figures },
+    NeedsDetails { missing: String, question: String },
     Failed,
 }
 
@@ -119,7 +113,9 @@ fn nullable_text(value: &Value) -> Option<Option<String>> {
 }
 
 fn only(map: &Map<String, Value>, known: &[&str]) -> Option<()> {
-    map.keys().all(|k| known.contains(&k.as_str())).then_some(())
+    map.keys()
+        .all(|k| known.contains(&k.as_str()))
+        .then_some(())
 }
 
 fn parse_item(raw: &Value) -> Option<Item> {
@@ -127,7 +123,10 @@ fn parse_item(raw: &Value) -> Option<Item> {
     let mut known = vec!["label", "portionNote"];
     known.extend(KEYS);
     only(map, &known)?;
-    let label = map.get("label")?.as_str().filter(|l| !l.trim().is_empty())?;
+    let label = map
+        .get("label")?
+        .as_str()
+        .filter(|l| !l.trim().is_empty())?;
     let portion_note = nullable_text(map.get("portionNote")?)?;
     Some(Item {
         label: label.to_owned(),
@@ -139,11 +138,24 @@ fn parse_item(raw: &Value) -> Option<Item> {
 /// A parsed answer. Anything shaped wrong is refused, never coerced and never partly kept.
 pub fn parse(raw: &Value) -> Option<Outcome> {
     let map = raw.as_object()?;
-    only(map, &["outcome", "items", "missingDetails", "clarificationQuestion"])?;
+    only(
+        map,
+        &[
+            "outcome",
+            "items",
+            "missingDetails",
+            "clarificationQuestion",
+        ],
+    )?;
     let outcome = map.get("outcome")?.as_str()?;
     let missing = nullable_text(map.get("missingDetails")?)?;
     let question = nullable_text(map.get("clarificationQuestion")?)?;
-    let items: Option<Vec<Item>> = map.get("items")?.as_array()?.iter().map(parse_item).collect();
+    let items: Option<Vec<Item>> = map
+        .get("items")?
+        .as_array()?
+        .iter()
+        .map(parse_item)
+        .collect();
     let items = items?;
     match outcome {
         "needs_details" => Some(Outcome::NeedsDetails {
@@ -225,10 +237,14 @@ mod tests {
         let mut bad_outcome = good();
         bad_outcome["outcome"] = json!("measured");
         breaks.push(bad_outcome);
-        breaks.push(json!({"outcome":"needs_details","items":[],"missingDetails":"portion",
-                           "clarificationQuestion":null}));
-        breaks.push(json!({"outcome":"needs_details","items":[],"missingDetails":"",
-                           "clarificationQuestion":"How much?"}));
+        breaks.push(
+            json!({"outcome":"needs_details","items":[],"missingDetails":"portion",
+                           "clarificationQuestion":null}),
+        );
+        breaks.push(
+            json!({"outcome":"needs_details","items":[],"missingDetails":"",
+                           "clarificationQuestion":"How much?"}),
+        );
         for raw in breaks {
             assert_eq!(parse(&raw), None, "{raw}");
         }
@@ -255,7 +271,10 @@ mod tests {
         assert_eq!(estimate(&mut garbled, "toast", None), Outcome::Failed);
         let mut fenced =
             |_: &str| -> Result<String, &'static str> { Ok(format!("```json\n{}\n```", good())) };
-        assert!(matches!(estimate(&mut fenced, "x", None), Outcome::Estimated { .. }));
+        assert!(matches!(
+            estimate(&mut fenced, "x", None),
+            Outcome::Estimated { .. }
+        ));
     }
 
     #[test]

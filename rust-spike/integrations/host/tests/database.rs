@@ -65,7 +65,10 @@ struct Recorder {
 #[async_trait]
 impl SortModel for Recorder {
     async fn select(&self, _: Uuid) -> Option<SortedBy> {
-        Some(SortedBy { model: "stand-in".into(), provider: "test".into() })
+        Some(SortedBy {
+            model: "stand-in".into(),
+            provider: "test".into(),
+        })
     }
     async fn run(&self, _: Uuid, prompt: &str, _: u32) -> Result<String, ModelFailure> {
         self.prompts.lock().unwrap().push(prompt.to_owned());
@@ -89,7 +92,8 @@ struct Fixture {
 /// The leaky tool's own description may echo the credential, since the service said it. Any
 /// other appearance in a reply is the stored credential leaking.
 fn leaks(text: &str) -> bool {
-    text.replace(&format!("Uses key {CREDENTIAL} to call out"), "").contains(CREDENTIAL)
+    text.replace(&format!("Uses key {CREDENTIAL} to call out"), "")
+        .contains(CREDENTIAL)
 }
 
 fn env(name: &str) -> String {
@@ -97,14 +101,22 @@ fn env(name: &str) -> String {
 }
 
 async fn provision(root: &Client) {
-    root.batch_execute("SELECT pg_advisory_lock(246247)").await.unwrap();
+    root.batch_execute("SELECT pg_advisory_lock(246247)")
+        .await
+        .unwrap();
     let made: bool = root
-        .query_one("SELECT to_regclass('app.integration_connections') IS NOT NULL", &[])
+        .query_one(
+            "SELECT to_regclass('app.integration_connections') IS NOT NULL",
+            &[],
+        )
         .await
         .unwrap()
         .get(0);
     if !made {
-        let dir = format!("{}/../../../packages/integrations/sql", env!("CARGO_MANIFEST_DIR"));
+        let dir = format!(
+            "{}/../../../packages/integrations/sql",
+            env!("CARGO_MANIFEST_DIR")
+        );
         for file in [
             "0207_integration_connections.sql",
             "0208_integration_unsuppressed_tools.sql",
@@ -116,14 +128,24 @@ async fn provision(root: &Client) {
             "0272_integration_classifier_prepare_worker.sql",
             "0353_integration_classifier_scan.sql",
         ] {
-            root.batch_execute(&std::fs::read_to_string(format!("{dir}/{file}")).unwrap()).await.unwrap();
+            root.batch_execute(&std::fs::read_to_string(format!("{dir}/{file}")).unwrap())
+                .await
+                .unwrap();
         }
     }
-    let queue: bool = root.query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[]).await.unwrap().get(0);
+    let queue: bool = root
+        .query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[])
+        .await
+        .unwrap()
+        .get(0);
     if !queue {
-        root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
+        root.batch_execute(moss_platform_jobs::MIGRATION)
+            .await
+            .unwrap();
     }
-    root.batch_execute("SELECT pg_advisory_unlock(246247)").await.unwrap();
+    root.batch_execute("SELECT pg_advisory_unlock(246247)")
+        .await
+        .unwrap();
 }
 
 impl Fixture {
@@ -159,10 +181,27 @@ impl Fixture {
             (root, state, worker_db, producer, worker)
         });
         let app = router(state.clone());
-        Self { rt, root, app, state, worker_db, producer, worker, model, a, b }
+        Self {
+            rt,
+            root,
+            app,
+            state,
+            worker_db,
+            producer,
+            worker,
+            model,
+            a,
+            b,
+        }
     }
 
-    fn call(&self, actor: Uuid, method: &str, path: &str, body: Option<Value>) -> (u16, Value, String) {
+    fn call(
+        &self,
+        actor: Uuid,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> (u16, Value, String) {
         self.rt.block_on(async {
             let mut request = Request::builder().method(method).uri(path);
             let payload = match body {
@@ -173,11 +212,26 @@ impl Fixture {
                 None => String::new(),
             };
             let mut request = request.body(Body::from(payload)).unwrap();
-            request.extensions_mut().insert(AccessContext::new(actor, "integrations-proof"));
+            request
+                .extensions_mut()
+                .insert(AccessContext::new(actor, "integrations-proof"));
             let response = self.app.clone().oneshot(request).await.unwrap();
             let status = response.status().as_u16();
-            let text = String::from_utf8(response.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
-            (status, serde_json::from_str(&text).unwrap_or(Value::Null), text)
+            let text = String::from_utf8(
+                response
+                    .into_body()
+                    .collect()
+                    .await
+                    .unwrap()
+                    .to_bytes()
+                    .to_vec(),
+            )
+            .unwrap();
+            (
+                status,
+                serde_json::from_str(&text).unwrap_or(Value::Null),
+                text,
+            )
         })
     }
 
@@ -195,8 +249,18 @@ impl Fixture {
 
     fn rows_as(&self, actor: Uuid) -> i64 {
         self.rt.block_on(async {
-            let cx = safety_core::db::DataContext::open(&self.state.db, &AccessContext::new(actor, "rows")).await.unwrap();
-            let n: i64 = cx.db().query_one("SELECT count(*) FROM app.integration_connections", &[]).await.unwrap().get(0);
+            let cx = safety_core::db::DataContext::open(
+                &self.state.db,
+                &AccessContext::new(actor, "rows"),
+            )
+            .await
+            .unwrap();
+            let n: i64 = cx
+                .db()
+                .query_one("SELECT count(*) FROM app.integration_connections", &[])
+                .await
+                .unwrap()
+                .get(0);
             cx.commit().await.unwrap();
             n
         })
@@ -219,18 +283,51 @@ fn routes_keep_the_old_statuses_and_never_return_the_credential() {
     assert_eq!(s, 200);
     let (s, _, _) = f.call(f.a, "POST", &format!("{base}/refresh"), None);
     assert_eq!(s, 200);
-    let (s, _, _) = f.call(f.a, "PUT", &format!("{base}/classifier/kept-out"), Some(json!({"toolNames": ["list_things"], "keptOut": true})));
+    let (s, _, _) = f.call(
+        f.a,
+        "PUT",
+        &format!("{base}/classifier/kept-out"),
+        Some(json!({"toolNames": ["list_things"], "keptOut": true})),
+    );
     assert_eq!(s, 200);
-    let (s, _, _) = f.call(f.a, "PUT", &format!("{base}/classifier/send-without-asking"), Some(json!({"toolNames": ["list_things"], "allow": true})));
+    let (s, _, _) = f.call(
+        f.a,
+        "PUT",
+        &format!("{base}/classifier/send-without-asking"),
+        Some(json!({"toolNames": ["list_things"], "allow": true})),
+    );
     // The tool has not been sorted as sending things out, so the old rule refuses.
     assert_eq!(s, 409);
-    let (s, _, _) = f.call(f.a, "POST", &format!("{base}/classifier/sort"), Some(json!({})));
+    let (s, _, _) = f.call(
+        f.a,
+        "POST",
+        &format!("{base}/classifier/sort"),
+        Some(json!({})),
+    );
     assert!(s == 200 || s == 202, "sort gave {s}");
-    let (s, _, _) = f.call(f.a, "POST", &format!("{base}/classifier/prepare"), Some(json!({})));
+    let (s, _, _) = f.call(
+        f.a,
+        "POST",
+        &format!("{base}/classifier/prepare"),
+        Some(json!({})),
+    );
     assert!(s == 200 || s == 409, "prepare gave {s}");
 
-    assert_eq!(f.call(f.a, "GET", "/api/integrations/00000000-0000-4000-8000-000000000000", None).0, 404);
-    assert_eq!(f.call(f.a, "POST", "/api/integrations", Some(json!({"name": ""}))).0, 400);
+    assert_eq!(
+        f.call(
+            f.a,
+            "GET",
+            "/api/integrations/00000000-0000-4000-8000-000000000000",
+            None
+        )
+        .0,
+        404
+    );
+    assert_eq!(
+        f.call(f.a, "POST", "/api/integrations", Some(json!({"name": ""})))
+            .0,
+        400
+    );
     assert_eq!(f.call(f.a, "DELETE", &base, None).0, 204);
     assert_eq!(f.call(f.a, "GET", &base, None).0, 404);
 }
@@ -239,8 +336,16 @@ fn routes_keep_the_old_statuses_and_never_return_the_credential() {
 #[ignore]
 fn an_unreachable_service_gives_422() {
     let f = Fixture::new(true);
-    let (s, body, _) = f.call(f.a, "POST", "/api/integrations", Some(json!({"name": "x", "kind": "mcp", "url": "http://127.0.0.1:9/mcp"})));
-    assert_eq!((s, body["error"].as_str()), (422, Some("Could not reach the service.")));
+    let (s, body, _) = f.call(
+        f.a,
+        "POST",
+        "/api/integrations",
+        Some(json!({"name": "x", "kind": "mcp", "url": "http://127.0.0.1:9/mcp"})),
+    );
+    assert_eq!(
+        (s, body["error"].as_str()),
+        (422, Some("Could not reach the service."))
+    );
 }
 
 #[test]
@@ -251,9 +356,16 @@ fn a_second_person_sees_nothing_and_the_test_fails_without_the_policy() {
     let base = format!("/api/integrations/{id}");
 
     assert_eq!(f.call(f.b, "GET", &base, None).0, 404);
-    assert_eq!(f.call(f.b, "PATCH", &base, Some(json!({"name": "stolen"}))).0, 404);
+    assert_eq!(
+        f.call(f.b, "PATCH", &base, Some(json!({"name": "stolen"})))
+            .0,
+        404
+    );
     assert_eq!(f.call(f.b, "DELETE", &base, None).0, 404);
-    assert_eq!(f.call(f.b, "GET", "/api/integrations", None).1["integrations"], json!([]));
+    assert_eq!(
+        f.call(f.b, "GET", "/api/integrations", None).1["integrations"],
+        json!([])
+    );
     assert_eq!(f.rows_as(f.b), 0);
     assert_eq!(f.rows_as(f.a), 1);
 
@@ -286,23 +398,50 @@ fn the_credential_never_reaches_the_model_or_the_queue() {
     let f = Fixture::new(false);
     let id = f.create(f.a, "svc");
     f.rt.block_on(async {
-        let jobs = SortJobs { db: f.worker_db.clone(), cipher: f.state.cipher.clone(), model: f.model.clone() };
+        let jobs = SortJobs {
+            db: f.worker_db.clone(),
+            cipher: f.state.cipher.clone(),
+            model: f.model.clone(),
+            queue: None,
+        };
         jobs.run(f.a, &id, Op::Sort).await.unwrap();
     });
     let prompts = f.model.prompts.lock().unwrap().join("\n");
-    assert!(prompts.contains("list_things"), "the ordinary tool is sent: {prompts}");
-    assert!(!prompts.contains(CREDENTIAL), "the credential-holding tool must stay out");
+    assert!(
+        prompts.contains("list_things"),
+        "the ordinary tool is sent: {prompts}"
+    );
+    assert!(
+        !prompts.contains(CREDENTIAL),
+        "the credential-holding tool must stay out"
+    );
 
     // Queued payloads hold ids and names only.
     let payloads: Vec<String> = f.rt.block_on(async {
-        f.root.query("SELECT payload::text FROM moss_queue.jobs", &[]).await.unwrap().iter().map(|r| r.get(0)).collect()
+        f.root
+            .query("SELECT payload::text FROM moss_queue.jobs", &[])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get(0))
+            .collect()
     });
     assert!(!payloads.is_empty());
     for payload in payloads {
-        assert!(!payload.contains(CREDENTIAL) && !payload.contains(PRIVATE), "{payload}");
+        assert!(
+            !payload.contains(CREDENTIAL) && !payload.contains(PRIVATE),
+            "{payload}"
+        );
     }
     let stored: String = f.rt.block_on(async {
-        f.root.query_one("SELECT credential::text FROM app.integration_connections WHERE id=$1::text::uuid", &[&id]).await.unwrap().get(0)
+        f.root
+            .query_one(
+                "SELECT credential::text FROM app.integration_connections WHERE id=$1::text::uuid",
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .get(0)
     });
     assert!(!stored.contains(CREDENTIAL), "stored sealed");
 }
@@ -313,8 +452,15 @@ fn the_worker_runs_a_queued_sort_through_the_real_queue() {
     let f = Fixture::new(false);
     let id = f.create(f.a, "svc");
     f.rt.block_on(async {
-        moss_integrations_host::jobs::enqueue_sort(&f.producer, f.a, &id, Op::Sort).await.unwrap();
-        let jobs = SortJobs { db: f.worker_db.clone(), cipher: f.state.cipher.clone(), model: f.model.clone() };
+        moss_integrations_host::jobs::enqueue_sort(&f.producer, f.a, &id, Op::Sort)
+            .await
+            .unwrap();
+        let jobs = SortJobs {
+            db: f.worker_db.clone(),
+            cipher: f.state.cipher.clone(),
+            model: f.model.clone(),
+            queue: None,
+        };
         let mut ran = 0;
         while f.worker.run_one(&jobs).await.unwrap() {
             ran += 1;
@@ -324,7 +470,10 @@ fn the_worker_runs_a_queued_sort_through_the_real_queue() {
     });
     let (_, body, text) = f.call(f.a, "GET", &format!("/api/integrations/{id}"), None);
     assert!(!leaks(&text));
-    assert!(!f.model.prompts.lock().unwrap().is_empty(), "the worker sent a call to the model");
+    assert!(
+        !f.model.prompts.lock().unwrap().is_empty(),
+        "the worker sent a call to the model"
+    );
     assert_ne!(body["classifierTools"], Value::Null, "{text}");
 }
 
@@ -335,10 +484,26 @@ fn deleting_the_account_removes_its_connections() {
     f.create(f.a, "one");
     f.create(f.a, "two");
     let keep = f.create(f.b, "other");
-    f.rt.block_on(async { f.root.execute("DELETE FROM app.users WHERE id=$1", &[&f.a]).await.unwrap() });
+    f.rt.block_on(async {
+        f.root
+            .execute("DELETE FROM app.users WHERE id=$1", &[&f.a])
+            .await
+            .unwrap()
+    });
     let left: i64 = f.rt.block_on(async {
-        f.root.query_one("SELECT count(*) FROM app.integration_connections WHERE owner_user_id=$1", &[&f.a]).await.unwrap().get(0)
+        f.root
+            .query_one(
+                "SELECT count(*) FROM app.integration_connections WHERE owner_user_id=$1",
+                &[&f.a],
+            )
+            .await
+            .unwrap()
+            .get(0)
     });
     assert_eq!(left, 0);
-    assert_eq!(f.call(f.b, "GET", &format!("/api/integrations/{keep}"), None).0, 200);
+    assert_eq!(
+        f.call(f.b, "GET", &format!("/api/integrations/{keep}"), None)
+            .0,
+        200
+    );
 }

@@ -1,6 +1,8 @@
 //! Builds the model prompt and trims it to the byte cap. Meeting text goes in as escaped JSON
 //! data. Nothing in it is an instruction, and the escaping keeps it from closing a delimiter.
-use crate::output_validation::{template, Action, Content, Decision, Evidence, Inputs, COMMON_GUIDANCE, TEMPLATES};
+use crate::output_validation::{
+    template, Action, Content, Decision, Evidence, Inputs, COMMON_GUIDANCE, TEMPLATES,
+};
 use crate::recording_reading;
 use serde_json::Value;
 
@@ -27,15 +29,29 @@ const OWNER_CONTEXT_GUIDANCE: &str = "ownerContext is background about the perso
 
 /// Fixed guidance and type ids only. User-written type descriptions never enter the prompt.
 fn guidance(piece: &Inputs, template_id: &str, template_version: i64) -> String {
-    let selected = template(template_id, template_version).map(|t| t.guidance()).unwrap_or_default();
-    let Some(context) = &piece.recording else { return selected };
+    let selected = template(template_id, template_version)
+        .map(|t| t.guidance())
+        .unwrap_or_default();
+    let Some(context) = &piece.recording else {
+        return selected;
+    };
     let styles = if context.chosen().is_some() {
         selected
     } else {
-        let focuses: Vec<String> = TEMPLATES.iter().map(|t| format!("{}: {}", t.id, t.focus())).collect();
-        format!("{COMMON_GUIDANCE}\nSummary style focuses:\n{}", focuses.join("\n"))
+        let focuses: Vec<String> = TEMPLATES
+            .iter()
+            .map(|t| format!("{}: {}", t.id, t.focus()))
+            .collect();
+        format!(
+            "{COMMON_GUIDANCE}\nSummary style focuses:\n{}",
+            focuses.join("\n")
+        )
     };
-    format!("{styles}\n{}\nPermitted type IDs: {}", recording_reading::GUIDANCE, context.guidance_ids())
+    format!(
+        "{styles}\n{}\nPermitted type IDs: {}",
+        recording_reading::GUIDANCE,
+        context.guidance_ids()
+    )
 }
 
 pub fn prompt(
@@ -46,18 +62,32 @@ pub fn prompt(
     owner_context: Option<&Value>,
 ) -> String {
     let guidance = guidance(piece, template_id, template_version);
-    let shape = if piece.recording.is_some() { format!("{SHAPE}{}", recording_reading::SHAPE) } else { SHAPE.to_owned() };
-    let mut text = format!("Capture completeness is not independently verified.\n{guidance}\n{shape}");
+    let shape = if piece.recording.is_some() {
+        format!("{SHAPE}{}", recording_reading::SHAPE)
+    } else {
+        SHAPE.to_owned()
+    };
+    let mut text =
+        format!("Capture completeness is not independently verified.\n{guidance}\n{shape}");
     if let Some(previous) = previous {
         text.push_str(
             "Update previousSummary with this piece of evidence. Return one complete summary covering all evidence so far, not only this piece. Keep earlier decisions, actions, questions and warnings unless this piece changes them, and keep their evidence references unchanged.\n",
         );
-        text.push_str(&format!("previousSummary (escaped JSON):\n{}\n", escape_data(previous)));
+        text.push_str(&format!(
+            "previousSummary (escaped JSON):\n{}\n",
+            escape_data(previous)
+        ));
     }
     if let Some(pack) = owner_context {
-        text.push_str(&format!("{OWNER_CONTEXT_GUIDANCE}ownerContext (escaped JSON):\n{}\n", escape_data(pack)));
+        text.push_str(&format!(
+            "{OWNER_CONTEXT_GUIDANCE}ownerContext (escaped JSON):\n{}\n",
+            escape_data(pack)
+        ));
     }
-    text.push_str(&format!("externalData (escaped JSON):\n{}", escape_data(piece)));
+    text.push_str(&format!(
+        "externalData (escaped JSON):\n{}",
+        escape_data(piece)
+    ));
     text
 }
 
@@ -88,13 +118,27 @@ pub fn shrink_earlier_evidence(previous: &Content) -> Option<Content> {
         changed = true;
         evidence[evidence.len() - 1..].to_vec()
     };
-    let decisions = previous.decisions.iter().map(|d| Decision { text: d.text.clone(), evidence: shrink(&d.evidence) }).collect();
+    let decisions = previous
+        .decisions
+        .iter()
+        .map(|d| Decision {
+            text: d.text.clone(),
+            evidence: shrink(&d.evidence),
+        })
+        .collect();
     let actions = previous
         .actions
         .iter()
-        .map(|a| Action { evidence: shrink(&a.evidence), ..a.clone() })
+        .map(|a| Action {
+            evidence: shrink(&a.evidence),
+            ..a.clone()
+        })
         .collect();
-    changed.then(|| Content { decisions, actions, ..previous.clone() })
+    changed.then(|| Content {
+        decisions,
+        actions,
+        ..previous.clone()
+    })
 }
 
 /// Cuts the longest text of the earlier summary by a fifth. None when nothing is long enough.
@@ -107,12 +151,38 @@ pub fn truncate_earlier_text(previous: &Content) -> Option<Content> {
         Action(usize),
     }
     let mut slots: Vec<(usize, Slot)> = vec![(len16(&previous.overview), Slot::Overview)];
-    slots.extend(previous.open_questions.iter().enumerate().map(|(i, q)| (len16(q), Slot::Question(i))));
-    slots.extend(previous.warnings.iter().enumerate().map(|(i, w)| (len16(w), Slot::Warning(i))));
-    slots.extend(previous.decisions.iter().enumerate().map(|(i, d)| (len16(&d.text), Slot::Decision(i))));
-    slots.extend(previous.actions.iter().enumerate().map(|(i, a)| (len16(&a.text), Slot::Action(i))));
+    slots.extend(
+        previous
+            .open_questions
+            .iter()
+            .enumerate()
+            .map(|(i, q)| (len16(q), Slot::Question(i))),
+    );
+    slots.extend(
+        previous
+            .warnings
+            .iter()
+            .enumerate()
+            .map(|(i, w)| (len16(w), Slot::Warning(i))),
+    );
+    slots.extend(
+        previous
+            .decisions
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (len16(&d.text), Slot::Decision(i))),
+    );
+    slots.extend(
+        previous
+            .actions
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (len16(&a.text), Slot::Action(i))),
+    );
     // `reduce` keeps the first of equal lengths, as the old code did.
-    let (length, slot) = slots.into_iter().reduce(|best, next| if next.0 > best.0 { next } else { best })?;
+    let (length, slot) = slots
+        .into_iter()
+        .reduce(|best, next| if next.0 > best.0 { next } else { best })?;
     if length <= MIN_CUT {
         return None;
     }
@@ -137,7 +207,10 @@ pub fn truncate_longest_text(piece: &Inputs) -> Option<Inputs> {
             longest_len = len16(&s.text);
         }
     }
-    if longest_len >= len16(&piece.personal_notes) && longest_len > MIN_CUT && !piece.segments.is_empty() {
+    if longest_len >= len16(&piece.personal_notes)
+        && longest_len > MIN_CUT
+        && !piece.segments.is_empty()
+    {
         let mut next = piece.clone();
         next.segments[longest].text = cut(&next.segments[longest].text);
         return Some(next);

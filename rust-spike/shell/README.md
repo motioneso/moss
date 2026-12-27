@@ -59,10 +59,18 @@ HTTPS origins and certificates, bind the intended interface, and enable sharing 
 
 ## Data
 
-Today still reads explicitly labelled sample data. With `--runner <runner-state-folder>`, chat
+Today's hero reads the signed-in person's own tasks, calendar events and briefings through the module routes, and its Wellness quick actions come from the Wellness package's Today screen. With `--runner <runner-state-folder>`, chat
 uses the Phase 3 runner for the signed-in account; otherwise it shows sample replies. The shell
 name comes from the signed-in person's database record. Every route and app file is wrapped by
 `moss-network`, and each actor gets separate shell/chat state.
+
+Packaged Linux installs ship `moss-runner`, `moss-tool-gateway` and `moss-confine`. The launcher's
+service starts the runner beside the server (`--instance <folder>`, state in `<folder>/runner`),
+restarts it with a growing delay when it exits, and passes `--runner` to the server. Before each
+chat message the server writes the owner's saved CLI agent and model into
+`<folder>/runner/accounts.json` (mode 0600, no credentials); the runner re-reads it on change.
+The agent's sign-in lives in `<folder>/runner/accounts/<id>/home`. Windows and macOS packages do not
+start a runner yet.
 
 ## Stage an unsigned Linux install
 

@@ -94,7 +94,13 @@ pub fn observe(row: &Value, outlook: Option<&Value>) -> Value {
             Value::Null => started,
             time => time,
         };
-        return item(state, attempt, iso(&health["lastCompleteAt"]), failures, label);
+        return item(
+            state,
+            attempt,
+            iso(&health["lastCompleteAt"]),
+            failures,
+            label,
+        );
     }
     let sync = text(row, "lastSyncStatus");
     let failed = sync == Some("failed");
@@ -108,7 +114,11 @@ pub fn observe(row: &Value, outlook: Option<&Value>) -> Value {
             Some(_) => "sync-failed",
         }
     };
-    let attempt = if started.is_null() { finished.clone() } else { started };
+    let attempt = if started.is_null() {
+        finished.clone()
+    } else {
+        started
+    };
     let good = if sync == Some("success") {
         finished
     } else if text(row, "previousStatus") == Some("success") {
@@ -116,8 +126,11 @@ pub fn observe(row: &Value, outlook: Option<&Value>) -> Value {
     } else {
         Value::Null
     };
-    let label = text(row, "errorLabel")
-        .or(if failed || status == "error" { Some("sync-error") } else { None });
+    let label = text(row, "errorLabel").or(if failed || status == "error" {
+        Some("sync-error")
+    } else {
+        None
+    });
     item(state, attempt, good, i64::from(failed), label)
 }
 
@@ -129,8 +142,8 @@ pub fn section(rows: &[Value], outlook: &Value, limit: i64) -> Value {
         .take(limit)
         .map(|row| {
             let id = row["id"].as_str().unwrap_or("");
-            let health = (row["providerId"] == OUTLOOK_PROVIDER)
-                .then(|| read_outlook(&outlook[id]));
+            let health =
+                (row["providerId"] == OUTLOOK_PROVIDER).then(|| read_outlook(&outlook[id]));
             observe(row, health.as_ref())
         })
         .collect();

@@ -26,18 +26,33 @@ pub struct Installed {
 
 pub fn install(f: &Fixture) -> Installed {
     f.rt.block_on(async {
-        let ready: bool = f.root.query_one("SELECT to_regnamespace('moss_queue') IS NOT NULL", &[]).await.unwrap().get(0);
+        let ready: bool = f
+            .root
+            .query_one("SELECT to_regnamespace('moss_queue') IS NOT NULL", &[])
+            .await
+            .unwrap()
+            .get(0);
         if !ready {
-            f.root.batch_execute(moss_platform_jobs::MIGRATION).await.unwrap();
-            f.root.batch_execute(moss_module_host::jobs::MIGRATION).await.unwrap();
+            f.root
+                .batch_execute(moss_platform_jobs::MIGRATION)
+                .await
+                .unwrap();
+            f.root
+                .batch_execute(moss_module_host::jobs::MIGRATION)
+                .await
+                .unwrap();
         }
     });
     // An earlier test in this database may have installed the package into a folder that is gone.
-    f.rt.block_on(f.root.execute("DELETE FROM moss_modules.catalog", &[])).unwrap();
+    f.rt.block_on(f.root.execute("DELETE FROM moss_modules.catalog", &[]))
+        .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let reg = tempfile::tempdir().unwrap();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let wasm = std::fs::read(std::env::var("SCRATCHPAD_COMPONENT_WASM").expect("Run modules/scratchpad/tools/check.sh")).unwrap();
+    let wasm = std::fs::read(
+        std::env::var("SCRATCHPAD_COMPONENT_WASM").expect("Run modules/scratchpad/tools/check.sh"),
+    )
+    .unwrap();
     let database = f.db.clone();
     let app = Application::open_extended_with(
         dir.path(),
@@ -54,16 +69,34 @@ pub fn install(f: &Fixture) -> Installed {
             browser_dir: None,
         },
         move |next| {
-            Ok(Arc::new(moss_scratchpad_host::ScratchpadPorts::new(database, next)?) as Arc<dyn moss_module_host::runtime::Ports>)
+            Ok(
+                Arc::new(moss_scratchpad_host::ScratchpadPorts::new(database, next)?)
+                    as Arc<dyn moss_module_host::runtime::Ports>,
+            )
         },
     )
     .unwrap();
-    let (key, publisher, artifact) =
-        super::registry::publish_as(reg.path(), &moss_scratchpad_host::package::pack(&root, &wasm).unwrap(), moss_scratchpad_host::package::manifest().unwrap(), "scratchpad");
+    let (key, publisher, artifact) = super::registry::publish_as(
+        reg.path(),
+        &moss_scratchpad_host::package::pack(&root, &wasm).unwrap(),
+        moss_scratchpad_host::package::manifest().unwrap(),
+        "scratchpad",
+    );
     let source = app
         .installer
-        .refresh(&f.access(f.a), Source::Folder(reg.path().join("scratchpad")), &key, &publisher, "scratchpad-test-registry")
+        .refresh(
+            &f.access(f.a),
+            Source::Folder(reg.path().join("scratchpad")),
+            &key,
+            &publisher,
+            "scratchpad-test-registry",
+        )
         .unwrap();
-    app.installer.install(&f.access(f.a), &source, &artifact, true).unwrap();
-    Installed { app, _folders: (dir, reg) }
+    app.installer
+        .install(&f.access(f.a), &source, &artifact, true)
+        .unwrap();
+    Installed {
+        app,
+        _folders: (dir, reg),
+    }
 }

@@ -49,11 +49,11 @@ pub fn export(host: &impl Host, p: &Value) -> Result<Value> {
             return Err(Error::new(400, "Invalid memory request"));
         }
     }
-    Ok(kv(host, "get", "memory.account", p.clone())?)
+    kv(host, "get", "memory.account", p.clone())
 }
 
 /// Removes every Memory row the signed-in person owns and returns how many each table lost.
 pub fn delete(host: &impl Host, p: &Value) -> Result<Value> {
     only(p, &[])?;
-    Ok(kv(host, "set", "memory.account", json!({}))?)
+    kv(host, "set", "memory.account", json!({}))
 }

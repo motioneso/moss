@@ -41,7 +41,12 @@ fn saved_source(fake: &Fake) {
 }
 
 fn titles(body: &serde_json::Value) -> Vec<String> {
-    body["rankedStories"].as_array().unwrap().iter().map(|row| row["title"].as_str().unwrap().to_owned()).collect()
+    body["rankedStories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["title"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 #[test]
@@ -53,9 +58,21 @@ fn canned_model_ranking_orders_the_page_and_stores_the_snapshot() {
         200,
         "application/rss+xml",
         &feed(&[
-            ("Alpha story", "https://daily.example.com/a", "Fri, 06 Nov 2026 09:00:00 GMT"),
-            ("Beta story", "https://daily.example.com/b", "Fri, 06 Nov 2026 10:00:00 GMT"),
-            ("Gamma story", "https://daily.example.com/c", "Fri, 06 Nov 2026 08:00:00 GMT"),
+            (
+                "Alpha story",
+                "https://daily.example.com/a",
+                "Fri, 06 Nov 2026 09:00:00 GMT",
+            ),
+            (
+                "Beta story",
+                "https://daily.example.com/b",
+                "Fri, 06 Nov 2026 10:00:00 GMT",
+            ),
+            (
+                "Gamma story",
+                "https://daily.example.com/c",
+                "Fri, 06 Nov 2026 08:00:00 GMT",
+            ),
         ]),
     );
     // The model puts Gamma first and drops Beta.
@@ -88,16 +105,35 @@ fn fallback_order_matches_the_old_fixed_order() {
         200,
         "application/rss+xml",
         &feed(&[
-            ("Older story", "https://daily.example.com/old", "Fri, 06 Nov 2026 08:00:00 GMT"),
-            ("Newer story", "https://daily.example.com/new", "Fri, 06 Nov 2026 10:00:00 GMT"),
-            ("Same time B", "https://daily.example.com/b", "Fri, 06 Nov 2026 09:00:00 GMT"),
-            ("Same time A", "https://daily.example.com/a", "Fri, 06 Nov 2026 09:00:00 GMT"),
+            (
+                "Older story",
+                "https://daily.example.com/old",
+                "Fri, 06 Nov 2026 08:00:00 GMT",
+            ),
+            (
+                "Newer story",
+                "https://daily.example.com/new",
+                "Fri, 06 Nov 2026 10:00:00 GMT",
+            ),
+            (
+                "Same time B",
+                "https://daily.example.com/b",
+                "Fri, 06 Nov 2026 09:00:00 GMT",
+            ),
+            (
+                "Same time A",
+                "https://daily.example.com/a",
+                "Fri, 06 Nov 2026 09:00:00 GMT",
+            ),
         ]),
     );
     // No model answer queued, so the model call fails and the fixed order applies.
     let (status, body) = overview(&fake);
     assert_eq!(status, 200);
-    assert_eq!(titles(&body), vec!["Newer story", "Same time A", "Same time B", "Older story"]);
+    assert_eq!(
+        titles(&body),
+        vec!["Newer story", "Same time A", "Same time B", "Older story"]
+    );
     assert_eq!(fake.model_calls(), 1);
 }
 
@@ -105,16 +141,36 @@ fn fallback_order_matches_the_old_fixed_order() {
 fn filters_drop_excluded_old_and_duplicate_stories() {
     let fake = Fake::new();
     saved_source(&fake);
-    fake.seed("app.news_source_exclusions", A, json!({"canonical_domain": "blocked.example.com"}));
+    fake.seed(
+        "app.news_source_exclusions",
+        A,
+        json!({"canonical_domain": "blocked.example.com"}),
+    );
     fake.page(
         FEED,
         200,
         "application/rss+xml",
         &feed(&[
-            ("Kept story", "https://daily.example.com/keep", "Fri, 06 Nov 2026 10:00:00 GMT"),
-            ("Kept story", "https://daily.example.com/dupe", "Fri, 06 Nov 2026 09:00:00 GMT"),
-            ("Ancient story", "https://daily.example.com/old", "Sat, 01 Aug 2026 09:00:00 GMT"),
-            ("Future story", "https://daily.example.com/future", "Sat, 07 Nov 2026 10:00:00 GMT"),
+            (
+                "Kept story",
+                "https://daily.example.com/keep",
+                "Fri, 06 Nov 2026 10:00:00 GMT",
+            ),
+            (
+                "Kept story",
+                "https://daily.example.com/dupe",
+                "Fri, 06 Nov 2026 09:00:00 GMT",
+            ),
+            (
+                "Ancient story",
+                "https://daily.example.com/old",
+                "Sat, 01 Aug 2026 09:00:00 GMT",
+            ),
+            (
+                "Future story",
+                "https://daily.example.com/future",
+                "Sat, 07 Nov 2026 10:00:00 GMT",
+            ),
         ]),
     );
     let (status, body) = overview(&fake);
@@ -130,7 +186,11 @@ fn another_person_gets_their_own_page() {
         FEED,
         200,
         "application/rss+xml",
-        &feed(&[("Alpha story", "https://daily.example.com/a", "Fri, 06 Nov 2026 09:00:00 GMT")]),
+        &feed(&[(
+            "Alpha story",
+            "https://daily.example.com/a",
+            "Fri, 06 Nov 2026 09:00:00 GMT",
+        )]),
     );
     let (status, body) = overview(&fake);
     assert_eq!(status, 200);
@@ -139,8 +199,18 @@ fn another_person_gets_their_own_page() {
     let (status, other) = overview(&fake);
     assert_eq!(status, 200);
     // B has no saved source, and the default catalog feeds are not in the fake pages.
-    assert!(other["rankedStories"].as_array().unwrap().iter().all(|row| row["title"] != json!("Alpha story")));
-    assert_eq!(fake.rows("app.news_compilation_snapshots").iter().filter(|row| row["owner_user_id"] == json!(A)).count(), 1);
+    assert!(other["rankedStories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["title"] != json!("Alpha story")));
+    assert_eq!(
+        fake.rows("app.news_compilation_snapshots")
+            .iter()
+            .filter(|row| row["owner_user_id"] == json!(A))
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -166,13 +236,20 @@ fn compile_of_three_hundred_candidates_stays_fast() {
     let ranked = order_ranked(
         filtered
             .iter()
-            .map(|candidate| Ranked { candidate: candidate.clone(), relevance: 0, preferred_boost: true })
+            .map(|candidate| Ranked {
+                candidate: candidate.clone(),
+                relevance: 0,
+                preferred_boost: true,
+            })
             .collect(),
     );
     let elapsed = started.elapsed();
     assert_eq!(ranked.len(), 300);
     // The measured budget for the filter and order step on this machine class.
-    assert!(elapsed.as_millis() < 500, "filter and order took {elapsed:?}");
+    assert!(
+        elapsed.as_millis() < 500,
+        "filter and order took {elapsed:?}"
+    );
 }
 
 #[test]
@@ -216,7 +293,10 @@ fn parsing_and_filtering_a_full_page_of_stories_stays_fast() {
             )
         })
         .collect();
-    let refs: Vec<(&str, &str, &str)> = items.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str())).collect();
+    let refs: Vec<(&str, &str, &str)> = items
+        .iter()
+        .map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str()))
+        .collect();
     let body = feed(&refs);
     let started = std::time::Instant::now();
     let parsed = moss_news_reader::parse_feed_xml(&body);
@@ -239,7 +319,11 @@ fn parsing_and_filtering_a_full_page_of_stories_stays_fast() {
         .collect();
     let filtered = apply_filters(candidates, &[], 1_794_000_000_000);
     assert_eq!(filtered.len(), 300);
-    assert!(started.elapsed().as_millis() < 500, "parse and filter took {:?}", started.elapsed());
+    assert!(
+        started.elapsed().as_millis() < 500,
+        "parse and filter took {:?}",
+        started.elapsed()
+    );
 }
 
 fn stale_snapshot(fake: &Fake) {
@@ -288,7 +372,11 @@ fn malformed_model_answers_fall_back() {
         FEED,
         200,
         "application/rss+xml",
-        &feed(&[("Only story", "https://daily.example.com/a", "Fri, 06 Nov 2026 09:00:00 GMT")]),
+        &feed(&[(
+            "Only story",
+            "https://daily.example.com/a",
+            "Fri, 06 Nov 2026 09:00:00 GMT",
+        )]),
     );
     fake.model_says("not json at all");
     let (status, body) = overview(&fake);

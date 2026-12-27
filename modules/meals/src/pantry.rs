@@ -91,12 +91,22 @@ pub enum Coverage {
     None,
 }
 
-pub fn coverage(name: &str, quantity: Option<f64>, unit: Option<&str>, stock: &[Stock]) -> Coverage {
-    let matches: Vec<&Stock> = stock.iter().filter(|s| names_match(&s.name, name)).collect();
+pub fn coverage(
+    name: &str,
+    quantity: Option<f64>,
+    unit: Option<&str>,
+    stock: &[Stock],
+) -> Coverage {
+    let matches: Vec<&Stock> = stock
+        .iter()
+        .filter(|s| names_match(&s.name, name))
+        .collect();
     if matches.is_empty() {
         return Coverage::None;
     }
-    let Some(need) = quantity else { return Coverage::Covered };
+    let Some(need) = quantity else {
+        return Coverage::Covered;
+    };
     if matches.iter().any(|s| s.quantity.is_none()) {
         return Coverage::Covered;
     }
@@ -152,11 +162,32 @@ mod tests {
 
     #[test]
     fn coverage_converts_and_reports_the_gap() {
-        let stock = |q: Option<f64>, u: &str| vec![Stock { name: "flour".into(), quantity: q, unit: Some(u.into()) }];
-        assert_eq!(coverage("Flour", Some(500.0), Some("g"), &stock(Some(1.0), "kg")), Coverage::Covered);
-        assert_eq!(coverage("flour", Some(500.0), Some("g"), &stock(Some(200.0), "g")), Coverage::Partial(300.0));
-        assert_eq!(coverage("flour", Some(500.0), Some("g"), &stock(Some(2.0), "cup")), Coverage::None);
-        assert_eq!(coverage("flour", Some(5.0), None, &stock(None, "g")), Coverage::Covered);
-        assert_eq!(coverage("salt", Some(1.0), None, &stock(None, "g")), Coverage::None);
+        let stock = |q: Option<f64>, u: &str| {
+            vec![Stock {
+                name: "flour".into(),
+                quantity: q,
+                unit: Some(u.into()),
+            }]
+        };
+        assert_eq!(
+            coverage("Flour", Some(500.0), Some("g"), &stock(Some(1.0), "kg")),
+            Coverage::Covered
+        );
+        assert_eq!(
+            coverage("flour", Some(500.0), Some("g"), &stock(Some(200.0), "g")),
+            Coverage::Partial(300.0)
+        );
+        assert_eq!(
+            coverage("flour", Some(500.0), Some("g"), &stock(Some(2.0), "cup")),
+            Coverage::None
+        );
+        assert_eq!(
+            coverage("flour", Some(5.0), None, &stock(None, "g")),
+            Coverage::Covered
+        );
+        assert_eq!(
+            coverage("salt", Some(1.0), None, &stock(None, "g")),
+            Coverage::None
+        );
     }
 }

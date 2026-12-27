@@ -1,5 +1,20 @@
 # Connectors package
 
+## 0.7.6
+
+- Live mail tools (`gmail.searchLive`, `gmail.getLiveMessage`) use whichever mail connection works, the app-password connection first, and skip a revoked or errored one. With no working connection they answer with a plain reason instead of a generic failure. The calendar live tool gives plain reasons too.
+- New `DELETE /accounts/:id` removes a connection, its sealed secret, its saved emails and calendar events and its saved settings. `GET /accounts/:id/removal-preview` counts what a delete would remove, for the confirmation on the Connections screen, by asking the Email and Calendar packages (needs Email 0.5.5 and Calendar 0.35.3). New migration 0376 lets the signed-in person delete only their own accounts.
+- An app-password mail search says it looked only at the newest 40 messages from the last 30 days. An errored connection is no longer called revoked or rejected. The Connections screen keeps Revoke on active rows next to Delete.
+
+## 0.7.5
+
+- Trigger `email.enqueueUnderstand` after Google and IMAP syncs whenever new mail is saved, requiring Email `>=0.5.4`.
+
+## 0.7.4
+
+- Add the public `listGrantedAccounts` call. It returns the ids of the caller's active accounts that have Email or Calendar switched on and hold the scope for it, so the proactive scan reads mail only from accounts that allow it. It reads only the caller's own accounts and returns no secrets.
+- A new host-only call (not offered to other modules) sends the notification digest by email through the first active Google account, else the first active IMAP account, and says plainly when no account can send.
+
 ## 0.7.3
 
 - Required modules are installed automatically after owner setup on a fresh native installation.

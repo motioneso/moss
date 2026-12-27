@@ -20,6 +20,8 @@ for (const name of ["package", "installed"]) {
       "--offline",
       "--manifest-path",
       "modules/backtrack/host/Cargo.toml",
+      "--features",
+      "package-tests",
       "--test",
       name,
       "--",

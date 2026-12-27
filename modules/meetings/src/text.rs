@@ -4,9 +4,22 @@
 fn js_space(c: char) -> bool {
     matches!(
         c,
-        '\u{9}' | '\u{a}' | '\u{b}' | '\u{c}' | '\u{d}' | '\u{20}' | '\u{a0}' | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+        '\u{9}'
+            | '\u{a}'
+            | '\u{b}'
+            | '\u{c}'
+            | '\u{d}'
+            | '\u{20}'
+            | '\u{a0}'
+            | '\u{1680}'
+            | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
     )
 }
 
@@ -16,9 +29,7 @@ pub fn js_trim(value: &str) -> &str {
 
 /// Meeting text rule: no NUL, at most `max_bytes` UTF-8 bytes, and non-blank when required.
 pub fn bounded(value: &str, max_bytes: usize, required: bool) -> bool {
-    !value.contains('\0')
-        && value.len() <= max_bytes
-        && !(required && js_trim(value).is_empty())
+    !value.contains('\0') && value.len() <= max_bytes && !(required && js_trim(value).is_empty())
 }
 
 pub fn is_uuid(value: &str) -> bool {
@@ -69,13 +80,19 @@ pub fn is_type_id(value: &str) -> bool {
     let b = value.as_bytes();
     (1..=64).contains(&b.len())
         && b[0].is_ascii_lowercase()
-        && b[1..].iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+        && b[1..]
+            .iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
 /// The old format check lets the zone offset drop its colon (`-0530`) or its minutes (`+02`).
 pub(crate) fn with_colon_offset(text: &str) -> String {
     let b = text.as_bytes();
-    let Some(at) = b.iter().rposition(|c| matches!(c, b'+' | b'-')).filter(|at| *at > 10) else {
+    let Some(at) = b
+        .iter()
+        .rposition(|c| matches!(c, b'+' | b'-'))
+        .filter(|at| *at > 10)
+    else {
         return text.to_owned();
     };
     let zone = &text[at + 1..];

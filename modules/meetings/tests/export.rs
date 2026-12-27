@@ -1,7 +1,7 @@
 //! Private exports of a summary version, against stand-ins for the stores and for Notes. The
 //! real-database behaviour is proved in the host crate tests.
-use moss_module_sdk::{Error, Host, Result, RouteRequest};
 use moss_meetings_module::export_render::render;
+use moss_module_sdk::{Error, Host, Result, RouteRequest};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -36,7 +36,10 @@ impl World {
         w
     }
     fn route(&self, method: &str, key: Option<&str>, version: i64) -> (u16, Value) {
-        let body = key.map_or(Value::Null, |k| json!({"requestKey": k, "artifactVersion": version}));
+        let body = key.map_or(
+            Value::Null,
+            |k| json!({"requestKey": k, "artifactVersion": version}),
+        );
         let request = RouteRequest {
             method: method.into(),
             path: "/records/:id/exports".into(),
@@ -52,7 +55,11 @@ impl World {
             return Err(Error::new("Notes service is unavailable"));
         }
         let args = &p["parameters"];
-        let key = format!("{}/v{}", args["sourceId"].as_str().unwrap(), args["version"]);
+        let key = format!(
+            "{}/v{}",
+            args["sourceId"].as_str().unwrap(),
+            args["version"]
+        );
         let content = args["content"].as_str().unwrap().to_owned();
         let reference = format!("notes/generated/{key}.md");
         let seen = self.copies.borrow().get(&key).cloned();
@@ -85,31 +92,55 @@ impl World {
         let version = p["version"].as_i64();
         match operation {
             "list" => {
-                let items: Vec<String> = self.receipts.borrow().iter().rev().map(|(_, (_, json))| json.clone()).collect();
+                let items: Vec<String> = self
+                    .receipts
+                    .borrow()
+                    .iter()
+                    .rev()
+                    .map(|(_, (_, json))| json.clone())
+                    .collect();
                 json!({"items": items})
             }
-            "request" => match self.requests.borrow().get(p["requestKey"].as_str().unwrap()) {
+            "request" => match self
+                .requests
+                .borrow()
+                .get(p["requestKey"].as_str().unwrap())
+            {
                 None => json!({"found": false}),
-                Some((v, result)) => json!({"found": true, "artifactVersion": v, "resultJson": result}),
+                Some((v, result)) => {
+                    json!({"found": true, "artifactVersion": v, "resultJson": result})
+                }
             },
             "receipt" => match self.receipts.borrow().get(&version.unwrap()) {
                 None => json!({"found": false}),
-                Some((hash, json)) => json!({"found": true, "contentHash": hash, "receiptJson": json}),
+                Some((hash, json)) => {
+                    json!({"found": true, "contentHash": hash, "receiptJson": json})
+                }
             },
             "intend" => {
                 self.receipts
                     .borrow_mut()
                     .entry(version.unwrap())
-                    .or_insert((p["contentHash"].as_str().unwrap().into(), p["receiptJson"].as_str().unwrap().into()));
+                    .or_insert((
+                        p["contentHash"].as_str().unwrap().into(),
+                        p["receiptJson"].as_str().unwrap().into(),
+                    ));
                 json!({})
             }
             "reserve" => {
-                self.requests.borrow_mut().entry(p["requestKey"].as_str().unwrap().into()).or_insert((version.unwrap(), None));
+                self.requests
+                    .borrow_mut()
+                    .entry(p["requestKey"].as_str().unwrap().into())
+                    .or_insert((version.unwrap(), None));
                 json!({})
             }
             "finish" => {
                 let json_text = p["receiptJson"].as_str().unwrap().to_owned();
-                self.receipts.borrow_mut().get_mut(&version.unwrap()).unwrap().1 = json_text.clone();
+                self.receipts
+                    .borrow_mut()
+                    .get_mut(&version.unwrap())
+                    .unwrap()
+                    .1 = json_text.clone();
                 let mut requests = self.requests.borrow_mut();
                 let entry = requests.get_mut(p["requestKey"].as_str().unwrap()).unwrap();
                 if entry.1.is_none() {
@@ -123,8 +154,16 @@ impl World {
 }
 
 impl Host for World {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
-        self.calls.borrow_mut().push(format!("{port}.{operation}.{resource}"));
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
+        self.calls
+            .borrow_mut()
+            .push(format!("{port}.{operation}.{resource}"));
         if port != "api" {
             self.seen.borrow_mut().push(parameters.to_string());
         }
@@ -132,10 +171,16 @@ impl Host for World {
             ("context", _) if operation == "read" => Ok(json!({"now": "2026-11-11T12:00:00.000Z"})),
             ("kv", "meetings.outputs") => match operation {
                 "lock" | "get" => Ok(json!({"found": true})),
-                "artifact" => Ok(match self.artifacts.borrow().get(&parameters["version"].as_i64().unwrap()) {
-                    Some(a) => json!({"artifactJson": a.to_string()}),
-                    None => json!({}),
-                }),
+                "artifact" => Ok(
+                    match self
+                        .artifacts
+                        .borrow()
+                        .get(&parameters["version"].as_i64().unwrap())
+                    {
+                        Some(a) => json!({"artifactJson": a.to_string()}),
+                        None => json!({}),
+                    },
+                ),
                 other => panic!("unexpected outputs operation {other}"),
             },
             ("kv", "meetings.exports") => Ok(self.exports(operation, &parameters)),
@@ -147,7 +192,10 @@ impl Host for World {
 
 #[test]
 fn rendering_matches_the_old_implementation_byte_for_byte() {
-    assert_eq!(render(&artifact()), include_str!("fixtures/export_expected.md"));
+    assert_eq!(
+        render(&artifact()),
+        include_str!("fixtures/export_expected.md")
+    );
 }
 
 #[test]
@@ -159,10 +207,16 @@ fn a_new_export_makes_one_private_copy_and_a_receipt() {
     assert_eq!(receipt["writeStatus"], "saved");
     assert_eq!(receipt["destination"], "private-vault");
     assert_eq!(receipt["audience"], "owner");
-    assert_eq!(receipt["noteReference"], format!("notes/generated/{M}/v3.md"));
+    assert_eq!(
+        receipt["noteReference"],
+        format!("notes/generated/{M}/v3.md")
+    );
     // Notes cannot index private copies yet, so the index is reported as delayed.
     assert_eq!(receipt["indexStatus"], "delayed");
-    assert_eq!(w.copies.borrow().get(&format!("{M}/v3")).unwrap(), include_str!("fixtures/export_expected.md"));
+    assert_eq!(
+        w.copies.borrow().get(&format!("{M}/v3")).unwrap(),
+        include_str!("fixtures/export_expected.md")
+    );
     let (status, listed) = w.route("GET", None, 0);
     assert_eq!(status, 200);
     assert_eq!(listed["receipts"].as_array().unwrap().len(), 1);
@@ -184,7 +238,10 @@ fn a_request_key_reused_for_another_version_conflicts() {
     w.artifacts.borrow_mut().insert(4, artifact());
     w.route("POST", Some(K1), 3);
     let (status, body) = w.route("POST", Some(K1), 4);
-    assert_eq!((status, body["code"].as_str()), (409, Some("meeting_export_request_conflict")));
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (409, Some("meeting_export_request_conflict"))
+    );
 }
 
 #[test]
@@ -201,10 +258,18 @@ fn a_second_request_for_a_finished_version_changes_nothing() {
 fn an_edited_copy_is_never_overwritten_and_reports_a_conflict() {
     let w = World::new();
     w.route("POST", Some(K1), 3);
-    w.copies.borrow_mut().insert(format!("{M}/v3"), "edited by the owner".into());
+    w.copies
+        .borrow_mut()
+        .insert(format!("{M}/v3"), "edited by the owner".into());
     let (status, body) = w.route("POST", Some(K2), 3);
-    assert_eq!((status, body["receipt"]["errorCode"].as_str()), (409, Some("meeting_vault_conflict")));
-    assert_eq!(w.copies.borrow().get(&format!("{M}/v3")).unwrap(), "edited by the owner");
+    assert_eq!(
+        (status, body["receipt"]["errorCode"].as_str()),
+        (409, Some("meeting_vault_conflict"))
+    );
+    assert_eq!(
+        w.copies.borrow().get(&format!("{M}/v3")).unwrap(),
+        "edited by the owner"
+    );
     assert_eq!(w.writes.get(), 1);
 }
 
@@ -214,7 +279,10 @@ fn a_copy_that_was_deleted_after_saving_is_not_recreated() {
     w.route("POST", Some(K1), 3);
     w.copies.borrow_mut().clear();
     let (status, body) = w.route("POST", Some(K2), 3);
-    assert_eq!((status, body["receipt"]["errorCode"].as_str()), (409, Some("meeting_vault_conflict")));
+    assert_eq!(
+        (status, body["receipt"]["errorCode"].as_str()),
+        (409, Some("meeting_vault_conflict"))
+    );
     assert!(w.copies.borrow().is_empty());
 }
 
@@ -245,7 +313,10 @@ fn a_lost_write_answer_is_recovered_by_looking_again() {
 fn a_missing_summary_version_is_not_found() {
     let w = World::new();
     let (status, body) = w.route("POST", Some(K1), 9);
-    assert_eq!((status, body["code"].as_str()), (404, Some("meeting_output_unavailable")));
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (404, Some("meeting_output_unavailable"))
+    );
     assert!(w.receipts.borrow().is_empty());
 }
 
@@ -267,5 +338,9 @@ fn meeting_text_goes_only_to_the_notes_copy() {
     // No store write, job call or receipt carries the text.
     assert!(w.seen.borrow().iter().all(|p| !p.contains(MARKER)));
     assert!(w.calls.borrow().iter().all(|c| !c.starts_with("jobs.")));
-    assert!(w.receipts.borrow().values().all(|(_, r)| !r.contains(MARKER)));
+    assert!(w
+        .receipts
+        .borrow()
+        .values()
+        .all(|(_, r)| !r.contains(MARKER)));
 }

@@ -29,14 +29,22 @@ fn unavailable() -> Response {
         "The module operation could not be read or saved",
     )
 }
-pub(crate) fn owned(admin: &Admin, access: &AccessContext, id: &str) -> Result<Record, Response> {
-    let record = Record::read(&admin.instance, id)
-        .map_err(|_| module_admin::say(StatusCode::NOT_FOUND, "Module operation not found"))?;
+pub(crate) fn owned(
+    admin: &Admin,
+    access: &AccessContext,
+    id: &str,
+) -> Result<Record, Box<Response>> {
+    let record = Record::read(&admin.instance, id).map_err(|_| {
+        Box::new(module_admin::say(
+            StatusCode::NOT_FOUND,
+            "Module operation not found",
+        ))
+    })?;
     if record.actor != access.actor_user_id().to_string() {
-        return Err(module_admin::say(
+        return Err(Box::new(module_admin::say(
             StatusCode::FORBIDDEN,
             "This review belongs to another administrator",
-        ));
+        )));
     }
     Ok(record)
 }
@@ -122,10 +130,44 @@ async fn catalog(
 }
 async fn review(
     State(admin): State<Arc<Admin>>,
+    Extension(slot): Extension<crate::modules::Slot>,
     Extension(access): Extension<AccessContext>,
     Json(pick): Json<ReviewModule>,
 ) -> Response {
+    if crate::module_bundled::names_cached_module(&admin.instance, &pick.source, &pick.module) {
+        return review_cached(admin, slot, access, pick).await;
+    }
     review_selected(admin, access, pick, false).await
+}
+/// A cached optional module on an install that has no registry configured.
+async fn review_cached(
+    admin: Arc<Admin>,
+    slot: crate::modules::Slot,
+    access: AccessContext,
+    pick: ReviewModule,
+) -> Response {
+    let _gate = admin.gate.lock().await;
+    if let Err(response) = module_admin::require_admin(&admin, &access).await {
+        return response;
+    }
+    let Some(host) = crate::modules::host(&slot) else {
+        return unavailable();
+    };
+    let instance = admin.instance.clone();
+    let actor = access.actor_user_id().to_string();
+    let result = tokio::task::spawn_blocking(move || {
+        let record = crate::module_bundled::review(&host, &access, &pick.module, actor)?;
+        record
+            .save(&instance)
+            .map_err(|_| "The review could not be saved".to_owned())?;
+        Ok::<_, String>(record)
+    })
+    .await;
+    match result {
+        Ok(Ok(record)) => Json(record.view).into_response(),
+        Ok(Err(reason)) => module_admin::say(StatusCode::UNPROCESSABLE_ENTITY, &reason),
+        Err(_) => unavailable(),
+    }
 }
 pub(crate) async fn review_selected(
     admin: Arc<Admin>,
@@ -227,8 +269,30 @@ async fn operation(
             }
             Json(record.view).into_response()
         }
-        Err(response) => response,
+        Err(response) => *response,
     }
+}
+/// Adds a finished install or update to the server log.
+async fn note_installed(admin: &Admin, access: &AccessContext, id: &str) {
+    let Ok(saved) = Record::read(&admin.instance, id) else {
+        return;
+    };
+    let Some(review) = saved.view.review.as_ref() else {
+        return;
+    };
+    let action = if review.previous.is_some() {
+        safety_core::server_log::MODULE_UPDATE
+    } else {
+        safety_core::server_log::MODULE_INSTALL
+    };
+    safety_core::server_log::note(
+        &admin.platform.app,
+        access,
+        action,
+        safety_core::server_log::Target::Module(&review.module),
+        serde_json::json!({ "name": review.name, "version": review.version }),
+    )
+    .await;
 }
 pub(crate) async fn execute(
     State(admin): State<Arc<Admin>>,
@@ -247,7 +311,7 @@ pub(crate) async fn execute(
     }
     let mut record = match owned(&admin, &access, &id) {
         Ok(record) => record,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if record.lifecycle.is_some() {
         crate::module_lifecycle::launch(admin, access, id);
@@ -262,7 +326,7 @@ pub(crate) async fn execute(
     }
     record = match owned(&admin, &access, &id) {
         Ok(record) => record,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if record.view.stage.terminal() {
         return (StatusCode::ACCEPTED, Json(record.view)).into_response();
@@ -299,13 +363,22 @@ pub(crate) async fn execute(
                     .review
                     .as_ref()
                     .ok_or_else(|| anyhow::anyhow!("Missing package review"))?;
+                if crate::module_bundled::is_binding(&saved.source_binding) {
+                    anyhow::ensure!(
+                        saved.source_binding == crate::module_bundled::binding(&review.digest),
+                        "Source changed"
+                    );
+                    module_admin::run_bundled(&instance, &task_id, &review.module, &actor)
+                        .map_err(anyhow::Error::msg)?;
+                    return Ok(());
+                }
                 let source = module_sources::select(&instance, Some(&review.source))?;
                 anyhow::ensure!(source.binding()? == saved.source_binding, "Source changed");
                 module_admin::run_json(
                     &instance,
                     &source,
                     &["--operation".into(), task_id],
-                    &[review.module.clone()],
+                    std::slice::from_ref(&review.module),
                     &actor,
                 )
                 .map_err(anyhow::Error::msg)?;
@@ -317,6 +390,9 @@ pub(crate) async fn execute(
                 _ => Err("Package verification or installation failed; review this module again"),
             }
         };
+        if result.is_ok() {
+            note_installed(&admin, &access, &id).await;
+        }
         if let Err(message) = result {
             if let Ok(file) = module_operation::operation_lock(&admin.instance, &id) {
                 if file.try_lock().is_ok() {

@@ -315,7 +315,10 @@ fn phase6_install_requests() {
         .iter()
         .map(|n| {
             assert_eq!(n["title"], "Module install request");
-            assert_eq!(n["href"], "/settings/modules", "links to the pending requests screen");
+            assert_eq!(
+                n["href"], "/settings/modules",
+                "links to the pending requests screen"
+            );
             n["body"].as_str().unwrap().to_string()
         })
         .collect();
@@ -649,9 +652,21 @@ fn phase6_install_requests() {
     assert_eq!(duplicate.1["status"], "succeeded");
     assert_eq!(notices(), before_notices);
     // An administrator's own request files no notice.
-    let own = api(Method::POST, "/api/modules/requests", Some(json!({"module":"sample.counter","source":"sample-registry"})), Some(&cookie));
+    let own = api(
+        Method::POST,
+        "/api/modules/requests",
+        Some(json!({"module":"sample.counter","source":"sample-registry"})),
+        Some(&cookie),
+    );
     assert_eq!(own.0, 200, "{}", own.1);
-    assert_eq!(own.1["notice"], "none", "no notice for an admin's own request");
-    assert_eq!(notices(), before_notices, "admin's own request notifies nobody");
+    assert_eq!(
+        own.1["notice"], "none",
+        "no notice for an admin's own request"
+    );
+    assert_eq!(
+        notices(),
+        before_notices,
+        "admin's own request notifies nobody"
+    );
     println!("admin reviewed approval, stale-byte refusal, fresh-review retry and real module route: passed");
 }

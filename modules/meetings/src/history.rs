@@ -8,7 +8,13 @@ use moss_module_sdk::{Host, Response, Result, RouteRequest};
 use serde_json::{json, Map, Value};
 
 pub const HISTORY: &str = "meetings.history";
-const FILTERS: [&str; 5] = ["all", "transcript", "needs-review", "exported", "notes-only"];
+const FILTERS: [&str; 5] = [
+    "all",
+    "transcript",
+    "needs-review",
+    "exported",
+    "notes-only",
+];
 const IMPORT_MAX_MS: f64 = 7_200_000.0;
 
 fn code(status: u16, code: &str) -> Response {
@@ -25,7 +31,9 @@ fn type_id(value: &str) -> bool {
     let b = value.as_bytes();
     (1..=64).contains(&b.len())
         && b[0].is_ascii_lowercase()
-        && b[1..].iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+        && b[1..]
+            .iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
 /// A search body the old route accepted. `None` is any shape it refused.
@@ -39,7 +47,10 @@ struct Search {
 
 fn parse(body: &Value) -> Option<Search> {
     let object: &Map<String, Value> = body.as_object()?;
-    if object.keys().any(|k| !["query", "filter", "limit", "before", "typeId"].contains(&k.as_str())) {
+    if object
+        .keys()
+        .any(|k| !["query", "filter", "limit", "before", "typeId"].contains(&k.as_str()))
+    {
         return None;
     }
     let query = match object.get("query") {
@@ -86,10 +97,17 @@ fn parse(body: &Value) -> Option<Search> {
 }
 
 fn text(row: &Value, key: &str) -> Option<String> {
-    row[key].as_str().filter(|s| !s.is_empty()).map(str::to_owned)
+    row[key]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 fn when(row: &Value, key: &str) -> Result<Option<String>> {
-    if row[key].is_null() { Ok(None) } else { iso(&row[key]).map(Some) }
+    if row[key].is_null() {
+        Ok(None)
+    } else {
+        iso(&row[key]).map(Some)
+    }
 }
 fn count(row: &Value, key: &str) -> Value {
     row[key].clone()
@@ -97,7 +115,9 @@ fn count(row: &Value, key: &str) -> Value {
 
 /// A stored import duration counts only as a whole number from 0 to two hours.
 fn import_duration(row: &Value) -> Value {
-    let parsed: Option<Value> = row["import_metadata_json"].as_str().and_then(|s| serde_json::from_str(s).ok());
+    let parsed: Option<Value> = row["import_metadata_json"]
+        .as_str()
+        .and_then(|s| serde_json::from_str(s).ok());
     parsed
         .and_then(|v| v["durationMs"].as_f64())
         .filter(|d| d.fract() == 0.0 && (0.0..=IMPORT_MAX_MS).contains(d))
@@ -128,7 +148,10 @@ fn item(row: &Value) -> Result<Value> {
     }
     let segments = row["segment_count"].as_i64().unwrap_or(0);
     let version = &row["output_version"];
-    let generation = match (row["generation_status"].as_str(), when(row, "generation_expires_at")?) {
+    let generation = match (
+        row["generation_status"].as_str(),
+        when(row, "generation_expires_at")?,
+    ) {
         (Some(status), Some(at)) => json!({"status": status, "expiresAt": at}),
         _ => Value::Null,
     };
@@ -178,7 +201,10 @@ fn version_of(row: &Value) -> Option<Value> {
 
 /// Runs one host read. `None` means the host refused or failed, which the old route called unavailable.
 fn fetch<H: Host + ?Sized>(host: &H, id: Option<&str>, s: &Search) -> Option<Value> {
-    let before = s.before.as_ref().map(|(id, at)| json!({"id": id, "dateAt": at}));
+    let before = s
+        .before
+        .as_ref()
+        .map(|(id, at)| json!({"id": id, "dateAt": at}));
     host.call(
         "kv",
         "get",
@@ -189,12 +215,18 @@ fn fetch<H: Host + ?Sized>(host: &H, id: Option<&str>, s: &Search) -> Option<Val
 }
 
 pub fn search<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
-    let Some(s) = parse(&request.body) else { return Ok(invalid()) };
-    let Some(reply) = fetch(host, None, &s) else { return Ok(unavailable()) };
+    let Some(s) = parse(&request.body) else {
+        return Ok(invalid());
+    };
+    let Some(reply) = fetch(host, None, &s) else {
+        return Ok(unavailable());
+    };
     if reply["tooManyTerms"] == json!(true) {
         return Ok(invalid());
     }
-    let Some(rows) = reply["rows"].as_array() else { return Ok(unavailable()) };
+    let Some(rows) = reply["rows"].as_array() else {
+        return Ok(unavailable());
+    };
     let limit = s.limit as usize;
     let mut meetings = Vec::with_capacity(limit.min(rows.len()));
     for row in rows.iter().take(limit) {
@@ -207,7 +239,10 @@ pub fn search<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
         (true, Some(last)) => json!({"id": last["id"], "dateAt": last["date"]["at"]}),
         _ => Value::Null,
     };
-    Ok(Response::new(200, json!({"meetings": meetings, "nextCursor": next})))
+    Ok(Response::new(
+        200,
+        json!({"meetings": meetings, "nextCursor": next}),
+    ))
 }
 
 pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
@@ -215,8 +250,16 @@ pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Respons
         Some(id) if request.params.len() == 1 && is_uuid(id) => id.clone(),
         _ => return Ok(invalid()),
     };
-    let s = Search { query: String::new(), filter: "all".into(), limit: 1, before: None, type_id: None };
-    let Some(reply) = fetch(host, Some(&id), &s) else { return Ok(unavailable()) };
+    let s = Search {
+        query: String::new(),
+        filter: "all".into(),
+        limit: 1,
+        before: None,
+        type_id: None,
+    };
+    let Some(reply) = fetch(host, Some(&id), &s) else {
+        return Ok(unavailable());
+    };
     match reply["rows"].as_array().and_then(|rows| rows.first()) {
         None => Ok(code(404, "meeting_not_found")),
         Some(row) => match item(row) {

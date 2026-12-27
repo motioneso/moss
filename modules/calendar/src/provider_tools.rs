@@ -1,4 +1,5 @@
-//! `calendar.createEvent`, `calendar.deleteEvent` and `calendar.rescheduleEvent`.
+//! `calendar.createEvent`, `calendar.deleteEvent`, `calendar.rescheduleEvent`,
+//! `calendar.respondInvite`, and `calendar.findFreeTime`.
 //!
 //! The guest validates input, resolves the requested window in the saved account timezone and
 //! shapes the result. Every provider effect goes through the public Connectors interface, so a
@@ -107,6 +108,26 @@ pub fn resolve_window(input: &Value, now: DateTime<Utc>, saved_zone: &str) -> Re
     if let Some(start) = text("start").filter(|s| !s.is_empty()) {
         let start = parse_instant(start)
             .ok_or_else(|| invalid("start must be a valid RFC3339 datetime"))?;
+        if let Some(end_text) = text("end").filter(|s| !s.is_empty()) {
+            let end = parse_instant(end_text)
+                .ok_or_else(|| invalid("end must be a valid RFC3339 datetime"))?;
+            if end <= start {
+                return Err(invalid("end must be after start"));
+            }
+            let span = (end - start).num_minutes();
+            if span < MIN_DURATION {
+                return Err(invalid("Event must be at least 15 minutes long"));
+            }
+            if span > MAX_DURATION {
+                return Err(invalid("Event cannot be longer than 480 minutes"));
+            }
+            return Ok(Window {
+                start,
+                end,
+                duration_minutes: span,
+                title,
+            });
+        }
         let end = start + Duration::minutes(duration_minutes);
         return Ok(Window {
             start,
@@ -158,22 +179,55 @@ fn band_window<Z: TimeZone>(
     Some((wall_clock(zone, day, from)?, wall_clock(zone, day, to)?))
 }
 
+fn optional_text(input: &Value, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(text) = input.get(*key).and_then(Value::as_str) {
+            let trimmed = trim(text);
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
 pub fn create(host: &impl Host, input: &Value) -> Result<Value> {
     if !input.is_object() {
         return Err(invalid("Invalid calendar event request"));
     }
     let (now, zone) = clock_and_zone(host)?;
     let window = resolve_window(input, now, &zone)?;
-    let reply = Client(host).api(
-        "connectors",
-        "createCalendarEvent",
-        json!({
-            "windowStart": iso(window.start),
-            "windowEnd": iso(window.end),
-            "durationMinutes": window.duration_minutes,
-            "title": window.title,
-        }),
-    )?;
+    let mut params = json!({
+        "windowStart": iso(window.start),
+        "windowEnd": iso(window.end),
+        "durationMinutes": window.duration_minutes,
+        "title": window.title,
+    });
+    if let Some(loc) = optional_text(input, &["where", "location"]) {
+        params["location"] = json!(loc);
+    }
+    if let Some(notes) = optional_text(input, &["notes", "description"]) {
+        params["description"] = json!(notes);
+    }
+    if let Some(guests) = input.get("guests").filter(|v| !v.is_null()) {
+        let list = guests
+            .as_array()
+            .ok_or_else(|| invalid("guests must be a list of email addresses"))?;
+        let emails: Vec<String> = list
+            .iter()
+            .map(|item| {
+                item.as_str()
+                    .map(trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .ok_or_else(|| invalid("guests must be valid email addresses"))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if !emails.is_empty() {
+            params["guests"] = json!(emails);
+        }
+    }
+    let reply = Client(host).api("connectors", "createCalendarEvent", params)?;
     Ok(json!({"data": reply}))
 }
 
@@ -200,20 +254,139 @@ pub fn delete(host: &impl Host, input: &Value) -> Result<Value> {
 
 pub fn reschedule(host: &impl Host, input: &Value) -> Result<Value> {
     let text = |key: &str| input.get(key).and_then(Value::as_str);
-    let reference = text("eventRef").filter(|r| !r.is_empty());
-    let start = text("newStart").and_then(parse_instant);
-    let end = text("newEnd").and_then(parse_instant);
-    let (Some(reference), Some(start), Some(end)) = (reference, start, end) else {
+    let Some(reference) = text("eventRef").filter(|r| !r.is_empty()) else {
         return Ok(json!({"data":{
             "ok": false,
             "reason": "not_found",
             "message": "eventRef, newStart and newEnd are required"
         }}));
     };
+    let has_time = input.get("newStart").is_some_and(|v| !v.is_null())
+        || input.get("newEnd").is_some_and(|v| !v.is_null());
+    let times = if has_time {
+        let (Some(start), Some(end)) = (
+            text("newStart").and_then(parse_instant),
+            text("newEnd").and_then(parse_instant),
+        ) else {
+            return Ok(json!({"data":{
+                "ok": false,
+                "reason": "not_found",
+                "message": "eventRef, newStart and newEnd are required"
+            }}));
+        };
+        Some((start, end))
+    } else {
+        None
+    };
+    let title = optional_text(input, &["title"]);
+    let location = optional_text(input, &["where", "location"]);
+    let notes = optional_text(input, &["notes", "description"]);
+    if times.is_none() && title.is_none() && location.is_none() && notes.is_none() {
+        return Ok(json!({"data":{
+            "ok": false,
+            "reason": "not_found",
+            "message": "eventRef, newStart and newEnd are required"
+        }}));
+    }
+    let mut params = json!({"eventRef": reference, "allowGuests": true});
+    if let Some((start, end)) = times {
+        params["newStart"] = json!(iso(start));
+        params["newEnd"] = json!(iso(end));
+    }
+    if let Some(title) = title {
+        params["title"] = json!(title);
+    }
+    if let Some(location) = location {
+        params["location"] = json!(location);
+    }
+    if let Some(notes) = notes {
+        params["description"] = json!(notes);
+    }
+    let reply = Client(host).api("connectors", "rescheduleCalendarEvent", params)?;
+    Ok(json!({"data": reply}))
+}
+
+pub fn respond_invite(host: &impl Host, input: &Value) -> Result<Value> {
+    let reference = input
+        .get("eventRef")
+        .and_then(Value::as_str)
+        .filter(|r| !r.is_empty());
+    let response = input
+        .get("response")
+        .and_then(Value::as_str)
+        .filter(|r| matches!(*r, "accepted" | "declined" | "tentative"));
+    let (Some(reference), Some(response)) = (reference, response) else {
+        return Ok(json!({"data":{
+            "ok": false,
+            "reason": "invalid_input",
+            "message": "eventRef and response (accepted, declined or tentative) are required"
+        }}));
+    };
     let reply = Client(host).api(
         "connectors",
-        "rescheduleCalendarEvent",
-        json!({"eventRef": reference, "newStart": iso(start), "newEnd": iso(end)}),
+        "respondCalendarInvite",
+        json!({"eventRef": reference, "response": response}),
+    )?;
+    Ok(json!({"data": reply}))
+}
+
+pub fn find_free_time(host: &impl Host, input: &Value) -> Result<Value> {
+    if !input.is_object() {
+        return Err(invalid("Invalid free-time request"));
+    }
+    let text = |key: &str| input.get(key).and_then(Value::as_str);
+    let duration = input
+        .get("durationMinutes")
+        .and_then(Value::as_f64)
+        .filter(|n| n.is_finite())
+        .map(|n| (n.trunc() as i64).clamp(MIN_DURATION, MAX_DURATION))
+        .unwrap_or(30);
+    let (start, end) = if let (Some(s), Some(e)) = (
+        text("start").filter(|s| !s.is_empty()),
+        text("end").filter(|s| !s.is_empty()),
+    ) {
+        let start =
+            parse_instant(s).ok_or_else(|| invalid("start must be a valid RFC3339 datetime"))?;
+        let end =
+            parse_instant(e).ok_or_else(|| invalid("end must be a valid RFC3339 datetime"))?;
+        if end <= start {
+            return Err(invalid("end must be after start"));
+        }
+        (start, end)
+    } else {
+        let (now, saved_zone) = clock_and_zone(host)?;
+        let date = match text("date") {
+            Some(date) => Some(parse_date(date).ok_or_else(|| {
+                if date.len() == 10 && date.bytes().filter(u8::is_ascii_digit).count() == 8 {
+                    invalid("date is not a valid calendar date")
+                } else {
+                    invalid("date must be in yyyy-mm-dd format")
+                }
+            })?),
+            None => None,
+        };
+        let (from, to) = match text("partOfDay") {
+            Some(part) => band(part)
+                .ok_or_else(|| invalid("partOfDay must be morning, afternoon or evening"))?,
+            None => (9, 17),
+        };
+        let zone = resolve_zone(&saved_zone)
+            .ok_or_else(|| Error::new(503, "Calendar timezone is unavailable"))?;
+        let unreadable = || invalid("date is not a valid calendar date");
+        match &zone {
+            Zone::Named(z) => band_window(z, date, now, from, to),
+            Zone::Fixed(z) => band_window(z, date, now, from, to),
+        }
+        .ok_or_else(unreadable)?
+    };
+    let reply = Client(host).api(
+        "connectors",
+        "findCalendarFreeTime",
+        json!({
+            "windowStart": iso(start),
+            "windowEnd": iso(end),
+            "durationMinutes": duration,
+        }),
     )?;
     Ok(json!({"data": reply}))
 }

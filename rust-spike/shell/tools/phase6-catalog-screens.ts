@@ -2,14 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  writeFileSync
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -247,7 +240,12 @@ try {
     await page.goto(`${origin}/today`);
     if (width === 390)
       await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-    await page.getByRole("link", { name: "Modules", exact: true }).click();
+    await page.getByRole("button", { name: /^Account menu/ }).click();
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Settings", exact: true })
+      .getByRole("link", { name: "Modules", exact: true })
+      .click();
     await expect(page.getByRole("heading", { name: "Modules", exact: true })).toBeVisible({
       timeout: 60_000
     });
@@ -348,7 +346,7 @@ try {
     console.log(
       `PASS ${role} ${width}: shell navigation, filters/no-results, own switch reload, screenshot paging, settings cog, overflow`
     );
-    // Slow the real transport, then remove real source configuration for the error path.
+    // Slow the real transport, then corrupt real source configuration for the error path.
     const cdp = await context.newCDPSession(page);
     await cdp.send("Network.enable");
     await cdp.send("Network.emulateNetworkConditions", {
@@ -369,7 +367,8 @@ try {
       uploadThroughput: -1
     });
     const config = join(instance, "registry.json");
-    renameSync(config, config + ".held");
+    const held = readFileSync(config);
+    writeFileSync(config, "not json");
     try {
       await page.goto(`${origin}/settings/modules`);
       await expect(
@@ -382,7 +381,7 @@ try {
       ).toBeVisible();
       await page.screenshot({ path: join(out, `${role}-${width}-error.png`), fullPage: true });
     } finally {
-      renameSync(config + ".held", config);
+      writeFileSync(config, held);
     }
     await cdp.send("Network.emulateNetworkConditions", {
       offline: true,

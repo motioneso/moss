@@ -22,12 +22,20 @@ pub(crate) fn source_kind(p: &Value) -> Result<&str> {
 }
 
 pub(crate) fn sha256_hex(text: &str) -> String {
-    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Same signature the old chat code made: sha256 of `category::normalized content`.
 pub(crate) fn fact_signature(category: &str, content: &str) -> String {
-    let normalized = content.trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+    let normalized = content
+        .trim()
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     sha256_hex(&format!("{category}::{normalized}"))
 }
 
@@ -80,6 +88,37 @@ pub async fn list_recent_chunks(cx: &DataContext, p: &Value) -> Result<Value> {
     let rows = cx.db().query(&sql, &[&kind, &limit]).await?;
     let chunks: Vec<Value> = rows.iter().map(|r| r.get("chunk")).collect();
     Ok(json!({ "chunks": chunks }))
+}
+
+/// Files indexed since a moment, newest first, each with its first few chunks in line order. The
+/// Notes source of the proactive scan reads this.
+pub async fn list_recent_files(cx: &DataContext, p: &Value) -> Result<Value> {
+    let limit = p["limit"].as_i64().unwrap_or(50).clamp(1, 100);
+    let per_file = p["chunksPerFile"].as_i64().unwrap_or(5).clamp(1, 20);
+    let since = p["since"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Missing since"))?;
+    let kind = source_kind(p)?;
+    let sql = format!(
+        "SELECT jsonb_build_object('sourcePath', fi.source_path, 'ingestedAt', {ingested},
+           'chunks', COALESCE((SELECT jsonb_agg(jsonb_build_object('text', x.text, 'lineStart', x.line_start)
+                                                ORDER BY x.line_start)
+                                 FROM (SELECT c.text, c.line_start FROM app.memory_chunks c
+                                        WHERE c.owner_user_id = app.current_actor_user_id()
+                                          AND c.source_kind = fi.source_kind AND c.source_path = fi.source_path
+                                        ORDER BY c.line_start ASC LIMIT $4) x), '[]'::jsonb))
+         FROM app.memory_file_index fi
+         WHERE fi.owner_user_id = app.current_actor_user_id() AND fi.source_kind = $1
+           AND fi.ingested_at >= $2::text::timestamptz
+         ORDER BY fi.ingested_at DESC LIMIT $3",
+        ingested = store::iso("fi.ingested_at")
+    );
+    let rows = cx
+        .db()
+        .query(&sql, &[&kind, &since, &limit, &per_file])
+        .await?;
+    let files: Vec<Value> = rows.iter().map(|r| r.get(0)).collect();
+    Ok(json!({ "files": files }))
 }
 
 /// One chunk with its vector already made by the host.
@@ -288,7 +327,9 @@ pub async fn run(cx: &DataContext, name: &str, p: &Value) -> Result<Value> {
         }
         "updateFactImportance" => {
             let id = uuid(p, "id")?;
-            let importance = p["importance"].as_f64().ok_or_else(|| anyhow!("Missing importance"))?;
+            let importance = p["importance"]
+                .as_f64()
+                .ok_or_else(|| anyhow!("Missing importance"))?;
             let n = db
                 .execute(
                     "UPDATE app.chat_memory_facts SET importance = $2::float8::numeric, updated_at = now()
@@ -308,7 +349,9 @@ pub async fn run(cx: &DataContext, name: &str, p: &Value) -> Result<Value> {
                     &[&id],
                 )
                 .await?;
-            let Some(row) = row else { return Ok(json!({"done": false})) };
+            let Some(row) = row else {
+                return Ok(json!({"done": false}));
+            };
             let (category, content): (String, String) = (row.get(0), row.get(1));
             let signature = fact_signature(&category, &content);
             db.execute(
@@ -371,7 +414,9 @@ pub async fn run(cx: &DataContext, name: &str, p: &Value) -> Result<Value> {
                     &[&limit, &offset],
                 )
                 .await?;
-            Ok(json!({"corrections": rows.iter().map(|r| r.get::<_, Value>("c")).collect::<Vec<_>>()}))
+            Ok(
+                json!({"corrections": rows.iter().map(|r| r.get::<_, Value>("c")).collect::<Vec<_>>()}),
+            )
         }
         "createEpisode" => {
             let row = db
@@ -399,7 +444,10 @@ pub async fn run(cx: &DataContext, name: &str, p: &Value) -> Result<Value> {
                 Some(n) if n.is_finite() => n.clamp(0.0, 1.0),
                 _ => 0.0,
             };
-            let (confidence, importance) = (clamp(p["confidence"].as_f64()), clamp(p["importance"].as_f64()));
+            let (confidence, importance) = (
+                clamp(p["confidence"].as_f64()),
+                clamp(p["importance"].as_f64()),
+            );
             let row = db
                 .query_one(
                     &format!(

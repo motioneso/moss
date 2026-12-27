@@ -48,9 +48,19 @@ impl Generate {
 struct Router<'a, H: ?Sized>(&'a H);
 impl<H: Host + ?Sized> Model for Router<'_, H> {
     fn generate(&self, prompt: &str) -> std::result::Result<String, ModelFail> {
-        match self.0.call("ai", "generate", "summarization", json!({"prompt": prompt, "maxOutputTokens": MAX_OUTPUT_TOKENS})) {
-            Ok(reply) => reply["text"].as_str().map(str::to_owned).ok_or(ModelFail::Failed),
-            Err(error) if error.to_string().to_lowercase().contains("deadline") => Err(ModelFail::TimedOut),
+        match self.0.call(
+            "ai",
+            "generate",
+            "summarization",
+            json!({"prompt": prompt, "maxOutputTokens": MAX_OUTPUT_TOKENS}),
+        ) {
+            Ok(reply) => reply["text"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or(ModelFail::Failed),
+            Err(error) if error.to_string().to_lowercase().contains("deadline") => {
+                Err(ModelFail::TimedOut)
+            }
             Err(_) => Err(ModelFail::Failed),
         }
     }
@@ -77,7 +87,13 @@ fn finish<H: Host + ?Sized>(host: &H, meeting: &str, key: &str, result: &Value) 
     Ok(())
 }
 
-fn reserve<H: Host + ?Sized>(host: &H, meeting: &str, key: &str, encoded: &Value, ttl: Option<i64>) -> Result<()> {
+fn reserve<H: Host + ?Sized>(
+    host: &H,
+    meeting: &str,
+    key: &str,
+    encoded: &Value,
+    ttl: Option<i64>,
+) -> Result<()> {
     outputs::call(
         host,
         "reserve",
@@ -150,16 +166,28 @@ fn conflict(version: i64, now: Option<&Current>) -> Answer {
         versions["notesRevision"] = json!(now.notes_revision);
         versions["transcriptRevision"] = json!(now.transcript_revision);
     }
-    (409, json!({"code": "meeting_output_version_conflict", "currentVersions": versions}))
+    (
+        409,
+        json!({"code": "meeting_output_version_conflict", "currentVersions": versions}),
+    )
 }
 
 /// Looks up an earlier attempt under this key. `Some` is the answer to give instead of a new run.
-fn earlier<H: Host + ?Sized>(host: &H, meeting: &str, key: &str, encoded: &Value) -> Result<Option<Answer>> {
+fn earlier<H: Host + ?Sized>(
+    host: &H,
+    meeting: &str,
+    key: &str,
+    encoded: &Value,
+) -> Result<Option<Answer>> {
     let found = outputs::call(host, "request", meeting, json!({"requestKey": key}))?;
     if found["found"] != true {
         return Ok(None);
     }
-    let same = found["inputJson"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()).as_ref() == Some(encoded);
+    let same = found["inputJson"]
+        .as_str()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .as_ref()
+        == Some(encoded);
     if !same {
         return Ok(Some(refuse(409, "meeting_output_request_conflict")));
     }
@@ -200,7 +228,10 @@ pub fn generate<H: Host + ?Sized>(host: &H, meeting: &str, input: &Generate) -> 
         return Ok(refuse(409, "meeting_output_busy"));
     }
     let head = outputs::head(host, meeting)?;
-    let head_version = head.as_ref().and_then(|h| h["version"].as_i64()).unwrap_or(0);
+    let head_version = head
+        .as_ref()
+        .and_then(|h| h["version"].as_i64())
+        .unwrap_or(0);
     if head_version != input.expected_output_version
         || now.notes_revision != input.expected_notes_revision
         || now.transcript_revision != input.expected_transcript_revision
@@ -212,7 +243,13 @@ pub fn generate<H: Host + ?Sized>(host: &H, meeting: &str, input: &Generate) -> 
     }
     let key = input.request_key.as_str();
     let pack = owner_pack(host, &now);
-    let generated = output_run::generate(&Router(host), &now.inputs, chosen.id, chosen.version, pack.as_ref());
+    let generated = output_run::generate(
+        &Router(host),
+        &now.inputs,
+        chosen.id,
+        chosen.version,
+        pack.as_ref(),
+    );
     let generated = match generated {
         Err(error) if error.bad_request => return Ok(refuse(400, &error.code)),
         other => other,
@@ -223,7 +260,11 @@ pub fn generate<H: Host + ?Sized>(host: &H, meeting: &str, input: &Generate) -> 
         Ok(done) => store_generated(host, meeting, input, &now, done.content, done.model_route)?,
     };
     finish(host, meeting, key, &outcome)?;
-    let status = if outcome["status"] == "failed" { 422 } else { 200 };
+    let status = if outcome["status"] == "failed" {
+        422
+    } else {
+        200
+    };
     Ok((status, outcome))
 }
 
@@ -231,9 +272,18 @@ pub fn generate<H: Host + ?Sized>(host: &H, meeting: &str, input: &Generate) -> 
 /// pack with nothing in it is left out.
 fn owner_pack<H: Host + ?Sized>(host: &H, now: &Current) -> Option<Value> {
     let recording = now.inputs.recording.as_ref()?;
-    let texts: Vec<&str> = now.inputs.segments.iter().map(|s| s.text.as_str()).collect();
+    let texts: Vec<&str> = now
+        .inputs
+        .segments
+        .iter()
+        .map(|s| s.text.as_str())
+        .collect();
     let names = context_pack::extract_names(&texts);
-    let pack = context_pack::build(&context_pack::HostSources(host), &names, recording.recorded_at.as_deref())?;
+    let pack = context_pack::build(
+        &context_pack::HostSources(host),
+        &names,
+        recording.recorded_at.as_deref(),
+    )?;
     serde_json::to_value(pack).ok()
 }
 
@@ -248,37 +298,58 @@ fn store_generated<H: Host + ?Sized>(
     let key = input.request_key.as_str();
     content.warnings.truncate(MAX_WARNINGS);
     if now.omitted {
-        content.warnings.push("Some retained transcript segments were omitted from this bounded input.".into());
+        content
+            .warnings
+            .push("Some retained transcript segments were omitted from this bounded input.".into());
     }
     if now.provisional {
-        content.warnings.push("This output includes provisional transcript evidence.".into());
+        content
+            .warnings
+            .push("This output includes provisional transcript evidence.".into());
     }
-    content.warnings.push("Capture gaps and participant attribution have not been independently verified.".into());
+    content.warnings.push(
+        "Capture gaps and participant attribution have not been independently verified.".into(),
+    );
     let checked = match validate(&serde_json::to_value(&content)?, &now.inputs) {
         Ok(valid) => valid,
-        Err(reason) => return Ok(failed(key, &format!("meeting_output_rejected_{}", reason.code()))),
+        Err(reason) => {
+            return Ok(failed(
+                key,
+                &format!("meeting_output_rejected_{}", reason.code()),
+            ))
+        }
     };
     // A recording's summary style follows its type, whether the person or the model chose it.
-    let (template_id, template_version) = match (&checked.recording, now.inputs.recording.as_ref()) {
+    let (template_id, template_version) = match (&checked.recording, now.inputs.recording.as_ref())
+    {
         (Some(reading), Some(context)) => {
-            let own = context.chosen().or_else(|| context.type_named(&reading.type_id));
-            own.and_then(|t| template(&t.template_id, 1)).map_or((input.template_id.as_str(), input.template_version), |t| (t.id, t.version))
+            let own = context
+                .chosen()
+                .or_else(|| context.type_named(&reading.type_id));
+            own.and_then(|t| template(&t.template_id, 1))
+                .map_or((input.template_id.as_str(), input.template_version), |t| {
+                    (t.id, t.version)
+                })
         }
         _ => (input.template_id.as_str(), input.template_version),
     };
     let base = json!({"meetingId": meeting, "inputs": now.stored, "templateId": template_id,
         "templateVersion": template_version, "modelRoute": model_route});
     // The summary and its inputs were read under one lock, so it is current when stored.
-    Ok(match save(host, meeting, &base, &checked, "generated", false)? {
-        Saved::Done(artifact) => {
-            if let (Some(reading), Some(context)) = (&checked.recording, now.inputs.recording.as_ref()) {
-                let version = artifact["version"].as_i64().unwrap_or(1);
-                recording_filing::file(host, meeting, context, reading, version, key)?;
+    Ok(
+        match save(host, meeting, &base, &checked, "generated", false)? {
+            Saved::Done(artifact) => {
+                if let (Some(reading), Some(context)) =
+                    (&checked.recording, now.inputs.recording.as_ref())
+                {
+                    let version = artifact["version"].as_i64().unwrap_or(1);
+                    recording_filing::file(host, meeting, context, reading, version, key)?;
+                }
+                json!({"status": "saved", "artifact": artifact, "replayed": false})
             }
-            json!({"status": "saved", "artifact": artifact, "replayed": false})
-        }
-        Saved::Limit => failed(key, "meeting_output_limit"),
-    })
+            Saved::Limit => failed(key, "meeting_output_limit"),
+        },
+    )
 }
 
 #[derive(Deserialize)]
@@ -296,9 +367,18 @@ pub fn edit<H: Host + ?Sized>(host: &H, meeting: &str, input: &Edit) -> Result<A
     }
     let encoded = json!({"kind": "edit", "requestKey": input.request_key,
         "expectedOutputVersion": input.expected_output_version, "content": input.content});
-    let found = outputs::call(host, "request", meeting, json!({"requestKey": input.request_key}))?;
+    let found = outputs::call(
+        host,
+        "request",
+        meeting,
+        json!({"requestKey": input.request_key}),
+    )?;
     if found["found"] == true {
-        let same = found["inputJson"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()).as_ref() == Some(&encoded);
+        let same = found["inputJson"]
+            .as_str()
+            .and_then(|t| serde_json::from_str::<Value>(t).ok())
+            .as_ref()
+            == Some(&encoded);
         if !same {
             return Ok(refuse(409, "meeting_output_request_conflict"));
         }
@@ -307,8 +387,11 @@ pub fn edit<H: Host + ?Sized>(host: &H, meeting: &str, input: &Edit) -> Result<A
         }
     }
     let head = outputs::head(host, meeting)?;
-    let Some(head) = head.filter(|h| h["version"].as_i64() == Some(input.expected_output_version)) else {
-        let version = outputs::head(host, meeting)?.and_then(|h| h["version"].as_i64()).unwrap_or(0);
+    let Some(head) = head.filter(|h| h["version"].as_i64() == Some(input.expected_output_version))
+    else {
+        let version = outputs::head(host, meeting)?
+            .and_then(|h| h["version"].as_i64())
+            .unwrap_or(0);
         return Ok(conflict(version, None));
     };
     let Ok(content) = validate(&input.content, &outputs::stored_inputs(&head)) else {
@@ -317,7 +400,9 @@ pub fn edit<H: Host + ?Sized>(host: &H, meeting: &str, input: &Edit) -> Result<A
     // Refuse before reserving, so a limit answer never leaves an unfinished request behind.
     let next = outputs::call(host, "next", meeting, json!({}))?;
     let existing = next["candidateIds"].as_array().map_or(0, Vec::len);
-    if next["version"].as_i64().unwrap_or(1) > MAX_VERSION || existing + content.actions.len() > MAX_CANDIDATES {
+    if next["version"].as_i64().unwrap_or(1) > MAX_VERSION
+        || existing + content.actions.len() > MAX_CANDIDATES
+    {
         return Ok(refuse(400, "meeting_output_limit"));
     }
     reserve(host, meeting, &input.request_key, &encoded, None)?;
@@ -347,7 +432,11 @@ pub struct Review {
 /// An exact ISO-8601 millisecond timestamp, the only due time form the old route accepted.
 fn exact_due(value: &str) -> bool {
     chrono::DateTime::parse_from_rfc3339(value)
-        .map(|t| t.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Millis, true) == value)
+        .map(|t| {
+            t.with_timezone(&chrono::Utc)
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+                == value
+        })
         .unwrap_or(false)
 }
 
@@ -359,16 +448,30 @@ fn shown(meeting: &str, row: &Value, state: &str, task: &Value) -> Value {
 
 /// Accepts or dismisses one proposed action. Accepting makes one task through the Tasks public
 /// API, keyed by meeting and candidate, so a replay or a second accept never makes another.
-pub fn review<H: Host + ?Sized>(host: &H, meeting: &str, candidate: &str, input: &Review) -> Result<Answer> {
+pub fn review<H: Host + ?Sized>(
+    host: &H,
+    meeting: &str,
+    candidate: &str,
+    input: &Review,
+) -> Result<Answer> {
     if outputs::inputs(host, meeting, true)?.is_none() {
         return Ok(refuse(404, "meeting_not_found"));
     }
     let encoded = json!({"kind": "review", "candidateId": candidate, "requestKey": input.request_key,
         "decision": input.decision, "title": input.title, "dueAt": input.due_at,
         "createDespitePossibleMatches": input.create_despite_possible_matches});
-    let found = outputs::call(host, "request", meeting, json!({"requestKey": input.request_key}))?;
+    let found = outputs::call(
+        host,
+        "request",
+        meeting,
+        json!({"requestKey": input.request_key}),
+    )?;
     if found["found"] == true {
-        let same = found["inputJson"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()).as_ref() == Some(&encoded);
+        let same = found["inputJson"]
+            .as_str()
+            .and_then(|t| serde_json::from_str::<Value>(t).ok())
+            .as_ref()
+            == Some(&encoded);
         if !same {
             return Ok(refuse(409, "meeting_output_request_conflict"));
         }
@@ -376,7 +479,12 @@ pub fn review<H: Host + ?Sized>(host: &H, meeting: &str, candidate: &str, input:
             return Ok((200, outputs::parse(text)?));
         }
     }
-    let row = outputs::call(host, "candidate", meeting, json!({"candidateId": candidate}))?;
+    let row = outputs::call(
+        host,
+        "candidate",
+        meeting,
+        json!({"candidateId": candidate}),
+    )?;
     if row["found"] != true {
         return Ok(refuse(404, "meeting_action_unavailable"));
     }
@@ -384,12 +492,17 @@ pub fn review<H: Host + ?Sized>(host: &H, meeting: &str, candidate: &str, input:
     let mut result = shown(meeting, &row, state, &row["acceptedTaskId"]);
     if state == "pending" {
         if input.decision == "accept" {
-            let matched = row["possibleMatchIds"].as_array().is_some_and(|m| !m.is_empty());
+            let matched = row["possibleMatchIds"]
+                .as_array()
+                .is_some_and(|m| !m.is_empty());
             if matched && input.create_despite_possible_matches != Some(true) {
                 return Ok(refuse(409, "meeting_action_match_review_required"));
             }
             let title = input.title.as_deref().unwrap_or_default();
-            if crate::text::js_trim(title).is_empty() || title.chars().count() > 500 || title.contains('\0') {
+            if crate::text::js_trim(title).is_empty()
+                || title.chars().count() > 500
+                || title.contains('\0')
+            {
                 return Ok(refuse(400, "meeting_output_invalid_input"));
             }
             if input.due_at.as_deref().is_some_and(|d| !exact_due(d)) {
@@ -399,7 +512,10 @@ pub fn review<H: Host + ?Sized>(host: &H, meeting: &str, candidate: &str, input:
             let Some(artifact) = outputs::artifact(host, meeting, version)? else {
                 return Ok(refuse(409, "meeting_output_evidence_unavailable"));
             };
-            let proposal = row["proposalJson"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or(Value::Null);
+            let proposal = row["proposalJson"]
+                .as_str()
+                .and_then(|t| serde_json::from_str::<Value>(t).ok())
+                .unwrap_or(Value::Null);
             let reviewed = json!({"overview": "Reviewed action", "decisions": [], "openQuestions": [],
                 "actions": [proposal], "warnings": []});
             // A reviewed action carries no recording reading, so only its evidence is checked.
@@ -424,10 +540,20 @@ pub fn review<H: Host + ?Sized>(host: &H, meeting: &str, candidate: &str, input:
                 return Ok(refuse(503, "meeting_tasks_unavailable"));
             }
             result = shown(meeting, &row, "accepted", &task);
-            outputs::call(host, "review-set", meeting, json!({"candidateId": candidate, "reviewState": "accepted", "acceptedTaskId": task}))?;
+            outputs::call(
+                host,
+                "review-set",
+                meeting,
+                json!({"candidateId": candidate, "reviewState": "accepted", "acceptedTaskId": task}),
+            )?;
         } else if input.decision == "dismiss" {
             result = shown(meeting, &row, "dismissed", &Value::Null);
-            outputs::call(host, "review-set", meeting, json!({"candidateId": candidate, "reviewState": "dismissed"}))?;
+            outputs::call(
+                host,
+                "review-set",
+                meeting,
+                json!({"candidateId": candidate, "reviewState": "dismissed"}),
+            )?;
         } else {
             return Ok(refuse(400, "meeting_output_invalid_input"));
         }

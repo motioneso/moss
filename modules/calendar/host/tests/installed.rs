@@ -10,7 +10,7 @@ mod operation_oracle;
 mod preview_oracle;
 #[path = "support/read_oracle.rs"]
 mod read_oracle;
-#[path = "support/registry.rs"]
+#[path = "support/tasks_registry.rs"]
 mod registry;
 #[path = "support/settings_oracle.rs"]
 mod settings_oracle;

@@ -8,7 +8,13 @@ use serde_json::{json, Value};
 
 const SANDBOX: &str = "sandbox.plaid.com";
 
-fn broker<H: Host + ?Sized>(host: &H, operation: &str, url: &str, credential: &str, slot: &str) -> Value {
+fn broker<H: Host + ?Sized>(
+    host: &H,
+    operation: &str,
+    url: &str,
+    credential: &str,
+    slot: &str,
+) -> Value {
     let mut parameters = json!({"url": url, "credential": credential, "slot": slot});
     if operation == "request" {
         parameters["method"] = json!("POST");
@@ -39,19 +45,34 @@ pub fn route_from<H: Host + ?Sized>(host: &H, request: RouteRequest) -> Response
             });
             parameters["input"] = request.body["public_token"].clone();
             let reply = host
-                .call("credentials", "exchange", "production.plaid.com", parameters)
+                .call(
+                    "credentials",
+                    "exchange",
+                    "production.plaid.com",
+                    parameters,
+                )
                 .unwrap_or(json!({"refused": true}));
             Response::new(200, reply)
         }
         ("POST", "/balance") => Response::new(
             200,
-            broker(host, "request", "https://sandbox.plaid.com/accounts/balance/get", "plaid-item", slot),
+            broker(
+                host,
+                "request",
+                "https://sandbox.plaid.com/accounts/balance/get",
+                "plaid-item",
+                slot,
+            ),
         ),
         _ => Response::new(404, json!({"message": "Route not found"})),
     }
 }
 
-pub fn handle<H: Host + ?Sized>(host: &H, kind: &str, payload: &str) -> moss_module_sdk::Result<String> {
+pub fn handle<H: Host + ?Sized>(
+    host: &H,
+    kind: &str,
+    payload: &str,
+) -> moss_module_sdk::Result<String> {
     match kind {
         "health" | "install" => Ok("{}".into()),
         "route" => {

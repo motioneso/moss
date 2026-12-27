@@ -12,12 +12,12 @@ mod chat;
 pub mod dashboard;
 pub mod graph;
 pub mod lifecycle;
-mod reembed;
 pub mod public;
+pub mod recording;
+mod reembed;
 pub mod schema;
 pub mod score;
 pub mod testing;
-pub mod recording;
 mod vault_index;
 
 #[derive(Debug)]
@@ -40,7 +40,12 @@ impl From<moss_module_sdk::Error> for Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
-pub(crate) fn kv(host: &impl Host, operation: &str, resource: &str, params: Value) -> Result<Value> {
+pub(crate) fn kv(
+    host: &impl Host,
+    operation: &str,
+    resource: &str,
+    params: Value,
+) -> Result<Value> {
     Ok(host.call("kv", operation, resource, params)?)
 }
 
@@ -50,9 +55,14 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
         "route" => {
             let response = match serde_json::from_str::<RouteRequest>(payload) {
                 Ok(request) if request.method == "POST" && request.path == "/vault-index/start" => {
-                    match vault_index::handle_job(host, r#"{"queue":"memory.vault-ingest-tick","parameters":{}}"#) {
+                    match vault_index::handle_job(
+                        host,
+                        r#"{"queue":"memory.vault-ingest-tick","parameters":{}}"#,
+                    ) {
                         Ok(_) => Response::new(202, json!({"started":true})),
-                        Err(_) => Response::new(503, json!({"error":"Memory index is unavailable"})),
+                        Err(_) => {
+                            Response::new(503, json!({"error":"Memory index is unavailable"}))
+                        }
                     }
                 }
                 Ok(request) => match route(host, request) {
@@ -73,11 +83,20 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
                 #[serde(default, rename = "approvalVersion")]
                 approval_version: Option<String>,
             }
-            let input: Tool = serde_json::from_str(payload).map_err(|_| "Invalid memory tool request")?;
+            let input: Tool =
+                serde_json::from_str(payload).map_err(|_| "Invalid memory tool request")?;
             let result = match input.tool.as_str() {
-                "memory.recall" => graph::recall_tool(host, &input.parameters).map_err(|e| e.message),
-                "memory.remember" => graph::remember_tool(host, &input.parameters).map_err(|e| e.message),
-                "memory.forget" => lifecycle::forget_tool(host, &input.parameters, input.approval_version.as_deref()),
+                "memory.recall" => {
+                    graph::recall_tool(host, &input.parameters).map_err(|e| e.message)
+                }
+                "memory.remember" => {
+                    graph::remember_tool(host, &input.parameters).map_err(|e| e.message)
+                }
+                "memory.forget" => lifecycle::forget_tool(
+                    host,
+                    &input.parameters,
+                    input.approval_version.as_deref(),
+                ),
                 _ => Err(Error::new(404, "Memory tool not found").message),
             };
             let value = result?;
@@ -97,7 +116,16 @@ pub fn handle(host: &impl Host, kind: &str, payload: &str) -> std::result::Resul
                 return chat::prepare(host, &call["parameters"]).map(|v| v.to_string());
             }
             if let Ok(call) = serde_json::from_str::<Value>(payload) {
-                if let Some(name) = call["name"].as_str().filter(|n| !matches!(*n, "requestVaultIndex" | "prepareMemoryAction" | "recordingMemory" | "collectMemoryExportSection" | "deleteMemoryData")) {
+                if let Some(name) = call["name"].as_str().filter(|n| {
+                    !matches!(
+                        *n,
+                        "requestVaultIndex"
+                            | "prepareMemoryAction"
+                            | "recordingMemory"
+                            | "collectMemoryExportSection"
+                            | "deleteMemoryData"
+                    )
+                }) {
                     return serde_json::to_string(&public::call(host, name, &call["parameters"]))
                         .map_err(|_| "Invalid memory response".into());
                 }

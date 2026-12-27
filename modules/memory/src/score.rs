@@ -96,7 +96,10 @@ fn number(value: f64) -> Value {
 /// One recall item. `subjectName` is set only for a named, non-self subject.
 pub fn item(fact: &Value, score: f64, names: &Value) -> Value {
     let mut out = Map::new();
-    if let Some(name) = fact["subjectEntityId"].as_str().and_then(|id| names[id].as_str()) {
+    if let Some(name) = fact["subjectEntityId"]
+        .as_str()
+        .and_then(|id| names[id].as_str())
+    {
         out.insert("subjectName".into(), json!(name));
     }
     for (key, value) in [
@@ -134,17 +137,24 @@ pub fn recall(query: &str, host: &Value, options: &Options) -> Vec<Value> {
     let mut scored: Vec<(f64, f64, String, Value)> = Vec::new();
     for candidate in host["candidates"].as_array().into_iter().flatten() {
         let fact = &candidate["fact"];
-        let search_text = candidate["searchText"].as_str().map(str::to_owned).unwrap_or_else(|| {
-            [fact["predicate"].as_str(), fact["objectText"].as_str()]
-                .into_iter()
-                .flatten()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ")
-        });
+        let search_text = candidate["searchText"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                [fact["predicate"].as_str(), fact["objectText"].as_str()]
+                    .into_iter()
+                    .flatten()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            });
         let similarity = {
             let s = candidate["similarity"].as_f64().unwrap_or(0.0);
-            if s.is_finite() { s.clamp(0.0, 1.0) } else { 0.0 }
+            if s.is_finite() {
+                s.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
         };
         let score = round3(
             0.4 * similarity

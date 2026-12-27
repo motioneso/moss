@@ -19,7 +19,9 @@ const CAPTURE_WAIT_MS: i64 = 300_000;
 const LONG_WAIT_MS: i64 = 1_209_600_000;
 
 fn parse_time(value: &Value) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value.as_str()?).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(value.as_str()?)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 fn now<H: Host + ?Sized>(host: &H) -> Result<DateTime<Utc>> {
@@ -45,7 +47,12 @@ fn wait_ms(row: &Value) -> i64 {
     }
 }
 
-fn first<H: Host + ?Sized>(host: &H, table: &str, column: &str, value: &str) -> Result<Option<Value>> {
+fn first<H: Host + ?Sized>(
+    host: &H,
+    table: &str,
+    column: &str,
+    value: &str,
+) -> Result<Option<Value>> {
     let mut query = Query::select(Filter::eq(column, value));
     query.limit = Some(1);
     Ok(Client(host).query(table, &query)?.into_iter().next())
@@ -54,7 +61,9 @@ fn first<H: Host + ?Sized>(host: &H, table: &str, column: &str, value: &str) -> 
 /// The fixed input to generate with, or `None` when the summary should not run. Runs under the
 /// meeting lock. A refusal is stored on the row so the screen can say why.
 pub fn admit<H: Host + ?Sized>(host: &H, meeting: &str, key: &str) -> Result<Option<Generate>> {
-    let Some(row) = row(host, meeting)? else { return Ok(None) };
+    let Some(row) = row(host, meeting)? else {
+        return Ok(None);
+    };
     if row["request_key"].as_str() != Some(key) || row["status"] == "skipped" {
         return Ok(None);
     }
@@ -68,7 +77,8 @@ pub fn admit<H: Host + ?Sized>(host: &H, meeting: &str, key: &str) -> Result<Opt
     }
     if let Some(import) = row["recording_import_id"].as_str() {
         let state = first(host, "app.meeting_recording_imports", "id", import)?;
-        let complete = state.is_some_and(|s| s["meeting_id"].as_str() == Some(meeting) && s["state"] == "complete");
+        let complete = state
+            .is_some_and(|s| s["meeting_id"].as_str() == Some(meeting) && s["state"] == "complete");
         if !complete {
             return skip(host, meeting, "import-interrupted");
         }
@@ -87,7 +97,9 @@ pub fn admit<H: Host + ?Sized>(host: &H, meeting: &str, key: &str) -> Result<Opt
             .as_ref()
             .and_then(|g| g["state_json"].as_str())
             .and_then(|text| serde_json::from_str(text).ok());
-        let stopped = state.as_ref().is_some_and(|s| s["desired"] == "stopped" && !s["stopCutoffMs"].is_null());
+        let stopped = state
+            .as_ref()
+            .is_some_and(|s| s["desired"] == "stopped" && !s["stopCutoffMs"].is_null());
         if !stopped || grant.as_ref().is_some_and(|g| g["status"] == "revoked") {
             return skip(host, meeting, "capture-interrupted");
         }
@@ -106,7 +118,9 @@ pub fn admit<H: Host + ?Sized>(host: &H, meeting: &str, key: &str) -> Result<Opt
     if outputs::call(host, "expire-pending", meeting, json!({}))?["pendingKey"].is_string() {
         return skip(host, meeting, "existing-request");
     }
-    let Some(inputs) = outputs::inputs(host, meeting, false)? else { return Ok(None) };
+    let Some(inputs) = outputs::inputs(host, meeting, false)? else {
+        return Ok(None);
+    };
     if (!row["recording_import_id"].is_null() || row["manual_entry"] == true)
         && row["transcript_revision"].as_i64() != Some(inputs.transcript_revision)
     {
@@ -140,7 +154,9 @@ pub fn admit<H: Host + ?Sized>(host: &H, meeting: &str, key: &str) -> Result<Opt
 
 /// The state shown on the summary screen, or `None` when no automatic summary was planned.
 pub fn status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Value> {
-    let Some(row) = row(host, meeting)? else { return Ok(Value::Null) };
+    let Some(row) = row(host, meeting)? else {
+        return Ok(Value::Null);
+    };
     let key = row["request_key"].clone();
     let code = row["code"].as_str();
     if row["status"] == "skipped" {
@@ -151,7 +167,12 @@ pub fn status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Value> {
         }
         return Ok(out);
     }
-    let request = outputs::call(host, "request", meeting, json!({"requestKey": row["request_key"]}))?;
+    let request = outputs::call(
+        host,
+        "request",
+        meeting,
+        json!({"requestKey": row["request_key"]}),
+    )?;
     if request["found"] != true {
         let due = parse_time(&row["due_at"]).ok_or_else(|| Error::new("Summary row is invalid"))?;
         let expires = due.timestamp_millis() + wait_ms(&row);
@@ -181,7 +202,12 @@ pub fn status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Value> {
 }
 
 /// Queues the summary job. The idempotency key makes a repeat call a no-op.
-pub fn enqueue<H: Host + ?Sized>(host: &H, meeting: &str, key: &str, available_at: &str) -> Result<()> {
+pub fn enqueue<H: Host + ?Sized>(
+    host: &H,
+    meeting: &str,
+    key: &str,
+    available_at: &str,
+) -> Result<()> {
     host.call(
         "jobs",
         "enqueue-after-commit",
@@ -193,15 +219,26 @@ pub fn enqueue<H: Host + ?Sized>(host: &H, meeting: &str, key: &str, available_a
 
 /// Records a pasted transcript's intent and asks for its job. The job is published after the
 /// transaction commits, so a failed publish can leave the paste saved without a job.
-pub fn schedule_manual<H: Host + ?Sized>(host: &H, meeting: &str, revision: i64, template_id: &str) -> Result<()> {
-    let key = host.call("context", "uuid", "new", json!({}))?["id"].as_str().unwrap_or_default().to_owned();
+pub fn schedule_manual<H: Host + ?Sized>(
+    host: &H,
+    meeting: &str,
+    revision: i64,
+    template_id: &str,
+) -> Result<()> {
+    let key = host.call("context", "uuid", "new", json!({}))?["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     outputs::call(
         host,
         "summary-insert-manual",
         meeting,
         json!({"requestKey": key, "templateId": template_id, "transcriptRevision": revision}),
     )?;
-    let at = host.call("context", "read", "call", json!({}))?["now"].as_str().unwrap_or_default().to_owned();
+    let at = host.call("context", "read", "call", json!({}))?["now"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     enqueue(host, meeting, &key, &at)
 }
 
@@ -219,7 +256,10 @@ pub fn schedule_capture<H: Host + ?Sized>(
     let mut existing = row(host, meeting)?;
     if existing.is_none() && stopped_now {
         let prefs = preferences::current(host)?;
-        let key = host.call("context", "uuid", "new", json!({}))?["id"].as_str().unwrap_or_default().to_owned();
+        let key = host.call("context", "uuid", "new", json!({}))?["id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         let on = prefs["summarizeOnStop"] == json!(true);
         let mut params = json!({"requestKey": key, "templateId": prefs["summaryTemplateId"], "grantId": grant, "dueAt": deadline});
         if !on {
@@ -231,7 +271,12 @@ pub fn schedule_capture<H: Host + ?Sized>(
         }
         existing = row(host, meeting)?;
     }
-    if let Some(row) = existing.filter(|r| r["status"] == "waiting" && r["grant_id"] == json!(grant) && finalized && r["early_enqueued"] != json!(true)) {
+    if let Some(row) = existing.filter(|r| {
+        r["status"] == "waiting"
+            && r["grant_id"] == json!(grant)
+            && finalized
+            && r["early_enqueued"] != json!(true)
+    }) {
         let key = row["request_key"].as_str().unwrap_or_default();
         let at = now(host)?.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         enqueue(host, meeting, &format!("{key}:finalized"), &at)?;

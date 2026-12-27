@@ -1,3 +1,7 @@
+# 0.1.5
+
+- The settings "Connect one" button opens the Notes folder settings.
+
 # 0.1.4
 
 - Chat can append without asking by default and shows the text added in a Done row; an explicit ask policy uses the append card.

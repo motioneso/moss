@@ -196,7 +196,9 @@ impl Session {
         Ok(Step::Done(Scan {
             calendar_key: "primary",
             time_zone: self.time_zone.clone(),
-            observed_at: self.observed_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            observed_at: self
+                .observed_at
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             window_start: self.window_start.clone(),
             window_end: self.window_end.clone(),
             complete: true,
@@ -207,7 +209,9 @@ impl Session {
 }
 
 fn parse(at: &str) -> Result<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(at).map(|d| d.with_timezone(&Utc)).map_err(|_| CHANGED)
+    DateTime::parse_from_rfc3339(at)
+        .map(|d| d.with_timezone(&Utc))
+        .map_err(|_| CHANGED)
 }
 
 /// A short, stable name for one dedicated browser binding. The guest stores it with the health
@@ -215,5 +219,8 @@ fn parse(at: &str) -> Result<DateTime<Utc>> {
 pub fn fingerprint(owner: &str, account: &str, endpoint: &str) -> String {
     use sha2::{Digest, Sha256};
     let text = serde_json::json!([owner, account.to_ascii_lowercase(), endpoint]).to_string();
-    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }

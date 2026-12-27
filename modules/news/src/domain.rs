@@ -16,7 +16,10 @@ pub fn normalize(input: &str) -> Result<String, &'static str> {
         return Err("input_too_long");
     }
     // The URL parser drops tabs and line breaks anywhere in the input.
-    let cleaned: String = trimmed.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+    let cleaned: String = trimmed
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
     let (scheme, rest) = match split_scheme(&cleaned) {
         Some((scheme, rest)) => (scheme.to_ascii_lowercase(), rest.to_owned()),
         None => ("https".to_owned(), cleaned.clone()),
@@ -62,7 +65,10 @@ pub fn normalize(input: &str) -> Result<String, &'static str> {
         host.to_owned()
     } else {
         let decoded = percent_decode(host).ok_or("unparseable")?.to_lowercase();
-        if decoded.chars().any(|c| " #%/:<>?@[\\]^|".contains(c) || c.is_control()) {
+        if decoded
+            .chars()
+            .any(|c| " #%/:<>?@[\\]^|".contains(c) || c.is_control())
+        {
             return Err("unparseable");
         }
         let decoded = to_ascii(&decoded);
@@ -100,7 +106,9 @@ fn split_scheme(text: &str) -> Option<(&str, &str)> {
     if !bytes.first()?.is_ascii_alphabetic() {
         return None;
     }
-    let end = bytes.iter().position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'+' | b'.' | b'-')))?;
+    let end = bytes
+        .iter()
+        .position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'+' | b'.' | b'-')))?;
     (bytes[end] == b':').then(|| (&text[..end], &text[end + 1..]))
 }
 
@@ -157,8 +165,13 @@ fn ends_in_number(host: &str) -> bool {
 }
 
 fn hex_number(part: &str) -> Option<&str> {
-    let digits = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X"))?;
-    digits.bytes().all(|b| b.is_ascii_hexdigit()).then_some(digits)
+    let digits = part
+        .strip_prefix("0x")
+        .or_else(|| part.strip_prefix("0X"))?;
+    digits
+        .bytes()
+        .all(|b| b.is_ascii_hexdigit())
+        .then_some(digits)
 }
 
 fn ipv4_part(part: &str) -> Option<u64> {
@@ -166,7 +179,11 @@ fn ipv4_part(part: &str) -> Option<u64> {
         return None;
     }
     if let Some(digits) = hex_number(part) {
-        return if digits.is_empty() { Some(0) } else { u64::from_str_radix(digits, 16).ok() };
+        return if digits.is_empty() {
+            Some(0)
+        } else {
+            u64::from_str_radix(digits, 16).ok()
+        };
     }
     if part.len() > 1 && part.starts_with('0') {
         return u64::from_str_radix(&part[1..], 8).ok();
@@ -180,7 +197,11 @@ fn ipv4(host: &str) -> bool {
     if parts.len() > 4 {
         return false;
     }
-    let Some(numbers) = parts.iter().map(|p| ipv4_part(p)).collect::<Option<Vec<u64>>>() else {
+    let Some(numbers) = parts
+        .iter()
+        .map(|p| ipv4_part(p))
+        .collect::<Option<Vec<u64>>>()
+    else {
         return false;
     };
     let (last, head) = numbers.split_last().unwrap();
@@ -269,7 +290,13 @@ fn punycode(label: &str) -> Option<String> {
                 let mut q = delta;
                 let mut k = BASE;
                 loop {
-                    let t = if k <= bias { 1 } else if k >= bias + 26 { 26 } else { k - bias };
+                    let t = if k <= bias {
+                        1
+                    } else if k >= bias + 26 {
+                        26
+                    } else {
+                        k - bias
+                    };
                     if q < t {
                         break;
                     }

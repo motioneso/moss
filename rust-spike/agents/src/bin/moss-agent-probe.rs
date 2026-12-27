@@ -35,6 +35,7 @@ impl ToolHost for ProbeTools {
                 is_external: false,
                 execution_auto: true,
                 confirm_under_yolo: false,
+                switch: None,
                 family: None,
             },
         }]
@@ -49,7 +50,10 @@ impl ToolHost for ProbeTools {
 #[tokio::main]
 async fn main() {
     let mut args = std::env::args().skip(1);
-    let kind = args.next().and_then(|k| AgentKind::parse(&k)).unwrap_or_else(|| die("agent?"));
+    let kind = args
+        .next()
+        .and_then(|k| AgentKind::parse(&k))
+        .unwrap_or_else(|| die("agent?"));
     let (mut program, mut work, mut model, mut agent_home) = (None, None, None, None::<PathBuf>);
     while let Some(flag) = args.next() {
         let v = args.next().unwrap_or_else(|| die("flag needs a value"));
@@ -64,7 +68,9 @@ async fn main() {
     let program = program.unwrap_or_else(|| die("--program"));
     let work = work.unwrap_or_else(|| die("--work"));
     std::fs::create_dir_all(&work).expect("work dir");
-    let gateway_bin = std::env::current_exe().unwrap().with_file_name("moss-tool-gateway");
+    let gateway_bin = std::env::current_exe()
+        .unwrap()
+        .with_file_name("moss-tool-gateway");
 
     let word = format!("moss-{}", &moss_agents::hello::random_secret()[..10]);
     let host = Arc::new(ProbeTools { word: word.clone() });
@@ -94,15 +100,27 @@ async fn main() {
             },
             &folders,
         );
-        let answer = if d == policy::Decision::Allow { Answer::Allow } else { Answer::Deny };
+        let answer = if d == policy::Decision::Allow {
+            Answer::Allow
+        } else {
+            Answer::Deny
+        };
         log.lock().unwrap().push(json!({"tool": ask.tool_name, "title": ask.title, "input": ask.raw_input, "decision": d, "answer": answer}));
         Box::pin(async move { answer })
     });
 
-    let mut env: Vec<(String, String)> = ["HOME", "PATH", "USER", "LANG", "TERM", "XDG_CONFIG_HOME", "XDG_DATA_HOME"]
-        .iter()
-        .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
-        .collect();
+    let mut env: Vec<(String, String)> = [
+        "HOME",
+        "PATH",
+        "USER",
+        "LANG",
+        "TERM",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+    ]
+    .iter()
+    .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
+    .collect();
     let _ = &home;
     env.push(("NO_COLOR".into(), "1".into()));
     // A Moss-owned settings folder for the agent, so the person's own tool servers never load
@@ -112,7 +130,9 @@ async fn main() {
         let var = match kind {
             AgentKind::Codex => "CODEX_HOME",
             AgentKind::OpenCode => "XDG_CONFIG_HOME",
-            AgentKind::Claude => die("Claude is isolated by its launch flags; --agent-home is not used"),
+            AgentKind::Claude => {
+                die("Claude is isolated by its launch flags; --agent-home is not used")
+            }
         };
         env.retain(|(k, _)| k != var);
         env.push((var.into(), dir.to_string_lossy().into()));
@@ -129,8 +149,14 @@ async fn main() {
             command: gateway_bin,
             args: vec![],
             env: vec![
-                ("MOSS_TOOL_SOCKET".into(), gw.socket.to_string_lossy().into()),
-                ("MOSS_TOOL_LEASE_FILE".into(), gw.lease_file.to_string_lossy().into_owned()),
+                (
+                    "MOSS_TOOL_SOCKET".into(),
+                    gw.socket.to_string_lossy().into(),
+                ),
+                (
+                    "MOSS_TOOL_LEASE_FILE".into(),
+                    gw.lease_file.to_string_lossy().into_owned(),
+                ),
             ],
         }),
         confinement: None,
@@ -186,7 +212,9 @@ async fn main() {
                 "node_in_process_tree": node_seen,
             })
         }
-        Err(e) => json!({"agent": kind, "ok": false, "error": e.to_string(), "seconds": started.elapsed().as_secs_f32()}),
+        Err(e) => {
+            json!({"agent": kind, "ok": false, "error": e.to_string(), "seconds": started.elapsed().as_secs_f32()})
+        }
     };
     println!("{report}");
 }
@@ -201,9 +229,17 @@ fn process_tree(root: Option<u32>) -> Vec<String> {
             out.push(exe.to_string_lossy().into_owned());
         }
         // Each thread keeps its own child list, so read every thread's.
-        for task in std::fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten() {
+        for task in std::fs::read_dir(format!("/proc/{pid}/task"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             if let Ok(children) = std::fs::read_to_string(task.path().join("children")) {
-                queue.extend(children.split_whitespace().filter_map(|c| c.parse::<u32>().ok()));
+                queue.extend(
+                    children
+                        .split_whitespace()
+                        .filter_map(|c| c.parse::<u32>().ok()),
+                );
             }
         }
     }

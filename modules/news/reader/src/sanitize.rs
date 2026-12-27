@@ -14,8 +14,19 @@ pub const SUMMARY_CHAR_CAP: usize = 500;
 pub(crate) fn is_js_space(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2028}' | '\u{2029}'
-            | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+        '\t' | '\n'
+            | '\u{b}'
+            | '\u{c}'
+            | '\r'
+            | ' '
+            | '\u{a0}'
+            | '\u{1680}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202f}'
+            | '\u{205f}'
+            | '\u{3000}'
+            | '\u{feff}'
     ) || ('\u{2000}'..='\u{200a}').contains(&c)
 }
 
@@ -53,7 +64,11 @@ fn replace_numeric(text: &str, hex_form: bool) -> String {
             let radix = if hex_form { 16 } else { 10 };
             let value = u32::from_str_radix(digits.trim_start_matches('0'), radix)
                 .ok()
-                .or(if digits.chars().all(|c| c == '0') { Some(0) } else { None });
+                .or(if digits.chars().all(|c| c == '0') {
+                    Some(0)
+                } else {
+                    None
+                });
             let whole = &rest[at..at + prefix.len() + digits_len + 1];
             out.push_str(&code_point_or(value, whole));
             rest = &after[digits_len + 1..];
@@ -75,9 +90,9 @@ fn replace_apostrophe_numeric(text: &str) -> String {
         let after = &rest[at + 2..];
         let zeros = after.len() - after.trim_start_matches('0').len();
         let tail = &after[zeros..];
-        if tail.starts_with("39;") {
+        if let Some(stripped) = tail.strip_prefix("39;") {
             out.push('\u{2019}');
-            rest = &tail[3..];
+            rest = stripped;
         } else {
             out.push_str("&#");
             rest = after;
@@ -90,9 +105,14 @@ fn replace_apostrophe_numeric(text: &str) -> String {
 /// The small set of HTML entities news feeds emit, in the old code's exact order.
 pub fn decode_entities(text: &str) -> String {
     let mut s = text.replace("&amp;", "&");
-    s = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"");
+    s = s
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"");
     s = replace_apostrophe_numeric(&s);
-    s = s.replace("&apos;", "\u{2019}").replace("&rsquo;", "\u{2019}");
+    s = s
+        .replace("&apos;", "\u{2019}")
+        .replace("&rsquo;", "\u{2019}");
     s = s
         .replace("&lsquo;", "\u{2018}")
         .replace("&ldquo;", "\u{201c}")
@@ -239,7 +259,11 @@ pub(crate) fn parse_instant(raw: &str) -> Option<DateTime<Utc>> {
     if let Ok(t) = DateTime::parse_from_rfc2822(raw) {
         return Some(t.with_timezone(&Utc));
     }
-    for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S%.f"] {
+    for format in [
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S%.f",
+    ] {
         if let Ok(n) = chrono::NaiveDateTime::parse_from_str(raw, format) {
             return Some(n.and_utc());
         }

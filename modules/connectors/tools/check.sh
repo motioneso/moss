@@ -18,7 +18,7 @@ if [ -n "${CONNECTORS_SUITE:-}" ]; then
   esac
   host_suites=(--test "$CONNECTORS_SUITE")
 fi
-: "${CARGO_TARGET_DIR:=/tmp/moss-connectors-host}"
+: "${CARGO_TARGET_DIR:=${MOSS_BUILD_ROOT:-/tmp}/moss-connectors-host}"
 export CARGO_TARGET_DIR
 export CONNECTORS_UI_DIR="${CONNECTORS_UI_DIR:-$CARGO_TARGET_DIR/connectors-ui/web}"
 modules/connectors/tools/build-ui.sh

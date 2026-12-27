@@ -13,7 +13,9 @@ struct Script {
 
 impl Host for Script {
     fn call(&self, port: &str, operation: &str, resource: &str, _: Value) -> Result<Value> {
-        self.log.borrow_mut().push(format!("{port}.{operation}.{resource}"));
+        self.log
+            .borrow_mut()
+            .push(format!("{port}.{operation}.{resource}"));
         Ok(match (port, operation, resource) {
             ("context", "read", _) => json!({"now":"2026-10-21T18:00:00.000Z"}),
             ("kv", "get", "connectors.context-setup") => json!({
@@ -24,7 +26,9 @@ impl Host for Script {
                 "outlook":{"o1":self.outlook.clone()},
             }),
             ("kv", "set", "connectors.write-calendar-freebusy") => json!({"result":"ok","busy":[]}),
-            ("kv", "set", "connectors.write-calendar-insert") => json!({"result":"ok","created":true}),
+            ("kv", "set", "connectors.write-calendar-insert") => {
+                json!({"result":"ok","created":true})
+            }
             ("api", _, "calendar") => json!({"events":[],"id":"cached"}),
             _ => return Err(Error::new("unexpected call")),
         })
@@ -37,7 +41,10 @@ fn health(state: &str, last: &str) -> Value {
 }
 
 fn create(outlook: Value) -> (Value, Vec<String>) {
-    let host = Script { outlook, log: RefCell::default() };
+    let host = Script {
+        outlook,
+        log: RefCell::default(),
+    };
     let input = json!({"name":"createCalendarEvent","parameters":{
         "windowStart":"2026-10-22T05:30:00.000Z","windowEnd":"2026-10-22T06:00:00.000Z",
         "durationMinutes":30,"title":"Invented block"}});
@@ -64,7 +71,10 @@ fn a_stale_partial_or_uncovered_copy_refuses_before_any_google_call() {
     for outlook in cases {
         let (reply, log) = create(outlook.clone());
         assert_eq!(reply["created"], false, "{outlook}");
-        assert!(reply["message"].as_str().unwrap().contains("availability needs verification"));
+        assert!(reply["message"]
+            .as_str()
+            .unwrap()
+            .contains("availability needs verification"));
         assert!(!touched_google(&log), "{log:?}");
     }
 }

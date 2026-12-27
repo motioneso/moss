@@ -73,7 +73,9 @@ impl Src {
                 "TINY" => json!({"ok":false,"reason":"too-small"}),
                 "BAD" => json!({"ok":false,"reason":"undecodable"}),
                 "HUGE" => json!({"ok":false,"reason":"too-large"}),
-                body => json!({"ok":true,"contentType":"image/jpeg","bodyBase64":format!("JPEG:{body}"),"width":640,"height":360,"originalWidth":1600,"originalHeight":900,"bytes":2048}),
+                body => {
+                    json!({"ok":true,"contentType":"image/jpeg","bodyBase64":format!("JPEG:{body}"),"width":640,"height":360,"originalWidth":1600,"originalHeight":900,"bytes":2048})
+                }
             },
             "put" => {
                 if self.put_fails.get() {
@@ -86,7 +88,9 @@ impl Src {
                 Some(v) => json!({"found":true,"bodyBase64":v["bodyBase64"],"text":v["text"]}),
                 None => json!({"found":false}),
             },
-            "list" => json!({"names": vault.keys().filter(|(a, _)| a == actor).map(|(_, n)| n.clone()).collect::<Vec<_>>()}),
+            "list" => {
+                json!({"names": vault.keys().filter(|(a, _)| a == actor).map(|(_, n)| n.clone()).collect::<Vec<_>>()})
+            }
             "delete" => {
                 vault.remove(&key(name));
                 json!({})
@@ -95,19 +99,46 @@ impl Src {
         })
     }
     pub fn vault_names(&self, person: &str) -> Vec<String> {
-        self.vault.borrow().keys().filter(|(a, _)| a == person).map(|(_, n)| n.clone()).collect()
+        self.vault
+            .borrow()
+            .keys()
+            .filter(|(a, _)| a == person)
+            .map(|(_, n)| n.clone())
+            .collect()
     }
     pub fn as_actor(&self, actor: &'static str) {
         self.actor.set(actor);
     }
-    pub fn route(&self, method: &str, path: &str, params: &[(&str, &str)], body: Value) -> (u16, Value) {
-        self.route_with(&moss_sports_module::teams::Unavailable, method, path, params, body)
+    pub fn route(
+        &self,
+        method: &str,
+        path: &str,
+        params: &[(&str, &str)],
+        body: Value,
+    ) -> (u16, Value) {
+        self.route_with(
+            &moss_sports_module::teams::Unavailable,
+            method,
+            path,
+            params,
+            body,
+        )
     }
-    pub fn route_with(&self, teams: &dyn TeamList, method: &str, path: &str, params: &[(&str, &str)], body: Value) -> (u16, Value) {
+    pub fn route_with(
+        &self,
+        teams: &dyn TeamList,
+        method: &str,
+        path: &str,
+        params: &[(&str, &str)],
+        body: Value,
+    ) -> (u16, Value) {
         let request = RouteRequest {
             method: method.into(),
             path: path.into(),
-            params: params.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect(),
+            params: params
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
             query: Default::default(),
             body,
         };
@@ -132,7 +163,11 @@ impl Src {
         let id = self.next_id();
         let row = json!({"id":id,"owner_user_id":owner,"competition_key":competition,"team_key":team_key,
             "source_team_id":null,"created_at":self.stamp()});
-        self.tables.borrow_mut().entry(FOLLOWS.into()).or_default().push(row);
+        self.tables
+            .borrow_mut()
+            .entry(FOLLOWS.into())
+            .or_default()
+            .push(row);
         id
     }
     pub fn page(&self, url: &str, content_type: &str, body: &str) {
@@ -163,14 +198,19 @@ impl Src {
     }
     /// A page the browser renders, with its visible text and link candidates.
     pub fn render(&self, url: &str, text: &str, links: &[(&str, &str)]) {
-        let candidates: Vec<Value> = links.iter().map(|(u, t)| json!({"url": u, "text": t})).collect();
+        let candidates: Vec<Value> = links
+            .iter()
+            .map(|(u, t)| json!({"url": u, "text": t}))
+            .collect();
         self.renders.borrow_mut().insert(
             url.into(),
             json!({"ok":true,"requestId":"r","finalUrl":url,"title":"T","text":text,"candidates":candidates,"requests":3}),
         );
     }
     pub fn render_refused(&self, url: &str, reason: &str) {
-        self.renders.borrow_mut().insert(url.into(), json!({"ok":false,"reason":reason}));
+        self.renders
+            .borrow_mut()
+            .insert(url.into(), json!({"ok":false,"reason":reason}));
     }
     /// Every browser call, as the address asked for and the hosts allowed.
     pub fn rendered(&self) -> Vec<(String, Vec<String>)> {
@@ -179,7 +219,12 @@ impl Src {
             .iter()
             .filter(|(p, ..)| p == "browser")
             .map(|(_, _, _, v)| {
-                let hosts = v["allowedHosts"].as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_owned()).collect();
+                let hosts = v["allowedHosts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|h| h.as_str().unwrap().to_owned())
+                    .collect();
                 (v["url"].as_str().unwrap().to_owned(), hosts)
             })
             .collect()
@@ -189,7 +234,12 @@ impl Src {
     }
     /// Every prompt the model was sent.
     pub fn prompts(&self) -> Vec<String> {
-        self.calls.borrow().iter().filter(|(p, _, _, _)| p == "ai").map(|(_, _, _, v)| v["prompt"].as_str().unwrap_or("").to_owned()).collect()
+        self.calls
+            .borrow()
+            .iter()
+            .filter(|(p, _, _, _)| p == "ai")
+            .map(|(_, _, _, v)| v["prompt"].as_str().unwrap_or("").to_owned())
+            .collect()
     }
     pub fn fetched(&self) -> Vec<String> {
         self.calls
@@ -203,7 +253,11 @@ impl Src {
         self.tables.borrow().get(table).cloned().unwrap_or_default()
     }
     pub fn file(&self, person: &str, name: &str) -> Value {
-        self.files.borrow().get(&(person.to_owned(), name.to_owned())).cloned().unwrap_or(Value::Null)
+        self.files
+            .borrow()
+            .get(&(person.to_owned(), name.to_owned()))
+            .cloned()
+            .unwrap_or(Value::Null)
     }
 }
 
@@ -249,28 +303,55 @@ fn defaults(table: &str, row: &mut Value, now: &str) {
 }
 
 impl Host for Src {
-    fn call(&self, port: &str, operation: &str, resource: &str, parameters: Value) -> Result<Value> {
-        self.calls.borrow_mut().push((port.into(), operation.into(), resource.into(), parameters.clone()));
+    fn call(
+        &self,
+        port: &str,
+        operation: &str,
+        resource: &str,
+        parameters: Value,
+    ) -> Result<Value> {
+        self.calls.borrow_mut().push((
+            port.into(),
+            operation.into(),
+            resource.into(),
+            parameters.clone(),
+        ));
         let actor = self.actor.get();
         match (port, operation) {
             ("db", "query") => {}
             ("context", "read") => {
                 let at = chrono::DateTime::from_timestamp_millis(self.clock.get()).unwrap();
-                return Ok(json!({"actorUserId": actor, "now": at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)}));
+                return Ok(
+                    json!({"actorUserId": actor, "now": at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)}),
+                );
             }
             ("context", "uuid") => return Ok(json!({"id": self.next_id()})),
-            ("kv", _) if resource == "source-photo-files" => return self.vault_call(actor, operation, &parameters),
+            ("kv", _) if resource == "source-photo-files" => {
+                return self.vault_call(actor, operation, &parameters)
+            }
             ("kv", "get") => {
-                return Ok(self.files.borrow().get(&(actor.to_owned(), resource.to_owned())).cloned().unwrap_or(Value::Null))
+                return Ok(self
+                    .files
+                    .borrow()
+                    .get(&(actor.to_owned(), resource.to_owned()))
+                    .cloned()
+                    .unwrap_or(Value::Null))
             }
             ("kv", "set") => {
-                self.files.borrow_mut().insert((actor.to_owned(), resource.to_owned()), parameters);
+                self.files
+                    .borrow_mut()
+                    .insert((actor.to_owned(), resource.to_owned()), parameters);
                 return Ok(json!({}));
             }
             ("fetch", "get") => {
                 self.advance(self.fetch_cost.get());
                 let url = parameters["url"].as_str().unwrap_or("");
-                return Ok(self.pages.borrow().get(url).cloned().unwrap_or_else(|| json!({"ok":false,"reason":"network"})));
+                return Ok(self
+                    .pages
+                    .borrow()
+                    .get(url)
+                    .cloned()
+                    .unwrap_or_else(|| json!({"ok":false,"reason":"network"})));
             }
             ("browser", "render") => {
                 assert_eq!(resource, "public-web");
@@ -278,7 +359,12 @@ impl Host for Src {
                     return Err(Error::new("Sports host call failed"));
                 }
                 let url = parameters["url"].as_str().unwrap_or("");
-                return Ok(self.renders.borrow().get(url).cloned().unwrap_or_else(|| json!({"ok":false,"reason":"render_failed"})));
+                return Ok(self
+                    .renders
+                    .borrow()
+                    .get(url)
+                    .cloned()
+                    .unwrap_or_else(|| json!({"ok":false,"reason":"render_failed"})));
             }
             ("ai", "generate") => {
                 assert_eq!(resource, "structured", "recipes ask for structured output");
@@ -293,20 +379,37 @@ impl Host for Src {
         }
         let query: Query = serde_json::from_value(parameters)?;
         let now = self.stamp();
-        let id = if query.kind == Kind::Insert { Some(self.next_id()) } else { None };
+        let id = if query.kind == Kind::Insert {
+            Some(self.next_id())
+        } else {
+            None
+        };
         let mut tables = self.tables.borrow_mut();
         match query.kind {
             Kind::Select => {
                 let rows = tables.entry(resource.to_owned()).or_default();
-                let mut found: Vec<Value> =
-                    rows.iter().filter(|r| r["owner_user_id"] == actor && matches(r, &query.filter)).cloned().collect();
+                let mut found: Vec<Value> = rows
+                    .iter()
+                    .filter(|r| r["owner_user_id"] == actor && matches(r, &query.filter))
+                    .cloned()
+                    .collect();
                 for order in query.order.iter().rev() {
                     found.sort_by(|a, b| {
-                        let (x, y) = (a[order.column.as_str()].as_str().unwrap_or(""), b[order.column.as_str()].as_str().unwrap_or(""));
-                        if order.descending { y.cmp(x) } else { x.cmp(y) }
+                        let (x, y) = (
+                            a[order.column.as_str()].as_str().unwrap_or(""),
+                            b[order.column.as_str()].as_str().unwrap_or(""),
+                        );
+                        if order.descending {
+                            y.cmp(x)
+                        } else {
+                            x.cmp(y)
+                        }
                     });
                 }
-                Ok(json!(found.into_iter().take(query.limit.unwrap_or(1000) as usize).collect::<Vec<_>>()))
+                Ok(json!(found
+                    .into_iter()
+                    .take(query.limit.unwrap_or(1000) as usize)
+                    .collect::<Vec<_>>()))
             }
             Kind::Insert => {
                 let mut row = json!({"id": id.unwrap(), "owner_user_id": actor});
@@ -316,7 +419,11 @@ impl Host for Src {
                 defaults(resource, &mut row, &now);
                 if resource == ASSIGNMENTS {
                     let source = row["source_id"].clone();
-                    let held = tables.entry(SOURCES.to_owned()).or_default().iter().any(|s| s["id"] == source && s["owner_user_id"] == actor);
+                    let held = tables
+                        .entry(SOURCES.to_owned())
+                        .or_default()
+                        .iter()
+                        .any(|s| s["id"] == source && s["owner_user_id"] == actor);
                     if !held {
                         return Err(Error::new("foreign key"));
                     }
@@ -329,17 +436,27 @@ impl Host for Src {
                         }
                         return Ok(json!([rows[at].clone()]));
                     }
-                    assert_eq!(query.conflict, Conflict::Ignore, "a clash needs the ignore or update rule");
+                    assert_eq!(
+                        query.conflict,
+                        Conflict::Ignore,
+                        "a clash needs the ignore or update rule"
+                    );
                     return Ok(json!([]));
                 }
                 rows.push(row.clone());
                 Ok(json!([row]))
             }
             Kind::Update => {
-                assert!(!matches!(query.filter, Filter::All), "an update needs a filter");
+                assert!(
+                    !matches!(query.filter, Filter::All),
+                    "an update needs a filter"
+                );
                 let rows = tables.entry(resource.to_owned()).or_default();
                 let mut changed = vec![];
-                for row in rows.iter_mut().filter(|r| r["owner_user_id"] == actor && matches(r, &query.filter)) {
+                for row in rows
+                    .iter_mut()
+                    .filter(|r| r["owner_user_id"] == actor && matches(r, &query.filter))
+                {
                     for (k, v) in &query.values {
                         row[k.as_str()] = v.clone();
                     }
@@ -349,14 +466,21 @@ impl Host for Src {
                 Ok(json!(changed))
             }
             Kind::Delete => {
-                assert!(!matches!(query.filter, Filter::All), "a delete needs a filter");
+                assert!(
+                    !matches!(query.filter, Filter::All),
+                    "a delete needs a filter"
+                );
                 let rows = tables.entry(resource.to_owned()).or_default();
-                let (gone, kept): (Vec<Value>, Vec<Value>) =
-                    rows.drain(..).partition(|r| r["owner_user_id"] == actor && matches(r, &query.filter));
+                let (gone, kept): (Vec<Value>, Vec<Value>) = rows
+                    .drain(..)
+                    .partition(|r| r["owner_user_id"] == actor && matches(r, &query.filter));
                 *rows = kept;
                 if resource == SOURCES {
                     let ids: Vec<Value> = gone.iter().map(|g| g["id"].clone()).collect();
-                    tables.entry(ASSIGNMENTS.to_owned()).or_default().retain(|a| !ids.contains(&a["source_id"]));
+                    tables
+                        .entry(ASSIGNMENTS.to_owned())
+                        .or_default()
+                        .retain(|a| !ids.contains(&a["source_id"]));
                 }
                 Ok(json!(gone))
             }

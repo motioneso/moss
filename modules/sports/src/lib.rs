@@ -4,17 +4,18 @@ pub mod article;
 pub mod briefing;
 pub mod catalog;
 mod catalog_table;
+pub mod chat;
 pub mod datasets;
 pub mod eastern;
-pub mod espn_coverage;
 pub mod espn;
+pub mod espn_coverage;
 pub mod espn_games;
 pub mod espn_schedule;
 pub mod espn_standings;
-pub mod followed;
-pub mod gameday;
 pub mod follow_tools;
+pub mod followed;
 pub mod follows;
+pub mod gameday;
 pub mod heartbeat;
 pub mod identity;
 pub mod input;
@@ -46,11 +47,10 @@ pub mod source_tools;
 pub mod source_web;
 pub mod sources;
 pub mod standings;
-pub mod story;
 pub mod standings_views;
+pub mod story;
 pub mod teams;
 pub mod tools;
-pub mod chat;
 pub mod util;
 
 #[cfg(target_arch = "wasm32")]
@@ -62,7 +62,11 @@ use teams::TeamList;
 
 /// Routes use the module-relative path template. A host failure leaves as a fixed message,
 /// because host errors can carry request text.
-pub fn route_with<H: Host + ?Sized>(host: &H, teams: &dyn TeamList, request: RouteRequest) -> Response {
+pub fn route_with<H: Host + ?Sized>(
+    host: &H,
+    teams: &dyn TeamList,
+    request: RouteRequest,
+) -> Response {
     let result = match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/follows") => follows::list(host),
         ("POST", "/follows") => follows::create(host, teams, &request),
@@ -80,7 +84,9 @@ pub fn route_with<H: Host + ?Sized>(host: &H, teams: &dyn TeamList, request: Rou
         ("PUT", "/sources/espn/coverage") => source_routes::put_coverage(host, &request),
         ("POST", "/sources/preview") => source_routes::preview_new(host, teams, &request),
         ("POST", "/sources") => source_routes::confirm_new(host, &request),
-        ("POST", "/sources/:id/assignments/preview") => source_routes::preview_assignments(host, teams, &request),
+        ("POST", "/sources/:id/assignments/preview") => {
+            source_routes::preview_assignments(host, teams, &request)
+        }
         ("PATCH", "/sources/:id/assignments") => source_routes::confirm_assignments(host, &request),
         ("POST", "/sources/:id/retry") => source_rebuild::retry(host, &request),
         ("POST", "/sources/:id/rebuild/preview") => source_rebuild::preview(host, teams, &request),
@@ -101,7 +107,11 @@ pub fn route<H: Host + ?Sized>(host: &H, request: RouteRequest) -> Response {
 }
 
 /// The same entry point runs natively in tests and inside the packaged component.
-pub fn handle<H: Host + ?Sized>(host: &H, kind: &str, payload: &str) -> moss_module_sdk::Result<String> {
+pub fn handle<H: Host + ?Sized>(
+    host: &H,
+    kind: &str,
+    payload: &str,
+) -> moss_module_sdk::Result<String> {
     match kind {
         "health" | "install" => Ok("{}".into()),
         "route" => {
@@ -146,7 +156,9 @@ fn api<H: Host + ?Sized>(host: &H, payload: &str) -> moss_module_sdk::Result<Str
     Ok(match serde_json::from_str(payload)? {
         Api::Chat(p) => chat::prepare(host, &roster::EspnTeams(host), &p)?,
         Api::Export(_) => json!({"ok":lifecycle::collect(host)?}),
-        Api::Prepare(p) => source_approval::prepare(host, &roster::EspnTeams(host), &p.tool, &p.input_json),
+        Api::Prepare(p) => {
+            source_approval::prepare(host, &roster::EspnTeams(host), &p.tool, &p.input_json)
+        }
         Api::Facts(f) => briefing::today(host, f.time_zone.as_deref().unwrap_or("UTC")),
     }
     .to_string())

@@ -7,7 +7,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-RUN_GATE_SRC="$REPO_ROOT/scripts/run-gate.sh"
+RUN_GATE_SRC="${RUN_GATE_SRC:-$REPO_ROOT/scripts/run-gate.sh}"
 REAL_SETSID="$(command -v setsid)"
 MAINPID=$$
 SCRATCH=""
@@ -47,6 +47,7 @@ new_env() {
 state="${FAKE_DOCKER_STATE:?}/containers"
 calls="${FAKE_DOCKER_STATE:?}/calls"
 held="${FAKE_DOCKER_STATE:?}/held"
+initializing="${FAKE_DOCKER_STATE:?}/initializing"
 printf '%s\n' "docker $*" >>"$calls"
 case "${1:-}" in
   run)
@@ -83,7 +84,15 @@ case "${1:-}" in
       if [ "$a" = "pg_isready" ]; then
         if [ "${FAKE_DOCKER_NEVER_READY:-0}" = "1" ]; then exit 1; fi
         if [ -f "$held" ] && grep -qxF "$container" "$held" 2>/dev/null; then exit 1; fi
+        # The image's temporary init server answers over its Unix socket. Only
+        # TCP readiness means the final server can survive the next psql call.
+        if [[ " $* " == *" -h 127.0.0.1 "* ]]; then
+          rm -f "$initializing"
+        else
+          touch "$initializing"
+        fi
       fi
+      if [ "$a" = "psql" ] && [ -f "$initializing" ]; then exit 1; fi
     done
     ;;
   rm)

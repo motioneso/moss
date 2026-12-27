@@ -107,7 +107,10 @@ pub enum ToolSort {
         send_without_asking: bool,
     },
     Stale,
-    Failed { failure: SortFailure, failed_at: String },
+    Failed {
+        failure: SortFailure,
+        failed_at: String,
+    },
     NeverTried,
 }
 
@@ -122,7 +125,11 @@ pub enum SortResult {
         sorted_by: Option<SortedBy>,
         method: Option<SortMethod>,
     },
-    Failed { failure: SortFailure, fingerprint: String, sorted_at: String },
+    Failed {
+        failure: SortFailure,
+        fingerprint: String,
+        sorted_at: String,
+    },
 }
 
 impl SortResult {
@@ -148,8 +155,10 @@ fn parse_sorted_by(value: Option<&Value>) -> Option<SortedBy> {
     let map = value?.as_object()?;
     let model = map.get("model")?.as_str()?;
     let provider = map.get("provider")?.as_str()?;
-    (is_readable_name(model) && is_readable_name(provider))
-        .then(|| SortedBy { model: model.into(), provider: provider.into() })
+    (is_readable_name(model) && is_readable_name(provider)).then(|| SortedBy {
+        model: model.into(),
+        provider: provider.into(),
+    })
 }
 
 /// `None` is an invalid stored risk. `Some(None)` is no risk.
@@ -183,8 +192,14 @@ fn parse_entry(raw: &Value) -> Option<Entry> {
     if status == Some("never_tried") {
         return Some(blank(Status::NeverTried, floor));
     }
-    let fingerprint = map.get("sortFingerprint").and_then(Value::as_str).filter(|s| is_identifier(s))?;
-    let sorted_at = map.get("sortedAt").and_then(Value::as_str).filter(|s| is_identifier(s))?;
+    let fingerprint = map
+        .get("sortFingerprint")
+        .and_then(Value::as_str)
+        .filter(|s| is_identifier(s))?;
+    let sorted_at = map
+        .get("sortedAt")
+        .and_then(Value::as_str)
+        .filter(|s| is_identifier(s))?;
     let mut entry = blank(Status::Failed, floor);
     entry.fingerprint = Some(fingerprint.into());
     entry.sorted_at = Some(sorted_at.into());
@@ -195,14 +210,17 @@ fn parse_entry(raw: &Value) -> Option<Entry> {
         }
         Some("current") => {
             let risk = stored_risk(map.get("risk"))??;
-            let name = map.get("readableName").and_then(Value::as_str).filter(|n| is_readable_name(n))?;
+            let name = map
+                .get("readableName")
+                .and_then(Value::as_str)
+                .filter(|n| is_readable_name(n))?;
             entry.status = Status::Current;
             entry.risk = Some(risk);
             entry.readable_name = Some(name.into());
             entry.sorted_by = parse_sorted_by(map.get("sortedBy"));
             entry.sort_method = SortMethod::parse(map.get("sortMethod"));
-            entry.send_without_asking =
-                map.get("sendWithoutAsking") == Some(&Value::Bool(true)) && higher_risk(risk, floor) == Risk::Outbound;
+            entry.send_without_asking = map.get("sendWithoutAsking") == Some(&Value::Bool(true))
+                && higher_risk(risk, floor) == Risk::Outbound;
             Some(entry)
         }
         _ => None,
@@ -212,11 +230,15 @@ fn parse_entry(raw: &Value) -> Option<Entry> {
 /// A malformed map reads as empty and a malformed entry is dropped, so a tool asks.
 pub fn parse_sort_map(raw: &Value) -> SortMap {
     let mut map = SortMap::default();
-    let Some(object) = raw.as_object() else { return map };
+    let Some(object) = raw.as_object() else {
+        return map;
+    };
     if object.get("version").and_then(Value::as_i64) != Some(VERSION) {
         return map;
     }
-    let Some(entries) = object.get("entries").and_then(Value::as_object) else { return map };
+    let Some(entries) = object.get("entries").and_then(Value::as_object) else {
+        return map;
+    };
     for (name, value) in entries {
         if !is_identifier(name) {
             continue;
@@ -258,19 +280,32 @@ pub fn sort_map_json(map: &SortMap) -> Value {
 /// The state as the old code's plain object.
 pub fn tool_sort_state_json(state: &ToolSort) -> Value {
     match state {
-        ToolSort::Current { risk, readable_name, sorted_at, sorted_by, sort_method, send_without_asking } => json!({
+        ToolSort::Current {
+            risk,
+            readable_name,
+            sorted_at,
+            sorted_by,
+            sort_method,
+            send_without_asking,
+        } => json!({
             "status": "current", "risk": risk.name(), "readableName": readable_name, "sortedAt": sorted_at,
             "sortedBy": sorted_by.as_ref().map(|b| json!({"model": b.model, "provider": b.provider})),
             "sortMethod": sort_method.map(SortMethod::name), "sendWithoutAsking": send_without_asking,
         }),
         ToolSort::Stale => json!({"status": "stale"}),
-        ToolSort::Failed { failure, failed_at } => json!({"status": "failed", "failure": failure.name(), "failedAt": failed_at}),
+        ToolSort::Failed { failure, failed_at } => {
+            json!({"status": "failed", "failure": failure.name(), "failedAt": failed_at})
+        }
         ToolSort::NeverTried => json!({"status": "never_tried"}),
     }
 }
 
 pub fn tool_sort_state(map: &SortMap, tool: &Tool) -> ToolSort {
-    let Some(entry) = map.entries.get(&tool.name).filter(|e| e.status != Status::NeverTried) else {
+    let Some(entry) = map
+        .entries
+        .get(&tool.name)
+        .filter(|e| e.status != Status::NeverTried)
+    else {
         return ToolSort::NeverTried;
     };
     if entry.fingerprint.as_deref() != Some(sort_fingerprint(tool).as_str()) {
@@ -282,7 +317,10 @@ pub fn tool_sort_state(map: &SortMap, tool: &Tool) -> ToolSort {
             failed_at: entry.sorted_at.clone().unwrap_or_default(),
         };
     }
-    let risk = higher_risk(entry.risk.unwrap_or(Risk::Destructive), entry.legacy_risk_floor);
+    let risk = higher_risk(
+        entry.risk.unwrap_or(Risk::Destructive),
+        entry.legacy_risk_floor,
+    );
     ToolSort::Current {
         risk,
         readable_name: entry.readable_name.clone().unwrap_or_default(),
@@ -295,8 +333,15 @@ pub fn tool_sort_state(map: &SortMap, tool: &Tool) -> ToolSort {
 
 /// Store sorting results against the connection's current tools. A result for a tool no longer
 /// discovered, or made for a definition that has since changed, is skipped.
-pub fn with_tool_sort_results(map: &SortMap, tools: &[Tool], results: &[(String, SortResult)]) -> SortMap {
-    let current: BTreeMap<&str, String> = tools.iter().map(|t| (t.name.as_str(), sort_fingerprint(t))).collect();
+pub fn with_tool_sort_results(
+    map: &SortMap,
+    tools: &[Tool],
+    results: &[(String, SortResult)],
+) -> SortMap {
+    let current: BTreeMap<&str, String> = tools
+        .iter()
+        .map(|t| (t.name.as_str(), sort_fingerprint(t)))
+        .collect();
     let mut sort = map.clone();
     for (name, result) in results {
         if current.get(name.as_str()).map(String::as_str) != Some(result.fingerprint()) {
@@ -322,9 +367,15 @@ pub fn with_sort_result(map: &SortMap, tool_name: &str, result: &SortResult) -> 
         return None;
     }
     let previous = map.entries.get(tool_name);
-    if let SortResult::Failed { failure: SortFailure::NoModel, fingerprint, .. } = result {
+    if let SortResult::Failed {
+        failure: SortFailure::NoModel,
+        fingerprint,
+        ..
+    } = result
+    {
         if let Some(p) = previous {
-            let was_no_model = p.status == Status::Failed && p.failure == Some(SortFailure::NoModel);
+            let was_no_model =
+                p.status == Status::Failed && p.failure == Some(SortFailure::NoModel);
             if p.fingerprint.as_deref() == Some(fingerprint.as_str()) && !was_no_model {
                 return Some(map.clone());
             }
@@ -335,7 +386,14 @@ pub fn with_sort_result(map: &SortMap, tool_name: &str, result: &SortResult) -> 
     }
     let floor = previous.and_then(|p| p.legacy_risk_floor);
     let entry = match result {
-        SortResult::Current { risk, readable_name, fingerprint, sorted_at, sorted_by, method } => {
+        SortResult::Current {
+            risk,
+            readable_name,
+            fingerprint,
+            sorted_at,
+            sorted_by,
+            method,
+        } => {
             if !is_readable_name(readable_name) {
                 return None;
             }
@@ -347,7 +405,9 @@ pub fn with_sort_result(map: &SortMap, tool_name: &str, result: &SortResult) -> 
             let by = if *method == Some(SortMethod::Local) {
                 None
             } else {
-                sorted_by.clone().filter(|b| is_readable_name(&b.model) && is_readable_name(&b.provider))
+                sorted_by
+                    .clone()
+                    .filter(|b| is_readable_name(&b.model) && is_readable_name(&b.provider))
             };
             Entry {
                 status: Status::Current,
@@ -362,7 +422,11 @@ pub fn with_sort_result(map: &SortMap, tool_name: &str, result: &SortResult) -> 
                 legacy_risk_floor: floor,
             }
         }
-        SortResult::Failed { failure, fingerprint, sorted_at } => {
+        SortResult::Failed {
+            failure,
+            fingerprint,
+            sorted_at,
+        } => {
             let mut e = blank(Status::Failed, floor);
             e.fingerprint = Some(fingerprint.clone());
             e.sorted_at = Some(sorted_at.clone());
@@ -386,7 +450,13 @@ pub fn with_send_without_asking(map: &SortMap, tool: &Tool, allow: bool) -> Opti
         }
     } else {
         match (tool_sort_state(map, tool), entry) {
-            (ToolSort::Current { risk: Risk::Outbound, .. }, Some(_)) => {}
+            (
+                ToolSort::Current {
+                    risk: Risk::Outbound,
+                    ..
+                },
+                Some(_),
+            ) => {}
             _ => return None,
         }
     }
@@ -415,8 +485,15 @@ pub fn without_stale_send_choices(map: &SortMap, tools: &[Tool]) -> SortMap {
 
 pub fn runs_without_asking(state: &ToolSort) -> bool {
     match state {
-        ToolSort::Current { risk: Risk::Read | Risk::Write, .. } => true,
-        ToolSort::Current { risk: Risk::Outbound, send_without_asking, .. } => *send_without_asking,
+        ToolSort::Current {
+            risk: Risk::Read | Risk::Write,
+            ..
+        } => true,
+        ToolSort::Current {
+            risk: Risk::Outbound,
+            send_without_asking,
+            ..
+        } => *send_without_asking,
         _ => false,
     }
 }

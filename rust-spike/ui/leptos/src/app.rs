@@ -34,7 +34,12 @@ pub fn App() -> impl IntoView {
             format!("{n} open {}", if n == 1 { "task" } else { "tasks" })
         })
     };
-    let groups = move || tasks.get().map(|rows| model::group_by_priority(&rows)).unwrap_or_default();
+    let groups = move || {
+        tasks
+            .get()
+            .map(|rows| model::group_by_priority(&rows))
+            .unwrap_or_default()
+    };
 
     view! {
         <section class="tasks-page tasks--comfortable tasks--panels" aria-label="Tasks">
@@ -172,7 +177,10 @@ fn GroupView(
     lists: RwSignal<Vec<List>>,
     on_changed: impl Fn(Option<u32>) + Copy + 'static,
 ) -> impl IntoView {
-    let heading = format!("tasks-group-{}", group.value.map_or("none".to_owned(), |v| v.to_string()));
+    let heading = format!(
+        "tasks-group-{}",
+        group.value.map_or("none".to_owned(), |v| v.to_string())
+    );
     let heading2 = heading.clone();
     let count = group.tasks.len();
     let swatch = format!("--tk-swatch: {}", model::priority_color(group.value));
@@ -221,7 +229,13 @@ fn TaskRow(
     let due = model::due_info(&task);
     let title = task.title.clone();
     let open_label = format!("Open {title}");
-    let check_label = move || format!("{} {}", if done.get() { "Reopen" } else { "Complete" }, task.title);
+    let check_label = move || {
+        format!(
+            "{} {}",
+            if done.get() { "Reopen" } else { "Complete" },
+            task.title
+        )
+    };
     let chip = move || {
         model::list_chip(&lists.get(), &task.list_id).map(|(name, color)| {
             view! {
@@ -233,7 +247,11 @@ fn TaskRow(
         })
     };
     let badge = due.as_ref().filter(|d| d.show_badge).map(|d| {
-        let icon = if d.tone == "overdue" { icons::alert(12) } else { icons::calendar(12) };
+        let icon = if d.tone == "overdue" {
+            icons::alert(12)
+        } else {
+            icons::calendar(12)
+        };
         let class = match d.tone {
             "" => "tk-meta-due".to_owned(),
             tone => format!("tk-meta-due tk-meta-due--{tone}"),

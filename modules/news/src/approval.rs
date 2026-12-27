@@ -21,22 +21,45 @@ fn card(title: &str, content: &str, target: &str, fields: Vec<Value>, version: S
 /// The card for a chat tool. Only the refresh tool needs one, and only when it was given nothing.
 fn tool_card(tool: &str, input_json: &str) -> Option<Value> {
     let input = empty_object(Some(input_json))?;
-    (tool == "news.refreshNews" && input.is_empty())
-        .then(|| card("Refresh news", "user_authored", "Your news feed", Vec::new(), "[]".into()))
+    (tool == "news.refreshNews" && input.is_empty()).then(|| {
+        card(
+            "Refresh news",
+            "user_authored",
+            "Your news feed",
+            Vec::new(),
+            "[]".into(),
+        )
+    })
 }
 
 pub fn prepare<H: Host + ?Sized>(_host: &H, tool: &str, input_json: &str) -> Value {
     json!({"ok": tool_card(tool, input_json)})
 }
 
-fn route_card<H: Host + ?Sized>(host: &H, route: &str, params: &Map<String, Value>) -> Result<Option<Value>> {
-    let only = |key: &str| (params.len() == 1).then(|| params.get(key)?.as_str()).flatten();
+fn route_card<H: Host + ?Sized>(
+    host: &H,
+    route: &str,
+    params: &Map<String, Value>,
+) -> Result<Option<Value>> {
+    let only = |key: &str| {
+        (params.len() == 1)
+            .then(|| params.get(key)?.as_str())
+            .flatten()
+    };
     match route {
         "newsImage" => {
-            let Some(id) = only("article_id") else { return Ok(None) };
-            let Some(article) = media::image_article(host, id)? else { return Ok(None) };
+            let Some(id) = only("article_id") else {
+                return Ok(None);
+            };
+            let Some(article) = media::image_article(host, id)? else {
+                return Ok(None);
+            };
             let url = article["imageUrl"].as_str().unwrap_or_default();
-            let image_host = url.split("://").nth(1).and_then(|rest| rest.split(['/', '?', '#', ':']).next()).unwrap_or_default();
+            let image_host = url
+                .split("://")
+                .nth(1)
+                .and_then(|rest| rest.split(['/', '?', '#', ':']).next())
+                .unwrap_or_default();
             Ok(Some(card(
                 "Load story picture",
                 "outside",
@@ -49,11 +72,15 @@ fn route_card<H: Host + ?Sized>(host: &H, route: &str, params: &Map<String, Valu
             )))
         }
         "newsFavicon" => {
-            let Some(domain) = only("domain") else { return Ok(None) };
+            let Some(domain) = only("domain") else {
+                return Ok(None);
+            };
             if !media::valid_hostname(domain) {
                 return Ok(None);
             }
-            let Some(label) = media::approved_publisher(host, domain)? else { return Ok(None) };
+            let Some(label) = media::approved_publisher(host, domain)? else {
+                return Ok(None);
+            };
             Ok(Some(card(
                 "Load publisher icon",
                 "user_authored",
@@ -67,8 +94,18 @@ fn route_card<H: Host + ?Sized>(host: &H, route: &str, params: &Map<String, Valu
 }
 
 /// The card for a route: path parameters only, with no query and no body.
-pub fn prepare_route<H: Host + ?Sized>(host: &H, route: &str, params: Option<&str>, query: Option<&str>, body: Option<&str>) -> Value {
-    let (Some(params), Some(query), Some(body)) = (empty_object(params), empty_object(query), empty_object(body)) else {
+pub fn prepare_route<H: Host + ?Sized>(
+    host: &H,
+    route: &str,
+    params: Option<&str>,
+    query: Option<&str>,
+    body: Option<&str>,
+) -> Value {
+    let (Some(params), Some(query), Some(body)) = (
+        empty_object(params),
+        empty_object(query),
+        empty_object(body),
+    ) else {
         return json!({"ok": null});
     };
     if !query.is_empty() || !body.is_empty() {
@@ -82,6 +119,8 @@ pub fn prepare_route<H: Host + ?Sized>(host: &H, route: &str, params: Option<&st
 
 /// Adapt the common chat envelope; keep the legacy API response intact.
 pub fn prepare_chat<H: Host + ?Sized>(host: &H, input: &Value) -> Value {
-    let Some(tool) = input["tool"].as_str() else { return Value::Null };
+    let Some(tool) = input["tool"].as_str() else {
+        return Value::Null;
+    };
     prepare(host, tool, &input["parameters"].to_string())["ok"].clone()
 }

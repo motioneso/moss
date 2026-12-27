@@ -28,6 +28,11 @@ fn every_case_matches_the_old_service() {
             .map(|c| c["fact"].clone())
             .collect();
         let got = core(&json!({"facts": facts, "names": host["names"]}));
-        assert_eq!(Value::Array(got), case["expected"]["core"]["items"], "core: {}", case["name"]);
+        assert_eq!(
+            Value::Array(got),
+            case["expected"]["core"]["items"],
+            "core: {}",
+            case["name"]
+        );
     }
 }

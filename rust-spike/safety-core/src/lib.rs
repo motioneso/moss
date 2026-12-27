@@ -7,6 +7,7 @@
 //!   security applies to every actor, admins included.
 //! - [`secret::Secret`] and [`secret::SecretCipher`] hold secrets in memory and at rest.
 //! - [`redact`] decides what a log line may carry.
+//! - [`diag`] writes the detailed log lines the owner can switch on and off.
 //! - [`payload::JobPayload`] decides what a queued job may carry.
 //! - [`module_sql`] decides which module SQL the installer will run.
 //! - [`origin`] decides which web pages may sign in.
@@ -14,11 +15,13 @@
 //!   private reads; [`http`] mounts them.
 
 pub mod access;
+pub mod act_as;
 pub mod admin;
 pub mod auth;
 pub mod companion_gate;
 pub mod db;
 pub mod device_requests;
+pub mod diag;
 pub mod error;
 pub mod http;
 pub mod module_sql;
@@ -27,4 +30,5 @@ pub mod payload;
 pub mod queue;
 pub mod redact;
 pub mod secret;
+pub mod server_log;
 pub mod views;

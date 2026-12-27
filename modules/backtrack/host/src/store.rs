@@ -22,7 +22,10 @@ pub async fn lock(cx: &DataContext) -> Result<Value> {
 pub async fn storage(cx: &DataContext, environment: Option<&str>) -> Result<Value> {
     let row = cx
         .db()
-        .query_opt("SELECT value->>'value' FROM app.instance_settings WHERE key='backtrack.storage'", &[])
+        .query_opt(
+            "SELECT value->>'value' FROM app.instance_settings WHERE key='backtrack.storage'",
+            &[],
+        )
         .await?;
     let stored: Option<String> = row.and_then(|r| r.get(0));
     let value = stored.as_deref().or(environment).unwrap_or("off");
@@ -38,7 +41,10 @@ pub async fn paused(cx: &DataContext) -> Result<Value> {
 }
 
 pub async fn set_paused(cx: &DataContext, parameters: &Value) -> Result<Value> {
-    let paused = parameters.get("paused").and_then(Value::as_bool).ok_or_else(|| anyhow::anyhow!("paused required"))?;
+    let paused = parameters
+        .get("paused")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| anyhow::anyhow!("paused required"))?;
     let row = cx
         .db()
         .query_one(
@@ -52,11 +58,16 @@ pub async fn set_paused(cx: &DataContext, parameters: &Value) -> Result<Value> {
 
 /// Which of the given windows overlap a deletion marker.
 pub async fn overlaps(cx: &DataContext, parameters: &Value) -> Result<Value> {
-    let windows = parameters.get("windows").and_then(Value::as_array).ok_or_else(|| anyhow::anyhow!("windows required"))?;
+    let windows = parameters
+        .get("windows")
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow::anyhow!("windows required"))?;
     ensure!(windows.len() <= 200, "Too many windows");
     let mut hits = Vec::new();
     for (index, pair) in windows.iter().enumerate() {
-        let (Some(from), Some(to)) = (pair[0].as_str(), pair[1].as_str()) else { anyhow::bail!("Invalid window") };
+        let (Some(from), Some(to)) = (pair[0].as_str(), pair[1].as_str()) else {
+            anyhow::bail!("Invalid window")
+        };
         let hit: bool = cx
             .db()
             .query_one(
@@ -75,8 +86,12 @@ pub async fn overlaps(cx: &DataContext, parameters: &Value) -> Result<Value> {
 
 /// Stores the rows. A row already stored for this Mac, text and start time is skipped.
 pub async fn insert(cx: &DataContext, parameters: &Value) -> Result<Value> {
-    let device = text(parameters, "deviceId").ok_or_else(|| anyhow::anyhow!("deviceId required"))?;
-    let rows = parameters.get("segments").and_then(Value::as_array).ok_or_else(|| anyhow::anyhow!("segments required"))?;
+    let device =
+        text(parameters, "deviceId").ok_or_else(|| anyhow::anyhow!("deviceId required"))?;
+    let rows = parameters
+        .get("segments")
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow::anyhow!("segments required"))?;
     ensure!(rows.len() <= 200, "Too many segments");
     let mut inserted = 0u64;
     for row in rows {
@@ -126,7 +141,12 @@ const MODULE_ID: &str = "backtrack";
 /// The index marks table belongs to the package, so its statements run as the package role.
 /// Statements on the segment table run as the app role. No statement joins the two.
 async fn as_module(cx: &DataContext) -> Result<()> {
-    cx.db().batch_execute(&format!("SET LOCAL ROLE {}", moss_module_host::database::runtime_role(MODULE_ID))).await?;
+    cx.db()
+        .batch_execute(&format!(
+            "SET LOCAL ROLE {}",
+            moss_module_host::database::runtime_role(MODULE_ID)
+        ))
+        .await?;
     Ok(())
 }
 
@@ -140,7 +160,10 @@ async fn drop_marks(cx: &DataContext, ids: &[String]) -> Result<()> {
     as_module(cx).await?;
     for part in ids.chunks(IDS_PER_CALL) {
         cx.db()
-            .execute("DELETE FROM app.backtrack_index_marks WHERE segment_id = ANY($1::text[]::uuid[])", &[&part.to_vec()])
+            .execute(
+                "DELETE FROM app.backtrack_index_marks WHERE segment_id = ANY($1::text[]::uuid[])",
+                &[&part.to_vec()],
+            )
             .await?;
     }
     as_app(cx).await
@@ -148,13 +171,26 @@ async fn drop_marks(cx: &DataContext, ids: &[String]) -> Result<()> {
 
 /// Ids of live segments that have no index mark, oldest first. `older_than_ten_minutes` limits
 /// the scan to segments that have waited too long.
-async fn unindexed(cx: &DataContext, limit: usize, older_than_ten_minutes: bool) -> Result<Vec<String>> {
+async fn unindexed(
+    cx: &DataContext,
+    limit: usize,
+    older_than_ten_minutes: bool,
+) -> Result<Vec<String>> {
     const PAGE: i64 = 500;
-    let age = if older_than_ten_minutes { "AND created_at < now() - interval '10 minutes'" } else { "" };
+    let age = if older_than_ten_minutes {
+        "AND created_at < now() - interval '10 minutes'"
+    } else {
+        ""
+    };
     let mut found: Vec<String> = Vec::new();
     let mut after: Option<(String, String)> = None;
     loop {
-        let (at, id) = after.clone().unwrap_or_else(|| ("-infinity".to_owned(), "00000000-0000-0000-0000-000000000000".to_owned()));
+        let (at, id) = after.clone().unwrap_or_else(|| {
+            (
+                "-infinity".to_owned(),
+                "00000000-0000-0000-0000-000000000000".to_owned(),
+            )
+        });
         let page = cx
             .db()
             .query(
@@ -170,14 +206,17 @@ async fn unindexed(cx: &DataContext, limit: usize, older_than_ten_minutes: bool)
             return Ok(found);
         }
         let ids: Vec<String> = page.iter().map(|r| r.get::<_, String>(0)).collect();
-        after = page.last().map(|r| (r.get::<_, String>(1), r.get::<_, String>(0)));
+        after = page
+            .last()
+            .map(|r| (r.get::<_, String>(1), r.get::<_, String>(0)));
         as_module(cx).await?;
         let marked = cx
             .db()
             .query("SELECT segment_id::text FROM app.backtrack_index_marks WHERE segment_id = ANY($1::text[]::uuid[])", &[&ids])
             .await?;
         as_app(cx).await?;
-        let marked: std::collections::HashSet<String> = marked.iter().map(|r| r.get::<_, String>(0)).collect();
+        let marked: std::collections::HashSet<String> =
+            marked.iter().map(|r| r.get::<_, String>(0)).collect();
         for id in ids {
             if !marked.contains(&id) {
                 found.push(id);
@@ -192,20 +231,32 @@ async fn unindexed(cx: &DataContext, limit: usize, older_than_ten_minutes: bool)
     }
 }
 
-const LIVE: &str = "started_at >= now() - interval '37 days' AND created_at >= now() - interval '37 days'";
+const LIVE: &str =
+    "started_at >= now() - interval '37 days' AND created_at >= now() - interval '37 days'";
 const IDS_PER_CALL: usize = 500;
 
 fn uuids(parameters: &Value, key: &str, max: usize) -> Result<Vec<String>> {
-    let list = parameters.get(key).and_then(Value::as_array).ok_or_else(|| anyhow::anyhow!("{key} required"))?;
+    let list = parameters
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow::anyhow!("{key} required"))?;
     ensure!(list.len() <= max, "Too many ids");
-    list.iter().map(|v| v.as_str().map(str::to_owned).ok_or_else(|| anyhow::anyhow!("Invalid id"))).collect()
+    list.iter()
+        .map(|v| {
+            v.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| anyhow::anyhow!("Invalid id"))
+        })
+        .collect()
 }
 
 /// One page (by id) of the segments a delete over this range would remove, after the id in `after`.
 pub async fn segment_ids(cx: &DataContext, parameters: &Value) -> Result<Value> {
     let from = text(parameters, "from");
     let to = text(parameters, "to");
-    let after = text(parameters, "after").unwrap_or("00000000-0000-0000-0000-000000000000").to_owned();
+    let after = text(parameters, "after")
+        .unwrap_or("00000000-0000-0000-0000-000000000000")
+        .to_owned();
     let rows = cx
         .db()
         .query(
@@ -321,7 +372,11 @@ pub async fn mark_indexed(cx: &DataContext, parameters: &Value) -> Result<Value>
 /// from a new upload, so a shared key can lose an upload. An extra run is cheap because it
 /// finds nothing to do. The key holds no text.
 pub async fn index_key(cx: &DataContext) -> Result<Value> {
-    let key: String = cx.db().query_one("SELECT gen_random_uuid()::text", &[]).await?.get(0);
+    let key: String = cx
+        .db()
+        .query_one("SELECT gen_random_uuid()::text", &[])
+        .await?
+        .get(0);
     Ok(json!({"key": key}))
 }
 
@@ -374,7 +429,8 @@ pub async fn export(cx: &DataContext) -> Result<Value> {
         .query(&format!("SELECT segment_id::text, to_char(indexed_at AT TIME ZONE 'UTC','{TIME}') FROM app.backtrack_index_marks"), &[])
         .await?;
     as_app(cx).await?;
-    let marks: std::collections::HashMap<String, String> = marks.iter().map(|r| (r.get(0), r.get(1))).collect();
+    let marks: std::collections::HashMap<String, String> =
+        marks.iter().map(|r| (r.get(0), r.get(1))).collect();
     for row in &mut out {
         if let Some(at) = row["id"].as_str().and_then(|id| marks.get(id)) {
             row["indexedAt"] = json!(at);

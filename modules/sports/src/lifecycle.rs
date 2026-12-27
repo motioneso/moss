@@ -1,5 +1,5 @@
 //! Account deletion and export shape. Deleting an account removes all six tables by cascade.
-use crate::util::{iso_or_null};
+use crate::util::iso_or_null;
 use moss_module_sdk::{query::Order, query::Query, Client, Error, Host, Result};
 use serde_json::{Map, Value};
 
@@ -35,7 +35,11 @@ const SOURCES: [Field; 20] = [
     ("photo_rule_state", "photoRuleState", false),
     ("photo_last_outcome", "photoLastOutcome", false),
     ("recipe_schema_version", "recipeSchemaVersion", false),
-    ("authorization_confirmed_at", "authorizationConfirmedAt", true),
+    (
+        "authorization_confirmed_at",
+        "authorizationConfirmedAt",
+        true,
+    ),
     ("validated_at", "validatedAt", true),
     ("created_at", "createdAt", true),
 ];
@@ -74,9 +78,20 @@ const HEADLINES: [Field; 3] = [
     ("updated_at", "updatedAt", true),
 ];
 
-fn page<H: Host + ?Sized>(host: &H, table: &str, order: &[&str], fields: &[Field]) -> Result<Value> {
+fn page<H: Host + ?Sized>(
+    host: &H,
+    table: &str,
+    order: &[&str],
+    fields: &[Field],
+) -> Result<Value> {
     let mut query = Query {
-        order: order.iter().map(|column| Order { column: (*column).into(), descending: *column == "created_at" }).collect(),
+        order: order
+            .iter()
+            .map(|column| Order {
+                column: (*column).into(),
+                descending: *column == "created_at",
+            })
+            .collect(),
         limit: Some(PAGE),
         ..Query::default()
     };
@@ -87,8 +102,17 @@ fn page<H: Host + ?Sized>(host: &H, table: &str, order: &[&str], fields: &[Field
         for row in rows {
             let mut item = Map::new();
             for (column, name, time) in fields {
-                let value = row.get(column).ok_or_else(|| Error::new("Sports export row is incomplete"))?;
-                item.insert((*name).into(), if *time { iso_or_null(value)? } else { value.clone() });
+                let value = row
+                    .get(column)
+                    .ok_or_else(|| Error::new("Sports export row is incomplete"))?;
+                item.insert(
+                    (*name).into(),
+                    if *time {
+                        iso_or_null(value)?
+                    } else {
+                        value.clone()
+                    },
+                );
             }
             out.push(Value::Object(item));
         }
@@ -108,10 +132,45 @@ pub fn collect<H: Host + ?Sized>(host: &H) -> Result<Value> {
     let mut sources: Vec<Field> = SOURCES.to_vec();
     sources.push(SOURCE_UPDATED);
     let mut section = Map::new();
-    section.insert("assignments".into(), page(host, "app.sports_source_assignments", &["created_at", "id"], &ASSIGNMENTS)?);
-    section.insert("espnAssignments".into(), page(host, "app.sports_espn_source_assignments", &["created_at", "id"], &ESPN)?);
-    section.insert("follows".into(), page(host, "app.sports_follows", &["created_at", "id"], &FOLLOWS)?);
-    section.insert("headlinePreferences".into(), page(host, "app.sports_headline_prefs", &["owner_user_id"], &HEADLINES)?);
-    section.insert("sources".into(), page(host, "app.sports_custom_sources", &["created_at", "id"], &sources)?);
+    section.insert(
+        "assignments".into(),
+        page(
+            host,
+            "app.sports_source_assignments",
+            &["created_at", "id"],
+            &ASSIGNMENTS,
+        )?,
+    );
+    section.insert(
+        "espnAssignments".into(),
+        page(
+            host,
+            "app.sports_espn_source_assignments",
+            &["created_at", "id"],
+            &ESPN,
+        )?,
+    );
+    section.insert(
+        "follows".into(),
+        page(host, "app.sports_follows", &["created_at", "id"], &FOLLOWS)?,
+    );
+    section.insert(
+        "headlinePreferences".into(),
+        page(
+            host,
+            "app.sports_headline_prefs",
+            &["owner_user_id"],
+            &HEADLINES,
+        )?,
+    );
+    section.insert(
+        "sources".into(),
+        page(
+            host,
+            "app.sports_custom_sources",
+            &["created_at", "id"],
+            &sources,
+        )?,
+    );
     Ok(Value::Object(section))
 }

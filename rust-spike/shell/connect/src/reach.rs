@@ -467,10 +467,17 @@ fn start_local(install: &Path, folder: &Path) -> Result<(), Problem> {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        options
-            .open(folder.join("server.log"))
-            .map_err(|_| Problem::DidNotStart)?
+        options.open(folder.join("server.log")).map_err(|error| {
+            safety_core::diag::fail_with(
+                "desktop-connection",
+                "local-server-start-failed",
+                "the server log file could not be opened",
+                &[("cause", safety_core::diag::io_reason(&error))],
+            );
+            Problem::DidNotStart
+        })?
     };
+    safety_core::diag::step("desktop-connection", "local-server-starting");
     let mut command = crate::launch::command(install, "moss-server");
     command
         .arg("serve")
@@ -489,10 +496,19 @@ fn start_local(install: &Path, folder: &Path) -> Result<(), Problem> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // Detached, its own group, and no console window, so it outlives the app quietly.
-        command.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
+        // Its own group and no console. Children outlive their parent on Windows.
+        // DETACHED_PROCESS would override CREATE_NO_WINDOW.
+        command.creation_flags(0x0000_0200 | 0x0800_0000);
     }
-    let child = command.spawn().map_err(|_| Problem::DidNotStart)?;
+    let child = command.spawn().map_err(|error| {
+        safety_core::diag::fail_with(
+            "desktop-connection",
+            "local-server-start-failed",
+            "the server program could not be started",
+            &[("cause", safety_core::diag::io_reason(&error))],
+        );
+        Problem::DidNotStart
+    })?;
     STARTED
         .lock()
         .unwrap_or_else(|e| e.into_inner())

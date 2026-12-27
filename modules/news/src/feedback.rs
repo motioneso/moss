@@ -31,14 +31,21 @@ fn dto(row: &Value) -> Result<Value> {
 /// stored before the mark still hides the story.
 pub fn dismissed<H: Host + ?Sized>(host: &H) -> Result<Vec<String>> {
     let mut query = Query::select(Filter::eq("kind", LESS));
-    query.order = vec![Order { column: "updated_at".into(), descending: true }];
+    query.order = vec![Order {
+        column: "updated_at".into(),
+        descending: true,
+    }];
     query.limit = Some(HIDDEN_MAX);
     let rows = Client(host).query(TABLE, &query)?;
-    Ok(rows.iter().filter_map(|row| row["story_ref"].as_str().map(str::to_owned)).collect())
+    Ok(rows
+        .iter()
+        .filter_map(|row| row["story_ref"].as_str().map(str::to_owned))
+        .collect())
 }
 
 fn object(body: &Value) -> std::result::Result<&Map<String, Value>, String> {
-    body.as_object().ok_or_else(|| "body must be object".to_owned())
+    body.as_object()
+        .ok_or_else(|| "body must be object".to_owned())
 }
 
 /// An optional reason of at most 500 characters. Empty text clears it.
@@ -48,7 +55,9 @@ fn reason(map: &Map<String, Value>) -> std::result::Result<Option<String>, Strin
         Some(Value::String(text)) => {
             let text = js_trim(text);
             if text.chars().count() > REASON_MAX {
-                return Err(format!("body/reason must NOT have more than {REASON_MAX} characters"));
+                return Err(format!(
+                    "body/reason must NOT have more than {REASON_MAX} characters"
+                ));
             }
             Ok((!text.is_empty()).then(|| text.to_owned()))
         }
@@ -66,8 +75,14 @@ fn find<H: Host + ?Sized>(host: &H, filter: Filter) -> Result<Option<Value>> {
 pub fn list<H: Host + ?Sized>(host: &H) -> Result<Response> {
     let mut query = Query::select(Filter::All);
     query.order = vec![
-        Order { column: "updated_at".into(), descending: true },
-        Order { column: "id".into(), descending: false },
+        Order {
+            column: "updated_at".into(),
+            descending: true,
+        },
+        Order {
+            column: "id".into(),
+            descending: false,
+        },
     ];
     let rows = Client(host).query(TABLE, &query)?;
     let feedback = rows.iter().map(dto).collect::<Result<Vec<_>>>()?;
@@ -81,13 +96,20 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
         Ok(map) => map,
         Err(message) => return Ok(bad_request(message)),
     };
-    let story = map.get("storyRef").and_then(Value::as_str).unwrap_or_default();
+    let story = map
+        .get("storyRef")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if story.is_empty() || story.chars().count() > 128 {
         return Ok(bad_request("body/storyRef must be a story reference"));
     }
     let kind = match map.get("kind").and_then(Value::as_str) {
         Some(kind @ ("more_like_this" | LESS)) => kind,
-        _ => return Ok(bad_request("body/kind must be equal to one of the allowed values")),
+        _ => {
+            return Ok(bad_request(
+                "body/kind must be equal to one of the allowed values",
+            ))
+        }
     };
     let reason = match reason(map) {
         Ok(reason) => reason,
@@ -95,7 +117,9 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
     };
     let known = find(host, Filter::eq("story_ref", story))?.is_some() || {
         let (page, _) = stored_page(host)?;
-        page["rankedStories"].as_array().is_some_and(|rows| rows.iter().any(|row| row["id"] == story))
+        page["rankedStories"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["id"] == story))
     };
     if !known {
         return Ok(error(404, "Story was not found"));
@@ -115,7 +139,8 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
         values: set(),
     };
     Client(host).query(TABLE, &insert)?;
-    let row = find(host, Filter::eq("story_ref", story))?.ok_or_else(|| Error::new("Feedback could not be saved"))?;
+    let row = find(host, Filter::eq("story_ref", story))?
+        .ok_or_else(|| Error::new("Feedback could not be saved"))?;
     Ok(Response::new(200, json!({"feedback":dto(&row)?})))
 }
 
@@ -136,7 +161,10 @@ pub fn change_reason<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Resu
     let now = crate::util::now(host)?.to_rfc3339();
     let changed = Client(host).query(
         TABLE,
-        &Query::update(Filter::eq("id", id), values(vec![("reason", json!(reason)), ("updated_at", json!(now))])),
+        &Query::update(
+            Filter::eq("id", id),
+            values(vec![("reason", json!(reason)), ("updated_at", json!(now))]),
+        ),
     )?;
     match changed.first() {
         Some(row) => Ok(Response::new(200, json!({"feedback":dto(row)?}))),

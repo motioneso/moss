@@ -58,7 +58,10 @@ pub fn put<H: Host + ?Sized>(host: &H, id: &str, pending: Pending) -> Result<()>
     let mut entries = load(host)?;
     entries.retain(|_, entry| now - entry.created_at <= TTL_MS);
     while entries.len() >= MAX_ENTRIES {
-        let oldest = entries.iter().min_by_key(|(_, entry)| entry.created_at).map(|(id, _)| id.clone());
+        let oldest = entries
+            .iter()
+            .min_by_key(|(_, entry)| entry.created_at)
+            .map(|(id, _)| id.clone());
         match oldest {
             Some(oldest) => entries.remove(&oldest),
             None => break,
@@ -72,7 +75,9 @@ pub fn put<H: Host + ?Sized>(host: &H, id: &str, pending: Pending) -> Result<()>
 pub fn take<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Pending>> {
     let now = now_ms(host)?;
     let mut entries = load(host)?;
-    let Some(found) = entries.remove(id) else { return Ok(None) };
+    let Some(found) = entries.remove(id) else {
+        return Ok(None);
+    };
     save(host, &entries)?;
     Ok((now - found.created_at <= TTL_MS).then_some(found))
 }

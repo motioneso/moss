@@ -53,6 +53,7 @@ fn publish(keys: &common::Keys, folder: &Path) -> (Artifact, Manifest) {
         method: "GET".into(),
         path: "/health".into(),
         sign_in: true,
+        chat: None,
     });
     manifest.jobs.insert("tick".into(), Default::default());
     manifest.capabilities.push(

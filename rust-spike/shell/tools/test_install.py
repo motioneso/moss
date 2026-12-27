@@ -184,8 +184,13 @@ class InstallTests(unittest.TestCase):
         shutil.copy2("/bin/true", updater)
         load_stage()(dist, pg, target, updater=updater)
         self.assertEqual((target / "moss-update").read_bytes(), updater.read_bytes())
+        self.assertTrue((target / "source.pack").is_file())
         manifest = json.loads((target / "install-manifest.json").read_text())
         self.assertEqual(manifest["files"]["moss-update"], hashlib.sha256(updater.read_bytes()).hexdigest())
+        self.assertEqual(
+            manifest["files"]["source.pack"],
+            hashlib.sha256((target / "source.pack").read_bytes()).hexdigest(),
+        )
 
     def test_stage_refuses_each_missing_backup_tool(self):
         dist, pg = self.root / "dist", self.root / "pg"
@@ -297,6 +302,35 @@ class InstallTests(unittest.TestCase):
         self.assertTrue((runtime / "share/fonts/DejaVuSans.ttf").is_file())
         self.assertTrue((runtime / "lib/gio/modules/giomodule.cache").is_file())
         self.assertTrue((runtime / "share/glib-2.0/schemas/gschemas.compiled").is_file())
+
+    def test_macos_stage_omits_linux_only_confine_helper(self):
+        stage = load_stage()
+        dist = self.root / "dist"
+        pg = self.root / "pg"
+        (dist / "web").mkdir(parents=True)
+        (dist / "web/index.html").write_text("<title>Moss</title>\n")
+        for name in ("moss-app", "moss-server", "moss-db", "moss-launcher", "moss-runner", "moss-tool-gateway"):
+            p = dist / name
+            p.write_bytes(b"#!/bin/sh\n")
+            p.chmod(0o755)
+        for name in ("postgres", "initdb", "pg_ctl", "pg_dump", "pg_restore"):
+            p = pg / "bin" / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"#!/bin/sh\n")
+            p.chmod(0o755)
+        (pg / "share/postgresql/extension").mkdir(parents=True)
+        (pg / "share/postgresql/extension/vector.control").write_text("comment='fake'\n")
+        (pg / "lib/postgresql").mkdir(parents=True)
+        (pg / "lib/postgresql/vector.dylib").write_bytes(b"dylib")
+        (pg / "lib/postgresql/moss_nodump.dylib").write_bytes(b"dylib")
+        out_mac = self.root / "staged-mac"
+        stage(dist, pg, out_mac, macos=True)
+        self.assertTrue((out_mac / "moss-runner").is_file())
+        self.assertTrue((out_mac / "moss-tool-gateway").is_file())
+        self.assertFalse((out_mac / "moss-confine").exists())
+        # Linux staging still requires moss-confine when chat programs are present.
+        with self.assertRaisesRegex(ValueError, "moss-confine"):
+            stage(dist, pg, self.root / "staged-linux", macos=False)
 
 
 if __name__ == "__main__":

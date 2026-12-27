@@ -47,8 +47,17 @@ fn a_domain_covers_its_sub_domains_only() {
 
 #[test]
 fn a_feed_on_another_site_is_a_workaround() {
-    assert!(!is_workaround("example.com", Some("https://example.com/feed")));
-    assert!(!is_workaround("example.com", Some("https://feeds.example.com/x")));
-    assert!(is_workaround("example.com", Some("https://feedburner.test/x")));
+    assert!(!is_workaround(
+        "example.com",
+        Some("https://example.com/feed")
+    ));
+    assert!(!is_workaround(
+        "example.com",
+        Some("https://feeds.example.com/x")
+    ));
+    assert!(is_workaround(
+        "example.com",
+        Some("https://feedburner.test/x")
+    ));
     assert!(!is_workaround("example.com", None));
 }

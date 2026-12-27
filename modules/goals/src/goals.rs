@@ -51,7 +51,7 @@ fn evidence_dto(row: &Value) -> Result<Value> {
     }))
 }
 
-fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
+pub(crate) fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
     let mut query = Query::select(Filter::eq("id", id));
     query.limit = Some(1);
     Ok(Client(host).query(GOALS, &query)?.into_iter().next())
@@ -59,15 +59,24 @@ fn find<H: Host + ?Sized>(host: &H, id: &str) -> Result<Option<Value>> {
 
 fn now<H: Host + ?Sized>(host: &H) -> Result<String> {
     let context = host.call("context", "read", "call", json!({}))?;
-    context["now"].as_str().map(str::to_owned).ok_or_else(|| Error::new("Host clock unavailable"))
+    context["now"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::new("Host clock unavailable"))
 }
 
 /// `GET /goals`. The old handler returned the array itself.
 pub fn list<H: Host + ?Sized>(host: &H) -> Result<Response> {
     let mut query = Query::select(Filter::All);
     query.order = vec![
-        Order { column: "priority".into(), descending: true },
-        Order { column: "created_at".into(), descending: true },
+        Order {
+            column: "priority".into(),
+            descending: true,
+        },
+        Order {
+            column: "created_at".into(),
+            descending: true,
+        },
     ];
     let rows = Client(host).query(GOALS, &query)?;
     let goals = rows.iter().map(goal_dto).collect::<Result<Vec<_>>>()?;
@@ -78,7 +87,7 @@ pub fn list<H: Host + ?Sized>(host: &H) -> Result<Response> {
 pub fn get<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
     let id = match id_param(request) {
         Ok(id) => id,
-        Err(refusal) => return Ok(refusal),
+        Err(refusal) => return Ok(*refusal),
     };
     match find(host, id)? {
         Some(row) => Ok(Response::new(200, goal_dto(&row)?)),
@@ -92,19 +101,26 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
         Ok(parsed) => parsed,
         Err(message) => return Ok(bad_request(message)),
     };
-    let row = Client(host).query(
-        GOALS,
-        &Query::insert(values(vec![
-            ("title", json!(data.title)),
-            ("desired_outcome", json!(data.desired_outcome)),
-            ("priority", json!(data.priority.unwrap_or(3))),
-            ("review_cadence", json!(data.review_cadence.as_deref().unwrap_or("weekly"))),
-            ("target_at", data.target_at.map(Value::String).unwrap_or(Value::Null)),
-        ])),
-    )?
-    .into_iter()
-    .next()
-    .ok_or_else(|| Error::new("Goal could not be saved"))?;
+    let row = Client(host)
+        .query(
+            GOALS,
+            &Query::insert(values(vec![
+                ("title", json!(data.title)),
+                ("desired_outcome", json!(data.desired_outcome)),
+                ("priority", json!(data.priority.unwrap_or(3))),
+                (
+                    "review_cadence",
+                    json!(data.review_cadence.as_deref().unwrap_or("weekly")),
+                ),
+                (
+                    "target_at",
+                    data.target_at.map(Value::String).unwrap_or(Value::Null),
+                ),
+            ])),
+        )?
+        .into_iter()
+        .next()
+        .ok_or_else(|| Error::new("Goal could not be saved"))?;
     Ok(Response::new(201, goal_dto(&row)?))
 }
 
@@ -113,24 +129,58 @@ pub fn create<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
 pub fn change<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
     let id = match id_param(request) {
         Ok(id) => id.to_owned(),
-        Err(refusal) => return Ok(refusal),
+        Err(refusal) => return Ok(*refusal),
     };
     let data = match input::goal_change(&request.body) {
         Ok(parsed) => parsed,
         Err(message) => return Ok(bad_request(message)),
     };
     let mut pairs: Vec<(&str, Value)> = vec![("updated_at", json!(now(host)?))];
-    if let Some(v) = data.title { pairs.push(("title", json!(v))); }
-    if let Some(v) = data.desired_outcome { pairs.push(("desired_outcome", json!(v))); }
-    if let Some(v) = data.status { pairs.push(("status", json!(v))); }
-    if let Some(v) = data.priority { pairs.push(("priority", json!(v))); }
-    if let Some(v) = data.review_cadence { pairs.push(("review_cadence", json!(v))); }
-    if let Some(v) = data.target_at { pairs.push(("target_at", v.map(Value::String).unwrap_or(Value::Null))); }
-    if let Some(v) = data.last_progress_summary { pairs.push(("last_progress_summary", v.map(Value::String).unwrap_or_else(|| json!("")))); }
-    if let Some(v) = data.blocker_summary { pairs.push(("blocker_summary", v.map(Value::String).unwrap_or_else(|| json!("")))); }
-    if let Some(v) = data.next_suggested_action { pairs.push(("next_suggested_action", v.map(Value::String).unwrap_or_else(|| json!("")))); }
-    let updated = Client(host).query(GOALS, &Query::update(Filter::eq("id", id.as_str()), values(pairs)))?;
-    let row = updated.into_iter().next().ok_or_else(|| Error::new("Failed to update goal"))?;
+    if let Some(v) = data.title {
+        pairs.push(("title", json!(v)));
+    }
+    if let Some(v) = data.desired_outcome {
+        pairs.push(("desired_outcome", json!(v)));
+    }
+    if let Some(v) = data.status {
+        pairs.push(("status", json!(v)));
+    }
+    if let Some(v) = data.priority {
+        pairs.push(("priority", json!(v)));
+    }
+    if let Some(v) = data.review_cadence {
+        pairs.push(("review_cadence", json!(v)));
+    }
+    if let Some(v) = data.target_at {
+        pairs.push(("target_at", v.map(Value::String).unwrap_or(Value::Null)));
+    }
+    if let Some(v) = data.last_progress_summary {
+        pairs.push((
+            "last_progress_summary",
+            v.map(Value::String).unwrap_or_else(|| json!("")),
+        ));
+    }
+    if let Some(v) = data.blocker_summary {
+        pairs.push((
+            "blocker_summary",
+            v.map(Value::String).unwrap_or_else(|| json!("")),
+        ));
+    }
+    if let Some(v) = data.next_suggested_action {
+        pairs.push((
+            "next_suggested_action",
+            v.map(Value::String).unwrap_or_else(|| json!("")),
+        ));
+    }
+    let updated = Client(host).query(
+        GOALS,
+        &Query::update(Filter::eq("id", id.as_str()), values(pairs)),
+    )?;
+    let row = updated
+        .into_iter()
+        .next()
+        .ok_or_else(|| Error::new("Failed to update goal"))?;
+    crate::sync::enqueue(host, &row)?;
     Ok(Response::new(200, goal_dto(&row)?))
 }
 
@@ -138,32 +188,53 @@ pub fn change<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Resp
 pub fn add_evidence<H: Host + ?Sized>(host: &H, request: &RouteRequest) -> Result<Response> {
     let id = match id_param(request) {
         Ok(id) => id.to_owned(),
-        Err(refusal) => return Ok(refusal),
+        Err(refusal) => return Ok(*refusal),
     };
     let data = match input::new_evidence(&request.body) {
         Ok(parsed) => parsed,
         Err(message) => return Ok(bad_request(message)),
     };
     let goal = find(host, &id)?.ok_or_else(|| Error::new("Failed to add evidence"))?;
-    if matches!(goal["status"].as_str(), Some("completed") | Some("archived")) {
+    if matches!(
+        goal["status"].as_str(),
+        Some("completed") | Some("archived")
+    ) {
         return Ok(error(409, "Goal is closed"));
     }
-    let row = Client(host).query(
-        EVIDENCE,
-        &Query::insert(values(vec![
-            ("goal_id", json!(id)),
-            ("evidence_kind", json!(data.evidence_kind)),
-            ("source_kind", json!(data.source_kind)),
-            ("source_ref", data.source_ref.map(Value::String).unwrap_or(Value::Null)),
-            ("source_label", json!(data.source_label)),
-            ("summary", json!(data.summary)),
-            ("occurred_at", data.occurred_at.map(Value::String).unwrap_or(Value::Null)),
-        ])),
-    )?
-    .into_iter()
-    .next()
-    .ok_or_else(|| Error::new("Evidence could not be saved"))?;
+    let row = Client(host)
+        .query(
+            EVIDENCE,
+            &Query::insert(values(vec![
+                ("goal_id", json!(id)),
+                ("evidence_kind", json!(data.evidence_kind)),
+                ("source_kind", json!(data.source_kind)),
+                (
+                    "source_ref",
+                    data.source_ref.map(Value::String).unwrap_or(Value::Null),
+                ),
+                ("source_label", json!(data.source_label)),
+                ("summary", json!(data.summary)),
+                (
+                    "occurred_at",
+                    data.occurred_at.map(Value::String).unwrap_or(Value::Null),
+                ),
+            ])),
+        )?
+        .into_iter()
+        .next()
+        .ok_or_else(|| Error::new("Evidence could not be saved"))?;
     // The old handler bumped the goal's updated time after adding evidence.
-    Client(host).query(GOALS, &Query::update(Filter::eq("id", id.as_str()), values(vec![("updated_at", json!(now(host)?))])))?;
+    let goal = Client(host)
+        .query(
+            GOALS,
+            &Query::update(
+                Filter::eq("id", id.as_str()),
+                values(vec![("updated_at", json!(now(host)?))]),
+            ),
+        )?
+        .into_iter()
+        .next()
+        .ok_or_else(|| Error::new("Failed to add evidence"))?;
+    crate::sync::enqueue(host, &goal)?;
     Ok(Response::new(201, evidence_dto(&row)?))
 }

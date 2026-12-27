@@ -60,7 +60,7 @@ pub fn ModulesPage() -> impl IntoView {
         <div class="catalog-page">
             {move || match catalog.get() {
                 None => view!{<p role="status" aria-busy="true">{if selected.get_value().is_some(){"Reading module details…"}else if browse.get(){"Checking registries…"}else{"Reading installed modules…"}}</p>}.into_any(),
-                Some(Err(_)) => view!{<EmptyState title="Modules could not be read."><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Retry"</Button></EmptyState>}.into_any(),
+                Some(Err(message)) => view!{<EmptyState title="Modules could not be read." description=message><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Retry"</Button></EmptyState>}.into_any(),
                 Some(Ok(view)) => {
                     if let Some(id)=selected.get_value() {
                         return match view.modules.into_iter().find(|m|m.id==id && source.with_value(|s|s.as_deref()==Some(&m.source))) {
@@ -76,7 +76,7 @@ pub fn ModulesPage() -> impl IntoView {
                     let management=StoredValue::new(view.management.clone());
                     view! {
                         <header class="catalog-head"><div><p class="jds-eyebrow">"Settings / Modules"</p><h1>{move ||if browse.get(){"Browse"}else{"Modules"}}</h1></div>
-                            {(can_manage && !browse.get()).then(||view!{<IconButton aria_label="Module management settings" on_click=Callback::new(move |_|preferences.update(|v|*v=!*v))><Icon svg=r#"<path d="m9 3-1 3-3 1-2 3 2 2-1 3 2 3 3-1 2 3h3l1-3 3-1 2-3-2-2 1-3-2-3-3 1-2-3Z"/><circle cx="12" cy="12" r="3"/>"# name="settings"/></IconButton>})}
+                            {(can_manage && !browse.get()).then(||view!{<IconButton aria_label="Module management settings" on_click=Callback::new(move |_|preferences.update(|v|*v = !*v))><Icon svg=r#"<path d="m9 3-1 3-3 1-2 3 2 2-1 3 2 3 3-1 2 3h3l1-3 3-1 2-3-2-2 1-3-2-3-3 1-2-3Z"/><circle cx="12" cy="12" r="3"/>"# name="settings"/></IconButton>})}
                         </header>
                         <nav class="catalog-tabs jds-tabs" aria-label="Modules views">
                             <TabLink active=Signal::derive(move ||!browse.get()) href="/settings/modules">"Installed"</TabLink>
