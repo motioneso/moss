@@ -2,13 +2,14 @@
 //!
 //! Admin only. The server refuses members on every route this pane calls.
 
+use crate::pane_head::{PaneHead, SectionWait};
 use crate::you_settings::{send_within, Row};
 use gloo_net::http::{Method, Request};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use moss_module_ui::{
     ActionFailure, ActionProgress, ActionState, ActionStore, Badge, BadgeTone, Button,
-    ButtonVariant, Dialog, Masthead, StepState, StoredActionStatus,
+    ButtonVariant, Dialog, StepState, StoredActionStatus,
 };
 use serde::Deserialize;
 
@@ -115,7 +116,7 @@ async fn poll_row() -> Poll {
 
 fn clock(unix: u64) -> String {
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(unix as f64 * 1000.0));
-    format!("{:02}:{:02}", date.get_hours(), date.get_minutes())
+    crate::dates::time(&date)
 }
 
 /// The updater journals six records; the screen shows four steps.
@@ -434,16 +435,16 @@ pub fn UpdatesPane() -> impl IntoView {
 
     let version_row = move || {
         let Some(current) = row.get() else {
-            return load_error
-                .get()
-                .map(|message| view! { <p class="form-error" role="alert">{message}</p> })
-                .into_any();
+            return view! {
+                <SectionWait what="the version" failed=Signal::derive(move || load_error.with(Option::is_some)) />
+            }
+            .into_any();
         };
         let Some(version) = current.version.clone() else {
             return view! {
                 <Row label="Moss">
                     <span>"Development build"</span>
-                    <p class="jds-caption">"This copy can't update itself."</p>
+                    <p class="jds-caption">"This copy can't update itself"</p>
                 </Row>
             }
             .into_any();
@@ -514,10 +515,10 @@ pub fn UpdatesPane() -> impl IntoView {
 
     let health_rows = move || {
         let Some(h) = health.get() else {
-            return health_error
-                .get()
-                .map(|message| view! { <p class="form-error" role="alert">{message}</p> })
-                .into_any();
+            return view! {
+                <SectionWait what="server health" failed=Signal::derive(move || health_error.with(Option::is_some)) />
+            }
+            .into_any();
         };
         let database = match h.database.bytes {
             Some(bytes) => indicator("ready", format!("Working, {}", size(bytes))).into_any(),
@@ -542,16 +543,16 @@ pub fn UpdatesPane() -> impl IntoView {
 
     view! {
         <div class="catalog-page you-pane updates-pane">
-            <Masthead title="Updates" compact=true eyebrow="Settings / This server" />
-            <section class="you-section" aria-labelledby="updates-version">
-                <div class="you-section__head">
-                    <h2 id="updates-version" class="you-section__title">"Version"</h2>
+            <PaneHead title="Updates" />
+            <section class="jds-setting-section" aria-labelledby="updates-version">
+                <div class="jds-setting-section__head">
+                    <h2 id="updates-version" class="jds-setting-section__title">"Version"</h2>
                 </div>
                 {version_row}
             </section>
-            <section class="you-section" aria-labelledby="updates-health">
-                <div class="you-section__head">
-                    <h2 id="updates-health" class="you-section__title">"Health"</h2>
+            <section class="jds-setting-section" aria-labelledby="updates-health">
+                <div class="jds-setting-section__head">
+                    <h2 id="updates-health" class="jds-setting-section__title">"Health"</h2>
                 </div>
                 {health_rows}
             </section>

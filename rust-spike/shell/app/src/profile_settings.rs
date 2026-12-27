@@ -22,7 +22,7 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 pub const NAME_MAX: usize = 60;
-const LOCALE_KEY: &str = "locale";
+pub(crate) const LOCALE_KEY: &str = "locale";
 const THEME_KEY: &str = "themes.active";
 const MODE_KEY: &str = "themes.color-mode";
 const TASK_COLORS_KEY: &str = "themes.task-colors";
@@ -199,6 +199,11 @@ fn effective_locale(saved: Option<&Value>) -> Value {
         "region": text("region").unwrap_or(DEFAULT_REGION),
         "dateFormat": if text("dateFormat") == Some("12") { "12" } else { "24" },
     })
+}
+
+/// True when the person chose the 12 hour clock.
+pub(crate) fn twelve_hour_clock(saved: Option<&Value>) -> bool {
+    effective_locale(saved)["dateFormat"] == "12"
 }
 
 /// Named zones from the database, labelled with today's offset and sorted by it.

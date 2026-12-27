@@ -33,9 +33,27 @@ const retryable = (code) =>
   code === "app_backup_unavailable" ||
   code === "app_backup_failed" ||
   code === "app_backup_busy";
+const hourText = (hour) => MossStatus.clock(new Date(2026, 0, 1, hour));
 const scheduleText = (hour) =>
-  hour === null ? "Daily backups off" : `Backups run daily at ${String(hour).padStart(2, "0")}:00`;
-const date = (seconds) => new Date(seconds * 1000).toLocaleString();
+  hour === null ? "Daily backups off" : `Backups run daily at ${hourText(hour)}`;
+for (const option of byId("schedule").options) {
+  if (option.value !== "off") option.textContent = `Daily at ${hourText(Number(option.value))}`;
+}
+// "Today 14:05", "Yesterday 09:30" or "Mon, Dec 21, 09:30", as every other settings page writes it.
+const date = (seconds, inSentence = false) => {
+  const when = new Date(seconds * 1000);
+  const time = MossStatus.clock(when);
+  const daysAgo = (days) => new Date(Date.now() - days * 86400000).toDateString();
+  const near = ["Today", "Yesterday"].find((_, days) => when.toDateString() === daysAgo(days));
+  if (near) return `${inSentence ? near.toLowerCase() : near} ${time}`;
+  const sameYear = when.getFullYear() === new Date().getFullYear();
+  const day = when.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? { weekday: "short" } : { year: "numeric" })
+  });
+  return `${day}, ${time}`;
+};
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -64,7 +82,7 @@ async function call(path, method = "GET", body, timeout) {
   });
   if (response.status === 401) {
     location.assign("/sign-in");
-    throw new Error("Reading backups…");
+    throw new Error("Loading backups");
   }
   const result = await response.json();
   if (!response.ok) {
@@ -95,7 +113,7 @@ function operation(value) {
   byId("progress").hidden = value.step === "done";
   byId("done").hidden = value.step !== "done";
   if (value.step === "done") {
-    byId("restored").textContent = `Restored ${date(value.createdAt)}.`;
+    byId("restored").textContent = `Restored ${date(value.createdAt, true)}.`;
     say("");
     return;
   }
@@ -134,14 +152,14 @@ function paint(result) {
   const list = byId("backups");
   list.replaceChildren();
   for (const backup of result.backups) {
-    const row = el("div", undefined, "backup-row");
+    const row = el("li");
     row.dataset.backup = backup.id;
-    const info = el("div");
+    const info = el("span", undefined, "jds-rows__main");
     info.append(
-      el("strong", date(backup.createdAt)),
-      el("p", `${(backup.size / (1024 * 1024)).toFixed(1)} MB`, "backup-meta")
+      el("span", date(backup.createdAt), "jds-rows__title"),
+      el("span", `${(backup.size / (1024 * 1024)).toFixed(1)} MB`, "jds-rows__detail")
     );
-    const actions = el("div", undefined, "backup-actions");
+    const actions = el("span", undefined, "jds-rows__actions");
     if (backup.pinned) actions.append(el("span", "Pinned", "jds-badge jds-badge--steel"));
     actions.append(
       el(
@@ -176,9 +194,9 @@ function paint(result) {
           "Restore",
           () => {
             selected = backup;
-            byId("restore-title").textContent = `Restore ${date(backup.createdAt)}?`;
+            byId("restore-title").textContent = `Restore ${date(backup.createdAt, true)}?`;
             byId("restore-warning").textContent =
-              `Changes made after ${date(backup.createdAt)} are lost.`;
+              `Changes made after ${date(backup.createdAt, true)} are lost.`;
             byId("words").value = "";
             dialog.showModal();
           },
@@ -189,9 +207,8 @@ function paint(result) {
     list.append(row);
   }
   if (!result.backups.length) {
-    const empty = el("div", undefined, "jds-empty");
-    empty.setAttribute("role", "status");
-    empty.append(el("div", "No backups yet", "jds-empty__title"));
+    const empty = el("li", undefined, "backup-empty");
+    empty.append(el("p", "No backups yet", "jds-hint"));
     list.append(empty);
   }
   setBusy(false);
@@ -218,7 +235,7 @@ function paint(result) {
 }
 async function load() {
   setBusy(true);
-  say("Reading backups…");
+  say("Loading backups");
   try {
     paint(await call("/api/backups"));
   } catch (error) {
@@ -264,7 +281,7 @@ async function checkBackups() {
 async function act(action, id) {
   if (busy) return;
   setBusy(true);
-  say(action === "dismiss-restore" ? "Reading backups…" : "");
+  say(action === "dismiss-restore" ? "Loading backups" : "");
   try {
     const result = await call("/api/backups", "POST", { action, id });
     rowFailures.delete(id);

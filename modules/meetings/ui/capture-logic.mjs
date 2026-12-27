@@ -63,12 +63,12 @@ export function statusLabel(capture, connected) {
     capture.observed?.phase === "recovering" &&
     capture.observed.generation === capture.generation
   )
-    return "Recovering audio…";
+    return "Recovering audio";
   if (captureAcknowledged(capture))
     return { idle: "Connected", recording: "Recording", paused: "Paused", stopped: "Stopped" }[
       capture.desired
     ];
-  return { idle: "Connecting…", recording: "Starting…", paused: "Pausing…", stopped: "Stopping…" }[
+  return { idle: "Connecting", recording: "Starting", paused: "Pausing", stopped: "Stopping" }[
     capture.desired
   ];
 }

@@ -24,7 +24,7 @@ export const RUST_AGENTS_SCREENS: readonly CoreAppSurfaceDeclaration[] = [
     runtime: "rust",
     label: "Rust Moss - Move from herdr",
     description:
-      "Admin-only card on /agents (never shown to non-admins) showing the linked account name, one-click Start linking via POST /api/agents/link while unlinked (first link wins, posts a link notice in Main chat, later attempts get 409; unlinking is recovery-only via moss-server agents unlink), found spaces/tasks/chats counts, per-space .moss/coordinator-export.jsonl previews via GET /api/agents/import/exports, the Import notes tick box (importing into Agents/<space>/ without overwriting existing files), and Start/Pause/Resume history import controls via POST /api/agents/import, /pause, /resume and GET /api/agents/import.",
+      "Admin-only card on /agents (never shown to non-admins) showing the linked account name, the Link herdr button via POST /api/agents/link while unlinked (first link wins, posts a link notice in Main chat, later attempts get 409; unlinking is recovery-only via moss-server agents unlink), found spaces/tasks/chats counts, per-space .moss/coordinator-export.jsonl previews via GET /api/agents/import/exports, the Also import notes tick box (importing into Agents/<space>/ without overwriting existing files), and Start/Pause/Resume history import controls via POST /api/agents/import, /pause, /resume and GET /api/agents/import.",
     path: "/agents",
     scope: "admin"
   }

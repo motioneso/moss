@@ -32,6 +32,10 @@ panic = "abort"
 strip = true
 
 [[test]]
+name = "pictures"
+path = "../tests/pictures.rs"
+
+[[test]]
 name = "follows"
 path = "../tests/follows.rs"
 
