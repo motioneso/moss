@@ -35,7 +35,7 @@ export function mountReviewCard(root, card, action, decide) {
         outcome: button.dataset.decision === "approve" ? "Approved." : "Declined. Nothing changed."
       });
     } catch {
-      render({ error: "That decision couldn't be saved. Try again." });
+      render({ error: "That could not be saved. Try again." });
     } finally {
       busy = false;
     }

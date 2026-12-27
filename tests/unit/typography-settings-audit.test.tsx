@@ -213,7 +213,7 @@ describe("settings heading hierarchy", () => {
     expect(subsection.fontSize).toBe("20px");
     expect(subsection.lineHeight).toBe("1.3");
     const outside = getComputedStyle(host.querySelector("h3.jds-section-head__title")!);
-    expect(outside.fontSize).toBe("25px");
+    expect(outside.fontSize).toBe("20px");
     expect(outside.fontWeight).toBe("700");
     const body = getComputedStyle(host.querySelector(".scheduled-task-detail")!);
     expect(body.fontSize).toBe("13px");

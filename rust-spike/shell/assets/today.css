@@ -1,0 +1,91 @@
+/* Today: what the page adds to the shared band. */
+
+.today-hero--pending .jds-band__inner {
+  min-height: 420px;
+  align-content: center;
+}
+
+/* Now, on the right of the headline. */
+.today-hero__weather {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding-bottom: var(--space-1);
+}
+.wx-now {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.wx-now svg {
+  width: 32px;
+  height: 32px;
+  color: var(--masthead-accent);
+}
+.wx-now > strong {
+  font-family: var(--font-display);
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.wx-now small {
+  margin-left: 2px;
+  font-size: var(--text-md);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.wx-outlook {
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-sm);
+}
+.wx-outlook > strong {
+  font-weight: var(--weight-semibold);
+}
+
+/* The one task to begin with. */
+.today-start {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  text-decoration: none;
+}
+.today-start__label {
+  color: var(--masthead-accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+.today-start__title {
+  overflow: hidden;
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-start:hover .today-start__title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.today-start__when {
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 720px) {
+  .today-hero__eyebrow > span {
+    display: block;
+  }
+  .today-hero__eyebrow > .today-hero__slash {
+    display: none;
+  }
+  .today-start {
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: 100%;
+  }
+  .today-start__label {
+    grid-column: 1 / -1;
+  }
+}

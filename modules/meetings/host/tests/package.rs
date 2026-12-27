@@ -84,16 +84,13 @@ fn the_package_serves_the_meetings_screen() {
         "summary-parts.mjs",
         "guest-bridge.mjs",
         "meetings.css",
-        "meetings-record.css",
         "settings.html",
         "settings.mjs",
         "settings-logic.mjs",
-        "settings.css",
         "capture.mjs",
         "capture-logic.mjs",
         "devices.mjs",
         "devices-logic.mjs",
-        "devices.css",
         "link.mjs",
     ] {
         assert!(

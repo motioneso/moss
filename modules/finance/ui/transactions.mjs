@@ -1,5 +1,5 @@
 // Transactions screen markup.
-import { formatCents, monthLabel, shortDayLabel, shortMonthLabel, shiftMonth } from "./format.mjs";
+import { formatCents, monthLabel, shortDayLabel } from "./format.mjs";
 import {
   badge,
   button,
@@ -51,7 +51,7 @@ function categoryCell(row, d, s) {
       return `<div class="fnm-block fnm-block--tight"><select class="jds-select" aria-label="Category for ${esc(row.name)}" data-picker-category>${options(cats, s.picker.categoryId, "Choose category")}</select><label class="fnm-inline"><input type="checkbox" data-picker-always${s.picker.always ? " checked" : ""}> Always for this merchant</label><div class="fnm-inline">${button("Confirm", { act: "picker-confirm", variant: "primary", extra: ` data-tx="${esc(row.id)}"` })}${button("Cancel", { act: "picker-cancel" })}</div></div>`;
     }
     const name = categoryName(cats, row.categoryId);
-    return `<div class="fnm-look"><span>${esc(name || "Uncategorized")}</span><span class="fnm-inline">${
+    return `<div class="fnm-look"><span class="fnm-look__name">${esc(name || "Uncategorized")}</span><span class="fnm-inline">${
       name
         ? button("Confirm", {
             act: "confirm",
@@ -59,9 +59,9 @@ function categoryCell(row, d, s) {
             extra: ` data-tx="${esc(row.id)}" aria-label="Confirm ${esc(row.name)}"`
           })
         : ""
-    }${button(name ? "Change" : "Choose category", { act: "pick", extra: ` data-tx="${esc(row.id)}" aria-label="${name ? "Change" : "Choose"} category for ${esc(row.name)}"` })}</span></div>`;
+    }${button(name ? "Change" : "Choose category", { act: "pick", variant: "quiet", extra: ` data-tx="${esc(row.id)}" aria-label="${name ? "Change" : "Choose"} category for ${esc(row.name)}"` })}</span></div>`;
   }
-  return `<select class="jds-select jds-select--quiet" aria-label="Category for ${esc(row.name)}" data-category-for="${esc(row.id)}">${options(cats, row.categoryId, "Uncategorized")}</select>`;
+  return `<span class="jds-selectwrap jds-selectwrap--quiet"><select class="jds-select jds-select--quiet" aria-label="Category for ${esc(row.name)}" data-category-for="${esc(row.id)}">${options(cats, row.categoryId, "Uncategorized")}</select><span class="jds-selectwrap__chev" aria-hidden="true"></span></span>`;
 }
 
 const payee = (row) =>
@@ -78,10 +78,10 @@ function table(d, s) {
 }
 
 function phoneRows(d, s) {
-  return `<div class="fnm-block fnm-block--tight">${d.transactions
+  return `<div class="fnm-txlines">${d.transactions
     .map(
       (r) =>
-        `<div class="fnm-txline"><span class="fnm-txline__name">${esc(r.merchant || r.name)}<span class="jds-hint"> ${esc(shortDayLabel(r.date))} · ${esc(accountName(d.accounts, r.accountId))}</span></span><span class="fnm-txline__amount fnm-amount">${amountText(r)}</span><div class="fnm-txline__body">${badges(r)}${categoryCell(r, d, s)}</div></div>`
+        `<div class="fnm-txline"><span class="jds-rows__main"><span class="jds-rows__title">${esc(r.merchant || r.name)}</span><span class="jds-rows__detail">${esc(shortDayLabel(r.date))} · ${esc(accountName(d.accounts, r.accountId))}</span></span><span class="fnm-txline__amount fnm-amount">${amountText(r)}</span><div class="fnm-txline__body">${badges(r)}${categoryCell(r, d, s)}</div></div>`
     )
     .join("")}</div>`;
 }
@@ -136,24 +136,39 @@ function filterPanel(d, s) {
   )}${button("Clear filters", { act: "clear-filters", variant: "quiet" })}</div>`;
 }
 
+/** Only a manual account takes an entry by hand. */
+const canAdd = (d) => (d.accounts ?? []).some((a) => a.source === "manual" && !a.archivedAt);
+
+export const transactionsActions = (s) =>
+  s.data &&
+  canAdd(s.data) &&
+  (s.data.transactions.length || s.view === "look" || s.search.trim() || filterCount(s.filters))
+    ? button("Add transaction", { act: "go-add-entry", variant: "primary" })
+    : "";
+
 export function toolbar(s, d) {
   const n = filterCount(s.filters);
   const look = d?.needsLookCount ?? 0;
-  return `<div class="fnm-spread">${segmented(
+  return `<div class="jds-toolbar">${segmented(
     "Show",
     [
       { act: "view", data: ' data-view="all"', value: "all", label: "All" },
-      { act: "view", data: ' data-view="look"', value: "look", label: `Needs a look (${look})` }
+      {
+        act: "view",
+        data: ' data-view="look"',
+        value: "look",
+        label: look ? `Needs a look · ${look}` : "Needs a look"
+      }
     ],
     s.view
-  )}${stepper({ label: shortMonthLabel(s.month), prev: "tx-prev", next: "tx-next", prevText: "‹ " + shortMonthLabel(shiftMonth(s.month, -1)), nextText: shortMonthLabel(shiftMonth(s.month, 1)) + " ›" })}<input class="jds-input jds-input--sm fnm-search" type="search" aria-label="Search payees or notes" placeholder="Search payees or notes" data-search value="${esc(s.search)}">${button(n ? `Filters · ${n}` : "Filters", { act: "toggle-filters", extra: ` aria-expanded="${s.filtersOpen === true}"` })}</div>${s.filtersOpen && d ? filterPanel(d, s) : ""}`;
+  )}${stepper({ label: monthLabel(s.month), prev: "tx-prev", next: "tx-next" })}<div class="jds-toolbar__end"><input class="jds-input jds-input--sm fnm-search" type="search" aria-label="Search payees or notes" placeholder="Search payees or notes" data-search value="${esc(s.search)}">${button(n ? `Filters · ${n}` : "Filters", { act: "toggle-filters", extra: ` aria-expanded="${s.filtersOpen === true}"` })}</div></div>${s.filtersOpen && d ? filterPanel(d, s) : ""}`;
 }
 
 export function transactionsView(s) {
   const d = s.data;
   const head = toolbar(s, d);
   if (s.error && !d)
-    return `${head}${errorState("We couldn't load your transactions. Your filters are kept; check your connection or try again.", button("Retry register", { act: "refresh" }))}`;
+    return `${head}${errorState("Transactions could not be loaded", button("Try again", { act: "refresh", size: "md" }))}`;
   if (!d) return `${head}${loadingLine("Loading transactions")}`;
   const filtered = filterCount(s.filters) > 0 || s.search.trim() !== "";
   let body;
@@ -166,7 +181,10 @@ export function transactionsView(s) {
           : emptyState(
               "No transactions this month",
               "",
-              `${button("Add transaction", { act: "go-add-entry", variant: "primary" })}`
+              canAdd(d)
+                ? button("Add transaction", { act: "go-add-entry", variant: "primary" })
+                : "",
+              true
             );
   } else {
     const looks = d.transactions.filter((r) => needsLook(r) && r.categoryId).length;
@@ -180,7 +198,7 @@ export function transactionsView(s) {
         : "";
     body = `${confirmAll}<div class="fnm-desktop-only">${table(d, s)}</div><div class="fnm-phone-only">${phoneRows(d, s)}</div><div class="fnm-spread"><span class="jds-hint">${d.transactions.length} of ${d.totalCount} transactions</span>${more}</div>`;
   }
-  return `${head}${s.message ? `<p role="alert" class="jds-hint">${esc(s.message)}</p>` : ""}<div class="fnm-block fnm-block--tight">${body}</div>`;
+  return `${head}${s.message ? `<p role="alert" class="jds-hint jds-hint--error">${esc(s.message)}</p>` : ""}<div class="fnm-block fnm-block--tight">${body}</div>`;
 }
 
 export { PAGE, monthLabel, icons };

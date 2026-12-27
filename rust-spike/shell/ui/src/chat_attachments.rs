@@ -109,7 +109,7 @@ pub fn PendingChips(pending: RwSignal<Vec<Pending>>) -> impl IntoView {
                 {move || pending.get().into_iter().map(|item| {
                     let key = item.key.clone();
                     let class = if item.uploading { "chatd-attach__chip is-uploading" } else if item.error.is_some() { "chatd-attach__chip is-error" } else { "chatd-attach__chip" };
-                    let label = if item.uploading { "uploading…".into() } else if item.error.is_some() { "failed".into() } else { size_label(item.size) };
+                    let label = if item.uploading { "uploading".into() } else if item.error.is_some() { "failed".into() } else { size_label(item.size) };
                     view! {
                         <span class=class title=item.error.clone().unwrap_or_else(|| item.name.clone())>
                             <Icon svg=icons::PAPERCLIP name="paperclip" size=12 />
