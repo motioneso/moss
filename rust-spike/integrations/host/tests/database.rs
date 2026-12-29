@@ -8,8 +8,9 @@ use http_body_util::BodyExt;
 use moss_integrations::{sortmap::SortedBy, tool::Tool};
 use moss_integrations_host::{
     jobs::{Op, SortJobs},
-    manifest::queue_specs,
+    manifest::{queue_specs, PREPARE_QUEUE},
     ports::{DiscoverRequest, Discoverer, Discovery, ModelFailure, SortModel},
+    prepare_jobs::{PrepareJobs, PrepareOp},
     routes::{router, Integrations},
 };
 use moss_platform_jobs::{Queue, Role};
@@ -233,6 +234,18 @@ impl Fixture {
                 text,
             )
         })
+    }
+
+    /// Turns the connection's waiting jobs into jobs of one kind.
+    async fn set_op(&self, id: &str, op: &str) {
+        self.root
+            .execute(
+                "UPDATE moss_queue.jobs SET payload = jsonb_set(payload, '{params,op}', to_jsonb($2::text)) \
+                 WHERE payload->'params'->>'connectionId' = $1 AND state = 'pending'",
+                &[&id, &op],
+            )
+            .await
+            .unwrap();
     }
 
     fn create(&self, actor: Uuid, name: &str) -> String {
@@ -506,4 +519,404 @@ fn deleting_the_account_removes_its_connections() {
             .0,
         200
     );
+}
+
+#[test]
+#[ignore]
+fn connection_changes_commit_sort_and_prepare_jobs_in_the_same_transaction() {
+    let f = Fixture::new(false);
+    // Attach a dedicated standalone producer connection and kill only that backend so any
+    // post-commit enqueue through Integrations.queue fails while the pool stays healthy.
+    let app = f.rt.block_on(async {
+        let mut url = env("JS48_APP_URL");
+        url.push_str(if url.contains('?') { "&" } else { "?" });
+        url.push_str("application_name=integrations-dead-producer");
+        let dead_producer = Arc::new(
+            Queue::connect(&url, Role::Producer, queue_specs())
+                .await
+                .unwrap(),
+        );
+        // Look the backend up first. In one statement Postgres may call pg_terminate_backend on
+        // every row, including the connection that runs it.
+        let pid: i32 = f
+            .root
+            .query_one(
+                "SELECT pid FROM pg_stat_activity \
+                 WHERE application_name = 'integrations-dead-producer'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        let killed: bool = f
+            .root
+            .query_one("SELECT pg_terminate_backend($1, 5000)", &[&pid])
+            .await
+            .unwrap()
+            .get(0);
+        assert!(killed, "must terminate the standalone producer backend");
+        router(Arc::new(Integrations {
+            db: f.state.db.clone(),
+            cipher: f.state.cipher.clone(),
+            discoverer: f.state.discoverer.clone(),
+            model: f.state.model.clone(),
+            queue: Some(dead_producer),
+        }))
+    });
+    let call = |method: &str, path: &str, body: Option<Value>| -> (u16, Value) {
+        f.rt.block_on(async {
+            let mut request = Request::builder().method(method).uri(path);
+            let payload = match body {
+                Some(v) => {
+                    request = request.header("content-type", "application/json");
+                    v.to_string()
+                }
+                None => String::new(),
+            };
+            let mut request = request.body(Body::from(payload)).unwrap();
+            request
+                .extensions_mut()
+                .insert(AccessContext::new(f.a, "integrations-atomic"));
+            let response = app.clone().oneshot(request).await.unwrap();
+            let status = response.status().as_u16();
+            let text = String::from_utf8(
+                response
+                    .into_body()
+                    .collect()
+                    .await
+                    .unwrap()
+                    .to_bytes()
+                    .to_vec(),
+            )
+            .unwrap();
+            (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+        })
+    };
+    let jobs_for = |id: &str, kind: &str| -> i64 {
+        f.rt.block_on(async {
+            f.root
+                .query_one(
+                    "SELECT count(*) FROM moss_queue.jobs \
+                     WHERE queue = $1 AND payload->'params'->>'connectionId' = $2 AND state = 'pending'",
+                    &[&kind, &id],
+                )
+                .await
+                .unwrap()
+                .get(0)
+        })
+    };
+
+    let (status, body) = call(
+        "POST",
+        "/api/integrations",
+        Some(
+            json!({"name": "atomic-sort", "kind": "mcp", "url": "http://127.0.0.1:9/mcp",
+            "credential": CREDENTIAL, "credentialPlacement": {"kind": "bearer"}}),
+        ),
+    );
+    assert_eq!(status, 201, "{body}");
+    let id = body["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        jobs_for(&id, moss_integrations_host::manifest::SORT_QUEUE),
+        1,
+        "creating a connection must commit its sort job with the row"
+    );
+
+    let base = format!("/api/integrations/{id}");
+    let (s, _) = call("POST", &format!("{base}/refresh"), None);
+    assert_eq!(s, 200);
+    assert_eq!(
+        jobs_for(&id, moss_integrations_host::manifest::SORT_QUEUE),
+        2,
+        "refreshing a connection must commit its sort job with the updated tools"
+    );
+
+    let (s, _) = call(
+        "PATCH",
+        &base,
+        Some(json!({"classifierEnabled": true, "enabledTools": ["list_things"]})),
+    );
+    assert_eq!(s, 200);
+    assert_eq!(
+        jobs_for(&id, moss_integrations_host::manifest::SORT_QUEUE),
+        3,
+        "enabling the classifier must commit a sort job"
+    );
+    assert_eq!(
+        jobs_for(&id, moss_integrations_host::manifest::PREPARE_QUEUE),
+        1,
+        "changing enabled tools with the classifier on must commit a prepare job"
+    );
+}
+
+/// Reports that a call has started, then never answers. Dropping the job is Moss stopping.
+#[derive(Default)]
+struct NeverAnswers {
+    started: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl SortModel for NeverAnswers {
+    async fn select(&self, _: Uuid) -> Option<SortedBy> {
+        Some(SortedBy {
+            model: "stand-in".into(),
+            provider: "test".into(),
+        })
+    }
+    async fn run(&self, _: Uuid, _: &str, _: u32) -> Result<String, ModelFailure> {
+        self.started.notify_one();
+        std::future::pending().await
+    }
+}
+
+#[test]
+#[ignore]
+fn an_interrupted_sort_job_runs_again_and_sorts_its_tools() {
+    interrupted_sort("interrupted-sort", Op::Sort);
+}
+
+/// Opening an integration once a model is set up queues this kind of job.
+#[test]
+#[ignore]
+fn an_interrupted_model_ready_sort_runs_again_and_sorts_its_tools() {
+    interrupted_sort("interrupted-ready-sort", Op::ModelReady);
+}
+
+fn interrupted_sort(name: &str, op: Op) {
+    let f = Fixture::new(false);
+    let id = f.create(f.a, name);
+    let sort_jobs = |model: Arc<dyn SortModel>| SortJobs {
+        db: f.worker_db.clone(),
+        cipher: f.state.cipher.clone(),
+        model,
+        queue: None,
+    };
+    let job_state = || async {
+        f.root
+            .query_one(
+                "SELECT state FROM moss_queue.jobs WHERE payload->'params'->>'connectionId' = $1",
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .get::<_, String>(0)
+    };
+    let tool_entry = || async {
+        f.root
+            .query_one(
+                "SELECT classifier_sort->'entries'->'list_things' \
+                 FROM app.integration_connections WHERE id::text = $1",
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .get::<_, Value>(0)
+    };
+    f.rt.block_on(async {
+        // Jobs left by the other tests share this queue.
+        f.root
+            .execute(
+                "UPDATE moss_queue.jobs SET run_at = now() + interval '1 day' \
+                 WHERE payload->'params'->>'connectionId' <> $1 AND state = 'pending'",
+                &[&id],
+            )
+            .await
+            .unwrap();
+        f.set_op(&id, op.name()).await;
+
+        // Moss stops while the model is working on the call.
+        let silent = Arc::new(NeverAnswers::default());
+        let stopped = sort_jobs(silent.clone());
+        tokio::select! {
+            result = f.worker.run_one(&stopped) => panic!("the job ended early: {result:?}"),
+            _ = silent.started.notified() => {}
+        }
+        assert_eq!(job_state().await, "running");
+        assert_eq!(tool_entry().await["failure"], "interrupted");
+
+        // An hour passes.
+        f.root
+            .execute(
+                "UPDATE app.integration_connections SET classifier_sort = jsonb_set( \
+                 classifier_sort, '{entries,list_things,sortedAt}', '\"2020-01-01T00:00:00.000Z\"') \
+                 WHERE id::text = $1",
+                &[&id],
+            )
+            .await
+            .unwrap();
+        let jobs = sort_jobs(f.model.clone());
+        for _ in 0..4 {
+            f.root
+                .execute(
+                    "UPDATE moss_queue.jobs SET run_at = now() - interval '1 second', \
+                     lease_until = CASE WHEN state = 'running' THEN now() - interval '1 second' END \
+                     WHERE payload->'params'->>'connectionId' = $1 AND state IN ('pending', 'running')",
+                    &[&id],
+                )
+                .await
+                .unwrap();
+            f.worker.run_one(&jobs).await.unwrap();
+        }
+        assert_eq!(
+            job_state().await,
+            "completed",
+            "a sort job cut off by a stop must run again"
+        );
+        assert_eq!(
+            tool_entry().await["status"],
+            "current",
+            "the job that ran again must sort the tool left half done"
+        );
+    });
+}
+
+#[test]
+#[ignore]
+fn an_interrupted_preparation_runs_again() {
+    interrupted_preparation("interrupted-prepare", PrepareOp::Prepare);
+}
+
+#[test]
+#[ignore]
+fn an_interrupted_model_ready_preparation_runs_again() {
+    interrupted_preparation("interrupted-ready-prepare", PrepareOp::ModelReady);
+}
+
+fn interrupted_preparation(name: &str, op: PrepareOp) {
+    let f = Fixture::new(false);
+    let id = f.create(f.a, name);
+    let (status, body, _) = f.call(
+        f.a,
+        "PATCH",
+        &format!("/api/integrations/{id}"),
+        Some(json!({"classifierEnabled": true, "enabledTools": ["list_things"]})),
+    );
+    assert_eq!(status, 200, "{body}");
+    let failure = || async {
+        f.root
+            .query_one(
+                "SELECT classifier_preparation->'failures'->'list_things' \
+                 FROM app.integration_connections WHERE id::text = $1",
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .get::<_, Option<Value>>(0)
+            .unwrap_or_default()
+    };
+    f.rt.block_on(async {
+        SortJobs {
+            db: f.worker_db.clone(),
+            cipher: f.state.cipher.clone(),
+            model: f.model.clone(),
+            queue: None,
+        }
+        .run(f.a, &id, Op::Sort)
+        .await
+        .unwrap();
+        // Leaves only the preparation of this connection to run.
+        f.root
+            .execute(
+                "UPDATE moss_queue.jobs SET run_at = now() + interval '1 day' \
+                 WHERE NOT (payload->'params'->>'connectionId' = $1 AND queue = $2) \
+                 AND state = 'pending'",
+                &[&id, &PREPARE_QUEUE],
+            )
+            .await
+            .unwrap();
+        f.set_op(&id, op.name()).await;
+
+        // Moss stops while the model is working on the call.
+        let silent = Arc::new(NeverAnswers::default());
+        let prepare_jobs = |model: Arc<dyn SortModel>| PrepareJobs {
+            db: f.worker_db.clone(),
+            cipher: f.state.cipher.clone(),
+            model,
+        };
+        let stopped = prepare_jobs(silent.clone());
+        tokio::select! {
+            result = f.worker.run_one(&stopped) => panic!("the job ended early: {result:?}"),
+            _ = silent.started.notified() => {}
+        }
+        assert_eq!(failure().await["reason"], "interrupted");
+
+        // An hour passes.
+        f.root
+            .execute(
+                "UPDATE app.integration_connections SET classifier_preparation = jsonb_set( \
+                 classifier_preparation, '{failures,list_things,failedAt}', \
+                 '\"2020-01-01T00:00:00.000Z\"') WHERE id::text = $1",
+                &[&id],
+            )
+            .await
+            .unwrap();
+        let asked = f.model.prompts.lock().unwrap().len();
+        let jobs = prepare_jobs(f.model.clone());
+        for _ in 0..4 {
+            f.root
+                .execute(
+                    "UPDATE moss_queue.jobs SET run_at = now() - interval '1 second', \
+                     lease_until = CASE WHEN state = 'running' THEN now() - interval '1 second' END \
+                     WHERE payload->'params'->>'connectionId' = $1 AND queue = $2 \
+                     AND state IN ('pending', 'running')",
+                    &[&id, &PREPARE_QUEUE],
+                )
+                .await
+                .unwrap();
+            f.worker.run_one(&jobs).await.unwrap();
+        }
+        assert_eq!(
+            f.model.prompts.lock().unwrap().len(),
+            asked + 1,
+            "the preparation must ask the model again, once"
+        );
+        // The stand-in answer is not a usable draft, so the tool ends with a settled result.
+        assert_eq!(failure().await["reason"], "invalid_draft");
+    });
+}
+
+#[test]
+#[ignore]
+fn the_start_sweep_queues_a_sort_for_a_connection_that_lost_its_job() {
+    let f = Fixture::new(false);
+    let id = f.create(f.a, "lost-job");
+    let jobs = || async {
+        f.root
+            .query_one(
+                "SELECT count(*) FROM moss_queue.jobs \
+                 WHERE payload->'params'->>'connectionId' = $1 AND actor_user_id = $2",
+                &[&id, &f.a],
+            )
+            .await
+            .unwrap()
+            .get::<_, i64>(0)
+    };
+    f.rt.block_on(async {
+        f.root
+            .execute(
+                "DELETE FROM moss_queue.jobs WHERE payload->'params'->>'connectionId' = $1",
+                &[&id],
+            )
+            .await
+            .unwrap();
+        SortJobs::sweep_at_start(&f.producer, &env("JS48_WORKER_URL"))
+            .await
+            .unwrap();
+        assert_eq!(jobs().await, 1);
+
+        // A sorted connection needs no job.
+        SortJobs {
+            db: f.worker_db.clone(),
+            cipher: f.state.cipher.clone(),
+            model: f.model.clone(),
+            queue: None,
+        }
+        .run(f.a, &id, Op::Sort)
+        .await
+        .unwrap();
+        SortJobs::sweep_at_start(&f.producer, &env("JS48_WORKER_URL"))
+            .await
+            .unwrap();
+        assert_eq!(jobs().await, 1);
+    });
 }

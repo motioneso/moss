@@ -217,8 +217,8 @@ pub fn enqueue<H: Host + ?Sized>(
     Ok(())
 }
 
-/// Records a pasted transcript's intent and asks for its job. The job is published after the
-/// transaction commits, so a failed publish can leave the paste saved without a job.
+/// Records a pasted transcript's intent and saves its job in the call's transaction, so the paste
+/// and the job commit together.
 pub fn schedule_manual<H: Host + ?Sized>(
     host: &H,
     meeting: &str,

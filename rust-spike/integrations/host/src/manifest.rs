@@ -58,14 +58,19 @@ pub fn declared_routes() -> Vec<(String, String)> {
 /// The old classifier queues deleted finished jobs after five minutes.
 const RETENTION_SECONDS: u32 = 300;
 
+/// How long a stopped job waits before it runs again. A tool counts as in use for 30 minutes
+/// after its call started, so a sooner run would skip it. The queue has one delay per queue, so
+/// a job that failed for another reason waits as long.
+const RETRY_DELAY_SECONDS: u32 = 31 * 60;
+
 fn spec(name: &str, fields: BTreeMap<String, ParamSchema>) -> QueueSpec {
     QueueSpec {
         name: name.to_owned(),
         module_id: MODULE_ID.to_owned(),
         job_kinds: vec![name.to_owned()],
         params_schema: Some(ParamSchema::Object { fields }),
-        retry_limit: 0,
-        retry_delay_seconds: 0,
+        retry_limit: 2,
+        retry_delay_seconds: RETRY_DELAY_SECONDS,
         retry_backoff: false,
         lease_seconds: 1800,
         retention_seconds: RETENTION_SECONDS,

@@ -58,10 +58,9 @@ impl Application {
             services = services.with_network(transport);
         }
         let services = Arc::new(services);
-        let deferred = Arc::new(crate::after_commit_jobs::AfterCommitJobs::new(adapter(
-            services.clone(),
-        )?));
-        let context = Arc::new(ContextPorts::new(deferred));
+        // JobPorts saves every job on the invocation's own transaction, so no layer here holds
+        // jobs back until after the commit.
+        let context = Arc::new(ContextPorts::new(adapter(services.clone())?));
         let ports = Arc::new(TransactionalDatabasePorts::new(database.clone(), context)?);
         let lifecycle = Arc::new(
             PostgresLifecycle::new(config.migrations, database.clone(), data)?

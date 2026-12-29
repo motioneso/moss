@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { getMossDatabaseUrls } from "@moss/db";
 if (process.env.JARVIS_GATE_RUN !== "1") throw new Error("Use verify-gate");
-const suites = ["installed"];
+const suites = ["installed", "state_machine_findings"];
 const selected = process.env.MEALS_SUITE;
 if (selected && !suites.includes(selected)) throw new Error("Unknown Meals test suite");
 const urls = getMossDatabaseUrls();
@@ -10,34 +10,36 @@ const checks = spawnSync("modules/meals/tools/check.sh", {
   env: process.env
 });
 if (checks.status !== 0) process.exit(checks.status ?? 1);
-const run = spawnSync(
-  "cargo",
-  [
-    "+1.95.0",
-    "test",
-    "--locked",
-    "--offline",
-    "--manifest-path",
-    "modules/meals/host/Cargo.toml",
-    "--test",
-    selected || "installed",
-    "--",
-    "--ignored",
-    "--nocapture",
-    "--test-threads=1"
-  ],
-  {
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      JS48_APP_URL: urls.app,
-      JS48_BOOTSTRAP_URL: urls.bootstrap,
-      JS48_WORKER_URL: urls.worker,
-      MEALS_COMPONENT_WASM: `${process.env.CARGO_TARGET_DIR ?? "/tmp/moss-meals-host"}/module.wasm`
+for (const suite of selected ? [selected] : suites) {
+  const run = spawnSync(
+    "cargo",
+    [
+      "+1.95.0",
+      "test",
+      "--locked",
+      "--offline",
+      "--manifest-path",
+      "modules/meals/host/Cargo.toml",
+      "--test",
+      suite,
+      "--",
+      "--ignored",
+      "--nocapture",
+      "--test-threads=1"
+    ],
+    {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        JS48_APP_URL: urls.app,
+        JS48_BOOTSTRAP_URL: urls.bootstrap,
+        JS48_WORKER_URL: urls.worker,
+        MEALS_COMPONENT_WASM: `${process.env.CARGO_TARGET_DIR ?? "/tmp/moss-meals-host"}/module.wasm`
+      }
     }
-  }
-);
-if (run.status !== 0) process.exit(run.status ?? 1);
+  );
+  if (run.status !== 0) process.exit(run.status ?? 1);
+}
 // Run security assertions with each guard removed, then restore and run the protected tests.
 const controls = spawnSync("python3", ["modules/meals/tools/privacy-controls.py"], {
   stdio: "inherit",

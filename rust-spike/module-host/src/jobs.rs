@@ -126,6 +126,124 @@ fn schedule_id(scope: &CallScope, queue: &str, key: &str) -> uuid::Uuid {
     bytes.copy_from_slice(&hash.finalize()[..16]);
     uuid::Builder::from_random_bytes(bytes).into_uuid()
 }
+/// The operations that add a one-off job, as opposed to a schedule.
+pub(crate) fn enqueues(operation: &str) -> bool {
+    matches!(
+        operation,
+        "enqueue" | "enqueue-options" | "enqueue-after-commit"
+    )
+}
+fn envelope(scope: &CallScope, spec: &QueueSpec, params: &Value) -> Value {
+    json!({
+        "actorUserId": scope.access().actor_user_id(),
+        "moduleId": module_key(&scope.module().id),
+        "manifestHash": manifest_hash(scope.module()),
+        "jobKind": spec.name,
+        "params": params,
+    })
+}
+fn shape(row: &tokio_postgres::Row) -> Value {
+    json!({"id":row.get::<_,uuid::Uuid>(0),"state":row.get::<_,String>(1),"params":row.get::<_,Value>(2)["params"]})
+}
+/// Row security on the queue limits every answer to the caller's own rows.
+async fn read_job(
+    db: &tokio_postgres::Client,
+    spec: &QueueSpec,
+    parameters: &Value,
+) -> Result<Value> {
+    let row = match parameters["id"].as_str() {
+        Some(id) => {
+            let id: uuid::Uuid = id.parse()?;
+            db.query_opt(
+                "SELECT id,state,payload FROM moss_queue.jobs WHERE queue=$1 AND id=$2",
+                &[&spec.name, &id],
+            )
+            .await?
+        }
+        None => {
+            let key: uuid::Uuid = parameters["idempotencyKey"]
+                .as_str()
+                .context("Job id required")?
+                .parse()?;
+            db.query_opt(
+                "SELECT id,state,payload FROM moss_queue.jobs WHERE queue=$1 AND idempotency_key=$2",
+                &[&spec.name, &key],
+            )
+            .await?
+        }
+    };
+    Ok(json!({"job":row.as_ref().map(shape)}))
+}
+async fn list_open(db: &tokio_postgres::Client, spec: &QueueSpec) -> Result<Value> {
+    let rows = db
+        .query(
+            "SELECT id,state,payload FROM moss_queue.jobs WHERE queue=$1 AND state IN ('pending','running') ORDER BY run_at,id LIMIT 100",
+            &[&spec.name],
+        )
+        .await?;
+    Ok(json!({"jobs":rows.iter().map(shape).collect::<Vec<_>>()}))
+}
+async fn cancel_job(
+    db: &tokio_postgres::Client,
+    spec: &QueueSpec,
+    parameters: &Value,
+) -> Result<Value> {
+    let id: uuid::Uuid = parameters["id"]
+        .as_str()
+        .context("Job id required")?
+        .parse()?;
+    let changed = db
+        .execute(
+            "UPDATE moss_queue.jobs SET state='cancelled',lease_token=NULL,lease_until=NULL WHERE id=$1 AND queue=$2 AND state='pending'",
+            &[&id, &spec.name],
+        )
+        .await?;
+    Ok(json!({"cancelled":changed==1}))
+}
+/// Runs one operation on the invocation's own transaction. A new job then commits with the rows
+/// it is about, and a lookup sees a job the same invocation added.
+async fn in_call_transaction(
+    db: &tokio_postgres::Client,
+    scope: &CallScope,
+    spec: &QueueSpec,
+    request: &Request,
+) -> Result<Value> {
+    let operation = request.operation.as_str();
+    match operation {
+        "read" => return read_job(db, spec, &request.parameters).await,
+        "list-open" => return list_open(db, spec).await,
+        "cancel" => return cancel_job(db, spec, &request.parameters).await,
+        _ => {}
+    }
+    let (params, key, at) = if operation == "enqueue" {
+        (
+            request.parameters.clone(),
+            uuid::Uuid::new_v4(),
+            chrono::Utc::now(),
+        )
+    } else {
+        let options = crate::enqueue_options::parse(&request.parameters)?;
+        (
+            options.params,
+            options.idempotency_key,
+            options.available_at,
+        )
+    };
+    let id = moss_platform_jobs::enqueue_in_transaction(
+        db,
+        spec,
+        actor(scope),
+        envelope(scope, spec, &params),
+        key,
+        at,
+    )
+    .await?;
+    Ok(if operation == "enqueue-after-commit" {
+        json!({"deferred":true})
+    } else {
+        json!({"id":id})
+    })
+}
 impl Ports for JobPorts {
     fn invoke(&self, scope: &CallScope, port: &str, request: &Request) -> Result<Value> {
         if port != "jobs" {
@@ -137,11 +255,24 @@ impl Ports for JobPorts {
             .into_iter()
             .find(|s| s.name == format!("{}.{}", module_key(&scope.module().id), request.resource))
             .context("Unknown queue")?;
+        if enqueues(&request.operation)
+            || matches!(request.operation.as_str(), "read" | "list-open" | "cancel")
+        {
+            if let Some(session) = crate::transactional_database::open_call_session(scope)? {
+                let mut session = session
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Database invocation busy"))?;
+                return self.runtime.block_on(session.step(scope, async |cx| {
+                    in_call_transaction(cx.db(), scope, &spec, request).await
+                }));
+            }
+        }
+        // Without a transaction to join, every operation commits on its own connection.
         self.runtime.block_on(async {
             match request.operation.as_str() {
                 "enqueue"=> {
                     let queue=Queue::connect(self.producer.expose_secret(),Role::Producer,vec![spec.clone()]).await?;
-                    let payload=json!({"actorUserId":scope.access().actor_user_id(),"moduleId":module_key(&scope.module().id),"manifestHash":manifest_hash(scope.module()),"jobKind":spec.name,"params":request.parameters});
+                    let payload=envelope(scope,&spec,&request.parameters);
                     let id=queue.enqueue(actor(scope),&spec.name,payload,uuid::Uuid::new_v4(),chrono::Utc::now()).await?;
                     Ok(json!({"id":id}))
                 }
@@ -150,13 +281,7 @@ impl Ports for JobPorts {
                     let queue = self.delayed_producer.get(
                         self.producer.expose_secret(), scope,
                     ).await?;
-                    let payload = json!({
-                        "actorUserId": scope.access().actor_user_id(),
-                        "moduleId": module_key(&scope.module().id),
-                        "manifestHash": manifest_hash(scope.module()),
-                        "jobKind": spec.name,
-                        "params": options.params,
-                    });
+                    let payload = envelope(scope, &spec, &options.params);
                     let result = queue.enqueue(
                         actor(scope), &spec.name, payload,
                         options.idempotency_key, options.available_at,
@@ -170,7 +295,7 @@ impl Ports for JobPorts {
                 }
                 "schedule"=> {
                     let queue=Queue::connect(self.producer.expose_secret(),Role::Producer,vec![spec.clone()]).await?;
-                    let payload=json!({"actorUserId":scope.access().actor_user_id(),"moduleId":module_key(&scope.module().id),"manifestHash":manifest_hash(scope.module()),"jobKind":spec.name,"params":request.parameters["params"]});
+                    let payload=envelope(scope,&spec,&request.parameters["params"]);
                     // A key makes the schedule one stable row per account, queue and key, so repeated
                     // reconciles replace it instead of adding another.
                     let id=match request.parameters["key"].as_str(){
@@ -189,21 +314,10 @@ impl Ports for JobPorts {
                     Ok(json!({"id":id}))
                 }
                 "read"|"list-open"|"read-schedule"=> {
-                    // Row security on the queue limits every answer to the caller's own rows.
                     let cx=DataContext::open(&self.app,scope.access()).await.map_err(|_|anyhow::anyhow!("Cannot open the job read context"))?;
-                    let shape=|row:&tokio_postgres::Row|json!({"id":row.get::<_,uuid::Uuid>(0),"state":row.get::<_,String>(1),"params":row.get::<_,serde_json::Value>(2)["params"]});
                     let answer=match request.operation.as_str(){
-                        "read"=>{
-                            let row=match request.parameters["id"].as_str(){
-                                Some(id)=>{let id:uuid::Uuid=id.parse()?;cx.db().query_opt("SELECT id,state,payload FROM moss_queue.jobs WHERE queue=$1 AND id=$2",&[&spec.name,&id]).await?}
-                                None=>{let key:uuid::Uuid=request.parameters["idempotencyKey"].as_str().context("Job id required")?.parse()?;cx.db().query_opt("SELECT id,state,payload FROM moss_queue.jobs WHERE queue=$1 AND idempotency_key=$2",&[&spec.name,&key]).await?}
-                            };
-                            json!({"job":row.as_ref().map(shape)})
-                        }
-                        "list-open"=>{
-                            let rows=cx.db().query("SELECT id,state,payload FROM moss_queue.jobs WHERE queue=$1 AND state IN ('pending','running') ORDER BY run_at,id LIMIT 100",&[&spec.name]).await?;
-                            json!({"jobs":rows.iter().map(shape).collect::<Vec<_>>()})
-                        }
+                        "read"=>read_job(cx.db(),&spec,&request.parameters).await?,
+                        "list-open"=>list_open(cx.db(),&spec).await?,
                         _=>{
                             let key=request.parameters["key"].as_str().context("Schedule key required")?;
                             let id=schedule_id(scope,&spec.name,key);
@@ -222,11 +336,10 @@ impl Ports for JobPorts {
                     Ok(json!({"cancelled":changed==1}))
                 }
                 "cancel"=> {
-                    let id:uuid::Uuid=request.parameters["id"].as_str().context("Job id required")?.parse()?;
                     let cx=DataContext::open(&self.app,scope.access()).await.map_err(|_|anyhow::anyhow!("Cannot open the job context"))?;
-                    let changed=cx.db().execute("UPDATE moss_queue.jobs SET state='cancelled',lease_token=NULL,lease_until=NULL WHERE id=$1 AND queue=$2 AND state='pending'",&[&id,&spec.name]).await?;
+                    let answer=cancel_job(cx.db(),&spec,&request.parameters).await?;
                     cx.commit().await.map_err(|_|anyhow::anyhow!("Cannot commit cancellation"))?;
-                    Ok(json!({"cancelled":changed==1}))
+                    Ok(answer)
                 }
                 _=>anyhow::bail!("Unknown job operation"),
             }
@@ -468,7 +581,9 @@ impl Installer {
 }
 
 /// Rebind only parameters which still pass the new manifest. Removed or incompatible work
-/// ends explicitly; it is never silently run against a different schema.
+/// ends explicitly; it is never silently run against a different schema. A running row belongs
+/// to a run the server stopped, and its lease returns it to the queue later, so it is rebound
+/// too.
 pub(crate) async fn reconcile(
     db: &tokio_postgres::Client,
     id: &str,
@@ -492,7 +607,7 @@ pub(crate) async fn reconcile(
         return Ok(());
     }
     for (table, pending) in [
-        ("moss_queue.jobs", "state='pending'"),
+        ("moss_queue.jobs", "state IN ('pending','running')"),
         ("moss_queue.schedules", "disabled_reason IS NULL"),
     ] {
         for row in db
@@ -522,7 +637,7 @@ pub(crate) async fn reconcile(
                 )
                 .await?;
             } else if table == "moss_queue.jobs" {
-                db.execute("UPDATE moss_queue.jobs SET state='failed',failure_code='invalid-payload' WHERE id=$1",&[&id]).await?;
+                db.execute("UPDATE moss_queue.jobs SET state='failed',failure_code='invalid-payload',lease_token=NULL,lease_until=NULL WHERE id=$1",&[&id]).await?;
             } else {
                 db.execute(
                     "UPDATE moss_queue.schedules SET disabled_reason='invalid-payload' WHERE id=$1",

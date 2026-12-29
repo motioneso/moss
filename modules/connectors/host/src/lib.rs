@@ -189,6 +189,14 @@ impl ConnectorsPorts {
     }
 }
 
+/// Logs only the resource name and timing, never the error text.
+fn log_failed_call(request: &Request, began: std::time::Instant) {
+    safety_core::http::log(serde_json::json!({
+        "event":"connectors_call_failed","resource":request.resource,
+        "elapsedMs":began.elapsed().as_millis() as u64,
+    }));
+}
+
 impl Ports for ConnectorsPorts {
     fn invoke(&self, scope: &CallScope, port: &str, request: &Request) -> Result<Value> {
         if port != "kv"
@@ -209,6 +217,25 @@ impl Ports for ConnectorsPorts {
             _ => &self.database,
         };
         let began = std::time::Instant::now();
+        // The mark that a refresh was sent commits with the job it describes. The job is on the
+        // call's transaction, so a call that fails keeps neither and the sweep sends it again.
+        let session = if request.resource == "connectors.refresh-dispatch" {
+            moss_module_host::transactional_database::open_call_session(scope)?
+        } else {
+            None
+        };
+        if let Some(session) = session {
+            let mut session = session
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Database invocation busy"))?;
+            let outcome = self
+                .runtime
+                .block_on(session.step(scope, async |cx| refresh::run(cx, request).await));
+            if outcome.is_err() {
+                log_failed_call(request, began);
+            }
+            return outcome;
+        }
         let outcome: Result<Value> = self.runtime.block_on(async {
             tokio::time::timeout(scope.remaining(), async {
                 let cx = DataContext::open_bounded(database, scope.access(), scope.remaining())
@@ -263,13 +290,8 @@ impl Ports for ConnectorsPorts {
             .await
             .map_err(|_| anyhow::anyhow!("Connectors deadline expired"))?
         });
-        if let Err(e) = &outcome {
-            // Only the resource name and timing are logged, never the error text.
-            let _ = e;
-            safety_core::http::log(serde_json::json!({
-                "event":"connectors_call_failed","resource":request.resource,
-                "elapsedMs":began.elapsed().as_millis() as u64,
-            }));
+        if outcome.is_err() {
+            log_failed_call(request, began);
         }
         outcome
     }

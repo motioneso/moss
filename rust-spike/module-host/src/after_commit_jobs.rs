@@ -1,5 +1,7 @@
-//! Opt-in queue publication after the outer database adapter commits. A publication
-//! failure is returned to the worker, whose immutable command can be retried.
+//! Holds deferred jobs until the outer database adapter commits, for a queue outside that
+//! database. A publication failure is returned to the worker, whose immutable command can be
+//! retried. `JobPorts` saves a deferred job on the invocation's own transaction and needs no
+//! such layer, so the application does not use one.
 use crate::runtime::{CallScope, Ports, Request};
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};

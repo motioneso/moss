@@ -13,12 +13,11 @@ use safety_core::{
     db::{DataContext, Database},
     secret::SecretCipher,
 };
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
-    jobs::open_credential,
-    manifest::{manifest_hash, MODULE_ID, PREPARE_QUEUE},
+    jobs::{open_credential, payload},
+    manifest::PREPARE_QUEUE,
     ports::{parse_json_reply, ModelFailure, SortModel},
     prepare::{
         after_call, before_call, failure_has_room, has_room, parse_map, targets, Failure, Reason,
@@ -59,18 +58,11 @@ pub async fn enqueue_prepare(
     connection_id: &str,
     op: PrepareOp,
 ) -> Result<(), QueueError> {
-    let payload = json!({
-        "actorUserId": actor,
-        "moduleId": MODULE_ID,
-        "jobKind": PREPARE_QUEUE,
-        "manifestHash": manifest_hash(),
-        "params": { "connectionId": connection_id, "op": op.name() },
-    });
     queue
         .enqueue(
             Actor::from_authenticated_session(actor, Uuid::new_v4()),
             PREPARE_QUEUE,
-            payload,
+            payload(PREPARE_QUEUE, actor, connection_id, op.name()),
             Uuid::new_v4(),
             Utc::now(),
         )
@@ -105,18 +97,36 @@ fn now_iso() -> String {
 
 fn targets_for(row: &store::Row, op: PrepareOp) -> Vec<Tool> {
     let prep = parse_map(&row.classifier_preparation);
-    targets(&TargetsInput {
-        tools: &row.discovered_tools,
-        prep: &prep,
-        sort: &row.classifier_sort,
-        kept_out: &row.classifier_kept_out_tools,
-        groups: &row.enabled_groups,
-        enabled: &row.enabled_tools,
-        muted: &row.muted_tools,
-        retry_failed: op == PrepareOp::Retry,
-        retry_no_model: op == PrepareOp::ModelReady,
-        now_ms: Utc::now().timestamp_millis(),
-    })
+    let pick = |retry_failed: bool| {
+        targets(&TargetsInput {
+            tools: &row.discovered_tools,
+            prep: &prep,
+            sort: &row.classifier_sort,
+            kept_out: &row.classifier_kept_out_tools,
+            groups: &row.enabled_groups,
+            enabled: &row.enabled_tools,
+            muted: &row.muted_tools,
+            retry_failed,
+            retry_no_model: op == PrepareOp::ModelReady,
+            now_ms: Utc::now().timestamp_millis(),
+        })
+    };
+    if op == PrepareOp::Retry {
+        return pick(true);
+    }
+    // Every job also takes up a tool whose earlier call never came back. `targets` leaves out a
+    // call that may still be running. Other failed tools wait for Try again.
+    let chosen: Vec<String> = pick(false).into_iter().map(|tool| tool.name).collect();
+    pick(true)
+        .into_iter()
+        .filter(|tool| {
+            chosen.contains(&tool.name)
+                || prep
+                    .failures
+                    .get(&tool.name)
+                    .is_some_and(|failure| failure.reason == Reason::Interrupted)
+        })
+        .collect()
 }
 
 fn failure(reason: Reason, tool: &Tool) -> Failure {

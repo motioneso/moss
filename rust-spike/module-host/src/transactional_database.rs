@@ -28,6 +28,35 @@ impl Session {
     pub fn context(&self) -> &DataContext {
         &self.context
     }
+    /// Runs trusted host work on the invocation's transaction, under the account's own
+    /// row-secured role. A refused statement undoes only this work, so a module that handles
+    /// the refusal keeps its other writes. The same goes for work that waits too long for a
+    /// row another call still holds.
+    pub async fn step<T>(
+        &mut self,
+        scope: &CallScope,
+        work: impl AsyncFnOnce(&DataContext) -> Result<T>,
+    ) -> Result<T> {
+        ensure!(!self.failed, "This database invocation already failed");
+        let db = self.context.db();
+        let outcome = tokio::time::timeout(scope.remaining(), async {
+            db.batch_execute("RESET ROLE; SAVEPOINT host_step; SET LOCAL lock_timeout = '5s'")
+                .await?;
+            let result = work(&self.context).await;
+            if result.is_err() {
+                db.batch_execute("ROLLBACK TO SAVEPOINT host_step").await?;
+            }
+            db.batch_execute("RELEASE SAVEPOINT host_step; SET LOCAL lock_timeout TO DEFAULT")
+                .await?;
+            Ok::<_, anyhow::Error>(result)
+        })
+        .await
+        .context("Module database deadline exceeded")
+        .and_then(|outcome| outcome);
+        // Only a lost connection, a deadline or an already broken transaction ends up here.
+        self.failed |= outcome.is_err();
+        outcome?
+    }
 }
 pub type SharedSession = Arc<Mutex<Session>>;
 
@@ -75,6 +104,16 @@ pub fn join_call_session(
     scope: &CallScope,
 ) -> Result<SharedSession> {
     open_session(database, runtime, scope)
+}
+
+/// Returns the invocation's transaction only when it is already open. An open transaction
+/// always belongs to a `TransactionalDatabasePorts` that will commit it or roll it back.
+pub fn open_call_session(scope: &CallScope) -> Result<Option<SharedSession>> {
+    Ok(registry()
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Database sessions busy"))?
+        .get(&scope.call_id())
+        .cloned())
 }
 
 pub struct TransactionalDatabasePorts {
@@ -168,6 +207,12 @@ impl Ports for TransactionalDatabasePorts {
     fn invoke(&self, scope: &CallScope, port: &str, request: &Request) -> Result<Value> {
         let account = crate::account_contracts::handles(port, request);
         let notification = port == "notify" && request.operation == "post";
+        if port == "jobs" && crate::jobs::enqueues(&request.operation) {
+            crate::runtime::authorize(scope.module(), port, request)?;
+            // The job is saved on this transaction, even when it is the invocation's first write.
+            self.session(scope)?;
+            return self.next.invoke(scope, port, request);
+        }
         if !account && !notification && (port != "db" || request.operation != "query") {
             return self.next.invoke(scope, port, request);
         }
