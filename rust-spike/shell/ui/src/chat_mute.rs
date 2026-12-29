@@ -47,7 +47,7 @@ fn Choices(candidates: Vec<MuteChoice>, picked: RwSignal<Option<MuteView>>) -> i
                     }
                 }).collect_view()}
             </div>
-            <Show when=move || failed.get()><p role="alert">"Could not save that. Try again."</p></Show>
+            <Show when=move || failed.get()><p role="alert">"That could not be saved. Try again."</p></Show>
         </div>
     }
 }

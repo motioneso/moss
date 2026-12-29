@@ -409,9 +409,14 @@ fn check(plan: Apply) -> Result<()> {
 /// True when the failure text says the connection itself never worked.
 fn reaches_nothing(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
-    ["dns error", "failed to lookup", "network is unreachable", "no route to host"]
-        .iter()
-        .any(|needle| text.contains(needle))
+    [
+        "dns error",
+        "failed to lookup",
+        "network is unreachable",
+        "no route to host",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
 }
 fn check_inner(plan: Apply) -> Result<()> {
     let programs = plan.programs.canonicalize()?;
@@ -503,7 +508,9 @@ mod trust_tests {
 
     #[test]
     fn a_dead_connection_reads_as_no_network_but_a_bad_feed_does_not() {
-        assert!(reaches_nothing("error trying to connect: dns error: failed to lookup address"));
+        assert!(reaches_nothing(
+            "error trying to connect: dns error: failed to lookup address"
+        ));
         assert!(!reaches_nothing("operation timed out"));
         assert!(!reaches_nothing("tcp connect error: Connection refused"));
         assert!(!reaches_nothing("invalid peer certificate: UnknownIssuer"));

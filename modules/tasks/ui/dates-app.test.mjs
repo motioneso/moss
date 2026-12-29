@@ -77,8 +77,8 @@ test(
     try {
       let source = readFileSync(new URL("./app.mjs", import.meta.url), "utf8")
         .replace(
-          'import { moduleClient } from "./guest-bridge.mjs";',
-          "const moduleClient = () => globalThis.__tasksDates;"
+          'import { moduleClient, momentText } from "./guest-bridge.mjs";',
+          "const momentText = (stamp) => stamp; const moduleClient = () => globalThis.__tasksDates;"
         )
         .replaceAll(
           /from "(\.\/.+?\.mjs)"/g,
@@ -94,7 +94,7 @@ test(
       failCalendar = false;
       document.querySelector('[data-action="reload"] button').click();
       await settled();
-      assert.match(document.body.textContent, /Due 2026-11-07 \(America\/Los_Angeles\)/);
+      assert.equal(document.querySelector(".tk-meta-due").title, "Due 2026-11-07");
       await open();
       assert.equal($("due-at").value, "2026-11-07");
       $("title").value = "Changed title";

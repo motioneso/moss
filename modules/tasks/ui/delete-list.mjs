@@ -9,7 +9,7 @@ export function listDeletion({ api, lists, changed, focus }) {
       $("delete-list-title").textContent = `Delete ${list.name}?`;
       $("delete-list-error").hidden = true;
       const select = $("delete-list-destination");
-      select.replaceChildren(new Option("Delete only if empty", ""));
+      select.replaceChildren(new Option("Nowhere, it is empty", ""));
       for (const destination of lists())
         if (destination.id !== list.id) select.add(new Option(destination.name, destination.id));
       $("delete-list-confirmation").hidden = false;
@@ -30,7 +30,7 @@ export function listDeletion({ api, lists, changed, focus }) {
         });
       } catch {
         $("delete-list-error").textContent =
-          "Could not delete this list. If it has tasks, choose a list to move them to. Your last list is kept. Check the connection and retry.";
+          "The list could not be deleted. If it has tasks, choose where they go.";
         $("delete-list-error").hidden = false;
         $("notice").textContent = "";
         focus($("delete-list-destination"));
@@ -39,7 +39,7 @@ export function listDeletion({ api, lists, changed, focus }) {
       pending = null;
       $("delete-list-confirmation").hidden = true;
       await changed();
-      $("notice").textContent = "List deleted. Your tasks are kept.";
+      $("notice").textContent = "List deleted.";
     }
   };
 }

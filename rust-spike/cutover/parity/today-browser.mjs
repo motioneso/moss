@@ -46,11 +46,12 @@ async function snapshot(page, tag) {
   const hero = page.locator("section.today-hero");
   await hero.locator("h1").waitFor({ timeout: 60000 });
   await shoot(page, tag);
+  const headline = (await hero.locator("h1").innerText()).trim();
   return {
     eyebrow: (await hero.locator(".today-hero__eyebrow").innerText()).trim(),
-    headline: (await hero.locator("h1").innerText()).trim(),
+    headline,
     lede: (await hero.locator("#assessment").innerText()).trim(),
-    quietLine: (await page.locator(".today-quiet-line").count()) > 0,
+    quietLine: /all clear/i.test(headline),
     text: (await page.locator("main, body").first().innerText()).slice(0, 4000)
   };
 }
@@ -93,7 +94,7 @@ try {
     await page.reload();
     const frame = page.frameLocator('[data-module-section="wellness"] iframe').first();
     await frame.getByRole("button", { name: "Log medication" }).click();
-    const meds = frame.getByRole("dialog", { name: "Medications" });
+    const meds = frame.getByRole("dialog", { name: "Manage medications" });
     await meds.waitFor({ timeout: 30000 });
     await meds
       .getByRole("button", { name: new RegExp(`Parity ${marker}`) })

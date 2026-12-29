@@ -1,5 +1,12 @@
 # Meals package
 
+## 0.3.2
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+- Plan, Shopping list, Pantry, Household and Log share one row of tabs, and each area keeps its actions there.
+- A day's cooking time, sharing and extra meals sit behind Day options, and a meal's less common actions behind More.
+- Recipes show ingredients beside the method, with star ratings and a favorite for each person.
+
 ## 0.3.1
 
 - Offer validated chat tools and code-built approval fields. Normal writes show their returned result; deleting asks first.

@@ -14,7 +14,7 @@ fn chat_rerun_uses_the_shown_definition_version() {
         .chat_tool_card(&access, "briefings", "briefings.rerun", &parameters)
         .unwrap()
         .unwrap();
-    assert_eq!(shown.title, "Action request");
+    assert_eq!(shown.title, "Re-run a briefing");
     assert_eq!(shown.version.as_ref().unwrap().len(), 64);
     w.f.rt.block_on(w.f.root.execute(
         "UPDATE app.briefing_definitions SET updated_at=updated_at+interval '1 second' WHERE id::text=$1", &[&id],

@@ -1,5 +1,15 @@
 # Calendar package
 
+## 0.35.5
+
+- The Calendar screen, event details and settings share the app's page layout. The week fits a phone without scrolling sideways, and an empty calendar offers a way to connect one.
+- The day plan on Today lines up times, titles and open time, and marks events, tasks and suggestions by shape.
+- All-day events lead the day plan on every date they cover. They used to appear as timed rows, a day early in US time zones.
+
+## 0.35.4
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+
 ## 0.35.3
 
 - Add the `countCachedEvents` public API so Connectors can tell a person how many saved events go with a connection they remove, without reading Calendar's tables.

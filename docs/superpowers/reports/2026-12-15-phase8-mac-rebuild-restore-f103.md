@@ -6,13 +6,13 @@ power, synthetic data only). Ben clicked each Keychain "Always Allow" prompt; th
 
 ## Result
 
-| Question                                      | Answer                                                                                   |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Question                                      | Answer                                                                                    |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Does the rebuilt Mac image contain the helper | Yes. `moss-update` is in the release and debug images (F95 fix proven by a real rebuild). |
-| Why did the day plan row fail on the Mac      | Briefings asked for the default 5 second call time; the slow Mac needed more.            |
+| Why did the day plan row fail on the Mac      | Briefings asked for the default 5 second call time; the slow Mac needed more.             |
 | Does it pass now                              | Yes, on a clean image built from the fix. Mac parity is 114 pass, 0 fail, 4 incomplete.   |
 | Does new-computer restore pass on the Mac     | Partly. Restore completes; the sign-in step after it was not proven.                      |
-| Is the Mac clean afterwards                   | Yes (checklist below).                                                                   |
+| Is the Mac clean afterwards                   | Yes (checklist below).                                                                    |
 
 ## Rebuild
 
@@ -20,10 +20,10 @@ Built on the MacBook from the repo tree with `-j 2`: database bundle, server bui
 tree with the update helper, package, ad-hoc signing, then a paired release and fixture-enabled
 debug image. Two builds were made: one from `main` (to test F95), one after the Briefings fix.
 
-| Image (fix build)  | Size (bytes) | SHA-256                                                            |
-| ------------------ | -----------: | ------------------------------------------------------------------ |
-| Release            |   73,464,747 | `dcb964f5e70e5813598835c031699d7aa597f1ba1ca8066afc6c8845764dbb64` |
-| Debug (fixture)    |  112,575,489 | `b3c7328076907edffdad60ce76fbd9b6453df18f97338eef3919f5d36bd1c625` |
+| Image (fix build) | Size (bytes) | SHA-256                                                            |
+| ----------------- | -----------: | ------------------------------------------------------------------ |
+| Release           |   73,464,747 | `dcb964f5e70e5813598835c031699d7aa597f1ba1ca8066afc6c8845764dbb64` |
+| Debug (fixture)   |  112,575,489 | `b3c7328076907edffdad60ce76fbd9b6453df18f97338eef3919f5d36bd1c625` |
 
 The update helper has the same hash in both images (`0add955f…`), and the release image was
 unchanged by a second build.

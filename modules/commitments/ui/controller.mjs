@@ -21,7 +21,7 @@ export function reviewController(api, draw, now = () => new Date()) {
       state.phase = "ready";
     } catch {
       state.phase = "error";
-      state.error = "Commitments couldn't load. Try again.";
+      state.error = "Commitments could not be loaded. Try again.";
     }
     draw(state);
   }
@@ -64,8 +64,7 @@ export function reviewController(api, draw, now = () => new Date()) {
           ? "Commitment accepted."
           : "Commitment rejected.";
     } catch {
-      state.error =
-        "That change couldn't be saved. The suggestion is still here. Try the action again.";
+      state.error = "That could not be saved. The suggestion is still here. Try again.";
     }
     state.busy = "";
     draw(state);

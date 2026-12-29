@@ -15,9 +15,8 @@ const MAX_CHANGED_ROWS: usize = 32;
 const MAX_LABEL_LEN: usize = 200;
 
 const SAFE_SYSTEM_LABELS: &[&str] = &["STARRED", "IMPORTANT"];
-const RESERVED_SYSTEM_LABELS: &[&str] = &[
-    "TRASH", "SPAM", "INBOX", "UNREAD", "SENT", "DRAFT", "CHAT",
-];
+const RESERVED_SYSTEM_LABELS: &[&str] =
+    &["TRASH", "SPAM", "INBOX", "UNREAD", "SENT", "DRAFT", "CHAT"];
 
 const GONE: &str = "That message isn't in your inbox anymore — it may have been removed.";
 const CONNECT: &str = "Connect Google in Settings to use Gmail mail actions.";
@@ -543,10 +542,7 @@ pub fn run(host: &impl Host, tool: &str, parameters: &Value) -> Result<Value> {
                     match created["result"].as_str() {
                         Some("ok") => {
                             let id = created["id"].as_str().unwrap_or("").to_string();
-                            let name = created["name"]
-                                .as_str()
-                                .unwrap_or(&requested)
-                                .to_string();
+                            let name = created["name"].as_str().unwrap_or(&requested).to_string();
                             if id.is_empty() {
                                 return Ok(outcome_err(action, "mail-label-missing", LABEL_FAILED));
                             }
@@ -916,14 +912,22 @@ mod tests {
     fn google_account_with_email_grant_off_is_refused_before_any_card() {
         let mut h = FakeHost::google();
         h.grants = json!({"acc-g1": {"email": false, "calendar": true}});
-        let err = prepare(&h, "email.markRead", &json!({"messageIds": ["c1"], "read": true}))
-            .unwrap_err();
+        let err = prepare(
+            &h,
+            "email.markRead",
+            &json!({"messageIds": ["c1"], "read": true}),
+        )
+        .unwrap_err();
         assert_eq!(err.status, 409);
         assert!(err.message.contains("disabled"), "{}", err.message);
         assert!(h.writes().is_empty());
 
-        let out =
-            run(&h, "email.markRead", &json!({"messageIds": ["c1"], "read": true})).unwrap();
+        let out = run(
+            &h,
+            "email.markRead",
+            &json!({"messageIds": ["c1"], "read": true}),
+        )
+        .unwrap();
         assert_eq!(out["data"]["ok"], false);
         assert_eq!(out["data"]["code"], "mail-connection-missing");
         assert!(h.writes().is_empty());
@@ -932,8 +936,12 @@ mod tests {
     #[test]
     fn mark_read_and_unread_toggle_unread_label() {
         let h = FakeHost::google();
-        let read_out =
-            run(&h, "email.markRead", &json!({"messageIds": ["c1"], "read": true})).unwrap();
+        let read_out = run(
+            &h,
+            "email.markRead",
+            &json!({"messageIds": ["c1"], "read": true}),
+        )
+        .unwrap();
         assert_eq!(read_out["data"]["ok"], true);
         assert_eq!(read_out["data"]["changed"][0]["after"], "Read");
         assert_eq!(h.writes()[0].1["removeLabelIds"], json!(["UNREAD"]));
@@ -997,10 +1005,7 @@ mod tests {
         assert_eq!(out["data"]["code"], "mail-action-failed");
         assert_eq!(out["data"]["count"], 1);
         assert_eq!(out["data"]["changed"].as_array().unwrap().len(), 1);
-        assert!(out["data"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("1 of 2"));
+        assert!(out["data"]["message"].as_str().unwrap().contains("1 of 2"));
 
         let eleven: Vec<String> = (1..=11).map(|i| format!("c{i}")).collect();
         let err = prepare(&h, "email.trash", &json!({"messageIds": eleven})).unwrap_err();

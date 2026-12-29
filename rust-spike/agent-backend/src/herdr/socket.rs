@@ -30,8 +30,14 @@ pub(crate) async fn run(mut l: Link) {
         let url = format!("ws://127.0.0.1:{}/api/ws", l.port);
         let attempt = async {
             let mut req = url.as_str().into_client_request().ok()?;
-            req.headers_mut().insert("authorization", format!("Bearer {}", l.token.expose()).parse().ok()?);
-            tokio_tungstenite::connect_async(req).await.ok().map(|(ws, _)| ws)
+            req.headers_mut().insert(
+                "authorization",
+                format!("Bearer {}", l.token.expose()).parse().ok()?,
+            );
+            tokio_tungstenite::connect_async(req)
+                .await
+                .ok()
+                .map(|(ws, _)| ws)
         }
         .await;
         match attempt {

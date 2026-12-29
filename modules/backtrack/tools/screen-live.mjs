@@ -45,7 +45,7 @@ for (const [name, width] of [
   );
   await page.waitForTimeout(4000);
   const frame = page.frames().find((f) => f !== page.mainFrame());
-  if (!frame) throw new Error(`${name}: the screen frame did not load`);
+  if (!frame) throw new Error(`${name}: the screen frame could not be loaded`);
   const tail = async () =>
     (await frame.locator("body").innerText()).replace(/\n+/g, " | ").slice(-300);
   console.log(`[${name}] start`, await tail());
@@ -57,7 +57,7 @@ for (const [name, width] of [
   console.log(`[${name}] confirm`, await tail());
   await page.screenshot({ path: `${out}/${name}-confirm.png`, fullPage: true });
   await frame.locator("#bt-cancel").click();
-  await frame.getByRole("button", { name: "Everything…" }).click();
+  await frame.getByRole("button", { name: "Delete everything" }).click();
   await frame.locator("[role=alertdialog] button.jds-btn--danger").click();
   await page.waitForTimeout(2500);
   console.log(`[${name}] after delete all`, await tail());

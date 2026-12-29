@@ -758,11 +758,7 @@ pub async fn resume_latest_import_run(db: &Client) -> Result<Option<AgentImportR
 }
 
 /// Returns whether `(actor, space_id, note_id)` is already recorded in `app.agent_imported_notes`.
-pub async fn has_imported_note(
-    db: &Client,
-    space_id: &str,
-    note_id: &str,
-) -> Result<bool, Error> {
+pub async fn has_imported_note(db: &Client, space_id: &str, note_id: &str) -> Result<bool, Error> {
     let row = db
         .query_opt(
             "SELECT 1 \
@@ -823,7 +819,10 @@ mod tests {
         assert_eq!(ThreadKind::Coordinator.as_str(), "coordinator");
         assert_eq!(ThreadKind::Task.as_str(), "task");
         assert_eq!(ThreadKind::Export.as_str(), "export");
-        assert_eq!(ThreadKind::parse("coordinator"), Some(ThreadKind::Coordinator));
+        assert_eq!(
+            ThreadKind::parse("coordinator"),
+            Some(ThreadKind::Coordinator)
+        );
         assert_eq!(ThreadKind::parse("task"), Some(ThreadKind::Task));
         assert_eq!(ThreadKind::parse("export"), Some(ThreadKind::Export));
         assert_eq!(ThreadKind::parse("other"), None);
