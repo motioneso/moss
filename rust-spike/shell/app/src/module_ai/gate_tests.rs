@@ -20,7 +20,7 @@ use std::{
 };
 use uuid::Uuid;
 
-fn spawn_recording_provider(
+pub(super) fn spawn_recording_provider(
     bind_ip: IpAddr,
     extra_headers: &'static str,
     reply_json: Value,
@@ -90,6 +90,9 @@ async fn phase1_postgres_subscriptions_privacy_shadow_relay_and_receipts() {
     tokio::spawn(async move {
         let _ = conn.await;
     });
+    root.execute("DELETE FROM app.ai_provider_configs", &[])
+        .await
+        .unwrap();
 
     let admin = Uuid::new_v4();
     let member = Uuid::new_v4();
@@ -106,9 +109,6 @@ async fn phase1_postgres_subscriptions_privacy_shadow_relay_and_receipts() {
     let app_db = Database::connect(&env_req("JS48_APP_URL"), 4, RuntimeRole::App)
         .await
         .unwrap();
-    let worker_db = Database::connect(&env_req("JS48_WORKER_URL"), 2, RuntimeRole::Worker)
-        .await
-        .unwrap();
 
     let ai_hex = "42".repeat(32);
     let cipher = Arc::new(SecretCipher::ai(&crate::modules::ai_keyring_env(&ai_hex)).unwrap());
@@ -120,7 +120,8 @@ async fn phase1_postgres_subscriptions_privacy_shadow_relay_and_receipts() {
         cipher.seal(&SecretFields::new().with("apiKey", CoreSecret::new(sentinel_secret)));
     let sealed_empty = cipher.seal(&SecretFields::new().with("apiKey", CoreSecret::new("")));
 
-    let store = AiStore::new(app_db.clone(), Some(cipher.clone())).with_worker(worker_db.clone());
+    let store = AiStore::new(app_db.clone(), Some(cipher.clone()))
+        .with_worker_url(Some(env_req("JS48_WORKER_URL")));
     let admin_actor = Actor::from_authenticated_session(admin, Uuid::new_v4());
     let admin_access = AccessContext::new(admin, "p1-admin");
     let member_access = AccessContext::new(member, "p1-member");

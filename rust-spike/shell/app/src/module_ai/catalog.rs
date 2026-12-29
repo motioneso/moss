@@ -437,7 +437,7 @@ impl AiStore {
                 self_connecting: auth_method == "cli",
                 active,
                 eligibility,
-                has_background_path: assistant && has_http_path,
+                has_background_path: has_http_path,
                 metered: kind == RouteKind::Subscription,
                 pricing,
                 automatic,
@@ -685,7 +685,7 @@ impl AiStore {
                             model: Some(b.model_key()),
                             ..Default::default()
                         })
-                    } else if !actor_is_admin {
+                    } else if !actor_is_admin || capability == Capability::Transcription {
                         Some(Pin {
                             route: Some(b.route),
                             ..Default::default()

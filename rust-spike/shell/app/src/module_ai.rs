@@ -6,6 +6,8 @@
 //! Nothing here is reachable from an unauthenticated guest request.
 mod catalog;
 #[cfg(test)]
+mod gate_extra_tests;
+#[cfg(test)]
 mod gate_tests;
 mod jobs;
 mod telemetry;
@@ -37,12 +39,12 @@ use moss_platform_routing::{
 };
 use safety_core::{
     access::AccessContext,
-    db::{DataContext, Database},
+    db::{DataContext, Database, RuntimeRole},
     secret::SecretCipher,
 };
 use serde_json::{json, Value};
 use std::{cmp::Ordering, collections::BTreeMap, path::Path, sync::Arc};
-use tokio::runtime::Runtime;
+use tokio::{runtime::Runtime, sync::OnceCell};
 use uuid::Uuid;
 
 pub(crate) use catalog::{http_protocol, parse_privacy_class};
@@ -56,7 +58,7 @@ const POLICY_VERSION: u32 = 1;
 #[derive(Clone)]
 pub struct AiStore {
     database: Database,
-    worker: Option<Database>,
+    worker_lazy: Option<(String, Arc<OnceCell<Database>>)>,
     cipher: Option<Arc<SecretCipher>>,
     resolver: HostResolver,
 }
@@ -65,14 +67,15 @@ impl AiStore {
     pub fn new(database: Database, cipher: Option<Arc<SecretCipher>>) -> Self {
         Self {
             database,
-            worker: None,
+            worker_lazy: None,
             cipher,
             resolver: default_host_resolver(),
         }
     }
-    #[cfg(test)]
-    pub fn with_worker(mut self, worker: Database) -> Self {
-        self.worker = Some(worker);
+    pub fn with_worker_url(mut self, worker_url: Option<String>) -> Self {
+        if let Some(url) = worker_url.filter(|u| !u.trim().is_empty()) {
+            self.worker_lazy = Some((url, Arc::new(OnceCell::new())));
+        }
         self
     }
     #[cfg(test)]
@@ -89,7 +92,13 @@ impl AiStore {
         .map_err(|_| Error::Unavailable)
     }
     pub(crate) async fn open_allowance_writer(&self, actor: Actor) -> Result<DataContext, Error> {
-        let pool = self.worker.as_ref().unwrap_or(&self.database);
+        let pool = if let Some((url, cell)) = &self.worker_lazy {
+            cell.get_or_try_init(|| async { Database::connect(url, 2, RuntimeRole::Worker).await })
+                .await
+                .map_err(|_| Error::Unavailable)?
+        } else {
+            &self.database
+        };
         DataContext::open(
             pool,
             &AccessContext::new(actor.user_id(), "module-ai-allowance"),
@@ -752,11 +761,15 @@ impl Intelligence for ServerIntelligence {
     }
 }
 
-pub fn intelligence(database: Database, cipher: SecretCipher) -> Result<Arc<dyn Intelligence>> {
+pub fn intelligence(
+    database: Database,
+    cipher: SecretCipher,
+    worker_url: Option<String>,
+) -> Result<Arc<dyn Intelligence>> {
     let activity: Arc<dyn EmbeddingActivity> = Arc::new(crate::module_embedding::ActivityRows {
         database: database.clone(),
     });
-    let store = AiStore::new(database, Some(Arc::new(cipher)));
+    let store = AiStore::new(database, Some(Arc::new(cipher))).with_worker_url(worker_url);
     let speech = Arc::new(store.clone());
     let ports = RouterIntelligence::new(UnusedStore, UnusedStore, NoEmbeddings)?
         .with_transcription(speech)

@@ -168,11 +168,12 @@ pub fn job_model<E: EmbeddingStore + 'static>(
     database: Database,
     cipher: SecretCipher,
     embeddings: E,
+    worker_url: Option<String>,
 ) -> Result<Arc<dyn moss_host_jobs::model_jobs::ModelPort>> {
     let activity = Arc::new(crate::module_embedding::ActivityRows {
         database: database.clone(),
     });
-    let store = AiStore::new(database, Some(Arc::new(cipher)));
+    let store = AiStore::new(database, Some(Arc::new(cipher))).with_worker_url(worker_url);
     Ok(Arc::new(JobModel {
         activity,
         store,

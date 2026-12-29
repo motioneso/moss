@@ -276,13 +276,14 @@ impl RoutingTelemetryStore for AiStore {
 
         let outcome_rows = db
             .query(
-                "SELECT logical_model_id, route_id, task_type, effort, \
+                "SELECT logical_model_id, task_type, effort, \
                         avg(CASE WHEN outcome IN ('accepted', 'ok') THEN 100.0 \
                                  WHEN outcome = 'accepted_with_fixes' THEN 75.0 \
                                  ELSE 0.0 END)::float8 \
                  FROM app.ai_task_outcomes \
                  WHERE logical_model_id IS NOT NULL \
-                 GROUP BY logical_model_id, route_id, task_type, effort",
+                 GROUP BY logical_model_id, task_type, effort \
+                 ORDER BY logical_model_id, task_type, effort NULLS FIRST",
                 &[],
             )
             .await
@@ -292,14 +293,14 @@ impl RoutingTelemetryStore for AiStore {
             let Some(model_key) = r.get::<_, Option<String>>(0) else {
                 continue;
             };
-            let Some(task_type) = parse_task_type(&r.get::<_, String>(2)) else {
+            let Some(task_type) = parse_task_type(&r.get::<_, String>(1)) else {
                 continue;
             };
             let effort = r
-                .get::<_, Option<String>>(3)
+                .get::<_, Option<String>>(2)
                 .as_deref()
                 .and_then(parse_effort);
-            let score: f64 = r.get(4);
+            let score: f64 = r.get(3);
             if score.is_finite() {
                 report_cards.push(ReportCard {
                     model_key,
@@ -452,7 +453,9 @@ impl AiStore {
                        reset_at = EXCLUDED.reset_at, \
                        observed_at = EXCLUDED.observed_at, \
                        stale_after_secs = EXCLUDED.stale_after_secs, \
-                       source = EXCLUDED.source",
+                       source = EXCLUDED.source \
+                     WHERE EXCLUDED.source <> 'local_ledger' \
+                        OR app.ai_route_allowances.source = 'local_ledger'",
                     &[
                         &route_source_str(route.source),
                         &route.id,
