@@ -1,4 +1,5 @@
 //! S10 saved registry notices and builder-private provenance; local review binds exact bytes.
+use crate::pane_head::{PaneHead, MODULES};
 use crate::{api, module_catalog};
 use leptos::{prelude::*, task::spawn_local};
 use moss_module_ui::{
@@ -43,18 +44,17 @@ pub fn TrustPage() -> impl IntoView {
         });
     });
     reload.run(());
-    view! {<div class="catalog-page catalog-install"><header class="catalog-head"><p class="jds-eyebrow">"Settings / Modules"</p><a class="jds-btn jds-btn--quiet" href="/settings/modules">"Modules"</a></header>
+    view! {<div class="catalog-page catalog-install"><PaneHead title=Signal::derive(move ||match trust.get(){Some(Ok(m)) if m.local=>format!("{} · Local package",m.name),Some(Ok(m)) if m.notices.iter().any(|n|n.level=="block")=>format!("{} is blocked",m.name),Some(Ok(m))=>format!("{} needs a look",m.name),_=>"Module".into()}) back=MODULES />
         {move ||match trust.get(){
-            None=>view!{<p role="status">"Reading registry notices…"</p>}.into_any(),
-            Some(Err(_))=>view!{<EmptyState title="Package details unavailable."><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Retry"</Button></EmptyState>}.into_any(),
+            None=>view!{<p class="jds-load" role="status">"Loading registry notices"</p>}.into_any(),
+            Some(Err(_))=>view!{<EmptyState title="Package details could not be loaded"><Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_|reload.run(()))>"Try again"</Button></EmptyState>}.into_any(),
             Some(Ok(m))=>{
                 let blocked=m.notices.iter().any(|n|n.level=="block");
                 let source=module_catalog::query("source").unwrap_or_else(||m.source.clone());let detail=module_catalog::detail_url(&m.id,&source);
-                view!{<h1>{if m.local {format!("{} · Local package",m.name)}else if blocked {format!("{} is blocked",m.name)}else{format!("{} needs a look",m.name)}}</h1>
-                    <p class="jds-caption">{format!("{} · {}",m.source_name,m.version)}</p>
-                    {m.local.then(||view!{<section class="jds-brief catalog-install"><h2>"Local package"</h2><p>"Private to you · Signed on this server"</p><p>"Not registry-reviewed"</p><strong>"Install key fingerprint"</strong><p class="catalog-fingerprint">{m.fingerprint.unwrap_or_default()}</p><strong>"Package digest"</strong><p class="catalog-fingerprint">{m.digest}</p></section>})}
-                    {if m.notices.is_empty()&&!m.local {view!{<p>"No registry notices."</p>}.into_any()}else{m.notices.into_iter().map(|n|view!{<section class="jds-brief catalog-install" role="status"><h2>{if n.level=="block" {format!("{} stopped for everyone",m.name)}else{format!("{} needs a look",m.name)}}</h2><Badge tone=if n.level=="block"{BadgeTone::Red}else{BadgeTone::Amber}>{if n.level=="block"{"Blocked"}else{"Still running"}}</Badge><p>{n.reason}</p><p class="jds-caption">{n.source}</p></section>}).collect_view().into_any()}}
-                    {(!m.local).then(||view!{<section class="jds-brief"><div class="catalog-row"><strong>"Data"</strong><span>"Kept"</span></div><div class="catalog-row"><strong>"Source"</strong><span>{m.source_name.clone()}</span></div><div class="catalog-row"><strong>"Package"</strong><span>{format!("{} {}",m.name,m.version)}</span></div><div class="catalog-row"><strong>"Next step"</strong><span>{if blocked {"Install a trusted replacement"}else{"Review publisher notice"}}</span></div></section>})}
+                view!{<p class="jds-caption">{format!("{} · {}",crate::module_catalog::maker("",&m.source_name),m.version)}</p>
+                    {m.local.then(||view!{<section class="jds-setting-section catalog-install"><h2 class="jds-setting-section__title">"Local package"</h2><p>"Private to you · Signed on this server"</p><p>"Not registry-reviewed"</p><section class="catalog-dialog-section"><h3>"Install key fingerprint"</h3><p class="catalog-fingerprint">{m.fingerprint.unwrap_or_default()}</p></section><section class="catalog-dialog-section"><h3>"Package digest"</h3><p class="catalog-fingerprint">{m.digest}</p></section></section>})}
+                    {if m.notices.is_empty()&&!m.local {view!{<p>"No registry notices"</p>}.into_any()}else{m.notices.into_iter().map(|n|view!{<section class="jds-setting-section catalog-install" role="status"><h2 class="jds-setting-section__title">{if n.level=="block" {format!("{} stopped for everyone",m.name)}else{format!("{} needs a look",m.name)}}</h2><Badge tone=if n.level=="block"{BadgeTone::Red}else{BadgeTone::Amber}>{if n.level=="block"{"Blocked"}else{"Still running"}}</Badge><p>{n.reason}</p><p class="jds-caption">{n.source}</p></section>}).collect_view().into_any()}}
+                    {(!m.local).then(||view!{<section class="jds-setting-section"><div class="jds-setting"><span class="jds-setting__label">"Data"</span><span class="jds-setting__control">"Kept"</span></div><div class="jds-setting"><span class="jds-setting__label">"Source"</span><span class="jds-setting__control">{crate::module_catalog::maker("",&m.source_name)}</span></div><div class="jds-setting"><span class="jds-setting__label">"Package"</span><span class="jds-setting__control">{format!("{} {}",m.name,m.version)}</span></div><div class="jds-setting"><span class="jds-setting__label">"Next step"</span><span class="jds-setting__control">{if blocked {"Install a trusted replacement"}else{"Review publisher notice"}}</span></div></section>})}
                     <div class="catalog-actions">{m.can_manage.then(||view!{<a class="jds-btn jds-btn--primary" href=format!("{detail}&screen=update")>"Check for update"</a><a class="jds-btn jds-btn--secondary" href=format!("{detail}&screen=remove")>"Remove"</a>})}<a class="jds-btn jds-btn--secondary" href=detail>"View details"</a></div>
                 }.into_any()
             }
@@ -62,7 +62,7 @@ pub fn TrustPage() -> impl IntoView {
     </div>}
 }
 #[component]
-pub fn LocalPackagePage() -> impl IntoView {
+pub fn LocalPackagePage(is_admin: bool) -> impl IntoView {
     let bytes = RwSignal::new(None::<String>);
     let review = RwSignal::new(None::<LocalReview>);
     let pending = RwSignal::new(false);
@@ -89,20 +89,20 @@ pub fn LocalPackagePage() -> impl IntoView {
             pending.set(false);
         });
     };
-    view! {<div class="catalog-page catalog-install"><header class="catalog-head"><div><p class="jds-eyebrow">"Settings / Modules"</p><h1>"Local package"</h1></div><a class="jds-btn jds-btn--quiet" href="/settings/modules">"Modules"</a></header>
-        <p>"Private to you · Signed on this server"</p>
-        <Field><FormLabel control_id="local-package">"Built package"</FormLabel><input id="local-package" type="file" accept=".mosspkg" disabled=move ||pending.get() on:change=choose/></Field>
+    view! {<div class="catalog-page catalog-install"><PaneHead title="Modules" />
+        <crate::modules_page::ModuleTabs open="local" admin=is_admin/>
+        <Field><FormLabel control_id="local-package">"Built package"</FormLabel><input id="local-package" class="jds-input" type="file" accept=".mosspkg" disabled=move ||pending.get() on:change=choose/></Field>
         <div><Button variant=ButtonVariant::Secondary disabled=Signal::derive(move ||pending.get()||bytes.get().is_none()) on_click=Callback::new(move |_|{
             let Some(package)=bytes.get_untracked()else{return;};pending.set(true);error.set(None);spawn_local(async move{match module_catalog::post("/api/modules/local/review",json!({"package":package})).await {Ok(r)=>review.set(Some(r)),Err(_)=>error.set(Some("Local package refused. Check the account, package and host key storage.".into()))}pending.set(false);});
         })>"Sign and review"</Button></div>
-        {move ||error.get().map(|e|view!{<p role="alert">{e}</p>})}
+        {move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}
         {move ||result.get().map(|id|view!{<p role="status">"Local package installed."</p><a class="jds-btn jds-btn--secondary" href=format!("/settings/modules?module={}&screen=trust",js_sys::encode_uri_component(&id))>"Local provenance"</a>})}
         {move ||review.get().map(|r|{
             let name=r.name.clone();let signature=r.signature.clone();let id=r.id.clone();
             view!{<Dialog title=format!("Install {}",name) on_close=Callback::new(move |()|{if !pending.get_untracked(){review.set(None);}})>
                 <div class="jds-dialog__head"><h2 class="jds-dialog__title">{format!("Install {}",name)}</h2><p class="jds-dialog__desc">{format!("Local package · {}",r.version)}</p></div>
-                <div class="jds-dialog__body catalog-install">{move ||error.get().map(|e|view!{<p role="alert">{e}</p>})}<p>"Private to you · Signed on this server"</p><p>"Not registry-reviewed"</p><strong>"Install key fingerprint"</strong><p class="catalog-fingerprint">{r.fingerprint}</p><strong>"Package digest"</strong><p class="catalog-fingerprint">{r.digest}</p><h3>"Allow this module to"</h3>{if r.permissions.is_empty(){view!{<p>"No extra permissions."</p>}.into_any()}else{view!{<ul>{r.permissions.into_iter().map(|p|view!{<li>{p}</li>}).collect_view()}</ul>}.into_any()}}</div>
-                <div class="jds-dialog__foot"><Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(move |_|review.set(None))>"Cancel"</Button><Button disabled=pending on_click=Callback::new(move |_|{
+                <div class="jds-dialog__body catalog-install">{move ||error.get().map(|e|view!{<p class="jds-hint jds-hint--error" role="alert">{e}</p>})}<p>"Private to you · Signed on this server"</p><p>"Not registry-reviewed"</p><section class="catalog-dialog-section"><h3>"Install key fingerprint"</h3><p class="catalog-fingerprint">{r.fingerprint}</p></section><section class="catalog-dialog-section"><h3>"Package digest"</h3><p class="catalog-fingerprint">{r.digest}</p></section><section class="catalog-dialog-section"><h3>"Allow this module to"</h3>{if r.permissions.is_empty(){view!{<p>"No extra permissions"</p>}.into_any()}else{view!{<ul class="catalog-permissions">{r.permissions.into_iter().map(|p|view!{<li>{p}</li>}).collect_view()}</ul>}.into_any()}}</section></div>
+                <div class="jds-dialog__foot"><Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_|review.set(None))>"Cancel"</Button><Button disabled=pending on_click=Callback::new(move |_|{
                     let Some(package)=bytes.get_untracked()else{return;};if pending.get_untracked(){return;}pending.set(true);error.set(None);let signature=signature.clone();let id=id.clone();spawn_local(async move{match module_catalog::post::<Value>("/api/modules/local/install",json!({"package":package,"signature":signature,"approve":true})).await{Ok(_)=>{review.set(None);result.set(Some(id));},Err(_)=>error.set(Some("Local install refused. Check the package and signed-in account.".into()))}pending.set(false);});
                 })>"Install local package"</Button></div>
             </Dialog>}

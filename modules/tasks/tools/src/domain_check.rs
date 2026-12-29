@@ -7,6 +7,10 @@ fn main() {
         print!("{}", moss_tasks_checks::screen::render());
         return;
     }
+    if std::env::args().nth(1).as_deref() == Some("--settings") {
+        print!("{}", moss_tasks_checks::screen::render_settings());
+        return;
+    }
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input).unwrap();
     let input: Value = serde_json::from_str(&input).unwrap();

@@ -1,27 +1,21 @@
 /* global document */
 import { h, button, clear } from "./dom.mjs";
-import { badge, chevron, check, disclosure, note } from "./settings-ui.mjs";
+import { chevron, check, disclosure, errorHint, settingSection } from "./settings-ui.mjs";
 import { groupCompetitions, slug } from "./settings-logic.mjs";
 
 const TITLE_ID = "sp-standings-settings-title";
-const PANEL_ID = "sp-standings-settings-panel";
 
-/**
- * The "Configure standings" block. It starts closed. Every change saves the whole selection and
- * leaves the last saved choice in place when the save fails.
- */
+/** Which leagues the Standings picker offers. Every change saves the whole selection. */
 export function mountStandingsSettings({ api, store }) {
-  let open = false;
   let saved = undefined; // undefined while loading, null when never chosen, else the saved keys
   let loadFailed = false;
   let saving = false;
   let saveFailed = false;
   const opened = new Set();
 
-  const root = h("section", { class: "sp-standings-settings", "aria-labelledby": TITLE_ID });
-  const head = h("div", { class: "sp-standings-settings__head" });
-  const panel = h("div", { id: PANEL_ID, class: "sp-standings-settings__panel" });
-  root.append(head, panel);
+  const actions = h("div", { class: "sp-inline" });
+  const panel = h("div", {});
+  const root = settingSection({ title: "Standings", id: TITLE_ID, end: actions }, panel);
 
   const all = () => store.competitions;
   const selectedSet = () =>
@@ -64,15 +58,14 @@ export function mountStandingsSettings({ api, store }) {
   function leagueCheck(competition, selected) {
     return check({
       id: `sp-standings-league-${slug(competition.competitionKey)}`,
-      label: h("span", {}, competition.label),
+      label: competition.label,
       checked: selected.has(competition.competitionKey),
       disabled: disabled(),
-      className: "sp-standings-tree__check sp-standings-tree__league",
       onChange: (checked) => toggleLeague(competition.competitionKey, checked)
     }).el;
   }
 
-  function groupRow({ id, label, ariaLabel, competitions, selected, isSport }) {
+  function groupRow({ id, label, ariaLabel, competitions, selected }) {
     const chosen = competitions.filter((c) => selected.has(c.competitionKey));
     const every = chosen.length === competitions.length;
     const expanded = opened.has(id);
@@ -81,20 +74,17 @@ export function mountStandingsSettings({ api, store }) {
       ariaLabel,
       checked: every,
       disabled: disabled(),
-      className: "sp-standings-tree__check",
       onChange: () => toggleGroup(competitions, every)
     });
     box.input.indeterminate = chosen.length > 0 && !every;
     return {
       expanded,
-      row: h(
-        "div",
-        { class: "sp-standings-tree__row" },
+      row: [
         box.el,
         disclosure(
           {
             id: `${id}-toggle`,
-            className: "sp-standings-tree__toggle",
+            className: "sp-openrow",
             expanded,
             controls: id,
             onClick: () => {
@@ -103,73 +93,61 @@ export function mountStandingsSettings({ api, store }) {
               paint();
             }
           },
-          chevron(expanded),
-          h("span", { class: isSport ? "sp-standings-tree__sport-label" : "" }, label),
-          badge(`${chosen.length} of ${competitions.length}`, "steel")
+          h("span", { class: "jds-rows__title" }, label),
+          h("span", { class: "jds-rows__detail" }, `${chosen.length} of ${competitions.length}`),
+          chevron(expanded)
         )
-      )
+      ]
     };
   }
 
-  function tree(selected) {
-    const wrap = h("div", {
-      class: "sp-standings-tree",
-      role: "group",
-      "aria-labelledby": TITLE_ID,
-      "aria-disabled": String(disabled()),
-      "aria-busy": String(saving)
-    });
-    wrap.append(
-      h(
-        "div",
-        { class: "sp-standings-tree__toolbar" },
-        button("Select all", {
-          variant: "secondary",
-          size: "sm",
-          disabled: disabled() || selected.size === all().length,
-          onClick: () => save(new Set(all().map((c) => c.competitionKey)))
-        }),
-        button("Clear all", {
-          variant: "secondary",
-          size: "sm",
-          disabled: disabled() || selected.size === 0,
-          onClick: () => save(new Set())
-        })
-      )
+  function leagueList(id, open, leagues, selected) {
+    const list = h(
+      "ul",
+      { id, class: "sp-checks" },
+      leagues.map((c) => h("li", {}, leagueCheck(c, selected)))
     );
-    for (const sport of groupCompetitions(all())) {
-      const sportCompetitions = [...sport.leagues, ...sport.regions.flatMap((r) => r.competitions)];
-      const sportId = `sp-standings-sport-${slug(sport.label)}`;
-      const top = groupRow({
-        id: sportId,
-        label: sport.label,
-        ariaLabel: `All ${sport.label} leagues`,
-        competitions: sportCompetitions,
-        selected,
-        isSport: true
+    list.hidden = !open;
+    return list;
+  }
+
+  function sportRow(sport, selected) {
+    const id = `sp-standings-sport-${slug(sport.label)}`;
+    const top = groupRow({
+      id,
+      label: sport.label,
+      ariaLabel: `All ${sport.label} leagues`,
+      competitions: [...sport.leagues, ...sport.regions.flatMap((r) => r.competitions)],
+      selected
+    });
+    if (!top.expanded) return [h("li", {}, top.row)];
+    const inner = sport.regions.map((region) => {
+      const regionId = `sp-standings-region-${slug(sport.label)}-${slug(region.label)}`;
+      const group = groupRow({
+        id: regionId,
+        label: region.label,
+        ariaLabel: `All ${region.label} leagues`,
+        competitions: region.competitions,
+        selected
       });
-      const leagues = h("div", { id: sportId, class: "sp-standings-tree__leagues" });
-      leagues.hidden = !top.expanded;
-      for (const c of sport.leagues) leagues.append(leagueCheck(c, selected));
-      for (const region of sport.regions) {
-        const regionId = `sp-standings-region-${slug(sport.label)}-${slug(region.label)}`;
-        const inner = groupRow({
-          id: regionId,
-          label: region.label,
-          ariaLabel: `All ${region.label} leagues`,
-          competitions: region.competitions,
-          selected
-        });
-        const list = h("div", { id: regionId, class: "sp-standings-tree__leagues" });
-        list.hidden = !inner.expanded;
-        for (const c of region.competitions) list.append(leagueCheck(c, selected));
-        leagues.append(h("div", { class: "sp-standings-tree__region" }, inner.row, list));
-      }
-      wrap.append(h("div", { class: "sp-standings-tree__sport" }, top.row, leagues));
-    }
-    if (saving)
-      wrap.append(h("span", { class: "jds-hint", role: "status" }, "Saving league choices…"));
-    return wrap;
+      return h(
+        "div",
+        { class: "sp-region" },
+        h("div", { class: "sp-region__head" }, group.row),
+        leagueList(regionId, group.expanded, region.competitions, selected)
+      );
+    });
+    return [
+      h("li", {}, top.row),
+      h(
+        "li",
+        { class: "sp-openrow__body", id },
+        sport.leagues.length > 0
+          ? leagueList(`${id}-leagues`, true, sport.leagues, selected)
+          : null,
+        inner
+      )
+    ];
   }
 
   function paint() {
@@ -180,57 +158,36 @@ export function mountStandingsSettings({ api, store }) {
 
   function paintNow() {
     const selected = selectedSet();
-    const chosen = all().filter((c) => selected.has(c.competitionKey));
-    clear(head);
-    head.append(
-      h(
-        "div",
-        { class: "jds-section-head" },
-        h(
-          "h3",
-          { class: "jds-section-head__title", id: TITLE_ID },
-          disclosure(
-            {
-              id: "sp-standings-settings-toggle",
-              className: "sp-standings-settings__toggle",
-              expanded: open,
-              controls: PANEL_ID,
-              onClick: () => {
-                open = !open;
-                paint();
-              }
-            },
-            chevron(open),
-            h("span", {}, "Configure standings"),
-            badge(`${chosen.length} of ${all().length}`, "steel")
-          )
-        )
-      ),
-      note("Choose the leagues available in the Sports standings picker.")
+    clear(actions).append(
+      button("Select all", {
+        variant: "quiet",
+        size: "sm",
+        disabled: disabled() || selected.size === all().length,
+        onClick: () => save(new Set(all().map((c) => c.competitionKey)))
+      }),
+      button("Clear all", {
+        variant: "quiet",
+        size: "sm",
+        disabled: disabled() || selected.size === 0,
+        onClick: () => save(new Set())
+      })
     );
-    if (!open && chosen.length > 0) {
-      head.append(
-        h(
-          "p",
-          { class: "sp-standings-settings__preview", "aria-hidden": "true" },
-          chosen.slice(0, 6).map((c) => badge(c.label, "neutral", true)),
-          chosen.length > 6 ? h("span", { class: "jds-hint" }, `+${chosen.length - 6} more`) : null
-        )
-      );
-    }
-    panel.hidden = !open;
     clear(panel);
-    if (loadFailed) panel.append(note("Could not load standings leagues. Try again."));
-    if (saveFailed) {
+    if (loadFailed)
       panel.append(
-        h(
-          "p",
-          { role: "alert" },
-          "Could not save standings leagues. Your last saved selection is unchanged."
+        errorHint(
+          "Your league choices could not be loaded. ",
+          button("Try again", { variant: "link", onClick: load })
         )
       );
-    }
-    panel.append(tree(selected));
+    if (saveFailed) panel.append(errorHint("That change wasn't saved. Try again."));
+    panel.append(
+      h(
+        "ul",
+        { class: "jds-rows sp-tree", "aria-busy": String(saving) },
+        groupCompetitions(all()).flatMap((sport) => sportRow(sport, selected))
+      )
+    );
   }
 
   async function load() {

@@ -22,7 +22,7 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 pub const NAME_MAX: usize = 60;
-const LOCALE_KEY: &str = "locale";
+pub(crate) const LOCALE_KEY: &str = "locale";
 const THEME_KEY: &str = "themes.active";
 const MODE_KEY: &str = "themes.color-mode";
 const TASK_COLORS_KEY: &str = "themes.task-colors";
@@ -201,6 +201,11 @@ fn effective_locale(saved: Option<&Value>) -> Value {
     })
 }
 
+/// True when the person chose the 12 hour clock.
+pub(crate) fn twelve_hour_clock(saved: Option<&Value>) -> bool {
+    effective_locale(saved)["dateFormat"] == "12"
+}
+
 /// Named zones from the database, labelled with today's offset and sorted by it.
 async fn zones(cx: &DataContext) -> Result<Vec<Value>, ApiError> {
     let rows = cx
@@ -371,10 +376,7 @@ pub fn patch_task_colors(current: &Value, patch: &Map<String, Value>) -> Result<
             }
             Value::String(s) => {
                 let hex = valid_hex_color(s).ok_or_else(|| {
-                    ApiError::http(
-                        400,
-                        "Task colours must be 6-digit hex codes like #2f8f4e",
-                    )
+                    ApiError::http(400, "Task colours must be 6-digit hex codes like #2f8f4e")
                 })?;
                 next.insert(key.clone(), Value::String(hex));
             }
@@ -660,8 +662,8 @@ mod tests {
         assert_eq!(merged["working"], "#d4961a");
         assert!(merged["needsYou"].is_null());
 
-        let cleared = patch_task_colors(&merged, json!({ "working": null }).as_object().unwrap())
-            .unwrap();
+        let cleared =
+            patch_task_colors(&merged, json!({ "working": null }).as_object().unwrap()).unwrap();
         assert_eq!(cleared["ready"], "#2f8f4e");
         assert!(cleared["working"].is_null());
 

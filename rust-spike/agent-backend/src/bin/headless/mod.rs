@@ -17,7 +17,12 @@ pub const DROPPED: &[&str] = &[];
 
 /// Cases that can never be dropped.
 #[cfg(test)]
-pub const ESSENTIAL: &[&str] = &["start-coordinator", "answer-question", "answer-permission", "proof"];
+pub const ESSENTIAL: &[&str] = &[
+    "start-coordinator",
+    "answer-question",
+    "answer-permission",
+    "proof",
+];
 
 pub const CASES: &[(&str, &str)] = &[
     ("new-task", "task-add"),
@@ -101,7 +106,10 @@ pub async fn run(svc: &dyn Svc, opts: &Opts) -> Result<Outcome, &'static str> {
     if opts.only.iter().any(|o| !CASES.iter().any(|(c, _)| c == o)) {
         return Err("--only names no such case");
     }
-    let health = svc.health().await.map_err(|_| "the service does not answer")?;
+    let health = svc
+        .health()
+        .await
+        .map_err(|_| "the service does not answer")?;
     if health["jobs"] != json!(true) {
         return Err("the service is not doing its jobs");
     }
@@ -115,14 +123,17 @@ pub async fn run(svc: &dyn Svc, opts: &Opts) -> Result<Outcome, &'static str> {
             Window::Closed => {}
         }
         if run.has_linked_machines().await? && !opts.linked_windows_closed {
-            return Err("linked machines exist; close their windows and pass --linked-windows-closed");
+            return Err(
+                "linked machines exist; close their windows and pass --linked-windows-closed",
+            );
         }
     }
 
     let mut rows = vec![];
     let mut passed = true;
     for (case, action) in CASES {
-        if DROPPED.contains(case) || (!opts.only.is_empty() && !opts.only.iter().any(|o| o == case)) {
+        if DROPPED.contains(case) || (!opts.only.is_empty() && !opts.only.iter().any(|o| o == case))
+        {
             continue;
         }
         let began = std::time::Instant::now();
@@ -133,8 +144,10 @@ pub async fn run(svc: &dyn Svc, opts: &Opts) -> Result<Outcome, &'static str> {
             Err(e) => (Value::Null, json!(e)),
         };
         eprintln!("{case}: {}", if error.is_null() { "pass" } else { "FAIL" });
-        rows.push(json!({"case": case, "action": action, "passed": error.is_null(),
-            "evidence": evidence, "error": error, "ms": began.elapsed().as_millis() as u64}));
+        rows.push(
+            json!({"case": case, "action": action, "passed": error.is_null(),
+            "evidence": evidence, "error": error, "ms": began.elapsed().as_millis() as u64}),
+        );
     }
 
     let end = svc.window().await;
@@ -147,7 +160,10 @@ pub async fn run(svc: &dyn Svc, opts: &Opts) -> Result<Outcome, &'static str> {
         "dropped": DROPPED,
         "rows": rows,
     });
-    Ok(Outcome { report, passed: passed && closed && !opts.rehearsal })
+    Ok(Outcome {
+        report,
+        passed: passed && closed && !opts.rehearsal,
+    })
 }
 
 pub async fn main(args: &[String]) -> Result<bool, String> {

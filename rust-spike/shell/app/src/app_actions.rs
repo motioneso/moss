@@ -11,7 +11,7 @@ use axum::Router;
 use moss_agents::approvals::{FamilyFacts, Risk, Tier, ToolFacts};
 use moss_agents::gateway::ToolDef;
 use moss_module_host::chat_tools::{ApprovalCardRecord, CardField};
-use moss_module_host::manifest::{RouteChatClass, RouteConsentGate, RouteContentOrigin};
+use moss_module_host::manifest::{RouteChatClass, RouteConsentGate};
 use regex::Regex;
 use safety_core::access::AccessContext;
 use safety_core::act_as::{GrantClaim, InternalFrontDoorMark, ACT_AS_HEADER, DEFAULT_GRANT_TTL};
@@ -53,7 +53,9 @@ pub struct ParsedCall {
 
 #[derive(Clone, Debug)]
 pub struct CallActionOutcome {
+    #[cfg(test)]
     pub status: u16,
+    #[cfg(test)]
     pub ok: bool,
     pub cleaned_json: Value,
 }
@@ -512,7 +514,11 @@ pub async fn preflight_call(
 
     if let RouteOwner::Module(mod_id) = &entry.owner {
         let has_host = caller.modules.lock().ok().is_some_and(|g| g.is_some());
-        if has_host && !enabled_modules_for_actor(caller, actor).await.contains(mod_id) {
+        if has_host
+            && !enabled_modules_for_actor(caller, actor)
+                .await
+                .contains(mod_id)
+        {
             return Err(json!({
                 "ok": false,
                 "error": "module_disabled",
@@ -807,7 +813,9 @@ pub async fn execute_call_action(
     });
 
     Ok(CallActionOutcome {
+        #[cfg(test)]
         status,
+        #[cfg(test)]
         ok,
         cleaned_json,
     })
@@ -821,6 +829,7 @@ mod tests {
     use axum::response::IntoResponse;
     use axum::routing::put;
     use axum::Json;
+    use moss_module_host::manifest::RouteContentOrigin;
     use moss_module_host::manifest::{BlockedReason, RouteChat};
     use portability::secrets::Env;
     use safety_core::auth::SessionCookies;

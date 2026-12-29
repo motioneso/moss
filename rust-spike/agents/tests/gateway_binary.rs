@@ -11,6 +11,8 @@ use moss_agents::gateway::{Confirm, GatewayHost};
 use moss_agents::runner::plain_facts;
 use serde_json::{json, Value};
 
+type Waiters = Arc<std::sync::Mutex<Vec<(u64, tokio::sync::oneshot::Sender<Answer>)>>>;
+
 fn deny() -> Confirm {
     Arc::new(|_, _| Box::pin(async { Ok(Answer::Deny) }))
 }
@@ -81,7 +83,6 @@ async fn the_gateway_program_answers_initialize_and_lists_tools_over_loopback() 
 async fn the_gateway_program_dispatches_parallel_tool_calls_concurrently() {
     use moss_agents::approvals::Risk;
     use moss_agents::gateway::{ToolDef, ToolFuture, ToolHost};
-    use std::sync::Mutex;
 
     struct WriteHost;
     impl ToolHost for WriteHost {
@@ -98,7 +99,7 @@ async fn the_gateway_program_dispatches_parallel_tool_calls_concurrently() {
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let waiters: Arc<Mutex<Vec<(u64, tokio::sync::oneshot::Sender<Answer>)>>> = Arc::default();
+    let waiters: Waiters = Arc::default();
     let notify = Arc::new(tokio::sync::Notify::new());
     let w = waiters.clone();
     let n = notify.clone();

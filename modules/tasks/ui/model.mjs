@@ -137,3 +137,23 @@ export function taskGroups(tasks, view, now = Date.now()) {
     }))
     .filter((group) => group.tasks.length);
 }
+
+// The band states the most pressing fact first and the remaining counts under it.
+export function overviewFacts(tasks, now = new Date(), timeZone = "UTC") {
+  const own = tasks.filter((task) => task.parentTaskId === null);
+  const open = own.filter((task) => task.status === "todo");
+  const suggested = own.filter((task) => task.status === "suggested").length;
+  const today = localDay(now, timeZone);
+  const days = open.filter((task) => task.dueAt).map((task) => localDay(task.dueAt, timeZone));
+  const overdue = days.filter((day) => day < today).length;
+  const dueToday = days.filter((day) => day === today).length;
+  const pressing = [overdue && `${overdue} overdue`, dueToday && `${dueToday} due today`].filter(
+    Boolean
+  );
+  const openText = open.length ? `${open.length} open ${open.length === 1 ? "task" : "tasks"}` : "";
+  const headline = pressing.join(", ") || openText || "All clear";
+  const detail = [pressing.length && openText, suggested && `${suggested} suggested`]
+    .filter(Boolean)
+    .join(", ");
+  return { headline, detail };
+}

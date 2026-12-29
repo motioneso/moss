@@ -97,7 +97,10 @@ async fn row(
     let instance = server.admin.instance.clone();
     match tokio::task::spawn_blocking(move || row_for(updates(&instance).as_ref())).await {
         Ok(row) => Json(row).into_response(),
-        Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't read update status"),
+        Err(_) => say(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Couldn't read update status",
+        ),
     }
 }
 
@@ -109,7 +112,10 @@ async fn check(
         return response;
     }
     let Some(updates) = updates(&server.admin.instance) else {
-        return say(StatusCode::CONFLICT, "This copy of Moss can't update itself.");
+        return say(
+            StatusCode::CONFLICT,
+            "This copy of Moss can't update itself.",
+        );
     };
     let Ok(_one) = server.busy.clone().try_lock_owned() else {
         return busy_row(&server, "Moss is already checking or installing an update.").await;
@@ -118,10 +124,7 @@ async fn check(
         // The lock lives as long as the work, even if the request is dropped.
         let _one = _one;
         if install_running(&updates) {
-            return Err(row_with_busy(
-                &updates,
-                "An update is already installing.",
-            ));
+            return Err(row_with_busy(&updates, "An update is already installing."));
         }
         // A failed check is still a row: it keeps the last release found and carries the cause.
         let _ = updates.run_check();
@@ -130,7 +133,10 @@ async fn check(
     .await;
     match checked {
         Ok(Ok(row)) | Ok(Err(row)) => Json(row).into_response(),
-        Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't check for updates."),
+        Err(_) => say(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Couldn't check for updates.",
+        ),
     }
 }
 
@@ -152,7 +158,10 @@ async fn busy_row(server: &Server, text: &'static str) -> Response {
     .await
     {
         Ok(row) => Json(row).into_response(),
-        Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't check for updates."),
+        Err(_) => say(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Couldn't check for updates.",
+        ),
     }
 }
 
@@ -179,7 +188,10 @@ async fn install(
     }
     let Ok(one) = server.busy.clone().try_lock_owned() else {
         server.installing.store(false, SeqCst);
-        return say(StatusCode::CONFLICT, "Moss is checking for updates. Try again in a moment.");
+        return say(
+            StatusCode::CONFLICT,
+            "Moss is checking for updates. Try again in a moment.",
+        );
     };
     let installing = server.installing.clone();
     let started = tokio::task::spawn_blocking(move || {
@@ -192,7 +204,10 @@ async fn install(
     match started {
         Ok(Ok(state)) => (StatusCode::ACCEPTED, Json(state)).into_response(),
         Ok(Err(text)) => say(StatusCode::CONFLICT, text),
-        Err(_) => say(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't start the update."),
+        Err(_) => say(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Couldn't start the update.",
+        ),
     }
 }
 
@@ -454,10 +469,7 @@ async fn health(
 /// Free and total bytes on the drive that holds a folder. Never lists what is inside it.
 fn disk(name: &str, folder: &Path) -> Value {
     // A backup folder that does not exist yet lives on its parent's drive.
-    let probe = folder
-        .ancestors()
-        .find(|p| p.exists())
-        .unwrap_or(folder);
+    let probe = folder.ancestors().find(|p| p.exists()).unwrap_or(folder);
     match (
         portability::disk::free_bytes(probe),
         portability::disk::total_bytes(probe),
@@ -479,7 +491,11 @@ fn read_jobs(beat: moss_host_jobs::liveness::Snapshot, now: u64) -> &'static str
         return "starting";
     };
     let age = now.saturating_sub(last);
-    let limit = if beat.busy { JOB_RUN_LIMIT_SECS } else { JOBS_QUIET_SECS };
+    let limit = if beat.busy {
+        JOB_RUN_LIMIT_SECS
+    } else {
+        JOBS_QUIET_SECS
+    };
     if age > limit {
         "stuck"
     } else if beat.busy {
@@ -549,7 +565,11 @@ mod tests {
         let stale = json!({"state":"running","from":"7.1.0","startedAt":1,"finished":2});
         write_install(&root, &stale).unwrap();
         let held = lock(&root).unwrap();
-        assert_eq!(install_state(&updates)["state"], "running", "helper still holds the lock");
+        assert_eq!(
+            install_state(&updates)["state"],
+            "running",
+            "helper still holds the lock"
+        );
         drop(held);
         let settled = install_state(&updates);
         assert_eq!(settled["state"], "failed");
@@ -558,7 +578,10 @@ mod tests {
         write_install(&root, &stale).unwrap();
         fs::write(root.join("current"), "7.2.0\n").unwrap();
         let settled = install_state(&updates);
-        assert_eq!((settled["state"].as_str(), settled["version"].as_str()), (Some("done"), Some("7.2.0")));
+        assert_eq!(
+            (settled["state"].as_str(), settled["version"].as_str()),
+            (Some("done"), Some("7.2.0"))
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -568,11 +591,17 @@ mod tests {
         let running = json!({"state":"running","from":"7.1.0","startedAt":now(),"finished":3});
         write_install(&root, &running).unwrap();
         let answer = already_running(&updates).unwrap();
-        assert_eq!((answer["state"].as_str(), answer["finished"].as_u64()), (Some("running"), Some(3)));
+        assert_eq!(
+            (answer["state"].as_str(), answer["finished"].as_u64()),
+            (Some("running"), Some(3))
+        );
         assert_eq!(answer["alreadyRunning"], true);
         let idle = json!({"state":"failed","from":"7.1.0","code":STOPPED});
         write_install(&root, &idle).unwrap();
-        assert!(already_running(&updates).is_none(), "no running install, no running answer");
+        assert!(
+            already_running(&updates).is_none(),
+            "no running install, no running answer"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -580,9 +609,17 @@ mod tests {
     fn the_windows_helper_asks_to_leave_the_servers_job_and_can_fall_back() {
         let with = windows_flags(true);
         let without = windows_flags(false);
-        assert_eq!(with & 0x0100_0000, 0x0100_0000, "breakaway flag requested first");
+        assert_eq!(
+            with & 0x0100_0000,
+            0x0100_0000,
+            "breakaway flag requested first"
+        );
         assert_eq!(without & 0x0100_0000, 0, "fallback has no breakaway flag");
-        assert_eq!(with & !0x0100_0000, without, "fallback keeps every other flag");
+        assert_eq!(
+            with & !0x0100_0000,
+            without,
+            "fallback keeps every other flag"
+        );
         assert_eq!(without & 0x0000_0008, 0x0000_0008, "detached");
     }
 
@@ -590,15 +627,20 @@ mod tests {
     async fn a_check_and_an_install_share_one_lock() {
         let busy = Arc::new(tokio::sync::Mutex::new(()));
         let first = busy.clone().try_lock_owned().unwrap();
-        assert!(busy.clone().try_lock_owned().is_err(), "second caller must be refused");
+        assert!(
+            busy.clone().try_lock_owned().is_err(),
+            "second caller must be refused"
+        );
         drop(first);
         assert!(busy.clone().try_lock_owned().is_ok());
     }
 
     #[test]
     fn the_public_state_never_echoes_the_file() {
-        let failed = public(&json!({"state":"failed","from":"7.1.0","code":"app_update_verify_failed",
-            "stderr":"secret detail"}));
+        let failed = public(
+            &json!({"state":"failed","from":"7.1.0","code":"app_update_verify_failed",
+            "stderr":"secret detail"}),
+        );
         assert_eq!(failed["message"], "This update is not signed by Moss.");
         assert!(failed.get("stderr").is_none() && failed.get("code").is_none());
         assert!(public(&json!({"state":"other"})).is_null());
@@ -620,11 +662,31 @@ mod tests {
     #[test]
     fn a_job_that_never_finishes_reads_as_stuck() {
         use moss_host_jobs::liveness::Snapshot;
-        let beat = |busy, queue_ok| Snapshot { last: Some(1_000), queue_ok, busy };
-        assert_eq!(read_jobs(Snapshot { last: None, queue_ok: false, busy: false }, 1_000), "starting");
+        let beat = |busy, queue_ok| Snapshot {
+            last: Some(1_000),
+            queue_ok,
+            busy,
+        };
+        assert_eq!(
+            read_jobs(
+                Snapshot {
+                    last: None,
+                    queue_ok: false,
+                    busy: false
+                },
+                1_000
+            ),
+            "starting"
+        );
         assert_eq!(read_jobs(beat(true, true), 1_000 + 20 * 60), "running");
-        assert_eq!(read_jobs(beat(true, true), 1_000 + JOB_RUN_LIMIT_SECS + 1), "stuck");
-        assert_eq!(read_jobs(beat(false, true), 1_000 + JOBS_QUIET_SECS + 1), "stuck");
+        assert_eq!(
+            read_jobs(beat(true, true), 1_000 + JOB_RUN_LIMIT_SECS + 1),
+            "stuck"
+        );
+        assert_eq!(
+            read_jobs(beat(false, true), 1_000 + JOBS_QUIET_SECS + 1),
+            "stuck"
+        );
         assert_eq!(read_jobs(beat(false, false), 1_010), "queue");
         assert_eq!(read_jobs(beat(false, true), 1_010), "running");
     }

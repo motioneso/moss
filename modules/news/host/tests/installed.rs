@@ -1445,7 +1445,7 @@ fn chat_refresh_uses_empty_schema_and_the_pinned_card_adapter() {
         .chat_tool_card(&access, "news", "news.refreshNews", &json!({}))
         .unwrap()
         .unwrap();
-    assert_eq!(card.title, "Action request");
+    assert_eq!(card.title, "Refresh news");
     assert_eq!(card.version.as_deref(), Some("[]"));
     assert_eq!(card.fields[0].value, "Your news feed");
     let output = w

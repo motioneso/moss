@@ -1,7 +1,7 @@
-/* global document, location, matchMedia, window, FileReader */
+/* global document, location, window, FileReader */
 // Parent page for a module screen. The signed-in session stays here; the sandboxed frame
 // reaches its own module routes only through this bridge.
-import { openModuleFrame } from "/module-shared/host-bridge.mjs";
+import { openModuleFrame, pageTheme, readScreen } from "/module-shared/host-bridge.mjs";
 
 const params = new URLSearchParams(location.search);
 const moduleId = params.get("module") ?? "";
@@ -24,8 +24,12 @@ if (moduleId === "meetings") {
 }
 const frame = document.getElementById("frame");
 const failure = document.getElementById("failure");
+const loading = document.getElementById("loading");
+
+document.getElementById("retry").addEventListener("click", () => location.reload());
 
 function fail() {
+  loading.hidden = true;
   frame.hidden = true;
   failure.hidden = false;
 }
@@ -49,6 +53,27 @@ if (moduleId === "scratchpad") {
     frame.contentWindow?.postMessage(event.data, "*");
   });
 }
+// A dialog dims its own frame. This dims the rest of the window around it to match.
+let shadeBox = null;
+function placeShade() {
+  const area = window.frameElement?.getBoundingClientRect();
+  if (!shadeBox || !area) return;
+  for (const side of ["left", "top", "width", "height"]) shadeBox.style[side] = `${area[side]}px`;
+}
+function shade(on) {
+  shadeBox?.remove();
+  shadeBox = null;
+  if (on && window.frameElement) {
+    shadeBox = topWindow.document.createElement("div");
+    shadeBox.className = "module-shade";
+    topWindow.document.body.append(shadeBox);
+    placeShade();
+  }
+  return null;
+}
+window.addEventListener("resize", placeShade);
+window.addEventListener("pagehide", () => shade(false));
+
 async function request(method, path, body) {
   const response = await fetch(path, {
     method,
@@ -87,18 +112,20 @@ async function request(method, path, body) {
 }
 
 try {
-  const reply = await fetch(
-    `/api/modules/${encodeURIComponent(moduleId)}/screen?path=${encodeURIComponent(screenPath)}`,
-    { credentials: "same-origin" }
-  );
+  const reply = await readScreen(moduleId, screenPath);
   if (!reply.ok) throw new Error();
   const screen = await reply.json();
-  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  // The signed-in page around this one holds the live theme. Opened alone, this page has its own.
+  const themeRoot = topWindow.document.documentElement;
   // Screens word some hints differently for admins, so the parent passes the role along.
   let isAdmin = false;
   try {
     const shellReply = await fetch("/api/shell", { credentials: "same-origin" });
-    if (shellReply.ok) isAdmin = (await shellReply.json())?.account?.is_admin === true;
+    if (shellReply.ok) {
+      const account = (await shellReply.json())?.account;
+      isAdmin = account?.is_admin === true;
+      themeRoot.setAttribute("data-clock", account?.twelve_hour_clock === true ? "12" : "24");
+    }
   } catch {
     isAdmin = false;
   }
@@ -109,10 +136,17 @@ try {
   if (moduleId === "weather") frame.setAttribute("allow", "geolocation *");
   openModuleFrame(frame, moduleId, screenUrl.href, {
     present: () => null,
+    shade,
+    shown: () => {
+      loading.hidden = true;
+    },
+    failed: fail,
+    // The page scrolls inside the frame, so dialogs and pinned bars sit in the visible area.
+    fixedHeight: true,
     request,
+    themeRoot,
     theme: () => ({
-      theme: "park-press",
-      colorMode: dark ? "dark" : "light",
+      ...pageTheme(themeRoot),
       isAdmin,
       phone: moduleId === "scratchpad" && window.parent.matchMedia("(max-width: 720px)").matches,
       ...(linkCode ? { linkCode } : {})

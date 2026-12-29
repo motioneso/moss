@@ -125,7 +125,10 @@ fn sending_tools_always_declare_destructive_and_require_a_card() {
             if external_delete {
                 assert_eq!(risk, "destructive", "{name}");
             } else {
-                assert!(["outbound", "destructive"].contains(&risk), "{name}: {risk}");
+                assert!(
+                    ["outbound", "destructive"].contains(&risk),
+                    "{name}: {risk}"
+                );
             }
             let tool: moss_module_host::manifest::Tool =
                 serde_json::from_value(declaration.clone()).unwrap();

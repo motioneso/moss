@@ -27,8 +27,7 @@ const MAX_SPACE_LEN: usize = 120;
 const MAX_QUOTE_CHARS: usize = 400;
 
 /// Same sensitive-text pattern used by `moss-chat-store` recall to keep credentials out of quotes.
-const SENSITIVE: &str =
-    r"(api[_-]?key|password|secret|bearer\s+[a-z0-9._-]{12,}|sk-[a-z0-9]{16,}|-----begin\s+[a-z\s]*private\s+key-----)";
+const SENSITIVE: &str = r"(api[_-]?key|password|secret|bearer\s+[a-z0-9._-]{12,}|sk-[a-z0-9]{16,}|-----begin\s+[a-z\s]*private\s+key-----)";
 
 fn read_facts() -> ToolFacts {
     ToolFacts {
@@ -471,7 +470,10 @@ mod tests {
         qv[0] = 1.0;
         let qv_str = format!(
             "[{}]",
-            qv.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(",")
+            qv.iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
         );
         let main_recall = moss_chat_store::recall_candidates(cx.db(), &qv_str)
             .await

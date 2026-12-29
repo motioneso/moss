@@ -5,10 +5,7 @@ use leptos::ev;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_shell_contract::{
-    settings::pane_for_path,
-    NavLink, ShellView,
-};
+use moss_shell_contract::{settings::pane_for_path, NavLink, ShellView};
 use wasm_bindgen::{closure::Closure, JsCast};
 
 use crate::{api, chat::ChatDrawer, focus, icons, today::TodayPage};
@@ -62,6 +59,9 @@ pub fn BrandMark(#[prop(default = 24)] size: u32) -> impl IntoView {
         <svg viewBox="0 0 24 24" width=size height=size fill="none" aria-hidden="true" inner_html=icons::BRAND_MARK></svg>
     }
 }
+
+/// The briefing reader. Today links to it, so it has no sidebar entry.
+const BRIEFING: &str = "/briefing";
 
 fn window() -> web_sys::Window {
     web_sys::window().expect("window")
@@ -177,7 +177,10 @@ pub fn App() -> impl IntoView {
     let install_failed = RwSignal::new(false);
     spawn_local(async move {
         match api::shell().await {
-            Ok(view) => shell.set(Some(Ok(view))),
+            Ok(view) => {
+                crate::dates::set_clock(view.account.twelve_hour_clock);
+                shell.set(Some(Ok(view)));
+            }
             Err(error) => {
                 shell.set(Some(Err(error)));
                 return;
@@ -204,10 +207,7 @@ pub fn App() -> impl IntoView {
             None => view! { <div class="loading-screen" aria-busy="true"></div> }.into_any(),
             Some(Err(error)) => view! {
                 <main class="auth-screen">
-                    <section class="auth-panel">
-                        <h1>"Moss can't reach its server"</h1>
-                        <p class="form-error">{error}</p>
-                    </section>
+                    <crate::pane_head::LoadFailed message="Moss could not be loaded" detail=error />
                 </main>
             }.into_any(),
             Some(Ok(view)) => view! {
@@ -361,15 +361,41 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
         }
     };
 
+    let settings_groups = StoredValue::new(shell.settings.clone());
+    let in_settings = move |current: &str| {
+        pane_for_path(current).is_some()
+            || settings_groups.with_value(|g| {
+                crate::settings_page::module_pane(g, |p| p.opens(current)).is_some()
+            })
+    };
+    let settings_href = move || {
+        let current = path.get();
+        let module = if current == BRIEFING {
+            "briefings".to_string()
+        } else {
+            modules
+                .get()
+                .into_iter()
+                .find(|m| m.path == current)?
+                .module
+        };
+        settings_groups.with_value(|g| {
+            crate::settings_page::module_pane(g, |p| p.slug == format!("module-{module}"))
+                .map(|p| p.href.clone())
+        })
+    };
     let base_shell = shell.clone();
     let nav = Memo::new(move |_| merge_modules(base_shell.clone(), modules.get()).0.nav);
     let title = move || {
         let current = path.get();
-        if pane_for_path(&current).is_some() {
+        if in_settings(&current) {
             return "Settings".to_string();
         }
         if current == "/agents" || current.starts_with("/agents/") {
             return "Agents".to_string();
+        }
+        if current == BRIEFING {
+            return "Briefing".to_string();
         }
         nav.get()
             .into_iter()
@@ -396,16 +422,8 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let chat_label = format!("Chat with {assistant_name}");
     let account = shell.account.clone();
     let account_is_admin = account.is_admin;
-    let settings_groups = shell.settings.clone();
     let notice_unread = RwSignal::new(account.unread_notifications);
     provide_context(crate::notifications::NotificationUnread(notice_unread));
-    let account_label = move || {
-        if notice_unread.get() > 0 {
-            format!("Account menu, {} unread notifications", notice_unread.get())
-        } else {
-            "Account menu".to_string()
-        }
-    };
     // The desktop app marks its server pages so the menu can offer Switch server.
     let in_app = js_sys::Reflect::get(&window(), &"mossApp".into())
         .map(|v| v.is_truthy())
@@ -414,14 +432,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
     let account_name = RwSignal::new(account.display_name.clone());
     provide_context(crate::you_settings::AccountName(account_name));
     crate::you_settings::load_appearance();
-    let initial = move || {
-        account_name
-            .get()
-            .chars()
-            .next()
-            .unwrap_or('?')
-            .to_string()
-    };
+    let initial = move || account_name.get().chars().next().unwrap_or('?').to_string();
 
     let on_toggle_chat = move |_| {
         if chat_open.get_untracked() {
@@ -503,7 +514,8 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                                         let current = path.get();
                                         current == p
                                             || (p == "/agents" && current.starts_with("/agents/"))
-                                            || (p == "/settings" && pane_for_path(&current).is_some())
+                                            || (p == "/today" && current == BRIEFING)
+                                            || (p == "/settings" && in_settings(&current))
                                     }
                                 };
                                 let active_class = active.clone();
@@ -521,7 +533,13 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                                     >
                                         <Icon svg=icons::by_name(&link.icon) name=link.icon.clone() size=17 />
                                         <span class="module-link__label">{link.label.clone()}</span>
-                                        {(link.unread > 0).then(|| view! { <span class="jds-badge-count">{link.unread}</span> })}
+                                        {if link.path == "/notifications" {
+                                            (move || (notice_unread.get() > 0).then(|| view! {
+                                                <span class="jds-badge-count">{notice_unread.get()}</span>
+                                            })).into_any()
+                                        } else {
+                                            (link.unread > 0).then(|| view! { <span class="jds-badge-count">{link.unread}</span> }).into_any()
+                                        }}
                                     </a>
                                 }
                             }).collect_view()}
@@ -538,7 +556,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                         <button
                             type="button"
                             class="jds-menu__trigger jds-menu__trigger--content"
-                            aria-label=account_label
+                            aria-label="Account menu"
                             aria-haspopup="menu"
                             aria-expanded=move || if account_menu_open.get() { "true" } else { "false" }
                             title="Account and settings"
@@ -548,9 +566,6 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                             <span class="jds-usermenu__id">
                                 <span class="jds-usermenu__nm">{move || account_name.get()}</span>
                             </span>
-                            {move || (notice_unread.get() > 0).then(|| view! {
-                                <span class="jds-badge-count" aria-hidden="true">{move || notice_unread.get()}</span>
-                            })}
                             <Icon svg=icons::CHEVRON_UP name="chevron-up" size=16 />
                         </button>
                         <Show when=move || account_menu_open.get()>
@@ -616,6 +631,25 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                     <div class="topbar-titles">
                         <div class="topbar-title-row">
                             <span class="topbar-title">{title}</span>
+                            {move || settings_href().map(|href| {
+                                let target = href.clone();
+                                let label = move || format!("{} settings", title());
+                                view! {
+                                    <a
+                                        class="topbar-settings-button"
+                                        href=href
+                                        aria-label=label
+                                        title=label
+                                        on:click=move |event: ev::MouseEvent| {
+                                            if event.ctrl_key() || event.meta_key() || event.shift_key() { return; }
+                                            event.prevent_default();
+                                            navigate(target.clone());
+                                        }
+                                    >
+                                        <Icon svg=icons::SETTINGS name="settings" size=17 />
+                                    </a>
+                                }
+                            })}
                         </div>
                         <span class="topbar-subtitle">{subtitle}</span>
                     </div>
@@ -657,16 +691,18 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
                     class
                 }>
                     <main class="content-surface" hidden=move || expanded.get()>
-                        {move || if pane_for_path(&path.get()).is_some() {
-                            view! { <crate::settings_page::SettingsPage groups=settings_groups.clone() path=path.get() /> }.into_any()
+                        {move || if in_settings(&path.get()) {
+                            view! { <crate::settings_page::SettingsPage groups=settings_groups.get_value() path=path.get() /> }.into_any()
                         } else if path.get() == "/today" {
                             view! { <TodayPage /> }.into_any()
                         } else if path.get() == "/agents" || path.get().starts_with("/agents/") {
                             view! { <crate::agents_pages::AgentsPage path=path.read_only() is_admin=account_is_admin /> }.into_any()
                         } else if path.get() == "/notifications" {
                             view! { <crate::notifications::NotificationsPage assistant_name=assistant_name.clone()/> }.into_any()
-                        } else if path.get() == "/scratchpad-settings" {
-                            view! { <iframe id="scratchpad-settings-frame" class="module-screen" title="Scratchpad settings" src="/module-frame?module=scratchpad&path=%2Fscratchpad-settings"></iframe> }.into_any()
+                        } else if path.get() == BRIEFING {
+                            view! {
+                                <iframe class="module-screen" title="Briefing" src="/module-frame?module=briefings&path=%2Fbriefing"></iframe>
+                            }.into_any()
                         } else if path.get() == "/modules" {
                             view! { <crate::modules_page::ModulesPage /> }.into_any()
                         } else if let Some(m) = modules.get().into_iter().find(|m| m.path == path.get()) {
@@ -713,10 +749,7 @@ fn Frame(shell: ShellView, modules: ReadSignal<Vec<api::ModuleNav>>) -> impl Int
 
 /// The account menu. Settings panes (data, sharing, backups, updates) open from inside Settings.
 fn account_items(in_app: bool) -> Vec<(&'static str, &'static str)> {
-    let mut items = vec![
-        ("Notifications", "/notifications"),
-        ("Settings", "/settings"),
-    ];
+    let mut items = vec![("Settings", "/settings")];
     if in_app {
         items.push(("Switch server", "moss-app://servers"));
     }
@@ -726,9 +759,13 @@ fn account_items(in_app: bool) -> Vec<(&'static str, &'static str)> {
 #[component]
 pub(crate) fn NotPortedYet() -> impl IntoView {
     view! {
-        <div class="jds-empty">
-            <div class="jds-empty__title">"Not built in the Rust app yet"</div>
-            <div class="jds-empty__sub">"Today and the chat are the first screens. This one comes in a later phase."</div>
+        <div class="jds-page">
+            <div class="jds-empty jds-empty--page">
+                <div class="jds-empty__title">"Not available yet"</div>
+                <div class="jds-empty__actions">
+                    <a class="jds-btn jds-btn--secondary" href="/today">"Open Today"</a>
+                </div>
+            </div>
         </div>
     }
 }
@@ -748,9 +785,14 @@ mod tests {
     }
 
     #[test]
-    fn account_menu_holds_only_notifications_settings_and_switch_server() {
-        let labels = |app| account_items(app).into_iter().map(|i| i.0).collect::<Vec<_>>();
-        assert_eq!(labels(false), ["Notifications", "Settings"]);
-        assert_eq!(labels(true), ["Notifications", "Settings", "Switch server"]);
+    fn account_menu_holds_only_settings_and_switch_server() {
+        let labels = |app| {
+            account_items(app)
+                .into_iter()
+                .map(|i| i.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(false), ["Settings"]);
+        assert_eq!(labels(true), ["Settings", "Switch server"]);
     }
 }

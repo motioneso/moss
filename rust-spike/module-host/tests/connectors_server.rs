@@ -942,7 +942,10 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
         let rows = list.as_array().cloned().unwrap_or_default();
         assert_eq!(status, 200, "{list}");
         assert!(rows.len() >= 2, "switches listed: {list}");
-        assert!(rows.iter().all(|r| r["ask"] == true), "all start on: {list}");
+        assert!(
+            rows.iter().all(|r| r["ask"] == true),
+            "all start on: {list}"
+        );
         println!("PASS ask-first: {} switches listed, all on", rows.len());
         let key = rows[0]["key"].as_str().unwrap().to_string();
         assert_eq!(put(&key, json!({"ask": false})), 200);
@@ -1524,8 +1527,12 @@ fn installed_connectors_package_serves_routes_from_the_real_server() {
         };
         let found = schedules(2, "after the full connect");
         assert!(
-            found.iter().any(|f| f.0.ends_with(".calendar-monitor") && f.1 == "*/30 * * * *")
-                && found.iter().any(|f| f.0.ends_with(".email-monitor") && f.1 == "*/15 * * * *"),
+            found
+                .iter()
+                .any(|f| f.0.ends_with(".calendar-monitor") && f.1 == "*/30 * * * *")
+                && found
+                    .iter()
+                    .any(|f| f.0.ends_with(".email-monitor") && f.1 == "*/15 * * * *"),
             "{found:?}"
         );
         for (_, _, payload) in &found {

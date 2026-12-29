@@ -311,11 +311,9 @@ mod tests {
         let servers = Servers::default();
         assert_eq!(store.opening(&servers), Opening::FirstRun);
         private_dir(&store.servers_dir()).unwrap();
-        for name in ["imported-1460e232"] {
-            let folder = store.instance_folder(name);
-            private_dir(&folder).unwrap();
-            std::fs::write(folder.join(NETWORK_FILE), b"{}").unwrap();
-        }
+        let folder = store.instance_folder("imported-1460e232");
+        private_dir(&folder).unwrap();
+        std::fs::write(folder.join(NETWORK_FILE), b"{}").unwrap();
         assert_eq!(
             store.opening(&servers),
             Opening::Open("local:imported-1460e232".into())
@@ -346,7 +344,10 @@ mod tests {
         private_dir(&folder).unwrap();
         std::fs::write(folder.join(NETWORK_FILE), b"{}").unwrap();
         assert_eq!(store.opening(&servers), Opening::List);
-        assert_eq!(store.opening_local(&servers), Opening::Open("local:imported-1".into()));
+        assert_eq!(
+            store.opening_local(&servers),
+            Opening::Open("local:imported-1".into())
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

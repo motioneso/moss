@@ -180,13 +180,23 @@ fn safe_message(raw: &str) -> String {
 
 /// Maps raw sync error strings to fixed diagnostic labels, never echoing stored raw text or
 /// credentials. Mirrors Piece 1 (`packages/connectors/src/connection-diagnostics.ts`).
-pub fn classify_sync_error_label(raw: Option<&str>, failed: bool, status_error: bool) -> Option<&'static str> {
+pub fn classify_sync_error_label(
+    raw: Option<&str>,
+    failed: bool,
+    status_error: bool,
+) -> Option<&'static str> {
     if let Some(err) = raw {
         let lower = err.to_ascii_lowercase();
         if lower.contains("revok") {
             return Some("revoked");
         }
-        if lower.contains("auth") || lower.contains("401") || lower.contains("403") || lower.contains("token") || lower.contains("sign-in") || lower.contains("signin") {
+        if lower.contains("auth")
+            || lower.contains("401")
+            || lower.contains("403")
+            || lower.contains("token")
+            || lower.contains("sign-in")
+            || lower.contains("signin")
+        {
             return Some("auth-failed");
         }
         if lower.contains("rate") || lower.contains("429") || lower.contains("quota") {
@@ -313,8 +323,7 @@ pub async fn read_job_history(
 
     let _ = cx.commit().await;
 
-    let truncated =
-        recent_rows.len() as i64 > limit || summary_rows.len() as i64 > limit;
+    let truncated = recent_rows.len() as i64 > limit || summary_rows.len() as i64 > limit;
 
     let recent: Vec<Value> = recent_rows
         .iter()
@@ -326,14 +335,15 @@ pub async fn read_job_history(
             let failure_code: Option<String> = row.get(3);
             let occurred_at: DateTime<Utc> = row.get(4);
             let job_kind: Option<String> = row.get(5);
-            let error_label = failure_code
-                .as_deref()
-                .map(safe_label)
-                .or_else(|| match state.as_str() {
-                    "failed" => Some("failed".to_owned()),
-                    "cancelled" => Some("cancelled".to_owned()),
-                    _ => None,
-                });
+            let error_label =
+                failure_code
+                    .as_deref()
+                    .map(safe_label)
+                    .or_else(|| match state.as_str() {
+                        "failed" => Some("failed".to_owned()),
+                        "cancelled" => Some("cancelled".to_owned()),
+                        _ => None,
+                    });
             json!({
                 "occurredAt": iso(Some(occurred_at)),
                 "queue": safe_label(&queue),
@@ -425,8 +435,7 @@ pub async fn read_recent_errors(
 
     let _ = cx.commit().await;
 
-    let truncated =
-        error_rows.len() as i64 > limit || action_rows.len() as i64 > limit;
+    let truncated = error_rows.len() as i64 > limit || action_rows.len() as i64 > limit;
 
     let errors: Vec<Value> = error_rows
         .iter()
@@ -593,11 +602,7 @@ pub async fn read_connection_health(
         };
         let last_good = if last_sync_status.as_deref() == Some("success") {
             iso(last_finished)
-        } else if previous_sync
-            .as_ref()
-            .and_then(|v| v["status"].as_str())
-            == Some("success")
-        {
+        } else if previous_sync.as_ref().and_then(|v| v["status"].as_str()) == Some("success") {
             previous_sync
                 .as_ref()
                 .and_then(|v| v["finishedAt"].as_str())
@@ -691,7 +696,10 @@ mod tests {
             outlook_labels("partial", 2),
             ("partial", Some("scan-incomplete-or-helper-unreachable"))
         );
-        assert_eq!(outlook_labels("partial", 0), ("partial", Some("scan-incomplete")));
+        assert_eq!(
+            outlook_labels("partial", 0),
+            ("partial", Some("scan-incomplete"))
+        );
         assert_eq!(outlook_labels("stale", 0), ("stale", Some("stale")));
         assert_eq!(outlook_labels("healthy", 0), ("healthy", None));
     }
@@ -738,7 +746,19 @@ mod tests {
         let member_conn_id = Uuid::new_v4();
         let member_secret_internal = format!("member secret sk-ant-api03-{}", "A".repeat(28));
 
-        for (access, owner, jid, queue, err_msg, err_int, tool_name, cid, provider, enc_secret, sync_err) in [
+        for (
+            access,
+            owner,
+            jid,
+            queue,
+            err_msg,
+            err_int,
+            tool_name,
+            cid,
+            provider,
+            enc_secret,
+            sync_err,
+        ) in [
             (
                 &admin_access,
                 admin_id,
@@ -810,40 +830,95 @@ mod tests {
         }
 
         // Even an instance admin MUST NOT see any of the member's jobs, errors, actions, or connections.
-        let admin_jobs = read_job_history(&db, &admin_access, &json!({})).await.unwrap();
+        let admin_jobs = read_job_history(&db, &admin_access, &json!({}))
+            .await
+            .unwrap();
         assert!(admin_jobs.contains("chat.admin-only-queue"), "{admin_jobs}");
-        assert!(!admin_jobs.contains("chat.member-secret-queue"), "{admin_jobs}");
+        assert!(
+            !admin_jobs.contains("chat.member-secret-queue"),
+            "{admin_jobs}"
+        );
 
-        let admin_errors = read_recent_errors(&db, &admin_access, &json!({})).await.unwrap();
-        assert!(admin_errors.contains("Admin calendar failed"), "{admin_errors}");
-        assert!(!admin_errors.contains("MEMBER_PRIVATE_ERROR_SENTINEL"), "{admin_errors}");
-        assert!(!admin_errors.contains("MEMBER_PRIVATE_TOOL_SENTINEL"), "{admin_errors}");
+        let admin_errors = read_recent_errors(&db, &admin_access, &json!({}))
+            .await
+            .unwrap();
+        assert!(
+            admin_errors.contains("Admin calendar failed"),
+            "{admin_errors}"
+        );
+        assert!(
+            !admin_errors.contains("MEMBER_PRIVATE_ERROR_SENTINEL"),
+            "{admin_errors}"
+        );
+        assert!(
+            !admin_errors.contains("MEMBER_PRIVATE_TOOL_SENTINEL"),
+            "{admin_errors}"
+        );
 
-        let admin_conns = read_connection_health(&db, &admin_access, &json!({})).await.unwrap();
-        assert!(admin_conns.contains(&admin_conn_id.to_string()), "{admin_conns}");
-        assert!(!admin_conns.contains(&member_conn_id.to_string()), "{admin_conns}");
-        assert!(!admin_conns.contains("ADMIN_SECRET_SENTINEL"), "{admin_conns}");
-        assert!(!admin_conns.contains("MEMBER_SECRET_SENTINEL"), "{admin_conns}");
+        let admin_conns = read_connection_health(&db, &admin_access, &json!({}))
+            .await
+            .unwrap();
+        assert!(
+            admin_conns.contains(&admin_conn_id.to_string()),
+            "{admin_conns}"
+        );
+        assert!(
+            !admin_conns.contains(&member_conn_id.to_string()),
+            "{admin_conns}"
+        );
+        assert!(
+            !admin_conns.contains("ADMIN_SECRET_SENTINEL"),
+            "{admin_conns}"
+        );
+        assert!(
+            !admin_conns.contains("MEMBER_SECRET_SENTINEL"),
+            "{admin_conns}"
+        );
         assert!(!admin_conns.contains("ADMIN_RAW_SECRET"), "{admin_conns}");
         assert!(admin_conns.contains("\"auth-failed\""), "{admin_conns}");
 
         // Member sees only their own rows, never the admin's.
-        let member_jobs = read_job_history(&db, &member_access, &json!({})).await.unwrap();
-        assert!(member_jobs.contains("chat.member-secret-queue"), "{member_jobs}");
-        assert!(!member_jobs.contains("chat.admin-only-queue"), "{member_jobs}");
+        let member_jobs = read_job_history(&db, &member_access, &json!({}))
+            .await
+            .unwrap();
+        assert!(
+            member_jobs.contains("chat.member-secret-queue"),
+            "{member_jobs}"
+        );
+        assert!(
+            !member_jobs.contains("chat.admin-only-queue"),
+            "{member_jobs}"
+        );
 
-        let member_conns = read_connection_health(&db, &member_access, &json!({})).await.unwrap();
-        assert!(member_conns.contains(&member_conn_id.to_string()), "{member_conns}");
-        assert!(!member_conns.contains(&admin_conn_id.to_string()), "{member_conns}");
-        assert!(!member_conns.contains("MEMBER_SECRET_SENTINEL"), "{member_conns}");
-        assert!(!member_conns.contains("MEMBER_RAW_SECRET"), "{member_conns}");
+        let member_conns = read_connection_health(&db, &member_access, &json!({}))
+            .await
+            .unwrap();
+        assert!(
+            member_conns.contains(&member_conn_id.to_string()),
+            "{member_conns}"
+        );
+        assert!(
+            !member_conns.contains(&admin_conn_id.to_string()),
+            "{member_conns}"
+        );
+        assert!(
+            !member_conns.contains("MEMBER_SECRET_SENTINEL"),
+            "{member_conns}"
+        );
+        assert!(
+            !member_conns.contains("MEMBER_RAW_SECRET"),
+            "{member_conns}"
+        );
 
         // Prove PostgreSQL RLS itself blocks cross-user rows EVEN WITHOUT any explicit WHERE
         // owner_user_id / actor_user_id filter in SQL, including for an instance admin.
         let cx = DataContext::open(&db, &admin_access).await.unwrap();
         let unfiltered_jobs: Vec<String> = cx
             .db()
-            .query("SELECT queue FROM moss_queue.jobs WHERE id IN ($1, $2)", &[&admin_job_id, &member_job_id])
+            .query(
+                "SELECT queue FROM moss_queue.jobs WHERE id IN ($1, $2)",
+                &[&admin_job_id, &member_job_id],
+            )
             .await
             .unwrap()
             .into_iter()
@@ -873,7 +948,10 @@ mod tests {
 
         let unfiltered_conns: Vec<Uuid> = cx
             .db()
-            .query("SELECT id FROM app.connector_accounts WHERE id IN ($1, $2)", &[&admin_conn_id, &member_conn_id])
+            .query(
+                "SELECT id FROM app.connector_accounts WHERE id IN ($1, $2)",
+                &[&admin_conn_id, &member_conn_id],
+            )
             .await
             .unwrap()
             .into_iter()
@@ -884,10 +962,16 @@ mod tests {
 
         // Clean up inserted test rows and users.
         let _ = root
-            .execute("DELETE FROM moss_queue.jobs WHERE id IN ($1, $2)", &[&admin_job_id, &member_job_id])
+            .execute(
+                "DELETE FROM moss_queue.jobs WHERE id IN ($1, $2)",
+                &[&admin_job_id, &member_job_id],
+            )
             .await;
         let _ = root
-            .execute("DELETE FROM app.users WHERE id IN ($1, $2)", &[&admin_id, &member_id])
+            .execute(
+                "DELETE FROM app.users WHERE id IN ($1, $2)",
+                &[&admin_id, &member_id],
+            )
             .await;
     }
 }

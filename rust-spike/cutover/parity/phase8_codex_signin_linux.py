@@ -107,8 +107,8 @@ def scenario(run, vm, origin, acct, member_mail):
 
         def open_ai():
             page.goto(origin + '/settings/ai')
-            page.locator('.ai-agent-row', has_text='Codex').wait_for(timeout=30000)
-            return page.locator('.ai-agent-row', has_text='Codex')
+            page.locator('.jds-rows > li', has_text='Codex').wait_for(timeout=30000)
+            return page.locator('.jds-rows > li', has_text='Codex')
 
         def canon():
             return json.loads(vm.ssh(f'{RUN} canon').stdout)
@@ -169,7 +169,7 @@ def scenario(run, vm, origin, acct, member_mail):
         run.step('the model list offers the vendor model', label is not None, str(select.locator('option').all_inner_texts())[:150])
         if label:
             select.select_option(label=label)
-            page.get_by_role('button', name='Save as chat model').click()
+            page.locator('.ai-settings__model').get_by_role('button', name='Save', exact=True).click()
             page.wait_for_timeout(2500)
         owner_text = reply_text(owner, origin, 'Say hello.')
         run.step('owner chat succeeds on account A', 'codex fixture reply for account-a' in owner_text, owner_text[:120])

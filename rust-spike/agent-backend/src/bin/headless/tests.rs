@@ -18,7 +18,15 @@ struct Fake {
 
 impl Fake {
     fn new() -> Self {
-        Fake { window: Window::Closed, applies: true, reply_ok: true, kept: true, held: Mutex::new(false), title: Mutex::new(String::new()), writes: AtomicUsize::new(0) }
+        Fake {
+            window: Window::Closed,
+            applies: true,
+            reply_ok: true,
+            kept: true,
+            held: Mutex::new(false),
+            title: Mutex::new(String::new()),
+            writes: AtomicUsize::new(0),
+        }
     }
 }
 
@@ -26,11 +34,15 @@ impl Fake {
 impl Svc for Fake {
     async fn action(&self, body: Value) -> Result<Value, ()> {
         match body["type"].as_str().unwrap_or("") {
-            "task-show" => Ok(json!({"title": *self.title.lock().unwrap(), "prompt": "sleep 90", "held": *self.held.lock().unwrap(), "notes": []})),
+            "task-show" => Ok(
+                json!({"title": *self.title.lock().unwrap(), "prompt": "sleep 90", "held": *self.held.lock().unwrap(), "notes": []}),
+            ),
             kind => {
                 self.writes.fetch_add(1, Ordering::SeqCst);
                 match kind {
-                    "task-add" => *self.title.lock().unwrap() = body["title"].as_str().unwrap().into(),
+                    "task-add" => {
+                        *self.title.lock().unwrap() = body["title"].as_str().unwrap().into()
+                    }
                     "task-hold" => {
                         if self.applies {
                             *self.held.lock().unwrap() = body["on"] == json!(true);
@@ -50,13 +62,20 @@ impl Svc for Fake {
 
     async fn snapshot(&self) -> Result<Value, ()> {
         let task = |id: &str, place: &str| json!({"id": id, "place": place, "status": "ready"});
-        let mut tasks = vec![task("A-1", "s"), task("A-2", "s"), task("A-3", "s"), task("B-1", "other")];
+        let mut tasks = vec![
+            task("A-1", "s"),
+            task("A-2", "s"),
+            task("A-3", "s"),
+            task("B-1", "other"),
+        ];
         let title = self.title.lock().unwrap().clone();
         if !title.is_empty() {
             tasks.push(json!({"id": "A-4", "place": "s", "name": title, "status": "todo"}));
         }
-        Ok(json!({"machines": [{"here": true, "machine": "m"}], "places": [{"id": "s", "machine": "m"}],
-            "tasks": tasks, "artifacts": [{"id": "art", "place": "s", "kind": "recipe", "v": 1}]}))
+        Ok(
+            json!({"machines": [{"here": true, "machine": "m"}], "places": [{"id": "s", "machine": "m"}],
+            "tasks": tasks, "artifacts": [{"id": "art", "place": "s", "kind": "recipe", "v": 1}]}),
+        )
     }
 
     async fn chat(&self, _: &str) -> Result<Value, ()> {
@@ -96,14 +115,19 @@ fn opts(only: &[&str]) -> Opts {
 }
 
 async fn hold_row(fake: &Fake) -> Value {
-    let out = run(fake, &opts(&["new-task", "hold-release"])).await.unwrap();
+    let out = run(fake, &opts(&["new-task", "hold-release"]))
+        .await
+        .unwrap();
     out.report["rows"][1].clone()
 }
 
 #[tokio::test]
 async fn an_open_window_refuses_before_any_case() {
     for window in [Window::Open, Window::Unknown] {
-        let fake = Fake { window, ..Fake::new() };
+        let fake = Fake {
+            window,
+            ..Fake::new()
+        };
         assert!(run(&fake, &opts(&[])).await.is_err());
         assert_eq!(fake.writes.load(Ordering::SeqCst), 0);
     }
@@ -112,15 +136,27 @@ async fn an_open_window_refuses_before_any_case() {
 #[tokio::test]
 async fn a_task_from_another_space_refuses_and_changes_nothing() {
     let fake = Fake::new();
-    let o = Opts { reject_task: "B-1".into(), ..opts(&[]) };
-    assert_eq!(run(&fake, &o).await.err(), Some("a named task is outside the space"));
+    let o = Opts {
+        reject_task: "B-1".into(),
+        ..opts(&[])
+    };
+    assert_eq!(
+        run(&fake, &o).await.err(),
+        Some("a named task is outside the space")
+    );
     assert_eq!(fake.writes.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
 async fn an_artifact_from_an_outside_agent_refuses_and_changes_nothing() {
-    let fake = Fake { kept: false, ..Fake::new() };
-    assert_eq!(run(&fake, &opts(&[])).await.err(), Some("the artifact was not published by a scratch task's agent"));
+    let fake = Fake {
+        kept: false,
+        ..Fake::new()
+    };
+    assert_eq!(
+        run(&fake, &opts(&[])).await.err(),
+        Some("the artifact was not published by a scratch task's agent")
+    );
     assert_eq!(fake.writes.load(Ordering::SeqCst), 0);
 }
 
@@ -136,22 +172,46 @@ fn only_a_listed_tasks_agent_counts_as_the_publisher() {
 fn a_held_message_counts_only_below_the_end_of_the_turn() {
     let say = |id: u64, who: &str, words: &str| json!({"id": id, "who": who, "text": words});
     let (held, done) = (say(3, "you", "m held"), say(2, "agent", "Done."));
-    assert!(cases::after_the_turn(&[done.clone(), held.clone()], &[], "m held"));
-    assert!(!cases::after_the_turn(&[held.clone(), done.clone()], &[], "m held"));
-    assert!(!cases::after_the_turn(&[say(1, "agent", "then I reply done"), held.clone()], &[], "m held"));
+    assert!(cases::after_the_turn(
+        &[done.clone(), held.clone()],
+        &[],
+        "m held"
+    ));
+    assert!(!cases::after_the_turn(
+        &[held.clone(), done.clone()],
+        &[],
+        "m held"
+    ));
+    assert!(!cases::after_the_turn(
+        &[say(1, "agent", "then I reply done"), held.clone()],
+        &[],
+        "m held"
+    ));
     assert!(!cases::after_the_turn(&[done, held], &[json!(2)], "m held"));
 }
 
 #[tokio::test]
 async fn an_ok_false_reply_fails_the_case() {
-    assert_eq!(hold_row(&Fake::new()).await["passed"], json!(true), "the honest fake passes");
-    let row = hold_row(&Fake { reply_ok: false, ..Fake::new() }).await;
+    assert_eq!(
+        hold_row(&Fake::new()).await["passed"],
+        json!(true),
+        "the honest fake passes"
+    );
+    let row = hold_row(&Fake {
+        reply_ok: false,
+        ..Fake::new()
+    })
+    .await;
     assert_eq!(row["error"], json!("the service answered ok: false"));
 }
 
 #[tokio::test]
 async fn a_change_that_does_not_read_back_fails_the_case() {
-    let row = hold_row(&Fake { applies: false, ..Fake::new() }).await;
+    let row = hold_row(&Fake {
+        applies: false,
+        ..Fake::new()
+    })
+    .await;
     assert_eq!(row["error"], json!("the hold flag did not change"));
 }
 
@@ -172,13 +232,17 @@ fn to_do_order_follows_the_place_number_not_the_list() {
 
 #[test]
 fn an_unrelated_card_is_never_answered() {
-    let need = |id: &str, words: &str| {
-        json!({"id": id, "chat": "p:s", "question": {"plan": words, "choices": [{"label": "Allow"}, {"label": "Deny"}]}})
-    };
+    let need = |id: &str, words: &str| json!({"id": id, "chat": "p:s", "question": {"plan": words, "choices": [{"label": "Allow"}, {"label": "Deny"}]}});
     let other = json!({"needs": [need("1", "hc read t1")]});
-    assert_eq!(cases::card_in(&other, "p:s", &["Allow", "Deny"], "probe-1"), None);
+    assert_eq!(
+        cases::card_in(&other, "p:s", &["Allow", "Deny"], "probe-1"),
+        None
+    );
     let both = json!({"needs": [need("1", "hc read t1"), need("2", "touch probe-1")]});
-    assert_eq!(cases::card_in(&both, "p:s", &["Allow", "Deny"], "probe-1").map(|c| c.0), Some("2".into()));
+    assert_eq!(
+        cases::card_in(&both, "p:s", &["Allow", "Deny"], "probe-1").map(|c| c.0),
+        Some("2".into())
+    );
 }
 
 #[test]

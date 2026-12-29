@@ -2,13 +2,14 @@
 //!
 //! Admin only. The server refuses members on every route this pane calls.
 
+use crate::pane_head::{PaneHead, SectionWait};
 use crate::you_settings::{send_within, Row};
 use gloo_net::http::{Method, Request};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use moss_module_ui::{
     ActionFailure, ActionProgress, ActionState, ActionStore, Badge, BadgeTone, Button,
-    ButtonVariant, Dialog, Masthead, StepState, StoredActionStatus,
+    ButtonVariant, Dialog, StepState, StoredActionStatus,
 };
 use serde::Deserialize;
 
@@ -115,7 +116,7 @@ async fn poll_row() -> Poll {
 
 fn clock(unix: u64) -> String {
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(unix as f64 * 1000.0));
-    format!("{:02}:{:02}", date.get_hours(), date.get_minutes())
+    crate::dates::time(&date)
 }
 
 /// The updater journals six records; the screen shows four steps.
@@ -128,8 +129,14 @@ fn steps(finished: u32, away: bool) -> Vec<(String, StepState)> {
     };
     vec![
         ("Downloaded".into(), mark(reached >= 1, reached == 0)),
-        ("Checked the signature".into(), mark(reached >= 2, reached == 1)),
-        ("Installing".into(), mark(reached >= 5, (2..5).contains(&reached))),
+        (
+            "Checked the signature".into(),
+            mark(reached >= 2, reached == 1),
+        ),
+        (
+            "Installing".into(),
+            mark(reached >= 5, (2..5).contains(&reached)),
+        ),
         ("Restarting Moss".into(), mark(reached >= 6, reached == 5)),
     ]
 }
@@ -241,20 +248,41 @@ pub fn UpdatesPane() -> impl IntoView {
                                 }
                                 "done" => {
                                     progress.try_set(None);
-                                    let version = install.version.or(next.version).unwrap_or_default();
-                                    store.finish(KEY, Ok(format!("Updated to {version}")), "Updated", true, "Updates");
+                                    let version =
+                                        install.version.or(next.version).unwrap_or_default();
+                                    store.finish(
+                                        KEY,
+                                        Ok(format!("Updated to {version}")),
+                                        "Updated",
+                                        true,
+                                        "Updates",
+                                    );
                                     reload.run(());
                                     return;
                                 }
                                 "failed" => {
                                     progress.try_set(None);
-                                    let text = install.message.unwrap_or_else(|| "The update stopped before it finished.".into());
-                                    store.finish(KEY, Err(ActionFailure::Refused(text)), "Updated", true, "Updates");
+                                    let text = install.message.unwrap_or_else(|| {
+                                        "The update stopped before it finished.".into()
+                                    });
+                                    store.finish(
+                                        KEY,
+                                        Err(ActionFailure::Refused(text)),
+                                        "Updated",
+                                        true,
+                                        "Updates",
+                                    );
                                     return;
                                 }
                                 _ => {
                                     progress.try_set(None);
-                                    store.finish(KEY, Err(ActionFailure::Unconfirmed), "Updated", true, "Updates");
+                                    store.finish(
+                                        KEY,
+                                        Err(ActionFailure::Unconfirmed),
+                                        "Updated",
+                                        true,
+                                        "Updates",
+                                    );
                                     return;
                                 }
                             }
@@ -265,7 +293,13 @@ pub fn UpdatesPane() -> impl IntoView {
                     }
                     if count >= POLL_LIMIT {
                         progress.try_set(None);
-                        store.finish(KEY, Err(ActionFailure::Unconfirmed), "Updated", true, "Updates");
+                        store.finish(
+                            KEY,
+                            Err(ActionFailure::Unconfirmed),
+                            "Updated",
+                            true,
+                            "Updates",
+                        );
                         return;
                     }
                     watch(store, row, progress, polls, reload);
@@ -284,17 +318,29 @@ pub fn UpdatesPane() -> impl IntoView {
                     if matches!(store.state(KEY).get_untracked(), ActionState::Idle) {
                         let install = next.install.clone().unwrap_or_default();
                         if install.state == "failed" && next.ready().is_some() {
-                            store.set(KEY, ActionState::Failed {
-                                text: install.message.unwrap_or_default(),
-                                retry: true,
-                            });
+                            store.set(
+                                KEY,
+                                ActionState::Failed {
+                                    text: install.message.unwrap_or_default(),
+                                    retry: true,
+                                },
+                            );
                         } else if next.failed {
-                            store.set(KEY, ActionState::Failed {
-                                text: next.check_failure().unwrap_or_default(),
-                                retry: true,
-                            });
+                            store.set(
+                                KEY,
+                                ActionState::Failed {
+                                    text: next.check_failure().unwrap_or_default(),
+                                    retry: true,
+                                },
+                            );
                         } else if let Some(at) = next.checked_at {
-                            store.set(KEY, ActionState::Settled { text: "Checked".into(), time: clock(at) });
+                            store.set(
+                                KEY,
+                                ActionState::Settled {
+                                    text: "Checked".into(),
+                                    time: clock(at),
+                                },
+                            );
                         }
                     }
                     if let Some(install) = next.install.as_ref().filter(|i| i.state == "running") {
@@ -320,7 +366,8 @@ pub fn UpdatesPane() -> impl IntoView {
         }
         store.working(KEY, "Checking for updates");
         spawn_local(async move {
-            let outcome = send_within(Method::POST, "/api/updates/check", None, CHECK_TIMEOUT_MS).await;
+            let outcome =
+                send_within(Method::POST, "/api/updates/check", None, CHECK_TIMEOUT_MS).await;
             let outcome = match outcome {
                 Ok(value) => match serde_json::from_value::<VersionRow>(value) {
                     Ok(next) => {
@@ -370,7 +417,12 @@ pub fn UpdatesPane() -> impl IntoView {
     let installing = Signal::derive(move || progress.get().is_some());
     let ready = Signal::derive(move || row.get().and_then(|r| r.ready()));
     let retry = Callback::new(move |_| {
-        if ready.get_untracked().is_some() && row.get_untracked().and_then(|r| r.install).is_some_and(|i| i.state == "failed") {
+        if ready.get_untracked().is_some()
+            && row
+                .get_untracked()
+                .and_then(|r| r.install)
+                .is_some_and(|i| i.state == "failed")
+        {
             confirm.set(true);
         } else {
             check_now();
@@ -383,16 +435,16 @@ pub fn UpdatesPane() -> impl IntoView {
 
     let version_row = move || {
         let Some(current) = row.get() else {
-            return load_error
-                .get()
-                .map(|message| view! { <p class="form-error" role="alert">{message}</p> })
-                .into_any();
+            return view! {
+                <SectionWait what="the version" failed=Signal::derive(move || load_error.with(Option::is_some)) />
+            }
+            .into_any();
         };
         let Some(version) = current.version.clone() else {
             return view! {
                 <Row label="Moss">
                     <span>"Development build"</span>
-                    <p class="jds-caption">"This copy can't update itself."</p>
+                    <p class="jds-caption">"This copy can't update itself"</p>
                 </Row>
             }
             .into_any();
@@ -402,7 +454,10 @@ pub fn UpdatesPane() -> impl IntoView {
                 return None;
             }
             Some(match ready.get() {
-                Some(latest) => view! { <Badge tone=BadgeTone::Amber>{format!("{latest} is ready")}</Badge> }.into_any(),
+                Some(latest) => {
+                    view! { <Badge tone=BadgeTone::Amber>{format!("{latest} is ready")}</Badge> }
+                        .into_any()
+                }
                 None if current.checked_at.is_some() && !current.failed => {
                     view! { <Badge tone=BadgeTone::Forest>"Up to date"</Badge> }.into_any()
                 }
@@ -434,10 +489,15 @@ pub fn UpdatesPane() -> impl IntoView {
         let status = move || match progress.get() {
             Some((finished, away)) => {
                 let target = ready.get().unwrap_or_default();
-                let label = if away { "Moss is restarting".to_string() } else { format!("Installing {target}") };
+                let label = if away {
+                    "Moss is restarting".to_string()
+                } else {
+                    format!("Installing {target}")
+                };
                 view! { <ActionProgress label=label steps=steps(finished, away) /> }.into_any()
             }
-            None => view! { <StoredActionStatus key=KEY on_retry=retry on_check=check_again /> }.into_any(),
+            None => view! { <StoredActionStatus key=KEY on_retry=retry on_check=check_again /> }
+                .into_any(),
         };
         view! {
             <Row label="Moss">
@@ -455,10 +515,10 @@ pub fn UpdatesPane() -> impl IntoView {
 
     let health_rows = move || {
         let Some(h) = health.get() else {
-            return health_error
-                .get()
-                .map(|message| view! { <p class="form-error" role="alert">{message}</p> })
-                .into_any();
+            return view! {
+                <SectionWait what="server health" failed=Signal::derive(move || health_error.with(Option::is_some)) />
+            }
+            .into_any();
         };
         let database = match h.database.bytes {
             Some(bytes) => indicator("ready", format!("Working, {}", size(bytes))).into_any(),
@@ -483,16 +543,16 @@ pub fn UpdatesPane() -> impl IntoView {
 
     view! {
         <div class="catalog-page you-pane updates-pane">
-            <Masthead title="Updates" compact=true eyebrow="Settings / This server" />
-            <section class="you-section" aria-labelledby="updates-version">
-                <div class="you-section__head">
-                    <h2 id="updates-version" class="you-section__title">"Version"</h2>
+            <PaneHead title="Updates" />
+            <section class="jds-setting-section" aria-labelledby="updates-version">
+                <div class="jds-setting-section__head">
+                    <h2 id="updates-version" class="jds-setting-section__title">"Version"</h2>
                 </div>
                 {version_row}
             </section>
-            <section class="you-section" aria-labelledby="updates-health">
-                <div class="you-section__head">
-                    <h2 id="updates-health" class="you-section__title">"Health"</h2>
+            <section class="jds-setting-section" aria-labelledby="updates-health">
+                <div class="jds-setting-section__head">
+                    <h2 id="updates-health" class="jds-setting-section__title">"Health"</h2>
                 </div>
                 {health_rows}
             </section>
@@ -529,7 +589,12 @@ mod tests {
 
     #[test]
     fn six_journal_records_fold_into_four_steps() {
-        let states = |n, away| steps(n, away).into_iter().map(|(_, s)| s).collect::<Vec<_>>();
+        let states = |n, away| {
+            steps(n, away)
+                .into_iter()
+                .map(|(_, s)| s)
+                .collect::<Vec<_>>()
+        };
         use StepState::*;
         assert_eq!(states(0, false), vec![Now, Next, Next, Next]);
         assert_eq!(states(2, false), vec![Done, Done, Now, Next]);
@@ -547,11 +612,23 @@ mod tests {
         assert_eq!(uptime(30), "1 minute");
         assert_eq!(uptime(7_200), "2 hours");
         assert_eq!(uptime(86_400 * 3 + 5), "3 days");
-        let full = Disk { name: "Data folder".into(), free: Some(4), total: Some(100) };
+        let full = Disk {
+            name: "Data folder".into(),
+            free: Some(4),
+            total: Some(100),
+        };
         assert_eq!(disk_line(&full).0, "error");
-        let fine = Disk { name: "Data folder".into(), free: Some(59), total: Some(100) };
+        let fine = Disk {
+            name: "Data folder".into(),
+            free: Some(59),
+            total: Some(100),
+        };
         assert!(disk_line(&fine).1.starts_with("41% used"));
-        let unread = Disk { name: "Backup folder".into(), free: None, total: None };
+        let unread = Disk {
+            name: "Backup folder".into(),
+            free: None,
+            total: None,
+        };
         assert_eq!(disk_line(&unread).1, "Couldn't read");
     }
 
@@ -565,7 +642,10 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(row.ready().as_deref(), Some("0.9.5"));
-        assert_eq!(row.check_failure().as_deref(), Some("Moss can't reach the internet."));
+        assert_eq!(
+            row.check_failure().as_deref(),
+            Some("Moss can't reach the internet.")
+        );
         assert!(VersionRow::default().check_failure().is_none());
     }
 

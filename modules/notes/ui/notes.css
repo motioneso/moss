@@ -1,34 +1,33 @@
-.notes-settings {
-  max-width: var(--container);
-  margin: 0 auto;
-  padding: var(--space-5);
-}
-.notes-section {
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-5);
-}
-.notes-section > * + *,
-#folder-state > * + *,
-#chooser > * + *,
-#unlink-confirm > * + *,
-.notes-fields > * + * {
-  margin-top: var(--space-3);
-}
-.notes-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.notes-folders {
-  display: grid;
-  gap: var(--space-2);
-  padding: 0;
-  list-style: none;
-}
-#linked-path,
-#browse-path {
+/* Layout only; shared classes carry the look. */
+.notes-path {
   overflow-wrap: anywhere;
 }
-[hidden] {
-  display: none !important;
+.notes-picker {
+  display: grid;
+  gap: var(--space-3);
+}
+.notes-picker .jds-rows,
+.notes-picker .jds-hint {
+  margin: 0;
+}
+.notes-picker .jds-hint:empty {
+  display: none;
+}
+.notes-picker__path {
+  display: flex;
+  gap: var(--space-2);
+}
+.notes-picker__path .jds-input {
+  flex: 1;
+  min-width: 0;
+}
+.notes-picker__at {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+/* The quiet button's words line up with the content edge. */
+.notes-picker__at > .jds-btn:last-child {
+  margin-right: calc(-1 * var(--btn-sm-inset));
 }

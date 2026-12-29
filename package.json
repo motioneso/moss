@@ -193,6 +193,7 @@
     "turbo:lint": "turbo run lint",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit && pnpm --filter @moss/web typecheck && pnpm check:external-modules",
     "verify:static": "pnpm lint && pnpm format:check && pnpm check:file-size && pnpm check:design-tokens && pnpm check:ui-classes && pnpm check:migrated-sections && pnpm check:ui-catalogue && pnpm check:no-ambient-dates && pnpm check:no-dev-password && pnpm check:package-deps && pnpm check:migration-numbers && pnpm typecheck && pnpm build:app-map",
+    "check:quick": "pnpm verify:static && bash scripts/check-rust.sh",
     "verify:foundation": "pnpm verify:static && pnpm test:unit && pnpm db:migrate && pnpm test:uat-seed && pnpm test:integration",
     "db:up": "docker compose -f infra/docker-compose.yml up -d postgres greenmail --wait",
     "db:down": "docker compose -f infra/docker-compose.yml down -v",

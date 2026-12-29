@@ -53,12 +53,7 @@ pub trait ChatTools: Send + Sync {
     }
     /// Runs a switched tool the shell found switched off. The module host re-reads the switch
     /// itself and refuses unless it is off.
-    fn run_switch_off(
-        &self,
-        _: &str,
-        _: &str,
-        _: serde_json::Value,
-    ) -> Result<String, String> {
+    fn run_switch_off(&self, _: &str, _: &str, _: serde_json::Value) -> Result<String, String> {
         Err("Switched tools are unavailable".into())
     }
     /// The person's delete and send switches. Anything unknown asks.
@@ -414,7 +409,9 @@ impl ChatTools for InstalledTools {
             outcome.to_owned(),
         );
         let written = self.block_on(async move {
-            let cx = DataContext::open(&database, &access).await.map_err(|_| ())?;
+            let cx = DataContext::open(&database, &access)
+                .await
+                .map_err(|_| ())?;
             cx.db()
                 .execute(
                     "INSERT INTO app.moss_action_audit_log \

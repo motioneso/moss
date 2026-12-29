@@ -1,4 +1,5 @@
 /** Date and time formatting in the viewer's own zone and region (read from the browser). */
+import { clockOptions } from "./guest-bridge.mjs";
 
 export function userLocale() {
   const resolved = new Intl.DateTimeFormat().resolvedOptions();
@@ -21,7 +22,7 @@ export function formatDate(input, locale, options) {
 }
 
 export function formatTime(input, locale, options) {
-  return format(input, locale, options ?? { hour: "numeric", minute: "2-digit" });
+  return format(input, locale, options ?? clockOptions());
 }
 
 /** Short zone name such as "PDT"; empty when unknown. */

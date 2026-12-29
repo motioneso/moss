@@ -77,14 +77,10 @@ impl Book {
     pub fn add(&mut self, record: Record) {
         self.records.push(record);
         while self.records.len() > MAX_RECORDS {
-            match self
-                .records
-                .iter()
-                .position(|r| {
-                    !matches!(r.state, ApprovalState::Pending | ApprovalState::Approved)
-                        && !self.turn_grants.values().any(|g| *g == r.id)
-                })
-            {
+            match self.records.iter().position(|r| {
+                !matches!(r.state, ApprovalState::Pending | ApprovalState::Approved)
+                    && !self.turn_grants.values().any(|g| *g == r.id)
+            }) {
                 Some(i) => {
                     let removed = self.records.remove(i);
                     self.settled_batches.remove(&removed.id);
@@ -309,7 +305,8 @@ impl Book {
     pub fn cancel_turn(&mut self, actor: &str, turn: &str) -> Vec<u64> {
         let mut refused = Vec::new();
         let mut dropped = Vec::new();
-        self.turn_grants.retain(|k, _| !(k.0 == actor && k.1 == turn));
+        self.turn_grants
+            .retain(|k, _| !(k.0 == actor && k.1 == turn));
         self.records.retain(|r| {
             if r.turn.as_str() == turn
                 && r.actor == actor

@@ -324,7 +324,13 @@ pub async fn freeze_before_locale_write(cx: &DataContext) -> Result<(), ApiError
     else {
         return Ok(());
     };
-    upsert_with_revision(cx, PROFILE_KEY, &with_marker(row, Some(next)), Some(revision)).await?;
+    upsert_with_revision(
+        cx,
+        PROFILE_KEY,
+        &with_marker(row, Some(next)),
+        Some(revision),
+    )
+    .await?;
     Ok(())
 }
 

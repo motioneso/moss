@@ -86,13 +86,30 @@ impl CatalogStore for PostgresCatalog {
             "The catalog revision must advance once"
         );
         wait_on(&self.runtime, async {
-            let cx=self.context().await?;
-            cx.db().query_one("SELECT pg_advisory_xact_lock(hashtext('moss:module-catalog'))",&[]).await?;
-            let row=cx.db().query_opt("SELECT revision FROM moss_modules.catalog WHERE id=true FOR UPDATE",&[]).await?;
-            ensure!(row.as_ref().map_or(0,|row|row.get::<_,i64>(0) as u64)==expected,"Another module change finished first; try again");
-            let state=self.codec.encode(next)?;
+            let cx = self.context().await?;
+            cx.db()
+                .query_one(
+                    "SELECT pg_advisory_xact_lock(hashtext('moss:module-catalog'))",
+                    &[],
+                )
+                .await?;
+            let row = cx
+                .db()
+                .query_opt(
+                    "SELECT revision FROM moss_modules.catalog WHERE id=true FOR UPDATE",
+                    &[],
+                )
+                .await?;
+            ensure!(
+                row.as_ref().map_or(0, |row| row.get::<_, i64>(0) as u64) == expected,
+                "Another module change finished first; try again"
+            );
+            let state = self.codec.encode(next)?;
             cx.db().execute("INSERT INTO moss_modules.catalog(id,revision,state) VALUES(true,$1,$2) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,state=excluded.state",&[&(next.revision as i64),&state]).await?;
-            cx.commit().await.map_err(|_|anyhow::anyhow!("Could not commit the configuration data context"))?;Ok(())
+            cx.commit()
+                .await
+                .map_err(|_| anyhow::anyhow!("Could not commit the configuration data context"))?;
+            Ok(())
         })
     }
 }

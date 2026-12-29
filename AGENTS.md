@@ -31,6 +31,8 @@ linked doc **in full** and follow it.
 
 ## Rust Gate Notes
 
+- Meetings stand-in host tests can accept calls the real host refuses. Check new host calls with
+  the database gate.
 - Calendar server test fixtures anchor dates to the account zone (`America/Los_Angeles` by
   default), never UTC's today. A UTC anchor fails in Los Angeles evening hours.
 - The Sports installed gate reads live ESPN data, so a red run can depend on that night's game
