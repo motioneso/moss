@@ -76,8 +76,8 @@ test(
         "utf8"
       );
       source = source.replace(
-        'import { moduleClient } from "./guest-bridge.mjs";',
-        "const moduleClient = () => globalThis.__tasksQuickAdd;"
+        'import { moduleClient, momentText } from "./guest-bridge.mjs";',
+        "const momentText = (stamp) => stamp; const moduleClient = () => globalThis.__tasksQuickAdd;"
       );
       source = source.replaceAll(
         /from "(\.\/.+?\.mjs)"/g,

@@ -3,7 +3,7 @@
 
 // ActionStatus for pages outside the Leptos frame: the same markup, states and timing.
 // One line sits under the control a person used. Working, then done, which settles into a
-// quiet "Saved 11:02" that stays until the next change; failed with Retry; unknown with
+// quiet "Saved 11:02" that stays until the next change; failed with Try again; unknown with
 // Check again when the server never answered. A failure may carry the server's error code.
 
 (() => {
@@ -15,11 +15,14 @@
     unknown:
       '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'
   };
-  // "11:02" in local time, matching the Leptos status line.
+  // "14:05" or "2:05 PM" in local time, on the clock the person chose in Settings.
   const clock = (at) => {
-    const when = new Date(at);
-    const two = (n) => String(n).padStart(2, "0");
-    return `${two(when.getHours())}:${two(when.getMinutes())}`;
+    const twelve = document.documentElement.getAttribute("data-clock") === "12";
+    return new Date(at).toLocaleTimeString(undefined, {
+      hour: twelve ? "numeric" : "2-digit",
+      minute: "2-digit",
+      hourCycle: twelve ? "h12" : "h23"
+    });
   };
 
   function icon(kind) {
@@ -98,7 +101,7 @@
       failed: (text, retry, code) =>
         paint("failed", text, {
           code,
-          ...(retry ? { action: { label: "Retry", run: retry } } : {})
+          ...(retry ? { action: { label: "Try again", run: retry } } : {})
         }),
       unknown: (check) =>
         paint(
@@ -119,10 +122,10 @@
       return { ok: true, result };
     } catch (error) {
       if (unconfirmed(error)) status.unknown(opts.check);
-      else status.failed((error && error.message) || "That didn't work.", opts.retry);
+      else status.failed((error && error.message) || "That did not work.", opts.retry);
       return { ok: false, error };
     }
   }
 
-  window.MossStatus = { line, run, unconfirmed };
+  window.MossStatus = { line, run, unconfirmed, clock };
 })();

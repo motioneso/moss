@@ -3,7 +3,7 @@ use crate::{
     views::SettingsForm,
 };
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{EmptyState, Masthead};
+use moss_module_ui::{Button, ButtonVariant, EmptyState};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -103,21 +103,24 @@ pub fn EmailSettings() -> impl IntoView {
         });
     });
     view! {
-        <main class="email-settings">
-            <Masthead title="Email" compact=true lede="How your assistant uses your email."/>
+        <main class="jds-page jds-page--settings">
             {move || (settings.get().is_none() && !load_failed.get()).then(|| view! {
-                <p role="status">"Loading email settings…"</p>
+                <p class="jds-load" role="status">"Loading email settings"</p>
             })}
             {move || load_failed.get().then(|| view! {
-                <div role="alert"><EmptyState title="Could not load email settings."
-                    description="Use Reload page above to try again. Nothing was changed."/></div>
+                <div role="alert"><EmptyState title="Email settings could not be loaded">
+                    <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| {
+                        load_failed.set(false);
+                        refresh();
+                    })>"Try again"</Button>
+                </EmptyState></div>
             })}
             {move || refresh_failed.get().then(|| view! {
                 <p class="jds-hint jds-hint--error" role="alert">
-                    "Could not refresh email settings. Showing the last saved choices."</p>
+                    "Email settings could not be refreshed"</p>
             })}
             {move || save_failed.get().then(|| view! {
-                <p class="jds-hint jds-hint--error" role="alert">"Could not save email settings. Try again."</p>
+                <p class="jds-hint jds-hint--error" role="alert">"That could not be saved. Try again."</p>
             })}
             {move || settings.get().map(|value| view! {
                 <SettingsForm

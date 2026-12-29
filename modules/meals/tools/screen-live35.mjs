@@ -37,7 +37,7 @@ async function open(width, email, path = "/meals") {
   await page.goto(`${url}/module-frame?module=meals&path=${encodeURIComponent(path)}`);
   await page.waitForTimeout(3500);
   const frame = page.frames().find((f) => f !== page.mainFrame());
-  if (!frame) throw new Error(`${width}: the screen frame did not load`);
+  if (!frame) throw new Error(`${width}: the screen frame could not be loaded`);
   return { context, page, frame };
 }
 const textOf = async (frame) => (await frame.locator("body").innerText()).replace(/\n+/g, " | ");
@@ -77,7 +77,7 @@ for (const [name, width] of [
   body = await textOf(frame);
   check(
     `${name} household loads`,
-    body.includes("Add person") && !body.includes("Couldn't load"),
+    body.includes("Add person") && !body.includes("could not be loaded"),
     body.slice(0, 300)
   );
   await shot(page, `${name}-household`);
@@ -132,7 +132,7 @@ for (const [name, width] of [
   body = await textOf(frame);
   check(
     `${name} log loads`,
-    body.includes("Log a meal") && !body.includes("Couldn't load"),
+    body.includes("Log a meal") && !body.includes("could not be loaded"),
     body.slice(0, 300)
   );
   await shot(page, `${name}-log-empty`);

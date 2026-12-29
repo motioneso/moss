@@ -315,10 +315,12 @@ try {
     }
   };
   const row = (page: Page, label: string) =>
-    page.locator(".you-row").filter({ has: page.locator(".you-row__label", { hasText: label }) });
+    page
+      .locator(".jds-setting")
+      .filter({ has: page.locator(".jds-setting__label", { hasText: label }) });
   const section = (page: Page, title: string) =>
     page
-      .locator(".you-section")
+      .locator(".jds-setting-section")
       .filter({ has: page.getByRole("heading", { name: title, exact: true }) });
   const openChat = async (page: Page) => {
     if (
@@ -383,7 +385,10 @@ try {
   );
   await shot(section(memberPage, "Approvals"), "assistant-auto-approve-saved");
   await memberPage.goto(origin + "/settings/ai");
-  await memberPage.locator(".settings-pane .jds-brief").first().waitFor({ timeout: 30_000 });
+  await memberPage
+    .locator(".settings-pane .jds-setting-section")
+    .first()
+    .waitFor({ timeout: 30_000 });
   check(
     (await memberPage.getByLabel("Auto-approve actions", { exact: true }).count()) === 0,
     "Settings / AI no longer shows the personal auto-approve switch"
@@ -391,7 +396,7 @@ try {
 
   // Alerts.
   await open(memberPage, "/settings/alerts", "Alerts");
-  const level = row(memberPage, "How often Moss speaks up");
+  const level = row(memberPage, "Speaking up");
   await level.getByRole("button", { name: "Proactive", exact: true }).click();
   await settles(memberPage, level, "Alert level saved", "alert level");
   check(
@@ -403,7 +408,7 @@ try {
   await digestRow.locator(".jds-caption").first().waitFor({ timeout: 15_000 });
   check(
     (await digestRow.getByLabel("Email digest", { exact: true }).isDisabled()) &&
-      (await digestRow.innerText()).includes("Connect an email account first."),
+      (await digestRow.innerText()).includes("Connect an email account first"),
     "digest switch is off with its reason when no email account is connected"
   );
   await shot(memberPage.locator(".you-pane"), "alerts-level-saved");

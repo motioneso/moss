@@ -73,7 +73,7 @@ export function removeSearchChip(intent, key) {
   return hasSearchIntent(next) ? next : null;
 }
 
-export function interpretedSearch({ api, run, changed, focus }) {
+export function interpretedSearch({ api, run, changed, focus, chip }) {
   const $ = (id) => document.getElementById(id);
   const interpretButton = $("interpret-search").querySelector("button") ?? $("interpret-search");
   function sync() {
@@ -126,21 +126,15 @@ export function interpretedSearch({ api, run, changed, focus }) {
       $("search-warning").textContent = warning;
       $("search-warning").hidden = !warning;
       $("search-intent").replaceChildren(
-        ...searchChips(intent, lists).map(({ key, label }) => {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "jds-btn jds-btn--secondary";
-          button.textContent = `${label} ×`;
-          button.setAttribute("aria-label", `Remove filter ${label}`);
-          button.addEventListener("click", () =>
+        ...searchChips(intent, lists).map(({ key, label }) =>
+          chip(label, `Remove filter ${label}`, () =>
             run(() => {
               intent = removeSearchChip(intent, key);
               changed();
               focus($("search"));
             })
-          );
-          return button;
-        })
+          )
+        )
       );
     }
   };

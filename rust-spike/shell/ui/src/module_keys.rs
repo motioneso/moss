@@ -19,7 +19,7 @@ struct Keys {
 }
 
 async fn save(module: &str, key: &Key, value: String) -> Result<Vec<Key>, String> {
-    let failed = || "Couldn't save that. The old value is still in place.".to_string();
+    let failed = || "That could not be saved. Try again.".to_string();
     let response = Request::put(&format!(
         "/api/modules/{module}/keys/{}/{}",
         key.credential, key.field
@@ -50,7 +50,7 @@ pub fn ModuleKeys(module: String) -> impl IntoView {
         }
     });
     view! {{move || (!keys.get().is_empty()).then(|| view!{
-        <section class="jds-brief"><h2>"Keys"</h2>
+        <section class="jds-setting-section"><h2 class="jds-setting-section__title">"Keys"</h2>
             <For each=move || keys.get() key=|k| (k.credential.clone(), k.field.clone(), k.saved) let:key>
                 <KeyRow module=id.get_value() key=key keys=keys />
             </For>
@@ -100,12 +100,12 @@ fn KeyRow(module: String, key: Key, keys: RwSignal<Vec<Key>>) -> impl IntoView {
                         <input id=control.get_value() class="jds-input" type="password" autocomplete="off" disabled=move || pending.get() prop:value=move || value.get() on:input=move |e| value.set(event_target_value(&e))/>
                     </Field>
                 })}
-                {move || error.get().map(|message| view!{<p role="alert">{message}</p>})}
+                {move || error.get().map(|message| view!{<p class="jds-hint jds-hint--error" role="alert">{message}</p>})}
             </div>
             <div class="catalog-actions">
                 {move || if editing.get() { view!{
-                    <Button variant=ButtonVariant::Secondary disabled=pending on_click=Callback::new(send)>"Save"</Button>
                     <Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_| { editing.set(false); value.set(String::new()); error.set(None); })>"Cancel"</Button>
+                    <Button variant=ButtonVariant::Primary disabled=pending on_click=Callback::new(send)>"Save"</Button>
                 }.into_any() } else { view!{
                     {if saved { view!{<Badge>"Saved"</Badge>}.into_any() } else { view!{<Badge tone=BadgeTone::Amber>"Not set"</Badge>}.into_any() }}
                     <Button variant=ButtonVariant::Secondary on_click=Callback::new(move |_| editing.set(true))>{if saved { "Replace" } else { "Add" }}</Button>
