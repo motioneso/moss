@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "id": "scratchpad",
   "name": "Scratchpad",
-  "description": "One private note for each person, for quick jot-downs. Read it, save over it, add a line to the end, and change its shortcut and notes copying.",
+  "description": "One private note for quick jot-downs.",
   "publisher": "Moss",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",
@@ -135,16 +135,16 @@
   "jobs": {},
   "screens": {
     "/scratchpad": "ui/index.html",
-    "/scratchpad-settings": "ui/settings.html"
+    "/settings/scratchpad": "ui/settings.html"
   },
   "navigation": [],
   "settings": [
     {
       "id": "scratchpad.module-settings",
       "label": "Scratchpad",
-      "path": "/scratchpad-settings",
+      "path": "/settings/scratchpad",
       "scope": "user",
-      "description": "Open the cog in the Scratchpad header to change the keyboard shortcut or copy the pad to your connected notes folder."
+      "description": "Open Settings, Scratchpad, or the cog in the Scratchpad header, to change the keyboard shortcut or copy the pad to your connected notes folder."
     }
   ],
   "features": [

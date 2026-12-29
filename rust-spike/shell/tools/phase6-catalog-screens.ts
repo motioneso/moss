@@ -211,7 +211,7 @@ try {
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("Garden planner");
     await page.getByLabel("Search", { exact: true }).fill("nothing-matches-js418");
-    await expect(page.getByText("No modules match.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No modules match", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(rows).toHaveCount(2);
     await page.getByLabel("Source", { exact: true }).selectOption("community-fixture");
@@ -232,7 +232,7 @@ try {
     const page = await context.newPage();
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
     await page.goto(`${origin}/not-yet-built-js418`);
-    await expect(page.getByText("Not built in the Rust app yet", { exact: true })).toBeVisible({
+    await expect(page.getByText("Not available yet", { exact: true })).toBeVisible({
       timeout: 60_000
     });
     await expect(page.getByText("Module settings unavailable.", { exact: true })).toHaveCount(0);
@@ -322,7 +322,9 @@ try {
     await expect(
       page.getByRole("listitem").filter({ hasText: "Store and read this module's data" })
     ).toHaveCount(1);
-    await expect(page.getByText("Today · Moss registry", { exact: true })).toBeVisible();
+    const recent = page.getByRole("listitem").filter({ hasText: /Moss registry\s*Today$/ });
+    await expect(recent).toHaveCount(1);
+    await expect(recent).toBeVisible();
     await expect(
       page.getByText("Registry notice: Publisher maintenance notice", { exact: true })
     ).toBeVisible();
@@ -356,10 +358,12 @@ try {
       uploadThroughput: -1
     });
     await page.goto(`${origin}/settings/modules?view=browse`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Checking registries…", { exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Browse", exact: true })).toBeVisible({
-      timeout: 60_000
-    });
+    await expect(page.getByText("Checking registries", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Browse", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+      { timeout: 60_000 }
+    );
     await cdp.send("Network.emulateNetworkConditions", {
       offline: false,
       latency: 0,
@@ -389,8 +393,8 @@ try {
       downloadThroughput: -1,
       uploadThroughput: -1
     });
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await expect(page.getByText("Modules could not be read.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(page.getByText("Modules could not be loaded", { exact: true })).toBeVisible();
     await page.screenshot({
       path: join(out, `${role}-${width}-transport-error.png`),
       fullPage: true
@@ -401,7 +405,7 @@ try {
       downloadThroughput: -1,
       uploadThroughput: -1
     });
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(
       page.getByRole("checkbox", { name: "Notes on for you", exact: true }).locator("..")
     ).toBeVisible({ timeout: 60_000 });

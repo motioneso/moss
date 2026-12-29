@@ -59,16 +59,20 @@ test("shared months add to the person's own", () => {
   const out = mergeSpending(["2026-11"], [m(100)], [{ months: [m(50)] }]);
   assert.equal(out[0].byCategory.food, 150);
   assert.equal(out[0].cashFlow.outflowCents, 150);
-  assert.equal(defaultBarMonth(["2026-10", "2026-11"]), "2026-10");
+  const older = { ...m(20), month: "2026-10" };
+  const none = { ...m(0), month: "2026-10", byCategory: {} };
+  assert.equal(defaultBarMonth([older, m(100)]), "2026-10");
+  assert.equal(defaultBarMonth([none, m(100)]), "2026-11");
   assert.deepEqual(ranked({ a: 1, b: 5, c: 0 }), [
     ["b", 5],
     ["a", 1]
   ]);
   assert.match(trendPath([{ totalCents: 1 }, { totalCents: 5 }], 100, 50), /^M.* L/);
+  assert.equal(trendPath([{ totalCents: 5 }, { totalCents: 5 }], 100, 50), "M6.0,6.0 L94.0,6.0");
 });
 
 test("settings labels and window", () => {
-  assert.equal(tierLabel("ask_each_time"), "Asks you each time");
+  assert.equal(tierLabel("ask_each_time"), "Asks each time");
   assert.equal(tierLabel(null), "Unavailable");
   assert.ok(weekWindow(new Date("2026-11-18T00:00:00Z")).from < "2026-11-12");
 });
@@ -77,10 +81,9 @@ test("Start needs no bank keys and offers a manual account", () => {
   const html = startView({
     data: { keysConfigured: false, hasBank: false, hasManualAccount: false }
   });
-  assert.match(html, /No bank keys are needed/);
   assert.match(html, /Add a manual account/);
-  assert.match(html, /Waiting on your admin/);
-  assert.match(startView({ data: null, error: true }), /Start didn.+t load/);
+  assert.match(html, /Not set up/);
+  assert.match(startView({ data: null, error: true }), /Finance could not be loaded/);
 });
 
 test("Upcoming and Reports show loading, empty and broken states", () => {
@@ -95,7 +98,7 @@ test("Upcoming and Reports show loading, empty and broken states", () => {
     dialog: null
   };
   assert.match(upcomingView(base), /Loading bills/);
-  assert.match(upcomingView({ ...base, error: true }), /Your bills didn.+t load/);
+  assert.match(upcomingView({ ...base, error: true }), /bills could not be loaded/i);
   assert.match(
     upcomingView({ ...base, data: { setupRequired: true } }),
     /Choose a budget currency/
@@ -123,7 +126,10 @@ test("Upcoming and Reports show loading, empty and broken states", () => {
     detail: null
   };
   assert.match(reportsView(r), /Loading reports/);
-  assert.match(reportsView({ ...r, spendError: true, netError: true }), /Spending didn.+t load/);
+  assert.match(
+    reportsView({ ...r, spendError: true, netError: true }),
+    /Spending could not be loaded/
+  );
   const none = {
     window: ["2026-11"],
     own: [],

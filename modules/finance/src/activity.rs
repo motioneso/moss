@@ -68,10 +68,31 @@ fn transaction_label<H: Host + ?Sized>(host: &H, id: &Value) -> Result<String> {
         .or(row["name"].as_str())
         .unwrap_or("a transaction");
     Ok(format!(
-        "{name}, {} {}",
-        amount_input(row["amount_cents"].as_i64().unwrap_or(0)),
-        row["iso_currency"].as_str().unwrap_or("")
+        "{name}, {}",
+        amount_label(
+            row["amount_cents"].as_i64().unwrap_or(0),
+            row["iso_currency"].as_str().unwrap_or("")
+        )
     ))
+}
+
+/// "$1,850.00", or "1,850.00 EUR" outside the dollar. The sign is left out.
+fn amount_label(cents: i64, currency: &str) -> String {
+    let cents = cents.unsigned_abs();
+    let whole = (cents / 100).to_string();
+    let mut grouped = String::new();
+    for (i, digit) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    let amount = format!("{grouped}.{:02}", cents % 100);
+    match currency {
+        "USD" => format!("${amount}"),
+        "" => amount,
+        code => format!("{amount} {code}"),
+    }
 }
 
 /// The sentence for one activity row.
@@ -164,6 +185,15 @@ pub fn summary<H: Host + ?Sized>(host: &H, row: &Value) -> Result<String> {
         ),
         "bank.connect" => "Connected a bank".into(),
         "bank.reconnect" => "Reconnected a bank".into(),
+        "bill.create" => "Added a bill".into(),
+        "bill.stop" => "Stopped a bill".into(),
+        "bill.decide" => "Reviewed a bill".into(),
+        "bill.clear" => "Undid a bill review".into(),
+        "bill.adjust" => "Changed one bill date".into(),
+        "bill.adjust-reset" => "Reset a one-off bill change".into(),
+        "bill.record-entry" => "Recorded a bill payment".into(),
+        "bill.suggestion-dismiss" => "Dismissed a suggested bill".into(),
+        "target.set" => "Changed a budget target".into(),
         "bank.sync-failed" => "A bank sync failed".into(),
         _ => "Changed something in Finance".into(),
     })
@@ -483,4 +513,17 @@ pub fn undo<H: Host + ?Sized>(host: &H, body: &Value) -> Result<Outcome> {
         ),
     )?;
     Ok(Ok(json!({"status":"ok","undone":true})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::amount_label;
+
+    #[test]
+    fn amounts_read_as_money() {
+        assert_eq!(amount_label(-412_000, "USD"), "$4,120.00");
+        assert_eq!(amount_label(585, "USD"), "$5.85");
+        assert_eq!(amount_label(123_456_789, "EUR"), "1,234,567.89 EUR");
+        assert_eq!(amount_label(99_900, ""), "999.00");
+    }
 }

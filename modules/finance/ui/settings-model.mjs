@@ -1,7 +1,7 @@
 // Pure helpers for the Finance settings screen.
 const TIERS = {
-  ask_each_time: "Asks you each time",
-  trusted_auto: "Does it alone",
+  ask_each_time: "Asks each time",
+  trusted_auto: "Automatic",
   deny: "Never does it"
 };
 export const tierLabel = (tier) =>

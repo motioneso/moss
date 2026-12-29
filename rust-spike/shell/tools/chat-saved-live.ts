@@ -274,7 +274,7 @@ try {
 
     // A side chat.
     await page.getByRole("button", { name: "Open conversations" }).click();
-    await expect(page.getByText("Start a side chat to keep a topic together.")).toBeVisible();
+    await expect(page.getByText("No side chats yet")).toBeVisible();
     await page.getByRole("button", { name: "New side chat" }).click();
     await ask(page, "plan the trip. then book it", /Stand-in reply \d+/);
     await expect(page.getByText("plan the trip", { exact: false }).first()).toBeVisible();
@@ -301,7 +301,7 @@ try {
       assert(!textB.includes(word), `second account must not see "${word}"`);
     }
     await pageB.getByRole("button", { name: "Open conversations" }).click();
-    await expect(pageB.getByText("Start a side chat to keep a topic together.")).toBeVisible();
+    await expect(pageB.getByText("No side chats yet")).toBeVisible();
     await shot(pageB, "5-second-account");
     const listB = (await ctxB.request.get(`${origin}/api/chat/threads`)).json();
     const namesB = JSON.stringify(await listB);

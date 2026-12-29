@@ -44,7 +44,7 @@
 
 .jds-btn--sm {
   height: 30px;
-  padding: 0 var(--space-3);
+  padding: 0 var(--btn-sm-inset);
   font-size: var(--text-xs);
   border-radius: var(--radius-sm);
 }
@@ -732,6 +732,10 @@
 .jds-indicator--idle .jds-indicator__dot {
   background: var(--ink-4);
 }
+.jds-indicator--drift,
+.jds-indicator--error {
+  color: var(--text);
+}
 .jds-indicator--live .jds-indicator__dot::after {
   content: "";
   position: absolute;
@@ -798,7 +802,7 @@
 }
 .jds-table thead th {
   font-family: var(--font-sans);
-  font-size: var(--text-xs);
+  font-size: var(--text-2xs);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
@@ -810,23 +814,31 @@
 .jds-table tbody td {
   padding: var(--space-3);
   border-bottom: var(--border-w) solid var(--border-subtle);
-  vertical-align: top;
+  vertical-align: middle;
   color: var(--text);
+}
+/* A small button in a cell does not make its row taller than the others. */
+.jds-table tbody tr {
+  height: 49px;
+}
+.jds-table tbody td:has(.jds-btn--sm) {
+  padding-block: var(--space-2);
 }
 .jds-table tbody tr:last-child td {
   border-bottom: none;
 }
-.jds-table tbody tr:hover td {
-  background: var(--surface-2);
+
+/* The outer cells sit on the page edge, in line with the headings above. */
+.jds-table tr > :first-child {
+  padding-left: 0;
+}
+.jds-table tr > :last-child {
+  padding-right: 0;
 }
 
-/* The open row, when the table drives a detail panel. Marked with an accent edge rather than only a
-   fill, so it stays distinguishable from the row the pointer happens to be over. */
+/* The open row, when the table drives a detail panel. The accent fill keeps it apart from hover. */
 .jds-table tbody tr[aria-selected="true"] td {
-  background: var(--surface-2);
-}
-.jds-table tbody tr[aria-selected="true"] td:first-child {
-  box-shadow: inset 2px 0 0 var(--accent-fg);
+  background: var(--accent-soft);
 }
 
 /* Numeric column. Digits only line up if they are the same width, and a score column read down
@@ -958,40 +970,4 @@
   outline: none;
   border-radius: var(--radius-xs);
   box-shadow: 0 0 0 3px var(--focus-ring);
-}
-
-/* ---------------------------------------------------------------
-   TOUCH HIT AREAS (A11y)
-   --------------------------------------------------------------- */
-@media (pointer: coarse) {
-  .jds-btn--sm,
-  .jds-iconbtn--sm {
-    position: relative;
-  }
-  .jds-btn--sm::after,
-  .jds-iconbtn--sm::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 44px;
-    height: 44px;
-    transform: translate(-50%, -50%);
-  }
-}
-
-.jds-control-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-.jds-highlight {
-  background: var(--accent-soft);
-  color: var(--text);
 }

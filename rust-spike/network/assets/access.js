@@ -1,14 +1,13 @@
 /* global document, location, window */
 "use strict";
 const status = document.getElementById("status");
-const say = (message) => {
-  status.setAttribute("role", "status");
+const show = (role, message) => {
+  status.setAttribute("role", role);
+  status.classList.toggle("jds-hint--error", role === "alert");
   status.textContent = message;
 };
-const sayAlert = (message) => {
-  status.setAttribute("role", "alert");
-  status.textContent = message;
-};
+const say = (message) => show("status", message);
+const sayAlert = (message) => show("alert", message);
 const firewallReasons = {
   unknown: "Could not confirm the firewall change. Try again.",
   firewall_service_unavailable: "Reinstall Moss or restart the firewall.",
@@ -56,6 +55,14 @@ async function call(path, method = "GET", body, timeout) {
   }
   return result;
 }
+// The banner greets by the clock in front of the person, as Today does.
+const greeting = document.getElementById("greeting");
+if (greeting) {
+  const hour = new Date().getHours();
+  greeting.firstChild.data = "Good ";
+  greeting.lastElementChild.textContent =
+    hour < 12 ? "morning." : hour < 18 ? "afternoon." : "evening.";
+}
 const waiting = "Your account is waiting for an admin to approve it.";
 // True when the signed-in account still waits for approval.
 const isWaiting = async () => {
@@ -71,7 +78,7 @@ for (const id of ["sign-in", "setup", "sign-up"]) {
     event.preventDefault();
     const button = form.querySelector("button");
     button.disabled = true;
-    say(id === "sign-in" ? "Signing in…" : "Creating your account…");
+    say(id === "sign-in" ? "Signing in" : "Creating your account");
     try {
       await call(
         `/api/auth/${id === "sign-in" ? "sign-in" : "sign-up"}/email`,
@@ -87,7 +94,7 @@ for (const id of ["sign-in", "setup", "sign-up"]) {
         button.disabled = false;
       } else location.assign(id === "setup" ? "/settings/ai?setup=1" : "/today");
     } catch (error) {
-      say(error.message);
+      sayAlert(error.message);
       button.disabled = false;
     }
   });
@@ -106,11 +113,11 @@ if (document.getElementById("sign-up") || document.getElementById("sign-up-link"
       if (!form) return;
       if (open) {
         form.hidden = false;
-        form.classList.add("auth-form");
         say("");
       } else {
         form.remove();
-        say("Moss is not taking new accounts.");
+        document.getElementById("auth-title").textContent = "Sign-ups are closed";
+        say("Ask the person who runs this Moss for an account.");
       }
     })
     .catch((error) => {
@@ -122,16 +129,11 @@ if (document.getElementById("setup") || document.getElementById("setup-link")) {
     .then(({ complete }) => {
       const form = document.getElementById("setup");
       if (form) {
-        if (complete) form.remove();
-        else {
-          form.hidden = false;
-          form.classList.add("auth-form");
-        }
-        say(
-          complete
-            ? "Moss already has an owner. Go back and sign in."
-            : "This account will be the first administrator."
-        );
+        if (complete) {
+          form.remove();
+          document.getElementById("auth-title").textContent = "Moss is already set up";
+        } else form.hidden = false;
+        say(complete ? "It has an owner account. Sign in to carry on." : "");
       }
       const link = document.getElementById("setup-link");
       if (link) link.hidden = complete;
@@ -184,10 +186,10 @@ if (sharing) {
     document.getElementById("fingerprint").textContent = result.fingerprint;
     const list = document.getElementById("origins");
     list.replaceChildren(
-      ...result.origins.map((origin) => {
-        const li = document.createElement("li");
-        li.textContent = origin;
-        return li;
+      ...result.origins.slice(1).map((origin) => {
+        const line = document.createElement("span");
+        line.textContent = origin;
+        return line;
       })
     );
   };
@@ -245,7 +247,16 @@ if (sharing) {
       paint(result);
       say("");
     })
-    .catch((error) => say(error.message));
+    .catch(() => {
+      sharing.hidden = true;
+      sayAlert("Sharing settings could not be loaded. ");
+      const again = document.createElement("button");
+      again.type = "button";
+      again.className = "jds-btn jds-btn--link";
+      again.textContent = "Try again";
+      again.addEventListener("click", () => location.reload());
+      status.append(again);
+    });
   resume.addEventListener("click", () => put(true));
   document.getElementById("clear-legacy").addEventListener("click", async () => {
     try {
@@ -314,9 +325,7 @@ if (sharing) {
       confirmBox.showModal();
     } else put(false);
   });
-  document.getElementById("cancel").addEventListener("click", () => {
-    confirmBox.close();
-  });
+  document.getElementById("cancel").addEventListener("click", () => confirmBox.close());
   const start = () => {
     confirmBox.close();
     put(true);

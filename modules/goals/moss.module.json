@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "id": "goals",
   "name": "Goals",
-  "description": "Private long-running goals and evidence, with five chat tools under the host's approval rules and an active-goals data call for Today. The Today screen shows active goals. A saved goal is copied into Moss's memory, and an archived or removed goal is forgotten there.",
+  "description": "Long-running goals with the evidence behind them, shown on Today.",
   "publisher": "Moss",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "abi": "moss:module@1",
@@ -199,12 +199,12 @@
     },
     {
       "id": "goals.today-screen",
-      "description": "Today shows the signed-in person’s active goals under Focus and Long-term goals, with their target icon, priority and desired outcome, in the existing priority order. Completed and archived goals stay hidden. An empty list draws nothing. Loading is a quiet status line; a failed request offers Retry. This package screen has no editing or settings controls.",
+      "description": "Today shows the signed-in person’s active goals in a Long-term goals block, on the right of the page on a wide screen and below the day on a phone, with their desired outcome, in the existing priority order. A goal shows its priority only when it differs from the usual three. Completed and archived goals stay hidden. An empty list draws nothing. Loading shows a small ring; a failed request offers Try again. This package screen has no editing or settings controls.",
       "errors": [
         {
           "code": "goals-screen-request-failed",
           "class": "transient",
-          "description": "Your goals could not be loaded. Retry the request, or reload Today if the screen itself could not open."
+          "description": "Your goals could not be loaded. Choose Try again, or reload Today if the screen itself could not open."
         }
       ]
     }

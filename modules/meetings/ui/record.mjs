@@ -6,7 +6,7 @@ import {
   randomKey,
   titleProblem
 } from "./format.mjs";
-import { alertHint, btn, empty, hint, menu, sectionHead, status, textarea, field } from "./kit.mjs";
+import { alertHint, btn, empty, field, load, menu, pageHead, textarea } from "./kit.mjs";
 import { transcriptPane } from "./transcript.mjs";
 import { summaryPane } from "./summary.mjs";
 import { capturePanel } from "./capture.mjs";
@@ -195,12 +195,12 @@ export function recordScreen(ctx) {
           Object.assign(t, {
             saving: false,
             conflict: latest.meeting.title,
-            error: "The title changed elsewhere. Your title is kept."
+            error: "The title changed somewhere else."
           });
         } catch {
-          Object.assign(t, { saving: false, error: "Couldn’t load the current title. Try again." });
+          Object.assign(t, { saving: false, error: "The current title could not be loaded." });
         }
-      } else Object.assign(t, { saving: false, error: "Couldn’t save the title. Try again." });
+      } else Object.assign(t, { saving: false, error: "The title was not saved." });
     }
     draw();
   }
@@ -307,10 +307,10 @@ export function recordScreen(ctx) {
         busy: false,
         error:
           code === "meeting_cleanup_pending"
-            ? "Recording cleanup is pending or a notes folder is unavailable. Restore folder access if needed, then retry deletion. The recording is still here."
+            ? "The meeting is still here because its notes folder could not be reached. Try again."
             : code === "meeting_cleanup_conflict"
-              ? "A note from this recording changed. Review its current contribution and preserve unrelated text before retrying deletion. The recording is still here."
-              : "Couldn’t confirm deletion. You can retry or cancel without losing your edits here."
+              ? "The meeting is still here because a note made from it has changed. Check that note, then try again."
+              : "The meeting was not deleted. Try again."
       };
       draw();
     }
@@ -331,8 +331,8 @@ export function recordScreen(ctx) {
     const t = ws.type;
     if (t.state === "denied") return "";
     if (t.state === "failed")
-      return `<p role="alert" class="jds-hint">Couldn’t load recording type. ${btn("Try again", "type-retry", { variant: "link" })}</p>`;
-    if (!t.data) return status("Loading recording type…");
+      return `<span role="alert" class="jds-hint jds-hint--error">The type could not be loaded. ${btn("Try again", "type-retry", { variant: "link" })}</span>`;
+    if (!t.data) return "";
     const types = t.data.configuration.types;
     const current = types.find((x) => x.id === t.data.metadata?.typeId);
     const name = current?.name ?? "Automatic";
@@ -352,29 +352,31 @@ export function recordScreen(ctx) {
       ws.menuOpen === "meeting-type",
       { chip: true }
     );
-    return `<div class="meetings-section"><div class="meetings-actions">${chip}${
+    return `${chip}${
       t.data.metadata?.side
-        ? `<span class="jds-badge jds-badge--neutral jds-badge--pill">${t.data.metadata.side === "personal" ? "Personal" : "Work"}</span>`
+        ? `<span class="jds-badge jds-badge--neutral">${t.data.metadata.side === "personal" ? "Personal" : "Work"}</span>`
         : ""
-    }${t.busy ? '<span role="status" class="jds-hint">Saving type…</span>' : ""}</div>${
-      t.failed ? alertHint("Couldn’t save the type. Review the current value and try again.") : ""
-    }</div>`;
+    }${t.busy ? '<span role="status" class="jds-hint">Saving</span>' : ""}${
+      t.failed
+        ? '<span role="alert" class="jds-hint jds-hint--error">The type was not saved.</span>'
+        : ""
+    }`;
   }
 
   function titleBlock() {
     const t = ws.title;
     const head = t.editing
       ? `<input id="meeting-title-input" aria-label="Meeting title" class="jds-input meetings-input" data-in="title" value="${esc(t.text)}" maxlength="240"${t.saving ? " disabled" : ""} />`
-      : `<div class="jds-section-head"><h1 class="jds-section-head__title"><button type="button" class="jds-rowbtn" id="meeting-title-edit" aria-label="Edit meeting title" data-act="title-edit">${esc(t.text)}</button></h1></div>`;
-    return `<div class="meetings-title">${head}${t.saving ? '<span class="jds-hint">Saving…</span>' : ""}${
+      : `<h1 class="meetings-head__title"><button type="button" class="jds-rowbtn" id="meeting-title-edit" aria-label="Edit meeting title" data-act="title-edit">${esc(t.text)}</button></h1>`;
+    return `${head}${
       t.error
-        ? `<p role="alert" class="jds-hint">${esc(t.error)} ${
+        ? `<p role="alert" class="jds-hint jds-hint--error">${esc(t.error)} ${
             t.conflict !== undefined
-              ? `<span>Current title: ${esc(t.conflict)}. </span>${btn("Keep my title", "title-keep", { variant: "link" })}${btn("Load current title", "title-load", { variant: "link" })}`
-              : btn("Retry title save", "title-retry", { variant: "link" })
+              ? `<span>It is now “${esc(t.conflict)}”. </span>${btn("Keep my title", "title-keep", { variant: "link" })}${btn("Use that title", "title-load", { variant: "link" })}`
+              : btn("Try again", "title-retry", { variant: "link" })
           }</p>`
         : ""
-    }</div>`;
+    }`;
   }
 
   function notesBlock() {
@@ -383,25 +385,28 @@ export function recordScreen(ctx) {
     const valid = !notesProblem(n.text);
     const line =
       n.phase === "saving"
-        ? "Saving…"
+        ? "Saving"
         : n.phase === "failed"
-          ? "Couldn’t save. Your edits are kept here."
+          ? "Not saved"
           : n.phase === "conflict"
-            ? "Notes changed elsewhere. Review the saved version."
+            ? "These notes changed somewhere else"
             : isDirty
               ? "Unsaved changes"
               : "Saved";
-    return `<section class="meetings-section" aria-label="Personal notes">${sectionHead("Notes")}
-${textarea("meeting-personal-notes", n.text, { label: "Notes", placeholder: "Add a note…", max: 64000, cls: "meetings-notes", model: "notes" })}
-<p class="jds-hint" id="meeting-notes-status" role="status"${!isDirty && n.phase === "idle" && !n.text ? " hidden" : ""}>${line}</p>
-${n.phase === "failed" ? btn("Retry save", "notes-retry", { variant: "link", disabled: !valid && !n.pending }) : ""}
-${!valid ? alertHint("Shorten these notes or remove unsupported characters before saving.") : ""}
+    return `<section class="meetings-section" aria-label="Personal notes">
+${textarea("meeting-personal-notes", n.text, { label: "Notes", placeholder: "Add a note", max: 64000, cls: "meetings-notes", model: "notes" })}
+<p class="jds-hint meetings-saved" id="meeting-notes-status" role="status"${!isDirty && n.phase === "idle" && !n.text ? " hidden" : ""}>${line}</p>
+${n.phase === "failed" ? btn("Try again", "notes-retry", { variant: "link", disabled: !valid && !n.pending }) : ""}
+${!valid ? alertHint("These notes are too long to save.") : ""}
 ${
   n.phase === "conflict"
-    ? `<div class="meetings-section">${n.loading ? hint("Loading current notes…") : ""}${n.loadFailed ? alertHint("Couldn’t load current notes. Your edits have not been replaced.") : ""}${
+    ? `<div class="meetings-section">${n.loadFailed ? alertHint("The saved notes could not be loaded.") : ""}${
         n.latest
-          ? `${field("meeting-current-notes", "Current saved notes", textarea("meeting-current-notes", n.latest.personalNotes, { rows: 6, readonly: true, model: "current-notes" }))}${btn("Keep my version", "notes-keep", { variant: "secondary" })}`
-          : btn("Load current notes", "notes-load", { variant: "secondary", disabled: n.loading })
+          ? `${field("meeting-current-notes", "Saved notes", textarea("meeting-current-notes", n.latest.personalNotes, { rows: 6, readonly: true, model: "current-notes" }))}${btn("Keep my version", "notes-keep", { variant: "secondary" })}`
+          : btn(n.loading ? "Loading" : "Show saved notes", "notes-load", {
+              variant: "secondary",
+              disabled: n.loading
+            })
       }</div>`
     : ""
 }</section>`;
@@ -409,7 +414,7 @@ ${
 
   function tabs(items) {
     const value = !ws.narrow && ws.tab === "transcript" ? "notes" : ws.tab;
-    return `<div class="jds-tabs__root"><div class="jds-tabs__list" role="tablist" aria-label="Meeting sections"${items.length < 2 ? " hidden" : ""}>${items
+    return `<div class="jds-tabs__root"><div class="jds-tabs__list" role="tablist" aria-label="Meeting sections">${items
       .map(
         (i) =>
           `<button type="button" class="jds-tabs__tab" id="meeting-review-tab-${i.value}" role="tab" aria-selected="${value === i.value}" aria-controls="meeting-review-panel-${i.value}" tabindex="${value === i.value ? 0 : -1}" data-act="tab" data-tab="${i.value}">${i.label}</button>`
@@ -417,23 +422,26 @@ ${
       .join("")}</div>${items
       .map(
         (i) =>
-          `<div class="jds-tabs__panel" id="meeting-review-panel-${i.value}"${items.length > 1 ? ` role="tabpanel" aria-labelledby="meeting-review-tab-${i.value}"` : ""}${value !== i.value ? " hidden" : ""}>${i.html}</div>`
+          `<div class="jds-tabs__panel" id="meeting-review-panel-${i.value}" role="tabpanel" aria-labelledby="meeting-review-tab-${i.value}"${value !== i.value ? " hidden" : ""}>${i.html}</div>`
       )
       .join("")}</div>`;
   }
 
   function dialog() {
     const m = ws.meeting;
-    return `<div class="jds-dialog-scrim" data-scrim="delete"><div class="jds-dialog meetings-dialog" role="dialog" aria-modal="true" aria-labelledby="meeting-delete-title" tabindex="-1"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title"><span id="meeting-delete-title">Delete this meeting?</span></div></div></div><div class="jds-dialog__body"><p>“${esc(m.title)}”, its personal notes, transcript revisions, generated versions, and meeting chat will be permanently deleted. This cannot be undone. Unsaved edits will be lost. Exact source-linked note contributions and unsupported recording memories are removed first. Accepted Tasks and independent saved vault copies remain.</p>${ws.del.error ? alertHint(esc(ws.del.error)) : ""}</div><div class="jds-dialog__foot">${btn("Cancel", "delete-cancel", { variant: "secondary", id: "delete-cancel", disabled: ws.del.busy })}${btn(ws.del.busy ? "Deleting…" : "Permanently delete meeting", "delete-confirm", { variant: "danger", disabled: ws.del.busy })}</div></div></div>`;
+    return `<div class="jds-dialog-scrim" data-scrim="delete"><div class="jds-dialog meetings-dialog" role="dialog" aria-modal="true" aria-labelledby="meeting-delete-title" tabindex="-1"><div class="jds-dialog__head"><div class="jds-dialog__heading"><div class="jds-dialog__title"><span id="meeting-delete-title">Delete this meeting?</span></div></div></div><div class="jds-dialog__body"><p>“${esc(m.title)}”, its notes, transcript, summaries and chat are deleted for good. Tasks you added and copies saved to your notes stay.</p>${ws.del.error ? alertHint(esc(ws.del.error)) : ""}</div><div class="jds-dialog__foot">${btn("Cancel", "delete-cancel", { variant: "quiet", id: "delete-cancel", disabled: ws.del.busy })}${btn(ws.del.busy ? "Deleting" : "Delete meeting", "delete-confirm", { variant: "danger", disabled: ws.del.busy })}</div></div></div>`;
   }
 
   function render() {
-    if (ws.phase === "loading") return status("Loading meeting…");
+    if (ws.phase === "loading") return load("Loading meeting");
     if (ws.phase !== "ready")
       return empty(
-        ws.phase === "notfound" ? "This meeting is unavailable" : "Couldn’t load this meeting",
+        ws.phase === "notfound"
+          ? "This meeting is no longer here"
+          : "This meeting could not be loaded",
         "",
-        `${btn("Try again", "record-retry")}${btn("Meetings", "back", { variant: "link" })}`
+        `${btn("Back to meetings", "back", { variant: "secondary" })}${ws.phase === "notfound" ? "" : btn("Try again", "record-retry")}`,
+        "alert"
       );
     const m = ws.meeting;
     const showTab = showSummary();
@@ -446,17 +454,17 @@ ${
     const menuNode = menu(
       "meeting-actions",
       "Meeting actions",
-      '<span aria-hidden="true">•••</span>',
+      '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
       [
         { act: "tool", data: 'data-tool="search"', label: "Search transcript" },
         {
           act: "tool",
           data: 'data-tool="rewrite"',
-          label: "Rewrite summary",
+          label: ws.outputs.data?.headVersion ? "Rewrite summary" : "Write summary",
           disabled: captureLive
         },
         { act: "tool", data: 'data-tool="versions"', label: "Earlier versions" },
-        { act: "tool", data: 'data-tool="vault"', label: "Save to vault" },
+        { act: "tool", data: 'data-tool="vault"', label: "Save to notes" },
         { act: "tool", data: 'data-tool="copy"', label: "Copy as Markdown" },
         {
           act: "tool",
@@ -467,13 +475,13 @@ ${
       ],
       ws.menuOpen === "meeting-actions"
     );
-    return `${ws.refreshFailed ? `<p role="status" class="jds-hint">Couldn’t refresh this meeting. ${btn("Try again", "record-refresh", { variant: "link" })}</p>` : ""}
+    return `${ws.refreshFailed ? `<p role="status" class="jds-hint">This meeting could not be refreshed. ${btn("Try again", "record-refresh", { variant: "link" })}</p>` : ""}
 <section class="meetings-section" aria-label="Meeting workspace">
-<header class="meetings-record-heading"><div>${btn("Meetings", "back", { variant: "link" })}</div><div class="meetings-actions meetings-record-tools">${menuNode}</div></header>
-${titleBlock()}
-${typeChip()}
-${panel ? panel.render() : ""}
-${m.title !== "Untitled meeting" ? hint(esc(meetingDate(m.createdAt))) : ""}
+${pageHead(
+  `${titleBlock()}<div class="meetings-meta"><span class="jds-hint">${esc(meetingDate(m.createdAt))}</span>${typeChip()}</div>`,
+  { back: "Meetings", action: panel ? panel.actions() : "", end: menuNode }
+)}
+${panel ? panel.notices() : ""}
 <div class="meetings-workspace">${ws.narrow ? "" : tPane}${tabs(items)}</div>
 ${showTab ? "" : `<div hidden>${summary.render()}</div>`}
 ${ws.showDelete ? dialog() : ""}
