@@ -6,11 +6,11 @@ import {
   emptyState,
   errorState,
   esc,
+  icons,
   loadingLine,
   masthead,
   note,
   sectionHead,
-  statTile,
   stepper
 } from "./html.mjs";
 import {
@@ -100,25 +100,32 @@ function balances(status) {
       const meta = a.stale
         ? `<div class="fnm-block fnm-block--tight fnm-end"><span>${esc(amountText)}</span><span class="jds-indicator jds-indicator--error"><span class="jds-indicator__dot"></span>${esc(asOfLabel(a.asOf))}</span></div>`
         : esc(amountText);
-      return `<div class="jds-index__row"><div class="jds-index__title">${esc(a.name)}</div><div class="jds-index__excerpt">${esc(excerpt)}</div><div class="jds-index__meta">${meta}</div></div>`;
+      return `<li><div class="jds-rows__main"><span class="jds-rows__title">${esc(a.name)}</span><span class="jds-rows__detail">${esc(excerpt)}</span></div><span class="jds-rows__figure">${meta}</span></li>`;
     })
     .join("");
-  return `<div class="jds-index jds-index--facts">${rows}</div>`;
+  return `<ul class="jds-rows">${rows}</ul>`;
 }
+
+const attentionRow = (text, act) =>
+  `<li><button type="button" class="jds-rows__main" data-act="${act}"><span class="jds-rows__title">${esc(text)}</span>${icons.next()}</button></li>`;
 
 function needsYou(status, groups) {
   const over = overspent(groups);
-  const tiles = [];
-  if (status.needsLookCount > 0)
-    tiles.push(
-      statTile({ label: "Needs a look", value: String(status.needsLookCount), act: "go-look" })
+  const count = status.needsLookCount;
+  const rows = [];
+  if (count > 0)
+    rows.push(
+      attentionRow(`${count} transaction${count === 1 ? " needs" : "s need"} a look`, "go-look")
     );
   if (over.length > 0)
-    tiles.push(
-      statTile({ label: "Overspent", value: String(over.length), act: "go-overspent", warn: true })
+    rows.push(
+      attentionRow(
+        `${over.length} ${over.length === 1 ? "category is" : "categories are"} overspent`,
+        "go-overspent"
+      )
     );
-  return tiles.length
-    ? `<section class="fnm-block fnm-block--tight">${sectionHead("Needs you")}<div class="fnm-stat-pair">${tiles.join("")}</div></section>`
+  return rows.length
+    ? `<section class="fnm-block fnm-block--tight">${sectionHead("Needs you")}<ul class="jds-rows">${rows.join("")}</ul></section>`
     : "";
 }
 
@@ -155,34 +162,27 @@ function setup(status, s) {
     )
     .join("");
   const legacy = (status.legacyMonths ?? []).length;
-  return `<section class="fnm-block fnm-budget-setup" aria-label="Budget currency setup"><p class="jds-hint">You can't change the budget currency later.</p>${
-    (status.accountCurrencies ?? []).length
-      ? `<p>Account currencies: ${esc(status.accountCurrencies.join(", "))}</p>`
-      : ""
-  }<label class="fnm-block fnm-block--tight">Budget currency<select class="jds-select" aria-label="Budget currency" data-currency><option value="">Choose a currency</option>${options}</select></label>${
+  return `<section class="fnm-budget-setup" aria-label="Budget currency setup">${sectionHead("Budget currency")}<div class="fnm-budget-setup__row"><label class="jds-field"><span class="jds-sr-only">Budget currency</span><select class="jds-select" aria-label="Budget currency" data-currency><option value="">Choose a currency</option>${options}</select></label>${button(s.busy ? "Saving" : "Set currency", { act: "set-currency", variant: "primary", size: "md", disabled: !s.currency || s.busy })}</div><p class="jds-hint">You can't change this later.</p>${
     legacy
       ? note(
           "pull",
           `You have assignments in ${legacy} ${legacy === 1 ? "month" : "months"} from before currency setup. Their amounts stay unchanged.`
         )
       : ""
-  }${s.setupMessage ? `<p role="status">${esc(s.setupMessage)}</p>` : ""}<div class="fnm-inline">${button(s.busy ? "Saving…" : "Set currency", { act: "set-currency", variant: "primary", size: "md", disabled: !s.currency || s.busy })}${button("Refresh", { act: "refresh", size: "md" })}</div></section>`;
+  }${s.setupMessage ? `<p role="status">${esc(s.setupMessage)}</p>` : ""}</section>`;
 }
 
 export function heroHtml(s) {
   const status = s.status;
-  const setupMode = status?.setupRequired === true;
   const unavailable =
     !status || status.readyToAssignCents === null || status.readyToAssignCents === undefined;
-  const title = setupMode
-    ? "Choose a currency"
-    : unavailable
-      ? status?.readyUnavailable
-        ? "Unavailable"
-        : "$––.––"
-      : money(status.readyToAssignCents, status.isoCurrency);
+  const title = unavailable
+    ? status?.readyUnavailable
+      ? "Unavailable"
+      : "$––.––"
+    : money(status.readyToAssignCents, status.isoCurrency);
   return masthead({
-    eyebrowText: setupMode ? "Your budget" : "Ready to assign",
+    eyebrowText: "Ready to assign",
     title: esc(title),
     aside: stepper({ label: monthLabel(s.month), prev: "month-prev", next: "month-next" })
   });
@@ -191,9 +191,12 @@ export function heroHtml(s) {
 export function budgetView(s) {
   const status = s.status;
   if (s.error && !status)
-    return errorState("Your budget didn't load.", button("Try again", { act: "refresh" }));
+    return errorState(
+      "Your budget could not be loaded",
+      button("Try again", { act: "refresh", size: "md" })
+    );
   if (!status) return `${heroHtml(s)}${loadingLine("Loading budget")}`;
-  if (status.setupRequired) return `${heroHtml(s)}${setup(status, s)}`;
+  if (status.setupRequired) return setup(status, s);
   if (status.cardLedgerReviewRequired)
     return `${heroHtml(s)}${note("practical", "Card payments need a review in the assistant before this month can be budgeted.")}`;
   if (status.hasBank === false)
@@ -210,7 +213,7 @@ export function budgetView(s) {
       : "";
   const rail = `<aside class="fnm-rail">${needsYou(status, groups)}<section class="fnm-block fnm-block--tight">${sectionHead("Balances")}${balances(status)}</section></aside>`;
   const phoneTop = needsYou(status, groups);
-  return `<div class="fnm-hero">${heroHtml(s)}</div>${stale}${notes(status)}${s.message ? `<p role="status" class="jds-hint">${esc(s.message)}</p>` : ""}<div class="fnm-page"><div class="fnm-block"><div class="fnm-phone-only">${phoneTop}</div><div class="fnm-block fnm-desktop-only" data-lines="desktop">${body(desktopGroup)}</div><div class="fnm-block fnm-phone-only" data-lines="phone">${body(phoneGroup)}</div>${empty}${dirty ? `<p class="jds-hint">${button("Discard typed amounts", { act: "discard-drafts" })}</p>` : ""}</div><div class="fnm-desktop-only">${rail}</div></div><details class="fnm-phone-only"><summary>Budget accounts</summary>${balances(status)}</details>`;
+  return `${heroHtml(s)}${stale}${notes(status)}${s.message ? `<p role="status" class="jds-hint">${esc(s.message)}</p>` : ""}<div class="fnm-page"><div class="fnm-block"><div class="fnm-phone-only">${phoneTop}</div><div class="fnm-block fnm-desktop-only" data-lines="desktop">${body(desktopGroup)}</div><div class="fnm-block fnm-phone-only" data-lines="phone">${body(phoneGroup)}</div>${empty}${dirty ? `<p class="jds-hint">${button("Discard typed amounts", { act: "discard-drafts" })}</p>` : ""}</div><div class="fnm-desktop-only">${rail}</div></div><details class="fnm-phone-only jds-details"><summary>Budget accounts</summary>${balances(status)}</details>`;
 }
 
 export { shiftMonth };

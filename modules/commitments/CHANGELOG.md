@@ -1,9 +1,14 @@
 # Commitments package
 
-## 0.1.4
+## 0.1.5
 
 - An email suggestion closes when the conversation is checked again after you reply, or when nothing is owed any more. Suggestions you accepted or rejected stay as you left them.
 - Text read while the model could not be reached is read again on the next run.
+
+## 0.1.4
+
+- The screens follow the theme and the light or dark mode chosen in Settings.
+- Suggestions on Today use the shared rows, loading and error shapes.
 
 ## 0.1.3
 

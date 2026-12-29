@@ -26,21 +26,21 @@ const data = (over = {}) => ({
 
 test("main screen shows the switch, Kept and Delete", () => {
   const html = screen(data(), ui());
-  assert.ok(html.includes("On · 1 Mac"));
+  assert.ok(html.includes("1 Mac linked"));
   assert.ok(html.includes("3 days") && html.includes("2.0 KB") && html.includes("Last received"));
   assert.ok(html.includes('aria-label="Recording" checked'));
-  for (const label of ["Last hour", "Today", "Choose a day…", "Everything…"]) {
+  for (const label of ["Last hour", "Today", "Another day", "Delete everything"]) {
     assert.ok(html.includes(label), label);
   }
 });
 
 test("paused state, empty states and storage off", () => {
-  assert.ok(screen(data({ paused: true }), ui()).includes("Paused from Moss"));
+  assert.ok(screen(data({ paused: true }), ui()).includes("Paused, 1 Mac linked"));
   assert.ok(screen(data({ macs: 0, days: 0, bytes: 0 }), ui()).includes("No Mac is linked"));
   const off = screen(data({ storage: "off", days: 0, bytes: 0 }), ui());
-  assert.ok(off.includes("storage isn&#39;t available") && !off.includes("Delete recent history"));
+  assert.ok(off.includes("Backtrack is not available") && !off.includes("Recent"));
   const offKept = screen(data({ storage: "off" }), ui());
-  assert.ok(offKept.includes("Delete recent history"));
+  assert.ok(offKept.includes("Recent"));
 });
 
 test("the last hour is one hour and days count back from the account's today", () => {
@@ -61,7 +61,7 @@ test("by-day deleting is off while the time zone loads and explains a failure", 
   );
   assert.ok(/data-act="hour"(?! disabled)/.test(loading));
   const failed = screen(data(), ui({ tz: { state: "failed", timezone: null, date: null } }));
-  assert.ok(failed.includes("Could not load your time zone, so deleting by day is off."));
+  assert.ok(failed.includes("ime zone could not be loaded"));
   assert.ok(failed.includes('data-act="retry-tz"'));
 });
 

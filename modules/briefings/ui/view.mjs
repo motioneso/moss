@@ -1,4 +1,5 @@
 /** Pure helpers for the Briefings screens. No DOM, so they run under `node --test`. */
+import { clockOptions } from "./guest-bridge.mjs";
 
 export const MORNING_NEWS_TOOL = "news.topHeadlinesToday";
 export const MORNING_SPORTS_TOOL = "sports.followedFactsToday";
@@ -74,14 +75,6 @@ export function sourceLabels(toolNames) {
     if (prefix) labels.add(MODULE_LABEL[prefix] ?? prefix[0].toUpperCase() + prefix.slice(1));
   }
   return [...labels].sort((a, b) => a.localeCompare(b));
-}
-
-export function sourceListDescription(labels) {
-  if (labels.length === 0) {
-    return "No read-only sources configured yet. Briefings need at least one.";
-  }
-  const headline = `${labels.length} read-only source${labels.length === 1 ? "" : "s"} available for scheduled synthesis`;
-  return `${headline}: ${labels.join(", ")}.`;
 }
 
 // ---- Report text ----
@@ -269,15 +262,11 @@ export function sameLocalDay(a, b) {
 }
 
 export function timeText(iso, locale) {
-  return new Date(iso).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(locale, clockOptions());
 }
 
 export function monthDay(iso, locale) {
   return new Date(iso).toLocaleDateString(locale, { month: "long", day: "numeric" });
-}
-
-export function preparedAt(iso, locale) {
-  return `Prepared at ${timeText(iso, locale)}`;
 }
 
 export function receivedLabel(iso, now, locale) {
@@ -308,9 +297,9 @@ export function actionMeta(row, now, locale) {
     : null;
   const back =
     row.resurfaceReason === "due_tomorrow"
-      ? "Back — due tomorrow"
+      ? "Back, due tomorrow"
       : row.resurfaceReason === "relevant_context"
-        ? "Back — related to active work"
+        ? "Back, related to active work"
         : null;
   return [row.sourceLabel, due, `Updated ${updatedAge(row.computedAt, now)}`, back]
     .filter((part) => part !== null)

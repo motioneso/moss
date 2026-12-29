@@ -2,10 +2,11 @@
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_module_ui::{Button, ButtonSize, ButtonVariant, EmptyState, Masthead, Segmented};
+use moss_module_ui::{Button, ButtonSize, ButtonVariant, EmptyState, Segmented};
 use serde::Deserialize;
 
-use crate::you_settings::PaneHead;
+use crate::dates::moment;
+use crate::pane_head::{LoadFailed, PaneHead, SectionWait};
 
 /// Release-note dates shown before "Show older".
 const RECENT_GROUPS: usize = 4;
@@ -56,24 +57,6 @@ struct Notes {
     groups: Vec<NoteGroup>,
 }
 
-/// A short local date and time, or an empty string when the stamp does not parse.
-fn when(stamp: &str) -> String {
-    let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(stamp));
-    if date.get_time().is_nan() {
-        return String::new();
-    }
-    let options = js_sys::Object::new();
-    for (key, value) in [
-        ("month", "short"),
-        ("day", "numeric"),
-        ("hour", "numeric"),
-        ("minute", "2-digit"),
-    ] {
-        let _ = js_sys::Reflect::set(&options, &key.into(), &value.into());
-    }
-    date.to_locale_string("default", &options).into()
-}
-
 fn seconds(ms: i32) -> String {
     if ms < 1000 {
         format!("{ms} ms")
@@ -83,12 +66,9 @@ fn seconds(ms: i32) -> String {
 }
 
 fn call_meta(call: &Call) -> String {
-    let mut parts = vec![when(&call.at), call.model.clone()];
+    let mut parts = vec![moment(&call.at), call.model.clone()];
     if let Some(ms) = call.duration_ms {
         parts.push(seconds(ms));
-    }
-    if call.failed {
-        parts.push("Failed".into());
     }
     parts.retain(|p| !p.is_empty());
     parts.join(" · ")
@@ -115,9 +95,9 @@ pub fn ActivityPane() -> impl IntoView {
     view! {
         <div class="catalog-page you-pane">
         <PaneHead title="Activity" />
-        <section class="you-section" aria-labelledby="you-activity">
-            <div class="you-section__head">
-                <h2 id="you-activity" class="you-section__title">"Model calls"</h2>
+        <section class="jds-setting-section" aria-labelledby="you-activity">
+            <div class="jds-setting-section__head">
+                <h2 id="you-activity" class="jds-setting-section__title">"Model calls"</h2>
                 <Segmented aria_label="Show" value=Signal::from(show)
                     options=vec![
                         ("all".into(), "All".into()),
@@ -127,20 +107,23 @@ pub fn ActivityPane() -> impl IntoView {
                     on_change=Callback::new(move |next| show.set(next)) />
             </div>
             {move || match calls.get() {
-                None => ().into_any(),
-                Some(Err(message)) => view! { <p class="form-error" role="status">{message}</p> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading activity"</p> }.into_any(),
+                Some(Err(_)) => view! { <SectionWait what="activity" failed=true /> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
-                    <EmptyState title="No model calls yet" />
+                    <p class="jds-hint">"No model calls yet"</p>
                 }.into_any(),
                 Some(Ok(list)) => view! {
-                    <ul class="you-items">
+                    <ul class="jds-rows">
                         {list.into_iter().map(|call| {
                             let meta = call_meta(&call);
                             view! {
-                                <li class="you-item" data-id=call.id>
-                                    <div class="you-item__main">
-                                        <span class="you-item__name">{call.label}</span>
-                                        <span class="you-item__meta">{meta}</span>
+                                <li data-id=call.id>
+                                    <div class="jds-rows__main">
+                                        <span class="jds-rows__title">{call.label}</span>
+                                        <span class="jds-rows__detail">
+                                            {meta}
+                                            {call.failed.then(|| view! { " · " <span class="you-failed">"Failed"</span> })}
+                                        </span>
                                     </div>
                                 </li>
                             }
@@ -168,8 +151,8 @@ pub fn WhatsNewPane() -> impl IntoView {
         <div class="catalog-page you-pane">
         <PaneHead title="What's new" />
         {move || match notes.get() {
-            None => ().into_any(),
-            Some(Err(message)) => view! { <p class="form-error" role="status">{message}</p> }.into_any(),
+            None => view! { <p class="jds-load" role="status">"Loading release notes"</p> }.into_any(),
+            Some(Err(_)) => view! { <LoadFailed message="Release notes could not be loaded" /> }.into_any(),
             Some(Ok(notes)) if notes.groups.is_empty() => view! {
                 <EmptyState title="No release notes yet" />
             }.into_any(),
@@ -181,16 +164,16 @@ pub fn WhatsNewPane() -> impl IntoView {
                     let id = format!("whatsnew-{}", group.date);
                     let labelled_by = id.clone();
                     view! {
-                        <section class="you-section" aria-labelledby=labelled_by>
-                            <div class="you-section__head">
-                                <h2 id=id class="you-section__title">{group.label}</h2>
+                        <section class="jds-setting-section" aria-labelledby=labelled_by>
+                            <div class="jds-setting-section__head">
+                                <h2 id=id class="jds-setting-section__title">{crate::dates::day(&format!("{}T00:00:00", group.date))}</h2>
                             </div>
-                            <ul class="you-items">
+                            <ul class="jds-rows">
                                 {group.items.into_iter().map(|note| view! {
-                                    <li class="you-item">
-                                        <div class="you-item__main">
-                                            <span class="you-item__name">{note.title}</span>
-                                            <span class="you-item__meta">{note.category}</span>
+                                    <li>
+                                        <div class="jds-rows__main">
+                                            <span class="jds-rows__title">{note.title}</span>
+                                            <span class="jds-rows__detail">{note.category}</span>
                                         </div>
                                     </li>
                                 }).collect_view()}
@@ -201,10 +184,12 @@ pub fn WhatsNewPane() -> impl IntoView {
                 view! {
                     {groups}
                     <Show when=move || has_older && !older.get()>
-                        <Button variant=ButtonVariant::Quiet size=ButtonSize::Small
-                            on_click=Callback::new(move |_| older.set(true))>
-                            "Show older"
-                        </Button>
+                        <div class="jds-more">
+                            <Button variant=ButtonVariant::Secondary size=ButtonSize::Small
+                                on_click=Callback::new(move |_| older.set(true))>
+                                "Show older"
+                            </Button>
+                        </div>
                     </Show>
                 }.into_any()
             }
@@ -221,7 +206,7 @@ pub fn ServerLogPane() -> impl IntoView {
             .await
             .map(|e| e.items)
             .map_err(|error| {
-                if error.ends_with("answered 403") {
+                if error.contains("(403)") {
                     "Only administrators can see the server log.".to_string()
                 } else {
                     "The server log could not be loaded.".to_string()
@@ -232,24 +217,24 @@ pub fn ServerLogPane() -> impl IntoView {
 
     view! {
         <div class="catalog-page you-pane">
-        <Masthead title="Server log" compact=true eyebrow="Settings / This server" />
-        <section class="you-section" aria-labelledby="server-log">
-            <div class="you-section__head">
-                <h2 id="server-log" class="you-section__title">"Recent"</h2>
+        <PaneHead title="Server log" />
+        <section class="jds-setting-section" aria-labelledby="server-log">
+            <div class="jds-setting-section__head">
+                <h2 id="server-log" class="jds-setting-section__title">"Recent"</h2>
             </div>
             {move || match events.get() {
-                None => ().into_any(),
-                Some(Err(message)) => view! { <p class="form-error" role="status">{message}</p> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading the server log"</p> }.into_any(),
+                Some(Err(_)) => view! { <SectionWait what="the server log" failed=true /> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
-                    <EmptyState title="Nothing logged yet" />
+                    <p class="jds-hint">"Nothing logged yet"</p>
                 }.into_any(),
                 Some(Ok(list)) => view! {
-                    <ul class="you-items">
+                    <ul class="jds-rows">
                         {list.into_iter().map(|event| view! {
-                            <li class="you-item" data-id=event.id>
-                                <div class="you-item__main">
-                                    <span class="you-item__name">{event.text}</span>
-                                    <span class="you-item__meta">{when(&event.at)}</span>
+                            <li data-id=event.id>
+                                <div class="jds-rows__main">
+                                    <span class="jds-rows__title">{event.text}</span>
+                                    <span class="jds-rows__detail">{moment(&event.at)}</span>
                                 </div>
                             </li>
                         }).collect_view()}
