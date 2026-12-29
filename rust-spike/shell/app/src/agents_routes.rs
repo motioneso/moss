@@ -1043,7 +1043,9 @@ mod tests {
     use crate::agents_backend::BackendConnector;
     use axum::body::to_bytes;
     use moss_agent_backend::fake::FakeBackend;
-    use moss_agent_backend::{AgentBackend, ChatKey, Machine, Space, SpaceId, Task};
+    use moss_agent_backend::{
+        AgentBackend, ChatKey, CoordinatorStatus, Machine, Space, SpaceId, Task,
+    };
     use safety_core::db::RuntimeRole;
     use tokio_postgres::NoTls;
 
@@ -1077,6 +1079,8 @@ mod tests {
                 coordinator: Some(ChatKey("p:alpha".into())),
                 folder: Some(PathBuf::from("/tmp/alpha")),
                 coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
             }],
             tasks: vec![Task {
                 reference: "AL-1".into(),

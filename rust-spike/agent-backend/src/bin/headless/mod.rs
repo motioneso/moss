@@ -1,6 +1,7 @@
 //! `headless`: runs each daily-work action against a scratch space while no Herdr window is open,
-//! reading every result back with a second call. Report text is this file's own words and task
-//! refs only, so it never carries messages, tokens, paths or service errors.
+//! through the version 2 `AgentBackend` seam, reading every result back with a second call. Report
+//! text is this file's own words and task refs only, so it never carries messages, tokens, paths
+//! or service errors.
 
 mod cases;
 mod live;
@@ -8,8 +9,10 @@ mod live;
 mod tests;
 
 use async_trait::async_trait;
+use moss_agent_backend::{AgentBackend, BackendError, Chat, ChatKey, OwnerId};
 use serde_json::{json, Value};
 use std::any::Any;
+use std::path::Path;
 use std::time::Duration;
 
 /// Cases the person agreed to leave out. Named in every report.
@@ -25,23 +28,26 @@ pub const ESSENTIAL: &[&str] = &[
 ];
 
 pub const CASES: &[(&str, &str)] = &[
-    ("new-task", "task-add"),
-    ("edit-note", "task-edit, task-note"),
-    ("hold-release", "task-hold"),
-    ("reorder", "task-move"),
-    ("start-coordinator", "send"),
-    ("task-starts", "send"),
-    ("held-message", "send"),
+    ("new-task", "task_add"),
+    ("edit-note", "task_mutate(Edit, Note)"),
+    ("hold-release", "task_mutate(Hold, Release)"),
+    ("reorder", "task_mutate(Move)"),
+    ("start-coordinator", "send_with_options"),
+    ("task-starts", "send_with_options"),
+    ("held-message", "send_with_options(hold)"),
     ("stop", "stop"),
-    ("answer-question", "answer"),
-    ("answer-permission", "answer"),
-    ("comment", "task-comment"),
+    ("answer-question", "answer_ask"),
+    ("answer-permission", "answer_ask"),
+    ("comment", "task_mutate(Comment)"),
     ("accept", "accept"),
-    ("send-back", "task-reject"),
-    ("resume", "task-resume"),
-    ("proof", "evidence, artifact read, artifact-say"),
-    ("autopilot", "mode"),
-    ("close", "close"),
+    ("send-back", "task_mutate(SendBack)"),
+    ("resume", "task_mutate(Resume)"),
+    (
+        "proof",
+        "task_evidence, artifact_get, artifact_file, artifact_reply",
+    ),
+    ("autopilot", "set_autopilot"),
+    ("close", "task_mutate(Close)"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,18 +68,20 @@ impl Window {
     }
 }
 
-/// Everything the run touches, so the controls can stand in a fake.
+/// Everything the run touches: the v2 `AgentBackend` seam plus the probe-only precondition checks.
 #[async_trait]
 pub trait Svc: Send + Sync {
-    async fn action(&self, body: Value) -> Result<Value, ()>;
+    fn backend(&self) -> &dyn AgentBackend;
+    fn owner(&self) -> OwnerId;
+    /// A fresh chat read through `AgentBackend::chat`.
+    async fn fresh_chat(&self, key: &ChatKey) -> Result<Chat, BackendError> {
+        self.backend().chat(&self.owner(), key).await
+    }
     async fn health(&self) -> Result<Value, ()>;
-    async fn snapshot(&self) -> Result<Value, ()>;
-    async fn chat(&self, key: &str) -> Result<Value, ()>;
     /// Whether the artifact was published by an agent of a task kept in `folder`.
-    async fn kept_in(&self, artifact: &str, folder: &str) -> Result<bool, ()>;
+    async fn kept_in(&self, artifact: &str, folder: &Path) -> Result<bool, ()>;
     /// Keeps `key`'s chat watched for as long as the returned value lives.
     async fn watch(&self, key: &str) -> Result<Box<dyn Any + Send>, ()>;
-    async fn get(&self, path: &str) -> Result<(u16, Vec<u8>), ()>;
     async fn window(&self) -> Window;
 }
 

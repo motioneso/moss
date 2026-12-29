@@ -2,12 +2,13 @@
 
 pub mod actions;
 pub mod chat;
+pub mod recipe;
 pub mod snapshot;
 pub(crate) mod socket;
 
 use crate::*;
 use actions::Actions;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -19,6 +20,15 @@ pub const WATCH_LIMIT: usize = 40;
 /// The service major version this adapter was built against.
 pub const SUPPORTED_MAJOR: &str = "3";
 const PRIORITY_KEEP: usize = 10;
+
+fn url_encode_component(raw: &str) -> String {
+    raw.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
 
 /// The bearer token. Held in memory only; never printed.
 #[derive(Clone)]
@@ -225,10 +235,7 @@ impl HerdrService {
         let svc = HerdrService {
             owner,
             shared,
-            actions: Arc::new(actions::HttpActions {
-                port: cfg.port,
-                token,
-            }),
+            actions: Arc::new(actions::HttpActions::new(cfg.port, token)),
             want: Mutex::new(Want::default()),
             want_tx,
             tx,
@@ -351,6 +358,29 @@ impl HerdrService {
             },
         }
     }
+
+    fn snapshot_overview(&self) -> Result<(Overview, Option<String>), BackendError> {
+        let sh = self.shared.lock().unwrap();
+        let snap = sh.snapshot.as_ref().ok_or(BackendError::Down)?;
+        let local = snapshot::local_machine(snap);
+        let ov = snapshot::parse_snapshot(snap, &sh.home)?;
+        Ok((ov, local))
+    }
+
+    fn artifact_query(&self, id: &str, version: u32) -> Result<String, BackendError> {
+        let (ov, _) = self.snapshot_overview()?;
+        let art = ov
+            .artifacts
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or(BackendError::NotFound)?;
+        let mut q = format!("v={version}");
+        if let Some(m) = art.machine.as_deref().filter(|m| !m.is_empty()) {
+            q.push_str("&on=");
+            q.push_str(&url_encode_component(m));
+        }
+        Ok(q)
+    }
 }
 
 #[async_trait::async_trait]
@@ -361,9 +391,8 @@ impl AgentBackend for HerdrService {
 
     async fn overview(&self, owner: &OwnerId) -> Result<Overview, BackendError> {
         self.check(owner)?;
-        let sh = self.shared.lock().unwrap();
-        let snap = sh.snapshot.as_ref().ok_or(BackendError::Down)?;
-        snapshot::parse_snapshot(snap, &sh.home)
+        let (ov, _) = self.snapshot_overview()?;
+        Ok(ov)
     }
 
     async fn chat(&self, owner: &OwnerId, key: &ChatKey) -> Result<Chat, BackendError> {
@@ -411,12 +440,7 @@ impl AgentBackend for HerdrService {
     }
 
     async fn send(&self, owner: &OwnerId, key: &ChatKey, text: &str) -> Result<(), BackendError> {
-        self.check(owner)?;
-        if !self.shared.lock().unwrap().known_chat(&key.0) {
-            return Err(BackendError::NotFound);
-        }
-        self.actions
-            .action(serde_json::json!({ "type": "send", "chat": key.0, "text": text }))
+        self.send_with_options(owner, key, text, SendOptions { hold: false })
             .await
             .map(|_| ())
     }
@@ -436,9 +460,437 @@ impl AgentBackend for HerdrService {
             }
             Some(_) => {}
         }
-        let mut body = serde_json::json!({ "type": "accept", "task": task });
+        let mut body = json!({ "type": "accept", "task": task });
         if let Some(c) = comment {
             body["comment"] = c.into();
+        }
+        self.actions.action(body).await.map(|_| ())
+    }
+
+    async fn task_show(&self, owner: &OwnerId, task: &str) -> Result<TaskDetail, BackendError> {
+        self.check(owner)?;
+        let (ov, _) = self.snapshot_overview()?;
+        let mut found = ov
+            .tasks
+            .into_iter()
+            .find(|t| t.reference == task)
+            .ok_or(BackendError::NotFound)?;
+        let v = self
+            .actions
+            .action(json!({ "type": "task-show", "task": task }))
+            .await?;
+        if let Some(title) = v
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+        {
+            found.title = title.to_string();
+        }
+        let brief = v
+            .get("prompt")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let held = v.get("held").and_then(Value::as_bool).unwrap_or(false);
+        let notes = v
+            .get("notes")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .map(|n| TaskNote {
+                        at: n.get("at").and_then(snapshot::time_ms),
+                        author: n.get("by").and_then(Value::as_str).map(String::from),
+                        text: n
+                            .get("text")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(TaskDetail {
+            task: found,
+            brief,
+            held,
+            notes,
+        })
+    }
+
+    async fn task_add(
+        &self,
+        owner: &OwnerId,
+        space: &SpaceId,
+        new: NewTask,
+    ) -> Result<String, BackendError> {
+        self.check(owner)?;
+        if new.title.trim().is_empty() {
+            return Err(BackendError::Refused("task title is required".into()));
+        }
+        if new.title.chars().count() > MAX_TITLE_CHARS {
+            return Err(BackendError::Refused(format!(
+                "task title must be at most {MAX_TITLE_CHARS} characters"
+            )));
+        }
+        if new.brief.chars().count() > MAX_TEXT_CHARS {
+            return Err(BackendError::Refused(format!(
+                "task brief must be at most {MAX_TEXT_CHARS} characters"
+            )));
+        }
+        let (ov, _) = self.snapshot_overview()?;
+        if !ov.spaces.iter().any(|s| s.id == *space) {
+            return Err(BackendError::NotFound);
+        }
+        let v = self
+            .actions
+            .action(json!({
+                "type": "task-add",
+                "place": space.0,
+                "title": new.title,
+                "prompt": new.brief,
+            }))
+            .await?;
+        let raw_ref = v
+            .get("ref")
+            .and_then(Value::as_str)
+            .filter(|r| !r.is_empty())
+            .ok_or(BackendError::Uncertain)?;
+        if let Some((machine, _)) = space.0.split_once('/') {
+            if !raw_ref.contains(':') {
+                return Ok(format!("{machine}:{raw_ref}"));
+            }
+        }
+        Ok(raw_ref.to_string())
+    }
+
+    async fn task_mutate(
+        &self,
+        owner: &OwnerId,
+        task: &str,
+        change: TaskChange,
+    ) -> Result<(), BackendError> {
+        self.check(owner)?;
+        let (ov, _) = self.snapshot_overview()?;
+        let found = ov
+            .tasks
+            .iter()
+            .find(|t| t.reference == task)
+            .ok_or(BackendError::NotFound)?;
+        let body = match change {
+            TaskChange::Hold => json!({ "type": "task-hold", "task": task, "on": true }),
+            TaskChange::Release => json!({ "type": "task-hold", "task": task, "on": false }),
+            TaskChange::Move(pos) => {
+                if found.status != Status::ToDo {
+                    return Err(BackendError::Refused(
+                        "only To do tasks can be reordered".into(),
+                    ));
+                }
+                let to = match pos {
+                    Position::First => json!("first"),
+                    Position::Last => json!("last"),
+                    Position::Place(n) => {
+                        if n == 0 {
+                            return Err(BackendError::Refused("place must be at least 1".into()));
+                        }
+                        json!(n)
+                    }
+                };
+                json!({ "type": "task-move", "task": task, "to": to })
+            }
+            TaskChange::Comment(text) => {
+                if found.status != Status::Ready {
+                    return Err(BackendError::Refused(
+                        "only Ready tasks can be commented on".into(),
+                    ));
+                }
+                if text.trim().is_empty() {
+                    return Err(BackendError::Refused("comment text is required".into()));
+                }
+                if text.chars().count() > MAX_TEXT_CHARS {
+                    return Err(BackendError::Refused(format!(
+                        "comment must be at most {MAX_TEXT_CHARS} characters"
+                    )));
+                }
+                json!({ "type": "task-comment", "task": task, "text": text })
+            }
+            TaskChange::Note(text) => {
+                if text.trim().is_empty() {
+                    return Err(BackendError::Refused("note text is required".into()));
+                }
+                if text.chars().count() > MAX_NOTE_CHARS {
+                    return Err(BackendError::Refused(format!(
+                        "note must be at most {MAX_NOTE_CHARS} characters"
+                    )));
+                }
+                json!({ "type": "task-note", "task": task, "text": text })
+            }
+            TaskChange::SendBack(text) => {
+                if found.status != Status::Ready {
+                    return Err(BackendError::Refused(
+                        "only Ready tasks can be sent back".into(),
+                    ));
+                }
+                if text.chars().count() > MAX_TEXT_CHARS {
+                    return Err(BackendError::Refused(format!(
+                        "send-back text must be at most {MAX_TEXT_CHARS} characters"
+                    )));
+                }
+                json!({ "type": "task-reject", "task": task, "text": text })
+            }
+            TaskChange::Edit(brief) => {
+                if brief.trim().is_empty() {
+                    return Err(BackendError::Refused("task brief is required".into()));
+                }
+                if brief.chars().count() > MAX_TEXT_CHARS {
+                    return Err(BackendError::Refused(format!(
+                        "task brief must be at most {MAX_TEXT_CHARS} characters"
+                    )));
+                }
+                json!({ "type": "task-edit", "task": task, "text": brief })
+            }
+            TaskChange::Resume => {
+                json!({ "type": "task-resume", "chat": format!("{task}/worker") })
+            }
+            TaskChange::Close => {
+                json!({ "type": "close", "chat": format!("{task}/worker") })
+            }
+        };
+        self.actions.action(body).await.map(|_| ())
+    }
+
+    async fn task_evidence(
+        &self,
+        owner: &OwnerId,
+        task: &str,
+    ) -> Result<TaskEvidence, BackendError> {
+        self.check(owner)?;
+        let (ov, _) = self.snapshot_overview()?;
+        if !ov.tasks.iter().any(|t| t.reference == task) {
+            return Err(BackendError::NotFound);
+        }
+        let v = self
+            .actions
+            .action(json!({ "type": "evidence", "task": task }))
+            .await?;
+        let ev = v.get("evidence").unwrap_or(&v);
+        // Only summary, details, and proof artifact id cross the seam; folder paths and agent
+        // command lines are dropped here.
+        let summary = ev
+            .get("summary")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let details = ev
+            .get("details")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let proof = ev
+            .get("proof")
+            .and_then(|p| p.as_str().or_else(|| p.get("id").and_then(Value::as_str)))
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        Ok(TaskEvidence {
+            summary,
+            details,
+            proof,
+        })
+    }
+
+    async fn stop(&self, owner: &OwnerId, chat: &ChatKey) -> Result<(), BackendError> {
+        self.check(owner)?;
+        if !self.shared.lock().unwrap().known_chat(&chat.0) {
+            return Err(BackendError::NotFound);
+        }
+        self.actions
+            .action(json!({ "type": "stop", "chat": chat.0 }))
+            .await
+            .map(|_| ())
+    }
+
+    async fn send_with_options(
+        &self,
+        owner: &OwnerId,
+        chat: &ChatKey,
+        text: &str,
+        options: SendOptions,
+    ) -> Result<SendOutcome, BackendError> {
+        self.check(owner)?;
+        if !self.shared.lock().unwrap().known_chat(&chat.0) {
+            return Err(BackendError::NotFound);
+        }
+        let mut body = json!({ "type": "send", "chat": chat.0, "text": text });
+        if options.hold {
+            body["hold"] = json!(true);
+        }
+        let v = self.actions.action(body).await?;
+        if v.get("waiting").and_then(Value::as_bool) == Some(true) {
+            Ok(SendOutcome::Waiting)
+        } else {
+            Ok(SendOutcome::Sent)
+        }
+    }
+
+    async fn asks(&self, owner: &OwnerId) -> Result<Vec<Ask>, BackendError> {
+        self.check(owner)?;
+        let sh = self.shared.lock().unwrap();
+        let snap = sh.snapshot.as_ref().ok_or(BackendError::Down)?;
+        Ok(snapshot::parse_asks(snap))
+    }
+
+    async fn answer_ask(
+        &self,
+        owner: &OwnerId,
+        ask: &str,
+        answer: AskAnswer,
+    ) -> Result<(), BackendError> {
+        self.check(owner)?;
+        let target = {
+            let sh = self.shared.lock().unwrap();
+            let snap = sh.snapshot.as_ref().ok_or(BackendError::Down)?;
+            snapshot::parse_asks(snap)
+                .into_iter()
+                .find(|a| a.id == ask)
+                .ok_or(BackendError::NotFound)?
+        };
+        validate_ask_answer(&target, &answer)?;
+
+        let body = match answer {
+            AskAnswer::Allow | AskAnswer::ApprovePlan => {
+                json!({ "type": "answer", "question": ask, "choice": 0 })
+            }
+            AskAnswer::Deny => {
+                json!({ "type": "answer", "question": ask, "choice": 1 })
+            }
+            AskAnswer::KeepPlanning(note) => {
+                json!({ "type": "answer", "question": ask, "choice": 1, "note": note })
+            }
+            AskAnswer::Answers(answers) => {
+                if target.questions.len() == 1 {
+                    match &answers[0] {
+                        QuestionAnswer::Picked(indices) => {
+                            json!({ "type": "answer", "question": ask, "choices": indices })
+                        }
+                        QuestionAnswer::Typed(text) => {
+                            json!({ "type": "answer", "question": ask, "other": text })
+                        }
+                    }
+                } else {
+                    let mapped: Vec<String> = target
+                        .questions
+                        .iter()
+                        .zip(answers.iter())
+                        .map(|(q, a)| match a {
+                            QuestionAnswer::Picked(indices) => indices
+                                .iter()
+                                .map(|&i| q.choices[i].as_str())
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                            QuestionAnswer::Typed(text) => text.trim().to_string(),
+                        })
+                        .collect();
+                    json!({ "type": "answer", "question": ask, "answers": mapped })
+                }
+            }
+        };
+        self.actions.action(body).await.map(|_| ())
+    }
+
+    async fn set_autopilot(
+        &self,
+        owner: &OwnerId,
+        space: &SpaceId,
+        on: bool,
+    ) -> Result<(), BackendError> {
+        self.check(owner)?;
+        let (ov, local) = self.snapshot_overview()?;
+        let found = ov
+            .spaces
+            .iter()
+            .find(|s| s.id == *space)
+            .ok_or(BackendError::NotFound)?;
+        if local.as_deref() != Some(found.machine.as_str()) {
+            return Err(BackendError::Refused(
+                "autopilot can only be changed on the space's own machine".into(),
+            ));
+        }
+        let mode = if on { "autopilot" } else { "regular" };
+        self.actions
+            .action(json!({ "type": "mode", "place": space.0, "mode": mode }))
+            .await
+            .map(|_| ())
+    }
+
+    async fn artifact_get(
+        &self,
+        owner: &OwnerId,
+        id: &str,
+        version: u32,
+    ) -> Result<Recipe, BackendError> {
+        self.check(owner)?;
+        validate_artifact_id(id)?;
+        if version == 0 {
+            return Err(BackendError::Refused("invalid artifact version".into()));
+        }
+        let query = self.artifact_query(id, version)?;
+        let path = format!("/api/artifacts/{id}/recipe?{query}");
+        let v = self.actions.get_json(&path).await?;
+        recipe::parse_recipe(&v)
+    }
+
+    async fn artifact_file(
+        &self,
+        owner: &OwnerId,
+        id: &str,
+        version: u32,
+        name: &str,
+    ) -> Result<ArtifactFile, BackendError> {
+        self.check(owner)?;
+        validate_artifact_id(id)?;
+        if version == 0 {
+            return Err(BackendError::Refused("invalid artifact version".into()));
+        }
+        validate_artifact_filename(name)?;
+        let query = self.artifact_query(id, version)?;
+        let encoded_name = url_encode_component(name);
+        let path = format!("/api/artifacts/{id}/file/{encoded_name}?{query}");
+        let stream = self.actions.get_stream(&path).await?;
+        sniff_artifact_stream(stream).await
+    }
+
+    async fn artifact_reply(
+        &self,
+        owner: &OwnerId,
+        id: &str,
+        version: u32,
+        text: &str,
+        block: Option<&str>,
+    ) -> Result<(), BackendError> {
+        self.check(owner)?;
+        validate_artifact_id(id)?;
+        if version == 0 {
+            return Err(BackendError::Refused("invalid artifact version".into()));
+        }
+        if text.trim().is_empty() {
+            return Err(BackendError::Refused("reply text is required".into()));
+        }
+        if text.chars().count() > MAX_TEXT_CHARS {
+            return Err(BackendError::Refused(format!(
+                "reply must be at most {MAX_TEXT_CHARS} characters"
+            )));
+        }
+        let (ov, _) = self.snapshot_overview()?;
+        if !ov.artifacts.iter().any(|a| a.id == id) {
+            return Err(BackendError::NotFound);
+        }
+        let mut body = json!({
+            "type": "artifact-say",
+            "artifact": id,
+            "v": version,
+            "text": text,
+        });
+        if let Some(b) = block {
+            body["target"] = json!(b);
         }
         self.actions.action(body).await.map(|_| ())
     }

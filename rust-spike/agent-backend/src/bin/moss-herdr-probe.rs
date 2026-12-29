@@ -56,11 +56,12 @@ fn overview_json(o: &Overview) -> Value {
     json!({
         "machines": o.machines.iter().map(|m| json!({"id": m.id, "label": m.label, "online": m.online})).collect::<Vec<_>>(),
         "spaces": o.spaces.iter().map(|s| json!({"id": s.id.0, "name": s.name, "machine": s.machine,
-            "coordinator": s.coordinator.as_ref().map(|c| &c.0), "folder": s.folder, "coordinator_running": s.coordinator_running})).collect::<Vec<_>>(),
+            "coordinator": s.coordinator.as_ref().map(|c| &c.0), "folder": s.folder, "coordinator_running": s.coordinator_running,
+            "autopilot": s.autopilot, "status": format!("{:?}", s.status)})).collect::<Vec<_>>(),
         "tasks": o.tasks.iter().map(|t| json!({"ref": t.reference, "title": t.title, "space": t.space.0,
             "status": status_word(t.status), "status_line": t.status_line, "progress": t.progress, "needs": t.needs,
             "chat": t.chat.as_ref().map(|c| &c.0), "updated_at": secs(t.updated_at), "done_at": secs(t.done_at), "summary": t.summary})).collect::<Vec<_>>(),
-        "artifacts": o.artifacts.iter().map(|a| json!({"id": a.id, "title": a.title, "space": a.space.0, "at": secs(Some(a.at)), "by": a.by})).collect::<Vec<_>>(),
+        "artifacts": o.artifacts.iter().map(|a| json!({"id": a.id, "title": a.title, "space": a.space.0, "at": secs(Some(a.at)), "by": a.by, "version": a.version, "machine": a.machine})).collect::<Vec<_>>(),
     })
 }
 

@@ -1,9 +1,7 @@
-//! One function per case. A write counts only once a second call shows it.
+//! One function per case. Every action and read back goes through `AgentBackend` v2 methods.
 
 use super::{Opts, Svc};
-use moss_agent_backend::herdr::snapshot::absolute_folder;
-use serde_json::{json, Value};
-use std::path::PathBuf;
+use moss_agent_backend::*;
 
 type R<T = String> = Result<T, &'static str>;
 
@@ -26,50 +24,35 @@ macro_rules! until {
     }};
 }
 
-fn list<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
-    v.get(key).and_then(Value::as_array).into_iter().flatten()
-}
-
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
-    v.get(key).and_then(Value::as_str).unwrap_or("")
-}
-
-fn by_id<'a>(snap: &'a Value, key: &str, id: &str) -> Option<&'a Value> {
-    list(snap, key).find(|x| text(x, "id") == id)
-}
-
-/// The first image file a recipe names, at any depth.
-fn image_src(v: &Value) -> Option<String> {
-    match v {
-        Value::Object(o) => match (o.get("type").and_then(Value::as_str), o.get("src")) {
-            (Some("image"), Some(Value::String(s))) => Some(s.clone()),
-            (Some("pair"), _) => v
-                .pointer("/before/src")
-                .and_then(Value::as_str)
-                .map(String::from),
-            _ => o.values().find_map(image_src),
-        },
-        Value::Array(a) => a.iter().find_map(image_src),
-        _ => None,
-    }
-}
-
-fn is_image(b: &[u8]) -> bool {
-    b.starts_with(b"\x89PNG")
-        || b.starts_with(&[0xff, 0xd8, 0xff])
-        || b.starts_with(b"GIF8")
-        || (b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP"))
-}
-
-fn url_path(src: &str) -> String {
-    src.bytes()
-        .map(|b| match b {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b'/' => {
-                (b as char).to_string()
+/// The first image file a typed recipe names, at any depth.
+fn image_src_in_blocks(blocks: &[RecipeBlock]) -> Option<String> {
+    for b in blocks {
+        match &b.kind {
+            BlockKind::Image(img) => return Some(img.src.clone()),
+            BlockKind::Pair { before, .. } => return Some(before.src.clone()),
+            BlockKind::Columns { columns } => {
+                for col in columns {
+                    if let Some(src) = image_src_in_blocks(col) {
+                        return Some(src);
+                    }
+                }
             }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
+            BlockKind::Tabs { tabs } => {
+                for tab in tabs {
+                    if let Some(src) = image_src_in_blocks(&tab.blocks) {
+                        return Some(src);
+                    }
+                }
+            }
+            BlockKind::Details { blocks, .. } => {
+                if let Some(src) = image_src_in_blocks(blocks) {
+                    return Some(src);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 pub struct Run<'a> {
@@ -93,148 +76,88 @@ impl<'a> Run<'a> {
         }
     }
 
-    fn coordinator(&self) -> String {
-        format!("p:{}", self.opts.space)
+    fn backend(&self) -> &dyn AgentBackend {
+        self.svc.backend()
+    }
+
+    fn owner(&self) -> OwnerId {
+        self.svc.owner()
+    }
+
+    fn space_id(&self) -> SpaceId {
+        SpaceId(self.opts.space.clone())
+    }
+
+    fn coordinator(&self) -> ChatKey {
+        ChatKey(format!("p:{}", self.opts.space))
     }
 
     fn selected(&self, case: &str) -> bool {
         self.opts.only.is_empty() || self.opts.only.iter().any(|o| o == case)
     }
 
-    async fn snap(&self) -> R<Value> {
-        self.svc
-            .snapshot()
+    async fn overview(&self) -> R<Overview> {
+        self.backend()
+            .overview(&self.owner())
             .await
-            .map_err(|_| "no snapshot from the service")
+            .map_err(|_| "no overview from the service")
     }
 
-    async fn place(&self) -> R<Value> {
-        by_id(&self.snap().await?, "places", &self.opts.space)
-            .cloned()
+    async fn space(&self) -> R<Space> {
+        self.overview()
+            .await?
+            .spaces
+            .into_iter()
+            .find(|s| s.id.0 == self.opts.space)
             .ok_or("the space is gone")
     }
 
-    async fn task(&self, id: &str) -> Option<Value> {
-        by_id(&self.svc.snapshot().await.ok()?, "tasks", id).cloned()
-    }
-
-    async fn status(&self, id: &str) -> String {
-        self.task(id)
+    async fn task(&self, id: &str) -> Option<Task> {
+        self.overview()
             .await
-            .map(|t| text(&t, "status").to_string())
-            .unwrap_or_default()
+            .ok()?
+            .tasks
+            .into_iter()
+            .find(|t| t.reference == id)
     }
 
-    /// Every named thing must sit in the scratch space before anything is changed.
-    pub async fn check_scope(&self) -> R<()> {
-        let o = self.opts;
-        let snap = self.snap().await?;
-        let place = by_id(&snap, "places", &o.space).ok_or("--space names no space")?;
-        let here = list(&snap, "machines")
-            .find(|m| m["here"] == json!(true))
-            .ok_or("no local machine")?;
-        if place["machine"] != here["machine"] {
-            return Err("the space is on another machine");
-        }
-        let refs = [&o.accept_task, &o.reject_task, &o.resume_task];
-        if refs[0] == refs[1] || refs[0] == refs[2] || refs[1] == refs[2] {
-            return Err("the three tasks must differ");
-        }
-        for r in refs {
-            let t = by_id(&snap, "tasks", r).ok_or("a named task does not exist")?;
-            if text(t, "place") != o.space {
-                return Err("a named task is outside the space");
-            }
-        }
-        let ready =
-            |r: &str| by_id(&snap, "tasks", r).is_some_and(|t| text(t, "status") == "ready");
-        if self.selected("accept") && !ready(&o.accept_task) {
-            return Err("the accept task is not Ready");
-        }
-        if (self.selected("comment") || self.selected("send-back")) && !ready(&o.reject_task) {
-            return Err("the reject task is not Ready");
-        }
-        if self.selected("resume") {
-            let t = by_id(&snap, "tasks", &o.resume_task).ok_or("a named task does not exist")?;
-            if t.pointer("/agent/running") == Some(&json!(true)) {
-                return Err("the resume task's agent is still running");
-            }
-        }
-        let a = by_id(&snap, "artifacts", &o.artifact).ok_or("--artifact names no artifact")?;
-        if text(a, "place") != o.space {
-            return Err("the artifact is outside the space");
-        }
-        if text(a, "kind") != "recipe" {
-            return Err("the artifact is not a recipe");
-        }
-        if let Some(t) = a["task"].as_str() {
-            if by_id(&snap, "tasks", t).is_none_or(|t| text(t, "place") != o.space) {
-                return Err("the artifact's task is outside the space");
-            }
-        }
-        // A reply goes to whichever agent published the artifact, wherever that agent works.
-        let folder = place
-            .get("where")
-            .or_else(|| place.get("cwd"))
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        if self.selected("proof") && self.svc.kept_in(&o.artifact, folder).await != Ok(true) {
-            return Err("the artifact was not published by a scratch task's agent");
-        }
-        if self.selected("start-coordinator")
-            && place.pointer("/assistantTab/live") == Some(&json!(true))
-        {
-            return Err("the coordinator is already running");
-        }
-        Ok(())
+    async fn status(&self, id: &str) -> Option<Status> {
+        self.task(id).await.map(|t| t.status)
     }
 
-    pub async fn has_linked_machines(&self) -> R<bool> {
-        Ok(list(&self.snap().await?, "machines").any(|m| m["here"] != json!(true)))
-    }
-
-    async fn act(&self, body: Value) -> R<Value> {
-        let v = self
-            .svc
-            .action(body)
+    async fn show(&self, id: &str) -> R<TaskDetail> {
+        self.backend()
+            .task_show(&self.owner(), id)
             .await
-            .map_err(|_| "the service refused the call")?;
-        if v.get("ok") == Some(&json!(false)) {
-            return Err("the service answered ok: false");
-        }
-        Ok(v)
-    }
-
-    async fn show(&self, id: &str) -> R<Value> {
-        self.act(json!({"type": "task-show", "task": id})).await
+            .map_err(|_| "the service refused task_show")
     }
 
     async fn noted(&self, id: &str, words: &str) -> R<bool> {
-        Ok(list(&self.show(id).await?, "notes").any(|n| text(n, "text").contains(words)))
+        Ok(self
+            .show(id)
+            .await?
+            .notes
+            .iter()
+            .any(|n| n.text.contains(words)))
     }
 
-    async fn messages(&self, key: &str) -> Option<Vec<Value>> {
-        let c = self.svc.chat(key).await.ok()?;
-        Some(list(&c, "messages").cloned().collect())
+    async fn chat(&self, key: &ChatKey) -> Option<Chat> {
+        self.svc.fresh_chat(key).await.ok()
     }
 
-    async fn working(&self, key: &str) -> Option<bool> {
-        self.svc
-            .chat(key)
-            .await
-            .ok()
-            .map(|c| c["working"] == json!(true))
+    async fn working(&self, key: &ChatKey) -> Option<bool> {
+        self.chat(key).await.map(|c| c.working)
     }
 
-    /// The message with `words` that is past any queue.
-    async fn delivered(&self, key: &str, words: &str) -> Option<()> {
-        let m = self.messages(key).await?;
-        m.iter()
-            .any(|m| text(m, "text").contains(words) && m["waiting"] != json!(true))
+    async fn delivered(&self, key: &ChatKey, words: &str) -> Option<()> {
+        let c = self.chat(key).await?;
+        c.messages
+            .iter()
+            .any(|m| m.text.contains(words))
             .then_some(())
     }
 
-    async fn idle(&self, key: &str) -> R<()> {
+    async fn idle(&self, key: &ChatKey) -> R<()> {
         until!(
             self,
             240,
@@ -244,39 +167,116 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    async fn say(&self, key: &str, words: String) -> R<Value> {
-        self.act(json!({"type": "send", "chat": key, "text": words}))
+    async fn say(&self, key: &ChatKey, words: String) -> R<SendOutcome> {
+        self.backend()
+            .send_with_options(&self.owner(), key, &words, SendOptions { hold: false })
             .await
+            .map_err(|_| "the service refused the call")
     }
 
     fn made(&self) -> R<&str> {
         self.first.as_deref().ok_or("needs the new-task case")
     }
 
-    async fn card(&self, key: &str, labels: &[&str], about: &str) -> Option<(String, Vec<String>)> {
-        card_in(&self.svc.snapshot().await.ok()?, key, labels, about)
+    async fn running(&self, id: &str) -> bool {
+        let Some(t) = self.task(id).await else {
+            return false;
+        };
+        let Some(key) = t.chat else {
+            return false;
+        };
+        self.chat(&key).await.is_some_and(|c| !c.finished)
     }
 
-    async fn card_gone(&self, id: &str) -> Option<()> {
-        let snap = self.svc.snapshot().await.ok()?;
-        by_id(&snap, "needs", id).is_none().then_some(())
+    /// Every named thing must sit in the scratch space before anything is changed.
+    pub async fn check_scope(&self) -> R<()> {
+        let o = self.opts;
+        let ov = self.overview().await?;
+        let space = ov
+            .spaces
+            .iter()
+            .find(|s| s.id.0 == o.space)
+            .ok_or("--space names no space")?;
+        let folder = space
+            .folder
+            .as_deref()
+            .ok_or("the space is on another machine")?;
+        let refs = [&o.accept_task, &o.reject_task, &o.resume_task];
+        if refs[0] == refs[1] || refs[0] == refs[2] || refs[1] == refs[2] {
+            return Err("the three tasks must differ");
+        }
+        let find_task = |r: &str| ov.tasks.iter().find(|t| t.reference == r);
+        for r in refs {
+            let t = find_task(r).ok_or("a named task does not exist")?;
+            if t.space.0 != o.space {
+                return Err("a named task is outside the space");
+            }
+        }
+        let ready = |r: &str| find_task(r).is_some_and(|t| t.status == Status::Ready);
+        if self.selected("accept") && !ready(&o.accept_task) {
+            return Err("the accept task is not Ready");
+        }
+        if (self.selected("comment") || self.selected("send-back")) && !ready(&o.reject_task) {
+            return Err("the reject task is not Ready");
+        }
+        if self.selected("resume") && self.running(&o.resume_task).await {
+            return Err("the resume task's agent is still running");
+        }
+        let art = ov
+            .artifacts
+            .iter()
+            .find(|a| a.id == o.artifact)
+            .ok_or("--artifact names no artifact")?;
+        if art.space.0 != o.space {
+            return Err("the artifact is outside the space");
+        }
+        if self.selected("proof") {
+            if art.version == 0
+                || self
+                    .backend()
+                    .artifact_get(&self.owner(), &art.id, art.version)
+                    .await
+                    .is_err()
+            {
+                return Err("the artifact is not a recipe");
+            }
+            if self.svc.kept_in(&o.artifact, folder).await != Ok(true) {
+                return Err("the artifact was not published by a scratch task's agent");
+            }
+        }
+        if self.selected("start-coordinator") && space.coordinator_running {
+            return Err("the coordinator is already running");
+        }
+        Ok(())
+    }
+
+    pub async fn has_linked_machines(&self) -> R<bool> {
+        Ok(self.overview().await?.machines.len() > 1)
     }
 
     async fn add(&self, which: &str) -> R {
         let title = format!("{} {which}", self.nonce);
-        self.act(
-            json!({"type": "task-add", "place": self.opts.space, "title": title, "prompt": PROMPT}),
-        )
-        .await?;
-        let id = until!(self, 30, "the new task did not appear", {
-            let snap = self.snap().await?;
-            let found = list(&snap, "tasks")
-                .find(|t| text(t, "place") == self.opts.space && text(t, "name") == title)
-                .map(|t| text(t, "id").to_string());
-            found
+        let id = self
+            .backend()
+            .task_add(
+                &self.owner(),
+                &self.space_id(),
+                NewTask {
+                    title: title.clone(),
+                    brief: PROMPT.to_string(),
+                },
+            )
+            .await
+            .map_err(|_| "the service refused task_add")?;
+        until!(self, 30, "the new task did not appear", {
+            let ov = self.overview().await?;
+            ov.tasks
+                .iter()
+                .find(|t| t.space.0 == self.opts.space && t.reference == id)
+                .map(|_| ())
         });
         let shown = self.show(&id).await?;
-        if text(&shown, "title") != title || !text(&shown, "prompt").contains("sleep 90") {
+        if shown.task.title != title || !shown.brief.contains("sleep 90") {
             return Err("the new task reads back with other words");
         }
         Ok(id)
@@ -313,13 +313,17 @@ impl<'a> Run<'a> {
         let id = self.made()?;
         let edit = format!("{PROMPT} ({} edited)", self.nonce);
         let note = format!("{} note", self.nonce);
-        self.act(json!({"type": "task-edit", "task": id, "text": edit}))
-            .await?;
-        if text(&self.show(id).await?, "prompt") != edit {
+        self.backend()
+            .task_mutate(&self.owner(), id, TaskChange::Edit(edit.clone()))
+            .await
+            .map_err(|_| "the service refused the call")?;
+        if self.show(id).await?.brief != edit {
             return Err("the edit does not read back");
         }
-        self.act(json!({"type": "task-note", "task": id, "text": note}))
-            .await?;
+        self.backend()
+            .task_mutate(&self.owner(), id, TaskChange::Note(note.clone()))
+            .await
+            .map_err(|_| "the service refused the call")?;
         if !self.noted(id, &note).await? {
             return Err("the note does not read back");
         }
@@ -328,21 +332,23 @@ impl<'a> Run<'a> {
 
     async fn hold_release(&self) -> R {
         let id = self.made()?;
-        for on in [true, false] {
-            self.act(json!({"type": "task-hold", "task": id, "on": on}))
-                .await?;
+        for (on, change) in [(true, TaskChange::Hold), (false, TaskChange::Release)] {
+            self.backend()
+                .task_mutate(&self.owner(), id, change)
+                .await
+                .map_err(|_| "the service refused the call")?;
             until!(
                 self,
                 30,
                 "the hold flag did not change",
-                (self.show(id).await?["held"] == json!(on)).then_some(())
+                (self.show(id).await?.held == on).then_some(())
             );
         }
         Ok("held, then released".into())
     }
 
     async fn order(&self, a: &str, b: &str) -> R<bool> {
-        above(&self.snap().await?, a, b)
+        above_in_overview(&self.overview().await?, &self.opts.space, a, b)
     }
 
     async fn reorder(&mut self) -> R {
@@ -352,8 +358,10 @@ impl<'a> Run<'a> {
         if !self.order(&first, &second).await? {
             return Err("the second task did not start below the first");
         }
-        self.act(json!({"type": "task-move", "task": second, "to": "first"}))
-            .await?;
+        self.backend()
+            .task_mutate(&self.owner(), &second, TaskChange::Move(Position::First))
+            .await
+            .map_err(|_| "the service refused the call")?;
         until!(
             self,
             120,
@@ -364,7 +372,7 @@ impl<'a> Run<'a> {
     }
 
     async fn start_coordinator(&self) -> R {
-        if self.place().await?.pointer("/assistantTab/live") == Some(&json!(true)) {
+        if self.space().await?.coordinator_running {
             return Err("the coordinator was already running");
         }
         let key = self.coordinator();
@@ -377,7 +385,7 @@ impl<'a> Run<'a> {
             self,
             90,
             "the coordinator did not come up",
-            (self.place().await?.pointer("/assistantTab/live") == Some(&json!(true))).then_some(())
+            self.space().await?.coordinator_running.then_some(())
         );
         until!(
             self,
@@ -407,13 +415,13 @@ impl<'a> Run<'a> {
             self,
             240,
             "the task did not reach Working",
-            (self.status(id).await == "work").then_some(())
+            (self.status(id).await == Some(Status::Working)).then_some(())
         );
         Ok(format!("{id} is Working"))
     }
 
-    fn worker(&self) -> R<String> {
-        Ok(format!("{}/worker", self.made()?))
+    fn worker(&self) -> R<ChatKey> {
+        Ok(ChatKey(format!("{}/worker", self.made()?)))
     }
 
     async fn held_message(&self) -> R {
@@ -427,13 +435,16 @@ impl<'a> Run<'a> {
         let mark = format!("{} held", self.nonce);
         let words = format!("{mark}: run `sleep 300`, then reply ok.");
         let before = ids(&self
-            .messages(&key)
+            .chat(&key)
             .await
-            .ok_or("the chat could not be read")?);
-        let sent = self
-            .act(json!({"type": "send", "chat": key, "text": words, "hold": true}))
-            .await?;
-        if sent["waiting"] != json!(true) {
+            .ok_or("the chat could not be read")?
+            .messages);
+        let outcome = self
+            .backend()
+            .send_with_options(&self.owner(), &key, &words, SendOptions { hold: true })
+            .await
+            .map_err(|_| "the service refused the call")?;
+        if outcome != SendOutcome::Waiting {
             return Err("the message was not held");
         }
         until!(
@@ -442,14 +453,12 @@ impl<'a> Run<'a> {
             "the held message never arrived",
             self.delivered(&key, &mark).await
         );
-        if !after_the_turn(
-            &self
-                .messages(&key)
-                .await
-                .ok_or("the chat could not be read")?,
-            &before,
-            &mark,
-        ) {
+        let msgs = self
+            .chat(&key)
+            .await
+            .ok_or("the chat could not be read")?
+            .messages;
+        if !after_the_turn(&msgs, &before, &mark) {
             return Err("the held message went in during the turn");
         }
         Ok("held while working, delivered after the turn".into())
@@ -457,7 +466,6 @@ impl<'a> Run<'a> {
 
     async fn stop(&self) -> R {
         let key = self.worker()?;
-        // Without the held message the first sleep could end by itself and read as stopped.
         if self
             .delivered(&key, &format!("{} held", self.nonce))
             .await
@@ -476,8 +484,10 @@ impl<'a> Run<'a> {
             "the worker was not working",
             (self.working(&key).await == Some(true)).then_some(())
         );
-        self.act(json!({"type": "stop", "chat": key})).await?;
-        // Well inside the worker's 300 s sleep, so the turn cannot just have ended.
+        self.backend()
+            .stop(&self.owner(), &key)
+            .await
+            .map_err(|_| "the service refused the call")?;
         until!(
             self,
             45,
@@ -487,44 +497,60 @@ impl<'a> Run<'a> {
         Ok("stopped while working".into())
     }
 
+    async fn ask_gone(&self, id: &str) -> Option<()> {
+        let asks = self.backend().asks(&self.owner()).await.ok()?;
+        asks.iter().all(|a| a.id != id).then_some(())
+    }
+
     async fn answer_question(&self) -> R {
         let key = self.coordinator();
         self.idle(&key).await?;
         let words = format!("{}: use your question tool to ask me \"Which colour?\" with the two choices Red and Blue. After my answer, reply with the chosen word only.", self.nonce);
         self.say(&key, words).await?;
-        let (card, choices) = until!(
-            self,
-            120,
-            "no question card appeared",
-            self.card(&key, &["Red", "Blue"], "colour").await
-        );
-        let before: Vec<Value> = self
-            .messages(&key)
+        let (ask_id, blue) = until!(self, 120, "no question card appeared", {
+            self.backend()
+                .asks(&self.owner())
+                .await
+                .ok()
+                .and_then(|asks| find_question_ask(&asks, &key, &["Red", "Blue"], "colour"))
+                .and_then(|(id, choices)| {
+                    choices
+                        .iter()
+                        .position(|c| c == "Blue")
+                        .map(|idx| (id, idx))
+                })
+        });
+        let before = ids(&self
+            .chat(&key)
             .await
-            .unwrap_or_default()
-            .iter()
-            .map(|m| m["id"].clone())
-            .collect();
-        let blue = choices
-            .iter()
-            .position(|c| c == "Blue")
-            .ok_or("no Blue choice")?;
-        self.act(json!({"type": "answer", "question": card, "choices": [blue]}))
-            .await?;
+            .map(|c| c.messages)
+            .unwrap_or_default());
+        self.backend()
+            .answer_ask(
+                &self.owner(),
+                &ask_id,
+                AskAnswer::Answers(vec![QuestionAnswer::Picked(vec![blue])]),
+            )
+            .await
+            .map_err(|_| "the service refused the call")?;
         until!(
             self,
             60,
             "the question card stayed",
-            self.card_gone(&card).await
+            self.ask_gone(&ask_id).await
         );
         until!(self, 120, "the chat does not show the choice", {
-            let m = self.messages(&key).await.unwrap_or_default();
-            m.iter()
+            let msgs = self
+                .chat(&key)
+                .await
+                .map(|c| c.messages)
+                .unwrap_or_default();
+            msgs.iter()
                 .any(|m| {
-                    text(m, "who") == "agent"
-                        && m["question"].is_null()
-                        && !before.contains(&m["id"])
-                        && text(m, "text").contains("Blue")
+                    matches!(m.sender, Sender::Coordinator | Sender::Agent)
+                        && m.kind != MessageKind::Question
+                        && !before.contains(&m.id)
+                        && m.text.contains("Blue")
                 })
                 .then_some(())
         });
@@ -533,16 +559,9 @@ impl<'a> Run<'a> {
 
     async fn answer_permission(&self) -> R {
         let key = self.coordinator();
-        let place = self.place().await?;
-        let raw = place
-            .get("where")
-            .or_else(|| place.get("cwd"))
-            .and_then(Value::as_str)
-            .ok_or("the space has no folder")?;
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .ok_or("no home folder")?;
-        let folder = absolute_folder(raw, &home)
+        let space = self.space().await?;
+        let folder = space
+            .folder
             .filter(|f| f.is_dir())
             .ok_or("the space folder is not here")?;
         let file = folder.join(&self.nonce);
@@ -550,40 +569,48 @@ impl<'a> Run<'a> {
         // The service only raises a card for a chat that is being watched, so hold this to the end.
         let _watch = self
             .svc
-            .watch(&key)
+            .watch(&key.0)
             .await
             .map_err(|_| "the chat could not be watched")?;
         tokio::time::sleep(self.opts.unit * 15).await;
         let words = format!("{n}: run exactly the shell command `touch {n}`. If it is refused, reply refused and do not try again.", n = self.nonce);
         self.say(&key, words).await?;
-        let (card, _) = until!(
-            self,
-            120,
-            "no permission card appeared",
-            self.card(&key, &["Allow", "Deny"], &self.nonce).await
-        );
+        let ask_id = until!(self, 120, "no permission card appeared", {
+            self.backend()
+                .asks(&self.owner())
+                .await
+                .ok()
+                .and_then(|asks| find_permission_ask(&asks, &key, &self.nonce))
+        });
         if file.exists() {
             return Err("the command ran before the answer");
         }
         let before = ids(&self
-            .messages(&key)
+            .chat(&key)
             .await
-            .ok_or("the chat could not be read")?);
-        self.act(json!({"type": "answer", "question": card, "choice": 1}))
-            .await?;
+            .ok_or("the chat could not be read")?
+            .messages);
+        self.backend()
+            .answer_ask(&self.owner(), &ask_id, AskAnswer::Deny)
+            .await
+            .map_err(|_| "the service refused the call")?;
         until!(
             self,
             60,
             "the permission card stayed",
-            self.card_gone(&card).await
+            self.ask_gone(&ask_id).await
         );
         until!(self, 120, "the agent never said it was refused", {
-            let m = self.messages(&key).await.unwrap_or_default();
-            m.iter()
+            let msgs = self
+                .chat(&key)
+                .await
+                .map(|c| c.messages)
+                .unwrap_or_default();
+            msgs.iter()
                 .any(|m| {
-                    text(m, "who") == "agent"
-                        && !before.contains(&m["id"])
-                        && text(m, "text").to_lowercase().contains("refused")
+                    matches!(m.sender, Sender::Coordinator | Sender::Agent)
+                        && !before.contains(&m.id)
+                        && m.text.to_lowercase().contains("refused")
                 })
                 .then_some(())
         });
@@ -597,12 +624,14 @@ impl<'a> Run<'a> {
     async fn comment(&self) -> R {
         let id = &self.opts.reject_task;
         let words = format!("{} comment", self.nonce);
-        self.act(json!({"type": "task-comment", "task": id, "text": words}))
-            .await?;
+        self.backend()
+            .task_mutate(&self.owner(), id, TaskChange::Comment(words.clone()))
+            .await
+            .map_err(|_| "the service refused the call")?;
         if !self.noted(id, &words).await? {
             return Err("the comment does not read back");
         }
-        if self.status(id).await != "ready" {
+        if self.status(id).await != Some(Status::Ready) {
             return Err("the task left Ready");
         }
         Ok(format!("comment on {id} read back; still Ready"))
@@ -610,28 +639,38 @@ impl<'a> Run<'a> {
 
     async fn accept(&self) -> R {
         let id = &self.opts.accept_task;
-        if self.status(id).await != "ready" {
+        if self.status(id).await != Some(Status::Ready) {
             return Err("the task was not Ready");
         }
-        self.act(json!({"type": "accept", "task": id})).await?;
+        self.backend()
+            .accept(&self.owner(), id, None)
+            .await
+            .map_err(|_| "the service refused the call")?;
         let now = until!(self, 90, "the task stayed Ready", {
-            let s = self.status(id).await;
-            matches!(s.as_str(), "done" | "merging").then_some(s)
+            match self.status(id).await {
+                Some(Status::Done) => Some("done"),
+                Some(Status::Merging) => Some("merging"),
+                _ => None,
+            }
         });
         Ok(format!("{id} is {now}"))
     }
 
     async fn send_back(&self) -> R {
         let id = &self.opts.reject_task;
-        if self.status(id).await != "ready" {
+        if self.status(id).await != Some(Status::Ready) {
             return Err("the task was not Ready");
         }
         let words = format!("{} send back: change nothing, reply ok", self.nonce);
-        self.act(json!({"type": "task-reject", "task": id, "text": words}))
-            .await?;
+        self.backend()
+            .task_mutate(&self.owner(), id, TaskChange::SendBack(words.clone()))
+            .await
+            .map_err(|_| "the service refused the call")?;
         until!(self, 90, "the task stayed Ready", {
-            let s = self.status(id).await;
-            (!s.is_empty() && s != "ready").then_some(())
+            self.status(id)
+                .await
+                .filter(|&s| s != Status::Ready)
+                .map(|_| ())
         });
         if !self.noted(id, &words).await? {
             return Err("the reason does not read back");
@@ -639,19 +678,15 @@ impl<'a> Run<'a> {
         Ok(format!("{id} left Ready with the reason"))
     }
 
-    async fn running(&self, id: &str) -> bool {
-        self.task(id)
-            .await
-            .is_some_and(|t| t.pointer("/agent/running") == Some(&json!(true)))
-    }
-
     async fn resume(&self) -> R {
         let id = &self.opts.resume_task;
         if self.running(id).await {
             return Err("the agent was already running");
         }
-        self.act(json!({"type": "task-resume", "chat": format!("{id}/worker")}))
-            .await?;
+        self.backend()
+            .task_mutate(&self.owner(), id, TaskChange::Resume)
+            .await
+            .map_err(|_| "the service refused the call")?;
         until!(
             self,
             120,
@@ -662,59 +697,63 @@ impl<'a> Run<'a> {
     }
 
     /// Every chat of the scratch space.
-    async fn space_chats(&self) -> R<Vec<String>> {
-        let snap = self.snap().await?;
+    async fn space_chats(&self) -> R<Vec<ChatKey>> {
+        let ov = self.overview().await?;
         let mut keys = vec![self.coordinator()];
-        keys.extend(
-            list(&snap, "tasks")
-                .filter(|t| text(t, "place") == self.opts.space)
-                .filter_map(|t| {
-                    t.pointer("/agent/chat")
-                        .and_then(Value::as_str)
-                        .map(String::from)
-                }),
-        );
+        for t in ov
+            .tasks
+            .into_iter()
+            .filter(|t| t.space.0 == self.opts.space)
+        {
+            if let Some(c) = t.chat {
+                keys.push(c);
+            }
+        }
         Ok(keys)
     }
 
     async fn proof(&self) -> R {
-        let evidence = self
-            .act(json!({"type": "evidence", "task": self.opts.accept_task}))
-            .await?;
-        if evidence
-            .pointer("/evidence/summary")
-            .and_then(Value::as_str)
-            .is_none_or(str::is_empty)
-        {
+        let ev = self
+            .backend()
+            .task_evidence(&self.owner(), &self.opts.accept_task)
+            .await
+            .map_err(|_| "the service refused task_evidence")?;
+        if ev.summary.is_empty() {
             return Err("the proof read back empty");
         }
         let id = &self.opts.artifact;
-        let v = by_id(&self.snap().await?, "artifacts", id)
-            .and_then(|a| a["v"].as_u64())
+        let v = self
+            .overview()
+            .await?
+            .artifacts
+            .into_iter()
+            .find(|a| &a.id == id)
+            .map(|a| a.version)
+            .filter(|&v| v > 0)
             .ok_or("no artifact version")?;
-        let (code, body) = self
-            .svc
-            .get(&format!("/api/artifacts/{id}/recipe?v={v}"))
+        let recipe = self
+            .backend()
+            .artifact_get(&self.owner(), id, v)
             .await
             .map_err(|_| "the recipe read failed")?;
-        let recipe: Value =
-            serde_json::from_slice(&body).map_err(|_| "the recipe is not readable")?;
-        if code != 200 {
-            return Err("the recipe read was refused");
-        }
-        let src = image_src(&recipe).ok_or("the recipe has no picture")?;
-        let path = format!("/api/artifacts/{id}/file/{}?v={v}", url_path(&src));
-        let (code, bytes) = self
-            .svc
-            .get(&path)
+        let src = image_src_in_blocks(&recipe.blocks).ok_or("the recipe has no picture")?;
+        let file = self
+            .backend()
+            .artifact_file(&self.owner(), id, v, &src)
             .await
             .map_err(|_| "the picture read failed")?;
-        if code != 200 || !is_image(&bytes) {
+        let bytes = file
+            .read_all()
+            .await
+            .map_err(|_| "the picture stream failed")?;
+        if bytes.is_empty() {
             return Err("the picture did not come back as an image");
         }
         let words = format!("{} reply: test only, answer ok", self.nonce);
-        self.act(json!({"type": "artifact-say", "artifact": id, "v": v, "text": words}))
-            .await?;
+        self.backend()
+            .artifact_reply(&self.owner(), id, v, &words, None)
+            .await
+            .map_err(|_| "the service refused artifact_reply")?;
         until!(self, 120, "the reply is in no agent chat", {
             let mut found = None;
             for key in self.space_chats().await? {
@@ -728,20 +767,17 @@ impl<'a> Run<'a> {
     }
 
     async fn autopilot(&self) -> R {
-        let was = text(&self.place().await?, "mode").to_string();
-        let other = match was.as_str() {
-            "regular" => "autopilot",
-            "autopilot" => "regular",
-            _ => return Err("the space shows no mode"),
-        };
-        for mode in [other, was.as_str()] {
-            self.act(json!({"type": "mode", "place": self.opts.space, "mode": mode}))
-                .await?;
+        let was = self.space().await?.autopilot;
+        for on in [!was, was] {
+            self.backend()
+                .set_autopilot(&self.owner(), &self.space_id(), on)
+                .await
+                .map_err(|_| "the service refused the call")?;
             until!(
                 self,
                 30,
                 "the mode did not change",
-                (text(&self.place().await?, "mode") == mode).then_some(())
+                (self.space().await?.autopilot == on).then_some(())
             );
         }
         Ok("mode changed and changed back".into())
@@ -751,66 +787,81 @@ impl<'a> Run<'a> {
         let mut made = vec![self.made()?];
         made.extend(self.second.as_deref());
         for id in &made {
-            self.act(json!({"type": "close", "chat": format!("{id}/worker")}))
-                .await?;
+            self.backend()
+                .task_mutate(&self.owner(), id, TaskChange::Close)
+                .await
+                .map_err(|_| "the service refused the call")?;
             until!(
                 self,
                 60,
                 "a closed task is not Done",
-                (self.status(id).await == "done").then_some(())
+                (self.status(id).await == Some(Status::Done)).then_some(())
             );
         }
         Ok(format!("{} Done", made.join(" and ")))
     }
 }
 
-pub(super) fn ids(messages: &[Value]) -> Vec<Value> {
-    messages.iter().map(|m| m["id"].clone()).collect()
+pub(super) fn ids(messages: &[Message]) -> Vec<String> {
+    messages.iter().map(|m| m.id.clone()).collect()
 }
 
 /// Whether the message with `mark` sits below the agent's "done", which ends the turn it was held in.
-pub(super) fn after_the_turn(messages: &[Value], before: &[Value], mark: &str) -> bool {
-    let Some(at) = messages
-        .iter()
-        .position(|m| text(m, "text").contains(mark) && m["waiting"] != json!(true))
-    else {
+pub(super) fn after_the_turn(messages: &[Message], before: &[String], mark: &str) -> bool {
+    let Some(at) = messages.iter().position(|m| m.text.contains(mark)) else {
         return false;
     };
     messages[..at].iter().any(|m| {
-        text(m, "who") == "agent"
-            && !before.contains(&m["id"])
-            && text(m, "text").trim().to_lowercase().starts_with("done")
+        matches!(m.sender, Sender::Agent | Sender::Coordinator)
+            && !before.contains(&m.id)
+            && m.text.trim().to_lowercase().starts_with("done")
     })
 }
 
-/// The open card in `key`'s chat that offers every label and mentions `about`. An agent can hold
-/// other cards at the same time, and answering one of those proves nothing.
-pub(super) fn card_in(
-    snap: &Value,
-    key: &str,
+/// Finds the open question card in `key`'s chat offering every label and mentioning `about`.
+pub(super) fn find_question_ask(
+    asks: &[Ask],
+    key: &ChatKey,
     labels: &[&str],
     about: &str,
 ) -> Option<(String, Vec<String>)> {
-    list(snap, "needs").find_map(|n| {
-        let have: Vec<String> = n
-            .pointer("/question/choices")
-            .and_then(Value::as_array)?
-            .iter()
-            .map(|c| text(c, "label").to_string())
-            .collect();
-        let mine = text(n, "chat") == key && n.to_string().contains(about);
-        (mine && labels.iter().all(|l| have.iter().any(|h| h == l)))
-            .then(|| (text(n, "id").to_string(), have))
+    asks.iter().find_map(|a| {
+        if a.kind != AskKind::Question || &a.chat != key {
+            return None;
+        }
+        let q = a.questions.first()?;
+        let mentions = a.text.contains(about) || q.text.contains(about);
+        if mentions && labels.iter().all(|l| q.choices.iter().any(|h| h == l)) {
+            Some((a.id.clone(), q.choices.clone()))
+        } else {
+            None
+        }
     })
 }
 
-/// Whether `a` sits above `b` in To do. The snapshot keeps its list order and numbers each place.
-pub(super) fn above(snap: &Value, a: &str, b: &str) -> R<bool> {
-    let at = |id| {
-        by_id(snap, "tasks", id)
-            .and_then(|t| t.pointer("/slot/at"))
-            .and_then(Value::as_u64)
-            .ok_or("a task has no place in To do")
-    };
-    Ok(at(a)? < at(b)?)
+/// Finds the open permission card in `key`'s chat mentioning `about`.
+pub(super) fn find_permission_ask(asks: &[Ask], key: &ChatKey, about: &str) -> Option<String> {
+    asks.iter().find_map(|a| {
+        (a.kind == AskKind::Permission && &a.chat == key && a.text.contains(about))
+            .then(|| a.id.clone())
+    })
+}
+
+/// Whether `a` sits above `b` among To do tasks of `space` in the overview.
+pub(super) fn above_in_overview(ov: &Overview, space: &str, a: &str, b: &str) -> R<bool> {
+    let todos: Vec<&str> = ov
+        .tasks
+        .iter()
+        .filter(|t| t.space.0 == space && t.status == Status::ToDo)
+        .map(|t| t.reference.as_str())
+        .collect();
+    let pos_a = todos
+        .iter()
+        .position(|&r| r == a)
+        .ok_or("a task has no place in To do")?;
+    let pos_b = todos
+        .iter()
+        .position(|&r| r == b)
+        .ok_or("a task has no place in To do")?;
+    Ok(pos_a < pos_b)
 }

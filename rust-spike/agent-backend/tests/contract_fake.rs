@@ -31,6 +31,8 @@ fn fixture(
         coordinator: None,
         folder: folder.map(Into::into),
         coordinator_running: true,
+        autopilot: false,
+        status: CoordinatorStatus::Idle,
     };
     let task = Task {
         reference: "T-1".into(),
@@ -113,6 +115,210 @@ async fn wrong_owner_refused_everywhere() {
         Some(BackendError::WrongOwner)
     );
     assert!(b.sent().is_empty());
+}
+
+#[tokio::test]
+async fn fake_passes_v2_contract() {
+    let local_space = Space {
+        id: SpaceId("s1".into()),
+        name: "Local".into(),
+        machine: "here".into(),
+        coordinator: Some(ChatKey("p:s1".into())),
+        folder: Some("/abs/path".into()),
+        coordinator_running: true,
+        autopilot: false,
+        status: CoordinatorStatus::Idle,
+    };
+    let remote_space = Space {
+        id: SpaceId("there/s2".into()),
+        name: "Remote".into(),
+        machine: "there".into(),
+        coordinator: Some(ChatKey("p:there:s2".into())),
+        folder: None,
+        coordinator_running: false,
+        autopilot: false,
+        status: CoordinatorStatus::Idle,
+    };
+    let todo = Task {
+        reference: "T-1".into(),
+        title: "Todo task".into(),
+        space: SpaceId("s1".into()),
+        status: Status::ToDo,
+        status_line: None,
+        progress: None,
+        needs: None,
+        chat: None,
+        updated_at: None,
+        done_at: None,
+        summary: None,
+    };
+    let ready = Task {
+        reference: "T-2".into(),
+        title: "Ready task".into(),
+        space: SpaceId("s1".into()),
+        status: Status::Ready,
+        status_line: None,
+        progress: Some(100),
+        needs: None,
+        chat: Some(ChatKey("T-2/worker".into())),
+        updated_at: None,
+        done_at: None,
+        summary: Some("Done".into()),
+    };
+    let art = Artifact {
+        id: "art-1".into(),
+        title: "Proof".into(),
+        space: SpaceId("s1".into()),
+        at: SystemTime::UNIX_EPOCH,
+        by: "Claude Code".into(),
+        version: 2,
+        machine: None,
+    };
+    let ov = Overview {
+        machines: vec![
+            Machine {
+                id: "here".into(),
+                label: "This computer".into(),
+                online: true,
+            },
+            Machine {
+                id: "there".into(),
+                label: "Remote".into(),
+                online: true,
+            },
+        ],
+        spaces: vec![local_space, remote_space],
+        tasks: vec![todo, ready],
+        artifacts: vec![art],
+    };
+    let working_chat = Chat {
+        key: ChatKey("T-2/worker".into()),
+        program: Some("claude".into()),
+        messages: vec![msg("m1", false)],
+        working: true,
+        finished: false,
+    };
+    let b = FakeBackend::new(owner(1), ov, vec![working_chat]);
+    b.set_local_machine("here");
+    b.set_task_detail("T-1", "Original brief", false, vec![]);
+    b.set_evidence(
+        "T-2",
+        TaskEvidence {
+            summary: "All tests pass".into(),
+            details: "- Built v2 seam".into(),
+            proof: Some("art-1".into()),
+        },
+    );
+    b.set_asks(vec![
+        Ask {
+            id: "ask-perm".into(),
+            chat: ChatKey("p:s1".into()),
+            task: None,
+            at: Some(SystemTime::UNIX_EPOCH),
+            kind: AskKind::Permission,
+            text: "Run command\n\n```text\ntouch x\n```".into(),
+            questions: vec![],
+        },
+        Ask {
+            id: "ask-q1".into(),
+            chat: ChatKey("p:s1".into()),
+            task: None,
+            at: Some(SystemTime::UNIX_EPOCH),
+            kind: AskKind::Question,
+            text: "Which colour?".into(),
+            questions: vec![AskQuestion {
+                text: "Which colour?".into(),
+                choices: vec!["Red".into(), "Blue".into()],
+                many: false,
+            }],
+        },
+        Ask {
+            id: "ask-q2".into(),
+            chat: ChatKey("p:s1".into()),
+            task: None,
+            at: Some(SystemTime::UNIX_EPOCH),
+            kind: AskKind::Question,
+            text: "2 questions".into(),
+            questions: vec![
+                AskQuestion {
+                    text: "Pick one".into(),
+                    choices: vec!["A".into(), "B".into()],
+                    many: false,
+                },
+                AskQuestion {
+                    text: "Any note?".into(),
+                    choices: vec!["None".into()],
+                    many: false,
+                },
+            ],
+        },
+        Ask {
+            id: "ask-plan".into(),
+            chat: ChatKey("p:s1".into()),
+            task: None,
+            at: Some(SystemTime::UNIX_EPOCH),
+            kind: AskKind::Plan,
+            text: "Approve plan\n\n1. Step one".into(),
+            questions: vec![],
+        },
+        Ask {
+            id: "ask-secret".into(),
+            chat: ChatKey("p:s1".into()),
+            task: None,
+            at: Some(SystemTime::UNIX_EPOCH),
+            kind: AskKind::Secret,
+            text: "API_KEY: Needed for test".into(),
+            questions: vec![],
+        },
+    ]);
+    b.set_recipe(
+        "art-1",
+        2,
+        Recipe {
+            version: 1,
+            blocks: vec![RecipeBlock {
+                id: Some("b1".into()),
+                kind: BlockKind::Image(RecipeImage {
+                    src: "shot.png".into(),
+                    caption: Some("Screenshot".into()),
+                    width: None,
+                    height: None,
+                }),
+            }],
+        },
+    );
+    b.set_artifact_file(
+        "art-1",
+        2,
+        "shot.png",
+        b"\x89PNG\r\n\x1a\nfake-png".to_vec(),
+    );
+    b.set_artifact_file("art-1", 2, "bad.svg", b"<svg></svg>".to_vec());
+
+    let script = ContractV2Script {
+        owner: owner(1),
+        stranger: owner(2),
+        local_space: SpaceId("s1".into()),
+        remote_space: SpaceId("there/s2".into()),
+        missing_space: SpaceId("missing".into()),
+        todo_task: "T-1".into(),
+        ready_task: "T-2".into(),
+        working_chat: ChatKey("T-2/worker".into()),
+        missing_chat: ChatKey("nope".into()),
+        permission_ask: "ask-perm".into(),
+        single_question_ask: "ask-q1".into(),
+        multi_question_ask: "ask-q2".into(),
+        plan_ask: "ask-plan".into(),
+        secret_ask: "ask-secret".into(),
+        artifact_id: "art-1".into(),
+        artifact_version: 2,
+        image_file: "shot.png".into(),
+        svg_file: "bad.svg".into(),
+    };
+    run_contract_v2(&b, &script).await;
+    assert_eq!(b.stopped(), vec![ChatKey("T-2/worker".into())]);
+    assert_eq!(b.answered_asks().len(), 4);
+    assert_eq!(b.artifact_replies().len(), 1);
 }
 
 /// The seam crate's own types name no herdr shape and its manifest names no herdr crate.
