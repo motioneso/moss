@@ -91,6 +91,21 @@ impl FakeBackend {
         let _ = self.tx.send(Change::Health);
     }
 
+    pub fn set_overview(&self, overview: Overview) {
+        self.state.lock().unwrap().overview = overview;
+        let _ = self.tx.send(Change::Overview);
+    }
+
+    pub fn set_chat(&self, chat: Chat) {
+        let key = chat.key.clone();
+        self.state.lock().unwrap().chats.insert(key.clone(), chat);
+        let _ = self.tx.send(Change::Chat(key));
+    }
+
+    pub fn emit_change(&self, change: Change) {
+        let _ = self.tx.send(change);
+    }
+
     pub fn set_local_machine(&self, machine: impl Into<String>) {
         self.state.lock().unwrap().local_machine = Some(machine.into());
     }

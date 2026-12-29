@@ -291,14 +291,21 @@ pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str)
             "working": chat.working,
             "finished": chat.finished,
             "unmarked_senders": unmarked_senders,
-            "messages": chat.messages.iter().map(|m| json!({
-                "id": m.id,
-                "sender": sender_str(m.sender),
-                "kind": kind_str(m.kind),
-                "text": m.text,
-                "at": secs(m.at),
-                "settled": m.settled,
-            })).collect::<Vec<_>>(),
+            "messages": chat.messages.iter().map(|m| {
+                let text = if !m.settled && m.sender != Sender::Person {
+                    safety_core::redact::redact_text(&m.text)
+                } else {
+                    m.text.clone()
+                };
+                json!({
+                    "id": m.id,
+                    "sender": sender_str(m.sender),
+                    "kind": kind_str(m.kind),
+                    "text": text,
+                    "at": secs(m.at),
+                    "settled": m.settled,
+                })
+            }).collect::<Vec<_>>(),
         }),
     )
 }

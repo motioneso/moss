@@ -89,7 +89,7 @@ fn status_word(status: Status) -> &'static str {
     }
 }
 
-fn health_json(health: &Health) -> Value {
+pub(crate) fn health_json(health: &Health) -> Value {
     match health {
         Health::Up { version } => json!({ "state": "up", "version": version }),
         Health::Down { since } => json!({ "state": "down", "since": secs(Some(*since)) }),
@@ -835,45 +835,50 @@ pub async fn handle_post_link(api: &AgentsApi, access: &AccessContext) -> Respon
     )
 }
 
-pub async fn handle_get_overview(api: &AgentsApi, access: &AccessContext) -> Response {
-    let owner = match require_linked_owner(&api.database, access).await {
-        Ok(id) => id,
-        Err(reply) => return reply,
-    };
-
+pub(crate) async fn load_overview_value(
+    api: &AgentsApi,
+    access: &AccessContext,
+    owner: Uuid,
+) -> Result<Value, Response> {
     if let Some(backend) = api.backend.get().await {
         match backend.overview(&OwnerId(owner)).await {
             Ok(overview) => {
                 let health = backend.health().await;
                 let Ok(cx) = DataContext::open(&api.database, access).await else {
-                    return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+                    return Err(err_reply(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Agents unavailable",
+                    ));
                 };
                 for space in &overview.spaces {
                     if agents::upsert_space(cx.db(), &space.id.0, &space.name)
                         .await
                         .is_err()
                     {
-                        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+                        return Err(err_reply(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "Agents unavailable",
+                        ));
                     }
                 }
                 let Ok(stored) = agents::spaces(cx.db()).await else {
-                    return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+                    return Err(err_reply(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Agents unavailable",
+                    ));
                 };
                 let _ = cx.commit().await;
                 let learn_facts: HashMap<String, bool> = stored
                     .into_iter()
                     .map(|s| (s.space_id, s.learn_facts))
                     .collect();
-                return json_reply(
-                    StatusCode::OK,
-                    overview_payload(&overview, &health, &learn_facts),
-                );
+                return Ok(overview_payload(&overview, &health, &learn_facts));
             }
             Err(BackendError::WrongOwner) => {
-                return err_reply(
+                return Err(err_reply(
                     StatusCode::FORBIDDEN,
                     "Only the linked account can access agents",
-                );
+                ));
             }
             Err(_) => {}
         }
@@ -881,13 +886,30 @@ pub async fn handle_get_overview(api: &AgentsApi, access: &AccessContext) -> Res
 
     let health = api.backend.health_when_linked().await;
     let Ok(cx) = DataContext::open(&api.database, access).await else {
-        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+        return Err(err_reply(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Agents unavailable",
+        ));
     };
     let Ok(stored) = agents::spaces(cx.db()).await else {
-        return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+        return Err(err_reply(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Agents unavailable",
+        ));
     };
     let _ = cx.commit().await;
-    json_reply(StatusCode::OK, offline_overview_payload(&stored, &health))
+    Ok(offline_overview_payload(&stored, &health))
+}
+
+pub async fn handle_get_overview(api: &AgentsApi, access: &AccessContext) -> Response {
+    let owner = match require_linked_owner(&api.database, access).await {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+    match load_overview_value(api, access, owner).await {
+        Ok(payload) => json_reply(StatusCode::OK, payload),
+        Err(reply) => reply,
+    }
 }
 
 pub async fn handle_put_space(
