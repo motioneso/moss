@@ -669,6 +669,11 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked("GET", "/briefing", InternalTransport),
         blocked("GET", "/agents", InternalTransport),
         blocked("GET", "/agents/space/{space}", InternalTransport),
+        blocked(
+            "GET",
+            "/agents/space/{space}/artifacts/{id}",
+            InternalTransport,
+        ),
         read(
             "GET",
             "/api/agents/link",
@@ -697,6 +702,26 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         blocked(
             "POST",
             "/api/agents/tasks/{task_ref}/send-back",
+            SelfAuthority,
+        ),
+        read_outside(
+            "GET",
+            "/api/agents/tasks/{task_ref}/evidence",
+            "Read an agent task's result summary and which artifact is its proof",
+        ),
+        read_outside(
+            "GET",
+            "/api/agents/artifacts/{id}/versions/{v}",
+            "Read an agent artifact or proof",
+        ),
+        blocked(
+            "GET",
+            "/api/agents/artifacts/{id}/versions/{v}/files/{name}",
+            InternalTransport,
+        ),
+        blocked(
+            "POST",
+            "/api/agents/artifacts/{id}/versions/{v}/reply",
             SelfAuthority,
         ),
         read(
