@@ -36,15 +36,15 @@ Some agents swap their renewal token each time they renew. If a copy renews, the
 
 The Claude token lasts a year (**docs**). Moss stores it as one fixed value and has nothing to renew (**read**, `agent_signin.rs`). Anthropic's page does not say whether several tests may use it at once, so tests take turns until that is tried.
 
-| Agent               | Test sign-in                                       | Kept in                        | Ben's part                             |
-| ------------------- | -------------------------------------------------- | ------------------------------ | -------------------------------------- |
-| Claude              | One-year `setup-token`                             | `herdr-secret`                 | One approval and one paste a year      |
-| OpenCode            | OpenCode Go key                                    | `herdr-secret` (already there) | None                                   |
-| goose               | The same OpenCode Go key                           | `herdr-secret`                 | None. Not tried yet                    |
-| Antigravity (`agy`) | Google sign-in, ideally a test-only Google account | Test folder                    | One sign-in, later                     |
-| Muse                | Meta sign-in by code                               | Test folder                    | One sign-in, later                     |
-| Gemini CLI          | None. Personal sign-in has closed (JS-802)         | —                              | None. `agy` covers Gemini models       |
-| Codex               | None available. Use the stand-in from JS-768       | —                              | None. Report live chat as "not proven" |
+| Agent               | Test sign-in                                       | Kept in                        | Ben's part                                  |
+| ------------------- | -------------------------------------------------- | ------------------------------ | ------------------------------------------- |
+| Claude              | One-year `setup-token`                             | `herdr-secret`                 | One approval and one paste a year           |
+| OpenCode            | OpenCode Go key                                    | `herdr-secret` (already there) | None                                        |
+| goose               | The same OpenCode Go key                           | `herdr-secret`                 | None. Not tried yet                         |
+| Antigravity (`agy`) | Google sign-in, ideally a test-only Google account | Test folder                    | One sign-in, later                          |
+| Muse                | Meta sign-in by code                               | Test folder                    | One sign-in, later                          |
+| Gemini CLI          | None. Personal sign-in has closed (JS-802)         | —                              | None. `agy` covers Gemini models            |
+| Codex               | None available. Use the stand-in from JS-768       | —                              | None. Live chat is "not proven" (section 7) |
 
 Codex, Gemini CLI, `agy` and Muse also accept API keys (**docs**, **ran** for the option in `--help`). Ben's standing rule is that model tests use subscriptions, not API keys, so this design does not use them.
 
@@ -59,7 +59,7 @@ Codex, Gemini CLI, `agy` and Muse also accept API keys (**docs**, **ran** for th
 5. The test sends one real message. Only an answer proves the sign-in.
 6. The throwaway, its database and its folders are deleted.
 
-The script is needed because Moss accepts only a one-time code for Claude, not a finished token (**read**, `agent_signin.rs:496`). It lives with the test tools and is not part of the product. It takes the database address only from the file that the throwaway writes when it starts. It has no default address and stops if that file is missing, because the repository's own helper falls back to the live development database (**read**, `packages/db/src/urls.ts:13`). It skips the sign-in screen, so a change to that screen still needs Ben once.
+The script is needed because Moss accepts only a one-time code for Claude, not a finished token (**read**, `agent_signin.rs:496`). It lives with the test tools and is not part of the product. It takes the database address only from the file that the throwaway writes when it starts, and has no default address. A real Moss writes a file like that too, so the script also requires a marker that only the test harness creates. It stops if either is missing, because the repository's own helper falls back to the live development database (**read**, `packages/db/src/urls.ts:13`). It skips the sign-in screen, so a change to that screen still needs Ben once.
 
 For OpenCode, the test posts the key to Moss's normal "add provider" address, `POST /api/ai/providers`, then follows steps 4 to 6. OpenCode Go also wants a session header that Moss does not send, so JS-768's small relay stays in place for now (**read**).
 
@@ -82,11 +82,12 @@ Only the live chat proof is left. It uses the sign-in screen this once, because 
 - [ ] **Ben:** lift the hold. A sign-in does not do that.
 - [ ] **Ben:** approve using the Claude plan for these tests (section 7).
 - [ ] **Ben:** say when you are free for about 10 minutes, because the one-time code expires.
-- [ ] **Agent:** apply the task's test harness and start the throwaway on the final commit through `scripts/run-gate.sh`, with the old sandbox in place.
-- [ ] **Agent:** start the OpenCode relay and add it as a provider, using `OPENCODE_GO_API_KEY` by name. Refresh the models and pick the cheapest.
+- [ ] **Agent:** apply the task's test harness and start the throwaway on the final commit through `scripts/run-gate.sh`, with the sandbox program built from `main` in place. The task's stand-in script shows how to build it.
+- [ ] **Agent:** start the OpenCode relay and add it as a provider, using `OPENCODE_GO_API_KEY` by name. The task's current script reads the key from OpenCode's own store, so change that first. Refresh the models and pick the cheapest.
 - [ ] **Agent:** start the Claude sign-in and show Ben the link. Run `herdr-secret ask JS768_CLAUDE_CODE --force --why "One-time Claude code for JS-768"`, then end the turn.
 - [ ] **Ben:** open the link, approve it, and paste the code into the masked box.
-- [ ] **Agent:** chat with Claude and OpenCode in the old sandbox. Switch to the new one, restart the runner, and chat with both again with no new sign-in. The OpenCode chat from 2026-12-22 is older than the final commit, so it does not count.
+- [ ] **Agent:** submit the code with `herdr-secret run JS768_CLAUDE_CODE -- python3 -B submit-code.py <loginId>`. Pick the cheapest Claude model by hand, because Moss keeps the OpenCode default that is already set.
+- [ ] **Agent:** chat with Claude and OpenCode in the old sandbox. Change the model between the two chats. Switch to the new sandbox, restart the runner, and chat with both again with no new sign-in. The OpenCode chat from 2026-12-22 is older than the final commit, so it does not count.
 - [ ] **Agent:** report Codex live chat as "not proven" and include the stand-in result.
 - [ ] **Agent:** search the logs, plain database text and proof files for the OpenCode key, passing it through the environment and printing only a count. Moss does not show the Claude token to the test, so search for its known opening characters instead. Neither search can see inside the sealed database copy.
 - [ ] **Agent:** delete the throwaway after the search.
@@ -134,7 +135,9 @@ How Moss itself stores Claude sign-ins on other people's servers is a separate q
 
 1. **Use the Claude plan for these tests?** Recommended: yes, with this separate token and the cheapest model. An earlier yes covered one pull request only. The alternative is a second paid account, which protects the main plan's allowance but costs more.
 2. **Use a test-only Google account for `agy`, later?** Recommended: yes. Antigravity has a free plan with a weekly limit (**docs**), and this keeps the real account and its allowance out of tests. Nothing waits on this today.
-3. **Accept the stand-in as phase 1's Codex check?** Recommended: yes, and record live Codex chat as "not proven". Until this is settled, JS-770 cannot add the sign-in file exception to `CLAUDE.md`, so no new agent can be signed in to. The alternative is to hold that exception until a Codex sign-in exists.
+3. **Can phase 1 finish without a live Codex chat?** The agent spec asks for one, and no Codex sign-in is available. The stand-in used a fake model and no sign-in, so it cannot show that existing Codex chats still work. It also found a fault. Codex cannot run its own shell commands inside Moss's sandbox, on `main` as well as on the JS-768 branch, unless the person approves each one. Moss's own tools worked (**read**, JS-768 stand-in report). JS-798 covers that fault and is on hold.
+   - **Finish without it (recommended).** Record Codex as "not proven", and leave Codex out of the `CLAUDE.md` sign-in file exception until JS-798 is fixed and a real Codex chat works. The other new agents can then go ahead. The agent spec's phase 1 check and exception text need a matching edit.
+   - **Wait for it.** The exception waits for a Codex sign-in, and no new agent can be signed in to until then.
 
 ## 8. Not proven
 
