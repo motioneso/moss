@@ -96,7 +96,7 @@ pub fn outdated<H: Host + ?Sized>(host: &H, judged: &Judged) -> Result<BTreeSet<
 }
 
 /// True for a meal whose eaters' verdicts still matter: a written recipe nobody has cooked.
-fn checkable(meal: &Value) -> bool {
+pub fn checkable(meal: &Value) -> bool {
     meal["kind"] == "recipe"
         && meal["cooked_at"].is_null()
         && !meal["recipe_id"].is_null()

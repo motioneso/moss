@@ -114,7 +114,7 @@ export function isChecking(plan) {
     day.meals.some(
       (meal) =>
         meal.kind === "recipe" &&
-        meal.status === "ready" &&
+        (meal.status === "ready" || (meal.status === "failed" && meal.title !== null)) &&
         !meal.cookedAt &&
         meal.eaters.some((eater) => eater.safety === "pending")
     )

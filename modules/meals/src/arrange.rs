@@ -477,11 +477,15 @@ fn split_meal<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Checked<()>> {
             ne("status", "writing"),
         ])
     };
-    // The copies carry the verdicts over, so the meal and its eaters are held and read again.
+    // The copies carry the verdicts over, so the meal and its current eaters are held and read
+    // again.
     if !store::update(host, MEALS, guard(), vec![])? {
         return Ok(refused());
     }
-    let ids: Vec<String> = meal["eaters"]
+    let Some(locked) = store::get_meal(host, &meal_id)? else {
+        return Ok(refused());
+    };
+    let ids: Vec<String> = locked["eaters"]
         .as_array()
         .into_iter()
         .flatten()
@@ -530,7 +534,7 @@ fn split_meal<H: Host + ?Sized>(host: &H, meal: &Value) -> Result<Checked<()>> {
                 ("safety_reason", eater["safety_reason"].clone()),
             ],
         )?;
-        if eater["safety"] == "pending" && meal["status"] == "ready" {
+        if eater["safety"] == "pending" && recheck::checkable(meal) {
             unchecked.push(copy_id.clone());
         }
         copies.push(copy_id);

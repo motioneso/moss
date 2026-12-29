@@ -172,8 +172,11 @@ pub fn set_eaters<H: Host + ?Sized>(
     if !store::update(host, MEALS, guard, vec![("servings_override", Value::Null)])? {
         return Ok(invalid("That meal's eaters cannot change"));
     }
-    hold_eaters(host, meal)?;
-    let kitchen_id = text(meal, "kitchen_id");
+    let Some(meal) = store::get_meal(host, &meal_id)? else {
+        return Ok(invalid("That meal's eaters cannot change"));
+    };
+    hold_eaters(host, &meal)?;
+    let kitchen_id = text(&meal, "kitchen_id");
     for id in &ids {
         let portion = portion_for(
             members.get(id).and_then(|m| view::share_kcal(m, &slot)),
@@ -262,7 +265,10 @@ pub fn merge_slot<H: Host + ?Sized>(
     )? {
         return Ok(invalid("That slot's sharing cannot change"));
     }
-    hold_eaters(host, keeper)?;
+    let Some(keeper) = store::get_meal(host, &keeper_id)? else {
+        return Ok(invalid("That slot's sharing cannot change"));
+    };
+    hold_eaters(host, &keeper)?;
     for eater in &union {
         let rows = [EaterRow {
             member_id: text(eater, "member_id"),
@@ -378,11 +384,15 @@ fn choose<H: Host + ?Sized>(
         ])
     };
     // A change of eaters or of a Never serve list drops the meal's finished choices. Holding
-    // the meal and its eaters first means a choice that is still there was checked for them.
+    // the meal and its current eaters first means a choice that is still there was checked for
+    // them.
     if !store::update(host, MEALS, guard(), vec![])? {
         return Ok(invalid("That choice can no longer be used"));
     }
-    hold_eaters(host, meal)?;
+    let Some(locked) = store::get_meal(host, &meal_id)? else {
+        return Ok(not_ready());
+    };
+    hold_eaters(host, &locked)?;
     let Some(meal) = &store::get_meal(host, &meal_id)? else {
         return Ok(not_ready());
     };

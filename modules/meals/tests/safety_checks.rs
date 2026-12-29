@@ -633,3 +633,21 @@ fn a_failed_meal_that_kept_its_recipe_is_rechecked_and_swept() {
     drain(&f);
     assert_eq!(safety(&f), ["fail"]);
 }
+
+#[test]
+fn splitting_a_failed_pending_meal_queues_checks_for_its_copies() {
+    let f = dinner();
+    let sam = with_sam(&f);
+    set_meal(&f, "status", json!("failed"));
+    f.ok(
+        "meals.meal.edit",
+        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(), sam]}),
+    );
+    f.queued.borrow_mut().clear();
+    f.ok(
+        "meals.day.edit",
+        json!({"action":"set_sharing","dayId":DAY,"slotName":"dinner","sharing":"solo"}),
+    );
+    assert_eq!(f.queued.borrow().len(), 1);
+    assert_eq!(f.queued.borrow()[0].1["mode"], "safety-recheck");
+}
