@@ -899,6 +899,23 @@ fn adapter(needs: Value) -> (HerdrService, Arc<Rec>) {
 }
 
 #[tokio::test]
+async fn a_permissions_words_lose_only_the_services_code_fence() {
+    let allow_deny = json!([{"label": "Allow"}, {"label": "Deny"}]);
+    let cases = [
+        ("```text\ntouch a\n```", "touch a"),
+        ("````text\necho '```'\n````", "echo '```'"),
+        (CUT, "x\n\nSome of it is too long for the chat; the terminal shows it all."),
+        ("```text\ntouch a\n```\nrm -r b", "```text\ntouch a\n```\nrm -r b"),
+        ("```sh\ntouch a\n```", "```sh\ntouch a\n```"),
+    ];
+    for (plan, shown) in cases {
+        let (svc, _) = adapter(json!([permission_card("p", plan, allow_deny.clone())]));
+        let asks = svc.asks(&owner()).await.unwrap();
+        assert_eq!(asks[0].text, format!("Run: x\n\n{shown}"), "{plan:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_cut_short_request_is_not_approved_but_can_be_rejected() {
     let allow_deny = json!([{"label": "Allow"}, {"label": "Deny"}]);
     let (svc, rec) = adapter(json!([permission_card("cut", CUT, allow_deny)]));

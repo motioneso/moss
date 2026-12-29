@@ -197,6 +197,23 @@ fn is_cut(q: &Value) -> bool {
     s(q, "plan").is_some_and(|p| p.ends_with(CUT_NOTE))
 }
 
+/// Removes the code fence the service puts around a permission's detail, since Moss shows the
+/// words as written. Anything that is not exactly that wrapper is kept whole.
+fn unfenced(detail: String) -> String {
+    let ticks = detail.bytes().take_while(|b| *b == b'`').count();
+    let (fence, rest) = detail.split_at(ticks);
+    let inner = rest
+        .strip_prefix("text\n")
+        .filter(|_| ticks >= 3)
+        .and_then(|body| body.split_once(&format!("\n{fence}")))
+        .and_then(|(body, tail)| match tail {
+            "" => Some(body.to_string()),
+            _ if tail.strip_prefix("\n\n") == Some(CUT_NOTE) => Some(format!("{body}{tail}")),
+            _ => None,
+        });
+    inner.unwrap_or(detail)
+}
+
 fn has_need(v: &Value) -> bool {
     v.get("choices").and_then(Value::as_array).is_some_and(|a| {
         a.iter()
@@ -338,7 +355,7 @@ pub fn parse_asks(snap: &Value) -> Vec<Ask> {
         } else {
             // The service labels permission cards and questions alike; anything without
             // `other: true` (and not `kind: "Plan"`) is treated as a Permission request.
-            let text = join_title_and_detail(s(q, "title"), s(q, "plan"));
+            let text = join_title_and_detail(s(q, "title"), s(q, "plan").map(unfenced));
             out.push(Ask {
                 id,
                 chat: ChatKey(chat),
