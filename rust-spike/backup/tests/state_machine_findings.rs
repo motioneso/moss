@@ -218,7 +218,7 @@ fn a_verified_backup_that_fails_a_check_does_not_cost_an_older_one() {
 }
 
 #[test]
-fn a_later_passing_check_clears_the_failed_one() {
+fn marking_verified_clears_the_failed_check_flag() {
     let root = tempfile::tempdir().unwrap();
     add_backup(root.path(), "good", 100 * DAY, true);
     check(root.path(), "good");

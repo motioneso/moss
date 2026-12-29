@@ -116,12 +116,19 @@ pub fn verify_inspecting(
     );
     let _ = std::fs::remove_dir_all(&folder);
     // These exact bytes restored before, so a failure on them says nothing about the backup.
-    if result.is_ok() || !entry.verified || archive_is_bad(&instance, &entry) {
-        ledger::set_verified(&instance, id, result.is_ok())?;
+    let update = if result.is_ok() || !entry.verified || archive_is_bad(&instance, &entry) {
+        ledger::set_verified(&instance, id, result.is_ok())
     } else {
-        ledger::set_check_failed(&instance, id)?;
+        ledger::set_check_failed(&instance, id)
+    };
+    match (result, update) {
+        (Ok(report), Ok(())) => Ok(report),
+        (Ok(_), Err(ledger_err)) => Err(ledger_err),
+        (Err(check_err), Ok(())) => Err(check_err),
+        (Err(check_err), Err(ledger_err)) => Err(format!(
+            "{check_err} (also failed to update ledger: {ledger_err})"
+        )),
     }
-    result
 }
 
 /// True when the archive is gone, or reads in full and is not the recorded file. A failed open
