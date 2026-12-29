@@ -288,6 +288,18 @@ async fn load_asks_value(backend: Option<&Arc<dyn AgentBackend>>, owner: Uuid) -
     }
 }
 
+/// A chat read may wait on Herdr. The limit keeps the keep-alive and its session check on time.
+const CHAT_READ_LIMIT: Duration = Duration::from_millis(500);
+
+/// Stops the background watch rotation from dropping the chat the browser has open.
+async fn keep_open(backend: Option<&Arc<dyn AgentBackend>>, owner: Uuid, open_chat: Option<&str>) {
+    if let (Some(backend), Some(key)) = (backend, open_chat) {
+        let _ = backend
+            .keep_open(&OwnerId(owner), &ChatKey(key.to_owned()))
+            .await;
+    }
+}
+
 async fn send_full_refresh(
     api: &AgentsApi,
     backend: Option<&Arc<dyn AgentBackend>>,
@@ -317,13 +329,14 @@ async fn send_full_refresh(
     {
         return false;
     }
+    keep_open(backend, owner, open_chat).await;
     if let (Some(backend), Some(open_key)) = (backend, open_chat) {
         if let Ok(ov) = backend.overview(&OwnerId(owner)).await {
             if overview_has_chat(&ov, open_key) {
-                if let Ok(chat) = backend
-                    .chat(&OwnerId(owner), &ChatKey(open_key.to_owned()))
-                    .await
-                {
+                let owner_id = OwnerId(owner);
+                let key = ChatKey(open_key.to_owned());
+                let read = backend.chat(&owner_id, &key);
+                if let Ok(Ok(chat)) = tokio::time::timeout(CHAT_READ_LIMIT, read).await {
                     let payload = chat_frame_payload(&chat, true);
                     if emit_checked_event(tx, recheck, "chat", &payload)
                         .await
@@ -375,6 +388,7 @@ async fn run_events_stream(
                 if !emit_checked_comment(&tx, recheck.as_ref()).await {
                     return;
                 }
+                keep_open(current_backend.as_ref(), owner, open_chat.as_deref()).await;
             }
             changed = gen_rx.changed() => {
                 if changed.is_err() {
@@ -453,47 +467,51 @@ async fn run_events_stream(
                         return;
                     }
                 }
-                if let Some(backend) = current_backend.as_ref() {
-                    for chat_key in dirty.chats {
-                        let include_text = open_chat.as_deref() == Some(chat_key.0.as_str());
-                        match backend.chat(&OwnerId(owner), &chat_key).await {
-                            Ok(chat) => {
-                                let payload = chat_frame_payload(&chat, include_text);
-                                if emit_checked_event(&tx, recheck.as_ref(), "chat", &payload)
-                                    .await
-                                    .is_none()
-                                {
-                                    return;
-                                }
-                            }
-                            Err(
-                                moss_agent_backend::BackendError::Down
-                                | moss_agent_backend::BackendError::WrongVersion(_),
-                            ) if !dirty.health => {
-                                let health = api.backend.health_when_linked().await;
-                                let Some(access) = emit_checked_event(
-                                    &tx,
-                                    recheck.as_ref(),
-                                    "health",
-                                    &health_json(&health),
-                                )
+                // The browser reads only the chat it has open, so no other chat is fetched.
+                let open = dirty
+                    .chats
+                    .iter()
+                    .find(|key| open_chat.as_deref() == Some(key.0.as_str()));
+                if let (Some(backend), Some(chat_key)) = (current_backend.as_ref(), open) {
+                    let owner_id = OwnerId(owner);
+                    let read = backend.chat(&owner_id, chat_key);
+                    match tokio::time::timeout(CHAT_READ_LIMIT, read).await {
+                        Ok(Ok(chat)) => {
+                            let payload = chat_frame_payload(&chat, true);
+                            if emit_checked_event(&tx, recheck.as_ref(), "chat", &payload)
                                 .await
-                                else {
-                                    return;
-                                };
-                                let Ok(ov_val) = load_overview_value(&api, &access, owner).await
-                                else {
-                                    return;
-                                };
-                                if emit_checked_event(&tx, recheck.as_ref(), "overview", &ov_val)
-                                    .await
-                                    .is_none()
-                                {
-                                    return;
-                                }
+                                .is_none()
+                            {
+                                return;
                             }
-                            Err(_) => {}
                         }
+                        Ok(Err(
+                            moss_agent_backend::BackendError::Down
+                            | moss_agent_backend::BackendError::WrongVersion(_),
+                        )) if !dirty.health => {
+                            let health = api.backend.health_when_linked().await;
+                            let Some(access) = emit_checked_event(
+                                &tx,
+                                recheck.as_ref(),
+                                "health",
+                                &health_json(&health),
+                            )
+                            .await
+                            else {
+                                return;
+                            };
+                            let Ok(ov_val) = load_overview_value(&api, &access, owner).await else {
+                                return;
+                            };
+                            if emit_checked_event(&tx, recheck.as_ref(), "overview", &ov_val)
+                                .await
+                                .is_none()
+                            {
+                                return;
+                            }
+                        }
+                        // A slow read reports its change again when Herdr's frame arrives.
+                        _ => {}
                     }
                 }
             }

@@ -426,6 +426,26 @@ impl AgentBackend for HerdrService {
         chat::parse_chat(sh.chats.get(&key.0).ok_or(BackendError::NotFound)?)
     }
 
+    async fn keep_open(&self, owner: &OwnerId, key: &ChatKey) -> Result<(), BackendError> {
+        self.check(owner)?;
+        if !self.shared.lock().unwrap().known_chat(&key.0) {
+            return Err(BackendError::NotFound);
+        }
+        let mut w = self.want.lock().unwrap();
+        let held = w.priority.iter().position(|k| *k == key.0);
+        if let Some(i) = held {
+            w.priority.remove(i);
+        }
+        w.priority.push(key.0.clone());
+        if w.priority.len() > PRIORITY_KEEP {
+            w.priority.remove(0);
+        }
+        if held.is_none() {
+            self.push_want(&mut w);
+        }
+        Ok(())
+    }
+
     async fn watch(&self, owner: &OwnerId, keys: &[ChatKey]) -> Result<(), BackendError> {
         self.check(owner)?;
         let mut w = self.want.lock().unwrap();

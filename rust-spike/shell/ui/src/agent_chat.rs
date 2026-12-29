@@ -21,7 +21,7 @@ use moss_shell_contract::strip_coordinator_setup_prefix;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(target_arch = "wasm32")]
 use crate::agents_drawer::SseHealthEvent;
 use crate::agents_drawer::{encode_uri_part, ActiveAgentChat};
 use crate::frame::Icon;

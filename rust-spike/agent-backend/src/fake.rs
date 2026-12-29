@@ -23,6 +23,7 @@ struct State {
     local_machine: Option<String>,
     chats: HashMap<ChatKey, Chat>,
     watched: Vec<ChatKey>,
+    kept_open: Vec<ChatKey>,
     sent: Vec<(ChatKey, String)>,
     sent_with_options: Vec<(ChatKey, String, SendOptions)>,
     accepted: Vec<(String, Option<String>)>,
@@ -68,6 +69,7 @@ impl FakeBackend {
                 local_machine,
                 chats: chats.into_iter().map(|c| (c.key.clone(), c)).collect(),
                 watched: vec![],
+                kept_open: vec![],
                 sent: vec![],
                 sent_with_options: vec![],
                 accepted: vec![],
@@ -183,6 +185,10 @@ impl FakeBackend {
         self.state.lock().unwrap().watched.clone()
     }
 
+    pub fn kept_open(&self) -> Vec<ChatKey> {
+        self.state.lock().unwrap().kept_open.clone()
+    }
+
     pub fn stopped(&self) -> Vec<ChatKey> {
         self.state.lock().unwrap().stopped.clone()
     }
@@ -239,6 +245,11 @@ impl AgentBackend for FakeBackend {
     async fn watch(&self, owner: &OwnerId, keys: &[ChatKey]) -> Result<(), BackendError> {
         self.check(owner)?;
         self.state.lock().unwrap().watched = keys.iter().take(40).cloned().collect();
+        Ok(())
+    }
+
+    async fn keep_open(&self, _owner: &OwnerId, key: &ChatKey) -> Result<(), BackendError> {
+        self.state.lock().unwrap().kept_open.push(key.clone());
         Ok(())
     }
 

@@ -563,6 +563,17 @@ async fn agents_phase2_sse_events_controls_and_burst() {
 
     // Verify background watch list was NEVER replaced by opening the SSE stream.
     assert_eq!(fake.watched(), initial_watch);
+    assert!(fake.kept_open().contains(&ChatKey("p:alpha".into())));
+
+    // A change to a chat the browser has not opened sends no chat frame.
+    // The next chat frame below must therefore be the open chat.
+    fake.set_chat(Chat {
+        key: ChatKey("AL-1/worker".into()),
+        program: Some("codex".into()),
+        messages: vec![],
+        working: true,
+        finished: false,
+    });
 
     // Control 2 & Control 3: Planted fake key + unfinished sentinel in unfinished text.
     let unfinished_sentinel = "UNFINISHED-DRAFT-805-NEVER-STORE";

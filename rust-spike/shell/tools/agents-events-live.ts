@@ -163,6 +163,19 @@ while True:
     if not line:
         continue
     append_turn("user", line)
+    if line.startswith("slow-"):
+        # OSC 7501 is how a program tells herdr that it is busy, so the last reply is unfinished.
+        sys.stdout.write("\\x1b]7501;state=working\\x07")
+        sys.stdout.flush()
+        time.sleep(1)
+        append_turn("assistant", f"Partial {line} api_key=PLANTED-805-NOT-REAL and more to come")
+        sys.stdout.write("Thinking\\n")
+        sys.stdout.flush()
+        time.sleep(8)
+        append_turn("assistant", f"Ack: {line} [written {int(time.time() * 1000)}]")
+        sys.stdout.write("\\x1b]7501;state=idle\\x07")
+        sys.stdout.flush()
+        continue
     append_turn("assistant", f"Ack: {line} [written {int(time.time() * 1000)}]")
     sys.stdout.write(f"Ack: {line}\\n")
     sys.stdout.flush()
@@ -526,6 +539,17 @@ try {
     }
     await shot("events-live-reply.png");
 
+    // A1. A reply still being written shows as it grows, with the planted key masked.
+    const slow = `slow-${randomUUID().slice(0, 8)}`;
+    typeInHerdr(slow);
+    const bubble = page.locator('[data-agent-streaming="true"]');
+    await bubble.getByText(`Partial ${slow}`).waitFor({ timeout: 8_000 });
+    const partial = (await bubble.textContent()) ?? "";
+    assert(partial.includes("[redacted]") && !partial.includes("PLANTED-805"), partial);
+    await shot("events-live-unfinished.png");
+    await seenInThread(`Ack: ${slow}`, 20_000);
+    await bubble.waitFor({ state: "hidden", timeout: 10_000 });
+
     // A2. A hidden tab lets go of the stream and catches up when shown again. Headless
     // Chromium never hides a tab, so the page's own visibility flag is set by hand.
     // Passed as text because tsx rewrites nested functions in a way the browser cannot run.
@@ -584,6 +608,7 @@ try {
       quietChatReads,
       msFromHerdrToScreen: timings,
       msFromServerRestartToMissedReply: recoveredAt - restartedAt,
+      unfinishedReplyShownMasked: true,
       storedMessagesShownWhileHerdrDown: true,
       msFromShownToMissedReply,
       pageLoads,

@@ -657,6 +657,11 @@ pub trait AgentBackend: Send + Sync {
     async fn chat(&self, owner: &OwnerId, key: &ChatKey) -> Result<Chat, BackendError>;
     async fn watch(&self, owner: &OwnerId, keys: &[ChatKey]) -> Result<(), BackendError>;
     fn changes(&self) -> tokio::sync::broadcast::Receiver<Change>;
+
+    /// Keeps a chat the person has open in the watched set, leaving the background list alone.
+    async fn keep_open(&self, _owner: &OwnerId, _key: &ChatKey) -> Result<(), BackendError> {
+        Ok(())
+    }
     async fn send(&self, owner: &OwnerId, key: &ChatKey, text: &str) -> Result<(), BackendError>;
     async fn accept(
         &self,
