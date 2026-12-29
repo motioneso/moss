@@ -384,12 +384,12 @@ try {
     await target.screenshot({ path: join(shots, `${name}.png`) });
   };
   const section = (page: Page, title: string) =>
-    page.locator(".you-section").filter({
+    page.locator(".jds-setting-section").filter({
       has: page.getByRole("heading", { name: title, exact: true })
     });
   const item = (page: Page, name: string) =>
-    page.locator(".you-item").filter({
-      has: page.locator(".you-item__name", { hasText: new RegExp(`^${name}`) })
+    page.locator(".jds-rows > li").filter({
+      has: page.locator(".jds-rows__title", { hasText: new RegExp(`^${name}`) })
     });
   const says = async (scope: Locator, text: string, label: string) => {
     try {
@@ -454,7 +454,7 @@ try {
   watch(phone, "second device");
   const panel = phone.locator(".auth-panel");
   await phone.goto(lanOrigin + "/sign-up");
-  await panel.getByText("Moss is not taking new accounts.").waitFor();
+  await panel.getByText("Sign-ups are closed").waitFor();
   check((await phone.locator("form#sign-up").count()) === 0, "the closed page offers no form");
   check(await fits(phone), "the closed sign-up page fits a phone");
   await shot(panel, "sign-up-closed");
@@ -539,7 +539,7 @@ try {
   await confirm(admin, "Reject", "Rita Reed", "people-reject-dialog");
   await says(waiting, "Rita Reed was rejected", "reject reports on the section");
   check((await userId("rita@example.test")) === undefined, "the rejected sign-up is deleted");
-  await waiting.locator(".jds-caption", { hasText: "No one is waiting." }).waitFor();
+  await waiting.locator(".jds-hint", { hasText: "No one is waiting" }).waitFor();
   await shot(pane, "people-admin-rejected");
   check((await signInApi(jamie, "jamie@example.test")).status() === 200, "approved Jamie signs in");
   check((await jamie.get("/api/me", { headers })).status() === 200, "approved Jamie reaches Moss");
@@ -588,7 +588,7 @@ try {
   // Module sections render inside their own sandboxed frames.
   const planned = await phone
     .frameLocator("[data-module-section=calendar] iframe")
-    .getByRole("heading", { name: "Your day, laid out" })
+    .getByRole("heading", { name: "Your day" })
     .first()
     .waitFor({ state: "visible", timeout: 30_000 })
     .then(
@@ -628,7 +628,7 @@ try {
   await says(jamieRow, "Jamie Cole is an admin", "make admin reports on the row");
   check(
     await jamieRow
-      .locator(".you-item__meta", { hasText: /^Admin/ })
+      .locator(".jds-rows__detail", { hasText: /^Admin/ })
       .waitFor({ timeout: 15_000 })
       .then(
         () => true,
@@ -728,7 +728,7 @@ try {
   await item(admin, "Studio Mac").waitFor();
   const kitchenRow = item(admin, "Kitchen Mac");
   check(
-    (await kitchenRow.locator(".you-item__meta").innerText()).includes("Jamie Cole"),
+    (await kitchenRow.locator(".jds-rows__detail").innerText()).includes("Jamie Cole"),
     "admin sees each device's owner"
   );
   check(

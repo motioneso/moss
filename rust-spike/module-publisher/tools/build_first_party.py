@@ -70,7 +70,7 @@ def ui(module):
         shutil.copyfile(source / "ui/web/index.html", dest / "settings.html")
         shutil.copyfile(source / "ui/web/index.html", dest / "today.html")
         styles=[ROOT / "apps/web/src/styles/kit-calendar.css",source / "ui/web/layout.css"]
-        styles += [ROOT / f"apps/web/src/styles/{name}.css" for name in ("kit-today","kit-today-misc","kit-today-timeline","kit-briefing-reader","kit-day-plan-review")]
+        styles += [ROOT / f"apps/web/src/styles/{name}.css" for name in ("kit-today","kit-today-misc","kit-briefing-reader","kit-day-plan-review")]
         (dest / "calendar.css").write_bytes(b"".join(path.read_bytes() for path in styles))
     return dest
 

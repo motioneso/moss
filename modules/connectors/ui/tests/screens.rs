@@ -147,7 +147,7 @@ mod google_flow {
     }
 
     #[test]
-    fn first_step_shows_personal_mode_guide_links_fields_and_hint_without_testing_mode() {
+    fn first_step_shows_personal_mode_guide_links_and_fields_without_testing_mode() {
         let html = render(Phase::Credentials, None);
         assert!(html.contains(GOOGLE_PERSONAL_APP_URL));
         assert!(html.contains(GOOGLE_CALENDAR_API_URL));
@@ -156,8 +156,6 @@ mod google_flow {
         assert!(html.contains("Desktop app"));
         assert!(html.contains("Use client JSON file"));
         assert!(html.contains("Open consent screen"));
-        assert!(html.contains("do not expire every 7 days"));
-        assert!(html.contains("Stored encrypted on this server."));
         assert!(
             !html.contains("test user"),
             "Personal-mode guide must not instruct External Testing mode: {html}"

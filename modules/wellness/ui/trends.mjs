@@ -1,27 +1,27 @@
-// Section 03: the mood and medication chart.
-import {
-  EMOTIONS,
-  MOOD_BAND_LABELS,
-  coreLabel,
-  localDay,
-  localDayOffset,
-  moodBand,
-  moodIndex
-} from "./core.mjs";
-import { button, esc, icons, sectionHead, signed } from "./html.mjs";
+// The mood and medication chart.
+import { EMOTIONS, coreLabel, emoVars, localDay, localDayOffset, moodIndex } from "./core.mjs";
+import { esc, failed, icons, loading, notice, sectionHead, signed } from "./html.mjs";
 
-const VW = 760;
-const LEFT = 44;
-const RIGHT = 12;
+const LEFT = 48;
+const RIGHT = 0;
 const MOOD_TOP = 16;
-const MOOD_H = 148;
+const MOOD_H = 180;
 const MOOD_BOT = MOOD_TOP + MOOD_H;
 const DIVIDER = MOOD_BOT + 16;
 const MARK_TOP = DIVIDER + 9;
 const MARK_H = 22;
 const MARK_MID = MARK_TOP + MARK_H / 2;
 const H = MARK_TOP + MARK_H + 18;
-const PLOT_W = VW - LEFT - RIGHT;
+const LABEL_GAP = 60;
+
+// The chart is drawn at the width it has on screen, so its text never scales.
+let VW = 760;
+let PLOT_W = VW - LEFT - RIGHT;
+
+export function setChartWidth(width) {
+  VW = Math.max(280, Math.round(width));
+  PLOT_W = VW - LEFT - RIGHT;
+}
 
 export const avgMood = (cks) =>
   cks.length === 0
@@ -69,42 +69,42 @@ export function dayDescription(day) {
   const moodText =
     mood === null
       ? "No check-in"
-      : `Mood index ${mood}. ${day.checkin?.feelingCore ?? ""}${day.checkin?.feelingSecondary ? `, ${day.checkin.feelingSecondary}` : ""}`;
+      : `Mood ${signed(mood)}. ${day.checkin?.feelingCore ?? ""}${day.checkin?.feelingSecondary ? `, ${day.checkin.feelingSecondary}` : ""}`;
   const doses = (day.doses ?? [])
     .filter((d) => !d.prn)
     .map((d) => `${d.name}: ${d.status}`)
     .join(". ");
-  return `${day.date}. ${moodText}. Medication: ${day.medTaken} of ${day.medDenom} taken${day.isToday ? " so far" : ""}.${doses ? ` ${doses}.` : ""}`;
+  return `${day.isToday ? "Today" : day.label}. ${moodText}. Medication: ${day.medTaken} of ${day.medDenom} taken${day.isToday ? " so far" : ""}.${doses ? ` ${doses}.` : ""}`;
 }
 
 const xOf = (i, n) => LEFT + ((i + 0.5) / n) * PLOT_W;
 const moodY = (v) => MOOD_TOP + (1 - (v + 5) / 10) * MOOD_H;
 
-function tooltip(d, pinned) {
+function tooltip(d) {
   const v = avgMood(d.checkins);
-  const top =
+  const mood =
     d.checkin && v !== null
-      ? `<div class="big" style="display:flex;align-items:center;gap:7px"><span class="sw" style="width:9px;height:9px;border-radius:9px;background:var(--wellness-${d.checkin.feelingCore}-tint)"></span>${coreLabel(d.checkin.feelingCore)}${d.checkin.feelingSecondary ? ` · ${esc(d.checkin.feelingSecondary)}` : ""}</div>
-       <div class="wl-tiprow" style="justify-content:space-between"><span>Mood index</span><strong style="font-variant-numeric:tabular-nums">${signed(v)} · ${MOOD_BAND_LABELS[moodBand(v)]}</strong></div>`
-      : `<div class="big">${d.isToday ? "No check-in yet" : "No check-in"}</div>`;
+      ? `<div class="wl-tip__mood"><span class="wl-dot" style="${emoVars(d.checkin.feelingCore)}"></span>${esc(d.checkin.feelingSecondary || coreLabel(d.checkin.feelingCore))}<span class="wl-tip__value">${signed(v)}</span></div>`
+      : `<div class="wl-tip__mood">${d.isToday ? "No check-in yet" : "No check-in"}</div>`;
   const doses = (d.doses ?? [])
     .filter((x) => !x.prn)
     .map(
       (x) =>
-        `<div class="wl-tiprow" style="opacity:${x.status === "taken" ? 1 : 0.5}"><span>${esc(x.name)}</span><span style="text-transform:capitalize">${esc(x.status)}</span></div>`
+        `<div class="wl-tip__row"><span>${esc(x.name)}</span><span class="wl-tip__status">${esc(x.status)}</span></div>`
     )
     .join("");
-  return `<div aria-hidden="true" class="wl-chart__tip is-on${pinned ? " is-pinned" : ""}" data-tip>
-    <div class="d">${d.isToday ? `Today · ${esc(d.label)}` : esc(d.label)}</div>${top}<div class="wl-tipdiv"></div>
-    <div class="wl-tiprow" style="justify-content:space-between"><span style="opacity:.75">Medication</span><strong style="font-variant-numeric:tabular-nums">${d.medTaken}/${d.medDenom}${d.isToday ? " so far" : " taken"}</strong></div>
-    ${doses}${pinned ? `<div class="wl-tiprow wl-tiprow--more">Click the day again to dismiss</div>` : ""}</div>`;
+  return `<div aria-hidden="true" class="wl-tip" data-tip><div class="wl-tip__day">${d.isToday ? "Today" : esc(d.label)}</div>${mood}${
+    d.medDenom
+      ? `<div class="wl-tip__row wl-tip__row--head"><span>Medication</span><span>${d.medTaken} of ${d.medDenom}</span></div>${doses}`
+      : ""
+  }</div>`;
 }
 
 export function chartView(days, chart) {
   const n = days.length;
   const colW = PLOT_W / n;
   const active = chart.pinned ?? chart.hover;
-  const step = n <= 16 ? 2 : 5;
+  const step = Math.max(1, Math.ceil(LABEL_GAP / colW));
   const guides = [5, 2.5, 0, -2.5, -5]
     .map(
       (g) =>
@@ -133,15 +133,15 @@ export function chartView(days, chart) {
     .join("");
   const labels = days
     .map((d, i) =>
-      i % step === 0 || d.isToday
-        ? `<text x="${xOf(i, n)}" y="${H - 3}" text-anchor="middle" class="wl-axislbl">${d.isToday ? "Today" : esc(d.label)}</text>`
+      (n - 1 - i) % step === 0
+        ? `<text x="${d.isToday ? VW : xOf(i, n)}" y="${H - 3}" text-anchor="${d.isToday ? "end" : "middle"}" class="wl-axis">${d.isToday ? "Today" : esc(d.label)}</text>`
         : ""
     )
     .join("");
   const cols = days
     .map(
       (_, i) =>
-        `<rect x="${xOf(i, n) - colW / 2}" y="0" width="${colW}" height="${H}" fill="transparent" style="cursor:pointer" data-col="${i}"/>`
+        `<rect x="${xOf(i, n) - colW / 2}" y="0" width="${colW}" height="${H}" fill="transparent" data-col="${i}"/>`
     )
     .join("");
   const band =
@@ -151,37 +151,36 @@ export function chartView(days, chart) {
   const options = days
     .map(
       (d, i) =>
-        `<option value="${i}"${chart.pinned === i ? " selected" : ""}>${d.date}${d.isToday ? " · Today" : ""}</option>`
+        `<option value="${i}"${chart.pinned === i ? " selected" : ""}>${d.isToday ? "Today" : esc(d.label)}</option>`
     )
     .join("");
   const rows = days
     .map(
       (d) =>
-        `<tr><th scope="row">${d.date}</th><td>${avgMood(d.checkins) ?? "No check-in"}</td><td>${d.medTaken} of ${d.medDenom}</td></tr>`
+        `<tr><th scope="row">${d.isToday ? "Today" : esc(d.label)}</th><td>${avgMood(d.checkins) === null ? "No check-in" : signed(avgMood(d.checkins))}</td><td>${d.medDenom ? `${d.medTaken} of ${d.medDenom}` : "None due"}</td></tr>`
     )
     .join("");
-  return `<div class="wl-chart__plot" role="region" aria-label="Mood and medication chart" tabindex="0"><div class="wl-chart__canvas">
-      <svg viewBox="0 0 ${VW} ${H}" role="img" aria-label="Mood trend with daily medication adherence">
+  const pinned = chart.pinned != null ? days[chart.pinned] : null;
+  return `<div class="wl-plot"><svg viewBox="0 0 ${VW} ${H}" height="${H}" role="img" aria-label="Mood trend with daily medication adherence">
         ${guides}
-        <text x="${LEFT - 8}" y="${moodY(5) + 3}" text-anchor="end" class="wl-axislbl">Bright</text>
-        <text x="${LEFT - 8}" y="${moodY(0) + 3}" text-anchor="end" class="wl-axislbl">Even</text>
-        <text x="${LEFT - 8}" y="${moodY(-5) + 3}" text-anchor="end" class="wl-axislbl">Heavy</text>
+        <text x="0" y="${moodY(5) + 4}" class="wl-axis">Bright</text>
+        <text x="0" y="${moodY(0) + 4}" class="wl-axis">Even</text>
+        <text x="0" y="${moodY(-5) + 4}" class="wl-axis">Heavy</text>
         ${band}<path d="${line}" fill="none" stroke="var(--text-faint)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>${dots}
         <line x1="${LEFT}" y1="${DIVIDER}" x2="${VW - RIGHT}" y2="${DIVIDER}" stroke="var(--border)" stroke-width="1"/>
-        <text x="${LEFT - 8}" y="${MARK_MID + 3}" text-anchor="end" class="wl-axislbl wl-axislbl--med">Meds</text>
+        ${days.some((d) => d.medDenom) ? `<text x="0" y="${MARK_MID + 4}" class="wl-axis">Doses</text>` : ""}
         ${marks}${labels}${cols}
-      </svg>${active != null && days[active] ? tooltip(days[active], chart.pinned === active) : ""}</div></div>
-    <div class="wl-chart-data"><label for="wl-inspect">Inspect a day</label>
-      <select id="wl-inspect" class="jds-select" data-field="inspect"><option value="">Choose a day</option>${options}</select>
-      ${chart.pinned != null && days[chart.pinned] ? `<p role="status">${esc(dayDescription(days[chart.pinned]))}</p>` : ""}
-      <details data-details${chart.detailsOpen ? " open" : ""}><summary>View daily values</summary><table><caption>Mood and medication observations</caption>
-        <thead><tr><th scope="col">Day</th><th scope="col">Mood index</th><th scope="col">Medication taken</th></tr></thead><tbody>${rows}</tbody></table></details></div>`;
+      </svg>${active != null && days[active] ? tooltip(days[active]) : ""}</div>
+    <div class="wl-plotfoot"><div class="wl-legend">${EMOTIONS.map((e) => `<span><span class="wl-dot" style="${emoVars(e.core)}"></span>${coreLabel(e.core)}</span>`).join("")}</div>
+      <select class="jds-select" aria-label="Inspect a day" data-field="inspect"><option value="">Choose a day</option>${options}</select></div>
+    ${pinned ? `<p class="wl-dayline" role="status">${esc(dayDescription(pinned))}</p>` : ""}
+    <details class="wl-values jds-details" data-details${chart.detailsOpen ? " open" : ""}><summary>Daily values</summary><table><thead><tr><th scope="col">Day</th><th scope="col">Mood</th><th scope="col">Doses taken</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
 /** Puts the tooltip beside its day, clamped to the chart, after the markup is in place. */
 export function placeTooltip(root, index, count, days) {
   const tip = root.querySelector("[data-tip]");
-  const canvas = root.querySelector(".wl-chart__canvas");
+  const canvas = root.querySelector(".wl-plot");
   if (!tip || !canvas || index == null) return;
   const scale = canvas.clientWidth / VW;
   const px = xOf(index, count) * scale;
@@ -194,25 +193,17 @@ export function placeTooltip(root, index, count, days) {
 export function trendsView(state, days) {
   const t = state.trends;
   const has = Boolean(t.checkins && t.adherence);
-  const retry = button("Try again", { act: "trends-retry", variant: "link", size: "md" });
-  const status = t.error
-    ? `<p role="status">${has ? "Couldn't refresh trend data. Showing the last loaded data." : "Couldn't load trend data."} ${retry}</p>`
-    : !has && t.loading
-      ? `<p role="status">Loading trend data…</p>`
-      : !has
-        ? `<p role="status">Trend data unavailable. ${retry}</p>`
-        : "";
+  const status = !has
+    ? t.error
+      ? failed("Trends could not be loaded", "trends-retry")
+      : loading("Loading trends")
+    : t.error
+      ? notice("Trends could not be refreshed", "trends-retry")
+      : "";
   const seg = `<div class="jds-segmented" role="group" aria-label="Chart range">${[14, 30].map((r) => `<button type="button" class="jds-segmented__opt" aria-pressed="${t.range === r}" data-act="range" data-range="${r}">${r} days</button>`).join("")}</div>`;
   const help = t.helpOpen
-    ? `<div class="wl-help__scrim" data-act="help-toggle"></div><div class="wl-help__pop" role="dialog">
-        <div class="wl-help__row"><span class="wl-help__k">Mood line</span><span class="wl-help__v">Each check-in becomes a number from <strong>Heavy</strong> (−5) to <strong>Bright</strong> (+5). The dot's color is the emotion you logged.</span></div>
-        <div class="wl-help__row"><span class="wl-help__k">Meds dots</span><span class="wl-help__v">One dot per day for how much of your regimen you logged. Hover any day for the full list.</span></div></div>`
+    ? `<div class="jds-popover__panel" role="dialog" aria-label="Reading this chart"><dl class="wl-key"><dt>Mood line</dt><dd>Each check-in lands between Heavy, -5, and Bright, +5. The dot takes the colour of the feeling.</dd><dt>Doses</dt><dd>A full dot is every dose taken that day. A faint dot is some of them.</dd></dl></div>`
     : "";
-  const card = has
-    ? `<div class="wl-chartcard"><div class="wl-chart__hd"><div><div class="wl-chart__title"><span class="ic">${icons.trend()}</span>Mood &amp; medication
-        <span class="wl-help"><button type="button" class="wl-help__btn${t.helpOpen ? " is-on" : ""}" aria-label="How to read this chart" aria-expanded="${t.helpOpen}" data-act="help-toggle">${icons.help()}</button>${help}</span></div></div>
-        <div class="wl-chart__legend">${EMOTIONS.map((e) => `<span class="wl-leg"><span class="wl-leg__dot" style="--em-tint:var(--wellness-${e.core}-tint)"></span>${coreLabel(e.core)}</span>`).join("")}</div></div>
-        ${chartView(days, state.chart)}</div>`
-    : "";
-  return `<section class="wl-sec">${sectionHead("03", "Trends", seg)}${status}${card}</section>`;
+  const actions = `<span class="jds-popover" data-help><button type="button" class="jds-iconbtn" aria-label="Reading this chart" aria-expanded="${t.helpOpen}" data-act="help-toggle">${icons.help()}</button>${help}</span>${seg}`;
+  return `<section aria-label="Trends">${sectionHead("Trends", actions)}${status}${has ? chartView(days, state.chart) : ""}</section>`;
 }

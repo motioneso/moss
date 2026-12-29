@@ -1,13 +1,11 @@
 /* Finance screens: layout only. Colour and type come from park-press.css. */
-.fnm-root {
-  max-width: 76.25rem;
-  margin: 0 auto;
-  padding: 1.5rem 1rem 3rem;
+.fnm-stack > * {
+  margin-block: 0;
 }
 .fnm-stack {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--space-6);
 }
 .fnm-row {
   display: flex;
@@ -15,23 +13,6 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-}
-.fnm-state {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.5rem;
-}
-.fnm-state > .jds-btn {
-  margin-top: 0.25rem;
-}
-.fnm-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
 }
 .fnm-table {
   width: 100%;
@@ -49,12 +30,6 @@
   gap: 0.5rem;
   flex-wrap: wrap;
 }
-.fnm-pill {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  padding: 0.375rem 0.75rem;
-}
 .fnm-feed {
   list-style: none;
   margin: 0;
@@ -65,13 +40,6 @@
 }
 .fnm-row > .fnm-money {
   margin-inline-start: auto;
-}
-.fnm-txrow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem;
 }
 .fnm-txmain {
   display: flex;
@@ -84,108 +52,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.fnm-txtags {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.fnm-catpick {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-}
 /* Amounts align on digits via numeric variants — mono is retired app-wide. */
 .fnm-amount {
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
 }
-.fnm-export-ready {
-  flex-basis: 100%;
-  margin: 0;
-}
-.fnm-money-wrap {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
 /* FIN-05 (#1150) reports: bars/trend are layout-only — the bar track is a
    .jds-progress (packages/ui), .jds-progress--current making the fill inherit
    currentColor at reduced opacity so no raw color enters the module. */
-.fnm-report-grid {
-  display: grid;
-  gap: var(--space-6);
-  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
-  align-items: start;
-}
-.fnm-manual-columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-.fnm-manual-columns > * {
-  min-width: 0;
-}
-.fnm-account-management p {
-  margin: 0;
-}
-.fnm-note-editor p {
-  margin: 0;
-}
-.fnm-account-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-.fnm-import-dialog {
-  max-width: 42rem;
-}
-.fnm-import-dialog p {
-  margin: 0;
-}
-.fnm-block.fnm-budget-setup {
-  max-width: 44rem;
-  gap: var(--space-5);
-}
-.fnm-budget-setup p {
-  margin: 0;
-}
-.fnm-budget-setup > .jds-btn {
-  align-self: flex-start;
-}
-.fnm-import-rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-.fnm-import-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-3);
-  align-items: start;
-}
-.fnm-import-row > * {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.fnm-manual-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-@media (max-width: 480px) {
-  .fnm-manual-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.fnm-account-totals {
-  display: grid;
-  gap: var(--space-6);
-  margin-block-end: var(--space-4);
-  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
-}
 .fnm-account-totals > * {
   margin: 0;
   min-width: 0;
@@ -246,11 +121,6 @@
 .fnm-report-month dd {
   margin: 0;
 }
-.fnm-report-trend {
-  width: 100%;
-  height: 8rem;
-  display: block;
-}
 /* #3177 Accounts: a bank that cannot sync shows its status and Reconnect above the groups. */
 .fnm-bank-status-row {
   display: inline-flex;
@@ -258,76 +128,17 @@
   gap: var(--space-2);
   flex-wrap: wrap;
 }
-.fnm-switch-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4) 0;
-  border-bottom: var(--border-w) solid var(--border-subtle);
-}
-.fnm-switch-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.fnm-activity-more {
-  padding-top: var(--space-3);
-}
-.fnm-limit {
-  max-width: 14rem;
-}
 .fnm-disclosure-head {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
 }
-.fnm-disclosure-marker {
-  flex: 0 0 auto;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: translateY(-0.15rem) rotate(45deg);
-  transition: transform 120ms ease;
-}
-.fnm-disclosure-head[aria-expanded="true"] .fnm-disclosure-marker {
-  transform: translateY(0.1rem) rotate(-135deg);
-}
 /* #3173 Budget: layout only. Desktop shows the table and rail, phone the row list. */
-.fnm-tabs {
-  margin-bottom: var(--space-5);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.fnm-tabs::-webkit-scrollbar {
-  display: none;
-}
-/* Phones fade the right edge while more tabs wait off screen. */
-@media (max-width: 720px) {
-  .fnm-tabs.has-more {
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
-  }
-  .fnm-hero .jds-masthead--field {
-    padding-block: var(--space-4);
-    margin-bottom: var(--space-4);
-  }
-}
-.fnm-tabs .jds-segmented__opt {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-.fnm-hero {
-  margin-bottom: var(--space-6);
-}
-.fnm-pad {
-  padding: 0;
-}
 .fnm-page {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 270px;
+  grid-template-columns: minmax(0, 1fr) 300px;
   gap: var(--space-8);
+  align-items: start;
 }
 .fnm-block {
   display: flex;
@@ -336,9 +147,6 @@
 }
 .fnm-block--tight {
   gap: var(--space-3);
-}
-.fnm-block--tiny {
-  gap: var(--space-1);
 }
 .fnm-end {
   align-items: flex-end;
@@ -352,11 +160,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-}
-.fnm-stat-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-3);
 }
 .fnm-fixed {
   table-layout: fixed;
@@ -401,12 +204,163 @@
 .fnm-phone-only {
   display: none;
 }
-.fnm-col-actions {
-  width: 9rem;
-}
 .fnm-account-totals-item {
   min-width: 0;
 }
-.fnm-account-totals-item .jds-masthead {
+/* One band per currency, stacked without a gap. */
+.fnm-account-totals-item + .fnm-account-totals-item .jds-masthead.jds-masthead--field {
+  margin-top: 0;
+}
+/* Sections of one tab, with the same gap everywhere. */
+.fnm-sections {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.fnm-sections > * {
+  min-width: 0;
+}
+.fnm-budget-setup {
+  display: grid;
+  gap: var(--space-4);
+}
+.fnm-budget-setup__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.fnm-budget-setup__row .jds-field {
+  flex: 0 1 260px;
+}
+.fnm-budget-setup p {
   margin: 0;
+}
+.fnm-account-totals {
+  display: grid;
+}
+/* Phones add a transaction from the tab bar or the account itself. */
+@media (max-width: 720px) {
+  .fnm-add {
+    display: none;
+  }
+}
+.fnm-txlines > .fnm-txline {
+  padding: var(--space-3) 0;
+  border-bottom: var(--border-w) solid var(--border-subtle);
+}
+.fnm-report-figure {
+  margin: var(--space-4) 0 var(--space-3);
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-snug);
+  font-variant-numeric: tabular-nums;
+}
+.fnm-report-trend {
+  display: block;
+  width: 100%;
+  height: 180px;
+  border-bottom: var(--border-w) solid var(--border-strong);
+}
+.fnm-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-3);
+}
+.fnm-chart__scale,
+.fnm-chart__days {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fnm-chart__scale {
+  flex-direction: column;
+  text-align: right;
+}
+.fnm-chart > :nth-child(3) {
+  grid-column: 2;
+}
+.fnm-chart__days {
+  margin-top: var(--space-2);
+}
+.fnm-report-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  gap: var(--space-8);
+  align-items: start;
+}
+.fnm-report-bars {
+  margin-top: var(--space-3);
+}
+.fnm-report-months {
+  display: grid;
+  margin-top: var(--space-2);
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  text-align: center;
+}
+.fnm-legend {
+  display: flex;
+  gap: var(--space-5);
+  margin: var(--space-3) 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.fnm-legend > span::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--accent-fg);
+  vertical-align: -1px;
+}
+.fnm-legend > .fnm-legend__out::before {
+  background: var(--border-strong);
+}
+.fnm-legend > .fnm-legend__net::before {
+  height: 2px;
+  background: var(--gold);
+  vertical-align: 3px;
+}
+.fnm-disclosures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  margin-left: calc(-1 * var(--btn-sm-inset));
+}
+.fnm-disclosure > :not(button) {
+  margin-left: var(--btn-sm-inset);
+}
+.fnm-disclosure:has([aria-expanded="true"]) {
+  flex-basis: 100%;
+}
+.fnm-push {
+  margin-left: auto;
+}
+.fnm-push:has(> .jds-btn--quiet:last-child) {
+  margin-right: calc(-1 * var(--btn-sm-inset));
+}
+.fnm-subhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+.fnm-pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  cursor: pointer;
 }

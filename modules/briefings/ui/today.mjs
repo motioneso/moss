@@ -54,7 +54,7 @@ async function act(taskId, action) {
   try {
     await api.triage(taskId, action);
   } catch {
-    state.error = "Could not save that. Try again.";
+    state.error = "That could not be saved. Try again.";
   }
   state.busy = "";
   // The saved state decides what shows, so a refused or lost change reads true after the reload.

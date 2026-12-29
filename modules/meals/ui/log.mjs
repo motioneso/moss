@@ -1,7 +1,7 @@
 /* global document */
 import { noticeFor } from "./api.mjs";
 import { dayTitle, esc, todayIso } from "./format.mjs";
-import { btn, caption, empty, eyebrow, recovery } from "./kit.mjs";
+import { btn, caption, empty, eyebrow, loading, sectionHead, stepper } from "./kit.mjs";
 import {
   addDialog,
   deleteDialog,
@@ -54,7 +54,7 @@ function totals(day) {
             ? "On target"
             : `${amount(Math.abs(calorieFit.differenceKcal))} kcal ${calorieFit.band}`
         }</span>`;
-  return `<section class="mls-totals" aria-label="Day totals"><div class="mls-figure mls-figure--lead">${eyebrow("Calories")}<span class="mls-figure__big mls-num">${amount(
+  return `<section class="mls-totals" aria-label="Day totals"><div class="mls-figure mls-figure--lead">${eyebrow("Calories")}<span class="mls-figure__big">${amount(
     n.caloriesKcal
   )}</span>${
     targets.caloriesKcal !== null
@@ -235,20 +235,13 @@ export function logScreen(ctx) {
 
   function dayNav() {
     const today = todayIso();
-    return `<div class="mls-row"><div class="mls-row">${btn("Previous", "prev", {
-      variant: "quiet",
-      sm: true,
-      data: 'aria-label="Previous day"'
-    })}<h3 class="jds-card-title">${s.date === today ? "Today" : esc(dayTitle(s.date))}</h3>${btn(
-      "Next",
-      "next",
-      {
-        variant: "quiet",
-        sm: true,
-        disabled: s.date >= today,
-        data: 'aria-label="Next day"'
-      }
-    )}</div>${s.date !== today ? btn("Back to today", "today", { variant: "link", sm: true }) : ""}</div>`;
+    return `<div class="jds-toolbar">${stepper(s.date === today ? "Today" : dayTitle(s.date), {
+      prev: "prev",
+      next: "next",
+      prevName: "Previous day",
+      nextName: "Next day",
+      nextOff: s.date >= today
+    })}${s.date !== today ? btn("Today", "today", { variant: "quiet", sm: true }) : ""}</div>`;
   }
 
   function entryRow(entry) {
@@ -293,7 +286,7 @@ export function logScreen(ctx) {
         : ""
     }${items}<div class="mls-line__tools">${
       hasItems ? tool(open ? "Hide foods" : "Show foods", "foods") : ""
-    }${state === "failed" ? tool("Retry", "retry", `aria-label="Retry ${esc(entry.description)}"`) : ""}${tool(
+    }${state === "failed" ? tool("Try again", "retry", `aria-label="Try again: ${esc(entry.description)}"`) : ""}${tool(
       "Edit",
       "open-edit",
       `aria-label="Edit ${esc(entry.description)}"`
@@ -306,7 +299,7 @@ export function logScreen(ctx) {
     const uncounted = day.totals?.entriesWithoutEstimate ?? 0;
     const body =
       day.entries.length === 0
-        ? empty("Nothing logged", "", add)
+        ? empty("Nothing logged", "", add, true)
         : `${totals(day)}${
             uncounted > 0
               ? caption(
@@ -318,11 +311,11 @@ export function logScreen(ctx) {
           }${OCCASIONS.map(([value, label]) => {
             const rows = day.entries.filter((entry) => occasionOf(entry) === value);
             if (rows.length === 0) return "";
-            return `<section class="mls-section" aria-label="${label}"><div class="mls-block-head"><h3 class="jds-card-title">${label}</h3><span class="jds-caption">${rows.length}</span></div><ul class="mls-list">${rows
+            return `<section aria-label="${label}">${sectionHead(label, { meta: String(rows.length) })}<ul class="mls-list">${rows
               .map(entryRow)
               .join("")}</ul></section>`;
-          }).join("")}<div class="mls-sticky">${add}</div>`;
-    return `<div class="mls-stack"><div class="mls-planbar">${dayNav()}<div class="mls-row mls-hide-phone">${add}</div></div>${
+          }).join("")}`;
+    return `<div class="mls-stack">${dayNav()}${
       s.failed ? caption(esc(s.failed), ' role="alert"') : ""
     }${body}${
       s.dialog === "add"
@@ -336,16 +329,12 @@ export function logScreen(ctx) {
   }
 
   function render() {
-    const nav = `<div class="mls-planbar">${dayNav()}</div>`;
+    const nav = dayNav();
     if (s.kind === "loading" || (s.kind === "ready" && s.forDate !== s.date)) {
-      return `<div class="mls-stack">${nav}${caption("Loading the Log", ' role="status"')}</div>`;
+      return `<div class="mls-stack">${nav}${loading("Loading the Log")}</div>`;
     }
     if (s.kind === "error") {
-      return `<div class="mls-stack">${nav}${recovery(
-        "Couldn't load the Log",
-        "Check the connection, then try again.",
-        btn("Try again", "retry-load", { variant: "secondary", sm: true })
-      )}</div>`;
+      return `<div class="mls-stack">${nav}${empty("The Log could not be loaded", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
     }
     return dayView();
   }
@@ -365,6 +354,10 @@ export function logScreen(ctx) {
       clearTimeout(timer);
     },
     render,
+    actions: () =>
+      s.kind === "ready" && s.forDate === s.date && s.day.entries.length > 0
+        ? btn("Log a meal", "open-add", { sm: true })
+        : "",
     acts,
     input: input_
   };
