@@ -369,10 +369,13 @@ fn a_held_message_counts_only_below_the_end_of_the_turn() {
         "m held"
     ));
     assert!(!cases::after_the_turn(
-        &[done, held],
+        &[done.clone(), held.clone()],
         &["2".to_string()],
         "m held"
     ));
+    let mut queued = held;
+    queued.settled = false;
+    assert!(!cases::after_the_turn(&[done, queued], &[], "m held"));
 }
 
 #[tokio::test]

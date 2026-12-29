@@ -697,16 +697,126 @@ fn recipe_parser_handles_all_17_block_types_and_unknown() {
             {"type": "choice", "question": "Ship?", "options": [{"label": "Yes", "description": "now"}]},
             {"type": "form", "title": "Feedback", "fields": [{"name": "f", "label": "F", "kind": "select", "options": ["1", "2"]}], "submit": "Send"},
             {"type": "button", "label": "Go", "reply": "go"},
+            {"type": "chart", "kind": "radar", "labels": ["A"], "series": []},
             {"type": "brand-new-block", "foo": "bar"}
         ]
     });
     let parsed = recipe::parse_recipe(&raw).unwrap();
     assert_eq!(parsed.version, 1);
-    assert_eq!(parsed.blocks.len(), 18);
+    assert_eq!(parsed.blocks.len(), 19);
+    assert!(matches!(
+        parsed.blocks[17].kind,
+        BlockKind::Unknown { ref block_type } if block_type == "chart"
+    ));
     assert!(matches!(
         parsed.blocks.last().unwrap().kind,
         BlockKind::Unknown { ref block_type } if block_type == "brand-new-block"
     ));
+}
+
+#[tokio::test]
+async fn plain_text_400_refusal_keeps_service_message() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut c, _) = l.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = c.read(&mut buf).await;
+        let body = "Too long to show here in full: answer it in the terminal.";
+        let _ = c
+            .write_all(
+                format!(
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await;
+    });
+    let h = HttpActions::new(port, Token::new("tok"));
+    let err = h
+        .action(json!({"type": "answer", "question": "q1", "choice": 0}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err,
+        BackendError::Refused("Too long to show here in full: answer it in the terminal.".into())
+    );
+}
+
+#[tokio::test]
+async fn artifact_file_times_out_during_sniff_and_detects_truncated_content_length() {
+    // 1. Server sends headers then stalls before body bytes -> Uncertain on reply_timeout.
+    let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port1 = l1.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        if let Ok((mut c, _)) = l1.accept().await {
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf).await;
+            let _ = c
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n")
+                .await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+    let http1 = Arc::new(HttpActions::with_timeouts(
+        port1,
+        Token::new("tok"),
+        Duration::from_millis(200),
+        Duration::from_millis(100),
+    ));
+    let svc1 = HerdrService::from_frames(owner(), PathBuf::from("/home/test"), &v2_frames(), http1);
+    assert_eq!(
+        svc1.artifact_file(&owner(), "art-1", 2, "shot.png")
+            .await
+            .unwrap_err(),
+        BackendError::Uncertain
+    );
+
+    // 2. Server declares Content-Length: 100 but closes after 16 bytes -> UnexpectedEof on stream.
+    let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port2 = l2.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        if let Ok((mut c, _)) = l2.accept().await {
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf).await;
+            let _ = c
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n\x89PNG\r\n\x1a\n12345678",
+                )
+                .await;
+            drop(c);
+        }
+    });
+    let http2 = Arc::new(HttpActions::new(port2, Token::new("tok")));
+    let svc2 = HerdrService::from_frames(owner(), PathBuf::from("/home/test"), &v2_frames(), http2);
+    let file = svc2
+        .artifact_file(&owner(), "art-1", 2, "shot.png")
+        .await
+        .unwrap();
+    assert_eq!(file.image_type, ImageType::Png);
+    let err = file.read_all().await.unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
+}
+
+#[test]
+fn waiting_message_in_chat_frame_parses_as_unsettled() {
+    let raw = json!({
+        "key": "p:space-1",
+        "cli": "claude",
+        "working": false,
+        "finished": false,
+        "messages": [
+            {"id": "m1", "who": "agent", "text": "Done."},
+            {"id": "m2", "who": "you", "text": "Queued follow-up", "waiting": true}
+        ]
+    });
+    let parsed = moss_agent_backend::herdr::chat::parse_chat(&raw).unwrap();
+    assert!(parsed.messages[0].settled);
+    assert!(!parsed.messages[1].settled);
 }
 
 const SECRET: &str = "tok-SECRET-0123456789";

@@ -855,7 +855,9 @@ impl AgentBackend for HerdrService {
         let encoded_name = url_encode_component(name);
         let path = format!("/api/artifacts/{id}/file/{encoded_name}?{query}");
         let stream = self.actions.get_stream(&path).await?;
-        sniff_artifact_stream(stream).await
+        tokio::time::timeout(self.actions.reply_timeout(), sniff_artifact_stream(stream))
+            .await
+            .map_err(|_| BackendError::Uncertain)?
     }
 
     async fn artifact_reply(

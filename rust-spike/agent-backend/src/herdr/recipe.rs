@@ -121,45 +121,44 @@ fn parse_blocks(
                     .unwrap_or_default();
                 BlockKind::Table { columns, rows }
             }
-            "chart" => {
-                let kind = match item.get("kind").and_then(Value::as_str) {
-                    Some("bar") => ChartKind::Bar,
-                    Some("line") => ChartKind::Line,
-                    Some("pie") => ChartKind::Pie,
-                    other => {
-                        return Err(BackendError::Refused(format!(
-                            "unknown chart kind '{}'",
-                            other.unwrap_or("")
-                        )));
+            "chart" => match item.get("kind").and_then(Value::as_str) {
+                Some("bar") | Some("line") | Some("pie") => {
+                    let kind = match item.get("kind").and_then(Value::as_str) {
+                        Some("bar") => ChartKind::Bar,
+                        Some("line") => ChartKind::Line,
+                        _ => ChartKind::Pie,
+                    };
+                    let labels = item
+                        .get("labels")
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().map(scalar_text).collect())
+                        .unwrap_or_default();
+                    let series = item
+                        .get("series")
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .map(|s| ChartSeries {
+                                    name: opt_str(s, "name"),
+                                    values: s
+                                        .get("values")
+                                        .and_then(Value::as_array)
+                                        .map(|vs| vs.iter().filter_map(Value::as_f64).collect())
+                                        .unwrap_or_default(),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    BlockKind::Chart {
+                        kind,
+                        labels,
+                        series,
                     }
-                };
-                let labels = item
-                    .get("labels")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().map(scalar_text).collect())
-                    .unwrap_or_default();
-                let series = item
-                    .get("series")
-                    .and_then(Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .map(|s| ChartSeries {
-                                name: opt_str(s, "name"),
-                                values: s
-                                    .get("values")
-                                    .and_then(Value::as_array)
-                                    .map(|vs| vs.iter().filter_map(Value::as_f64).collect())
-                                    .unwrap_or_default(),
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                BlockKind::Chart {
-                    kind,
-                    labels,
-                    series,
                 }
-            }
+                _ => BlockKind::Unknown {
+                    block_type: "chart".to_string(),
+                },
+            },
             "stats" => {
                 let items = item
                     .get("items")

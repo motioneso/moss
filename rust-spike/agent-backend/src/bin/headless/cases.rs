@@ -153,7 +153,7 @@ impl<'a> Run<'a> {
         let c = self.chat(key).await?;
         c.messages
             .iter()
-            .any(|m| m.text.contains(words))
+            .any(|m| m.settled && m.text.contains(words))
             .then_some(())
     }
 
@@ -808,7 +808,10 @@ pub(super) fn ids(messages: &[Message]) -> Vec<String> {
 
 /// Whether the message with `mark` sits below the agent's "done", which ends the turn it was held in.
 pub(super) fn after_the_turn(messages: &[Message], before: &[String], mark: &str) -> bool {
-    let Some(at) = messages.iter().position(|m| m.text.contains(mark)) else {
+    let Some(at) = messages
+        .iter()
+        .position(|m| m.settled && m.text.contains(mark))
+    else {
         return false;
     };
     messages[..at].iter().any(|m| {

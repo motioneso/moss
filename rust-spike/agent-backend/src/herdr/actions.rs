@@ -28,6 +28,10 @@ pub trait Actions: Send + Sync {
         let _ = path;
         Err(BackendError::NotFound)
     }
+
+    fn reply_timeout(&self) -> Duration {
+        DEFAULT_REPLY_TIMEOUT
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -432,6 +436,72 @@ impl<R: AsyncBufRead + Unpin> AsyncRead for ChunkedReader<R> {
     }
 }
 
+fn error_reason(out: &[u8], fallback: &str) -> String {
+    if let Ok(v) = serde_json::from_slice::<Value>(out) {
+        if let Some(msg) = v
+            .get("error")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return msg.to_string();
+        }
+    }
+    if let Ok(text) = std::str::from_utf8(out) {
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            return trimmed.chars().take(400).collect();
+        }
+    }
+    fallback.to_string()
+}
+
+/// Exact-length streaming reader that surfaces `UnexpectedEof` if the peer closes early.
+struct ExactLenReader<R> {
+    inner: R,
+    remaining: u64,
+}
+
+impl<R> ExactLenReader<R> {
+    fn new(inner: R, len: u64) -> Self {
+        Self {
+            inner,
+            remaining: len,
+        }
+    }
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for ExactLenReader<R> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        if this.remaining == 0 || buf.remaining() == 0 {
+            return Poll::Ready(Ok(()));
+        }
+        let limit = (this.remaining as usize).min(buf.remaining());
+        let mut sub = ReadBuf::new(buf.initialize_unfilled_to(limit));
+        match Pin::new(&mut this.inner).poll_read(cx, &mut sub) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(e)) => Poll::Ready(Err(e)),
+            Poll::Ready(Ok(())) => {
+                let n = sub.filled().len();
+                if n == 0 {
+                    return Poll::Ready(Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "truncated response body",
+                    )));
+                }
+                buf.advance(n);
+                this.remaining -= n as u64;
+                Poll::Ready(Ok(()))
+            }
+        }
+    }
+}
+
 #[async_trait::async_trait]
 impl Actions for HttpActions {
     async fn action(&self, body: Value) -> Result<Value, BackendError> {
@@ -439,14 +509,10 @@ impl Actions for HttpActions {
             .call_buffered("POST", "/api/action", Some(&body))
             .await?;
         if !(200..300).contains(&code) {
-            let v: Value = serde_json::from_slice(&out).unwrap_or(Value::Null);
-            let why = v
-                .get("error")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("the service refused it");
-            return Err(BackendError::Refused(why.to_string()));
+            return Err(BackendError::Refused(error_reason(
+                &out,
+                "the service refused it",
+            )));
         }
         let v: Value = serde_json::from_slice(&out).map_err(|_| BackendError::Uncertain)?;
         if v.get("ok") == Some(&Value::Bool(false)) {
@@ -486,14 +552,10 @@ impl Actions for HttpActions {
             return Err(BackendError::NotFound);
         }
         if !(200..300).contains(&code) {
-            let v: Value = serde_json::from_slice(&out).unwrap_or(Value::Null);
-            let why = v
-                .get("error")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("the service refused it");
-            return Err(BackendError::Refused(why.to_string()));
+            return Err(BackendError::Refused(error_reason(
+                &out,
+                "the service refused it",
+            )));
         }
         serde_json::from_slice(&out).map_err(|_| BackendError::Uncertain)
     }
@@ -512,10 +574,14 @@ impl Actions for HttpActions {
         let stream: ByteStream = if head.chunked {
             Box::pin(ChunkedReader::new(BufReader::new(chained)))
         } else if let Some(len) = head.content_length {
-            Box::pin(chained.take(len))
+            Box::pin(ExactLenReader::new(chained, len))
         } else {
             Box::pin(chained)
         };
         Ok(stream)
+    }
+
+    fn reply_timeout(&self) -> Duration {
+        self.reply_timeout
     }
 }
