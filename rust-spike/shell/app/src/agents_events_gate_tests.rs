@@ -287,7 +287,7 @@ async fn agents_phase2_sse_events_controls_and_burst() {
         .with_state(platform.clone());
 
     // Sign up owner (first user -> bootstrap admin) and a second non-linked user.
-    let origin = "https://localhost:4466";
+    let origin = "http://localhost:4466";
     let owner_signup = auth_router
         .clone()
         .oneshot(
