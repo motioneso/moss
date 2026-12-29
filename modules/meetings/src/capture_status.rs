@@ -7,7 +7,7 @@ use crate::capture_errors::{CaptureCode, Failure, Stop};
 use crate::capture_ingest as ingest;
 use crate::capture_native as native;
 use crate::capture_receipts as receipts;
-use crate::capture_service::schedule_summary;
+use crate::capture_service::{keep_recording, schedule_summary};
 use crate::capture_state::{expire_lease, retain_gap, view};
 use crate::capture_store::{self as store, new_id, now, parse, stamp};
 use moss_module_sdk::{Host, Response};
@@ -33,7 +33,7 @@ pub fn native_status<H: Host + ?Sized>(host: &H, report: &Report) -> Result<Resp
     let at = now(host)?;
     let grant_id = report.grant_id.as_str();
     let mut state = store::state(&grant);
-    receipts::reconcile_expired(host, grant_id, &mut state, at)?;
+    receipts::reconcile_expired(host, &grant, &mut state, at)?;
     expire_lease(
         &mut state,
         at,
@@ -112,9 +112,8 @@ pub fn browser_status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Respo
         .cloned();
     let mut capture = Value::Null;
     if let Some(grant) = grant.filter(|g| !g["state_json"].is_null()) {
-        let id = grant["id"].as_str().unwrap_or_default();
         let mut state = store::state(&grant);
-        receipts::reconcile_expired(host, id, &mut state, at)?;
+        receipts::reconcile_expired(host, &grant, &mut state, at)?;
         if grant["status"] == "approved" {
             if state["desired"] != "paused"
                 && parse(&grant["claim_expires_at"]).is_none_or(|t| t <= at)
@@ -141,12 +140,18 @@ pub fn browser_status<H: Host + ?Sized>(host: &H, meeting: &str) -> Result<Respo
             )?
             .is_none()
             {
+                keep_recording(host, &grant, &mut state, at)?;
                 state["desired"] = json!("revoked");
                 state["revocationReason"] = json!("recording-permission-revoked");
             }
         }
         let expired = parse(&grant["expires_at"]).is_none_or(|t| t <= at);
-        if expired || grant["status"] == "revoked" {
+        // The two hour limit ends a recording in progress. A stopped one still finishes.
+        let finished = grant["status"] == "complete" || state["desired"] == "stopped";
+        if grant["status"] == "revoked" || (expired && !finished) {
+            if grant["status"] != "revoked" {
+                keep_recording(host, &grant, &mut state, at)?;
+            }
             state["desired"] = json!("revoked");
             if expired && state["revocationReason"].is_null() {
                 state["revocationReason"] = json!("expired");

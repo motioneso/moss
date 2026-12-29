@@ -5,6 +5,7 @@ use crate::output_service::Generate;
 use crate::output_validation::template;
 use crate::outputs;
 use crate::preferences;
+use crate::recording_filing::uuid_from;
 use chrono::{DateTime, Utc};
 use moss_module_sdk::{
     query::{Filter, Query},
@@ -100,7 +101,9 @@ pub fn admit<H: Host + ?Sized>(host: &H, meeting: &str, key: &str) -> Result<Opt
         let stopped = state
             .as_ref()
             .is_some_and(|s| s["desired"] == "stopped" && !s["stopCutoffMs"].is_null());
-        if !stopped || grant.as_ref().is_some_and(|g| g["status"] == "revoked") {
+        // A recording that ran into the limit or lost its Mac is revoked but still summarised.
+        let ended = state.as_ref().is_some_and(|s| s["endedRecording"] == true);
+        if !ended && (!stopped || grant.as_ref().is_some_and(|g| g["status"] == "revoked")) {
             return skip(host, meeting, "capture-interrupted");
         }
         let state = state.unwrap_or(Value::Null);
@@ -267,7 +270,7 @@ pub fn schedule_capture<H: Host + ?Sized>(
         }
         outputs::call(host, "summary-insert-capture", meeting, params)?;
         if on {
-            enqueue(host, meeting, &format!("{key}:stop"), deadline)?;
+            enqueue(host, meeting, &uuid_from(&format!("{key}:stop")), deadline)?;
         }
         existing = row(host, meeting)?;
     }
@@ -279,7 +282,7 @@ pub fn schedule_capture<H: Host + ?Sized>(
     }) {
         let key = row["request_key"].as_str().unwrap_or_default();
         let at = now(host)?.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        enqueue(host, meeting, &format!("{key}:finalized"), &at)?;
+        enqueue(host, meeting, &uuid_from(&format!("{key}:finalized")), &at)?;
         outputs::call(host, "summary-set", meeting, json!({"earlyEnqueued": true}))?;
     }
     Ok(())

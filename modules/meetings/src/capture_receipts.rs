@@ -297,16 +297,18 @@ fn open(receipt: &Value) -> bool {
     result(receipt).is_none_or(|r| r["retryable"] == json!(true))
 }
 
-/// Clips that stayed open for over a minute become lost audio. Returns true when any did.
+/// Clips that stayed open for over a minute become lost audio. The gaps are saved here with the
+/// closed receipts, because the request that finds them may still be refused.
 pub fn reconcile_expired<H: Host + ?Sized>(
     host: &H,
-    grant: &str,
+    grant: &Value,
     state: &mut Value,
     at: DateTime<Utc>,
 ) -> Result<bool, Stop> {
+    let id = grant["id"].as_str().unwrap_or_default();
     let filter = Filter::And {
         filters: vec![
-            Filter::eq("grant_id", grant),
+            Filter::eq("grant_id", id),
             Filter::eq("kind", "audio"),
             compare(
                 "created_at",
@@ -325,7 +327,10 @@ pub fn reconcile_expired<H: Host + ?Sized>(
         let gap = json!({"id": key, "sourceId": meta["sourceId"], "epoch": meta["epoch"], "startMs": meta["startMs"], "endMs": meta["endMs"], "reason": "interrupted"});
         let _ = retain_gap(state, gap, at);
         let failed = json!({"requestKey": key, "status": "failed", "code": CaptureCode::Interrupted.as_str(), "reason": "audio-expired", "stage": "dispatch", "retryable": false});
-        finish(host, grant, &failed, at)?;
+        finish(host, id, &failed, at)?;
+    }
+    if !expired.is_empty() {
+        store::save(host, grant, state)?;
     }
     Ok(!expired.is_empty())
 }

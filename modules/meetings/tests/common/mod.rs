@@ -315,6 +315,22 @@ impl Fake {
     }
 }
 
+/// The real queue takes only a UUID as a job's repeat key and a zoned due time.
+fn assert_queue_accepts(job: &Value) {
+    let key = job["idempotencyKey"].as_str().unwrap_or_default();
+    let uuid = key.len() == 36
+        && key.char_indices().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        });
+    assert!(uuid, "job key is not a UUID: {key}");
+    let due = job["availableAt"].as_str().unwrap_or_default();
+    assert!(
+        chrono::DateTime::parse_from_rfc3339(due).is_ok(),
+        "job due time has no zone: {due}"
+    );
+}
+
 impl Host for Fake {
     fn call(
         &self,
@@ -326,6 +342,9 @@ impl Host for Fake {
         self.calls
             .borrow_mut()
             .push(format!("{port}.{operation}.{resource}"));
+        if port == "jobs" {
+            assert_queue_accepts(&parameters);
+        }
         match (port, operation) {
             ("context", "read") => Ok(
                 json!({"now":self.stamp().replace("+00:00", "Z"), "actorUserId": self.actor.get()}),
