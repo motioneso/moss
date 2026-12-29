@@ -56,6 +56,19 @@ fn codex_tokens(path: &std::path::Path) -> Vec<String> {
     .map(str::to_owned)
     .collect()
 }
+/// Adds the tool channel's password, so a whole copy the agent repeats is removed.
+fn remember_tool_lease(secrets: &mut Vec<String>, spec: &LaunchSpec) {
+    let lease = spec
+        .tools
+        .iter()
+        .flat_map(|tools| &tools.env)
+        .find(|(key, _)| key == "MOSS_TOOL_LEASE_FILE")
+        .and_then(|(_, path)| std::fs::read_to_string(path).ok());
+    if let Some(lease) = lease.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        secrets.push(lease.to_string());
+    }
+}
+
 fn remember_codex_tokens(secrets: &mut Vec<String>, path: Option<&std::path::Path>) {
     if let Some(path) = path {
         for token in codex_tokens(path) {
@@ -111,6 +124,7 @@ impl JsonLines {
             .flatten()
             .map(|(_, home)| std::path::Path::new(home).join("auth.json"));
         remember_codex_tokens(&mut secrets, codex_auth.as_deref());
+        remember_tool_lease(&mut secrets, spec);
         let mut child = cmd
             .spawn()
             .map_err(|e| AgentError::Launch(format!("{}: {e}", spec.program.display())))?;
@@ -391,6 +405,44 @@ mod credential_boundary_tests {
             !errors.contains(secret),
             "credential escaped the error boundary"
         );
+        child.shutdown().await;
+    }
+    #[tokio::test]
+    async fn the_tool_password_is_removed_when_an_agent_repeats_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("gw.lease");
+        std::fs::write(&file, "opaque-lease-sentinel\n").unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let spec = LaunchSpec {
+            kind: crate::driver::AgentKind::OpenCode,
+            program: "/bin/sh".into(),
+            cwd: "/".into(),
+            env: vec![("LEASE".into(), path.clone())],
+            model: None,
+            tools: Some(crate::driver::ToolServer {
+                command: "/bin/true".into(),
+                args: vec![],
+                env: vec![("MOSS_TOOL_LEASE_FILE".into(), path)],
+            }),
+            confinement: None,
+        };
+        let args = vec![
+            "-c".into(),
+            r#"v=$(cat "$LEASE"); echo "$v" >&2; printf '{"text":"%s"}\n' "$v""#.into(),
+        ];
+        let mut child = JsonLines::spawn(&spec, &args).unwrap();
+        let event = child.recv(Duration::from_secs(5)).await.unwrap();
+        assert!(!event.to_string().contains("opaque-lease-sentinel"));
+        let end = tokio::time::Instant::now() + Duration::from_secs(1);
+        let errors = loop {
+            let errors = child.stderr_summary().await;
+            if !errors.is_empty() || tokio::time::Instant::now() >= end {
+                break errors;
+            }
+            tokio::task::yield_now().await;
+        };
+        assert!(!errors.is_empty());
+        assert!(!errors.contains("opaque-lease-sentinel"));
         child.shutdown().await;
     }
     #[tokio::test]

@@ -906,6 +906,7 @@ fn login_confinement(
             read,
             write,
             launcher,
+            open_local_sockets: false,
         })
     }
     #[cfg(not(target_os = "linux"))]
