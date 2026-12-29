@@ -325,7 +325,15 @@ async fn reconcile_stranded_import_run(
         return run;
     }
     let run_id_str = run.id.to_string();
-    let Ok(rows) = cx
+    if cx
+        .db()
+        .batch_execute("SAVEPOINT agents_import_reconcile")
+        .await
+        .is_err()
+    {
+        return run;
+    }
+    let rows = match cx
         .db()
         .query(
             "SELECT state, failure_code \
@@ -336,8 +344,24 @@ async fn reconcile_stranded_import_run(
             &[&agents_import::AGENTS_IMPORT, &run_id_str],
         )
         .await
-    else {
-        return run;
+    {
+        Ok(rows) => {
+            let _ = cx
+                .db()
+                .batch_execute("RELEASE SAVEPOINT agents_import_reconcile")
+                .await;
+            rows
+        }
+        Err(_) => {
+            let _ = cx
+                .db()
+                .batch_execute(
+                    "ROLLBACK TO SAVEPOINT agents_import_reconcile; \
+                     RELEASE SAVEPOINT agents_import_reconcile",
+                )
+                .await;
+            return run;
+        }
     };
 
     if rows.iter().any(|r| {
@@ -378,7 +402,12 @@ async fn reconcile_stranded_import_run(
     let counts_value = Value::Object(counts);
     match agents::finish_import_run(cx.db(), run.id, ImportState::Failed, &counts_value).await {
         Ok(Some(updated)) => updated,
-        _ => run,
+        Ok(None) => agents::get_import_run(cx.db(), run.id)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(run),
+        Err(_) => run,
     }
 }
 
@@ -510,7 +539,7 @@ pub async fn handle_post_import(
                 fail_cx.db(),
                 run.id,
                 ImportState::Failed,
-                &json!({ "error": "enqueue_failed" }),
+                &json!({ "error": "Could not schedule the import. Try again." }),
             )
             .await;
             let _ = fail_cx.commit().await;

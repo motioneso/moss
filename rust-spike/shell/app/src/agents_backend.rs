@@ -309,12 +309,14 @@ async fn sync_overview_and_watch(
         }
     }
 
-    if !watch_keys.is_empty() {
+    if watch_keys.is_empty() {
+        if !last_watched.is_empty() && backend.watch(&OwnerId(owner), &[]).await.is_ok() {
+            last_watched.clear();
+        }
+    } else {
         let rotated = rotated_slice(&watch_keys, rotation_offset);
-        if rotated != *last_watched {
-            if backend.watch(&OwnerId(owner), &rotated).await.is_ok() {
-                *last_watched = rotated;
-            }
+        if rotated != *last_watched && backend.watch(&OwnerId(owner), &rotated).await.is_ok() {
+            *last_watched = rotated;
         }
     }
 

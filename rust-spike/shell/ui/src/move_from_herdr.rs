@@ -149,12 +149,12 @@ pub fn import_failure_message(state: &str, error: Option<&str>) -> Option<String
     if state != "failed" {
         return None;
     }
-    let trimmed = error.map(str::trim).filter(|s| !s.is_empty());
-    Some(
-        trimmed
-            .unwrap_or("The import did not finish. Try starting it again.")
-            .to_string(),
-    )
+    let msg = match error.map(str::trim).filter(|s| !s.is_empty()) {
+        Some("enqueue_failed") => "Could not schedule the import. Try again.",
+        Some(other) => other,
+        None => "The import did not finish. Try starting it again.",
+    };
+    Some(msg.to_string())
 }
 
 #[component]
@@ -586,6 +586,10 @@ mod tests {
         assert_eq!(
             import_failure_message("failed", parsed.error.as_deref()),
             Some("herdr is not reachable right now.".to_string())
+        );
+        assert_eq!(
+            import_failure_message("failed", Some("enqueue_failed")),
+            Some("Could not schedule the import. Try again.".to_string())
         );
         assert_eq!(
             import_failure_message("failed", None),
