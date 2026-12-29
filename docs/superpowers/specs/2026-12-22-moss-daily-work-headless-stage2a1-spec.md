@@ -223,7 +223,7 @@ Every version 1 method and contract test stays as it is.
 | `SendOptions`    | `hold: bool`, wait for the current turn to end                                                                  |
 | `Ask`            | `id`, `chat: ChatKey`, `task: Option<String>`, `at`, `kind: AskKind`, `text`, `questions`                       |
 | `AskKind`        | `Permission`, `Question`, `Plan`, or `Secret`                                                                   |
-| `AskQuestion`    | `text`, `choices`, `many: bool`                                                                                 |
+| `AskQuestion`    | `text`, `choices`, `notes`, `many: bool`                                                                        |
 | `AskAnswer`      | `Allow`, `Deny`, `ApprovePlan`, `KeepPlanning(String)`, or `Answers(Vec<QuestionAnswer>)` with one per question |
 | `QuestionAnswer` | `Picked(Vec<usize>)` as positions in the offered choices, or `Typed(String)`                                    |
 | `TaskDetail`     | `task: Task`, `brief`, `held: bool`, `notes: Vec<TaskNote>` with time, author, and text                         |

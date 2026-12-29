@@ -5,7 +5,9 @@
  * Claude Haiku coordinator. It raises two permission requests for harmless `touch` commands.
  * The browser approves one and rejects the other. The files on disk show what ran.
  *
- * The sign-in token reaches only the Claude process, through a named pipe.
+ * The sign-in token arrives in the gate's environment and reaches the scratch Claude through a
+ * named pipe. This script, its pipe writer and Claude's own child processes can hold it too. The
+ * scratch Herdr and Moss processes are started without it.
  *
  * Run only through scripts/run-gate.sh:
  *   ASK_SERVER=<moss-server> ASK_WEB=<web dir> ASK_OUT=<scratch dir> ASK_SHOTS_DIR=<dir> \

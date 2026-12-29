@@ -955,16 +955,56 @@ async fn a_permission_card_is_answered_by_the_position_of_the_offered_label() {
             json!([{"label": "Allow always"}, {"label": "Deny"}])
         ),
     ]));
-    svc.answer_ask(&owner(), "swapped", AskAnswer::Allow)
-        .await
-        .unwrap();
-    assert_eq!(rec.actions.lock().unwrap()[0]["choice"], 1);
+    for (id, answer) in [
+        ("swapped", AskAnswer::Allow),
+        ("swapped", AskAnswer::Deny),
+        ("odd", AskAnswer::Allow),
+    ] {
+        let err = svc.answer_ask(&owner(), id, answer).await.unwrap_err();
+        assert!(matches!(err, BackendError::Refused(_)), "{id}");
+    }
+    assert!(rec.actions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_questions_choices_keep_their_description_and_recommendation() {
+    let question = json!({"title": "Clean up?", "kind": "Question", "other": true, "choices": [
+        {"label": "Yes", "description": "Also deletes the database", "recommended": true},
+        {"label": "No"},
+    ]});
+    let (svc, _) = adapter(json!([card("q", question)]));
+    let asks = svc.asks(&owner()).await.unwrap();
+    let notes = &asks[0].questions[0].notes;
+    assert_eq!(notes[0].description, "Also deletes the database");
+    assert!(notes[0].recommended);
+    assert_eq!(notes[1].description, "");
+    assert!(!notes[1].recommended);
+}
+
+#[tokio::test]
+async fn a_later_question_that_needs_a_secret_leaves_the_card_to_the_window() {
+    let question = json!({"title": "2 questions", "kind": "Question", "other": true, "choices": [],
+    "parts": [
+        {"title": "First?", "choices": [{"label": "A"}]},
+        {"title": "Second?", "choices": [{"label": "B", "need": {"kind": "secret"}}]},
+    ]});
+    let (svc, _) = adapter(json!([card("q", question)]));
+    assert!(svc.asks(&owner()).await.unwrap()[0].window_only);
+}
+
+#[tokio::test]
+async fn a_cut_short_plan_is_marked_and_not_approved() {
+    let plan = json!({"title": "Plan to approve", "kind": "Plan",
+        "plan": "Step 1\n\nSome of it is too long for the chat; the terminal shows it all.",
+        "choices": [{"label": "Approve"}, {"label": "Keep planning"}]});
+    let (svc, rec) = adapter(json!([card("p", plan)]));
+    assert!(svc.asks(&owner()).await.unwrap()[0].cut);
     let err = svc
-        .answer_ask(&owner(), "odd", AskAnswer::Allow)
+        .answer_ask(&owner(), "p", AskAnswer::ApprovePlan)
         .await
         .unwrap_err();
     assert!(matches!(err, BackendError::Refused(_)));
-    assert_eq!(rec.actions.lock().unwrap().len(), 1);
+    assert!(rec.actions.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

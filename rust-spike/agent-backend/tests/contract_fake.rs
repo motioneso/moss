@@ -231,6 +231,7 @@ async fn fake_passes_v2_contract() {
             questions: vec![AskQuestion {
                 text: "Which colour?".into(),
                 choices: vec!["Red".into(), "Blue".into()],
+                notes: vec![],
                 many: false,
             }],
             cut: false,
@@ -247,11 +248,13 @@ async fn fake_passes_v2_contract() {
                 AskQuestion {
                     text: "Pick one".into(),
                     choices: vec!["A".into(), "B".into()],
+                    notes: vec![],
                     many: false,
                 },
                 AskQuestion {
                     text: "Any note?".into(),
                     choices: vec!["None".into()],
+                    notes: vec![],
                     many: false,
                 },
             ],

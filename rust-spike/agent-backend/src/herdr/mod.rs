@@ -761,6 +761,20 @@ impl AgentBackend for HerdrService {
                 .ok_or_else(|| BackendError::Refused("choice was not offered".into()))
         };
 
+        // The service approves whatever sits first, whatever its label says.
+        let approving = match target.kind {
+            AskKind::Permission => Some("Allow"),
+            AskKind::Plan => Some("Approve"),
+            _ => None,
+        };
+        if let Some(label) = approving {
+            if offered(label)? != 0 {
+                return Err(BackendError::Refused(
+                    "the choices are in an unexpected order".into(),
+                ));
+            }
+        }
+
         let body = match answer {
             AskAnswer::Allow => {
                 json!({ "type": "answer", "question": ask, "choice": offered("Allow")? })

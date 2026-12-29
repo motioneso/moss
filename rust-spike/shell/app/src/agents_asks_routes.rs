@@ -128,6 +128,10 @@ fn ask_json(overview: &Overview, ask: &Ask) -> Option<Value> {
         "questions": ask.questions.iter().map(|q| json!({
             "text": q.text,
             "choices": q.choices,
+            "notes": q.notes.iter().map(|n| json!({
+                "description": n.description,
+                "recommended": n.recommended,
+            })).collect::<Vec<_>>(),
             "many": q.many,
         })).collect::<Vec<_>>(),
         "cut": ask.cut,

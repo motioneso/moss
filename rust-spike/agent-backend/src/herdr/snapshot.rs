@@ -244,6 +244,22 @@ fn choice_labels(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// What the service says about each labelled choice, in the order of `choice_labels`.
+fn choice_notes(v: &Value) -> Vec<ChoiceNote> {
+    v.get("choices")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter(|c| s(c, "label").is_some())
+                .map(|c| ChoiceNote {
+                    description: s(c, "description").unwrap_or_default(),
+                    recommended: c.get("recommended").and_then(Value::as_bool) == Some(true),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn join_title_and_detail(title: Option<String>, detail: Option<String>) -> String {
     match (
         title.filter(|t| !t.trim().is_empty()),
@@ -326,6 +342,7 @@ pub fn parse_asks(snap: &Value) -> Vec<Ask> {
                     .map(|p| AskQuestion {
                         text: s(p, "title").unwrap_or_default(),
                         choices: choice_labels(p),
+                        notes: choice_notes(p),
                         many: p.get("multi").and_then(Value::as_bool).unwrap_or(false),
                     })
                     .collect()
@@ -333,6 +350,7 @@ pub fn parse_asks(snap: &Value) -> Vec<Ask> {
                 vec![AskQuestion {
                     text: title.clone(),
                     choices: choice_labels(q),
+                    notes: choice_notes(q),
                     many: q.get("multi").and_then(Value::as_bool).unwrap_or(false),
                 }]
             };

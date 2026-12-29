@@ -45,7 +45,43 @@ pub struct AgentAsk {
 pub struct Question {
     pub text: String,
     pub choices: Vec<String>,
+    #[serde(default)]
+    pub notes: Vec<ChoiceNote>,
     pub many: bool,
+}
+
+#[derive(Deserialize, Clone, PartialEq, Default)]
+pub struct ChoiceNote {
+    pub description: String,
+    pub recommended: bool,
+}
+
+impl ChoiceNote {
+    fn line(&self) -> Option<String> {
+        let text = visible(&self.description);
+        match (self.recommended, text.is_empty()) {
+            (true, true) => Some("Recommended".into()),
+            (true, false) => Some(format!("Recommended. {text}")),
+            (false, false) => Some(text),
+            (false, true) => None,
+        }
+    }
+}
+
+/// Spells out characters that reorder the text around them, so a command reads as it runs.
+fn visible(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\u{061C}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}' => {
+                format!("[U+{:04X}]", u32::from(c))
+            }
+            c => c.to_string(),
+        })
+        .collect()
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -216,6 +252,13 @@ fn AskCard(ask: AgentAsk, feed: AsksFeed, gone: RwSignal<Option<String>>) -> imp
     let note = RwSignal::new(String::new());
     let drafts = RwSignal::new(vec![Draft::default(); ask.questions.len()]);
     let id = StoredValue::new(ask.id.clone());
+    let card = NodeRef::<leptos::html::Div>::new();
+    // A new card must not arrive below the visible part of the chat.
+    Effect::new(move |_| {
+        if let Some(card) = card.get() {
+            card.scroll_into_view_with_bool(false);
+        }
+    });
 
     let send = move |body: Value| {
         if busy.get_untracked() {
@@ -313,13 +356,13 @@ fn AskCard(ask: AgentAsk, feed: AsksFeed, gone: RwSignal<Option<String>>) -> imp
     };
 
     view! {
-        <div class="action-request-card" role="region" aria-label="Agent request" data-ask-id=ask.id.clone()>
+        <div node_ref=card class="action-request-card" role="region" aria-label="Agent request" data-ask-id=ask.id.clone()>
             <div class="jds-card jds-card--pad-sm">
                 <div class="action-request-stack">
                     <h2 class="action-request-title">{title(&ask.kind)}</h2>
                     <p class="action-request-target">{asker(&ask)}</p>
                     // Shown as written, so nothing in a command can be hidden by formatting.
-                    <pre class="action-request-arguments">{ask.text.clone()}</pre>
+                    <pre class="action-request-arguments">{visible(&ask.text)}</pre>
                     {(ask.cut && ask.answerable).then(|| view! {
                         <p class="jds-hint">"This is cut short here. To approve it, use the Herdr window."</p>
                     })}
@@ -340,11 +383,14 @@ fn question_fields(
     let name = format!("ask-{card}-{at}");
     let typed_id = format!("{name}-typed");
     let many = question.many;
+    let notes = question.notes;
     let choices = question
         .choices
         .into_iter()
         .enumerate()
         .map(|(index, label)| {
+            let label = visible(&label);
+            let about = notes.get(index).and_then(ChoiceNote::line);
             let checked = move || drafts.with(|d| d.get(at).is_some_and(|x| x.picked.contains(&index)));
             let pick = move |_| {
                 drafts.update(|d| {
@@ -366,7 +412,10 @@ fn question_fields(
                         <span class="jds-check__box" aria-hidden="true">
                             <Icon svg=icons::CHECK name="check" size=12 />
                         </span>
-                        <span>{label}</span>
+                        <span>
+                            {label}
+                            {about.map(|text| view! { <span class="jds-hint">" " {text}</span> })}
+                        </span>
                     </label>
                 }
                 .into_any()
@@ -375,6 +424,7 @@ fn question_fields(
                     <label class="jds-radio-card">
                         <input type="radio" name=name.clone() prop:checked=checked on:change=pick />
                         <span class="jds-radio-card__label">{label}</span>
+                        {about.map(|text| view! { <span class="jds-radio-card__description">{text}</span> })}
                     </label>
                 }
                 .into_any()
@@ -384,7 +434,7 @@ fn question_fields(
 
     view! {
         <div class="action-request-stack">
-            {several.then(|| view! { <p class="action-request-target">{question.text.clone()}</p> })}
+            {several.then(|| view! { <p class="action-request-target">{visible(&question.text)}</p> })}
             // One per row: the chat is too narrow for the shared three-column grid.
             <div class="action-request-stack" role="group" aria-label=question.text.clone()>{choices}</div>
             <Field>
@@ -407,6 +457,26 @@ fn question_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direction_marks_are_spelled_out() {
+        assert_eq!(visible("rm a\u{202E}b"), "rm a[U+202E]b");
+        assert_eq!(visible("echo caf\u{e9}"), "echo caf\u{e9}");
+    }
+
+    #[test]
+    fn a_choice_says_what_it_does_and_whether_it_is_recommended() {
+        let note = |description: &str, recommended| ChoiceNote {
+            description: description.into(),
+            recommended,
+        };
+        assert_eq!(note("", false).line(), None);
+        assert_eq!(note("", true).line().as_deref(), Some("Recommended"));
+        assert_eq!(
+            note("Deletes it", true).line().as_deref(),
+            Some("Recommended. Deletes it")
+        );
+    }
 
     #[test]
     fn a_typed_answer_is_sent_instead_of_picks() {

@@ -232,9 +232,17 @@ pub enum AskKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChoiceNote {
+    pub description: String,
+    pub recommended: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AskQuestion {
     pub text: String,
     pub choices: Vec<String>,
+    /// One per choice, in the same order.
+    pub notes: Vec<ChoiceNote>,
     pub many: bool,
 }
 
@@ -542,7 +550,7 @@ pub fn validate_ask_answer(ask: &Ask, answer: &AskAnswer) -> Result<(), BackendE
                     "keep planning requires a note".into(),
                 ));
             }
-            if note.chars().count() > MAX_TEXT_CHARS {
+            if note.encode_utf16().count() > MAX_TEXT_CHARS {
                 return Err(BackendError::Refused(format!(
                     "note must be at most {MAX_TEXT_CHARS} characters"
                 )));
@@ -592,7 +600,7 @@ pub fn validate_ask_answer(ask: &Ask, answer: &AskAnswer) -> Result<(), BackendE
                         if text.trim().is_empty() {
                             return Err(BackendError::Refused("answer text is required".into()));
                         }
-                        if text.chars().count() > MAX_TEXT_CHARS {
+                        if text.encode_utf16().count() > MAX_TEXT_CHARS {
                             return Err(BackendError::Refused(format!(
                                 "answer must be at most {MAX_TEXT_CHARS} characters"
                             )));

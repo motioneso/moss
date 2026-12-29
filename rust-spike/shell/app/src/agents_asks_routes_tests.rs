@@ -91,6 +91,7 @@ fn sample_asks() -> Vec<Ask> {
     let question = |text: &str| AskQuestion {
         text: text.into(),
         choices: vec!["Yes".into(), "No".into()],
+        notes: vec![],
         many: false,
     };
     let mut two = ask("m/term.2.2", "AL-1/worker", AskKind::Question);
