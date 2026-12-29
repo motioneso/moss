@@ -247,6 +247,10 @@ pub struct Ask {
     pub kind: AskKind,
     pub text: String,
     pub questions: Vec<AskQuestion>,
+    /// The service cut the request short, so it refuses to approve it.
+    pub cut: bool,
+    /// A choice needs a detail or a secret that Moss cannot collect.
+    pub window_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -517,6 +521,16 @@ pub fn validate_ask_answer(ask: &Ask, answer: &AskAnswer) -> Result<(), BackendE
         (AskKind::Secret, _) => Err(BackendError::Refused(
             "secret requests cannot be answered here".into(),
         )),
+        _ if ask.window_only => Err(BackendError::Refused(
+            "this request can only be answered in its terminal".into(),
+        )),
+        (AskKind::Permission, AskAnswer::Allow) | (AskKind::Plan, AskAnswer::ApprovePlan)
+            if ask.cut =>
+        {
+            Err(BackendError::Refused(
+                "the request is cut short and cannot be approved here".into(),
+            ))
+        }
         (AskKind::Permission, AskAnswer::Allow | AskAnswer::Deny) => Ok(()),
         (AskKind::Permission, _) => Err(BackendError::Refused(
             "answer does not match permission request".into(),

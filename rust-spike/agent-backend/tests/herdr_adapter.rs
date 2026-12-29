@@ -859,3 +859,141 @@ async fn token_never_shows_in_debug_or_errors() {
     assert!(req.contains(&format!("Host: 127.0.0.1:{port}")));
     assert!(!req.to_lowercase().contains("origin:"));
 }
+
+/// Frames whose pending requests are `needs`, on top of the v2 fixture.
+fn frames_with_needs(needs: Value) -> Vec<String> {
+    let mut raw = v2_frames();
+    let line = raw
+        .iter_mut()
+        .find(|l| l.contains(r#""type":"snapshot""#) || l.contains(r#""type": "snapshot""#))
+        .unwrap();
+    let mut v: Value = serde_json::from_str(line).unwrap();
+    v["snapshot"]["needs"] = needs;
+    *line = v.to_string();
+    raw
+}
+
+fn card(id: &str, question: Value) -> Value {
+    json!({"id": id, "chat": "p:space-1", "place": "space-1", "at": 1u64, "question": question})
+}
+
+fn permission_card(id: &str, plan: &str, choices: Value) -> Value {
+    card(
+        id,
+        json!({"title": "Run: x", "kind": "Question", "plan": plan, "choices": choices}),
+    )
+}
+
+const CUT: &str =
+    "```text\nx\n```\n\nSome of it is too long for the chat; the terminal shows it all.";
+
+fn adapter(needs: Value) -> (HerdrService, Arc<Rec>) {
+    let rec = Arc::new(Rec::default());
+    let svc = HerdrService::from_frames(
+        owner(),
+        PathBuf::from("/home/test"),
+        &frames_with_needs(needs),
+        rec.clone(),
+    );
+    (svc, rec)
+}
+
+#[tokio::test]
+async fn a_cut_short_request_is_not_approved_but_can_be_rejected() {
+    let allow_deny = json!([{"label": "Allow"}, {"label": "Deny"}]);
+    let (svc, rec) = adapter(json!([permission_card("cut", CUT, allow_deny)]));
+    assert!(svc.asks(&owner()).await.unwrap()[0].cut);
+    let err = svc
+        .answer_ask(&owner(), "cut", AskAnswer::Allow)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, BackendError::Refused(_)));
+    assert!(rec.actions.lock().unwrap().is_empty());
+    svc.answer_ask(&owner(), "cut", AskAnswer::Deny)
+        .await
+        .unwrap();
+    assert_eq!(
+        rec.actions.lock().unwrap()[0],
+        json!({"type": "answer", "question": "cut", "choice": 1})
+    );
+}
+
+#[tokio::test]
+async fn a_permission_card_is_answered_by_the_position_of_the_offered_label() {
+    let (svc, rec) = adapter(json!([
+        permission_card(
+            "swapped",
+            "x",
+            json!([{"label": "Deny"}, {"label": "Allow"}])
+        ),
+        permission_card(
+            "odd",
+            "x",
+            json!([{"label": "Allow always"}, {"label": "Deny"}])
+        ),
+    ]));
+    svc.answer_ask(&owner(), "swapped", AskAnswer::Allow)
+        .await
+        .unwrap();
+    assert_eq!(rec.actions.lock().unwrap()[0]["choice"], 1);
+    let err = svc
+        .answer_ask(&owner(), "odd", AskAnswer::Allow)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, BackendError::Refused(_)));
+    assert_eq!(rec.actions.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_choice_that_needs_a_secret_or_detail_is_left_to_the_herdr_window() {
+    let question = |need: Value| {
+        card(
+            "q",
+            json!({"title": "Which?", "kind": "Question", "other": true,
+                   "choices": [{"label": "A", "need": need}]}),
+        )
+    };
+    for need in [
+        json!({"kind": "secret", "name": "KEY"}),
+        json!({"kind": "text", "label": "Link"}),
+    ] {
+        let (svc, rec) = adapter(json!([question(need)]));
+        assert!(svc.asks(&owner()).await.unwrap()[0].window_only);
+        let answer = AskAnswer::Answers(vec![QuestionAnswer::Picked(vec![0])]);
+        let err = svc.answer_ask(&owner(), "q", answer).await.unwrap_err();
+        assert!(matches!(err, BackendError::Refused(_)));
+        assert!(rec.actions.lock().unwrap().is_empty());
+    }
+}
+
+struct Gone;
+
+#[async_trait::async_trait]
+impl Actions for Gone {
+    async fn action(&self, _body: Value) -> Result<Value, BackendError> {
+        Err(BackendError::Refused(
+            "That question was already answered or closed, so nothing was sent.".into(),
+        ))
+    }
+
+    async fn health(&self) -> Result<Value, BackendError> {
+        Ok(json!({}))
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_arrives_late_reads_as_gone() {
+    let allow_deny = json!([{"label": "Allow"}, {"label": "Deny"}]);
+    let svc = HerdrService::from_frames(
+        owner(),
+        PathBuf::from("/home/test"),
+        &frames_with_needs(json!([permission_card("late", "x", allow_deny)])),
+        Arc::new(Gone),
+    );
+    assert_eq!(
+        svc.answer_ask(&owner(), "late", AskAnswer::Deny)
+            .await
+            .err(),
+        Some(BackendError::NotFound)
+    );
+}

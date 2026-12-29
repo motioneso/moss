@@ -218,6 +218,8 @@ async fn fake_passes_v2_contract() {
             kind: AskKind::Permission,
             text: "Run command\n\n```text\ntouch x\n```".into(),
             questions: vec![],
+            cut: false,
+            window_only: false,
         },
         Ask {
             id: "ask-q1".into(),
@@ -231,6 +233,8 @@ async fn fake_passes_v2_contract() {
                 choices: vec!["Red".into(), "Blue".into()],
                 many: false,
             }],
+            cut: false,
+            window_only: false,
         },
         Ask {
             id: "ask-q2".into(),
@@ -251,6 +255,8 @@ async fn fake_passes_v2_contract() {
                     many: false,
                 },
             ],
+            cut: false,
+            window_only: false,
         },
         Ask {
             id: "ask-plan".into(),
@@ -260,6 +266,8 @@ async fn fake_passes_v2_contract() {
             kind: AskKind::Plan,
             text: "Approve plan\n\n1. Step one".into(),
             questions: vec![],
+            cut: false,
+            window_only: false,
         },
         Ask {
             id: "ask-secret".into(),
@@ -269,6 +277,8 @@ async fn fake_passes_v2_contract() {
             kind: AskKind::Secret,
             text: "API_KEY: Needed for test".into(),
             questions: vec![],
+            cut: false,
+            window_only: false,
         },
     ]);
     b.set_recipe(
