@@ -199,13 +199,14 @@ fn bootstrap_steps() -> [(&'static str, &'static str); 7] {
     ]
 }
 
-/// Gives the migration owner the schemas, tables and sequences the steps created. Safe to repeat.
+/// Gives the migration owner any schemas, tables or sequences the steps created that it does not
+/// already own. Skipping already-owned objects avoids taking ACCESS EXCLUSIVE locks on live tables.
 const HAND_OVER: &str = "DO $$ DECLARE r record; BEGIN \
-ALTER SCHEMA moss_modules OWNER TO jarvis_migration_owner; \
-ALTER SCHEMA moss_queue OWNER TO jarvis_migration_owner; \
-FOR r IN SELECT schemaname AS s, tablename AS n FROM pg_tables WHERE schemaname IN ('moss_modules','moss_queue') LOOP \
+FOR r IN SELECT nspname AS n FROM pg_namespace WHERE nspname IN ('moss_modules','moss_queue') AND nspowner <> 'jarvis_migration_owner'::regrole ORDER BY n LOOP \
+EXECUTE format('ALTER SCHEMA %I OWNER TO jarvis_migration_owner', r.n); END LOOP; \
+FOR r IN SELECT schemaname AS s, tablename AS n FROM pg_tables WHERE schemaname IN ('moss_modules','moss_queue') AND tableowner IS DISTINCT FROM 'jarvis_migration_owner' ORDER BY s, n LOOP \
 EXECUTE format('ALTER TABLE %I.%I OWNER TO jarvis_migration_owner', r.s, r.n); END LOOP; \
-FOR r IN SELECT sequence_schema AS s, sequence_name AS n FROM information_schema.sequences WHERE sequence_schema IN ('moss_modules','moss_queue') LOOP \
+FOR r IN SELECT schemaname AS s, sequencename AS n FROM pg_sequences WHERE schemaname IN ('moss_modules','moss_queue') AND sequenceowner IS DISTINCT FROM 'jarvis_migration_owner' ORDER BY s, n LOOP \
 EXECUTE format('ALTER SEQUENCE %I.%I OWNER TO jarvis_migration_owner', r.s, r.n); END LOOP; END $$";
 
 /// The device lookup functions need the companion tables from the core migrations, so they go in after the

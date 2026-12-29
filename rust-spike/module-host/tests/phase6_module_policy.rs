@@ -410,6 +410,158 @@ fn phase6_module_policy() {
                 .join("\n")
         );
     };
+    // Ensure any startup refresh has settled before testing concurrent-reader lock behavior.
+    refresh();
+    // Regression (JS-796): a refresh must not take ACCESS EXCLUSIVE locks on already-owned
+    // module tables; an open reader must not block it, while wrong owners are still handed over.
+    let bounded_client = reqwest::blocking::Client::builder()
+        .add_root_certificate(reqwest::Certificate::from_pem(&fs::read(&cert).unwrap()).unwrap())
+        .no_proxy()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    let bounded_refresh = || {
+        let before = count();
+        let outcome = bounded_client
+            .post(format!("{origin}/api/modules/refresh"))
+            .header("origin", &origin)
+            .header("cookie", &cookie)
+            .json(&json!({}))
+            .send();
+        (before, outcome)
+    };
+    rt.block_on(async {
+        db.batch_execute(
+            "BEGIN; \
+             SELECT 1 FROM moss_modules.catalog LIMIT 1; \
+             SELECT 1 FROM moss_queue.jobs LIMIT 1;",
+        )
+        .await
+        .unwrap();
+    });
+    let (before_held, held_response) = bounded_refresh();
+    let waiting_locks: Vec<(String, String)> = if held_response.is_err() {
+        rt.block_on(async {
+            let (diag_db, diag_conn) =
+                tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls)
+                    .await
+                    .unwrap();
+            tokio::spawn(async move {
+                let _ = diag_conn.await;
+            });
+            diag_db
+                .query(
+                    "SELECT a.wait_event_type || ':' || a.wait_event, left(a.query, 160) \
+                     FROM pg_stat_activity a \
+                     WHERE a.datname = current_database() AND a.wait_event_type = 'Lock'",
+                    &[],
+                )
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|r| (r.get(0), r.get(1)))
+                .collect()
+        })
+    } else {
+        Vec::new()
+    };
+    rt.block_on(db.batch_execute("ROLLBACK")).unwrap();
+    let held_response = held_response.unwrap_or_else(|error| {
+        panic!(
+            "refresh hung while a reader held module tables open: {error}; waiting locks: {waiting_locks:?}"
+        )
+    });
+    assert_eq!(held_response.status().as_u16(), 200);
+    let held_body: Value = held_response.json().unwrap();
+    assert!(
+        held_body["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["error"].is_null()),
+        "refresh failed while a reader held module tables open: {held_body:?}"
+    );
+    let wait_for_open = |before: u64, label: &str| {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while count() == before && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(count() - before, 1, "{label}");
+    };
+    wait_for_open(
+        before_held,
+        "held-reader refresh must reach the real registry once",
+    );
+    // Verify HAND_OVER still repairs a schema, table, and sequence whose owner is wrong,
+    // without blocking on already-owned tables held open for reading.
+    rt.block_on(async {
+        db.batch_execute(
+            "ALTER SCHEMA moss_modules OWNER TO CURRENT_USER; \
+             ALTER TABLE moss_modules.install_requests OWNER TO CURRENT_USER; \
+             CREATE SEQUENCE moss_modules.hand_over_owner_check_seq;",
+        )
+        .await
+        .unwrap();
+        db.batch_execute(
+            "BEGIN; \
+             SELECT 1 FROM moss_modules.catalog LIMIT 1; \
+             SELECT 1 FROM moss_queue.jobs LIMIT 1;",
+        )
+        .await
+        .unwrap();
+    });
+    let (before_repair, repair_response) = bounded_refresh();
+    rt.block_on(db.batch_execute("ROLLBACK")).unwrap();
+    let repair_response = repair_response.unwrap_or_else(|error| {
+        panic!("refresh hung while repairing wrong owners with concurrent reader: {error}")
+    });
+    assert_eq!(repair_response.status().as_u16(), 200);
+    let repair_body: Value = repair_response.json().unwrap();
+    assert!(
+        repair_body["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["error"].is_null()),
+        "repair refresh failed: {repair_body:?}"
+    );
+    wait_for_open(
+        before_repair,
+        "repair refresh must reach the real registry once",
+    );
+    rt.block_on(async {
+        let schema_owner: String = db
+            .query_one(
+                "SELECT pg_get_userbyid(nspowner)::text FROM pg_namespace WHERE nspname = 'moss_modules'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        let table_owner: String = db
+            .query_one(
+                "SELECT tableowner::text FROM pg_tables WHERE schemaname = 'moss_modules' AND tablename = 'install_requests'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        let seq_owner: String = db
+            .query_one(
+                "SELECT sequenceowner::text FROM pg_sequences WHERE schemaname = 'moss_modules' AND sequencename = 'hand_over_owner_check_seq'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        db.batch_execute("DROP SEQUENCE moss_modules.hand_over_owner_check_seq")
+            .await
+            .unwrap();
+        assert_eq!(schema_owner, "jarvis_migration_owner");
+        assert_eq!(table_owner, "jarvis_migration_owner");
+        assert_eq!(seq_owner, "jarvis_migration_owner");
+    });
+    println!("PASS refresh lock safety: concurrent reader does not block refresh; wrong owners are still handed over");
     let policy = |automatic: bool, quiet: bool| {
         let response = api(
             Method::POST,
