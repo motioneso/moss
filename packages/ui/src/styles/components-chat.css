@@ -84,7 +84,7 @@
 
 .chatd__status::before {
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-fg);
 }
 
 .chatd__status--offline::before {

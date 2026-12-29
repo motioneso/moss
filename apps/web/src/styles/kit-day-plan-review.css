@@ -95,9 +95,8 @@
 
 .plan-review__status {
   padding: 12px;
-  border-left: 4px solid var(--gold);
   background: var(--forest-soft);
-  border-radius: 0 10px 10px 0;
+  border-radius: var(--radius-md);
 }
 
 .plan-review__changes ul,

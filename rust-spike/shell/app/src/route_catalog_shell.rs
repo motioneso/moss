@@ -666,6 +666,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         ),
         // Shell UI pages, notifications, companion & chat (shell_routes.rs)
         blocked("GET", "/notifications", InternalTransport),
+        blocked("GET", "/briefing", InternalTransport),
         blocked("GET", "/agents", InternalTransport),
         blocked("GET", "/agents/space/{space}", InternalTransport),
         read(

@@ -26,7 +26,6 @@ export function EventChip(props: EventChipProps) {
       onClick={props.onClick}
       style={{ ...props.style, "--ev": props.color } as CSSProperties}
     >
-      <span className="cal-ev__bar" />
       <span className="cal-ev__body">
         <span className="cal-ev__title">
           {props.holdIcon ? <span className="cal-ev__hold">{props.holdIcon}</span> : null}

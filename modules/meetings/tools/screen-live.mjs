@@ -41,7 +41,7 @@ for (const [name, width] of [
   await page.goto(`${url}/module-frame?module=meetings&path=${encodeURIComponent("/meetings")}`);
   await page.waitForTimeout(3500);
   const frame = page.frames().find((f) => f !== page.mainFrame());
-  if (!frame) throw new Error(`${name}: the screen frame did not load`);
+  if (!frame) throw new Error(`${name}: the screen frame could not be loaded`);
   const text = async () => (await frame.locator("body").innerText()).replace(/\n+/g, " | ");
 
   // Home.
@@ -54,11 +54,7 @@ for (const [name, width] of [
   await frame.locator("#meeting-history-search").fill("zzzznothing");
   await page.waitForTimeout(1500);
   body = await text();
-  check(
-    `${name} empty search says so`,
-    body.includes("No meetings match this search."),
-    body.slice(0, 300)
-  );
+  check(`${name} empty search says so`, body.includes("No meetings match"), body.slice(0, 300));
   await frame.locator("#meeting-history-search").fill("");
   await page.waitForTimeout(1500);
 

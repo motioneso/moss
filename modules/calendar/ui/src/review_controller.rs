@@ -106,7 +106,7 @@ impl Controller {
                                 _ => "The saved plan changed. Choices kept; review and save again.",
                             }
                         } else {
-                            "Calendar changes couldn't finish. Your choices are kept. Try again."
+                            "Calendar changes could not be saved. Your choices are kept. Try again."
                         }
                         .into(),
                     );
@@ -115,7 +115,7 @@ impl Controller {
             // Always refresh after an attempt: a partially completed operation may have written events.
             let refreshed = self.reload().await;
             if !refreshed && result.is_ok() {
-                self.state.update(|s|s.notice=Some("Changes saved, but the latest schedule couldn't load. Reload Today to refresh.".into()));
+                self.state.update(|s|s.notice=Some("Changes saved, but the latest schedule could not be loaded. Reload Today to refresh.".into()));
             }
             self.state.update(|s| s.busy = false);
         });

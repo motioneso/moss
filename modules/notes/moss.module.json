@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "id": "notes",
   "name": "Notes",
-  "description": "Choose your notes folder, search your indexed notes, and create, edit or delete notes with your approval. A delete needs none if you turned off Ask before deleting.",
+  "description": "Search, create and edit the notes in the folder you choose.",
   "publisher": "Moss",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "capabilities": [
@@ -120,7 +120,7 @@
     },
     {
       "id": "notes.work-mail",
-      "description": "Connectors can ask Notes for note candidates and append one work mail entry through listWorkMailCandidates and appendWorkMailNote. A note marked private in its front matter is never written, an entry already present is not repeated, and a note changed in the meantime is reported as changed instead of being overwritten. The default note is Work mail notes.md."
+      "description": "Connections can ask Notes for note candidates and append one work mail entry through listWorkMailCandidates and appendWorkMailNote. A note marked private in its front matter is never written, an entry already present is not repeated, and a note changed in the meantime is reported as changed instead of being overwritten. The default note is Work mail notes.md."
     },
     {
       "id": "notes.folder-settings",

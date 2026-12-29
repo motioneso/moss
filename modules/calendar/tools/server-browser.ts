@@ -6,7 +6,7 @@
 import { checkToday } from "./today-browser.js";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, type Locator } from "@playwright/test";
 
 const { ORIGIN, EMAIL, PASSWORD, EVENT_TITLE, OUT } = process.env;
 for (const [name, value] of Object.entries({ ORIGIN, EMAIL, PASSWORD, EVENT_TITLE, OUT })) {
@@ -86,30 +86,36 @@ assert.equal(display.status(), 200);
 
 // Settings screen: change the controls and confirm the server kept the values.
 await page.goto(screen("/settings/calendar"));
-const lookAhead = frame.getByLabel("Look ahead", { exact: true });
+const lookAhead = frame.getByLabel("Look ahead for meetings to prepare", { exact: true });
 await lookAhead.waitFor({ timeout: 60_000 });
 const saved = frame.getByRole("status").filter({ hasText: "Settings saved." });
-const saveSetting = async (label: string, value: string) => {
+const prepTasks = frame.getByRole("combobox", { name: /^Prep tasks/ });
+const planning = frame.getByLabel("Add meetings to the day plan", { exact: true });
+const briefings = frame.getByLabel("Show events in briefings", { exact: true });
+// A switch hides its checkbox, so a press lands on the row around it.
+const switchRow = (name: string) =>
+  frame.locator("label.jds-setting", { has: frame.getByText(name, { exact: true }) });
+const saveSetting = async (label: string, control: Locator, value: string) => {
   const response = page.waitForResponse(
     (r) => r.url().endsWith("/api/m/calendar/briefing-settings") && r.request().method() === "PATCH"
   );
-  await frame.getByLabel(label, { exact: true }).selectOption(value);
+  await control.selectOption(value);
   assert.equal((await response).status(), 200, `${label} save`);
   await saved.waitFor();
 };
-await saveSetting("Look ahead", "0");
-await saveSetting("Prep tasks", "off");
+await saveSetting("Look ahead", lookAhead, "0");
+await saveSetting("Prep tasks", prepTasks, "off");
 const confirmed = await context.request.get(`${origin}/api/m/calendar/briefing-settings`, {
   headers: { origin }
 });
 const settings = (await confirmed.json()).settings;
 assert.equal(settings.lookaheadDays, 0);
 assert.equal(settings.prepTaskMode, "off");
-// Source switch: "Use for planning" goes off through the real control; briefings stays on.
+// Source switch: "Add meetings to the day plan" goes off through the real control; briefings stays on.
 const switchSaved = page.waitForResponse(
   (r) => r.url().endsWith("/api/m/calendar/source-behaviors") && r.request().method() === "PATCH"
 );
-await frame.getByLabel("Use for planning", { exact: true }).selectOption("off");
+await switchRow("Add meetings to the day plan").click();
 assert.equal((await switchSaved).status(), 200, "planning switch save");
 await saved.waitFor();
 const sources = await context.request.get(`${origin}/api/m/calendar/source-behaviors`, {
@@ -117,9 +123,9 @@ const sources = await context.request.get(`${origin}/api/m/calendar/source-behav
 });
 assert.deepEqual(await sources.json(), { briefings: true, planning: false });
 // Saving another setting must not reset the switch shown on screen.
-await saveSetting("Look ahead", "1");
-assert.equal(await frame.getByLabel("Use for planning", { exact: true }).inputValue(), "off");
-await saveSetting("Look ahead", "0");
+await saveSetting("Look ahead", lookAhead, "1");
+assert.equal(await planning.isChecked(), false);
+await saveSetting("Look ahead", lookAhead, "0");
 // Ask me first switches: all three start on, toggling one off saves and survives reload.
 assert.equal(await frame.getByLabel("Add an event", { exact: true }).isChecked(), true);
 assert.equal(await frame.getByLabel("Change an event", { exact: true }).isChecked(), true);
@@ -128,16 +134,14 @@ const askSaved = page.waitForResponse(
   (r) =>
     r.url().endsWith("/api/m/calendar/ask-first/change_event") && r.request().method() === "PUT"
 );
-await frame
-  .locator("label.jds-switch", { has: frame.getByText("Change an event", { exact: true }) })
-  .click();
+await switchRow("Change an event").click();
 assert.equal((await askSaved).status(), 200, "ask-first save");
 await page.screenshot({ path: join(OUT!, "calendar-settings.png") });
 await page.reload();
 await lookAhead.waitFor({ timeout: 60_000 });
 assert.equal(await lookAhead.inputValue(), "0");
-assert.equal(await frame.getByLabel("Use for planning", { exact: true }).inputValue(), "off");
-assert.equal(await frame.getByLabel("Include in briefings", { exact: true }).inputValue(), "on");
+assert.equal(await planning.isChecked(), false);
+assert.equal(await briefings.isChecked(), true);
 assert.equal(await frame.getByLabel("Add an event", { exact: true }).isChecked(), true);
 assert.equal(await frame.getByLabel("Change an event", { exact: true }).isChecked(), false);
 assert.equal(await frame.getByLabel("Cancel an event", { exact: true }).isChecked(), true);

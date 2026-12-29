@@ -1,5 +1,5 @@
 import { accessDenied, esc, lineLabel, transcriptTime } from "./format.mjs";
-import { btn, hint, input, note, sectionHead } from "./kit.mjs";
+import { btn, empty, hint, input, load as loading, note, sectionHead } from "./kit.mjs";
 
 /** Transcript pane: timeline, search, and the referenced-line lookup. */
 export function transcriptPane({ api, draw }, ws) {
@@ -80,13 +80,9 @@ export function transcriptPane({ api, draw }, ws) {
       : [];
     const denied = t.phase === "denied";
     let body = "";
-    if (denied)
-      body = hint(
-        "Transcript access is unavailable. Return to Meetings or sign in again.",
-        ' role="status"'
-      );
+    if (denied) body = empty("The transcript is unavailable", "", "", "alert");
     else if (snap) {
-      body = `${snap.containsProvisional ? hint("Still being finalised") : ""}${
+      body = `${snap.containsProvisional ? hint("Still being written") : ""}${
         snap.omittedSegments > 0
           ? note(
               `${snap.omittedSegments} ${snap.omittedSegments === 1 ? "line" : "lines"} not shown.`
@@ -102,25 +98,28 @@ export function transcriptPane({ api, draw }, ws) {
           return `<article id="meeting-line-${esc(l.segmentId)}" tabindex="-1" class="meetings-transcript-turn${live ? " meetings-transcript-turn--live" : ""}" aria-label="Transcript at ${transcriptTime(l.startMs)}"><span class="jds-hint">${transcriptTime(l.startMs)}</span><div><span class="jds-label">${esc(lineLabel(l, t.data.sources))}</span><p class="meetings-transcript-text${live ? " jds-hint" : ""}">${text}</p></div></article>`;
         })
         .join("")}</div>${
-        t.search !== null && snap.segments.length && !lines.length
-          ? hint("No loaded timeline lines match.")
-          : ""
+        t.search !== null && snap.segments.length && !lines.length ? empty("No lines match") : ""
       }<p class="jds-sr-only" role="status">${
         snap.segments.length
           ? `${snap.segments.length} transcript lines available, through ${transcriptTime(snap.throughMs ?? 0)}.`
           : ""
-      }</p>${!snap.segments.length && t.search === null ? hint("Start when you’re ready.", ' role="status"') : ""}`;
-    } else if (t.phase === "loading") body = hint("Loading transcript…");
+      }</p>${!snap.segments.length && t.search === null ? empty("No transcript yet") : ""}`;
+    } else if (t.phase === "loading") body = loading("Loading transcript");
     else if (t.phase === "failed")
-      body = `<p class="jds-hint">Couldn’t load the transcript. ${btn("Try again", "transcript-retry", { variant: "link" })}</p>`;
-    return `<section class="meetings-section" aria-label="Transcript">${sectionHead("Transcript")}
+      body = empty(
+        "The transcript could not be loaded",
+        "",
+        btn("Try again", "transcript-retry", { variant: "secondary" }),
+        "alert"
+      );
+    return `<section class="meetings-section" aria-label="Transcript">${ws.narrow ? "" : sectionHead("Transcript")}
 ${
   t.search !== null
-    ? `<div class="jds-field"><label class="jds-label" for="meeting-transcript-search">Search transcript timeline</label>${input("meeting-transcript-search", t.search, { type: "search", described: "meeting-transcript-search-scope", model: "tsearch" })}<p id="meeting-transcript-search-scope" class="jds-hint">Searches shown lines only.</p>${btn("Close search", "search-close", { variant: "link" })}</div>`
+    ? `<div class="meetings-find">${input("meeting-transcript-search", t.search, { type: "search", label: "Search transcript", placeholder: "Search transcript", model: "tsearch" })}${btn("Close", "search-close", { variant: "quiet" })}</div>`
     : ""
 }
-${asked && t.evidenceState === "failed" ? hint("This transcript reference is unavailable. It may have changed or access was removed.", ' role="status"') : ""}
-${t.evidenceState === "loading" ? hint("Loading referenced text…") : ""}
+${asked && t.evidenceState === "failed" ? hint("That line has changed or was removed.", ' role="status"') : ""}
+${t.evidenceState === "loading" ? loading("Loading the line") : ""}
 ${exact && !selected && !denied ? `<article id="meeting-reference-${esc(ws.id)}" tabindex="-1"><span class="jds-hint">Earlier text at ${transcriptTime(exact.startMs)}</span><p class="meetings-transcript-text"><mark class="jds-highlight">${esc(t.evidenceData.excerpt)}</mark></p></article>` : ""}
 ${body}
 </section>`;

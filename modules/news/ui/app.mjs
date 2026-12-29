@@ -9,16 +9,19 @@ const client = moduleClient();
 const api = newsApi(client);
 const root = document.getElementById("root");
 
-const ADVANCE_MS = 7000;
 const STALE_MS = 10 * 60_000;
+
+/* The first fetch runs in the background. The page asks again until it lands. */
+const FIRST_FETCH_MS = 4_000;
+const FIRST_FETCH_TRIES = 15;
+let firstFetchTries = 0;
+let firstFetchTimer = 0;
 
 const state = {
   phase: "loading",
   raw: null,
   failed: false,
   filter: null,
-  slide: 0,
-  paused: false,
   labels: new Map(),
   dismissed: new Set(),
   savedLess: false,
@@ -28,7 +31,10 @@ const state = {
 const labelFor = (key) => state.labels.get(key) ?? key;
 const data = () => (state.raw ? v.withoutStories(state.raw, state.dismissed) : null);
 
-const images = createImages(api, { onSettled: resize });
+const images = createImages(api, {
+  onSettled: resize,
+  onFail: (img) => img.closest(".jds-story-art")?.setAttribute("hidden", "")
+});
 const fb = createFeedback({
   api,
   onChange: draw,
@@ -48,52 +54,39 @@ function activeFilter(current) {
   return state.filter !== null && current.activeTopics.includes(state.filter) ? state.filter : null;
 }
 
-function visibleTop(current, filter) {
-  return current.topStories
-    .filter((h) => v.matchesTopic(h, filter, labelFor))
-    .slice(0, v.CAROUSEL_CAP);
-}
-
 function draw() {
   const current = data();
-  if (!current) {
-    root.innerHTML =
-      `<div class="nw-wrap">` +
-      v.masthead({ activeTopics: [], filter: null, labelFor }) +
-      (state.phase === "error" ? v.failureLine(false) : v.loadingLine()) +
-      `</div>`;
-  } else {
-    const filter = activeFilter(current);
-    const count = visibleTop(current, filter).length;
-    state.slide = Math.min(state.slide, Math.max(count - 1, 0));
-    const receipt = state.savedLess
-      ? v.note("Preference saved. Manage or remove it in News settings.")
-      : "";
-    root.innerHTML =
-      `<div class="nw-wrap">` +
-      v.pageHtml({
+  const body = current
+    ? v.pageHtml({
         data: current,
-        filter,
+        filter: activeFilter(current),
         labelFor,
-        slide: state.slide,
         feedbackHtml: fb.html,
-        receipt,
+        receipt: state.savedLess ? v.note("You will see less like this.") : "",
         failed: state.failed
-      }) +
-      `</div>`;
-  }
+      })
+    : state.phase === "error"
+      ? v.failureState()
+      : v.loadingLine();
+  root.innerHTML = `<div class="jds-page nw-page">${body}</div>`;
   images.hydrate(root);
   fb.afterRender(root);
   resize();
 }
 
 async function load() {
+  window.clearTimeout(firstFetchTimer);
   try {
     const [overview, catalog] = await Promise.all([
       api.overview(),
       state.labels.size > 0 ? Promise.resolve(null) : api.catalog().catch(() => null)
     ]);
     for (const topic of catalog?.topics ?? []) state.labels.set(topic.topicKey, topic.label);
+    if (v.awaitingFirstFetch(overview) && firstFetchTries < FIRST_FETCH_TRIES) {
+      firstFetchTries += 1;
+      firstFetchTimer = window.setTimeout(() => void load(), FIRST_FETCH_MS);
+      return;
+    }
     state.raw = overview;
     state.phase = "ready";
     state.failed = false;
@@ -104,52 +97,6 @@ async function load() {
   }
   draw();
 }
-
-/* ---------------------------------------------------------------- Carousel */
-
-function setSlide(next) {
-  const current = data();
-  if (!current) return;
-  const tops = visibleTop(current, activeFilter(current));
-  if (tops.length === 0) return;
-  state.slide = next;
-  root.querySelectorAll(".nw-carousel__slide").forEach((el, i) => {
-    const on = i === next;
-    el.classList.toggle("nw-carousel__slide--active", on);
-    el.setAttribute("aria-hidden", String(!on));
-    el.querySelectorAll("a").forEach((a) =>
-      on ? a.removeAttribute("tabindex") : a.setAttribute("tabindex", "-1")
-    );
-    const hero = el.querySelector(".nw-hero");
-    hero?.querySelector(":scope > .nw-feedback")?.remove();
-    if (on && tops[i]) hero?.insertAdjacentHTML("beforeend", fb.html(tops[i]));
-  });
-  root.querySelectorAll(".nw-carousel__dot").forEach((dot, i) => {
-    if (i === next) dot.setAttribute("aria-current", "true");
-    else dot.removeAttribute("aria-current");
-  });
-}
-
-function slideCount() {
-  return root.querySelectorAll(".nw-carousel__slide").length;
-}
-
-window.setInterval(() => {
-  const count = slideCount();
-  if (state.paused || count < 2) return;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  setSlide((state.slide + 1) % count);
-}, ADVANCE_MS);
-
-const inCarousel = (el) => el instanceof Element && el.closest(".nw-carousel") !== null;
-root.addEventListener("mouseover", (e) => inCarousel(e.target) && (state.paused = true));
-root.addEventListener("mouseout", (e) => {
-  if (inCarousel(e.target) && !inCarousel(e.relatedTarget)) state.paused = false;
-});
-root.addEventListener("focusin", (e) => inCarousel(e.target) && (state.paused = true));
-root.addEventListener("focusout", (e) => {
-  if (inCarousel(e.target) && !inCarousel(e.relatedTarget)) state.paused = false;
-});
 
 /* ------------------------------------------------------------------ Events */
 
@@ -167,27 +114,16 @@ root.addEventListener("click", (event) => {
     void client.navigate(link.getAttribute("data-nav")).catch(() => {});
     return;
   }
-  const slide = event.target.closest("[data-slide]")?.getAttribute("data-slide");
-  if (slide !== undefined && slide !== null) {
-    const count = slideCount();
-    const next =
-      slide === "prev"
-        ? (state.slide - 1 + count) % count
-        : slide === "next"
-          ? (state.slide + 1) % count
-          : Number(slide);
-    setSlide(next);
-    return;
-  }
   const chip = event.target.closest("[data-filter]");
   if (chip) {
     const key = chip.getAttribute("data-filter");
     state.filter = key === "" ? null : key;
-    state.slide = 0;
     draw();
     return;
   }
   if (event.target.closest("[data-retry]")) {
+    if (state.raw && v.awaitingFirstFetch(state.raw)) state.raw = null;
+    firstFetchTries = 0;
     state.phase = state.raw ? state.phase : "loading";
     if (!state.raw) draw();
     void load();

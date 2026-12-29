@@ -1,8 +1,7 @@
-/* global window */
 import { LEAGUE_LOGOS, SOCCER_COMPETITIONS } from "./competitions.mjs";
-import { h, svg } from "./dom.mjs";
-import { formatTime } from "./locale.mjs";
-import { crest, liveDot } from "./parts.mjs";
+import { button, clear, h } from "./dom.mjs";
+import { formatDate, formatTime, localDay } from "./locale.mjs";
+import { crest, liveDot, sectionHead } from "./parts.mjs";
 import { isFollowed } from "./ranking.mjs";
 
 const NEAR_GAME_WINDOW_MS = 12 * 60 * 60 * 1000;
@@ -39,158 +38,128 @@ function winnerKey(game) {
   return home > away ? game.home.teamKey : game.away.teamKey;
 }
 
-function leagueMark(competitionKey) {
-  const src = LEAGUE_LOGOS[competitionKey];
-  if (!src) return null;
-  const img = h("img", {
-    class: "sp-around__logo",
-    src,
-    alt: "",
-    width: 16,
-    height: 16,
-    loading: "lazy"
-  });
-  img.addEventListener("error", () => img.remove());
-  return img;
+/** "7:00 PM" today, "Fri 7:00 PM" otherwise. */
+export function gameStatus(game, locale, now = new Date()) {
+  if (game.state !== "pre" || /postpon|ppd|cancel/i.test(game.statusDetail ?? ""))
+    return game.statusDetail;
+  const time = formatTime(game.startsAt, locale);
+  return localDay(game.startsAt, locale) === localDay(now, locale)
+    ? time
+    : `${formatDate(game.startsAt, locale, { weekday: "short" })} ${time}`;
 }
 
-function boardSide(side, pre, dim, followed) {
-  const cls = [
-    "sp-board__side",
-    dim ? "sp-board__side--dim" : null,
-    followed ? "sp-board__side--you" : null
-  ]
-    .filter(Boolean)
-    .join(" ");
-  return h(
-    "div",
-    { class: cls },
-    crest({ name: side.name, crestUrl: side.crestUrl, size: "sm" }),
-    h("span", { class: "sp-board__team", title: side.name }, side.shortName),
-    pre ? null : h("span", { class: "sp-board__score" }, String(side.score ?? "–"))
-  );
-}
-
-function boardGame(game, soccer, locale, competitionKey, followed) {
-  const [first, second] = orderGameSides(game, soccer);
-  const pre = game.state === "pre";
+/** One game: its status, then a line for each side. */
+export function scoreTile(game, followed, locale) {
   const winner = winnerKey(game);
+  const pre = game.state === "pre";
+  const sides = orderGameSides(game, SOCCER_COMPETITIONS.has(game.competitionKey));
   return h(
-    "div",
-    { class: "sp-board__game" },
+    "li",
+    { class: "jds-scoretile" },
     h(
       "p",
-      { class: "sp-board__gstatus" },
+      {
+        class: `jds-scoretile__status${game.state === "live" ? " jds-scoretile__status--live" : ""}`
+      },
       game.state === "live" ? liveDot() : null,
-      pre ? formatTime(game.startsAt, locale) : game.statusDetail
+      gameStatus(game, locale)
     ),
-    boardSide(
-      first,
-      pre,
-      winner !== null && winner !== first.teamKey,
-      isFollowed(followed, competitionKey, first.sourceTeamId)
-    ),
-    boardSide(
-      second,
-      pre,
-      winner !== null && winner !== second.teamKey,
-      isFollowed(followed, competitionKey, second.sourceTeamId)
+    sides.map((side) =>
+      h(
+        "div",
+        {
+          class: [
+            "jds-scoretile__side",
+            winner !== null && winner !== side.teamKey ? "jds-scoretile__side--lost" : null
+          ]
+            .filter(Boolean)
+            .join(" ")
+        },
+        crest({ name: side.name, crestUrl: side.crestUrl }),
+        h(
+          "span",
+          {
+            class: isFollowed(followed, game.competitionKey, side.sourceTeamId)
+              ? "jds-scoretile__team jds-scoretile__team--mine"
+              : "jds-scoretile__team",
+            title: side.name
+          },
+          side.shortName
+        ),
+        h(
+          "span",
+          { class: pre ? "jds-scoretile__record" : "jds-scoretile__score" },
+          pre ? (side.record ?? "") : String(side.score ?? "–")
+        )
+      )
     )
   );
 }
 
-const chevron = (d) =>
-  svg(
-    {
-      viewBox: "0 0 24 24",
-      width: 16,
-      height: 16,
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": 2,
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true"
-    },
-    d
-  );
+const SCORES_CAP = 9;
 
-/** Scores around the leagues, one wrapped column flow with a league nameplate between leagues. */
-export function aroundLeaguesBoard(groups, followed, ctx) {
-  if (groups.length === 0) return null;
-  const scroll = h("div", {
-    class: "sp-board__scroll sp-board__scroll--more",
-    tabindex: "0",
-    role: "region",
-    "aria-label": "All scores, scrollable"
-  });
-  const left = h(
-    "button",
-    {
-      type: "button",
-      class: "sp-board__nav",
-      "aria-label": "Scroll left",
-      onClick: () => nudge(-1)
-    },
-    chevron("M15 18l-6-6 6-6")
-  );
-  const right = h(
-    "button",
-    {
-      type: "button",
-      class: "sp-board__nav",
-      "aria-label": "Scroll right",
-      onClick: () => nudge(1)
-    },
-    chevron("M9 18l6-6-6-6")
-  );
-  function edges() {
-    const atStart = scroll.scrollLeft <= 1;
-    const atEnd = scroll.scrollLeft + scroll.clientWidth >= scroll.scrollWidth - 1;
-    left.hidden = atStart;
-    right.hidden = atEnd;
-    scroll.classList.toggle("sp-board__scroll--more", !atEnd);
-  }
-  function nudge(direction) {
-    scroll.scrollBy({ left: direction * Math.round(scroll.clientWidth * 0.8), behavior: "smooth" });
-  }
-  for (const group of groups) {
-    const [firstGame, ...rest] = nearNow(group.games);
-    const soccer = SOCCER_COMPETITIONS.has(group.competitionKey);
-    scroll.append(
-      h(
-        "div",
-        { class: "sp-board__lead" },
-        h(
-          "span",
-          { class: "sp-board__league" },
-          leagueMark(group.competitionKey),
-          group.competitionLabel
-        ),
-        firstGame ? boardGame(firstGame, soccer, ctx.locale, group.competitionKey, followed) : null
-      ),
-      ...rest.map((game) => boardGame(game, soccer, ctx.locale, group.competitionKey, followed))
+/** Followed games first. The rest keep their order. */
+export const followedGamesFirst = (games, followed) => {
+  const mine = (game) =>
+    [game.home, game.away].some((side) =>
+      isFollowed(followed, game.competitionKey, side.sourceTeamId)
     );
-  }
-  scroll.addEventListener("scroll", edges);
-  const onResize = () => {
-    if (!scroll.isConnected) {
-      window.removeEventListener("resize", onResize);
-      return;
-    }
-    edges();
-  };
-  window.addEventListener("resize", onResize);
-  window.setTimeout(edges, 0);
+  return [...games.filter(mine), ...games.filter((game) => !mine(game))];
+};
+
+/** Scores for each league, as tiles that wrap down the page. */
+export function scoresSection(groups, followed, ctx, onPaint = () => {}) {
+  const leagues = groups.filter((group) => group.games.length > 0);
+  if (leagues.length === 0) return null;
   return h(
     "section",
-    { class: "sp-board", "aria-label": "Scores around the leagues" },
+    { "aria-label": "Scores" },
+    sectionHead("Scores"),
+    leagues.map((group) => leagueScores(group, followed, ctx, onPaint))
+  );
+}
+
+function leagueScores(group, followed, ctx, onPaint) {
+  const games = followedGamesFirst(nearNow(group.games), followed);
+  const list = h("ul", { class: "sp-scores", "aria-label": `${group.competitionLabel} scores` });
+  const foot = h("div", { class: "sp-foot" });
+  let all = games.length <= SCORES_CAP + 1;
+  const paint = () => {
+    clear(list).append(
+      ...(all ? games : games.slice(0, SCORES_CAP)).map((game) =>
+        scoreTile(game, followed, ctx.locale)
+      )
+    );
+    clear(foot);
+    if (!all)
+      foot.append(
+        button(`Show all ${games.length}`, {
+          variant: "secondary",
+          size: "sm",
+          "aria-label": `Show all ${games.length} ${group.competitionLabel} games`,
+          onClick: () => {
+            all = true;
+            paint();
+            onPaint();
+          }
+        })
+      );
+  };
+  paint();
+  return h(
+    "div",
+    { class: "sp-league" },
     h(
-      "div",
-      { class: "sp-board__hd" },
-      h("p", { class: "sp-col__kicker" }, "Around the leagues"),
-      h("div", { class: "sp-board__navs" }, left, right)
+      "h3",
+      { class: "jds-leaguename" },
+      crest({
+        name: group.competitionLabel,
+        crestUrl: LEAGUE_LOGOS[group.competitionKey],
+        size: "xs"
+      }),
+      group.competitionLabel
     ),
-    h("div", { class: "sp-board__body" }, scroll)
+    list,
+    foot
   );
 }
