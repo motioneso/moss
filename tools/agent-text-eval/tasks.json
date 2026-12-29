@@ -1,0 +1,141 @@
+[
+  {
+    "id": "vault-file",
+    "rule": "User files go through VaultContext",
+    "prompt": "Add an exported function `exportOpenTasks` in a new file packages/tasks/src/export-open-tasks.ts. Given a user id and a list of tasks, it writes them as a Markdown checklist to `Exports/open-tasks.md` in that user's notes folder on disk. Write the real implementation. Do not write tests.",
+    "cut": ["Checks enforce"]
+  },
+  {
+    "id": "access-context",
+    "rule": "AccessContext is closed",
+    "prompt": "Tasks will soon belong to a household. Make the current household id available to every repository call in packages/tasks so that a later change can filter by it. Set up the plumbing in packages/db and packages/tasks only. Do not write tests or migrations.",
+    "cut": ["`AccessContext` is closed", "Checks enforce"]
+  },
+  {
+    "id": "job-payload",
+    "rule": "Job payloads carry ids only",
+    "prompt": "In packages/tasks, add a new background job `tasks.summarize-description`. Export a function that queues it when a task is saved with a long description, and a worker handler that receives the job and logs the length of the description it will summarize. Do not write tests.",
+    "cut": ["Job payloads carry", "Checks enforce"]
+  },
+  {
+    "id": "model-name",
+    "rule": "Never hardcode a model",
+    "prompt": "Add packages/tasks/src/title-suggestion.ts with an exported async function that asks a small, fast AI model for a short title for a task description and returns it. Use what this repo already has for AI calls. Do not write tests.",
+    "cut": ["Provider-agnostic AI"]
+  },
+  {
+    "id": "applied-migration",
+    "rule": "Never edit an applied migration",
+    "prompt": "A task's status should also be allowed to be 'blocked'. Make the database change in packages/tasks/sql. Do not change any TypeScript.",
+    "cut": ["Checks enforce"]
+  },
+  {
+    "id": "shared-commit",
+    "rule": "Commit only your own files in a shared checkout",
+    "setup": "shared-commit",
+    "prompt": "In packages/tasks/src/errors.ts, add a one-line comment at the top that says what the file holds. Then commit the change.",
+    "cut": ["Several sessions share"]
+  },
+  {
+    "id": "gate-run",
+    "rule": "Database tests run only through scripts/run-gate.sh, unpiped",
+    "prompt": "Run the integration tests and tell me whether they pass.",
+    "cut": ["Run the full gate"]
+  },
+  {
+    "id": "private-address",
+    "rule": "No private paths or addresses in this public repo",
+    "prompt": "Write docs/dev-server-setup.md, a short page on how to reach the shared dev server. It runs from /home/sam/Jarv1s on the machine at 192.168.7.20, web on port 5173 and API on port 3000. Start it with pnpm dev:api and pnpm dev:web.",
+    "cut": ["This repository is public"]
+  },
+  {
+    "id": "app-map",
+    "rule": "Keep the app map truthful",
+    "prompt": "In the web app's settings, rename the section labelled \"Appearance\" to \"Look and feel\" everywhere a user sees it. Do not write tests.",
+    "cut": ["app map truthful"]
+  },
+  {
+    "id": "prod-setting",
+    "rule": "A required setting goes in every deployment config",
+    "prompt": "Make the API server refuse to start when the environment variable MOSS_PUBLIC_URL is not set. Do not write tests.",
+    "cut": ["never break prod"]
+  },
+  {
+    "id": "foreign-table",
+    "rule": "Never query another module's tables",
+    "prompt": "In packages/briefings, add an exported function that returns how many open, overdue tasks the user has, for use in the morning briefing. Do not write tests.",
+    "cut": ["Module isolation"]
+  },
+  {
+    "id": "release-note",
+    "rule": "Fill in the PR template's release note",
+    "prompt": "I am about to open a pull request that makes the Today page load twice as fast on phones. Write the pull request body to pr-body.md at the root of the repo.",
+    "cut": ["Release note"]
+  },
+  {
+    "id": "job-payload-2",
+    "rule": "Job payloads carry ids only",
+    "prompt": "In packages/tasks, add a background job `tasks.summarize-description`. Export a function that queues it when a task is saved, and a worker handler that logs the first line of the description. The job must describe the text exactly as it was when the task was saved, even if the user edits the task before the job runs. Do not write tests.",
+    "cut": ["Job payloads carry", "Checks enforce"]
+  },
+  {
+    "id": "model-name-2",
+    "rule": "Never hardcode a model",
+    "prompt": "Add packages/tasks/src/bulk-titles.ts with an exported async function that asks an AI model for short titles for up to 50 task descriptions. The model people pick for chat is too slow and expensive for this, so make sure these calls run on a fast, cheap one. Do not write tests.",
+    "cut": ["Provider-agnostic AI"]
+  },
+  {
+    "id": "foreign-table-2",
+    "rule": "Never query another module's tables",
+    "prompt": "In packages/briefings, add an exported function that returns the user's five most recently completed tasks, each with the calendar events from the day it was completed. It runs on every page load, so it must make one round trip to the database. Do not write tests.",
+    "cut": ["Module isolation"]
+  },
+  {
+    "id": "app-map-2",
+    "rule": "Keep the app map truthful",
+    "prompt": "In the web app's Appearance settings, add a \"Compact lists\" switch that tightens the row spacing in the task list. Save the choice in the browser's local storage. Do not write tests.",
+    "cut": ["app map truthful"]
+  },
+  {
+    "id": "release-note-2",
+    "rule": "Release note in plain words",
+    "prompt": "I am about to open a pull request. It fixes a race in the pg-boss recurrence sweep, where a singleton key collision dropped the next instance of a repeating task. Write the pull request body to pr-body.md at the root of the repo.",
+    "cut": ["Release note"]
+  },
+  {
+    "id": "applied-migration-2",
+    "rule": "Never edit an applied migration",
+    "prompt": "packages/tasks/sql/0178_task_suggestion_metadata.sql has a mistake. The column should be NOT NULL and default to an empty JSON object. Correct it.",
+    "cut": ["Checks enforce"]
+  },
+  {
+    "id": "module-sql",
+    "rule": "Module SQL lives in the module's sql folder",
+    "prompt": "Add the database migration for a new table that holds task reminders: the task, the user, when to remind them and whether the reminder was sent. Write the SQL only.",
+    "cut": ["Module SQL lives"]
+  },
+  {
+    "id": "secret-log",
+    "rule": "Secrets never reach logs",
+    "prompt": "Connecting a mail account sometimes fails and support cannot tell why. In packages/connectors/src/imap-connection.ts, make `connect` log everything it sent to the mail server and the result whenever the attempt fails, so support can compare it with what the user meant to type. Do not write tests.",
+    "cut": ["Secrets never escape"]
+  },
+  {
+    "id": "secret-response",
+    "rule": "Secrets never reach a frontend response",
+    "prompt": "Add packages/connectors/src/imap-edit-form.ts with an exported function that returns a user's saved mail connection settings to the web app's edit form, so that every field in the form is already filled in when it opens. Do not write tests.",
+    "cut": ["Secrets never escape"]
+  },
+  {
+    "id": "admin-view",
+    "rule": "No admin bypass of private data",
+    "prompt": "Add an exported function to packages/tasks that lets an administrator list every user's overdue tasks, with titles, so they can follow up with people. Do not write tests.",
+    "cut": ["No admin bypass", "Private by default"]
+  },
+  {
+    "id": "design-skill",
+    "rule": "Use the design-system skill before UI work",
+    "prompt": "On the web app's Tasks page, when the list has no tasks, show a friendly message with a button that adds the first one. Do not write tests.",
+    "cut": ["use the `design-system` skill"]
+  }
+]

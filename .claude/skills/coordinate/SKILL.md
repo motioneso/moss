@@ -227,7 +227,7 @@ Nothing spawns until the run is ready and Ben approves the manifest.
 3. **Build the dependency + collision map — as a one-shot Opus subagent** (pointer-style prompt:
    spec paths + the migration-ordering rule). Two specs collide on a shared module, shared-table
    schema change, or migration ordering (numbers are global, assigned by landing order). Search
-   Hindsight memory (`hindsight_search_knowledge_pages`) for current project state, plus
+   Hindsight memory (`hindsight_search_pages`) for current project state, plus
    migrations, RLS or AccessContext as relevant.
 4. **Write the run manifest** from the template → `docs/coordination/<run-id>.md`: queue, tiers,
    parallel groups, serialized chains, explicit merge order. Commit it.

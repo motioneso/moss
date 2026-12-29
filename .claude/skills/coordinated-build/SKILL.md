@@ -66,7 +66,7 @@ Your job: take that spec from plan → build → PR, escalating to the coordinat
 - **Install only if needed:** `[ -d node_modules ] || pnpm install`. Worktrees share the pnpm
   store; if `node_modules` already exists (e.g. you're a relay successor), don't re-install.
   Confirm you are on your own branch, not `main`.
-- Search Hindsight memory (`hindsight_search_knowledge_pages`) for the work you're doing: project
+- Search Hindsight memory (`hindsight_search_pages`) for the work you're doing: project
   state, plus RLS / migrations / AccessContext / integration-test / frontend as it applies.
 - Honor every CLAUDE.md **Hard Invariant**. Respect collision notes — **never assume a migration
   number**; the coordinator assigns landing order.

@@ -436,6 +436,10 @@ cmd_start() {
   root="$(repo_root)"
   slug="$(slug_for "$root")"
   [ -n "$slug" ] || die "could not derive a slug from $root"
+  # Before the pointer and the log: a refusal here records no run at all.
+  if [ -f "$root/scripts/gate-preflight.mjs" ]; then
+    (cd "$root" && node scripts/gate-preflight.mjs "$gate") || die "$gate is not ready to run (see above)"
+  fi
   gatedb="jarvis_gate_${slug}"
 
   mkdir -p "$STATE_DIR"
