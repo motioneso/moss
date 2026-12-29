@@ -438,6 +438,7 @@
     "test:rust-activity": "tsx rust-spike/shell/tools/activity-gate.ts",
     "test:rust-profile-settings": "tsx rust-spike/shell/tools/profile-settings-gate.ts",
     "test:rust-assistant-settings": "tsx rust-spike/shell/tools/assistant-settings-gate.ts",
+    "test:rust-model-router-p1": "tsx rust-spike/shell/tools/model-router-p1-gate.ts",
     "test:rust-activity-settings": "tsx rust-spike/shell/tools/activity-settings-gate.ts",
     "test:rust-agents-p4": "tsx rust-spike/shell/tools/agents-p4-gate.ts",
     "test:rust-agents-p4-live": "tsx rust-spike/shell/tools/agents-p4-live.ts",

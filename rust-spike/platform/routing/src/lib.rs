@@ -100,6 +100,8 @@ pub trait ConfigurationStore: Send + Sync {
 pub struct Usage {
     pub input_tokens: Option<u32>,
     pub output_tokens: Option<u32>,
+    pub cached_input_tokens: Option<u32>,
+    pub reasoning_tokens: Option<u32>,
 }
 /// A reply with the counts the provider gave for it, when it gave any.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -7,9 +7,11 @@ mod types;
 
 pub use availability::{availability, summarize, Availability, UsageSummary, NEAR_CAP_PCT};
 pub use receipt::{
-    decide, AbArm, Choice, DecideError, DecisionReceipt, Experiment, RoutingTelemetryStore,
+    decide, decide_shadow, AbArm, Choice, DecideError, DecisionReceipt, Experiment,
+    RoutingTelemetryStore,
 };
 pub use resolve::{
-    quality, resolve_v2, within_pin, within_privacy_bound, Rejected, Rejection, RoutingError,
+    quality, resolve_shadow, resolve_v2, within_pin, within_privacy_bound, Rejected, Rejection,
+    RoutingError,
 };
 pub use types::*;

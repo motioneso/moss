@@ -69,6 +69,14 @@ def space_pin(copy):
     p=copy/'routing/src/router/resolve.rs'
     p.write_text(replace_body(p.read_text(),'within_pin','true'))
 
+def loopback_host(copy):
+    p=copy/'adapters/src/lib.rs'
+    p.write_text(replace_body(p.read_text(),'verify_loopback_host','true'))
+
+def loopback_ips(copy):
+    p=copy/'adapters/src/lib.rs'
+    p.write_text(replace_body(p.read_text(),'all_ips_loopback','true'))
+
 cargo=lambda copy,test,name:['cargo','test','--manifest-path',str(copy/'Cargo.toml'),'--test',test,name,'--','--exact','--nocapture']
 run_control('payload refusal removed',payload,lambda p:cargo(p,'protections','payload_refuses_content_and_secrets'),'accepted forbidden top-level field content')
 run_control('route coverage removed',routes,lambda p:cargo(p,'protections','undeclared_route_is_refused'),'undeclared route reached startup')
@@ -77,4 +85,7 @@ run_control('payload shape lint removed',shapes,lambda p:cargo(p,'boundaries','p
 run_control('module edge check removed',dependencies,lambda p:['python3',str(p/'tools/test-boundaries.py')],'private implementation edge was allowed')
 run_control('privacy bound removed',privacy_bound,lambda p:cargo(p,'router','privacy_bound_refuses_cloud_fallback'),'privacy bound fell back to cloud')
 run_control('provider pin removed',space_pin,lambda p:cargo(p,'router','a_pinned_space_refuses_rather_than_use_another_provider'),'pinned space used another provider')
-print('NEGATIVE PASS: all seven removed protections made their own regression check fail')
+run_control('loopback host check removed',loopback_host,lambda p:cargo(p,'loopback','local_only_refuses_remote_url_with_zero_bytes_sent'),'local_only sent bytes to a remote URL')
+run_control('loopback resolved IP check removed',loopback_ips,lambda p:cargo(p,'loopback','local_only_refuses_non_loopback_resolved_ip_with_zero_bytes_sent'),'local_only sent bytes to a non-loopback resolved IP')
+run_control('enclave label filter removed',privacy_bound,lambda p:cargo(p,'loopback','enclave_bound_refuses_cloud_labelled_route_with_zero_bytes_sent'),'enclave bound sent bytes to a cloud-labelled route')
+print('NEGATIVE PASS: all ten removed protections made their own regression check fail')
