@@ -208,6 +208,44 @@ pub(crate) mod sse_wasm {
         on_connected: Rc<dyn Fn(bool)>,
         on_disconnected: Rc<dyn Fn()>,
         on_event: Rc<dyn Fn(&'static str, String)>,
+        visibility: Option<Closure<dyn Fn(web_sys::Event)>>,
+    }
+
+    fn page_hidden() -> bool {
+        web_sys::window()
+            .and_then(|w| w.document())
+            .is_some_and(|d| d.hidden())
+    }
+
+    /// A hidden tab gives up its connection. The server speaks HTTP/1.1, where a browser allows
+    /// six per host, so a few idle tabs would otherwise stall every other request.
+    fn watch_visibility(inner: &Rc<RefCell<StreamInner>>) {
+        let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+            return;
+        };
+        let watched = inner.clone();
+        let on_change = Closure::<dyn Fn(web_sys::Event)>::new(move |_| {
+            if page_hidden() {
+                let mut st = watched.borrow_mut();
+                st.had_disconnect = true;
+                st.attempt_id = st.attempt_id.wrapping_add(1);
+                st.conn = None;
+            } else {
+                let idle = {
+                    let mut st = watched.borrow_mut();
+                    st.backoff_ms = RECONNECT_INITIAL_MS;
+                    st.conn.is_none()
+                };
+                if idle {
+                    connect_attempt(watched.clone());
+                }
+            }
+        });
+        let _ = document.add_event_listener_with_callback(
+            "visibilitychange",
+            on_change.as_ref().unchecked_ref(),
+        );
+        inner.borrow_mut().visibility = Some(on_change);
     }
 
     #[derive(Clone)]
@@ -219,6 +257,13 @@ pub(crate) mod sse_wasm {
                 st.stopped = true;
                 st.attempt_id = st.attempt_id.wrapping_add(1);
                 st.conn = None;
+                let document = web_sys::window().and_then(|w| w.document());
+                if let (Some(document), Some(on_change)) = (document, st.visibility.take()) {
+                    let _ = document.remove_event_listener_with_callback(
+                        "visibilitychange",
+                        on_change.as_ref().unchecked_ref(),
+                    );
+                }
             }
         }
     }
@@ -248,7 +293,9 @@ pub(crate) mod sse_wasm {
             on_connected: Rc::new(on_connected),
             on_disconnected: Rc::new(on_disconnected),
             on_event: Rc::new(on_event),
+            visibility: None,
         }));
+        watch_visibility(&inner);
         connect_attempt(inner.clone());
         StreamHandle(inner)
     }
@@ -296,6 +343,10 @@ pub(crate) mod sse_wasm {
             }
             st.conn = None;
             st.attempt_id = st.attempt_id.wrapping_add(1);
+            if page_hidden() {
+                st.had_disconnect = true;
+                return;
+            }
             (st.url.clone(), st.events, st.attempt_id)
         };
 

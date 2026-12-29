@@ -526,6 +526,23 @@ try {
     }
     await shot("events-live-reply.png");
 
+    // A2. A hidden tab lets go of the stream and catches up when shown again. Headless
+    // Chromium never hides a tab, so the page's own visibility flag is set by hand.
+    // Passed as text because tsx rewrites nested functions in a way the browser cannot run.
+    const setHidden = (hidden: boolean) =>
+      page.evaluate(
+        `Object.defineProperty(document, "hidden", { configurable: true, get: () => ${hidden} });
+         document.dispatchEvent(new Event("visibilitychange"));`
+      );
+    await setHidden(true);
+    const unseen = `unseen-${randomUUID().slice(0, 8)}`;
+    typeInHerdr(unseen);
+    await delay(4000);
+    assert(!(await threadText()).includes(unseen), "a hidden tab must not be streaming");
+    const shownAt = Date.now();
+    await setHidden(false);
+    const msFromShownToMissedReply = (await seenInThread(`Ack: ${unseen}`, 10_000)) - shownAt;
+
     // B. Stop the Moss server, type into herdr, start it again.
     // A scratch server cannot install the default add-ons, and the page then checks every 30
     // seconds and reloads if the check fails to connect. Stop the server just after a check.
@@ -568,6 +585,7 @@ try {
       msFromHerdrToScreen: timings,
       msFromServerRestartToMissedReply: recoveredAt - restartedAt,
       storedMessagesShownWhileHerdrDown: true,
+      msFromShownToMissedReply,
       pageLoads,
       streamRequests: calls.filter((c) => c.path.startsWith("/api/agents/events")).length
     };
