@@ -3,6 +3,8 @@ import { getMossDatabaseUrls } from "@moss/db";
 import { memoryControlArgs } from "./control-selection.js";
 if (process.env.JARVIS_GATE_RUN !== "1") throw new Error("Use verify-gate");
 const suites = ["db", "dashboard", "recording", "reembed", "account"];
+// Test files that run with another suite.
+const alsoRun: Record<string, string[]> = { db: ["state_machine_findings_c"] };
 const selected = process.env.MEMORY_SUITE;
 if (selected && !suites.includes(selected)) throw new Error("Unknown Memory test suite");
 // Preserve the existing multi-suite entry point, including test:rust-memory-recording.
@@ -38,6 +40,7 @@ for (const { suite, controlArgs } of selectedSuites) {
       "modules/memory/host/Cargo.toml",
       "--test",
       suite,
+      ...(alsoRun[suite] ?? []).flatMap((file) => ["--test", file]),
       "--",
       "--ignored",
       "--nocapture",

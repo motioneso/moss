@@ -4,7 +4,7 @@
   "name": "Commitments",
   "description": "Finds the things you said you would do in email and chat, for you to accept or dismiss.",
   "publisher": "Moss",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "callLimitMs": 30000,
@@ -248,11 +248,11 @@
     },
     {
       "id": "commitments.email-owner-participation",
-      "description": "Email suggests commitments only when you wrote in the conversation. Unanswered questions stay eligible and answered threads are skipped. Email and People supply the thread and the sender, and a missing helper is noted and skipped. Chat and notes text is read only when a helper module supplies it. None does yet, so those runs finish with nothing found."
+      "description": "Email suggests commitments only when you wrote in the conversation. Unanswered questions stay eligible and answered threads are skipped. When a conversation is checked again after you reply, or Moss finds nothing is owed any more, its open or snoozed suggestion closes. One you accepted or rejected stays as you left it. Email and People supply the thread and the sender, and a missing helper is noted and skipped. Chat and notes text is read only when a helper module supplies it. None does yet, so those runs finish with nothing found."
     },
     {
       "id": "commitments.extract",
-      "description": "A person can ask Moss to read one source again for new commitments. The request is queued and the answer comes back at once.",
+      "description": "A person can ask Moss to read one source again for new commitments. The request is queued and the answer comes back at once. If the model could not be reached, the next run reads the same text again.",
       "errors": [
         {
           "code": "extract_source_invalid",

@@ -314,7 +314,8 @@ fn locate<H: Host + ?Sized>(host: &H, message_id: &str) -> Result<Option<(String
 
 /// Judges one thread. A failed model call fails the job so the queue retries it. An answer
 /// that cannot be read is recorded as nothing owed, so the thread is not judged again until a
-/// newer message arrives.
+/// newer message arrives. When the owner wrote last, or the model says nothing is owed, the
+/// thread's open suggestion closes. An unreadable answer leaves the suggestion alone.
 pub fn run<H: Host + ?Sized>(host: &H, message_id: &str) -> Result<(Verdict, Vec<Warning>)> {
     let mut warnings = vec![];
     let Some((thread_ref, addresses)) = locate(host, message_id)? else {
@@ -339,6 +340,9 @@ pub fn run<H: Host + ?Sized>(host: &H, message_id: &str) -> Result<(Verdict, Vec
     }
     let user_wrote = |m: &Value| m["fromIsUser"] == json!(true);
     if user_wrote(newest) || !messages.iter().any(user_wrote) {
+        if user_wrote(newest) {
+            store::close_thread_candidate(host, &thread_ref)?;
+        }
         store::record_thread_judgement(host, &thread_ref, &newest_id, "no_item")?;
         return Ok((Verdict::NoItem, warnings));
     }
@@ -399,6 +403,7 @@ pub fn run<H: Host + ?Sized>(host: &H, message_id: &str) -> Result<(Verdict, Vec
         return Ok((Verdict::NoItem, warnings));
     };
     let Some(title) = outcome.title.as_deref().filter(|_| outcome.owed) else {
+        store::close_thread_candidate(host, &thread_ref)?;
         store::record_thread_judgement(host, &thread_ref, &newest_id, "no_item")?;
         return Ok((Verdict::NoItem, warnings));
     };

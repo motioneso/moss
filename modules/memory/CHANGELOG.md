@@ -1,5 +1,9 @@
 # Memory package
 
+## 0.1.4
+
+- Confirming or correcting a memory that was already replaced is refused, so one memory no longer ends up with two current answers. It also stays replaced after its replacement is deleted.
+
 ## 0.1.3
 
 - The screens follow the theme and the light or dark mode chosen in Settings.
