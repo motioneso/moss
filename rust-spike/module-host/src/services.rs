@@ -496,8 +496,7 @@ impl ServicePorts {
                     target.manifest.provides.contains_key(api),
                     "This API is not public"
                 );
-                if r.resource == "connectors"
-                    && matches!(api, "draftEmailReply" | "sendEmailReply")
+                if r.resource == "connectors" && matches!(api, "draftEmailReply" | "sendEmailReply")
                 {
                     ensure!(
                         scope.module().id == "email",

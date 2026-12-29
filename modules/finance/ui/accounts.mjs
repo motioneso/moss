@@ -24,27 +24,35 @@ const bankStatus = (bank) =>
       : ""
   }</span>`;
 
-function groupTable(group, multi) {
+function groupRows(group, multi) {
   const rows = group.rows
-    .map(
-      (r) =>
-        `<tr><td><button type="button" class="jds-table__rowlink" data-act="open-account" data-account="${esc(r.accountId)}" aria-label="View transactions for ${esc(r.name)}">${esc(r.name)}</button>${r.mask ? `<span class="jds-hint">${esc(` · xxx${r.mask}`)}</span>` : ""}<div class="jds-table__sub">${esc(r.source)}</div></td><td class="jds-table__num">${esc(formatCents(r.balanceCents, r.isoCurrency))}${multi ? `<div class="jds-table__sub">${esc(r.isoCurrency)}</div>` : ""}</td><td>${
-          r.manual
-            ? button("Add transaction", {
-                act: "add-entry",
-                variant: "quiet",
-                extra: ` data-account="${esc(r.accountId)}" aria-label="Add transaction to ${esc(r.name)}"`
-              })
-            : ""
-        }</td></tr>`
-    )
+    .map((r) => {
+      const detail = [r.mask ? `xxx${r.mask}` : "", r.source, multi ? r.isoCurrency : ""];
+      return `<li><div class="jds-rows__main"><button type="button" class="jds-table__rowlink jds-rows__title" data-act="open-account" data-account="${esc(r.accountId)}" aria-label="View transactions for ${esc(r.name)}">${esc(r.name)}</button><span class="jds-rows__detail">${esc(detail.filter(Boolean).join(" · "))}</span></div><span class="jds-rows__figure">${esc(formatCents(r.balanceCents, r.isoCurrency))}</span>${
+        r.manual
+          ? `<div class="fnm-add">${button("Add transaction", {
+              act: "add-entry",
+              variant: "quiet",
+              extra: ` data-account="${esc(r.accountId)}" aria-label="Add transaction to ${esc(r.name)}"`
+            })}</div>`
+          : ""
+      }</li>`;
+    })
     .join("");
-  return `<section aria-label="${esc(group.title)}" class="fnm-block fnm-block--tight">${sectionHead(group.title, totalsLabel(group.totals))}<table class="jds-table fnm-fixed"><colgroup><col><col class="fnm-col-amount"><col class="fnm-col-actions"></colgroup><thead><tr><th scope="col" class="jds-sr-only">Account</th><th scope="col" class="jds-sr-only">Balance</th><th scope="col" class="jds-sr-only">Actions</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+  return `<section aria-label="${esc(group.title)}">${sectionHead(group.title, totalsLabel(group.totals))}<ul class="jds-rows">${rows}</ul></section>`;
 }
+
+export const accountsActions = (s) =>
+  s.data?.accounts?.length
+    ? `${button("Connect a bank", { act: "connect-bank" })}${button("Add account", { act: "add-account", variant: "primary" })}`
+    : "";
 
 export function accountsView(s, now = new Date()) {
   if (s.error && !s.data)
-    return errorState("Your accounts didn't load.", button("Try again", { act: "refresh" }));
+    return errorState(
+      "Accounts could not be loaded",
+      button("Try again", { act: "refresh", size: "md" })
+    );
   if (!s.data) return loadingLine("Loading accounts");
   const own = s.data.accounts ?? [];
   const closed = own.filter((a) => a.source === "manual" && a.archivedAt);
@@ -54,7 +62,8 @@ export function accountsView(s, now = new Date()) {
     return emptyState(
       "Give your accounts a home",
       "Add a manual account or connect a bank.",
-      addButtons
+      addButtons,
+      true
     );
   const view = buildAccountsView(active, s.data.banks ?? [], now);
   const multi = view.net.length > 1;
@@ -82,5 +91,5 @@ export function accountsView(s, now = new Date()) {
           : ""
       }</section>`
     : "";
-  return `<div class="fnm-stack"><div class="fnm-account-actions">${button("Add account", { act: "add-account", variant: "secondary", size: "md" })}${button("Connect a bank", { act: "connect-bank", size: "md" })}</div><div class="fnm-account-totals" aria-label="Account totals by currency">${worth}</div>${broken}${view.groups.map((g) => groupTable(g, multi)).join("")}${closedBlock}</div>`;
+  return `<div class="fnm-sections"><div class="fnm-account-totals" aria-label="Account totals by currency">${worth}</div>${broken}${view.groups.map((g) => groupRows(g, multi)).join("")}${closedBlock}</div>`;
 }

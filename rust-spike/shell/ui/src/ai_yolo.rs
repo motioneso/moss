@@ -2,7 +2,7 @@
 //! `settings-yolo-admin-group.tsx`. Each person's own switch lives on You / Assistant.
 use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonVariant, Switch};
+use moss_module_ui::{Button, ButtonSize, ButtonVariant, Dialog, Switch};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -16,7 +16,6 @@ struct YoloAdminUser {
     is_instance_admin: bool,
     is_bootstrap_owner: bool,
     yolo_allowed: bool,
-    yolo_enabled: bool,
     yolo_active: bool,
 }
 
@@ -53,7 +52,7 @@ async fn send_json<T: for<'de> Deserialize<'de>>(
     response
         .json()
         .await
-        .map_err(|_| "Auto-approve settings could not be read.".to_string())
+        .map_err(|_| "Auto-approve settings could not be loaded.".to_string())
 }
 
 fn role_label(user: &YoloAdminUser) -> &'static str {
@@ -134,25 +133,23 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
         });
     });
 
-
     view! {
         <Show when=move || is_admin.get()>
-            <section class="jds-brief">
-                <div class="jds-brief__head">
-                    <h2 class="jds-brief__title">"Auto-approve actions"</h2>
+            <section class="jds-setting-section">
+                <div class="jds-setting-section__head">
+                    <h2 class="jds-setting-section__title">"Auto-approve actions"</h2>
                 </div>
-                {move || error.get().map(|e| view! { <p role="alert">{e}</p> })}
+                {move || error.get().map(|e| view! { <p class="jds-hint jds-hint--error" role="alert">{e}</p> })}
 
                 <Show when=move || is_admin.get()>
                     <div class="catalog-row">
                         <div>
-                            <strong>"Instance master"</strong>
-                            <p class="jds-caption">"When off, every saved per-person auto-approve choice is ignored."</p>
+                            <strong>"Allow on this server"</strong>
                         </div>
                         <div class="catalog-actions">
                             <Switch
                                 aria_label="Auto-approve actions for this instance"
-                                checked=Signal::derive(move || admin_view.get().is_some_and(|v| v.instance_enabled))
+                                checked=Signal::derive(move || confirm_instance.get() || admin_view.get().is_some_and(|v| v.instance_enabled))
                                 disabled=pending
                                 on_change=Callback::new(move |next: bool| {
                                     if next {
@@ -165,21 +162,23 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
                         </div>
                     </div>
                     <Show when=move || confirm_instance.get()>
-                        <div class="catalog-row" role="region" aria-label="Confirm instance auto-approve">
-                            <p class="jds-caption">"Turn on auto-approve actions for this instance? This also turns on auto-approve for your admin account so writes run without asking even after reading outside content. Destructive actions and outside sends still ask."</p>
-                            <div class="catalog-actions">
+                        <Dialog title="Turn on auto-approve?" on_close=Callback::new(move |_| confirm_instance.set(false))>
+                            <div class="jds-dialog__head">
+                                <h2 class="jds-dialog__title">"Turn on auto-approve?"</h2>
+                                <p class="jds-dialog__desc">"This also turns it on for your account. Moss then runs changes without asking, even after reading outside content. Deleting and sending outside still ask, unless a person turns that off."</p>
+                            </div>
+                            <div class="jds-dialog__foot">
                                 <Button variant=ButtonVariant::Quiet disabled=pending on_click=Callback::new(move |_| confirm_instance.set(false))>"Cancel"</Button>
                                 <Button variant=ButtonVariant::Danger disabled=pending on_click=Callback::new(move |_| apply_instance.run(true))>"Turn on"</Button>
                             </div>
-                        </div>
+                        </Dialog>
                     </Show>
                     <div class="catalog-row">
                         <div>
                             <strong>"Allow all current members"</strong>
-                            <p class="jds-caption">"Snapshot only. Future accounts still default off."</p>
                         </div>
                         <div class="catalog-actions">
-                            <Button variant=ButtonVariant::Quiet disabled=pending on_click=allow_all>"Allow all"</Button>
+                            <Button variant=ButtonVariant::Quiet size=ButtonSize::Small disabled=pending on_click=allow_all>"Allow all"</Button>
                         </div>
                     </div>
                     <For
@@ -202,10 +201,9 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
                             let next_allowed = !user.yolo_allowed;
                             let label = user.name.clone().unwrap_or_else(|| user.email.clone());
                             let desc = format!(
-                                "{} · {}{}",
+                                "{} · {}",
                                 role_label(&user),
-                                if user.yolo_enabled { "self-enabled" } else { "self off" },
-                                if user.yolo_active { " · active" } else { "" }
+                                if user.yolo_active { "Auto-approve on" } else { "Auto-approve off" }
                             );
                             let action_label = if user.yolo_allowed { "Remove" } else { "Allow" };
                             view! {
@@ -216,7 +214,7 @@ pub fn YoloSettings(#[prop(into)] is_admin: Signal<bool>) -> impl IntoView {
                                     </div>
                                     <div class="catalog-actions">
                                         <Button
-                                            variant=ButtonVariant::Quiet
+                                            variant=ButtonVariant::Quiet size=ButtonSize::Small
                                             disabled=pending
                                             on_click=Callback::new(move |_| {
                                                 if pending.get_untracked() {

@@ -5,12 +5,7 @@ use crate::{fastify, kv, Error, Result};
 use moss_module_sdk::Host;
 use serde_json::{json, Map, Value};
 
-const PROVIDERS: [&str; 4] = [
-    "imap-yahoo",
-    "imap-proton",
-    "imap-icloud",
-    "imap-fastmail",
-];
+const PROVIDERS: [&str; 4] = ["imap-yahoo", "imap-proton", "imap-icloud", "imap-fastmail"];
 
 struct Login {
     provider_id: String,

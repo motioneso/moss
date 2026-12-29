@@ -7,9 +7,6 @@
   gap: var(--space-4);
   flex-wrap: wrap;
 }
-.fnm-col-check {
-  width: 2.75rem;
-}
 .fnm-col-date {
   width: 5.5rem;
 }
@@ -23,7 +20,7 @@
   width: 8rem;
 }
 .fnm-search {
-  width: 14rem;
+  width: 18rem;
   max-width: 100%;
 }
 .fnm-register-filters {
@@ -48,11 +45,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2) var(--space-3);
 }
-.fnm-fixed td > .jds-check,
-.fnm-txline__check > .jds-check {
+.fnm-fixed td > .jds-check {
   vertical-align: top;
 }
 /* Phone ledger row: payee and amount on the first line, the rest under the payee. */
@@ -62,22 +57,12 @@
   align-items: baseline;
   gap: var(--space-1) var(--space-3);
 }
-.fnm-txline--check {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-}
-.fnm-txline__check {
-  grid-row: 1 / span 2;
-  align-self: start;
-}
 .fnm-txline__body {
   grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
-}
-.fnm-txline--check .fnm-txline__body {
-  grid-column: 2 / -1;
 }
 .fnm-txline__body > .fnm-row-badges {
   margin-top: 0;
@@ -89,45 +74,7 @@
 .fnm-txline__amount {
   white-space: nowrap;
 }
-.fnm-split-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
-  align-items: end;
-  gap: var(--space-3);
-}
-.fnm-split-row input,
-.fnm-split-row select {
-  width: 100%;
-  min-width: 0;
-}
-.fnm-split-action {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  gap: var(--space-3);
-  align-self: stretch;
-  align-items: center;
-}
 /* Category detail panel: layout only. */
-.fnm-peek {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  margin-top: var(--space-3);
-}
-.fnm-peek h2 {
-  margin: 0;
-}
-.fnm-move {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  align-items: end;
-  gap: var(--space-3);
-}
-.fnm-move input,
-.fnm-move select {
-  width: 100%;
-  min-width: 0;
-}
 /* Upcoming: the month grid above the bill list, which groups by week. */
 .fnm-weeks {
   display: flex;
@@ -143,33 +90,14 @@
 .fnm-week > h3 {
   margin: 0;
 }
-/* Bill row meta: status and amount on one line, actions on one row at desktop width.
-   Stacked phone rows hand the actions to the detail panel. */
-.fnm-occ {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-3);
-  max-width: 38rem;
-}
-.fnm-occ .fnm-occ__actions {
-  justify-content: flex-start;
-}
-@media (max-width: 560px) {
-  .fnm-occ {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    max-width: none;
-  }
-  .fnm-occ .fnm-occ__actions {
-    flex-basis: 100%;
+/* Room for three buttons, so amounts line up between the due bills and the plans. */
+@media (min-width: 721px) {
+  .fnm-sections .jds-rows__actions {
+    min-width: 12.5rem;
+    justify-content: flex-end;
   }
 }
 @media (max-width: 720px) {
-  .fnm-root {
-    padding: 1rem 0.75rem 5rem;
-  }
   .fnm-page {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-7);
@@ -186,14 +114,5 @@
   .fnm-search {
     flex: 1 1 12rem;
     width: auto;
-  }
-  .fnm-split-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .fnm-split-row > :first-child {
-    grid-column: 1 / -1;
-  }
-  .fnm-move {
-    grid-template-columns: minmax(0, 1fr);
   }
 }

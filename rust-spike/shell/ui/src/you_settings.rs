@@ -5,10 +5,12 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use moss_module_ui::{
     ActionFailure, ActionState, ActionStore, Button, ButtonSize, ButtonType, ButtonVariant,
-    Masthead, Segmented, StoredActionStatus,
+    Segmented, StoredActionStatus,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+
+use crate::pane_head::{LoadFailed, PaneHead, SectionWait};
 
 const TIMEOUT_MS: u32 = 15_000;
 
@@ -95,7 +97,11 @@ struct SessionList {
 }
 
 /// Sends one change. A refusal carries the server's reason; a lost reply is unconfirmed.
-pub(crate) async fn send(method: Method, path: &str, body: Option<Value>) -> Result<Value, ActionFailure> {
+pub(crate) async fn send(
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Value, ActionFailure> {
     send_within(method, path, body, TIMEOUT_MS).await
 }
 
@@ -257,47 +263,40 @@ pub fn load_appearance() {
 }
 
 fn seen_label(stamp: Option<&str>) -> String {
-    let Some(stamp) = stamp else {
-        return "Last active unknown".into();
-    };
-    let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(stamp));
-    if date.get_time().is_nan() {
-        return "Last active unknown".into();
-    }
-    let options = js_sys::Object::new();
-    for (key, value) in [
-        ("month", "short"),
-        ("day", "numeric"),
-        ("hour", "numeric"),
-        ("minute", "2-digit"),
-    ] {
-        let _ = js_sys::Reflect::set(&options, &key.into(), &value.into());
-    }
-    let text: String = date.to_locale_string("default", &options).into();
-    format!("Last active {text}")
+    stamp
+        .and_then(|stamp| crate::dates::moment_after("Last active", stamp))
+        .unwrap_or_else(|| "Last active unknown".into())
 }
 
 #[component]
 pub(crate) fn Row(
     #[prop(into)] label: String,
     #[prop(optional, into)] control_id: Option<String>,
+    /// Puts a tall control under its label at full width.
+    #[prop(optional)]
+    wide: bool,
+    /// Says under the label why the control cannot be used yet.
+    #[prop(optional, into)]
+    reason: Signal<Option<&'static str>>,
     children: Children,
 ) -> impl IntoView {
+    let detail = move || {
+        reason
+            .get()
+            .map(|text| view! { <span class="jds-setting__detail">{text}</span> })
+    };
     let label = match control_id {
-        Some(id) => view! { <label class="you-row__label" for=id>{label}</label> }.into_any(),
-        None => view! { <span class="you-row__label">{label}</span> }.into_any(),
+        Some(id) => {
+            view! { <label class="jds-setting__label" for=id>{label}{detail}</label> }.into_any()
+        }
+        None => view! { <span class="jds-setting__label">{label}{detail}</span> }.into_any(),
     };
     view! {
-        <div class="you-row">
+        <div class="jds-setting" class:you-wide=wide>
             {label}
-            <div class="you-row__control">{children()}</div>
+            <div class="jds-setting__control jds-setting__control--stack">{children()}</div>
         </div>
     }
-}
-
-#[component]
-pub(crate) fn PaneHead(#[prop(into)] title: String) -> impl IntoView {
-    view! { <Masthead title=title compact=true eyebrow="Settings / You" /> }
 }
 
 #[component]
@@ -371,7 +370,10 @@ pub fn ProfilePane() -> impl IntoView {
                 match field {
                     "timezone" => view.locale.timezone = next.clone(),
                     "region" => view.locale.region = next.clone(),
-                    _ => view.locale.date_format = next.clone(),
+                    _ => {
+                        view.locale.date_format = next.clone();
+                        crate::dates::set_clock(next == "12");
+                    }
                 }
             }
         });
@@ -379,6 +381,7 @@ pub fn ProfilePane() -> impl IntoView {
         spawn_local(async move {
             let outcome = send(Method::PUT, "/api/me/locale", Some(json!({ field: next }))).await;
             if let Err(ActionFailure::Refused(_)) = outcome {
+                crate::dates::set_clock(before.locale.date_format == "12");
                 locale.set(Some(before));
             }
             let done = match field {
@@ -407,10 +410,10 @@ pub fn ProfilePane() -> impl IntoView {
 
     let locale_rows = move || {
         let Some(view) = locale.get() else {
-            return error
-                .get()
-                .map(|message| view! { <p class="form-error">{message}</p> })
-                .into_any();
+            return view! {
+                <SectionWait what="time and place" failed=Signal::derive(move || error.with(Option::is_some)) />
+            }
+            .into_any();
         };
         let zone = view.locale.timezone.clone();
         let mut zones = view.zones.clone();
@@ -482,9 +485,9 @@ pub fn ProfilePane() -> impl IntoView {
     view! {
         <div class="catalog-page you-pane">
             <PaneHead title="Profile" />
-            <section class="you-section" aria-labelledby="you-name-time">
-                <div class="you-section__head">
-                    <h2 id="you-name-time" class="you-section__title">"Name and time"</h2>
+            <section class="jds-setting-section" aria-labelledby="you-name-time">
+                <div class="jds-setting-section__head">
+                    <h2 id="you-name-time" class="jds-setting-section__title">"Name and time"</h2>
                 </div>
                 <Row label="Display name" control_id="you-name">
                     <form class="you-inline" on:submit=move |e| { e.prevent_default(); save_name(); }>
@@ -557,14 +560,14 @@ fn Sessions() -> impl IntoView {
     });
 
     view! {
-        <section class="you-section" aria-labelledby="you-sessions">
-            <div class="you-section__head">
-                <h2 id="you-sessions" class="you-section__title">"Where you're signed in"</h2>
+        <section class="jds-setting-section" aria-labelledby="you-sessions">
+            <div class="jds-setting-section__head">
+                <h2 id="you-sessions" class="jds-setting-section__title">"Where you're signed in"</h2>
                 <Show when=move || others.get()>
                     <Button variant=ButtonVariant::Quiet size=ButtonSize::Small
                         disabled=busy(store, "sessions:others")
                         on_click=Callback::new(move |_| end("sessions:others".into(), "/api/me/sessions/others".into(), "Signed out everywhere else"))>
-                        "Sign out everywhere else"
+                        "Sign out others"
                     </Button>
                 </Show>
             </div>
@@ -572,10 +575,10 @@ fn Sessions() -> impl IntoView {
                 on_retry=Callback::new(move |_| end("sessions:others".into(), "/api/me/sessions/others".into(), "Signed out everywhere else"))
                 on_check=Callback::new(move |_| { store.set("sessions:others", ActionState::Idle); load(); }) />
             {move || match sessions.get() {
-                None => ().into_any(),
-                Some(Err(message)) => view! { <p class="form-error">{message}</p> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading devices"</p> }.into_any(),
+                Some(Err(_)) => view! { <SectionWait what="devices" failed=true /> }.into_any(),
                 Some(Ok(list)) => view! {
-                    <ul class="you-items">
+                    <ul class="jds-rows jds-rows--inline">
                         {list.into_iter().map(|s| {
                             let key = format!("sessions:{}", s.id);
                             let path = format!("/api/me/sessions/{}", s.id);
@@ -584,13 +587,13 @@ fn Sessions() -> impl IntoView {
                             let (k2, p2) = (key.clone(), path);
                             let k3 = key.clone();
                             view! {
-                                <li class="you-item">
-                                    <div class="you-item__main">
-                                        <span class="you-item__name">{s.device}</span>
-                                        <span class="you-item__meta">{meta}</span>
+                                <li>
+                                    <div class="jds-rows__main">
+                                        <span class="jds-rows__title">{s.device}</span>
+                                        <span class="jds-rows__detail">{meta}</span>
                                     </div>
                                     {(!s.is_current).then(|| view! {
-                                        <div class="you-item__actions">
+                                        <div class="jds-rows__actions">
                                             <Button variant=ButtonVariant::Quiet size=ButtonSize::Small
                                                 on_click=Callback::new(move |_| end(k1.clone(), p1.clone(), "Signed out"))>
                                                 "Sign out"
@@ -657,7 +660,7 @@ pub fn AppearancePane() -> impl IntoView {
             let done = if field == "theme" {
                 "Theme saved"
             } else {
-                "Colour mode saved"
+                "Color mode saved"
             };
             store.finish(
                 key,
@@ -698,7 +701,7 @@ pub fn AppearancePane() -> impl IntoView {
             }
             store.finish(
                 "appearance:task-colors",
-                outcome.map(|_| "Task colours saved".to_string()),
+                outcome.map(|_| "Task colors saved".to_string()),
                 "Saved",
                 true,
                 "Appearance",
@@ -730,7 +733,7 @@ pub fn AppearancePane() -> impl IntoView {
             }
             store.finish(
                 "appearance:task-colors",
-                outcome.map(|_| "Task colours reset".to_string()),
+                outcome.map(|_| "Task colors reset".to_string()),
                 "Reset",
                 true,
                 "Appearance",
@@ -766,12 +769,12 @@ pub fn AppearancePane() -> impl IntoView {
         <div class="catalog-page you-pane">
             <PaneHead title="Appearance" />
             {move || match view_state.get() {
-                None => ().into_any(),
-                Some(Err(message)) => view! { <p class="form-error">{message}</p> }.into_any(),
+                None => view! { <p class="jds-load" role="status">"Loading appearance"</p> }.into_any(),
+                Some(Err(_)) => view! { <LoadFailed message="Appearance could not be loaded" /> }.into_any(),
                 Some(Ok(state)) => view! {
-                    <section class="you-section" aria-labelledby="you-theme">
-                        <div class="you-section__head">
-                            <h2 id="you-theme" class="you-section__title">"Theme"</h2>
+                    <section class="jds-setting-section" aria-labelledby="you-theme">
+                        <div class="jds-setting-section__head">
+                            <h2 id="you-theme" class="jds-setting-section__title">"Theme"</h2>
                         </div>
                         <div class="you-themes" role="group" aria-label="Theme">
                             {state.themes.into_iter().map(|t| {
@@ -805,12 +808,12 @@ pub fn AppearancePane() -> impl IntoView {
                             })
                             on_check=reload("appearance:theme") />
                     </section>
-                    <section class="you-section" aria-labelledby="you-mode">
-                        <div class="you-section__head">
-                            <h2 id="you-mode" class="you-section__title">"Colour mode"</h2>
+                    <section class="jds-setting-section" aria-labelledby="you-mode">
+                        <div class="jds-setting-section__head">
+                            <h2 id="you-mode" class="jds-setting-section__title">"Color mode"</h2>
                         </div>
                         <Row label="Mode">
-                            <Segmented aria_label="Colour mode" value=mode
+                            <Segmented aria_label="Color mode" value=mode
                                 options=vec![
                                     ("light".into(), "Light".into()),
                                     ("dark".into(), "Dark".into()),
@@ -822,9 +825,9 @@ pub fn AppearancePane() -> impl IntoView {
                                 on_check=reload("appearance:mode") />
                         </Row>
                     </section>
-                    <section class="you-section" aria-labelledby="you-task-colors">
-                        <div class="you-section__head">
-                            <h2 id="you-task-colors" class="you-section__title">"Task colours"</h2>
+                    <section class="jds-setting-section" aria-labelledby="you-task-colors">
+                        <div class="jds-setting-section__head">
+                            <h2 id="you-task-colors" class="jds-setting-section__title">"Task colors"</h2>
                             <Show when=move || current().is_some_and(|a| a.task_colors.is_custom())>
                                 <Button variant=ButtonVariant::Quiet size=ButtonSize::Small
                                     disabled=task_color_busy
@@ -833,8 +836,7 @@ pub fn AppearancePane() -> impl IntoView {
                                 </Button>
                             </Show>
                         </div>
-                        <Row label="Status dots">
-                            <div class="you-task-colors" role="group" aria-label="Task status dot colours">
+                            <div class="you-task-colors" role="group" aria-label="Task status dot colors">
                                 {move || {
                                     let _theme_trigger = current().map(|a| (a.theme, a.mode));
                                     let _mode_trigger = shown_mode();
@@ -874,7 +876,6 @@ pub fn AppearancePane() -> impl IntoView {
                             <StoredActionStatus key="appearance:task-colors"
                                 on_retry=Callback::new(move |_| load())
                                 on_check=reload("appearance:task-colors") />
-                        </Row>
                     </section>
                 }.into_any(),
             }}

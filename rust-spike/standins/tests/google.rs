@@ -626,7 +626,16 @@ async fn event_attendees_carry_response_status_and_the_organiser() {
     let base = format!("{}/calendar/v3/calendars/primary/events", g.base_url());
     let new = json!({"summary": "Review", "start": {"dateTime": "2026-03-06T12:00:00Z"}, "end": {"dateTime": "2026-03-06T13:00:00Z"},
         "attendees": [{"email": "alice@example.com"}, {"email": "carol@example.com", "responseStatus": "accepted"}]});
-    let ev: Value = c.post(&base).bearer_auth(&access).json(&new).send().await.unwrap().json().await.unwrap();
+    let ev: Value = c
+        .post(&base)
+        .bearer_auth(&access)
+        .json(&new)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let guests = ev["attendees"].as_array().unwrap();
     assert_eq!(guests.len(), 3);
     assert_eq!(guests[0]["email"], "bob@example.com");
@@ -641,13 +650,35 @@ async fn send_updates_is_recorded_for_each_event_write() {
     let (access, _) = connect(&c, &g).await;
     let base = format!("{}/calendar/v3/calendars/primary/events", g.base_url());
     let new = json!({"summary": "Sync", "start": {"dateTime": "2026-03-06T12:00:00Z"}, "end": {"dateTime": "2026-03-06T13:00:00Z"}});
-    let ev: Value = c.post(format!("{base}?sendUpdates=all")).bearer_auth(&access).json(&new).send().await.unwrap().json().await.unwrap();
+    let ev: Value = c
+        .post(format!("{base}?sendUpdates=all"))
+        .bearer_auth(&access)
+        .json(&new)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let id = ev["id"].as_str().unwrap().to_string();
-    c.patch(format!("{base}/{id}?sendUpdates=none")).bearer_auth(&access).json(&json!({"summary": "Sync 2"})).send().await.unwrap();
-    c.delete(format!("{base}/{id}")).bearer_auth(&access).send().await.unwrap();
+    c.patch(format!("{base}/{id}?sendUpdates=none"))
+        .bearer_auth(&access)
+        .json(&json!({"summary": "Sync 2"}))
+        .send()
+        .await
+        .unwrap();
+    c.delete(format!("{base}/{id}"))
+        .bearer_auth(&access)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(
         g.send_updates(),
-        vec![format!("POST {id} all"), format!("PATCH {id} none"), format!("DELETE {id} ")]
+        vec![
+            format!("POST {id} all"),
+            format!("PATCH {id} none"),
+            format!("DELETE {id} ")
+        ]
     );
 }
 
@@ -664,18 +695,35 @@ async fn a_guest_patch_changes_only_their_own_response() {
         &[("carol@example.com", "tentative")],
     );
     let url = event_url(&g, &id);
-    let r = c.patch(&url).bearer_auth(&access)
+    let r = c
+        .patch(&url)
+        .bearer_auth(&access)
         .json(&json!({"attendees": [{"email": "bob@example.com", "responseStatus": "declined"}]}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status().as_u16(), 200);
     let ev: Value = r.json().await.unwrap();
-    let status = |email: &str| ev["attendees"].as_array().unwrap().iter()
-        .find(|a| a["email"] == email).unwrap()["responseStatus"].clone();
+    let status = |email: &str| {
+        ev["attendees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["email"] == email)
+            .unwrap()["responseStatus"]
+            .clone()
+    };
     assert_eq!(status("bob@example.com"), "declined");
     assert_eq!(status("carol@example.com"), "tentative");
     assert_eq!(status("alice@example.com"), "accepted");
     // Any other change is refused, as Google refuses a non-organiser.
-    let r = c.patch(&url).bearer_auth(&access).json(&json!({"summary": "Mine now"})).send().await.unwrap();
+    let r = c
+        .patch(&url)
+        .bearer_auth(&access)
+        .json(&json!({"summary": "Mine now"}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status().as_u16(), 403);
 }
 
@@ -685,11 +733,34 @@ async fn send_updates_logs_the_client_chosen_id_and_skips_refused_writes() {
     let (access, _) = connect(&c, &g).await;
     let base = format!("{}/calendar/v3/calendars/primary/events", g.base_url());
     let new = json!({"id": "jfbchosen01", "summary": "Pick", "start": {"dateTime": "2026-03-06T12:00:00Z"}, "end": {"dateTime": "2026-03-06T13:00:00Z"}});
-    c.post(format!("{base}?sendUpdates=all")).bearer_auth(&access).json(&new).send().await.unwrap();
-    let gone = c.delete(format!("{base}/nosuchevent?sendUpdates=all")).bearer_auth(&access).send().await.unwrap();
+    c.post(format!("{base}?sendUpdates=all"))
+        .bearer_auth(&access)
+        .json(&new)
+        .send()
+        .await
+        .unwrap();
+    let gone = c
+        .delete(format!("{base}/nosuchevent?sendUpdates=all"))
+        .bearer_auth(&access)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(gone.status().as_u16(), 404);
-    let guest = g.add_guest_event("Theirs", "2026-03-06T12:00:00Z", "2026-03-06T13:00:00Z", "alice@example.com", "needsAction", &[]);
-    let refused = c.patch(format!("{base}/{guest}")).bearer_auth(&access).json(&json!({"summary": "x"})).send().await.unwrap();
+    let guest = g.add_guest_event(
+        "Theirs",
+        "2026-03-06T12:00:00Z",
+        "2026-03-06T13:00:00Z",
+        "alice@example.com",
+        "needsAction",
+        &[],
+    );
+    let refused = c
+        .patch(format!("{base}/{guest}"))
+        .bearer_auth(&access)
+        .json(&json!({"summary": "x"}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(refused.status().as_u16(), 403);
     assert_eq!(g.send_updates(), vec!["POST jfbchosen01 all".to_string()]);
 }
@@ -736,9 +807,21 @@ async fn modify_removing_inbox_drops_the_message_from_an_inbox_list() {
     .await;
     assert_eq!(status, 200);
     assert_eq!(body["labelIds"], json!(["STARRED"]));
-    let (_, list) = get(&c, &g, &access, "/gmail/v1/users/me/messages?labelIds=INBOX").await;
+    let (_, list) = get(
+        &c,
+        &g,
+        &access,
+        "/gmail/v1/users/me/messages?labelIds=INBOX",
+    )
+    .await;
     assert!(listed_ids(&list).is_empty());
-    let (_, msg) = get(&c, &g, &access, &format!("/gmail/v1/users/me/messages/{id}")).await;
+    let (_, msg) = get(
+        &c,
+        &g,
+        &access,
+        &format!("/gmail/v1/users/me/messages/{id}"),
+    )
+    .await;
     assert_eq!(msg["labelIds"], json!(["STARRED"]));
     let (status, _) = post_json(
         &c,
@@ -766,11 +849,29 @@ async fn trash_puts_the_message_under_trash_and_it_stays_readable() {
     .await;
     assert_eq!(status, 200);
     assert_eq!(body["labelIds"], json!(["UNREAD", "TRASH"]));
-    let (_, inbox) = get(&c, &g, &access, "/gmail/v1/users/me/messages?labelIds=INBOX").await;
+    let (_, inbox) = get(
+        &c,
+        &g,
+        &access,
+        "/gmail/v1/users/me/messages?labelIds=INBOX",
+    )
+    .await;
     assert!(listed_ids(&inbox).is_empty());
-    let (_, trash) = get(&c, &g, &access, "/gmail/v1/users/me/messages?labelIds=TRASH").await;
+    let (_, trash) = get(
+        &c,
+        &g,
+        &access,
+        "/gmail/v1/users/me/messages?labelIds=TRASH",
+    )
+    .await;
     assert_eq!(listed_ids(&trash), vec![id.clone()]);
-    let (status, msg) = get(&c, &g, &access, &format!("/gmail/v1/users/me/messages/{id}")).await;
+    let (status, msg) = get(
+        &c,
+        &g,
+        &access,
+        &format!("/gmail/v1/users/me/messages/{id}"),
+    )
+    .await;
     assert_eq!(status, 200);
     assert_eq!(msg["id"], id.as_str());
 }
@@ -838,7 +939,13 @@ async fn batch_modify_with_three_ids_changes_all_three_in_one_request() {
     for id in &ids {
         assert_eq!(g.labels_of(id).unwrap(), vec!["STARRED".to_string()]);
     }
-    let (_, inbox) = get(&c, &g, &access, "/gmail/v1/users/me/messages?labelIds=INBOX").await;
+    let (_, inbox) = get(
+        &c,
+        &g,
+        &access,
+        "/gmail/v1/users/me/messages?labelIds=INBOX",
+    )
+    .await;
     assert!(listed_ids(&inbox).is_empty());
     let batch_calls = g
         .requests()

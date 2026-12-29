@@ -391,12 +391,12 @@ pub fn tool() -> moss_agents::gateway::ToolDef {
 }
 
 /// Attachment content is outside content for the whole saved conversation, including after
-/// a restart. With YOLO off, writes ask; with YOLO on, plain writes run while destructive
-/// actions and outbound sends still ask (F116 §3.4 / #3417).
+/// a restart. With YOLO off, writes ask; with YOLO on, plain writes run (F116 §3.4 / #3417).
+/// Deletes and sends are left alone, because the person's two switches decide them.
 pub fn require_write_approval(tools: &mut [moss_agents::gateway::ToolDef]) {
     use moss_agents::approvals::{FamilyFacts, Risk, Tier};
-    for tool in tools.iter_mut().filter(|t| t.facts.risk != Risk::Read) {
-        if tool.facts.risk == Risk::Write && !tool.facts.confirm_under_yolo {
+    for tool in tools.iter_mut().filter(|t| t.facts.risk == Risk::Write) {
+        if !tool.facts.confirm_under_yolo {
             let allowed_tiers = match &tool.facts.family {
                 Some(Some(f)) if f.allowed_tiers.contains(&Tier::TrustedAuto) => {
                     vec![Tier::TrustedAuto, Tier::AlwaysConfirm]

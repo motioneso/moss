@@ -11,13 +11,25 @@ use gloo_net::http::Request;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use moss_shell_contract::settings::{pane_for_path, SettingsGroup};
+use moss_shell_contract::settings::{pane_for_path, SettingsGroup, SettingsPane};
 use wasm_bindgen::JsCast;
 
 use crate::frame::{Icon, Navigate, NotPortedYet};
 use crate::icons;
+use crate::pane_head::PaneHead;
 
 const LOADED_FLAG: &str = "mossSettingsPaneLoaded";
+
+/// The module settings page open at this address, or the one belonging to `module`.
+pub fn module_pane<'a>(
+    groups: &'a [SettingsGroup],
+    matches: impl Fn(&SettingsPane) -> bool,
+) -> Option<&'a SettingsPane> {
+    groups
+        .iter()
+        .flat_map(|g| g.panes.iter())
+        .find(|p| p.slug.starts_with("module-") && matches(p))
+}
 
 /// True once a fragment pane's scripts have run in this document.
 pub fn pane_scripts_loaded() -> bool {
@@ -62,6 +74,8 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
 
     // Only admins are offered People, so it doubles as the admin flag for Devices.
     let admin = open.iter().any(|s| s == "people");
+    // A module's settings page is a pane whose address the server lists beside the others.
+    let module_pane = module_pane(&groups, |p| p.opens(&path)).cloned();
     let wanted = pane_for_path(&path).flatten();
     // Old links and panes this person cannot open settle on a real address.
     if path.trim_end_matches('/') == "/settings/export" {
@@ -75,8 +89,12 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         }
     }
     // A bare /settings shows the index alone on a phone and the first pane beside it on desktop.
-    let bare = wanted.is_none();
-    let shown = wanted.map(str::to_string).or_else(|| open.first().cloned());
+    let bare = wanted.is_none() && module_pane.is_none();
+    let shown = module_pane
+        .as_ref()
+        .map(|p| p.slug.clone())
+        .or_else(|| wanted.map(str::to_string))
+        .or_else(|| open.first().cloned());
 
     let nav = groups
         .iter()
@@ -134,7 +152,9 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
         Some("whatsnew") => view! { <crate::you_activity::WhatsNewPane /> }.into_any(),
         Some("log") => view! { <crate::you_activity::ServerLogPane /> }.into_any(),
         Some("people") => view! { <crate::server_people::PeoplePane /> }.into_any(),
-        Some("devices") => view! { <crate::server_people::DevicesPane is_admin=admin /> }.into_any(),
+        Some("devices") => {
+            view! { <crate::server_people::DevicesPane is_admin=admin /> }.into_any()
+        }
         Some("ai") => view! { <crate::ai_settings::AiSettings /> }.into_any(),
         Some("updates") => view! { <crate::server_updates::UpdatesPane /> }.into_any(),
         Some("modules") => match path.trim_end_matches('/') {
@@ -143,39 +163,89 @@ pub fn SettingsPage(groups: Vec<SettingsGroup>, path: String) -> impl IntoView {
                 view! { <crate::module_registries::RegistriesPage /> }.into_any()
             }
             "/settings/modules/local" => {
-                view! { <crate::module_trust::LocalPackagePage /> }.into_any()
+                view! { <crate::module_trust::LocalPackagePage is_admin=admin /> }.into_any()
             }
             _ => view! { <NotPortedYet /> }.into_any(),
         },
         Some(slug) if is_fragment(slug) => {
+            let title = groups
+                .iter()
+                .flat_map(|g| g.panes.iter())
+                .find(|p| p.slug == slug)
+                .map(|p| p.label.clone())
+                .unwrap_or_default();
             let slug = slug.to_string();
-            view! { <FragmentPane slug=slug /> }.into_any()
+            view! { <PaneHead title=title /> <FragmentPane slug=slug /> }.into_any()
         }
-        _ => ().into_any(),
+        _ => match module_pane {
+            Some(pane) => view! { <ModulePane pane path=path.clone() /> }.into_any(),
+            None => ().into_any(),
+        },
     };
+
+    if let Some(slug) = shown.filter(|s| crate::setup_steps::is_step(s)) {
+        return view! { <crate::setup_steps::SetupScreen slug=slug>{pane}</crate::setup_steps::SetupScreen> }
+            .into_any();
+    }
+
+    request_animation_frame(show_current);
 
     view! {
         <div class="settings-frame" data-view=if bare { "index" } else { "pane" }>
             <nav class="settings-nav" aria-label="Settings">{nav}</nav>
             <div class="settings-pane">
-                <div class="settings-pane__back">
-                    <a
-                        class="jds-iconbtn"
-                        href="/settings"
-                        aria-label="All settings"
-                        on:click=move |event: leptos::ev::MouseEvent| {
-                            event.prevent_default();
-                            go("/settings".into());
-                        }
-                    >
-                        <Icon svg=icons::ARROW_LEFT name="arrow-left" size=18 />
-                    </a>
-                </div>
                 {pane}
             </div>
         </div>
     }
     .into_any()
+}
+
+/// Scrolls the index just far enough to show the open pane's entry.
+fn show_current() {
+    let Some(item) = web_sys::window().and_then(|w| w.document()).and_then(|d| {
+        d.query_selector(".settings-nav__item.is-active")
+            .ok()
+            .flatten()
+    }) else {
+        return;
+    };
+    let options = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&options, &"block".into(), &"nearest".into());
+    if let Some(scroll) = js_sys::Reflect::get(&item, &"scrollIntoView".into())
+        .ok()
+        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+    {
+        let _ = scroll.call1(&item, &options);
+    }
+}
+
+/// A module's settings page under the same title every other pane has. One of its further
+/// pages gets its own title and an arrow back to the first.
+#[component]
+fn ModulePane(pane: SettingsPane, path: String) -> impl IntoView {
+    let module = pane.slug.trim_start_matches("module-");
+    let sub = pane.page(&path).cloned();
+    let href = sub.as_ref().map_or(&pane.href, |s| &s.href);
+    let src = format!(
+        "/module-frame?module={}&path={}",
+        js_sys::encode_uri_component(module),
+        js_sys::encode_uri_component(href)
+    );
+    // The Scratchpad settings tell the shell about a new shortcut, from this frame alone.
+    let id = (module == "scratchpad").then_some("scratchpad-settings-frame");
+    let title = sub.as_ref().map_or(&pane.label, |s| &s.label).clone();
+    let head = if sub.is_some() {
+        view! { <PaneHead title=title.clone() parent=(pane.href, pane.label) /> }.into_any()
+    } else {
+        view! { <PaneHead title=title.clone() /> }.into_any()
+    };
+    view! {
+        <div class="settings-module">
+            {head}
+            <iframe id=id class="module-screen" title=title src=src></iframe>
+        </div>
+    }
 }
 
 /// Loads a server-rendered pane, then its stylesheets and scripts, in order.

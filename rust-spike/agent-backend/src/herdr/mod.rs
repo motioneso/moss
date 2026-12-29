@@ -48,15 +48,22 @@ pub struct HerdrConfig {
 impl HerdrConfig {
     /// Where the service keeps its port and token file. SHEPHERDR_PORT and SHEPHERDR_DATA move them, as for the service itself.
     pub fn from_herdr_defaults() -> Result<Self, BackendError> {
-        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or(BackendError::NotLinked)?;
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .ok_or(BackendError::NotLinked)?;
         let port = match std::env::var("SHEPHERDR_PORT") {
-            Ok(p) => p.parse().map_err(|_| BackendError::Refused("bad SHEPHERDR_PORT".into()))?,
+            Ok(p) => p
+                .parse()
+                .map_err(|_| BackendError::Refused("bad SHEPHERDR_PORT".into()))?,
             Err(_) => 7788,
         };
         let data = std::env::var_os("SHEPHERDR_DATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".herdr").join("shepherdr"));
-        Ok(HerdrConfig { port, token_file: data.join("token") })
+        Ok(HerdrConfig {
+            port,
+            token_file: data.join("token"),
+        })
     }
 }
 
@@ -71,7 +78,14 @@ pub(crate) struct Shared {
 
 impl Shared {
     fn new(home: PathBuf) -> Self {
-        Shared { version: None, snapshot: None, chats: HashMap::new(), up: false, down_since: SystemTime::now(), home }
+        Shared {
+            version: None,
+            snapshot: None,
+            chats: HashMap::new(),
+            up: false,
+            down_since: SystemTime::now(),
+            home,
+        }
     }
 
     pub(crate) fn mark_down(&mut self) {
@@ -83,7 +97,9 @@ impl Shared {
 
     /// Takes one text frame from the service into shared state. Unknown frame types are ignored.
     pub(crate) fn apply_frame(&mut self, text: &str) -> Vec<Change> {
-        let Ok(v) = serde_json::from_str::<Value>(text) else { return vec![] };
+        let Ok(v) = serde_json::from_str::<Value>(text) else {
+            return vec![];
+        };
         match v.get("type").and_then(Value::as_str) {
             Some("hello") => {
                 self.version = v.get("version").and_then(Value::as_str).map(String::from);
@@ -113,13 +129,20 @@ impl Shared {
     }
 
     fn known_chat(&self, key: &str) -> bool {
-        let Some(s) = &self.snapshot else { return false };
-        let in_places = s.get("places").and_then(Value::as_array).map_or(false, |a| {
-            a.iter().any(|p| p.get("chat").and_then(Value::as_str) == Some(key))
-        });
+        let Some(s) = &self.snapshot else {
+            return false;
+        };
+        let in_places = s
+            .get("places")
+            .and_then(Value::as_array)
+            .map_or(false, |a| {
+                a.iter()
+                    .any(|p| p.get("chat").and_then(Value::as_str) == Some(key))
+            });
         in_places
             || s.get("tasks").and_then(Value::as_array).map_or(false, |a| {
-                a.iter().any(|t| t.pointer("/agent/chat").and_then(Value::as_str) == Some(key))
+                a.iter()
+                    .any(|t| t.pointer("/agent/chat").and_then(Value::as_str) == Some(key))
             })
     }
 }
@@ -170,7 +193,10 @@ pub struct HerdrService {
 
 impl std::fmt::Debug for HerdrService {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HerdrService").field("owner", &self.owner).field("live", &self.live).finish()
+        f.debug_struct("HerdrService")
+            .field("owner", &self.owner)
+            .field("live", &self.live)
+            .finish()
     }
 }
 
@@ -181,7 +207,9 @@ impl HerdrService {
             .await
             .map_err(|_| BackendError::Refused("the service token file cannot be read".into()))?;
         let token = Token::new(raw.trim());
-        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or(BackendError::NotLinked)?;
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .ok_or(BackendError::NotLinked)?;
         let shared = Arc::new(Mutex::new(Shared::new(home)));
         let (tx, _) = broadcast::channel(256);
         let (want_tx, want_rx) = watch::channel(Vec::<String>::new());
@@ -197,14 +225,18 @@ impl HerdrService {
         let svc = HerdrService {
             owner,
             shared,
-            actions: Arc::new(actions::HttpActions { port: cfg.port, token }),
+            actions: Arc::new(actions::HttpActions {
+                port: cfg.port,
+                token,
+            }),
             want: Mutex::new(Want::default()),
             want_tx,
             tx,
             frame,
             live: true,
         };
-        svc.wait_for(|s| s.snapshot.is_some(), Duration::from_secs(15)).await?;
+        svc.wait_for(|s| s.snapshot.is_some(), Duration::from_secs(15))
+            .await?;
         Ok(svc)
     }
 
@@ -261,7 +293,11 @@ impl HerdrService {
         self.want_tx.send_replace(keys);
     }
 
-    async fn wait_for(&self, ok: impl Fn(&Shared) -> bool, limit: Duration) -> Result<(), BackendError> {
+    async fn wait_for(
+        &self,
+        ok: impl Fn(&Shared) -> bool,
+        limit: Duration,
+    ) -> Result<(), BackendError> {
         let deadline = tokio::time::Instant::now() + limit;
         loop {
             let notified = self.frame.notified();
@@ -290,12 +326,20 @@ impl HerdrService {
     fn health_now(&self) -> Health {
         let sh = self.shared.lock().unwrap();
         if !sh.up && self.live {
-            return Health::Down { since: sh.down_since };
+            return Health::Down {
+                since: sh.down_since,
+            };
         }
         match sh.version.as_deref() {
-            Some(v) if v.split('.').next() == Some(SUPPORTED_MAJOR) => Health::Up { version: v.to_string() },
-            Some(v) => Health::WrongVersion { found: v.to_string() },
-            None => Health::Down { since: sh.down_since },
+            Some(v) if v.split('.').next() == Some(SUPPORTED_MAJOR) => Health::Up {
+                version: v.to_string(),
+            },
+            Some(v) => Health::WrongVersion {
+                found: v.to_string(),
+            },
+            None => Health::Down {
+                since: sh.down_since,
+            },
         }
     }
 }
@@ -338,7 +382,8 @@ impl AgentBackend for HerdrService {
             self.push_want(&mut w);
         }
         let k = key.0.clone();
-        self.wait_for(move |s| s.chats.contains_key(&k), Duration::from_secs(10)).await?;
+        self.wait_for(move |s| s.chats.contains_key(&k), Duration::from_secs(10))
+            .await?;
         let sh = self.shared.lock().unwrap();
         chat::parse_chat(sh.chats.get(&key.0).ok_or(BackendError::NotFound)?)
     }
@@ -367,7 +412,12 @@ impl AgentBackend for HerdrService {
             .map(|_| ())
     }
 
-    async fn accept(&self, owner: &OwnerId, task: &str, comment: Option<&str>) -> Result<(), BackendError> {
+    async fn accept(
+        &self,
+        owner: &OwnerId,
+        task: &str,
+        comment: Option<&str>,
+    ) -> Result<(), BackendError> {
         self.check(owner)?;
         let ov = self.overview(owner).await?;
         match ov.tasks.iter().find(|t| t.reference == task) {

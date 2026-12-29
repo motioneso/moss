@@ -40,8 +40,6 @@ pub const MAXIMIZE2: &str = r##"<polyline points="15 3 21 3 21 9"></polyline><po
 
 pub const X: &str = r##"<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>"##;
 
-pub const LOCK: &str = r##"<rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path>"##;
-
 pub const PAPERCLIP: &str = r##"<path d="M13.234 20.252 21 12.3"></path><path d="m16 6-8.414 8.586a2 2 0 0 0 0 2.828 2 2 0 0 0 2.828 0l8.414-8.586a4 4 0 0 0 0-5.656 4 4 0 0 0-5.656 0l-8.415 8.585a6 6 0 1 0 8.486 8.486"></path>"##;
 
 pub const ARROW_UP: &str = r##"<path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path>"##;
@@ -65,9 +63,33 @@ pub const LIST: &str = r##"<path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8
 /// Lucide icon by the name the server uses in navigation entries.
 pub const USERS: &str = r##"<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>"##;
 
+pub const CONTACT: &str = r##"<path d="M16 2v2"></path><path d="M7 22v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"></path><path d="M8 2v2"></path><circle cx="12" cy="11" r="3"></circle><rect x="3" y="4" width="18" height="18" rx="2"></rect>"##;
+
 pub const SMARTPHONE: &str = r##"<rect width="14" height="20" x="5" y="2" rx="2" ry="2"></rect><path d="M12 18h.01"></path>"##;
 
 pub const BOT: &str = r##"<path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path>"##;
+
+pub const LANDMARK: &str = r##"<path d="M10 18v-7"></path><path d="M11.12 2.198a2 2 0 0 1 1.76.006l7.866 3.847c.476.233.31.949-.22.949H3.474c-.53 0-.695-.716-.22-.949z"></path><path d="M14 18v-7"></path><path d="M18 18v-7"></path><path d="M3 22h18"></path><path d="M6 18v-7"></path>"##;
+
+pub const UTENSILS: &str = r##"<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"></path><path d="M7 2v20"></path><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"></path>"##;
+
+pub const TARGET: &str = r##"<circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle>"##;
+
+pub const HANDSHAKE: &str = r##"<path d="m11 17 2 2a1 1 0 1 0 3-3"></path><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"></path><path d="m21 3 1 11h-2"></path><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"></path><path d="M3 4h8"></path>"##;
+
+pub const HISTORY: &str = r##"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path>"##;
+
+pub const SUNRISE: &str = r##"<path d="M12 2v8"></path><path d="m4.93 10.93 1.41 1.41"></path><path d="M2 18h2"></path><path d="M20 18h2"></path><path d="m19.07 10.93-1.41 1.41"></path><path d="M22 22H2"></path><path d="m8 6 4-4 4 4"></path><path d="M16 18a4 4 0 0 0-8 0"></path>"##;
+
+pub const MAIL: &str = r##"<rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>"##;
+
+pub const PLUG: &str = r##"<path d="M12 22v-5"></path><path d="M9 8V2"></path><path d="M15 8V2"></path><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path>"##;
+
+pub const BRAIN: &str = r##"<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"></path><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"></path><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"></path><path d="M3.477 10.896a4 4 0 0 1 .585-.396"></path><path d="M19.938 10.5a4 4 0 0 1 .585.396"></path><path d="M6 18a4 4 0 0 1-1.967-.516"></path><path d="M19.967 17.484A4 4 0 0 1 18 18"></path>"##;
+
+pub const NOTEBOOK_TEXT: &str = r##"<path d="M2 6h4"></path><path d="M2 10h4"></path><path d="M2 14h4"></path><path d="M2 18h4"></path><rect width="16" height="20" x="4" y="2" rx="2"></rect><path d="M9.5 8h5"></path><path d="M9.5 12H16"></path><path d="M9.5 16H14"></path>"##;
+
+pub const STICKY_NOTE: &str = r##"<path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"></path><path d="M15 3v4a2 2 0 0 0 2 2h4"></path>"##;
 
 pub fn by_name(name: &str) -> &'static str {
     match name {
@@ -82,6 +104,8 @@ pub fn by_name(name: &str) -> &'static str {
         "newspaper" => NEWSPAPER,
         "trophy" => TROPHY,
         "heart-pulse" => HEART_PULSE,
+        "landmark" => LANDMARK,
+        "utensils" => UTENSILS,
         "package" => PACKAGE,
         "settings" => SETTINGS,
         "download" => DOWNLOAD,
@@ -93,11 +117,22 @@ pub fn by_name(name: &str) -> &'static str {
         "server" => SERVER,
         "user" => USER,
         "users" => USERS,
+        "contact" => CONTACT,
         "smartphone" => SMARTPHONE,
         "palette" => PALETTE,
         "activity" => ACTIVITY,
         "star" => STAR,
         "list" => LIST,
+        "target" => TARGET,
+        "handshake" => HANDSHAKE,
+        "history" => HISTORY,
+        "sunrise" => SUNRISE,
+        "mail" => MAIL,
+        "plug" => PLUG,
+        "brain" => BRAIN,
+        "notebook-text" => NOTEBOOK_TEXT,
+        "sticky-note" => STICKY_NOTE,
+        "cloud-sun" => CLOUD_SUN,
         _ => ELLIPSIS,
     }
 }
@@ -124,7 +159,7 @@ pub const PENCIL: &str =
 
 pub const PLUS: &str = r##"<path d="M5 12h14"></path><path d="M12 5v14"></path>"##;
 
-pub const SETTINGS: &str = r##"<path d="m9 3-1 3-3 1-2 3 2 2-1 3 2 3 3-1 2 3h3l1-3 3-1 2-3-2-2 1-3-2-3-3 1-2-3Z"></path><circle cx="12" cy="12" r="3"></circle>"##;
+pub const SETTINGS: &str = r##"<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle>"##;
 
 pub const DOWNLOAD: &str = r##"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path><path d="M12 15V3"></path>"##;
 
@@ -136,9 +171,12 @@ pub const ARCHIVE: &str = r##"<rect width="20" height="5" x="2" y="3" rx="1"></r
 
 pub const REFRESH_CW: &str = r##"<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path>"##;
 
-pub const MONITOR: &str = r##"<rect width="20" height="14" x="2" y="3" rx="2"></rect><path d="M8 21h8M12 17v4"></path>"##;
+pub const MONITOR: &str =
+    r##"<rect width="20" height="14" x="2" y="3" rx="2"></rect><path d="M8 21h8M12 17v4"></path>"##;
 
 pub const SERVER: &str = r##"<rect width="20" height="8" x="2" y="2" rx="2"></rect><rect width="20" height="8" x="2" y="14" rx="2"></rect><path d="M6 6h.01M6 18h.01"></path>"##;
+
+pub const ARROW_RIGHT: &str = r##"<path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path>"##;
 
 pub const ARROW_LEFT: &str = r##"<path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path>"##;
 

@@ -40,7 +40,12 @@ impl std::ops::Deref for Updates {
 
 fn log_failure(stage: &'static str, failure: &Failure) {
     if failure.reason == "the updater exited with an error" {
-        diag::fail_with("app-update", stage, failure.reason, &[("code", failure.code)]);
+        diag::fail_with(
+            "app-update",
+            stage,
+            failure.reason,
+            &[("code", failure.code)],
+        );
     } else {
         diag::fail("app-update", stage, failure.reason);
     }

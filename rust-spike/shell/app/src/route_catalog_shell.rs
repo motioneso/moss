@@ -194,7 +194,11 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/me/locale",
             "Change your time zone, clock or region",
         ),
-        read("GET", "/api/me/appearance", "Read your theme and colour mode"),
+        read(
+            "GET",
+            "/api/me/appearance",
+            "Read your theme and colour mode",
+        ),
         write(
             "PUT",
             "/api/me/appearance",
@@ -336,7 +340,13 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/m/briefings/heartbeat/mutes/{id}",
             "Unmute a briefing check-in topic",
         ),
-        // "Ask me first" switches (ask_first_routes.rs). Chat reads them and never changes them.
+        // Approval switches (ask_first_routes.rs). Chat reads them and never changes them.
+        read(
+            "GET",
+            "/api/me/ask-before",
+            "Read whether Moss asks before deleting and before sending",
+        ),
+        blocked("PUT", "/api/me/ask-before/{kind}", SelfAuthority),
         read(
             "GET",
             "/api/me/ask-first/{module}",
@@ -356,8 +366,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/modules/plan",
             "Preview module installation plan",
         ),
-        admin_destructive(
-            "POST", "/api/modules/install", "Install module package"),
+        admin_destructive("POST", "/api/modules/install", "Install module package"),
         read(
             "GET",
             "/api/modules/catalog-view",
@@ -440,8 +449,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/modules/list/preview",
             "Preview module list import",
         ),
-        admin_destructive(
-            "POST", "/api/modules/list/import", "Import module list"),
+        admin_destructive("POST", "/api/modules/list/import", "Import module list"),
         blocked("POST", "/api/modules/local/sign", SecretBearing),
         blocked("POST", "/api/modules/local/verify", SecretBearing),
         read("GET", "/api/modules/catalog", "Read module catalog"),
@@ -658,6 +666,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         ),
         // Shell UI pages, notifications, companion & chat (shell_routes.rs)
         blocked("GET", "/notifications", InternalTransport),
+        blocked("GET", "/briefing", InternalTransport),
         blocked("GET", "/agents", InternalTransport),
         blocked("GET", "/agents/space/{space}", InternalTransport),
         read(

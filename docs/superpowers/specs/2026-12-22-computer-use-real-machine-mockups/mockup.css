@@ -1,0 +1,240 @@
+/* Layout helpers for these draft screens. Tokens only. The rest is the shipped shell CSS. */
+
+.cu-host {
+  position: relative;
+  min-height: 100%;
+}
+
+.cu-pane {
+  padding: var(--space-5) var(--space-6) var(--space-9);
+}
+
+.cu-pane .you-section {
+  margin-top: var(--space-6);
+}
+
+.cu-text,
+.cu-bar__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.cu-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.cu-meta {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.cu-line,
+.cu-pane .jds-caption,
+.cu-chat .jds-caption,
+.cu-stack p {
+  margin: 0;
+}
+
+.cu-warn {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.cu-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.cu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+}
+
+.cu-modelrow {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cu-pill {
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.cu-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+}
+
+.cu-bar .cu-name {
+  font-size: var(--text-sm);
+}
+
+.cu-bar .cu-meta {
+  color: var(--text);
+}
+
+.cu-wide.action-request-field {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.cu-wide dd {
+  margin: 0;
+}
+
+.cu-command {
+  max-height: 180px;
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+.cu-live {
+  margin: 0 0 var(--space-4) 36px;
+}
+
+.cu-live .jds-caption {
+  margin-top: var(--space-2);
+}
+
+.cu-shot {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+
+.cu-shot__bar {
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-3);
+  font-weight: var(--weight-semibold);
+}
+
+.cu-shot__body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.cu-shot__in {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.cu-shot__btn {
+  justify-self: start;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+}
+
+.cu-shot__target {
+  outline: 3px solid var(--danger);
+  outline-offset: 3px;
+}
+
+.cu-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.cu-choice input {
+  margin-top: var(--space-1);
+  accent-color: var(--accent);
+}
+
+.cu-desk {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: var(--space-6);
+  background: var(--surface-3);
+}
+
+.cu-window {
+  width: min(760px, 100%);
+  min-height: 360px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+}
+
+.cu-toast {
+  position: fixed;
+  top: var(--space-5);
+  right: var(--space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.cu-board {
+  min-height: 100vh;
+  padding: var(--space-6);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.cu-board a {
+  color: var(--accent-fg);
+}
+
+@media (max-width: 720px) {
+  .cu-pane,
+  .cu-desk {
+    padding: var(--space-4);
+  }
+
+  .cu-chat.chatd {
+    position: fixed;
+    inset: 0;
+    z-index: 81;
+    width: auto;
+    max-width: none;
+    border-radius: 0;
+  }
+}

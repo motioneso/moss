@@ -27,7 +27,7 @@ export async function checkStartup(tab: Page, base: string, out: string, event: 
         await frame
           .getByRole(asset === "boot.mjs" ? "status" : "alert")
           .filter({
-            hasText: asset === "boot.mjs" ? "Opening Calendar" : "Calendar could not start"
+            hasText: asset === "boot.mjs" ? "Loading Calendar" : "Calendar could not be loaded"
           })
           .waitFor({ timeout: 10000 });
       } catch (error) {

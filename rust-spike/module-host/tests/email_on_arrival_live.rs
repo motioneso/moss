@@ -247,7 +247,10 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
         );
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            assert!(server.0.try_wait().unwrap().is_none(), "server exited early");
+            assert!(
+                server.0.try_wait().unwrap().is_none(),
+                "server exited early"
+            );
             if client
                 .get(format!("{origin}/api/hello"))
                 .send()
@@ -337,7 +340,11 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
         let package = Package::read(&bytes, &digest, &"0.1.0".parse().unwrap()).unwrap();
         let manifest = &package.manifest;
         assert_eq!(manifest.id, *id);
-        fs::write(root.join(format!("registry/packages/{digest}.mosspkg")), &bytes).unwrap();
+        fs::write(
+            root.join(format!("registry/packages/{digest}.mosspkg")),
+            &bytes,
+        )
+        .unwrap();
         Artifact {
             presentation: None,
             id: manifest.id.clone(),
@@ -381,11 +388,23 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
         revoked: vec![],
     };
     for (name, data, key) in [
-        ("registry.json", serde_json::to_vec(&identity).unwrap(), &keys.root),
-        ("index.json", serde_json::to_vec(&index).unwrap(), &keys.index),
+        (
+            "registry.json",
+            serde_json::to_vec(&identity).unwrap(),
+            &keys.root,
+        ),
+        (
+            "index.json",
+            serde_json::to_vec(&index).unwrap(),
+            &keys.index,
+        ),
     ] {
         fs::write(root.join("registry").join(name), &data).unwrap();
-        fs::write(root.join("registry").join(format!("{name}.sig")), Keys::sign(key, &data)).unwrap();
+        fs::write(
+            root.join("registry").join(format!("{name}.sig")),
+            Keys::sign(key, &data),
+        )
+        .unwrap();
     }
     let installer = installed::reopen(
         &root.join("data"),
@@ -450,7 +469,12 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
         .json(&json!({"name": "Proof AI", "address": fake_ai_url, "apiKey": "proof-key"}))
         .send()
         .unwrap();
-    assert_eq!(add_ai.status(), 200, "add AI provider failed: {}", add_ai.text().unwrap_or_default());
+    assert_eq!(
+        add_ai.status(),
+        200,
+        "add AI provider failed: {}",
+        add_ai.text().unwrap_or_default()
+    );
     runtime.block_on(async {
         let (db, conn) = tokio_postgres::connect(&bootstrap_url, tokio_postgres::NoTls)
             .await
@@ -484,7 +508,10 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
                     break;
                 }
             }
-            assert!(line.starts_with('2') || line.starts_with('3'), "SMTP refused: {line}");
+            assert!(
+                line.starts_with('2') || line.starts_with('3'),
+                "SMTP refused: {line}"
+            );
         };
         step(None);
         step(Some("HELO live.test\r\n"));
@@ -513,14 +540,22 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
             println!("PASS 1/5: GET /api/m/email/alert-settings defaults -> {body}");
             break;
         }
-        assert!(ready_start.elapsed() < Duration::from_secs(60), "email module not ready\n{}", log());
+        assert!(
+            ready_start.elapsed() < Duration::from_secs(60),
+            "email module not ready\n{}",
+            log()
+        );
         std::thread::sleep(Duration::from_millis(500));
     }
 
     // 4. Deliver 1st important email + 1 FYI email, then connect fake IMAP account.
     let s_urgent1 = format!("URGENT Contract due today {run}");
     let s_fyi = format!("Weekly newsletter {run}");
-    deliver(&s_urgent1, "Please sign and return the contract by 5pm today.", 1);
+    deliver(
+        &s_urgent1,
+        "Please sign and return the contract by 5pm today.",
+        1,
+    );
     deliver(&s_fyi, "Here are some casual updates for the week.", 2);
 
     let connected = client
@@ -530,7 +565,12 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
         .json(&json!({"providerId": "imap-fastmail", "username": username, "password": password}))
         .send()
         .unwrap();
-    assert_eq!(connected.status(), 201, "connect failed: {}", connected.text().unwrap_or_default());
+    assert_eq!(
+        connected.status(),
+        201,
+        "connect failed: {}",
+        connected.text().unwrap_or_default()
+    );
 
     let chat_messages = || -> Vec<Value> {
         runtime.block_on(async {
@@ -589,17 +629,23 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
                     .collect();
                 format!("emails={emails:?}\njobs={jobs:?}")
             });
-            panic!(
-                "expected Main-chat alert did not arrive\n{diag}\n{}",
-                log()
-            );
+            panic!("expected Main-chat alert did not arrive\n{diag}\n{}", log());
         }
         std::thread::sleep(Duration::from_millis(500));
     };
     assert_eq!(msgs.len(), 1, "expected exactly 1 chat alert: {msgs:?}");
-    assert!(msgs[0]["body"].as_str().unwrap().contains(&s_urgent1), "{msgs:?}");
-    assert!(!msgs[0]["body"].as_str().unwrap().contains(&s_fyi), "{msgs:?}");
-    println!("PASS 2/5: New mail synced, analysed, and important email raised in Main chat: {}", msgs[0]["body"]);
+    assert!(
+        msgs[0]["body"].as_str().unwrap().contains(&s_urgent1),
+        "{msgs:?}"
+    );
+    assert!(
+        !msgs[0]["body"].as_str().unwrap().contains(&s_fyi),
+        "{msgs:?}"
+    );
+    println!(
+        "PASS 2/5: New mail synced, analysed, and important email raised in Main chat: {}",
+        msgs[0]["body"]
+    );
 
     // Verify desktop notification exists AND bell has 0 items!
     let wait_notice = Instant::now();
@@ -616,10 +662,17 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
             let n = &desk["notices"][0];
             assert_eq!(n["title"], "New message from Moss");
             assert!(n["href"].as_str().unwrap().starts_with("/chat/messages/"));
-            println!("PASS 3/5: Desktop/push chat notice queued ({} -> {}), checking bell...", n["title"], n["href"]);
+            println!(
+                "PASS 3/5: Desktop/push chat notice queued ({} -> {}), checking bell...",
+                n["title"], n["href"]
+            );
             break;
         }
-        assert!(wait_notice.elapsed() < Duration::from_secs(30), "desktop notice did not appear\n{}", log());
+        assert!(
+            wait_notice.elapsed() < Duration::from_secs(30),
+            "desktop notice did not appear\n{}",
+            log()
+        );
         std::thread::sleep(Duration::from_millis(500));
     }
     let bell: Value = client
@@ -630,8 +683,14 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
         .unwrap()
         .json()
         .unwrap();
-    assert_eq!(bell["unreadCount"], 0, "bell should have 0 unread items: {bell}");
-    assert!(bell["notifications"].as_array().unwrap().is_empty(), "bell should have 0 items: {bell}");
+    assert_eq!(
+        bell["unreadCount"], 0,
+        "bell should have 0 unread items: {bell}"
+    );
+    assert!(
+        bell["notifications"].as_array().unwrap().is_empty(),
+        "bell should have 0 items: {bell}"
+    );
     println!("PASS 3b/5: In-app bell has 0 items (chat-only alerting verified)");
 
     // 5. Second sync does NOT raise the email again.
@@ -642,15 +701,28 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
         .json(&json!({"idempotencyKey": uuid::Uuid::new_v4().to_string()}))
         .send()
         .unwrap();
-    assert_eq!(refresh.status(), 202, "refresh failed: {}", refresh.text().unwrap_or_default());
+    assert_eq!(
+        refresh.status(),
+        202,
+        "refresh failed: {}",
+        refresh.text().unwrap_or_default()
+    );
     std::thread::sleep(Duration::from_secs(4));
-    assert_eq!(chat_messages().len(), 1, "second sync must not raise the email again");
+    assert_eq!(
+        chat_messages().len(),
+        1,
+        "second sync must not raise the email again"
+    );
     println!("PASS 4/5: Second sync did not raise the important email again (watermark held)");
 
     // 6. Enable quiet hours covering now, deliver a second important email, sync -> held!
     let now_utc = chrono::Utc::now();
-    let q_start = (now_utc - chrono::Duration::hours(1)).format("%H:%M").to_string();
-    let q_end = (now_utc + chrono::Duration::hours(2)).format("%H:%M").to_string();
+    let q_start = (now_utc - chrono::Duration::hours(1))
+        .format("%H:%M")
+        .to_string();
+    let q_end = (now_utc + chrono::Duration::hours(2))
+        .format("%H:%M")
+        .to_string();
     let put_qh = client
         .put(format!("{origin}/api/m/email/alert-settings"))
         .header("origin", &origin)
@@ -661,7 +733,11 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
     assert_eq!(put_qh.status(), 200);
 
     let s_urgent2 = format!("URGENT Flight gate change {run}");
-    deliver(&s_urgent2, "Your gate changed to B4, boarding in 20 minutes.", 3);
+    deliver(
+        &s_urgent2,
+        "Your gate changed to B4, boarding in 20 minutes.",
+        3,
+    );
     let refresh2 = client
         .post(format!("{origin}/api/m/connectors/email-refresh"))
         .header("origin", &origin)
@@ -669,7 +745,12 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
         .json(&json!({"idempotencyKey": uuid::Uuid::new_v4().to_string()}))
         .send()
         .unwrap();
-    assert_eq!(refresh2.status(), 202, "refresh2 failed: {}", refresh2.text().unwrap_or_default());
+    assert_eq!(
+        refresh2.status(),
+        202,
+        "refresh2 failed: {}",
+        refresh2.text().unwrap_or_default()
+    );
 
     // Wait until s_urgent2 is synced AND analysed in app.email_messages.
     let wait_qh = Instant::now();
@@ -691,14 +772,27 @@ fn email_on_arrival_analyses_alerts_once_and_respects_quiet_hours() {
             if m["signals"]["actionability"]["category"].is_string()
                 || m["signals"]["pendingJudgement"] == true
             {
-                assert!(m["signals"]["alertedAt"].is_null(), "quiet hours must not set alertedAt: {m}");
+                assert!(
+                    m["signals"]["alertedAt"].is_null(),
+                    "quiet hours must not set alertedAt: {m}"
+                );
                 break;
             }
         }
-        assert!(wait_qh.elapsed() < Duration::from_secs(90), "2nd email not analysed\n{}", log());
+        assert!(
+            wait_qh.elapsed() < Duration::from_secs(90),
+            "2nd email not analysed\n{}",
+            log()
+        );
         std::thread::sleep(Duration::from_millis(500));
     }
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(chat_messages().len(), 1, "quiet hours must hold the 2nd important email");
-    println!("PASS 5/5: Quiet hours ({q_start}-{q_end} UTC) held the 2nd important email after analysis");
+    assert_eq!(
+        chat_messages().len(),
+        1,
+        "quiet hours must hold the 2nd important email"
+    );
+    println!(
+        "PASS 5/5: Quiet hours ({q_start}-{q_end} UTC) held the 2nd important email after analysis"
+    );
 }

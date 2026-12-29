@@ -396,21 +396,59 @@ async fn people_and_devices_admin_power_is_configuration_only() {
     // 7. Members cannot change sign-ups. With the switch off, the sign-up handler beneath the
     //    front door refuses; with it on, the account waits, and reject deletes it.
     ensure_owner(&root).await;
-    let (status, _) = call(&router, Some(alice), "PUT", REGISTRATION, Some(json!({ "enabled": true }))).await;
+    let (status, _) = call(
+        &router,
+        Some(alice),
+        "PUT",
+        REGISTRATION,
+        Some(json!({ "enabled": true })),
+    )
+    .await;
     assert_eq!(status, 403, "a member opened sign-ups");
-    let (status, _) = call(&router, Some(second), "PUT", REGISTRATION, Some(json!({ "other": true }))).await;
+    let (status, _) = call(
+        &router,
+        Some(second),
+        "PUT",
+        REGISTRATION,
+        Some(json!({ "other": true })),
+    )
+    .await;
     assert_eq!(status, 400);
-    let (status, _) = call(&router, Some(second), "PUT", REGISTRATION, Some(json!({ "enabled": true, "x": 1 }))).await;
+    let (status, _) = call(
+        &router,
+        Some(second),
+        "PUT",
+        REGISTRATION,
+        Some(json!({ "enabled": true, "x": 1 })),
+    )
+    .await;
     assert_eq!(status, 400);
     set_sign_ups(&router, second, false).await;
     let (status, read) = call(&router, Some(second), "GET", REGISTRATION, None).await;
-    assert_eq!((status, &read["registration"]["enabled"]), (200, &json!(false)));
+    assert_eq!(
+        (status, &read["registration"]["enabled"]),
+        (200, &json!(false))
+    );
     let email = format!("signup-{}@example.test", Uuid::new_v4());
     let sign_up = json!({ "name": "Newcomer", "email": email, "password": "a-long-gate-password" });
-    let (refused, refusal) = call(&router, None, "POST", "/api/auth/sign-up/email", Some(sign_up.clone())).await;
-    assert_eq!(refused, 403, "sign-up went through with sign-ups off: {refusal}");
+    let (refused, refusal) = call(
+        &router,
+        None,
+        "POST",
+        "/api/auth/sign-up/email",
+        Some(sign_up.clone()),
+    )
+    .await;
+    assert_eq!(
+        refused, 403,
+        "sign-up went through with sign-ups off: {refusal}"
+    );
     assert_eq!(refusal["code"], "registration_disabled");
-    assert_eq!(count_email(&root, &email).await, 0, "an account was made with sign-ups off");
+    assert_eq!(
+        count_email(&root, &email).await,
+        0,
+        "an account was made with sign-ups off"
+    );
     set_sign_ups(&router, second, true).await;
     let (accepted, reply) = call(
         &router,
@@ -456,7 +494,10 @@ async fn ensure_owner(root: &Client) {
         "INSERT INTO app.users(id,email,name,is_instance_admin,is_bootstrap_owner,status) \
          SELECT $1,$2,'Gate Owner',true,true,'active' \
          WHERE NOT EXISTS (SELECT 1 FROM app.users WHERE is_bootstrap_owner)",
-        &[&Uuid::new_v4(), &format!("owner-{}@example.test", Uuid::new_v4())],
+        &[
+            &Uuid::new_v4(),
+            &format!("owner-{}@example.test", Uuid::new_v4()),
+        ],
     )
     .await
     .unwrap();
@@ -470,7 +511,14 @@ async fn count_email(root: &Client, email: &str) -> i64 {
 }
 
 async fn set_sign_ups(router: &Router, admin: Uuid, on: bool) {
-    let (status, reply) = call(router, Some(admin), "PUT", REGISTRATION, Some(json!({ "enabled": on }))).await;
+    let (status, reply) = call(
+        router,
+        Some(admin),
+        "PUT",
+        REGISTRATION,
+        Some(json!({ "enabled": on })),
+    )
+    .await;
     assert_eq!(status, 200, "switch sign-ups: {reply}");
     assert_eq!(reply["registration"]["enabled"], on);
 }
@@ -490,7 +538,9 @@ fn front_door(platform: &Arc<Platform>) -> Router {
         private_key: PathBuf::from("key.pem"),
         credentials: PathBuf::from("creds.json"),
     };
-    let network = moss_network::web::Network::new(platform.clone(), config, PathBuf::from("network.json")).unwrap();
+    let network =
+        moss_network::web::Network::new(platform.clone(), config, PathBuf::from("network.json"))
+            .unwrap();
     let private = Router::new()
         .merge(safety_core::admin::routes())
         .with_state(platform.clone())
@@ -506,7 +556,14 @@ struct Reply {
 
 /// One request from `peer`, as a browser on that device would send it. Each call uses its own
 /// peer so the per-address sign-in budget never decides an outcome.
-async fn knock(app: &Router, peer: [u8; 4], method: &str, path: &str, cookie: Option<&str>, body: Option<Value>) -> Reply {
+async fn knock(
+    app: &Router,
+    peer: [u8; 4],
+    method: &str,
+    path: &str,
+    cookie: Option<&str>,
+    body: Option<Value>,
+) -> Reply {
     let origin = if peer[0] == 127 { LOCAL } else { LAN };
     let mut request = Request::builder()
         .method(method)
@@ -550,7 +607,11 @@ async fn assert_waiting(app: &Router, peer: [u8; 4], cookie: &str, how: &str) {
         ("GET", "/api/admin/users", None),
         ("GET", "/api/admin/devices", None),
         ("PUT", REGISTRATION, Some(json!({ "enabled": false }))),
-        ("DELETE", "/api/admin/devices/00000000-0000-0000-0000-000000000000", None),
+        (
+            "DELETE",
+            "/api/admin/devices/00000000-0000-0000-0000-000000000000",
+            None,
+        ),
     ] {
         let reply = knock(app, peer, method, path, Some(cookie), body).await;
         assert_eq!(
@@ -583,7 +644,10 @@ async fn people_and_devices_open_sign_ups_wait_for_approval() {
     let phone = [192, 0, 2, 21];
     let laptop = [192, 0, 2, 22];
     // Settings carried over from the old app never open the door or skip approval.
-    for (key, value) in [("registration.enabled", true), ("registration.requires_approval", false)] {
+    for (key, value) in [
+        ("registration.enabled", true),
+        ("registration.requires_approval", false),
+    ] {
         root.execute(
             "INSERT INTO app.instance_settings (key, value, updated_by_user_id) VALUES ($1, $2, $3) \
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
@@ -596,47 +660,139 @@ async fn people_and_devices_open_sign_ups_wait_for_approval() {
     // 1. Switch off: a sign-up from another device, and one from this computer, are refused at
     //    the front door exactly as before, and no account is made.
     set_sign_ups(&inner, admin, false).await;
-    let status = knock(&app, [192, 0, 2, 11], "GET", "/api/sign-up/status", None, None).await;
+    let status = knock(
+        &app,
+        [192, 0, 2, 11],
+        "GET",
+        "/api/sign-up/status",
+        None,
+        None,
+    )
+    .await;
     assert_eq!(status.body, json!({ "open": false }));
     let email = format!("door-off-{}@example.test", Uuid::new_v4());
-    let remote = knock(&app, [192, 0, 2, 12], "POST", "/api/auth/sign-up/email", None, Some(person("Off", &email))).await;
-    assert_eq!((remote.status, remote.body["code"].as_str()), (403, Some("setup_is_local_only")), "{}", remote.body);
-    let local = knock(&app, [127, 0, 0, 1], "POST", "/api/auth/sign-up/email", None, Some(person("Off", &email))).await;
-    assert_eq!((local.status, local.body["code"].as_str()), (403, Some("setup_is_complete")), "{}", local.body);
-    assert_eq!(count_email(&root, &email).await, 0, "an account was made with sign-ups off");
+    let remote = knock(
+        &app,
+        [192, 0, 2, 12],
+        "POST",
+        "/api/auth/sign-up/email",
+        None,
+        Some(person("Off", &email)),
+    )
+    .await;
+    assert_eq!(
+        (remote.status, remote.body["code"].as_str()),
+        (403, Some("setup_is_local_only")),
+        "{}",
+        remote.body
+    );
+    let local = knock(
+        &app,
+        [127, 0, 0, 1],
+        "POST",
+        "/api/auth/sign-up/email",
+        None,
+        Some(person("Off", &email)),
+    )
+    .await;
+    assert_eq!(
+        (local.status, local.body["code"].as_str()),
+        (403, Some("setup_is_complete")),
+        "{}",
+        local.body
+    );
+    assert_eq!(
+        count_email(&root, &email).await,
+        0,
+        "an account was made with sign-ups off"
+    );
 
     // 2. Switch on: a sign-up from a phone passes and the account waits. Its own session, and a
     //    later sign-in from a laptop, can neither read nor change anything.
     set_sign_ups(&inner, admin, true).await;
-    let status = knock(&app, [192, 0, 2, 13], "GET", "/api/sign-up/status", None, None).await;
+    let status = knock(
+        &app,
+        [192, 0, 2, 13],
+        "GET",
+        "/api/sign-up/status",
+        None,
+        None,
+    )
+    .await;
     assert_eq!(status.body, json!({ "open": true }));
     let email = format!("door-on-{}@example.test", Uuid::new_v4());
-    let joined = knock(&app, phone, "POST", "/api/auth/sign-up/email", None, Some(person("Phone Person", &email))).await;
-    assert_eq!(joined.status, 200, "sign-up from a phone refused: {}", joined.body);
+    let joined = knock(
+        &app,
+        phone,
+        "POST",
+        "/api/auth/sign-up/email",
+        None,
+        Some(person("Phone Person", &email)),
+    )
+    .await;
+    assert_eq!(
+        joined.status, 200,
+        "sign-up from a phone refused: {}",
+        joined.body
+    );
     let (id, state, is_admin): (Uuid, String, bool) = root
-        .query_one("SELECT id, status, is_instance_admin FROM app.users WHERE email = $1", &[&email])
+        .query_one(
+            "SELECT id, status, is_instance_admin FROM app.users WHERE email = $1",
+            &[&email],
+        )
         .await
         .map(|r| (r.get(0), r.get(1), r.get(2)))
         .unwrap();
-    assert_eq!((state.as_str(), is_admin), ("pending", false), "a new account did not wait");
+    assert_eq!(
+        (state.as_str(), is_admin),
+        ("pending", false),
+        "a new account did not wait"
+    );
     let signup_cookie = joined.cookie.expect("sign-up sets a session cookie");
     assert_waiting(&app, phone, &signup_cookie, "sign-up session").await;
     let page = knock(&app, phone, "GET", "/today", Some(&signup_cookie), None).await;
     assert_eq!(page.status, 303, "a waiting account opened a page");
-    let signed_in = knock(&app, laptop, "POST", "/api/auth/sign-in/email", None, Some(json!({ "email": email, "password": PASSWORD }))).await;
+    let signed_in = knock(
+        &app,
+        laptop,
+        "POST",
+        "/api/auth/sign-in/email",
+        None,
+        Some(json!({ "email": email, "password": PASSWORD })),
+    )
+    .await;
     assert_eq!(signed_in.status, 200, "{}", signed_in.body);
     let laptop_cookie = signed_in.cookie.expect("sign-in sets a session cookie");
     assert_waiting(&app, laptop, &laptop_cookie, "sign-in session").await;
 
     // 3. Approval lets the same session in.
-    let (status, _) = call(&inner, Some(admin), "POST", &format!("/api/admin/users/{id}/approve"), None).await;
+    let (status, _) = call(
+        &inner,
+        Some(admin),
+        "POST",
+        &format!("/api/admin/users/{id}/approve"),
+        None,
+    )
+    .await;
     assert_eq!(status, 200);
     let me = knock(&app, laptop, "GET", "/api/me", Some(&laptop_cookie), None).await;
-    assert_eq!(me.status, 200, "an approved account was still held: {}", me.body);
+    assert_eq!(
+        me.status, 200,
+        "an approved account was still held: {}",
+        me.body
+    );
 
     // 4. A rejected account cannot sign in, and the session it already held is dead.
     let email = format!("door-reject-{}@example.test", Uuid::new_v4());
-    let joined = knock(&app, [192, 0, 2, 31], "POST", "/api/auth/sign-up/email", None, Some(person("Rejected", &email))).await;
+    let joined = knock(
+        &app,
+        [192, 0, 2, 31],
+        "POST",
+        "/api/auth/sign-up/email",
+        None,
+        Some(person("Rejected", &email)),
+    )
+    .await;
     assert_eq!(joined.status, 200, "{}", joined.body);
     let held = joined.cookie.expect("sign-up sets a session cookie");
     let rejected: Uuid = root
@@ -644,17 +800,51 @@ async fn people_and_devices_open_sign_ups_wait_for_approval() {
         .await
         .unwrap()
         .get(0);
-    let (status, _) = call(&inner, Some(admin), "POST", &format!("/api/admin/users/{rejected}/reject"), None).await;
+    let (status, _) = call(
+        &inner,
+        Some(admin),
+        "POST",
+        &format!("/api/admin/users/{rejected}/reject"),
+        None,
+    )
+    .await;
     assert_eq!(status, 200);
-    let again = knock(&app, [192, 0, 2, 32], "POST", "/api/auth/sign-in/email", None, Some(json!({ "email": email, "password": PASSWORD }))).await;
-    assert_eq!(again.status, 401, "a rejected account signed in: {}", again.body);
+    let again = knock(
+        &app,
+        [192, 0, 2, 32],
+        "POST",
+        "/api/auth/sign-in/email",
+        None,
+        Some(json!({ "email": email, "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(
+        again.status, 401,
+        "a rejected account signed in: {}",
+        again.body
+    );
     let me = knock(&app, [192, 0, 2, 33], "GET", "/api/me", Some(&held), None).await;
-    assert_eq!(me.status, 401, "a rejected account's session still works: {}", me.body);
+    assert_eq!(
+        me.status, 401,
+        "a rejected account's session still works: {}",
+        me.body
+    );
 
     // 5. Turning the switch off closes the door again.
     set_sign_ups(&inner, admin, false).await;
     let email = format!("door-closed-{}@example.test", Uuid::new_v4());
-    let closed = knock(&app, [192, 0, 2, 41], "POST", "/api/auth/sign-up/email", None, Some(person("Closed", &email))).await;
-    assert_eq!((closed.status, closed.body["code"].as_str()), (403, Some("setup_is_local_only")));
+    let closed = knock(
+        &app,
+        [192, 0, 2, 41],
+        "POST",
+        "/api/auth/sign-up/email",
+        None,
+        Some(person("Closed", &email)),
+    )
+    .await;
+    assert_eq!(
+        (closed.status, closed.body["code"].as_str()),
+        (403, Some("setup_is_local_only"))
+    );
     assert_eq!(count_email(&root, &email).await, 0);
 }

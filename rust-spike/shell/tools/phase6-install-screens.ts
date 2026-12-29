@@ -231,11 +231,11 @@ try {
     try {
       await approve(page, width, "success");
       await waitFor(join(instance, "installer-waiting"), 30_000);
-      await expect(page.getByText("Queued…", { exact: true })).toBeVisible();
+      await expect(page.getByText("Queued", { exact: true })).toBeVisible();
       const before = await operation(page);
       assert.equal(before.stage, "queued");
       await page.reload();
-      await expect(page.getByText("Queued…", { exact: true })).toBeVisible();
+      await expect(page.getByText("Queued", { exact: true })).toBeVisible();
       assert.equal((await operation(page)).id, before.id, "reload reads same host operation");
       await page.screenshot({ path: join(out, `${width}-reload.png`) });
     } finally {
@@ -269,7 +269,7 @@ try {
       page.getByRole("heading", { name: "This package changed. Review it again.", exact: true })
     ).toBeVisible();
     assert.equal((await operation(page)).stage, "failed");
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByRole("dialog")).toContainText("1.1.0");
     const fresh = await operation(page);
     assert.notEqual(fresh.id, old.id);
@@ -300,7 +300,7 @@ try {
     } finally {
       writeFileSync(file, bytes);
     }
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     assert.notEqual((await operation(page)).id, download.id);
     // Keep the signed offer intact but alter the actual package on disk after consent.
@@ -317,7 +317,7 @@ try {
     } finally {
       writeFileSync(file, bytes);
     }
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await approve(page, width, "download");
     await success(page, width, "download");
@@ -349,7 +349,7 @@ try {
       );
     await page.screenshot({ path: join(out, `${width}-sql-failure.png`) });
     await command("sql-repair", width);
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await approve(page, width, "sql");
     await success(page, width, "sql");

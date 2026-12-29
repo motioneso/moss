@@ -12,8 +12,7 @@ try {
 } catch {
   startup?.setAttribute("role", "alert");
   if (startup) {
-    startup.querySelector(".jds-empty__title").textContent = "Connectors could not start";
-    startup.querySelector(".jds-empty__sub").textContent =
-      "Use Reload page above to try again. Nothing has been changed.";
+    startup.querySelector(".jds-empty__title").textContent = "Connections could not be loaded";
+    startup.querySelector(".jds-empty__sub").textContent = "Reload the page to try again";
   }
 }

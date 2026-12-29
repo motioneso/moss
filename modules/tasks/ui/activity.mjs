@@ -1,7 +1,7 @@
 /* global document */
 // Activity reads fail independently of tags and subtasks. Only acknowledged posts
 // clear the draft; a failed refresh retries the read without repeating the write.
-export function taskActivity({ api, run, bindForm, saved, focus, text }) {
+export function taskActivity({ api, run, bindForm, saved, focus, text, when }) {
   const $ = (id) => document.getElementById(id);
   const show = (id, visible) => {
     $(id).hidden = !visible;
@@ -22,13 +22,16 @@ export function taskActivity({ api, run, bindForm, saved, focus, text }) {
       const result = await api("GET", `/tasks/${taskId}/activity`);
       const entries = result.activity.filter((item) => item.activityType === "comment");
       $("activity").replaceChildren(
-        ...entries.map((item) =>
-          text(
-            "li",
-            `${item.body ?? item.activityType} · ${item.createdAt.slice(0, 16).replace("T", " ")} UTC`,
-            "tasks-comment-text"
-          )
-        )
+        ...entries.map((item) => {
+          const row = text("li", "");
+          const main = text("div", "", "jds-rows__main");
+          main.append(
+            text("span", item.body ?? item.activityType, "tasks-comment-text"),
+            text("span", when(item.createdAt), "jds-rows__detail")
+          );
+          row.append(main);
+          return row;
+        })
       );
       show("activity-error", false);
       show("activity-empty", entries.length === 0);

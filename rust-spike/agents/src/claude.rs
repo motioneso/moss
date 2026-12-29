@@ -191,16 +191,14 @@ impl ClaudeSession {
                     let mut unnamed_seen = 0usize;
                     for block in v["message"]["content"].as_array().into_iter().flatten() {
                         match block["type"].as_str() {
-                            Some("text") => {
-                                if !streamed_text {
-                                    let t = block["text"].as_str().unwrap_or_default();
-                                    if !t.is_empty() {
-                                        streamed_text = true;
-                                        events(AgentEvent::Text {
-                                            delta: t.to_string(),
-                                        });
-                                        text_out.push_str(t);
-                                    }
+                            Some("text") if !streamed_text => {
+                                let t = block["text"].as_str().unwrap_or_default();
+                                if !t.is_empty() {
+                                    streamed_text = true;
+                                    events(AgentEvent::Text {
+                                        delta: t.to_string(),
+                                    });
+                                    text_out.push_str(t);
                                 }
                             }
                             Some("tool_use") => {
@@ -280,6 +278,7 @@ impl ClaudeSession {
                 title: req["tool_name"].as_str().unwrap_or_default().into(),
                 paths: crate::policy::paths_in(&input),
                 raw_input: input.clone(),
+                deletes: false,
             };
             match (self.approver)(ask).await {
                 Answer::Allow => json!({"behavior": "allow", "updatedInput": input}),

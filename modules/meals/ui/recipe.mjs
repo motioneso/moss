@@ -1,8 +1,19 @@
 import { noticeFor } from "./api.mjs";
-import { esc, failureText } from "./format.mjs";
-import { btn, caption, empty, masthead, sectionHead } from "./kit.mjs";
+import { esc, failureText, plural, titleCase } from "./format.mjs";
+import {
+  badge,
+  btn,
+  caption,
+  empty,
+  heart,
+  iconBtn,
+  loading,
+  masthead,
+  sectionHead,
+  star,
+  subBar
+} from "./kit.mjs";
 
-const back = '<a class="mls-back" href="#" data-act="back">Back to the plan</a>';
 const num = (value) => (Number.isInteger(value) ? String(value) : value.toFixed(1));
 const quantity = (value) => (value === null ? "none" : num(value));
 
@@ -122,80 +133,72 @@ export function recipeScreen(ctx) {
     }
   };
 
-  function cooking(recipe) {
-    const meal = recipe.meal;
-    const cooked = meal.cookedAt !== null;
+  function servings(recipe) {
+    const { meal } = recipe;
+    const off = s.busy || meal.cookedAt !== null;
     const base = recipe.baseServings ?? meal.servings;
-    const shown = meal.servings;
-    const busy = s.busy;
-    return `<section class="mls-cook">${sectionHead("Cooking", { number: "03", rule: true })}<div class="mls-cook__row"><span class="mls-cook__who">Servings</span>${btn(
-      "-",
-      "servings-down",
-      {
-        variant: "secondary",
-        sm: true,
-        disabled: busy || cooked || shown <= 0.5,
-        data: 'aria-label="Fewer servings"'
-      }
-    )}<span class="mls-num" role="status">${num(shown)}</span>${btn("+", "servings-up", {
-      variant: "secondary",
-      sm: true,
-      disabled: busy || cooked || shown >= 24,
-      data: 'aria-label="More servings"'
-    })}${
+    const reset =
       recipe.servingsOverride !== null
         ? btn(`Reset to ${num(base)}`, "servings-reset", {
             variant: "quiet",
             sm: true,
-            disabled: busy || cooked
+            disabled: off
           })
-        : ""
-    }</div><div class="mls-cook__row">${
-      cooked
-        ? '<span class="jds-caption" role="status">Cooked</span>'
-        : btn("Mark cooked", "cooked", { disabled: busy })
-    }</div>${meal.eaters
-      .map(
-        (eater) =>
-          `<div class="mls-cook__row"><span class="mls-cook__who">${esc(eater.name)}</span><div class="mls-stars" role="group" aria-label="${esc(`Rating for ${eater.name}`)}">${[
-            1, 2, 3, 4, 5
-          ]
-            .map((stars) =>
-              btn(String(stars), "rate", {
-                variant: eater.rating === stars ? "primary" : "secondary",
-                sm: true,
-                disabled: busy,
-                data: `aria-pressed="${eater.rating === stars}" aria-label="${stars} ${stars === 1 ? "star" : "stars"} for ${esc(eater.name)}" data-member="${esc(eater.memberId)}" data-current="${eater.rating ?? ""}" data-stars="${stars}"`
-              })
-            )
-            .join("")}</div>${btn(eater.favourite ? "Favourite" : "Make favourite", "favourite", {
-            variant: eater.favourite ? "primary" : "secondary",
-            sm: true,
-            disabled: busy || recipe.recipeId === null,
-            data: `aria-pressed="${eater.favourite}" data-member="${esc(eater.memberId)}" data-on="${eater.favourite}"`
-          })}</div>`
+        : "";
+    return `${reset}<span class="mls-servings">${btn("-", "servings-down", {
+      variant: "secondary",
+      sm: true,
+      disabled: off || meal.servings <= 0.5,
+      data: 'aria-label="Fewer servings"'
+    })}<span class="mls-num" role="status">Serves ${num(meal.servings)}</span>${btn(
+      "+",
+      "servings-up",
+      {
+        variant: "secondary",
+        sm: true,
+        disabled: off || meal.servings >= 24,
+        data: 'aria-label="More servings"'
+      }
+    )}</span>`;
+  }
+
+  function person(recipe, eater) {
+    const stars = [1, 2, 3, 4, 5]
+      .map((n) =>
+        iconBtn(star((eater.rating ?? 0) >= n), "rate", {
+          name: `${n} ${n === 1 ? "star" : "stars"} for ${eater.name}`,
+          pressed: eater.rating === n,
+          disabled: s.busy,
+          data: `data-member="${esc(eater.memberId)}" data-current="${eater.rating ?? ""}" data-stars="${n}"`
+        })
       )
-      .join("")}${s.failed ? caption(esc(s.failed), ' role="alert"') : ""}${
-      s.toast
-        ? `<div class="jds-toast mls-toast" role="status"><div class="jds-toast__body"><div class="jds-toast__title">${esc(s.toast.text)}</div></div>${
-            s.toast.logOffer
-              ? btn("Log my portion", "log-portion", { variant: "quiet", sm: true })
-              : ""
-          }${s.toast.undo ? btn("Undo", "undo", { variant: "quiet", sm: true }) : ""}</div><div class="mls-toast-room"></div>`
-        : ""
-    }</section>`;
+      .join("");
+    const favourite = iconBtn(heart(eater.favourite), "favourite", {
+      name: `Favorite for ${eater.name}`,
+      pressed: eater.favourite,
+      disabled: s.busy || recipe.recipeId === null,
+      data: `data-member="${esc(eater.memberId)}" data-on="${eater.favourite}"`
+    });
+    return `<li><span class="jds-rows__main"><span class="jds-rows__title">${esc(eater.name)}</span></span><span class="mls-rate" role="group" aria-label="${esc(`Rating for ${eater.name}`)}">${stars}</span>${favourite}</li>`;
+  }
+
+  function toast() {
+    if (!s.toast) return "";
+    return `<div class="jds-toast mls-toast" role="status"><div class="jds-toast__body"><div class="jds-toast__title">${esc(s.toast.text)}</div></div>${
+      s.toast.logOffer ? btn("Log my portion", "log-portion", { variant: "quiet", sm: true }) : ""
+    }${s.toast.undo ? btn("Undo", "undo", { variant: "quiet", sm: true }) : ""}</div>`;
   }
 
   function render() {
     if (s.kind === "loading")
-      return `<div class="mls-stack">${back}${caption("Loading the recipe", ' role="status"')}</div>`;
+      return `<div class="mls-stack">${subBar()}${loading("Loading the recipe")}</div>`;
     if (s.kind === "error") {
-      return `<div class="mls-stack">${back}${empty("Couldn't load this recipe", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
+      return `<div class="mls-stack">${subBar()}${empty("This recipe could not be loaded", "", btn("Try again", "retry-load", { variant: "secondary" }))}</div>`;
     }
     const recipe = s.recipe;
     const meal = recipe.meal;
     if (meal.status !== "ready") {
-      return `<div class="mls-stack">${back}${empty(
+      return `<div class="mls-stack">${subBar()}${empty(
         meal.status === "failed"
           ? "This meal could not be written"
           : "Moss is still writing this meal",
@@ -203,19 +206,13 @@ export function recipeScreen(ctx) {
       )}</div>`;
     }
     const eaters = meal.eaters.map((e) => e.name).join(" and ");
-    const lede = [
-      meal.cookMinutes !== null ? `${meal.cookMinutes} min` : null,
-      `For ${eaters}`,
-      `Serves ${num(meal.servings)}`
-    ]
-      .filter((part) => part !== null)
-      .join(" · ");
+    const lede = `${meal.cookMinutes !== null ? `${meal.cookMinutes} minutes, for ` : "For "}${eaters}`;
     const missing = recipe.ingredients.filter((line) => line.missing);
     const note =
       missing.length > 0
         ? caption(`Still to buy: ${esc(missing.map((l) => l.name).join(", "))}`, ' role="status"')
         : meal.quickMaxMinutes !== null
-          ? caption("Nothing still to buy. Everything is on hand.", ' role="status"')
+          ? caption("Everything is on hand", ' role="status"')
           : "";
     const lines = recipe.ingredients
       .map(
@@ -230,14 +227,20 @@ export function recipeScreen(ctx) {
     const steps = recipe.steps
       .map(
         (step, index) =>
-          `<li class="mls-step"><span class="mls-num jds-caption">${String(index + 1).padStart(2, "0")}</span><span>${esc(step)}</span></li>`
+          `<li class="mls-step"><span class="mls-num mls-step__n">${index + 1}</span><span>${esc(step)}</span></li>`
       )
       .join("");
-    return `<div class="mls-stack">${back}${masthead({
-      eyebrow: esc(meal.slotName.toUpperCase()),
+    const done =
+      meal.cookedAt !== null
+        ? badge("Cooked", { tone: "forest" })
+        : btn("Mark cooked", "cooked", { disabled: s.busy });
+    return `<div class="mls-stack">${subBar(done)}${masthead({
+      eyebrow: esc(titleCase(meal.slotName)),
       title: esc(meal.title ?? meal.plainText ?? "Meal"),
       lede: esc(lede)
-    })}<div class="mls-grid"><section class="mls-stack">${sectionHead("Ingredients", { number: "01", rule: true })}${note}<ul class="mls-ingredients">${lines}</ul></section><section class="mls-stack">${sectionHead("Method", { number: "02", rule: true, meta: `${recipe.steps.length} steps` })}<ol class="mls-steps">${steps}</ol></section></div>${cooking(recipe)}</div>`;
+    })}${s.failed ? caption(esc(s.failed), ' role="alert"') : ""}<div class="mls-recipe"><section class="mls-block">${sectionHead("Ingredients", { actions: servings(recipe) })}${note}<ul class="mls-ingredients">${lines}</ul></section><section class="mls-block">${sectionHead("Method", { meta: plural(recipe.steps.length, "step") })}<ol class="mls-steps">${steps}</ol></section></div><section>${sectionHead("Ratings")}<ul class="jds-rows">${meal.eaters
+      .map((eater) => person(recipe, eater))
+      .join("")}</ul></section>${toast()}</div>`;
   }
 
   return {

@@ -2,7 +2,7 @@
 import { moduleClient } from "./guest-bridge.mjs";
 import { mealsApi, noticeFor } from "./api.mjs";
 import { esc } from "./format.mjs";
-import { btn, caption, empty, sectionHead } from "./kit.mjs";
+import { btn, caption, empty, loading, segmented, select } from "./kit.mjs";
 
 const client = moduleClient();
 const api = mealsApi(client);
@@ -14,49 +14,50 @@ const UNITS = [
 ];
 
 const PANTRY = [
-  ["ignore", "Ignore the Pantry", "Plan freely and buy everything."],
-  ["prefer", "Prefer what's on hand", "Use what you have first."],
-  ["only", "Only what's on hand", "A clear-out week. Buy nothing new."]
+  ["ignore", "Ignore the Pantry"],
+  ["prefer", "Prefer what's on hand"],
+  ["only", "Only what's on hand"]
 ];
 
 let state = { kind: "loading" };
 let saving = false;
 let failed = null;
 
-const masthead =
-  '<header class="jds-masthead jds-masthead--compact"><div class="jds-masthead__row"><div class="jds-masthead__main"><h1 class="jds-masthead__title"><span>Settings</span></h1></div></div></header>';
-
-function units(value) {
-  return `<div class="jds-segmented" role="group" aria-label="Units">${UNITS.map(
-    ([v, text]) =>
-      `<button type="button" class="jds-segmented__opt" aria-pressed="${v === value}" data-act="units" data-value="${v}"${saving ? " disabled" : ""}>${text}</button>`
-  ).join("")}</div>`;
-}
-
-function pantry(value) {
-  return `<div class="jds-radio-cards" role="radiogroup" aria-label="Pantry mode for new plans"${saving ? ' aria-disabled="true"' : ""}>${PANTRY.map(
-    ([v, label, text]) =>
-      `<label class="jds-radio-card"><input type="radio" name="meals-pantry-mode" value="${v}" data-act="pantry"${value === v ? " checked" : ""}${saving ? " disabled" : ""}><span class="jds-radio-card__label">${esc(label)}</span><span class="jds-radio-card__description">${esc(text)}</span></label>`
-  ).join("")}</div>`;
+function row(title, control, stack = false) {
+  return `<div class="jds-setting${stack ? " jds-setting--stack" : ""}"><span class="jds-setting__label">${title}</span><div class="jds-setting__control">${control}</div></div>`;
 }
 
 function body() {
-  if (state.kind === "loading") return caption("Loading settings", ' role="status"');
+  if (state.kind === "loading") return loading("Loading settings");
   if (state.kind === "error") {
-    return empty("Couldn't load settings", "", btn("Try again", "retry", { variant: "secondary" }));
+    return empty(
+      "Settings could not be loaded",
+      "",
+      btn("Try again", "retry", { variant: "secondary" })
+    );
   }
   const k = state.kitchen;
-  return `${failed ? caption(esc(failed), ' role="alert"') : ""}<section class="mls-stack mls-stack--tight">${sectionHead("Units", { rule: true })}${units(k.unitsSystem)}</section><section class="mls-stack mls-stack--tight">${sectionHead("Pantry mode for new plans", { rule: true })}${pantry(k.defaultPantryMode)}</section>`;
+  return `${failed ? caption(esc(failed), ' role="alert"') : ""}<section class="jds-setting-section"><h2 class="jds-setting-section__title">Kitchen</h2>${row(
+    "Units",
+    segmented("Units", UNITS, k.unitsSystem, { act: "units", disabled: saving })
+  )}${row(
+    "Pantry in new plans",
+    select("pantry-mode", PANTRY, k.defaultPantryMode, {
+      label: "Pantry in new plans",
+      disabled: saving
+    }),
+    true
+  )}</section>`;
 }
 
 function draw() {
-  root.innerHTML = `<div class="mls-stack">${masthead}${body()}</div>`;
+  root.innerHTML = `<div class="mls-stack">${body()}</div>`;
   void client.resize(document.documentElement.scrollHeight).catch(() => {});
 }
 
 async function load() {
   try {
-    const kitchen = await api.read("meals.kitchen.get", {});
+    const kitchen = await api.read("meals.kitchen.get");
     state = { kind: "ready", kitchen };
   } catch {
     state = { kind: "error" };
@@ -82,12 +83,12 @@ root.addEventListener("click", (event) => {
     state = { kind: "loading" };
     draw();
     void load();
-  } else if (el.dataset.act === "units") void save({ unitsSystem: el.dataset.value });
+  } else if (el.dataset.act === "units") void save({ unitsSystem: el.dataset.to });
 });
 
 root.addEventListener("change", (event) => {
   const el = event.target;
-  if (el.dataset?.act === "pantry") void save({ defaultPantryMode: el.value });
+  if (el.id === "pantry-mode") void save({ defaultPantryMode: el.value });
 });
 
 draw();

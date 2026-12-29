@@ -1,11 +1,12 @@
 import { h, button, clear } from "./dom.mjs";
-import { chevron, note, sectionHead, disclosure } from "./settings-ui.mjs";
+import { LEAGUE_LOGOS } from "./competitions.mjs";
+import { crest } from "./parts.mjs";
+import { chevron, disclosure, errorHint, hint, loading, settingSection } from "./settings-ui.mjs";
 import {
   followControlState,
   followFor,
   groupByConfederation,
   indexFollows,
-  initials,
   leagueMatches,
   searchLeagueRows,
   wholeLeagueFollow
@@ -13,24 +14,14 @@ import {
 
 const SEARCH_DELAY_MS = 250;
 
-function crest(name, shortName, crestUrl) {
-  const fallback = () => h("span", { class: "sp-pickcrest" }, initials(name, shortName));
-  if (!crestUrl) return fallback();
-  const img = h("img", { src: crestUrl, alt: "", width: 22, height: 22 });
-  const wrap = h("span", { class: "sp-pickcrest" }, img);
-  img.addEventListener("error", () => wrap.replaceChildren(initials(name, shortName)));
-  return wrap;
-}
-
-function retryNote(text, onRetry) {
-  return note(text, " ", button("Retry", { variant: "secondary", size: "sm", onClick: onRetry }));
-}
+const retryHint = (text, onRetry) =>
+  errorHint(text, " ", button("Try again", { variant: "link", onClick: onRetry }));
 
 /**
  * The Following block of the settings screen: followed chips, team and league search, and the
  * browse list grouped by confederation. `store` holds the shared catalog, follows and rosters.
  */
-export function mountFollows({ api, store }) {
+export function mountFollows({ api, store, onPaint = () => {} }) {
   let action = null;
   let query = "";
   let debounced = "";
@@ -42,14 +33,13 @@ export function mountFollows({ api, store }) {
   let searchRun = 0;
   let expandRun = 0;
 
-  const root = h("div", {});
   const summary = h("div", {});
   const results = h("div", {});
   const input = h("input", {
     type: "search",
     class: "jds-input",
     "aria-label": "Find a team or league",
-    placeholder: "Find a team or league…"
+    placeholder: "Find a team or league"
   });
 
   const pending = (competitionKey, teamKey, source) =>
@@ -71,7 +61,7 @@ export function mountFollows({ api, store }) {
     }
     return h(
       "span",
-      { class: "sp-action-error", role: "alert" },
+      { class: "jds-hint jds-hint--error", role: "alert" },
       `Couldn’t ${action.direction === "follow" ? "follow" : "unfollow"} ${action.label}. Try again.`
     );
   }
@@ -102,65 +92,57 @@ export function mountFollows({ api, store }) {
       ) !== undefined;
     const busy = pending(team.competitionKey, team.teamKey, "picker");
     const state = followControlState("team", team.name, active, busy);
-    const control = button(
-      [
-        h(
-          "span",
-          { class: "sp-team__top" },
-          crest(team.name, team.shortName, team.crestUrl),
-          h("span", { class: "sp-team__name" }, team.shortName || team.name)
-        ),
-        state.visible ? h("span", { class: "sp-team__state" }, state.visible) : null
-      ],
-      {
-        variant: "chip",
-        class: `jds-btn--block${active ? " jds-btn--active" : ""}`,
-        "aria-pressed": String(active),
-        "aria-label": state.ariaLabel,
-        disabled: busy !== null,
-        onClick: () =>
-          toggle(team.competitionKey, team.teamKey, team.name, "picker", team.sourceTeamId)
-      }
-    );
     return h(
-      "span",
-      { class: "sp-action-target" },
-      control,
+      "li",
+      {},
+      h(
+        "button",
+        {
+          type: "button",
+          class: "jds-teampick",
+          "aria-pressed": String(active),
+          "aria-label": state.ariaLabel,
+          disabled: busy !== null,
+          onClick: () =>
+            toggle(team.competitionKey, team.teamKey, team.name, "picker", team.sourceTeamId)
+        },
+        crest({ name: team.name, shortName: team.shortName, crestUrl: team.crestUrl }),
+        h("span", { class: "jds-teampick__name" }, team.shortName || team.name),
+        state.visible ? h("span", { class: "jds-teampick__state" }, state.visible) : null
+      ),
       actionError(team.competitionKey, team.teamKey, "picker")
     );
   }
 
-  function leagueButton(competition, wide, full) {
+  const teamList = (teams) => h("ul", { class: "sp-teampicks" }, teams.map(teamTile));
+
+  function leagueButton(competition) {
     const active = wholeLeagueFollow(indexFollows(store.follows), competition.competitionKey);
     const busy = pending(competition.competitionKey, null, "picker");
     const state = followControlState("league", competition.label, active !== undefined, busy);
-    const visible = full
-      ? state.visible
-      : busy !== null
-        ? state.visible
-        : active
-          ? "Following all"
-          : "Follow all";
     return h(
       "span",
-      { class: `sp-action-target${wide ? " sp-action-target--wide" : ""}` },
-      button(h("span", {}, visible), {
+      { class: "jds-rows__actions" },
+      actionError(competition.competitionKey, null, "picker"),
+      button(busy !== null ? state.visible : active ? "Following all" : "Follow all", {
         variant: "chip",
         class: active ? "jds-btn--active" : "",
         "aria-pressed": String(active !== undefined),
         "aria-label": state.ariaLabel,
         disabled: busy !== null,
         onClick: () => toggle(competition.competitionKey, null, competition.label, "picker")
-      }),
-      actionError(competition.competitionKey, null, "picker")
+      })
     );
   }
 
   function paintSummary() {
     clear(summary);
-    if (store.follows.length === 0) return;
+    if (store.follows.length === 0) {
+      summary.append(hint("No teams or leagues yet"));
+      return;
+    }
     const chips = h("div", {
-      class: "sp-summary",
+      class: "jds-chiprow",
       role: "list",
       "aria-label": "Followed teams and leagues"
     });
@@ -191,9 +173,14 @@ export function mountFollows({ api, store }) {
       chips.append(
         h(
           "span",
-          { class: "sp-chip", role: "listitem" },
-          crest(name, whole ? null : team?.shortName, whole ? null : team?.crestUrl),
-          h("span", { class: "sp-chip__lbl" }, label),
+          { class: "jds-followchip", role: "listitem" },
+          crest({
+            name,
+            shortName: whole ? null : team?.shortName,
+            crestUrl: whole ? LEAGUE_LOGOS[follow.competitionKey] : team?.crestUrl,
+            size: "xs"
+          }),
+          h("span", { class: "jds-followchip__name" }, label),
           h(
             "button",
             {
@@ -211,127 +198,116 @@ export function mountFollows({ api, store }) {
       );
     }
     summary.append(chips);
+    onPaint(summary);
   }
 
+  const leagueGroup = (label, control, teams) =>
+    h(
+      "div",
+      { class: "sp-pickgroup" },
+      h(
+        "div",
+        { class: "sp-pickgroup__head" },
+        h("h3", { class: "jds-leaguename" }, label),
+        control
+      ),
+      teams.length > 0 ? teamList(teams) : null
+    );
+
   function renderSearch() {
-    const out = [];
-    if (search.state === "error") {
-      out.push(retryNote("Couldn’t search right now.", runSearch));
-      return out;
-    }
-    if (search.state === "loading") return [note("Searching…")];
+    if (search.state === "error") return [retryHint("Search did not work.", runSearch)];
+    if (search.state === "loading") return [loading("Searching")];
     const leagues = searchLeagueRows(debounced, search.teams, store.competitions);
-    if (search.teams.length === 0 && leagues.length === 0) {
-      out.push(
+    if (search.teams.length === 0 && leagues.length === 0)
+      return [
         search.partial
-          ? note("No matches yet — still covering more leagues. Try again in a moment.")
-          : note("No teams or leagues match your search.")
-      );
-      return out;
-    }
+          ? retryHint("No matches yet. Some leagues are still loading.", runSearch)
+          : hint("No matches")
+      ];
     const byLeague = new Map();
-    for (const team of search.teams) {
-      const list = byLeague.get(team.competitionKey) ?? [];
-      list.push(team);
-      byLeague.set(team.competitionKey, list);
-    }
-    const grouped = new Set(leagues.map((c) => c.competitionKey));
-    const unknown = [
-      ...new Set(
-        search.teams.filter((t) => !grouped.has(t.competitionKey)).map((t) => t.competitionKey)
-      )
-    ];
+    for (const team of search.teams)
+      byLeague.set(team.competitionKey, [...(byLeague.get(team.competitionKey) ?? []), team]);
     const matched = new Set(
       leagueMatches(debounced, store.competitions).map((c) => c.competitionKey)
     );
-    for (const competition of leagues) {
-      const teams = byLeague.get(competition.competitionKey) ?? [];
-      out.push(
-        h(
-          "div",
-          { class: "sp-search__group" },
-          matched.has(competition.competitionKey)
-            ? leagueButton(competition, true, true)
-            : h("div", { class: "jds-eyebrow sp-search__group-heading" }, competition.label),
-          teams.length > 0 ? h("div", { class: "sp-teamgrid" }, teams.map(teamTile)) : null
+    const known = new Set(leagues.map((c) => c.competitionKey));
+    return [
+      ...leagues.map((competition) =>
+        leagueGroup(
+          competition.label,
+          matched.has(competition.competitionKey) ? leagueButton(competition) : null,
+          byLeague.get(competition.competitionKey) ?? []
         )
-      );
-    }
-    for (const key of unknown) {
-      out.push(
-        h(
-          "div",
-          { class: "sp-search__group" },
-          h(
-            "div",
-            { class: "jds-eyebrow sp-search__group-heading" },
-            `Unrecognized league (${key})`
-          ),
-          h("div", { class: "sp-teamgrid" }, (byLeague.get(key) ?? []).map(teamTile))
-        )
-      );
-    }
-    if (search.partial) out.push(note("Still covering more leagues…"));
-    return out;
+      ),
+      ...[...byLeague]
+        .filter(([key]) => !known.has(key))
+        .map(([key, teams]) => leagueGroup(`Unrecognized league (${key})`, null, teams)),
+      ...(search.partial ? [hint("Some leagues are still loading.")] : [])
+    ];
+  }
+
+  function browseRow(competition) {
+    const open = expandedKey === competition.competitionKey;
+    const row = h(
+      "li",
+      {},
+      disclosure(
+        {
+          className: "jds-rows__main sp-openrow",
+          expanded: open,
+          onClick: () => expand(open ? null : competition.competitionKey)
+        },
+        chevron(open),
+        h("span", { class: "jds-rows__title" }, competition.label)
+      ),
+      leagueButton(competition)
+    );
+    if (!open) return [row];
+    const teams =
+      expanded.state === "loading"
+        ? loading("Loading teams")
+        : expanded.state === "degraded"
+          ? retryHint("Teams could not be loaded.", () => expand(expandedKey, true))
+          : teamList(expanded.teams);
+    return [row, h("li", { class: "sp-openrow__body" }, teams)];
   }
 
   function renderBrowse() {
-    const toggleBtn = disclosure(
+    const toggleBtn = button(
+      ["Browse leagues", h("span", { class: "jds-details__arrow", "aria-hidden": "true" })],
       {
-        className: "sp-browse-toggle",
-        expanded: browseOpen,
-        controls: "sp-browse-panel",
+        variant: "quiet",
+        size: "sm",
+        class: "sp-browse",
+        "aria-expanded": String(browseOpen),
+        "aria-controls": "sp-browse-panel",
         onClick: () => {
           browseOpen = !browseOpen;
           paintResults();
         }
-      },
-      chevron(browseOpen),
-      "Browse leagues"
+      }
     );
     if (!browseOpen) return [toggleBtn];
-    const panel = h("div", { id: "sp-browse-panel" });
-    for (const group of groupByConfederation(store.competitions)) {
-      const block = h("div", {}, h("div", { class: "sp-browse__conf" }, group.label));
-      for (const competition of group.competitions) {
-        const open = expandedKey === competition.competitionKey;
-        const row = h(
-          "div",
-          { class: "sp-browse__row" },
-          disclosure(
-            {
-              className: "sp-browse__league",
-              expanded: open,
-              onClick: () => expand(open ? null : competition.competitionKey)
-            },
-            chevron(open),
-            h("span", {}, competition.label)
-          ),
-          leagueButton(competition, false, false)
-        );
-        const holder = h("div", {}, row);
-        if (open) {
-          if (expanded.state === "loading") holder.append(note("Loading clubs…"));
-          else if (expanded.state === "degraded") {
-            holder.append(
-              retryNote("Couldn’t load this league’s clubs.", () => expand(expandedKey, true))
-            );
-          } else holder.append(h("div", { class: "sp-teamgrid" }, expanded.teams.map(teamTile)));
-        }
-        block.append(holder);
-      }
-      panel.append(block);
-    }
-    return [toggleBtn, panel];
+    return [
+      toggleBtn,
+      h(
+        "div",
+        { id: "sp-browse-panel" },
+        groupByConfederation(store.competitions).map((group) =>
+          h(
+            "div",
+            { class: "sp-pickgroup" },
+            h("h3", { class: "jds-leaguename" }, group.label),
+            h("ul", { class: "jds-rows jds-rows--inline" }, group.competitions.flatMap(browseRow))
+          )
+        )
+      )
+    ];
   }
 
   function paintResults() {
-    clear(results);
-    const trimmed = query.trim();
-    if (trimmed.length >= 2) results.append(...renderSearch());
-    else if (trimmed.length === 1)
-      results.append(note("Search above to find teams or leagues to follow."));
-    else results.append(...renderBrowse());
+    clear(results).append(...(query.trim().length >= 2 ? renderSearch() : renderBrowse()));
+    onPaint(results);
   }
 
   function paint() {
@@ -390,15 +366,10 @@ export function mountFollows({ api, store }) {
     }, SEARCH_DELAY_MS);
   });
 
-  root.append(
-    h(
-      "div",
-      { class: "sp-follow__head" },
-      sectionHead("Following"),
-      note("Follow competitions or teams to see them on your Sports page and in briefings.")
-    ),
+  const root = settingSection(
+    { title: "Following", id: "sp-following-title" },
     summary,
-    h("div", { class: "sp-search" }, h("div", { class: "jds-field" }, input)),
+    h("div", { class: "sp-find" }, input),
     results
   );
   paint();

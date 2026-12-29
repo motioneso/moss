@@ -11,7 +11,7 @@ use axum::Router;
 use moss_agents::approvals::{FamilyFacts, Risk, Tier, ToolFacts};
 use moss_agents::gateway::ToolDef;
 use moss_module_host::chat_tools::{ApprovalCardRecord, CardField};
-use moss_module_host::manifest::{RouteChatClass, RouteConsentGate, RouteContentOrigin};
+use moss_module_host::manifest::{RouteChatClass, RouteConsentGate};
 use regex::Regex;
 use safety_core::access::AccessContext;
 use safety_core::act_as::{GrantClaim, InternalFrontDoorMark, ACT_AS_HEADER, DEFAULT_GRANT_TTL};
@@ -53,7 +53,9 @@ pub struct ParsedCall {
 
 #[derive(Clone, Debug)]
 pub struct CallActionOutcome {
+    #[cfg(test)]
     pub status: u16,
+    #[cfg(test)]
     pub ok: bool,
     pub cleaned_json: Value,
 }
@@ -139,20 +141,36 @@ pub fn tool_defs() -> Vec<ToolDef> {
     ]
 }
 
+/// The destructive routes "Ask before deleting" covers. Any other one, such as changing a role
+/// or restoring a backup, always asks.
+fn is_delete(entry: &CatalogEntry) -> bool {
+    // Forgetting the legacy network record reads as a change to network access, so it asks.
+    (entry.method == axum::http::Method::DELETE && entry.pattern != "/api/network/legacy")
+        || entry.pattern == "/api/m/finance/finance/targets/remove"
+}
+
 pub fn facts_for_entry(entry: &CatalogEntry) -> ToolFacts {
+    // A delete or send asks by its class, which the person's switch decides. With the switch
+    // off it runs like any other change. `confirm_under_yolo` keeps asking whatever it says.
+    let changes = |risk, confirm_under_yolo| ToolFacts {
+        risk,
+        is_external: false,
+        execution_auto: true,
+        confirm_under_yolo,
+        switch: None,
+        family: Some(Some(FamilyFacts {
+            default_tier: Tier::TrustedAuto,
+            allowed_tiers: vec![Tier::TrustedAuto, Tier::AlwaysConfirm],
+            stored_tier: None,
+        })),
+    };
     if entry.outbound {
-        return ToolFacts {
-            risk: Risk::Outbound,
-            is_external: true,
-            execution_auto: false,
-            confirm_under_yolo: true,
-            switch: None,
-            family: Some(Some(FamilyFacts {
-                default_tier: Tier::AlwaysConfirm,
-                allowed_tiers: vec![Tier::AlwaysConfirm],
-                stored_tier: None,
-            })),
-        };
+        // A route that both deletes and sends is not covered by the send switch alone.
+        let also_more = matches!(
+            entry.class,
+            RouteChatClass::Destructive | RouteChatClass::Blocked
+        );
+        return changes(Risk::Outbound, also_more);
     }
     match entry.class {
         RouteChatClass::Read => ToolFacts {
@@ -167,19 +185,9 @@ pub fn facts_for_entry(entry: &CatalogEntry) -> ToolFacts {
                 stored_tier: None,
             })),
         },
-        RouteChatClass::Write => ToolFacts {
-            risk: Risk::Write,
-            is_external: false,
-            execution_auto: true,
-            confirm_under_yolo: false,
-            switch: None,
-            family: Some(Some(FamilyFacts {
-                default_tier: Tier::TrustedAuto,
-                allowed_tiers: vec![Tier::TrustedAuto, Tier::AlwaysConfirm],
-                stored_tier: None,
-            })),
-        },
-        RouteChatClass::Destructive | RouteChatClass::Blocked => ToolFacts {
+        RouteChatClass::Write => changes(Risk::Write, false),
+        RouteChatClass::Destructive => changes(Risk::Destructive, !is_delete(entry)),
+        RouteChatClass::Blocked => ToolFacts {
             risk: Risk::Destructive,
             is_external: false,
             execution_auto: false,
@@ -506,7 +514,11 @@ pub async fn preflight_call(
 
     if let RouteOwner::Module(mod_id) = &entry.owner {
         let has_host = caller.modules.lock().ok().is_some_and(|g| g.is_some());
-        if has_host && !enabled_modules_for_actor(caller, actor).await.contains(mod_id) {
+        if has_host
+            && !enabled_modules_for_actor(caller, actor)
+                .await
+                .contains(mod_id)
+        {
             return Err(json!({
                 "ok": false,
                 "error": "module_disabled",
@@ -801,7 +813,9 @@ pub async fn execute_call_action(
     });
 
     Ok(CallActionOutcome {
+        #[cfg(test)]
         status,
+        #[cfg(test)]
         ok,
         cleaned_json,
     })
@@ -815,6 +829,7 @@ mod tests {
     use axum::response::IntoResponse;
     use axum::routing::put;
     use axum::Json;
+    use moss_module_host::manifest::RouteContentOrigin;
     use moss_module_host::manifest::{BlockedReason, RouteChat};
     use portability::secrets::Env;
     use safety_core::auth::SessionCookies;

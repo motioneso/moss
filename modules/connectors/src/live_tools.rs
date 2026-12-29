@@ -22,12 +22,12 @@ fn text(value: &Value) -> Option<&str> {
     value.as_str().map(str::trim).filter(|s| !s.is_empty())
 }
 
-const NOT_CONNECTED: &str =
-    "Gmail isn't connected. Connect Google in Connections to read mail.";
+const NOT_CONNECTED: &str = "Gmail isn't connected. Connect Google in Connections to read mail.";
 const GOOGLE_REVOKED: &str = "The Google connection is revoked. Reconnect it or remove it in Connections, then use Connect Google.";
 const APP_PASSWORD_REJECTED: &str =
     "Gmail rejected the app password. Connect Google in Connections to read Gmail instead.";
-const GOOGLE_ERRORED: &str = "The Google connection has a problem. Remove it in Connections and use Connect Google again.";
+const GOOGLE_ERRORED: &str =
+    "The Google connection has a problem. Remove it in Connections and use Connect Google again.";
 const APP_PASSWORD_ERRORED: &str =
     "The Gmail app-password connection has a problem. Try again shortly, or use Connect Google in Connections.";
 const UNREACHABLE: &str = "Your mail could not be reached. Try again shortly.";

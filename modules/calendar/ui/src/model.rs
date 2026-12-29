@@ -46,9 +46,11 @@ pub fn zone(value: &str) -> Option<Tz> {
 }
 
 /// Initial grid position; a retained user position takes precedence on remount.
+/// Now sits mid-screen. The grid never opens on the empty hours before 07:00.
 pub fn grid_scroll_top(now_min: u32, viewport_height: i32, saved: Option<i32>) -> i32 {
+    const MORNING: f64 = 7.0 * 58.0 - 12.0;
     saved.unwrap_or_else(|| {
-        (now_min as f64 * 58.0 / 60.0 - viewport_height as f64 / 2.0).max(0.0) as i32
+        (now_min as f64 * 58.0 / 60.0 - viewport_height as f64 / 2.0).max(MORNING) as i32
     })
 }
 
@@ -289,12 +291,8 @@ pub fn duration(minutes: i64) -> String {
 
 /// Display order for Calendar's "Ask me first" switches (spec §4).
 /// Any additional switch declared by the manifest follows in API order.
-pub const ASK_FIRST_ORDER: [&str; 4] = [
-    "add_event",
-    "change_event",
-    "cancel_event",
-    "reply_invite",
-];
+pub const ASK_FIRST_ORDER: [&str; 4] =
+    ["add_event", "change_event", "cancel_event", "reply_invite"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskFirstSwitch {
