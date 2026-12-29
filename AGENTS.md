@@ -137,3 +137,4 @@ github.event_name == 'pull_request' && 'pr' || github.run_id }}`.
   `NRestarts`. `Result` can stay `exit-code`.
 - Reading commitments marks a chat as holding outside content.
 - Chat proof gate: `pnpm test:rust-connectors-chat-live` via verify-gate; needs Rust env and build lock.
+- Set `P4_OUT` to a short path (such as `/tmp/...`) for `test:rust-agents-p4-live`, or `hc server start` fails on long Unix socket paths.
