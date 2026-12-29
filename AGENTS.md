@@ -139,3 +139,4 @@ github.event_name == 'pull_request' && 'pr' || github.run_id }}`.
 - Chat proof gate: `pnpm test:rust-connectors-chat-live` via verify-gate; needs Rust env and build lock.
 - Set `P4_OUT` to a short path (such as `/tmp/...`) for `test:rust-agents-p4-live`, or `hc server start` fails on long Unix socket paths.
 - In the virtual `rust-spike/shell` workspace, format changed files by passing their package (`-p moss-server -p moss-shell-ui`) before `-- <files>`.
+- Rust model router database checks: `scripts/run-gate.sh start --gate test:rust-model-router-p1`; full output is in the gate log it names.
