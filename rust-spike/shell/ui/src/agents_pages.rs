@@ -510,6 +510,7 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
     let poll_gen = StoredValue::new(0u64);
     let open_chat = use_context::<OpenAgentChat>();
     let opened_query_chat = RwSignal::new(None::<String>);
+    provide_context(crate::agent_asks::AsksFeed::watch());
 
     on_cleanup(move || {
         let _ = poll_gen.try_update_value(|g| *g = g.wrapping_add(1));

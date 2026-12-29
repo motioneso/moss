@@ -704,6 +704,12 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/agents/threads/{id}/messages",
             "Read stored messages of an agent chat thread",
         ),
+        read_outside(
+            "GET",
+            "/api/agents/asks",
+            "List what agents are waiting to have answered",
+        ),
+        blocked("POST", "/api/agents/asks/{id}/answer", SelfAuthority),
         read(
             "GET",
             "/api/agents/import",

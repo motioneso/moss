@@ -292,6 +292,10 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                         </div>
                     }.into_any()
                 }}
+                // Outside the thread's own redraw, so typed answers survive each poll.
+                <Show when=move || data.get().is_some_and(|d| d.is_coordinator && d.can_send)>
+                    <crate::agent_asks::AskList coordinator=Signal::derive(move || active.get().key) />
+                </Show>
             </div>
         </div>
 

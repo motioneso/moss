@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 use leptos::prelude::*;
 
+use crate::agent_asks::AsksFeed;
 use crate::agents_drawer::{task_status_meta, ActiveAgentChat};
 use crate::agents_pages::{can_accept_task, can_send_back_task, AgentTaskInfo};
 use crate::frame::OpenAgentChat;
@@ -32,6 +33,30 @@ pub fn AgentBoardCard(
     let task_for_send_back = task.clone();
     let tchat = task.chat.clone();
     let tref_chat = tref.clone();
+    // A request card lives in the coordinator's chat; an agent with none waits in its terminal.
+    let feed = use_context::<AsksFeed>();
+    let tref_ask = tref.clone();
+    let coordinator = Memo::new(move |_| {
+        feed.and_then(|f| {
+            f.data.with(|d| {
+                d.asks
+                    .iter()
+                    .find(|a| a.task.as_ref() == Some(&tref_ask))
+                    .and_then(|a| a.coordinator.clone())
+            })
+        })
+    });
+    let tref_waiting = tref.clone();
+    let in_terminal = Memo::new(move |_| {
+        feed.is_some_and(|f| {
+            f.data.with(|d| {
+                d.waiting
+                    .iter()
+                    .any(|w| w.task.as_ref() == Some(&tref_waiting))
+            })
+        })
+    });
+    let answer_space = space_name.clone();
     let line = if task.status == "needs" {
         task.needs.clone().or(task.status_line.clone())
     } else {
@@ -76,6 +101,33 @@ pub fn AgentBoardCard(
             {task.summary.clone().map(|s| view! {
                 <p class="agents-tcard__summary">{s}</p>
             })}
+            <Show when=move || in_terminal.get()>
+                <p class="agents-tcard__line">"Waiting in its terminal. Answer it in the Herdr window."</p>
+            </Show>
+            <Show when=move || coordinator.with(Option::is_some)>
+                <div class="agents-tcard__actions">
+                    <button
+                        type="button"
+                        class="jds-btn jds-btn--primary jds-btn--sm"
+                        data-action="answer-ask"
+                        on:click={
+                            let space = answer_space.clone();
+                            move |_| {
+                                if let (Some(opener), Some(key)) = (open_chat, coordinator.get_untracked()) {
+                                    opener.0.run(ActiveAgentChat {
+                                        key,
+                                        title: "Coordinator".to_string(),
+                                        space_name: space.clone(),
+                                        is_coordinator: true,
+                                    });
+                                }
+                            }
+                        }
+                    >
+                        "Answer"
+                    </button>
+                </div>
+            </Show>
             {(show_accept || show_send_back || tchat.is_some()).then(|| view! {
                 <div class="agents-tcard__actions">
                     {show_accept.then(|| {

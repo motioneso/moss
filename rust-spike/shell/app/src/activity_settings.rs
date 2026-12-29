@@ -277,6 +277,9 @@ impl Event<'_> {
             server_log::AGENTS_SEND => format!("{who} sent a message to an agent coordinator"),
             server_log::AGENTS_ACCEPT => format!("{who} accepted an agent task"),
             crate::agents_task_routes::AGENTS_TASK_ADD => format!("{who} added an agent task"),
+            crate::agents_asks_routes::AGENTS_ASK_ANSWER => {
+                format!("{who} answered an agent request")
+            }
             crate::agents_task_routes::AGENTS_SEND_BACK => {
                 format!("{who} sent an agent task back")
             }

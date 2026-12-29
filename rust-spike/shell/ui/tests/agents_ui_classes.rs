@@ -69,6 +69,7 @@ fn agents_phase3_ui_uses_only_defined_design_system_and_agents_classes() {
     collect_css_classes(&root.join("apps/web/src/styles"), &mut defined);
 
     let sources = [
+        ("agent_asks.rs", include_str!("../src/agent_asks.rs")),
         ("agents_pages.rs", include_str!("../src/agents_pages.rs")),
         (
             "agents_board_card.rs",
