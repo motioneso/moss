@@ -160,7 +160,12 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
         let _len = data.with(|d| d.as_ref().map_or(0, |v| v.messages.len()));
         request_animation_frame(move || {
             if let Some(body) = body_ref.get_untracked() {
-                body.set_scroll_top(body.scroll_height());
+                let cards = body
+                    .query_selector_all(crate::agent_asks::CARD_SELECTOR)
+                    .map_or(0, |found| found.length());
+                if crate::agent_asks::follows_new_messages(cards) {
+                    body.set_scroll_top(body.scroll_height());
+                }
             }
         });
     });

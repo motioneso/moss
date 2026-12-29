@@ -6,7 +6,7 @@ use axum::http::Method;
 use axum::routing::post;
 use axum::{Json, Router};
 use moss_agent_backend::fake::FakeBackend;
-use moss_agent_backend::{AgentBackend, AskQuestion, ChatKey, Machine, MAX_TEXT_CHARS};
+use moss_agent_backend::{AgentBackend, AskQuestion, ChatKey, ChoiceNote, Machine, MAX_TEXT_CHARS};
 use moss_module_host::manifest::{BlockedReason, RouteChatClass, RouteContentOrigin};
 use portability::secrets::Env;
 use safety_core::auth::SessionCookies;
@@ -91,7 +91,16 @@ fn sample_asks() -> Vec<Ask> {
     let question = |text: &str| AskQuestion {
         text: text.into(),
         choices: vec!["Yes".into(), "No".into()],
-        notes: vec![],
+        notes: vec![
+            ChoiceNote {
+                description: "Goes ahead".into(),
+                recommended: true,
+            },
+            ChoiceNote {
+                description: String::new(),
+                recommended: false,
+            },
+        ],
         many: false,
     };
     let mut two = ask("m/term.2.2", "AL-1/worker", AskKind::Question);
@@ -253,6 +262,16 @@ async fn control_3_an_answer_over_4000_characters_is_refused() {
     )
     .await;
 
+    // The service counts an emoji as two characters.
+    let wide = "\u{1F600}".repeat(MAX_TEXT_CHARS / 2 + 1);
+    refused(
+        "plan.1.1",
+        json!({ "decision": "keep_planning", "note": wide }),
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "Note must be at most 4000 characters.",
+    )
+    .await;
+
     let (env, me) = env();
     let fits = "é".repeat(MAX_TEXT_CHARS);
     let (status, _) = answer(
@@ -395,6 +414,9 @@ async fn the_list_places_each_request_and_names_who_waits_without_one() {
     assert_eq!(asks[0]["answerable"], true);
     assert_eq!(asks[1]["task"], "AL-1");
     assert_eq!(asks[1]["questions"][1]["text"], "Second?");
+    let note = &asks[1]["questions"][0]["notes"][0];
+    assert_eq!(note["description"], "Goes ahead");
+    assert_eq!(note["recommended"], true);
     assert_eq!(asks[3]["answerable"], false);
     assert_eq!(asks[4]["cut"], true);
     assert_eq!(asks[5]["answerable"], false);

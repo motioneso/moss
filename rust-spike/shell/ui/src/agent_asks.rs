@@ -208,6 +208,26 @@ impl Draft {
     }
 }
 
+/// True when a chat with no cards gets its first.
+fn first_arrival(had: Option<bool>, has: bool) -> bool {
+    has && had != Some(true)
+}
+
+/// New messages scroll the chat only while there is at most one card to keep still.
+pub fn follows_new_messages(cards: u32) -> bool {
+    cards < 2
+}
+
+pub const CARD_SELECTOR: &str = ".action-request-card";
+
+/// Brings the oldest request into view from its first line.
+fn show_first_card() {
+    let selector = format!(".chatd__body {CARD_SELECTOR}");
+    if let Ok(Some(card)) = document().query_selector(&selector) {
+        card.scroll_into_view_with_bool(true);
+    }
+}
+
 /// The cards for one coordinator chat.
 #[component]
 pub fn AskList(#[prop(into)] coordinator: Signal<String>) -> impl IntoView {
@@ -223,6 +243,16 @@ pub fn AskList(#[prop(into)] coordinator: Signal<String>) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     };
+    // The view never moves for a card that arrives while another is showing, so a
+    // click meant for one request cannot land on another.
+    Effect::new(move |had: Option<bool>| {
+        let has = !mine().is_empty();
+        if first_arrival(had, has) {
+            // The second frame runs after the chat's own scroll to the newest message.
+            request_animation_frame(|| request_animation_frame(show_first_card));
+        }
+        has
+    });
     let in_terminal = move || {
         let key = coordinator.get();
         feed.data.with(|d| {
@@ -252,13 +282,6 @@ fn AskCard(ask: AgentAsk, feed: AsksFeed, gone: RwSignal<Option<String>>) -> imp
     let note = RwSignal::new(String::new());
     let drafts = RwSignal::new(vec![Draft::default(); ask.questions.len()]);
     let id = StoredValue::new(ask.id.clone());
-    let card = NodeRef::<leptos::html::Div>::new();
-    // A new card must not arrive below the visible part of the chat.
-    Effect::new(move |_| {
-        if let Some(card) = card.get() {
-            card.scroll_into_view_with_bool(false);
-        }
-    });
 
     let send = move |body: Value| {
         if busy.get_untracked() {
@@ -356,7 +379,7 @@ fn AskCard(ask: AgentAsk, feed: AsksFeed, gone: RwSignal<Option<String>>) -> imp
     };
 
     view! {
-        <div node_ref=card class="action-request-card" role="region" aria-label="Agent request" data-ask-id=ask.id.clone()>
+        <div class="action-request-card" role="region" aria-label="Agent request" data-ask-id=ask.id.clone()>
             <div class="jds-card jds-card--pad-sm">
                 <div class="action-request-stack">
                     <h2 class="action-request-title">{title(&ask.kind)}</h2>
@@ -457,6 +480,16 @@ fn question_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_first_card_moves_the_view() {
+        assert!(first_arrival(None, true));
+        assert!(first_arrival(Some(false), true));
+        assert!(!first_arrival(Some(true), true));
+        assert!(!first_arrival(Some(true), false));
+        assert!(follows_new_messages(1));
+        assert!(!follows_new_messages(2));
+    }
 
     #[test]
     fn direction_marks_are_spelled_out() {
