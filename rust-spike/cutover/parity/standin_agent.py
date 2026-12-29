@@ -59,7 +59,7 @@ class Gateway:
 def fixture(path, body):
     if os.environ.get('MOSS_AI_KEY'):
         config = json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])
-        cfg = {'url': config['provider']['moss']['options']['baseURL'].removesuffix('/v1'), 'key': os.environ['MOSS_AI_KEY']}
+        cfg = {'url': config['provider']['opencode-moss']['options']['baseURL'].removesuffix('/v1'), 'key': os.environ['MOSS_AI_KEY']}
     else:
         home = os.environ.get('HOME') or os.environ['USERPROFILE']
         cfg = json.load(open(os.path.join(home, 'standin.json')))
@@ -79,7 +79,7 @@ def turn(session, text, update):
     messages = [{'role': 'user', 'content': lines[-1] if lines else text}]
     for step in range(3):
         # Tools are offered on the first request only. After a tool result the fixture answers in words.
-        out = fixture('/v1/chat/completions', {'model': session['model'].removeprefix('moss/'), 'messages': messages,
+        out = fixture('/v1/chat/completions', {'model': session['model'].removeprefix('opencode-moss/'), 'messages': messages,
                                               **({'tools': offered} if offered and step == 0 else {})})
         msg = out['choices'][0]['message']
         calls = msg.get('tool_calls') or []
