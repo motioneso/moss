@@ -655,11 +655,6 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                     let show_empty = visible_messages.is_empty() && live_bubble.is_none();
                     view! {
                         <div class="chatd-thread" data-agent-thread="true">
-                            {(!reachable).then(|| view! {
-                                <p class="chatd-agent-notice" role="status">
-                                    {UNREACHABLE_LINE}
-                                </p>
-                            })}
                             {show_empty.then(|| view! {
                                 <p class="chatd-conversations__empty" role="status">"No messages yet"</p>
                             })}
@@ -707,6 +702,12 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                                         </div>
                                     </div>
                                 </div>
+                            })}
+                            // Last, so a thread scrolled to its newest message shows it.
+                            {(!reachable).then(|| view! {
+                                <p class="chatd-agent-notice" role="status">
+                                    {UNREACHABLE_LINE}
+                                </p>
                             })}
                         </div>
                     }.into_any()

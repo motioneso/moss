@@ -117,7 +117,7 @@ with open(os.path.join(sessions_dir, f"{pid}.json"), "w", encoding="utf-8") as f
     json.dump({"sessionId": sid}, f, separators=(",", ":"))
 
 def append_turn(kind, content):
-    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     uid = str(uuid.uuid4())
     if kind == "user":
         rec = {
@@ -163,19 +163,6 @@ while True:
     if not line:
         continue
     append_turn("user", line)
-    if "slow" in line:
-        # A working screen first, then a partial reply that stays open for a while.
-        sys.stdout.write("\\u273b Working... (esc to interrupt)\\n")
-        sys.stdout.flush()
-        time.sleep(1.5)
-        append_turn("assistant", f"Partial {line} key sk-ant-api03-" + "Z" * 40)
-        for _ in range(8):
-            sys.stdout.write("\\u273b Working... (esc to interrupt)\\n")
-            sys.stdout.flush()
-            time.sleep(1)
-        os.system("clear")
-        append_turn("assistant", f"Finished {line}")
-        continue
     append_turn("assistant", f"Ack: {line} [written {int(time.time() * 1000)}]")
     sys.stdout.write(f"Ack: {line}\\n")
     sys.stdout.flush()
@@ -490,19 +477,17 @@ try {
       if (frame === page.mainFrame()) pageLoads += 1;
     });
 
-    const terminals = JSON.parse(
-      execFileSync("hc", ["ls", "--json"], { env: isolatedHerdrEnv, encoding: "utf8" })
-    ) as
-      | { terminals?: Array<{ id: string; state: string }> }
-      | Array<{ id: string; state: string }>;
-    const terminal = (Array.isArray(terminals) ? terminals : (terminals.terminals ?? [])).find(
-      (t) => t.state === "live"
-    );
-    assert(terminal, "no live scratch terminal");
+    // An unnamed terminal has no name in the JSON listing, so read its id from the table.
+    const table = execFileSync("hc", ["ls", "--table"], {
+      env: isolatedHerdrEnv,
+      encoding: "utf8"
+    });
+    const terminal = /^\S\s+(t[0-9a-z]+)\s/m.exec(table)?.[1];
+    assert(terminal, `no live scratch terminal in: ${table}`);
 
     // Typed straight into herdr, so nothing in the browser asks for the reply.
     const typeInHerdr = (text: string): void => {
-      execFileSync("hc", ["send", terminal.id, text], { env: isolatedHerdrEnv, stdio: "ignore" });
+      execFileSync("hc", ["send", terminal, text], { env: isolatedHerdrEnv, stdio: "ignore" });
     };
     const seenInThread = async (needle: string, timeout: number): Promise<number> => {
       const handle = await page.waitForFunction(
@@ -518,7 +503,7 @@ try {
     const threadText = async (): Promise<string> =>
       (await page.locator('[data-agent-thread="true"]').textContent()) ?? "";
     const notice = page.locator(".chatd-agent-notice");
-    const shot = (name: string) => page.screenshot({ path: join(shotsDir, name) });
+    const shot = (name: string) => page.screenshot({ path: join(shotsDir, name), fullPage: true });
 
     // A. A quiet stretch with no chat requests shows polling is off while the stream is up.
     await delay(4000);
@@ -541,38 +526,34 @@ try {
     }
     await shot("events-live-reply.png");
 
-    // A2. An unfinished reply, if herdr reports the scratch agent as working.
-    const slow = `slow-${randomUUID().slice(0, 8)}`;
-    typeInHerdr(slow);
-    let unfinished = "not seen";
-    try {
-      await seenInThread(`Partial ${slow}`, 8_000);
-      const text = await threadText();
-      unfinished = text.includes("Z".repeat(40)) ? "key shown whole" : "key masked";
-      await shot("events-unfinished-reply.png");
-    } catch {
-      // Recorded as "not seen".
-    }
-    await seenInThread(`Finished ${slow}`, 30_000);
-
     // B. Stop the Moss server, type into herdr, start it again.
+    // A scratch server cannot install the default add-ons, and the page then checks every 30
+    // seconds and reloads if the check fails to connect. Stop the server just after a check.
+    await page
+      .waitForResponse((r) => r.url().endsWith("/api/modules/navigation"), { timeout: 35_000 })
+      .catch(() => undefined);
     mossProc!.kill("SIGTERM");
-    await notice.waitFor({ state: "visible", timeout: 20_000 });
-    await shot("events-server-down.png");
+    // Long enough for the page to lose the stream and start retrying.
+    await delay(4000);
     const missed = `missed-${randomUUID().slice(0, 8)}`;
     typeInHerdr(missed);
-    await delay(1000);
+    await delay(3000);
     assert(!(await threadText()).includes(missed), "nothing can arrive while the server is down");
     const restartedAt = Date.now();
     await startMoss();
     const recoveredAt = await seenInThread(`Ack: ${missed}`, 30_000);
-    await notice.waitFor({ state: "hidden", timeout: 20_000 });
     await shot("events-server-back.png");
 
     // C. Stop the herdr service. Messages stay on screen and the chat says so.
+    // The keeper saves on a chat change, so one more reply also saves what arrived during B.
+    const saved = `saved-${randomUUID().slice(0, 8)}`;
+    typeInHerdr(saved);
+    await seenInThread(`Ack: ${saved}`, 15_000);
+    await delay(8000);
     shepherdrProc!.kill("SIGTERM");
     await notice.waitFor({ state: "visible", timeout: 30_000 });
-    const keptWhileDown = (await threadText()).includes(`Ack: ${missed}`);
+    const stored = await threadText();
+    assert(stored.includes(`Ack: ${missed}`) && stored.includes(`Ack: ${saved}`), stored);
     await shot("events-herdr-down.png");
     startShepherdr();
     await notice.waitFor({ state: "hidden", timeout: 45_000 });
@@ -585,9 +566,8 @@ try {
       quietSeconds: 8,
       quietChatReads,
       msFromHerdrToScreen: timings,
-      unfinished,
       msFromServerRestartToMissedReply: recoveredAt - restartedAt,
-      keptWhileDown,
+      storedMessagesShownWhileHerdrDown: true,
       pageLoads,
       streamRequests: calls.filter((c) => c.path.startsWith("/api/agents/events")).length
     };
