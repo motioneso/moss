@@ -196,10 +196,11 @@ fn usable_meals<H: Host + ?Sized>(host: &H) -> Result<Vec<Value>> {
     }
     let days: BTreeSet<String> = days.iter().map(|d| text(d, "day_id")).collect();
     let days: Vec<String> = days.into_iter().collect();
+    let statuses = ["ready".to_owned(), "failed".to_owned()];
     let mut meals = vec![];
     for some in days.chunks(IDS_PER_QUERY) {
-        let ready = and(vec![in_list("day_id", some), Filter::eq("status", "ready")]);
-        meals.extend(store::select_all(host, MEALS, ready, &["meal_id"])?);
+        let active = and(vec![in_list("day_id", some), in_list("status", &statuses)]);
+        meals.extend(store::select_all(host, MEALS, active, &["meal_id"])?);
     }
     meals.retain(checkable);
     Ok(meals)

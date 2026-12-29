@@ -618,3 +618,18 @@ fn a_list_change_reaches_every_meal_of_a_very_large_plan() {
     save_list(&f, &me(), json!(["eggs"]));
     assert!(safety(&f).iter().all(|s| s == "pending"));
 }
+
+#[test]
+fn a_failed_meal_that_kept_its_recipe_is_rechecked_and_swept() {
+    let f = dinner();
+    set_meal(&f, "status", json!("failed"));
+    save_list(&f, &me(), json!(["eggs"]));
+    assert_eq!(safety(&f), ["pending"]);
+    assert_eq!(f.queued.borrow().len(), 1);
+    // Drop the queued check and confirm the repeating sweep still picks it up.
+    f.queued.borrow_mut().clear();
+    later(&f, 15);
+    assert_eq!(f.queued.borrow().len(), 1);
+    drain(&f);
+    assert_eq!(safety(&f), ["fail"]);
+}

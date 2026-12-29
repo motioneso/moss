@@ -232,7 +232,8 @@ export function daySection({ day, today, planActive, showSharing, writes, busy, 
       .find((e) => e.memberId === entry.memberId)?.name;
     return name ? [{ name, fit: entry.fit }] : [];
   });
-  const started = day.status === "writing" || day.meals.some((m) => isShown(m));
+  const started =
+    day.status === "writing" || day.status === "ready" || day.meals.some((m) => isShown(m));
   const slots = started ? groups(day.meals) : [];
   return `<section class="${cls}" aria-label="${esc(title)}">${head}${dayCard}${
     totals.length > 0
