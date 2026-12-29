@@ -41,6 +41,9 @@ pub fn text(row: &Value, key: &str) -> String {
     row[key].as_str().unwrap_or_default().to_owned()
 }
 
+/// The host's limit on the rows one query returns.
+const PAGE: u32 = 1000;
+
 fn and(filters: Vec<Filter>) -> Filter {
     Filter::And { filters }
 }
@@ -64,6 +67,29 @@ pub(crate) fn find<H: Host + ?Sized>(
     let mut query = Query::select(filter);
     query.limit = Some(1);
     Ok(select(host, table, query)?.into_iter().next())
+}
+
+/// Every row that matches, however many pages that takes. `key` names the columns that together
+/// are unique, so no page repeats or skips a row.
+pub(crate) fn select_all<H: Host + ?Sized>(
+    host: &H,
+    table: &str,
+    filter: Filter,
+    key: &[&str],
+) -> Result<Vec<Value>> {
+    let mut rows = vec![];
+    loop {
+        let mut query = Query::select(filter.clone());
+        query.order = key.iter().map(|column| asc(column)).collect();
+        query.limit = Some(PAGE);
+        query.offset = rows.len() as u32;
+        let page = select(host, table, query)?;
+        let full = page.len() as u32 == PAGE;
+        rows.extend(page);
+        if !full {
+            return Ok(rows);
+        }
+    }
 }
 
 /// True when the update touched a row, so a guard that no longer holds reads as false.

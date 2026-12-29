@@ -200,5 +200,7 @@ mod cooking;
 mod lists;
 #[path = "support/log.rs"]
 mod log;
+#[path = "support/safety.rs"]
+mod safety;
 #[path = "support/tools.rs"]
 mod tools;

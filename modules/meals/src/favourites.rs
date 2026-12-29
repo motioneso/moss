@@ -6,7 +6,7 @@ use crate::input::{self, invalid, Checked, Fields};
 use crate::jobs::AiModel;
 use crate::safety::Verdict;
 use crate::store::{self, text, EATERS, MEALS};
-use crate::{kitchen, shopping, swap, view};
+use crate::{kitchen, recheck, shopping, swap, view};
 use moss_module_sdk::{
     query::{Filter, Query},
     Client, Host, Result,
@@ -147,7 +147,21 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
     if !placed {
         return Ok(invalid(LOCKED));
     }
+    let judged = recheck::lists_of(&eaters, &kitchen_view);
+    // This call holds the meal now. Whoever joined it since the check has no verdict on this
+    // recipe.
+    let eaters = store::get_meal(host, &meal_id)?
+        .and_then(|m| m["eaters"].as_array().cloned())
+        .unwrap_or_default();
+    let mut unchecked = recheck::outdated(host, &judged)?;
+    unchecked.extend(
+        eaters
+            .iter()
+            .map(|e| text(e, "member_id"))
+            .filter(|id| !judged.contains_key(id)),
+    );
     for eater in &eaters {
+        let open = unchecked.contains(&text(eater, "member_id"));
         let portion = store::num(&eater["portion"]).unwrap_or(1.0);
         store::update(
             host,
@@ -157,7 +171,7 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
                 Filter::eq("member_id", text(eater, "member_id").as_str()),
             ]),
             vec![
-                ("safety", json!("pass")),
+                ("safety", json!(if open { "pending" } else { "pass" })),
                 ("safety_reason", Value::Null),
                 (
                     "estimated_kcal",
@@ -165,6 +179,9 @@ pub fn edit<H: Host + ?Sized>(host: &H, input: &Fields) -> Result<Checked<Value>
                 ),
             ],
         )?;
+    }
+    if !unchecked.is_empty() {
+        recheck::queue_checks(host, std::slice::from_ref(&meal_id))?;
     }
     if let Some(plan_id) = crate::arrange::plan_of_day(host, &text(&meal, "day_id"))? {
         shopping::on_plan_change(host, &plan_id)?;

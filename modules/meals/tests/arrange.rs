@@ -458,7 +458,7 @@ fn changing_eaters_sets_safety_to_pending_and_the_recheck_job_settles_it() {
 }
 
 #[test]
-fn a_safety_recheck_queued_before_a_newer_change_saves_nothing() {
+fn a_recheck_saves_no_verdict_for_a_list_that_changed_while_it_ran() {
     let f = Fake::new();
     mine(&f);
     let sam = add_member(&f, "Sam");
@@ -466,14 +466,29 @@ fn a_safety_recheck_queued_before_a_newer_change_saves_nothing() {
         "meals.meal.edit",
         json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(A), sam]}),
     );
-    let (queue, old, _) = f.queued.borrow().last().cloned().unwrap();
-    f.ok(
-        "meals.meal.edit",
-        json!({"mealId":MEAL,"action":"set_eaters","eaterIds":[me(A), sam]}),
-    );
+    let (queue, params, _) = f.queued.borrow_mut().pop().unwrap();
+    let saved = sam.clone();
+    *f.during_model.borrow_mut() = Some(Box::new(move |f| {
+        f.ok(
+            "meals.household.save",
+            json!({"memberId":saved,"restrictions":["rice"]}),
+        );
+    }));
     f.model.borrow_mut().push_back(Ok(passing(2)));
-    run_job(&f, &queue, old);
-    assert!(eaters_of(&f, MEAL).iter().all(|e| e["safety"] == "pending"));
+    run_job(&f, &queue, params);
+    let safety = |id: &str| {
+        eaters_of(&f, MEAL)
+            .into_iter()
+            .find(|e| e["member_id"] == id)
+            .unwrap()["safety"]
+            .clone()
+    };
+    assert_eq!(safety(&me(A)), "pass");
+    assert_eq!(safety(&sam), "pending");
+    let (queue, params, _) = f.queued.borrow().last().cloned().unwrap();
+    run_job(&f, &queue, params);
+    assert_eq!(safety(&sam), "fail");
+    assert_eq!(safety(&me(A)), "pass");
 }
 
 #[test]

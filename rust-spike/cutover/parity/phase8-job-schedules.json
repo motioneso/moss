@@ -348,6 +348,16 @@
   ],
   "rustOnlySchedules": [
     {
+      "queue": "meals-safety-sweep",
+      "cron": "*/15 * * * *",
+      "rust": {
+        "kind": "meals:meals-safety-sweep",
+        "file": "modules/meals/src/recheck.rs",
+        "re": "const SWEEP_CRON: &str = \"([^\"]+)\""
+      },
+      "note": "JS-786. Queues a fresh Safety check for a planned meal whose check never finished. The old app had no such job."
+    },
+    {
       "queue": "wellness-medication-reminder",
       "cron": "0 0 * * *",
       "rust": {

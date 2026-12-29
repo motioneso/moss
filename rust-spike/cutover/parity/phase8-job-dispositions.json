@@ -267,6 +267,18 @@
       "e8": null,
       "note": null
     },
+    "meals:meals-safety-sweep": {
+      "scope": "manifest",
+      "disposition": "ported",
+      "rust": ["meals:meals-safety-sweep"],
+      "trigger": "schedule: every 15 minutes",
+      "plant": "one planned meal whose Safety check has waited longer than 10 minutes",
+      "result": "a fresh Safety check queued for that meal",
+      "fixture": "none",
+      "buildPart": null,
+      "e8": null,
+      "note": null
+    },
     "meetings:meetings.capture-maintenance": {
       "scope": "manifest",
       "disposition": "ported",

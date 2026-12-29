@@ -7,7 +7,7 @@ use crate::plans::{enqueue_day, PLAN_DAY_QUEUE};
 use crate::rules::{add_days, portion_for};
 use crate::safety::Verdict;
 use crate::store::{self, num, text, EaterRow, NewRecipe};
-use crate::{input, kitchen, view};
+use crate::{input, kitchen, recheck, view};
 use moss_module_sdk::{
     query::{Filter, Order, Query},
     Client, Error, Host, Result,
@@ -103,6 +103,8 @@ struct DayContext<'a> {
     avoid_titles: Vec<String>,
     recent_keys: HashSet<String>,
     pantry: Option<PantryInput>,
+    /// Each meal this run saved, with the lists its verdicts were judged against.
+    written: Vec<(String, recheck::Judged)>,
 }
 
 enum MealOutcome {
@@ -261,6 +263,9 @@ fn write_day<H: Host + ?Sized>(host: &H, c: &mut DayContext) -> Result<DayWrite>
         match write_meal(host, c, &meal)? {
             MealOutcome::Lost => return Ok(DayWrite::Stale),
             MealOutcome::Ready { title, key } => {
+                let eaters = meal["eaters"].as_array().cloned().unwrap_or_default();
+                let judged = recheck::lists_of(&eaters, &c.kitchen);
+                c.written.push((text(&meal, "meal_id"), judged));
                 c.recent_keys.insert(key);
                 c.avoid_titles.push(title);
             }
@@ -337,8 +342,12 @@ pub fn run_plan_day<H: Host + ?Sized>(host: &H, params: &Value) -> Result<DayOut
             } else {
                 Some(read_pantry(host, &mode)?)
             },
+            written: vec![],
         };
-        match write_day(host, &mut context)? {
+        let outcome = write_day(host, &mut context)?;
+        // Last, because it holds the members until the job ends.
+        recheck::reopen_outdated(host, &context.written)?;
+        match outcome {
             DayWrite::Stale => return Ok(DayOutcome::Stale),
             DayWrite::Stopped => {
                 store::finish_day(host, day_id, generation, "pending", None)?;
@@ -382,6 +391,7 @@ pub fn handle<H: Host + ?Sized>(host: &H, payload: &str) -> Result<String> {
         crate::swap::MEAL_JOB_QUEUE => {
             crate::swap::run_meal_job(host, &job.parameters)?;
         }
+        recheck::SAFETY_SWEEP_QUEUE => recheck::sweep(host)?,
         _ => return Err(Error::new("Unknown Meals job")),
     }
     Ok("{}".into())

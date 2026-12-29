@@ -19,6 +19,7 @@ pub mod moments;
 pub mod nutrients;
 pub mod pantry;
 pub mod plans;
+pub mod recheck;
 pub mod recipe;
 pub mod rules;
 pub mod safety;

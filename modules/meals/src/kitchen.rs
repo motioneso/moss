@@ -4,7 +4,7 @@
 //! Reading never writes. Before the first write the default kitchen is returned, and its ids
 //! derive from the person's id, so that answer names the same rows the first write stores.
 use crate::util::{context, values};
-use crate::{md5, KITCHENS};
+use crate::{md5, recheck, KITCHENS};
 use moss_module_sdk::{
     query::{Conflict, Filter, Order, Query},
     Client, Error, Host, Result,
@@ -232,12 +232,29 @@ pub fn update_member<H: Host + ?Sized>(
     member_id: &str,
     mut fields: Vec<(&str, Value)>,
 ) -> Result<Option<Value>> {
+    let new_list = fields.iter().any(|(column, _)| *column == "restrictions");
+    let before = if new_list {
+        Some(recheck::lock_lists(host, [&member_id.to_owned()])?)
+    } else {
+        None
+    };
     fields.push(("updated_at", json!(context(host)?.1)));
     let rows = Client(host).query(
         MEMBERS,
         &Query::update(Filter::eq("member_id", member_id), values(fields)),
     )?;
-    Ok(rows.first().map(|row| member_view(row, vec![])))
+    let Some(saved) = rows.first().map(|row| member_view(row, vec![])) else {
+        return Ok(None);
+    };
+    if let Some(before) = before {
+        let same = before
+            .get(member_id)
+            .is_some_and(|list| json!(list) == saved["restrictions"]);
+        if !same {
+            recheck::after_list_change(host, member_id)?;
+        }
+    }
+    Ok(Some(saved))
 }
 
 /// False when the member is missing or is the self member, whose row is never deleted.
