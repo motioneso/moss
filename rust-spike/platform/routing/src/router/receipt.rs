@@ -21,11 +21,18 @@ pub struct Choice {
     pub availability: Availability,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AbArm {
+    A,
+    B,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Experiment {
     pub id: Uuid,
-    pub arm: u8,
+    pub arm: AbArm,
 }
 
 #[derive(Clone, Debug, Serialize)]

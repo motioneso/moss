@@ -72,7 +72,7 @@ pub fn within_privacy_bound(route: &PaymentRoute, bound: PrivacyClass) -> bool {
 }
 
 /// The pin filter. Removing it must turn the strict pin tests red.
-pub fn within_pin(pins: &[&Pin], route: &PaymentRoute, binding: &RouteModelBinding) -> bool {
+pub fn within_pin(pins: &[Pin], route: &PaymentRoute, binding: &RouteModelBinding) -> bool {
     pins.iter().all(|pin| {
         pin.provider.as_ref().is_none_or(|p| *p == route.provider)
             && pin.route.is_none_or(|r| r == route.id)
@@ -80,13 +80,13 @@ pub fn within_pin(pins: &[&Pin], route: &PaymentRoute, binding: &RouteModelBindi
     })
 }
 
-struct Constraints<'a> {
+struct Constraints {
     bound: PrivacyClass,
     min_effort: Option<EffortLevel>,
-    pins: Vec<&'a Pin>,
+    pins: Vec<Pin>,
     pin_effort: Option<EffortLevel>,
 }
-impl Constraints<'_> {
+impl Constraints {
     /// A pin that names a provider or route is the person's consent to spend on it.
     fn explicit_route(&self) -> bool {
         self.pins
@@ -117,7 +117,7 @@ fn precedence(scope: &PolicyScope, request: &RoutingRequest) -> Option<u8> {
     }
 }
 
-fn constraints<'a>(request: &'a RoutingRequest, catalog: &'a RoutingCatalog) -> Constraints<'a> {
+fn constraints(request: &RoutingRequest, catalog: &RoutingCatalog) -> Constraints {
     let mut applicable: Vec<(u8, &RoutingPolicy)> = catalog
         .policies
         .iter()
@@ -143,15 +143,24 @@ fn constraints<'a>(request: &'a RoutingRequest, catalog: &'a RoutingCatalog) -> 
         .chain(request.user_override.as_ref());
     let pin_effort = ranked.clone().find_map(|p| p.effort);
 
-    // The space's own pin always holds, so a task pin can only narrow it.
-    let space_pin = applicable
+    // The space's provider pin always holds, while a (space + task_type) pin may override
+    // the space's default model or route inside that provider.
+    let mut pins: Vec<Pin> = Vec::new();
+    let has_space_task_pin = applicable
         .iter()
-        .filter(|p| p.0 == 1)
-        .map(|p| &p.1.pin)
-        .filter(|p| p.names_target());
-    let mut pins: Vec<&Pin> = space_pin.collect();
+        .any(|p| p.0 == 0 && p.1.pin.names_target());
+    if has_space_task_pin {
+        for p in applicable.iter().filter(|p| p.0 == 1) {
+            if let Some(provider) = &p.1.pin.provider {
+                pins.push(Pin {
+                    provider: Some(provider.clone()),
+                    ..Default::default()
+                });
+            }
+        }
+    }
     if let Some(top) = ranked.clone().find(|p| p.names_target()) {
-        pins.push(top);
+        pins.push(top.clone());
     }
     Constraints {
         bound,
@@ -381,7 +390,11 @@ fn consider<'a>(
         return Err(Rejection::Unmeasured);
     }
 
-    let reserve = summarize(reading, now).reserve_pct;
+    let reserve = if status == Availability::NoData {
+        None
+    } else {
+        summarize(reading, now).reserve_pct
+    };
     let payment_rank = if trial_open(route, spend) {
         0
     } else {
@@ -434,7 +447,7 @@ fn refusal(
         .filter(|(route, binding, _)| within_pin(&limits.pins, route, binding))
         .filter_map(|o| o.2)
         .collect();
-    let breaks_bound = !pinned.is_empty() && pinned.iter().all(|r| *r == Rejection::PrivacyBound);
+    let breaks_bound = pinned.iter().max() == Some(&Rejection::PrivacyBound);
     // A pinned route with no usable binding can still be known to break the bound.
     let pinned_routes_break_bound = pinned.is_empty()
         && limits

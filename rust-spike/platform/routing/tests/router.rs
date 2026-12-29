@@ -682,3 +682,148 @@ fn background_calls_need_a_background_path() {
     assert_eq!(got.chosen.route, rid(2));
     assert_eq!(got.rejected.get(&Rejection::NoBackgroundPath), Some(&1));
 }
+
+#[test]
+fn multi_model_pinned_provider_reports_privacy_bound_unsatisfied() {
+    let mut c = catalog(vec![route(1)]);
+    let mut vision_only = binding(2);
+    vision_only.route = rid(1);
+    vision_only.capabilities = vec![Capability::Vision];
+    let mut inactive = binding(3);
+    inactive.route = rid(1);
+    inactive.active = false;
+    c.bindings.push(vision_only);
+    c.bindings.push(inactive);
+    c.policies = vec![policy(space(None), pin_provider("p1"))];
+
+    let mut r = request();
+    r.max_privacy = Some(PrivacyClass::LocalOnly);
+    let got = run(&r, &c, &Default::default());
+    assert!(
+        matches!(got, Err(RoutingError::PrivacyBoundUnsatisfied { .. })),
+        "multi-model pinned provider masked privacy refusal: {got:?}"
+    );
+
+    // If the same pinned provider also has a compliant route that is exhausted, report Exhausted.
+    let mut local = route(4);
+    local.provider = "p1".into();
+    local.privacy_class = PrivacyClass::LocalOnly;
+    c.routes.push(local);
+    c.bindings.push(binding(4));
+    let full = TelemetrySnapshot {
+        readings: vec![reading(4, vec![window(100.0, 50.0)])],
+        ..Default::default()
+    };
+    let got = run(&r, &c, &full);
+    assert!(
+        matches!(
+            got,
+            Err(RoutingError::PinnedProviderUnavailable {
+                reason: Rejection::Exhausted,
+                ..
+            })
+        ),
+        "expected Exhausted for compliant route on pinned provider: {got:?}"
+    );
+}
+
+#[test]
+fn space_task_pin_overrides_space_default_model_and_route_on_same_provider() {
+    let mut r2 = route(2);
+    r2.provider = "p1".into();
+    let mut c = catalog(vec![route(1), r2, route(3)]);
+    let mut alt_model = binding(4);
+    alt_model.route = rid(1);
+    alt_model.logical_model_id = Some("m2".into());
+    c.bindings[0].logical_model_id = Some("m1".into());
+    c.bindings.push(alt_model);
+
+    let space_default = Pin {
+        provider: Some("p1".into()),
+        route: Some(rid(1)),
+        model: Some("m1".into()),
+        effort: None,
+    };
+
+    // Task pin picks a different model on the space's pinned provider.
+    let task_model = Pin {
+        model: Some("m2".into()),
+        ..Default::default()
+    };
+    c.policies = vec![
+        policy(space(None), space_default.clone()),
+        policy(space(Some(TaskType::Chat)), task_model),
+    ];
+    let got = run(&request(), &c, &Default::default())
+        .expect("space+task model pin on same provider should succeed");
+    assert_eq!(got.chosen.model_key, "m2");
+    assert_eq!(got.chosen.route, rid(1));
+
+    // Task pin picks a different route on the space's pinned provider.
+    let task_route = Pin {
+        route: Some(rid(2)),
+        ..Default::default()
+    };
+    c.policies = vec![
+        policy(space(None), space_default.clone()),
+        policy(space(Some(TaskType::Chat)), task_route),
+    ];
+    let got = run(&request(), &c, &Default::default())
+        .expect("space+task route pin on same provider should succeed");
+    assert_eq!(got.chosen.route, rid(2));
+
+    // Task pin naming a route on a different provider is still refused.
+    let other_provider_route = Pin {
+        route: Some(rid(3)),
+        ..Default::default()
+    };
+    c.policies = vec![
+        policy(space(None), space_default),
+        policy(space(Some(TaskType::Chat)), other_provider_route),
+    ];
+    assert!(matches!(
+        run(&request(), &c, &Default::default()),
+        Err(RoutingError::PinnedProviderUnavailable { .. })
+    ));
+}
+
+#[test]
+fn stale_or_errored_reading_does_not_boost_reserve_in_ranking() {
+    let mut a = route(1);
+    a.metered = true;
+    let mut b = route(2);
+    b.metered = true;
+    let c = catalog(vec![a, b]);
+
+    let mut stale_window = window(5.0, 90.0);
+    stale_window.observed_at = now() - 700;
+    let stale_t = TelemetrySnapshot {
+        readings: vec![reading(2, vec![stale_window])],
+        ..Default::default()
+    };
+    assert_eq!(
+        chosen(&c, &stale_t),
+        1,
+        "stale high-reserve window must not outrank a NoData route"
+    );
+
+    let errored_t = TelemetrySnapshot {
+        readings: vec![(
+            rid(2),
+            RouteReading {
+                windows: vec![window(5.0, 90.0)],
+                errored: true,
+                unused_quota: false,
+            },
+        )],
+        ..Default::default()
+    };
+    assert_eq!(
+        chosen(&c, &errored_t),
+        1,
+        "errored high-reserve reading must not outrank a NoData route"
+    );
+
+    assert_eq!(serde_json::to_value(AbArm::A).unwrap(), "a");
+    assert_eq!(serde_json::to_value(AbArm::B).unwrap(), "b");
+}
