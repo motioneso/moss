@@ -161,7 +161,10 @@ impl TaskRouteEnv for AgentsApi {
     }
 }
 
-pub(crate) async fn require_owner(env: &dyn TaskRouteEnv, access: &AccessContext) -> Result<Uuid, Response> {
+pub(crate) async fn require_owner(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+) -> Result<Uuid, Response> {
     match env.linked_owner(access).await? {
         None => Err(err_reply(StatusCode::NOT_FOUND, "herdr is not linked")),
         Some(id) if id != access.actor_user_id() => Err(err_reply(

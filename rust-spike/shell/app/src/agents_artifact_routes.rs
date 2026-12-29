@@ -21,7 +21,7 @@ use moss_agent_backend::{
 use safety_core::access::AccessContext;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::io::{AsyncRead, ReadBuf};
+use tokio::io::ReadBuf;
 
 use crate::agents_routes::{err_reply, json_reply, secs, AgentsApi};
 use crate::agents_task_routes::{
@@ -507,4 +507,328 @@ pub(crate) async fn handle_post_artifact_reply_with(
     .await;
 
     json_reply(StatusCode::OK, json!({ "sent": true }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::time::SystemTime;
+
+    use axum::body::to_bytes;
+    use axum::http::{Method, Request};
+    use axum::routing::get;
+    use axum::Router;
+    use moss_agent_backend::fake::FakeBackend;
+    use moss_agent_backend::{
+        Artifact, Machine, Overview, Recipe, RecipeBlock, Space, SpaceId, Status, Task,
+        TaskEvidence,
+    };
+    use moss_module_host::manifest::{BlockedReason, RouteChatClass, RouteContentOrigin};
+    use tower::ServiceExt;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::route_catalog_shell::build_shipping_catalog;
+
+    const ID: &str = "proof-al-2";
+
+    struct Env {
+        owner: Uuid,
+        backend: Arc<FakeBackend>,
+        logs: Mutex<Vec<(String, Value)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl TaskRouteEnv for Env {
+        async fn linked_owner(&self, _access: &AccessContext) -> Result<Option<Uuid>, Response> {
+            Ok(Some(self.owner))
+        }
+
+        async fn backend(&self) -> Option<Arc<dyn AgentBackend>> {
+            Some(self.backend.clone())
+        }
+
+        async fn log_event(&self, _access: &AccessContext, action: &str, metadata: Value) {
+            self.logs
+                .lock()
+                .unwrap()
+                .push((action.to_owned(), metadata));
+        }
+    }
+
+    fn setup() -> (Arc<Env>, AccessContext) {
+        let owner = Uuid::new_v4();
+        let artifact = |id: &str, version| Artifact {
+            id: id.into(),
+            title: "AL-2 proof".into(),
+            space: SpaceId("alpha".into()),
+            at: SystemTime::UNIX_EPOCH,
+            by: "worker".into(),
+            version,
+            machine: None,
+        };
+        let overview = Overview {
+            machines: vec![Machine {
+                id: "m:local".into(),
+                label: "This server".into(),
+                online: true,
+            }],
+            spaces: Vec::<Space>::new(),
+            tasks: vec![Task {
+                reference: "AL-2".into(),
+                title: "Ready task".into(),
+                space: SpaceId("alpha".into()),
+                status: Status::Ready,
+                status_line: None,
+                progress: None,
+                needs: None,
+                chat: None,
+                updated_at: None,
+                done_at: None,
+                summary: None,
+            }],
+            artifacts: vec![artifact(ID, 2), artifact("page-only", 1)],
+        };
+        let fake = Arc::new(FakeBackend::new(OwnerId(owner), overview, vec![]));
+        fake.set_recipe(
+            ID,
+            2,
+            Recipe {
+                version: 2,
+                blocks: vec![RecipeBlock {
+                    id: Some("b1".into()),
+                    kind: BlockKind::Text {
+                        md: "<script>alert(1)</script>".into(),
+                    },
+                }],
+            },
+        );
+        fake.set_recipe(
+            "unlisted",
+            1,
+            Recipe {
+                version: 1,
+                blocks: vec![],
+            },
+        );
+        fake.set_evidence(
+            "AL-2",
+            TaskEvidence {
+                summary: "Done".into(),
+                details: "- one".into(),
+                proof: Some(ID.into()),
+            },
+        );
+        fake.set_artifact_file(ID, 2, "ok.png", b"\x89PNG\r\n\x1a\nbody".to_vec());
+        fake.set_artifact_file(
+            ID,
+            2,
+            "renamed-svg.png",
+            b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>".to_vec(),
+        );
+        let env = Arc::new(Env {
+            owner,
+            backend: fake,
+            logs: Mutex::new(Vec::new()),
+        });
+        (env, AccessContext::new(owner, "phase4-owner"))
+    }
+
+    async fn read_json(resp: Response) -> (StatusCode, Value) {
+        let status = resp.status();
+        let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    fn reply_body(text: &str) -> Result<ArtifactReplyBody, ()> {
+        Ok(ArtifactReplyBody {
+            text: text.into(),
+            block: Some("b1".into()),
+        })
+    }
+
+    #[tokio::test]
+    async fn another_account_gets_403_on_every_route() {
+        let (env, _) = setup();
+        let other = AccessContext::new(Uuid::new_v4(), "phase4-other");
+        let replies = [
+            handle_get_evidence_with(env.as_ref(), &other, "AL-2").await,
+            handle_get_artifact_with(env.as_ref(), &other, ID, 2).await,
+            handle_get_artifact_file_with(env.as_ref(), &other, ID, 2, "ok.png").await,
+            handle_post_artifact_reply_with(env.as_ref(), &other, ID, 2, Err(())).await,
+        ];
+        for reply in replies {
+            assert_eq!(reply.status(), StatusCode::FORBIDDEN);
+        }
+        assert!(env.backend.artifact_replies().is_empty());
+    }
+
+    #[tokio::test]
+    async fn evidence_names_the_live_proof_version() {
+        let (env, access) = setup();
+        let (st, body) =
+            read_json(handle_get_evidence_with(env.as_ref(), &access, "AL-2").await).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["proof"]["id"], ID);
+        assert_eq!(body["proof"]["version"], 2);
+
+        let (st, _) =
+            read_json(handle_get_evidence_with(env.as_ref(), &access, "AL-9").await).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn artifact_reads_stay_inside_the_live_overview() {
+        let (env, access) = setup();
+        for (id, version) in [("unlisted", 1), (ID, 3), (ID, 0)] {
+            let reply = handle_get_artifact_with(env.as_ref(), &access, id, version).await;
+            assert_eq!(reply.status(), StatusCode::NOT_FOUND, "{id} v{version}");
+        }
+
+        let (st, body) =
+            read_json(handle_get_artifact_with(env.as_ref(), &access, ID, 2).await).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["blocks"][0]["md"], "<script>alert(1)</script>");
+
+        // A listed artifact with no recipe is an older web page.
+        let (st, body) =
+            read_json(handle_get_artifact_with(env.as_ref(), &access, "page-only", 1).await).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(body["blocks"].is_null());
+    }
+
+    #[tokio::test]
+    async fn pictures_are_served_with_locked_down_headers() {
+        let (env, access) = setup();
+        let reply = handle_get_artifact_file_with(env.as_ref(), &access, ID, 2, "ok.png").await;
+        assert_eq!(reply.status(), StatusCode::OK);
+        assert_eq!(reply.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(reply.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(
+            reply.headers()[header::CONTENT_SECURITY_POLICY],
+            "sandbox; default-src 'none'"
+        );
+        let bytes = to_bytes(reply.into_body(), 1024).await.unwrap();
+        assert_eq!(&bytes[..], b"\x89PNG\r\n\x1a\nbody");
+    }
+
+    #[tokio::test]
+    async fn control_3_an_svg_renamed_to_png_is_refused() {
+        let (env, access) = setup();
+        let reply =
+            handle_get_artifact_file_with(env.as_ref(), &access, ID, 2, "renamed-svg.png").await;
+        assert_eq!(reply.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    #[tokio::test]
+    async fn control_4_a_file_name_holding_dot_dot_slash_is_refused() {
+        let (env, access) = setup();
+        // A real router, so the name arrives percent-decoded exactly as the server sees it.
+        let router = Router::new().route(
+            "/api/agents/artifacts/{id}/versions/{v}/files/{name}",
+            get(
+                move |Path((id, v, name)): Path<(String, u32, String)>| async move {
+                    handle_get_artifact_file_with(env.as_ref(), &access, &id, v, &name).await
+                },
+            ),
+        );
+        for name in [
+            "..%2Fsecret.png",
+            "%2E%2E%2F%2E%2E%2Fsecret.png",
+            "a%5Cb.png",
+        ] {
+            let uri = format!("/api/agents/artifacts/{ID}/versions/2/files/{name}");
+            let request = Request::get(uri).body(Body::empty()).unwrap();
+            let (st, body) = read_json(router.clone().oneshot(request).await.unwrap()).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "{name}");
+            assert_eq!(body["error"], "Not a picture file name", "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reply_is_sent_once_and_the_log_holds_no_private_text() {
+        let (env, access) = setup();
+        let reply = handle_post_artifact_reply_with(
+            env.as_ref(),
+            &access,
+            ID,
+            2,
+            reply_body("  Private answer  "),
+        )
+        .await;
+        assert_eq!(reply.status(), StatusCode::OK);
+        assert_eq!(
+            env.backend.artifact_replies(),
+            vec![(ID.into(), 2, "Private answer".into(), Some("b1".into()))]
+        );
+        let logs = env.logs.lock().unwrap().clone();
+        assert_eq!(
+            logs,
+            vec![(
+                AGENTS_ARTIFACT_REPLY.to_owned(),
+                json!({ "space_id": "alpha", "version": 2 })
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_uncertain_reply_is_504_and_never_repeated() {
+        let (env, access) = setup();
+        // The fault fires once, so a repeat would succeed and be recorded.
+        env.backend.fail_next(BackendError::Uncertain);
+        let (st, body) = read_json(
+            handle_post_artifact_reply_with(env.as_ref(), &access, ID, 2, reply_body("Yes")).await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(body["error"], UNCERTAIN_REPLY);
+        assert!(env.backend.artifact_replies().is_empty());
+        assert!(env.logs.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn bad_replies_never_reach_the_backend() {
+        let (env, access) = setup();
+        let long = "x".repeat(MAX_TEXT_CHARS + 1);
+        for body in [Err(()), reply_body("   "), reply_body(&long)] {
+            let reply = handle_post_artifact_reply_with(env.as_ref(), &access, ID, 2, body).await;
+            assert_eq!(reply.status(), StatusCode::BAD_REQUEST);
+        }
+        let reply =
+            handle_post_artifact_reply_with(env.as_ref(), &access, ID, 3, reply_body("Yes")).await;
+        assert_eq!(reply.status(), StatusCode::NOT_FOUND);
+        assert!(env.backend.artifact_replies().is_empty());
+    }
+
+    #[test]
+    fn app_call_action_can_read_the_proof_but_not_reply_or_fetch_pictures() {
+        let catalog = build_shipping_catalog().expect("shipping catalog");
+        for path in [
+            "/api/agents/tasks/AL-2/evidence",
+            "/api/agents/artifacts/p/versions/1",
+        ] {
+            let (entry, _) = catalog.match_request(&Method::GET, path).expect(path);
+            assert_eq!(entry.class, RouteChatClass::Read, "{path}");
+            assert_eq!(entry.content, RouteContentOrigin::Outside, "{path}");
+        }
+        for (method, path, why) in [
+            (
+                Method::POST,
+                "/api/agents/artifacts/p/versions/1/reply",
+                BlockedReason::SelfAuthority,
+            ),
+            (
+                Method::GET,
+                "/api/agents/artifacts/p/versions/1/files/a.png",
+                BlockedReason::InternalTransport,
+            ),
+        ] {
+            let (entry, _) = catalog.match_request(&method, path).expect(path);
+            assert_eq!(entry.class, RouteChatClass::Blocked, "{path}");
+            assert_eq!(entry.blocked_because, Some(why), "{path}");
+        }
+    }
 }

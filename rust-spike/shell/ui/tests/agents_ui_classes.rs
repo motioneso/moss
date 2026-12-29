@@ -71,6 +71,10 @@ fn agents_phase3_ui_uses_only_defined_design_system_and_agents_classes() {
     let sources = [
         ("agents_pages.rs", include_str!("../src/agents_pages.rs")),
         (
+            "agents_artifact.rs",
+            include_str!("../src/agents_artifact.rs"),
+        ),
+        (
             "agents_board_card.rs",
             include_str!("../src/agents_board_card.rs"),
         ),
