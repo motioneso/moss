@@ -153,6 +153,9 @@ impl State {
                     );
                     if path == "/people/note-suggestions" {
                         self.load("suggestions");
+                    } else if path.starts_with("/people/match-candidates/") {
+                        self.notice.set("Could not finish this change. The list below shows the matches that still need review.".into());
+                        self.load("candidates");
                     }
                 }
             }

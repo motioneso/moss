@@ -1,5 +1,11 @@
 # People & Context
 
+## Unreleased
+
+- Merging a person into themselves, or merging someone who was already merged, is refused. Both people stay as they were.
+- Two people linked to the same source can be merged.
+- Accepting a match twice adds its alias once. An accepted match can no longer be rejected.
+
 ## 0.1.2
 
 - The screens follow the theme and the light or dark mode chosen in Settings.

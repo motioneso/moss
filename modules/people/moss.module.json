@@ -145,6 +145,27 @@
       "description": "Contact and link list APIs support limiting returned results. The current legacy fixture uses a 1,005-contact account: default-budget probes pass at 100 complete contacts and 100 complete links, then exhaust fuel at 150 contacts. Large responses can exceed module budgets and fail; reduce the requested result count where supported. Installed UI and physical-device verification remain open."
     },
     {
+      "id": "people.merge-and-review",
+      "description": "Merging moves one person's identities and links to another person and hides the first one. When both people are linked to the same source, the kept person keeps their own link. A person cannot be merged into themselves, and a person who was already merged cannot be merged again. Accepting or rejecting the same match twice changes nothing the second time. A rejected match can still be accepted. An accepted match is final. After a refused change the Settings pane loads the matches again.",
+      "errors": [
+        {
+          "code": "person_merge_same",
+          "class": "validation",
+          "description": "Both choices are the same person. Nothing is changed."
+        },
+        {
+          "code": "person_already_merged",
+          "class": "validation",
+          "description": "One of the two people was already merged into someone else. Nothing is changed. Choose the person who is still in the list."
+        },
+        {
+          "code": "person_match_already_accepted",
+          "class": "validation",
+          "description": "The match was already accepted, so it cannot be rejected or suppressed. Nothing is changed."
+        }
+      ]
+    },
+    {
       "id": "people.note-suggestions",
       "description": "Suggest note updates is on by default; the account switch preserves the existing sourceBehaviors preference."
     },

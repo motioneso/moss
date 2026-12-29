@@ -169,6 +169,12 @@ Responses use `{status, body}`. Internal failures return status 500 and
 `{error: "Internal Server Error"}`; unavailable refresh returns status 400 and
 `{error: "People notes folder is unavailable"}`. The host finalizes failed response
 envelopes as failures, rolling back the invocation and compensating its note writes.
+A refused merge or match decision returns status 409 and `{error}` with a plain reason. The
+matching tool call fails with a public error. The codes are `person_merge_same`,
+`person_already_merged` and `person_match_already_accepted`. Repeating the same match decision
+succeeds and changes nothing. A rejected or suppressed match can still be accepted.
+A merge moves the links the kept person does not have. A link to a source both people share
+stays on the merged person.
 Rename/archive fall back only before publication when the folder or canonical note is
 unavailable; a failed publication/projection never becomes a projection-only success.
 The availability decision uses the host's opt-in
