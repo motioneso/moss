@@ -904,8 +904,14 @@ async fn a_permissions_words_lose_only_the_services_code_fence() {
     let cases = [
         ("```text\ntouch a\n```", "touch a"),
         ("````text\necho '```'\n````", "echo '```'"),
-        (CUT, "x\n\nSome of it is too long for the chat; the terminal shows it all."),
-        ("```text\ntouch a\n```\nrm -r b", "```text\ntouch a\n```\nrm -r b"),
+        (
+            CUT,
+            "x\n\nSome of it is too long for the chat; the terminal shows it all.",
+        ),
+        (
+            "```text\ntouch a\n```\nrm -r b",
+            "```text\ntouch a\n```\nrm -r b",
+        ),
         ("```sh\ntouch a\n```", "```sh\ntouch a\n```"),
     ];
     for (plan, shown) in cases {
