@@ -691,6 +691,8 @@ mod usage_tests {
         let ts = parse_rfc3339_secs("2026-12-29T12:00:00Z").unwrap();
         assert!(parse_rfc3339_secs("2026-12-29T-1:00:00Z").is_none());
         assert!(parse_rfc3339_secs("2026-12-29T12:00:00+-1:00").is_none());
+        assert!(parse_rfc3339_secs("2026-12-29T+12:00:00Z").is_none());
+        assert!(parse_rfc3339_secs("+2026-12-29T12:00:00Z").is_none());
         let w3 = parse_rate_limit_headers(&h3, 200, ts - 43_200);
         assert_eq!(w3[0].kind, WindowKind::Daily);
         assert_eq!(w3[0].used_pct, Some(90.0));

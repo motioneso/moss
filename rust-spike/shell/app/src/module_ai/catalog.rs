@@ -746,7 +746,10 @@ impl AiStore {
                         || (override_enabled && bm.is_some_and(|m| m.allow_user_override));
                     if b.active
                         && route_ok
-                        && rm.is_some_and(|m| m.assistant)
+                        && rm.is_some_and(|m| {
+                            m.assistant
+                                && (eff_mode != InvocationMode::Background || m.has_http_path)
+                        })
                         && b.capabilities.contains(&Capability::Chat)
                         && allowed
                     {

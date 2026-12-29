@@ -213,9 +213,9 @@ fn parse_duration_secs(mut s: &str) -> Option<UnixSecs> {
 pub(crate) fn parse_rfc3339_secs(s: &str) -> Option<UnixSecs> {
     let (date, rest) = s.split_once(['T', 't', ' '])?;
     let mut d = date.split('-');
-    let year: i64 = d.next()?.parse().ok()?;
-    let month: i64 = d.next()?.parse().ok()?;
-    let day: i64 = d.next()?.parse().ok()?;
+    let year: i64 = digits(d.next()?)?;
+    let month: i64 = digits(d.next()?)?;
+    let day: i64 = digits(d.next()?)?;
     if d.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
@@ -228,8 +228,8 @@ pub(crate) fn parse_rfc3339_secs(s: &str) -> Option<UnixSecs> {
             -1_i64
         };
         let (oh_s, om_s) = rest[idx + 1..].split_once(':')?;
-        let oh: u32 = oh_s.parse().ok()?;
-        let om: u32 = om_s.parse().ok()?;
+        let oh: u32 = digits(oh_s)?;
+        let om: u32 = digits(om_s)?;
         if oh > 23 || om > 59 {
             return None;
         }
@@ -239,11 +239,11 @@ pub(crate) fn parse_rfc3339_secs(s: &str) -> Option<UnixSecs> {
         return None;
     };
     let mut t = time_part.split(':');
-    let hour: u32 = t.next()?.parse().ok()?;
-    let minute: u32 = t.next()?.parse().ok()?;
+    let hour: u32 = digits(t.next()?)?;
+    let minute: u32 = digits(t.next()?)?;
     let sec_str = t.next()?;
     let sec_whole = sec_str.split('.').next()?;
-    let second: u32 = sec_whole.parse().ok()?;
+    let second: u32 = digits(sec_whole)?;
     if t.next().is_some() || hour > 23 || minute > 59 || second > 60 {
         return None;
     }
@@ -258,4 +258,13 @@ pub(crate) fn parse_rfc3339_secs(s: &str) -> Option<UnixSecs> {
         days * 86_400 + i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second)
             - offset_secs,
     )
+}
+
+/// Parses a field made of ASCII digits only, so a signed value is refused.
+fn digits<T: std::str::FromStr>(s: &str) -> Option<T> {
+    s.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then_some(s)?
+        .parse()
+        .ok()
 }

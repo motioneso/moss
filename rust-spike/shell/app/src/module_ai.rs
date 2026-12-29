@@ -518,7 +518,7 @@ impl TranscriptionStore for AiStore {
             max_privacy: None,
             min_effort: None,
             effort: None,
-            user_override: None,
+            user_override: loaded.user_override.clone(),
             exclude_family: None,
             best: false,
             retry: None,
