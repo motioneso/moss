@@ -56,7 +56,7 @@ fn a_failed_rating_then_a_retry_leaves_exactly_one_open_task() {
     let (status, out) = post(&fake, RUN, "catch-1", "add", json!({}));
     assert_eq!(
         (status, out["error"].as_str()),
-        (500, Some("That did not save. Try again."))
+        (500, Some("That could not be saved. Try again."))
     );
     assert!(out.get("taskId").is_none());
     assert_eq!(fake.open_tasks(A), 0);

@@ -64,12 +64,6 @@
   }
 
   .app-frame[data-nav="rail"] .brand-lockup {
-    justify-content: center;
-    padding-left: 0;
-    padding-right: 0;
-  }
-
-  .app-frame[data-nav="rail"] .brand-wordmark {
     display: none;
   }
 

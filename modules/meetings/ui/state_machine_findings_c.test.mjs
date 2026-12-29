@@ -42,13 +42,13 @@ test("F-19-1 a start that worked is not called unconfirmed for ever", proof, asy
 
   panel.acts["capture-start"]();
   await settle();
-  assert.match(panel.render(), /Try again/);
+  assert.match(panel.notices(), /Try again/);
 
   // The request had reached the server. The next check shows the recording running.
   capture = recording();
   panel.acts["capture-check"]();
   await settle();
-  const html = panel.render();
+  const html = `${panel.actions()}${panel.notices()}`;
   assert.match(html, /Recording<\/span>/);
   assert.doesNotMatch(html, /The command is unconfirmed/);
 });
@@ -138,7 +138,7 @@ test("F-19-2 a save that fails after the switch is retried on return without los
     t.screen.start("m-1", null);
     await settle();
     assert.equal(t.screen.ws.notes.text, "first and second");
-    assert.match(t.screen.render(), /Couldn’t save\. Your edits are kept here\./);
+    assert.match(t.screen.render(), />Not saved<\/p>/);
 
     t.screen.acts["notes-retry"]();
     t.saves[1].ok();

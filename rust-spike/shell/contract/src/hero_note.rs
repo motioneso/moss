@@ -51,9 +51,12 @@ pub fn parse_target_minutes(value: &str) -> Option<u32> {
     (h < 24 && m < 60).then_some(h * 60 + m)
 }
 
-/// "7:00 AM" for a minutes-after-midnight value.
-fn clock_label(minutes: u32) -> String {
+/// "07:00", or "7:00 AM" on a 12 hour clock, for a minutes-after-midnight value.
+fn clock_label(minutes: u32, twelve_hour: bool) -> String {
     let (h, m) = (minutes / 60, minutes % 60);
+    if !twelve_hour {
+        return format!("{h:02}:{m:02}");
+    }
     let suffix = if h < 12 { "AM" } else { "PM" };
     let hour = match h % 12 {
         0 => 12,
@@ -83,6 +86,7 @@ pub fn hero_note(
     defs: &[BriefingDefinition],
     latest: Option<&BriefingRun>,
     now_local_minutes: u32,
+    twelve_hour: bool,
 ) -> Option<String> {
     let morning = defs.iter().find(|d| d.briefing_type == "morning")?;
     if !morning.enabled {
@@ -98,7 +102,7 @@ pub fn hero_note(
         _ => {}
     }
     let target = morning_target_minutes(defs);
-    let time = clock_label(target);
+    let time = clock_label(target, twelve_hour);
     Some(if now_local_minutes >= target {
         format!("It should have run at {time}.")
     } else {
@@ -146,34 +150,37 @@ mod tests {
 
     #[test]
     fn no_schedule_shows_nothing() {
-        assert_eq!(hero_note(&[], None, 600), None);
-        assert_eq!(hero_note(&[def("evening", true, None)], None, 600), None);
+        assert_eq!(hero_note(&[], None, 600, true), None);
+        assert_eq!(
+            hero_note(&[def("evening", true, None)], None, 600, true),
+            None
+        );
     }
 
     #[test]
     fn switched_off_says_so() {
-        let note = hero_note(&[def("morning", false, Some("07:00"))], None, 600);
+        let note = hero_note(&[def("morning", false, Some("07:00"))], None, 600, true);
         assert_eq!(note.as_deref(), Some(OFF_NOTE));
     }
 
     #[test]
     fn switched_off_wins_over_a_run() {
         let r = run("succeeded", "A summary");
-        let note = hero_note(&[def("morning", false, None)], Some(&r), 600);
+        let note = hero_note(&[def("morning", false, None)], Some(&r), 600, true);
         assert_eq!(note.as_deref(), Some(OFF_NOTE));
     }
 
     #[test]
     fn failed_run_says_failed() {
         let r = run("failed", "");
-        let note = hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600);
+        let note = hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600, true);
         assert_eq!(note.as_deref(), Some(FAILED_NOTE));
     }
 
     #[test]
     fn blocked_run_says_blocked() {
         let r = run("blocked", "  ");
-        let note = hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600);
+        let note = hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600, true);
         assert_eq!(note.as_deref(), Some(BLOCKED_NOTE));
     }
 
@@ -181,26 +188,26 @@ mod tests {
     fn run_in_progress_says_gathering() {
         for status in ["pending", "running", "queued"] {
             let r = run(status, "");
-            let note = hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600);
+            let note = hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600, true);
             assert_eq!(note.as_deref(), Some(GATHERING_NOTE));
         }
     }
 
     #[test]
     fn before_target_says_it_runs_at() {
-        let note = hero_note(&[def("morning", true, Some("07:30"))], None, 6 * 60);
+        let note = hero_note(&[def("morning", true, Some("07:30"))], None, 6 * 60, true);
         assert_eq!(note.as_deref(), Some("It runs at 7:30 AM."));
     }
 
     #[test]
     fn after_target_says_it_should_have_run() {
-        let note = hero_note(&[def("morning", true, Some("07:30"))], None, 8 * 60);
+        let note = hero_note(&[def("morning", true, Some("07:30"))], None, 8 * 60, true);
         assert_eq!(note.as_deref(), Some("It should have run at 7:30 AM."));
     }
 
     #[test]
     fn missing_target_uses_seven() {
-        let note = hero_note(&[def("morning", true, None)], None, 0);
+        let note = hero_note(&[def("morning", true, None)], None, 0, true);
         assert_eq!(note.as_deref(), Some("It runs at 7:00 AM."));
     }
 
@@ -208,7 +215,7 @@ mod tests {
     fn readable_run_hides_the_note() {
         let r = run("succeeded", "Your day looks light.");
         assert_eq!(
-            hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600),
+            hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600, true),
             None
         );
     }
@@ -216,15 +223,16 @@ mod tests {
     #[test]
     fn empty_summary_run_is_not_readable() {
         let r = run("succeeded", "");
-        let note = hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600);
+        let note = hero_note(&[def("morning", true, Some("07:00"))], Some(&r), 600, true);
         assert_eq!(note.as_deref(), Some("It should have run at 7:00 AM."));
     }
 
     #[test]
     fn noon_and_midnight_labels() {
-        assert_eq!(clock_label(0), "12:00 AM");
-        assert_eq!(clock_label(12 * 60), "12:00 PM");
-        assert_eq!(clock_label(19 * 60 + 5), "7:05 PM");
+        assert_eq!(clock_label(7 * 60 + 5, false), "07:05");
+        assert_eq!(clock_label(0, true), "12:00 AM");
+        assert_eq!(clock_label(12 * 60, true), "12:00 PM");
+        assert_eq!(clock_label(19 * 60 + 5, true), "7:05 PM");
     }
 
     #[test]

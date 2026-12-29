@@ -418,8 +418,8 @@
   margin-bottom: 8px;
   padding: 12px 10px;
   border-top: 0;
-  border-left: 2px solid var(--accent-rule);
   background: var(--sage-light);
+  border-radius: var(--radius-md);
 }
 
 .evening-plan__snapshot-gap {
@@ -460,8 +460,6 @@
 
 .evening-plan__placement {
   margin-top: 26px;
-  padding-left: 13px;
-  border-left: 2px solid var(--gold);
   color: var(--accent-fg);
   font-size: 11px;
 }
@@ -592,7 +590,7 @@
   margin: 18px 0;
   padding: 13px 15px;
   background: var(--sage-light);
-  border-left: 2px solid var(--accent-rule);
+  border-radius: var(--radius-md);
   color: var(--accent-fg);
   font-size: 12px;
   line-height: 1.65;

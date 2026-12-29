@@ -32,7 +32,7 @@ fn unavailable() -> Response {
         ),
         None => module_admin::say(
             StatusCode::SERVICE_UNAVAILABLE,
-            "Modules could not be read; try again",
+            "Modules could not be loaded; try again",
         ),
     }
 }
@@ -71,7 +71,7 @@ async fn read(
             view.sources.push(SourceView {
                 id: String::new(),
                 name: "Registry configuration".into(),
-                error: Some("Registries could not be read. Try again.".into()),
+                error: Some("Registries could not be loaded. Try again.".into()),
             });
         }
         for source in &mut view.sources {

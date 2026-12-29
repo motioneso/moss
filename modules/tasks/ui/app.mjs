@@ -1,25 +1,27 @@
 /* global document, window, Option */
-import { moduleClient } from "./guest-bridge.mjs";
+import { moduleClient, momentText } from "./guest-bridge.mjs";
 import { localDay } from "./local-date.mjs";
-import { taskFields, taskGroups, viewMode } from "./model.mjs";
+import { overviewFacts, taskFields, taskGroups, viewMode } from "./model.mjs";
 import {
   assistantTrackedCount,
   driftMark,
+  dueMark,
   effortLabel,
   isAssistantSource,
   trackingNote,
   assigneeLabel
 } from "./row-marks.mjs";
-import { taskFilters } from "./filters.mjs";
+import { segmentedChoice } from "./choice.mjs";
+import { filterChip, listColours, taskFilters } from "./filters.mjs";
 import { launchFocus } from "./focus.mjs";
 import { tagManager } from "./tags.mjs";
 import { listDeletion } from "./delete-list.mjs";
 import { captureDraft } from "./capture.mjs";
 import { findOrCreateTag } from "./task-tags.mjs";
 import { interpretedSearch } from "./search.mjs";
+import { nameRow } from "./name-row.mjs";
 import { quickCapture } from "./quick-add.mjs";
 import { taskActivity } from "./activity.mjs";
-import { taskSettings } from "./settings.mjs";
 import { taskDetails } from "./details.mjs";
 
 const client = moduleClient();
@@ -39,12 +41,6 @@ const state = {
   focusAfter: null,
   listDrafts: new Map()
 };
-const settings = taskSettings({
-  api,
-  run,
-  isBusy: () => state.busy,
-  resize: () => void client.resize(document.documentElement.scrollHeight).catch(() => {})
-});
 const capture = captureDraft({
   api,
   run,
@@ -61,6 +57,7 @@ const activity = taskActivity({
   bindForm,
   saved: savedExtra,
   text,
+  when: (stamp) => momentText(stamp, { timeZone: state.timeZone }),
   focus: (node) => {
     state.focusAfter = node;
   }
@@ -73,22 +70,43 @@ const details = taskDetails({
   focus: (node) => {
     state.focusAfter = node;
   },
-  tagButton: (tag, assigned) =>
-    button(
+  tagButton: (tag, assigned) => {
+    const node = button(
       `#${tag.name}`,
       async () => {
         if (assigned) await api("DELETE", `/tasks/${state.editing.id}/tags/${tag.id}`);
         else await api("POST", `/tasks/${state.editing.id}/tags`, { tagId: tag.id });
         await refreshDetails();
       },
-      { pressed: assigned, variant: assigned ? "primary" : "secondary" }
-    )
+      { pressed: assigned }
+    );
+    node.className = "jds-chip jds-chip--toggle";
+    return node;
+  }
 });
-const labels = { todo: "Open", done: "Done", suggested: "Suggested", archived: "Archived" };
+const labels = { done: "Done", suggested: "Suggested", archived: "Archived" };
+const priorityColours = {
+  5: "var(--priority-urgent)",
+  4: "var(--priority-high)",
+  3: "var(--priority-medium)",
+  2: "var(--priority-low)",
+  1: "var(--priority-minimal)"
+};
+const quadrantColours = {
+  do: priorityColours[5],
+  schedule: priorityColours[4],
+  delegate: priorityColours[3],
+  eliminate: priorityColours[1]
+};
+const checkIcon =
+  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+segmentedChoice("status-filter", "input");
+segmentedChoice("view", "change");
 const search = interpretedSearch({
   api,
   run,
   changed: render,
+  chip: filterChip,
   focus: (node) => {
     state.focusAfter = node;
   }
@@ -127,7 +145,15 @@ const tags = tagManager({
 });
 const show = (id, visible) => {
   $(id).hidden = !visible;
+  // The band, Layout and New task belong to the overview.
+  if (id === "overview") {
+    $("overview-actions").hidden = !visible;
+    showBand();
+  }
 };
+function showBand() {
+  document.querySelector(".jds-masthead").hidden = !state.timeZone || $("overview").hidden;
+}
 function text(tag, content, className = "") {
   const node = document.createElement(tag);
   node.textContent = content;
@@ -166,9 +192,9 @@ async function run(action) {
     await action();
   } catch {
     const message = $("tags-editor").hidden
-      ? "Could not finish. Check your connection, then try again. Your unsaved changes are kept."
-      : "Could not save or load these tags. Check the connection and use a name that is unique in this list, then retry. Your unsaved names are kept.";
-    $("notice").textContent = message;
+      ? "That did not work. Your changes are kept. Try again."
+      : "The tags could not be saved. Each name must be unique in its list.";
+    $("notice").textContent = $("page-error").hidden ? message : "";
     if (!$("editor").hidden) {
       $("edit-error").textContent = message;
       show("edit-error", true);
@@ -189,7 +215,6 @@ async function run(action) {
     quick.sync();
     search.sync();
     activity.sync();
-    settings.sync();
     details.sync();
     $("tasks-app").removeAttribute("aria-busy");
     state.focusAfter?.focus();
@@ -199,6 +224,11 @@ async function run(action) {
 }
 async function load() {
   show("page-error", false);
+  showBand();
+  if (!state.timeZone) {
+    $("notice").className = "jds-load";
+    $("notice").textContent = "Loading tasks";
+  }
   try {
     const [tasks, lists, preferences, calendar] = await Promise.all([
       api("GET", "/tasks"),
@@ -225,87 +255,142 @@ async function load() {
     }
     show("overview", $("editor").hidden && $("lists-editor").hidden && $("tags-editor").hidden);
     render();
-    $("notice").textContent = "Tasks are up to date.";
+    $("notice").textContent = "";
   } catch (error) {
-    show("page-error", true);
+    // A failed refresh keeps the tasks already on screen.
+    show("page-error", !state.timeZone);
     throw error;
+  } finally {
+    $("notice").className = "jds-hint";
   }
 }
+function swatch(className, colour) {
+  const dot = text("span", "", className);
+  dot.style.setProperty("--tk-swatch", colour);
+  return dot;
+}
 function taskRow(task) {
-  const row = text("div", "", "tasks-row");
+  const finished = task.status === "done";
+  const row = text("div", "", `tk-task${finished ? " tk-task--done" : ""}`);
+  const check = text("label", "", "jds-check tk-task__check");
   const done = text("input", "");
   done.type = "checkbox";
-  done.checked = task.status === "done";
-  done.setAttribute("aria-label", `${done.checked ? "Reopen" : "Complete"} ${task.title}`);
+  done.checked = finished;
+  done.setAttribute("aria-label", `${finished ? "Reopen" : "Complete"} ${task.title}`);
   done.addEventListener("change", () => {
-    done.checked = task.status === "done";
+    done.checked = finished;
     void run(async () => {
-      await api("PATCH", `/tasks/${task.id}`, { status: task.status === "done" ? "todo" : "done" });
+      await api("PATCH", `/tasks/${task.id}`, { status: finished ? "todo" : "done" });
       if (state.editing) await refreshDetails();
       else await load();
     });
   });
-  const content = text("div", "", "tasks-row-title");
-  content.append(button(task.title, () => openEditor(task.id), { variant: "link" }));
-  const list = state.lists.find((item) => item.id === task.listId)?.name ?? "";
-  const meta = [
-    list,
-    labels[task.status],
-    task.dueAt ? `Due ${localDay(task.dueAt, state.timeZone)} (${state.timeZone})` : "",
-    task.recurrence ? `Repeats ${task.recurrence.freq}` : "",
-    ...task.tags.map((tag) => `#${tag.name}`)
-  ].filter(Boolean);
-  content.append(text("div", meta.join(" · "), "jds-caption"));
+  const box = text("span", "", "jds-check__box");
+  box.innerHTML = checkIcon;
+  check.append(done, box);
+
+  const content = text("div", "", "tk-task__main tasks-row-title");
+  const open = text("button", task.title, "jds-rowbtn tk-task__title");
+  open.type = "button";
+  open.addEventListener("click", () => run(() => openEditor(task.id)));
+  const meta = text("div", "", "tk-task__meta");
+  const due = dueMark(task, new Date(), state.timeZone);
   const drift = driftMark(task, new Date(), state.timeZone);
-  const marks = [
-    effortLabel(task.effort) && `${effortLabel(task.effort)} effort`,
-    isAssistantSource(task.source) && `From ${task.source}`
-  ].filter(Boolean);
-  if (drift || marks.length) {
-    const line = text("div", "", "tasks-row-marks");
-    if (drift) {
-      const pill = text("span", "", `jds-drift jds-drift--${drift.kind}`);
-      pill.append(text("span", "", "jds-drift__dot"), drift.label);
-      line.append(pill);
-    }
-    if (marks.length) line.append(text("span", marks.join(" · "), "jds-caption"));
-    content.append(line);
+  if (due) {
+    const label = text(
+      "span",
+      due.label,
+      `tk-meta-due${due.tone ? ` tk-meta-due--${due.tone}` : ""}`
+    );
+    label.title = `Due ${due.day}`;
+    meta.append(label);
   }
-  row.append(done, content);
+  if (drift) {
+    const pill = text("span", "", `jds-drift jds-drift--${drift.kind}`);
+    pill.append(text("span", "", "jds-drift__dot"), drift.label);
+    meta.append(pill);
+  }
+  const list = state.lists.find((item) => item.id === task.listId);
+  if (list) {
+    const chip = text("span", "", "tk-listchip");
+    chip.append(swatch("tk-listchip__dot", listColours(state.lists).get(list.id)), list.name);
+    meta.append(chip);
+  }
+  for (const tag of task.tags) meta.append(text("span", `#${tag.name}`, "tk-metatag"));
+  for (const mark of [
+    labels[task.status],
+    effortLabel(task.effort) && `${effortLabel(task.effort)} effort`,
+    task.recurrence && `Repeats ${task.recurrence.freq}`,
+    isAssistantSource(task.source) && `From ${task.source}`
+  ])
+    if (mark) meta.append(text("span", mark, "tk-metamini"));
+  content.append(open, meta);
+  row.append(check, content);
   if (task.status === "suggested") {
-    const actions = text("div", "", "tasks-actions");
-    for (const [label, status] of [
-      ["Accept", "todo"],
-      ["Dismiss", "archived"]
+    const actions = text("div", "", "tk-task__right");
+    for (const [label, status, variant] of [
+      ["Dismiss", "archived", "quiet"],
+      ["Accept", "todo", "secondary"]
     ]) {
-      actions.append(
-        button(label, async () => {
+      const control = button(
+        label,
+        async () => {
           await api("PATCH", `/tasks/${task.id}`, { status });
           await load();
-        })
+        },
+        { variant }
       );
+      control.classList.add("jds-btn--sm");
+      actions.append(control);
     }
     row.append(actions);
   }
   return row;
 }
+function sectionHead(title, count, colour) {
+  const head = text("div", "", "jds-section-head jds-section-head--rule");
+  const marker = text("span", "", "jds-section-head__marker");
+  marker.append(swatch("tk-panel__dot", colour));
+  head.append(
+    marker,
+    text("h2", title, "jds-section-head__title"),
+    text("span", `${count} ${count === 1 ? "task" : "tasks"}`, "jds-section-head__meta")
+  );
+  return head;
+}
+function renderBand() {
+  const { headline, detail } = overviewFacts(state.tasks, new Date(), state.timeZone);
+  document.querySelector(".jds-masthead__title span").textContent = headline;
+  const lede = document.querySelector(".jds-masthead__lede");
+  lede.textContent = detail;
+  lede.hidden = !detail;
+  showBand();
+}
 function render() {
   const tasks = filters.apply(state.tasks, state.lists, state.timeZone);
+  if (state.timeZone) renderBand();
   search.render(state.lists);
   const result = $("task-results");
+  const grid = $("view").value === "matrix";
   result.replaceChildren();
-  result.className = $("view").value === "matrix" ? "tasks-matrix" : "";
+  result.className = grid ? "tasks-matrix" : "tasks-groups";
   show("empty", tasks.length === 0);
+  const narrowed = filters.active() && state.tasks.length > 0;
+  document.querySelector("#empty .jds-empty__title").textContent = narrowed
+    ? "No tasks match"
+    : "Nothing on your plate";
+  document.querySelector("#empty .jds-empty__actions").hidden = !narrowed;
+  document.querySelector("#empty .jds-empty").classList.toggle("jds-empty--page", !narrowed);
   const tracked = trackingNote(assistantTrackedCount(tasks), state.assistantName);
   $("tracking-note").textContent = tracked;
   show("tracking-note", tracked !== "");
-  for (const { title, subtitle, tasks: grouped } of taskGroups(tasks, $("view").value)) {
+  const groups = tasks.length ? taskGroups(tasks, $("view").value) : [];
+  for (const { key, title, tasks: grouped } of groups) {
     const section = text("section", "", "tasks-section");
-    const heading = text("h2", `${title} (${grouped.length})`);
-    section.append(heading);
-    if (subtitle) section.append(text("p", subtitle, "jds-caption"));
+    const colour = (grid ? quadrantColours : priorityColours)[key] ?? "var(--priority-none)";
+    section.append(sectionHead(title, grouped.length, colour));
     for (const task of grouped) section.append(taskRow(task));
-    if (!grouped.length) section.append(text("p", "Nothing here.", "jds-caption"));
+    if (!grouped.length) section.append(text("p", "Nothing here", "tasks-section__empty"));
     result.append(section);
   }
   void client.resize(document.documentElement.scrollHeight).catch(() => {});
@@ -358,7 +443,7 @@ async function editTask(id, title) {
   show("new-task-extras", !task);
   for (const [name, value] of Object.entries(editorValues(task)))
     $("task-form").elements.namedItem(name).value = value;
-  $("editor-heading").textContent = task ? "Task details" : "New task";
+  $("editor-heading").textContent = task ? "Task" : "New task";
   show("overview", false);
   show("editor", true);
   show("edit-error", false);
@@ -423,44 +508,39 @@ function manageLists() {
   show("overview", false);
   show("lists-editor", true);
   $("list-names").replaceChildren(
-    ...state.lists.map((list) => {
-      const form = text("form", "", "tasks-inline");
-      const label = text("label", `Rename ${list.name}`, "jds-label");
-      const input = text("input", "", "jds-input");
-      input.id = `rename-${list.id}`;
-      label.htmlFor = input.id;
-      input.value = state.listDrafts.get(list.id) ?? list.name;
-      input.addEventListener("input", () => {
-        if (input.value === list.name) state.listDrafts.delete(list.id);
-        else state.listDrafts.set(list.id, input.value);
-      });
-      input.required = true;
-      input.maxLength = 100;
-      const save = text("button", "Save name", "jds-btn jds-btn--secondary");
-      save.type = "submit";
-      const remove = button(`Delete ${list.name}`, () => {
-        if (state.lists.length <= 1) {
-          $("notice").textContent = "Your last list is kept. Create another list first.";
-          return;
-        }
-        leaveEditor(() => deleting.open(list));
-      });
-      remove.id = `delete-list-${list.id}`;
-      form.append(
-        label,
-        input,
-        save,
-        button(`Manage tags in ${list.name}`, () => leaveEditor(() => tags.open(list))),
-        remove
-      );
-      bindForm(form, async () => {
-        await api("PATCH", `/tasks/lists/${list.id}`, { name: input.value });
-        state.listDrafts.delete(list.id);
-        await load();
-        manageLists();
-      });
-      return form;
-    })
+    ...state.lists.map((list) =>
+      nameRow({
+        id: `rename-${list.id}`,
+        label: `Rename ${list.name}`,
+        value: list.name,
+        draft: state.listDrafts.get(list.id),
+        colour: listColours(state.lists).get(list.id),
+        drafted: (value) =>
+          value === null ? state.listDrafts.delete(list.id) : state.listDrafts.set(list.id, value),
+        save: async (value) => {
+          await api("PATCH", `/tasks/lists/${list.id}`, { name: value });
+          state.listDrafts.delete(list.id);
+          await load();
+          manageLists();
+        },
+        actions: [
+          ["Tags", `Manage tags in ${list.name}`, () => leaveEditor(() => tags.open(list))],
+          // The last list always stays.
+          ...(state.lists.length > 1
+            ? [
+                [
+                  "Delete",
+                  `Delete ${list.name}`,
+                  () => leaveEditor(() => deleting.open(list)),
+                  `delete-list-${list.id}`
+                ]
+              ]
+            : [])
+        ],
+        run,
+        bindForm
+      })
+    )
   );
   state.focusAfter = $("list-name");
 }
@@ -524,9 +604,30 @@ document.querySelectorAll("[data-action]").forEach((node) => {
 $("task-list").addEventListener("change", () => {
   if (!state.editing) void run(() => capture.loadTags($("task-list").value));
 });
-$("list-options").addEventListener("toggle", () => {
-  void client.resize(document.documentElement.scrollHeight).catch(() => {});
+const popover = $("list-options");
+document.addEventListener("click", (event) => {
+  // A choice inside the panel can redraw its own row, so test the path and not the live tree.
+  if (popover.open && !event.composedPath().includes(popover)) popover.open = false;
 });
+popover.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !popover.open) return;
+  popover.open = false;
+  popover.querySelector("summary").focus();
+});
+// Questions keep the keyboard until they are answered. Escape takes the safe answer.
+for (const scrim of document.querySelectorAll(".jds-dialog-scrim"))
+  scrim.addEventListener("keydown", (event) => {
+    const buttons = [...scrim.querySelectorAll("button, select")].filter((node) => !node.disabled);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      scrim.querySelector(".jds-dialog__foot button").click();
+    } else if (event.key === "Tab") {
+      const edge = event.shiftKey ? buttons[0] : buttons.at(-1);
+      if (document.activeElement !== edge) return;
+      event.preventDefault();
+      (event.shiftKey ? buttons.at(-1) : buttons[0]).focus();
+    }
+  });
 $("view").addEventListener("change", () =>
   run(async () => {
     await api("PATCH", "/tasks/preferences", { defaultView: $("view").value });

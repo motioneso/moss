@@ -43,12 +43,19 @@ pub fn package_files(
     }
     files.insert("code/module.wasm".into(), component);
     files.insert("ui/index.html".into(), screen::render().into_bytes());
+    files.insert(
+        "ui/settings.html".into(),
+        screen::render_settings().into_bytes(),
+    );
     for name in [
         "app.mjs",
         "activity.mjs",
         "details.mjs",
         "settings.mjs",
+        "settings-page.mjs",
+        "choice.mjs",
         "model.mjs",
+        "name-row.mjs",
         "focus.mjs",
         "local-date.mjs",
         "row-marks.mjs",

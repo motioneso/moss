@@ -16,7 +16,7 @@ function resize() {
   void client.resize(bottom).catch(() => {});
 }
 
-// A photo that will not load falls back to the drawn artwork; an icon falls back to the name.
+// A photo that will not load falls back to the drawn artwork.
 const images = createImages(api, {
   onSettled: resize,
   onFail(img) {
@@ -29,8 +29,6 @@ const images = createImages(api, {
           publisher: lead.sourceLabel
         });
       }
-    } else if (img.hasAttribute("data-fallback")) {
-      img.parentElement?.replaceWith(document.createTextNode(img.getAttribute("data-fallback")));
     }
   }
 });

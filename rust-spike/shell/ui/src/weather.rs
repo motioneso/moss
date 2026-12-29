@@ -1,5 +1,5 @@
 //! Today's header weather: the current reading and today's range for the saved place.
-//! It reads the Weather package and shows a short notice with a settings link when it cannot.
+//! It reads the Weather package and links to Weather settings when there is no place or no reading.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -8,8 +8,8 @@ use crate::api::{self, WeatherToday};
 use crate::frame::Icon;
 use crate::icons;
 
-/// Weather settings are a package screen opened in the module frame.
-pub const WEATHER_SETTINGS: &str = "/module-frame?module=weather&path=%2Fsettings%2Fweather";
+/// The Weather pane in Settings.
+pub const WEATHER_SETTINGS: &str = "/settings/weather";
 
 /// Icon path data and the lucide class name for a weather icon word.
 pub fn icon_for(name: &str) -> (&'static str, &'static str) {
@@ -42,6 +42,7 @@ pub fn outlook_line(wx: &WeatherToday) -> Option<String> {
 enum Phase {
     Loading,
     Ready(WeatherToday),
+    NoPlace,
     Unavailable,
 }
 
@@ -51,15 +52,24 @@ pub fn HeroWeather() -> impl IntoView {
     spawn_local(async move {
         phase.set(match api::weather_today().await {
             Ok(Some(wx)) => Phase::Ready(wx),
-            _ => Phase::Unavailable,
+            Ok(None) => Phase::NoPlace,
+            Err(_) => Phase::Unavailable,
         });
     });
     move || match phase.get() {
         Phase::Loading => ().into_any(),
+        Phase::NoPlace => view! {
+            <div class="today-hero__weather" id="weather">
+                <p class="jds-band__note">
+                    <a href=WEATHER_SETTINGS>"Choose a place for weather"</a>
+                </p>
+            </div>
+        }
+        .into_any(),
         Phase::Unavailable => view! {
             <div class="today-hero__weather" id="weather">
-                <p class="cmd-empty" role="status">
-                    "Weather isn't available right now. "
+                <p class="jds-band__note" role="status">
+                    "Weather could not be loaded. "
                     <a href=WEATHER_SETTINGS>"Weather settings"</a>
                 </p>
             </div>

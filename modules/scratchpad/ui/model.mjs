@@ -58,7 +58,7 @@ export function padModel(api, changed = () => {}) {
     } catch {
       state.error = state.loaded
         ? "Couldn't check for changes. Your text is kept here."
-        : "Couldn't load your scratchpad.";
+        : "Your scratchpad could not be loaded.";
       if (!state.loaded) state.status = "Unavailable";
     } finally {
       reading = false;
@@ -98,7 +98,7 @@ export function padModel(api, changed = () => {}) {
           state.error =
             error.status === 413
               ? "Your pad is full. Remove some text and try again."
-              : "Couldn't save. Your text is kept here. Try again.";
+              : "That could not be saved. Your text is kept here. Try again.";
         }
       }
     })();
