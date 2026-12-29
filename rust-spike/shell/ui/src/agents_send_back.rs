@@ -57,13 +57,13 @@ pub fn SendBackBox(
                 Ok(()) => on_sent_back.run(()),
                 Err(err) => {
                     if err.uncertain {
-                        uncertain_locked.set(true);
+                        let _ = uncertain_locked.try_set(true);
                         on_refresh.run(());
                     }
-                    error.set(Some(err.message));
+                    let _ = error.try_set(Some(err.message));
                 }
             }
-            submitting.set(false);
+            let _ = submitting.try_set(false);
         });
     };
 
@@ -154,24 +154,20 @@ pub fn SendBackDialog(
                 Ok(()) => on_sent_back.run(()),
                 Err(err) => {
                     if err.uncertain {
-                        uncertain_locked.set(true);
+                        let _ = uncertain_locked.try_set(true);
                         on_refresh.run(());
                     }
-                    error.set(Some(err.message));
+                    let _ = error.try_set(Some(err.message));
                 }
             }
-            submitting.set(false);
+            let _ = submitting.try_set(false);
         });
     };
 
     view! {
         <Dialog
             title=format!("Send back {}", task.reference)
-            on_close=Callback::new(move |_| {
-                if !submitting.get_untracked() {
-                    on_close.run(());
-                }
-            })
+            on_close=Callback::new(move |_| on_close.run(()))
         >
             <div class="jds-dialog__head" data-send-back-dialog=task.reference.clone()>
                 <div class="jds-dialog__heading">

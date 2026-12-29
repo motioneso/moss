@@ -75,16 +75,16 @@ pub fn NewTaskDialog(
                     Ok(()) => on_created.run(existing_ref),
                     Err(err) => {
                         if err.uncertain {
-                            uncertain_locked.set(true);
+                            let _ = uncertain_locked.try_set(true);
                             on_refresh.run(());
                         }
-                        error.set(Some(format!(
+                        let _ = error.try_set(Some(format!(
                             "Task {existing_ref} is in To do, but the coordinator message failed: {}",
                             err.message
                         )));
                     }
                 }
-                submitting.set(false);
+                let _ = submitting.try_set(false);
             });
             return;
         }
@@ -115,10 +115,10 @@ pub fn NewTaskDialog(
                             Err(err) => {
                                 on_refresh.run(());
                                 if err.uncertain {
-                                    uncertain_locked.set(true);
+                                    let _ = uncertain_locked.try_set(true);
                                 }
-                                created_pending_start.set(Some(created_ref.clone()));
-                                error.set(Some(format!(
+                                let _ = created_pending_start.try_set(Some(created_ref.clone()));
+                                let _ = error.try_set(Some(format!(
                                     "Task {created_ref} was added to To do, but asking the coordinator failed: {}",
                                     err.message
                                 )));
@@ -130,24 +130,20 @@ pub fn NewTaskDialog(
                 }
                 Err(err) => {
                     if err.uncertain {
-                        uncertain_locked.set(true);
+                        let _ = uncertain_locked.try_set(true);
                         on_refresh.run(());
                     }
-                    error.set(Some(err.message));
+                    let _ = error.try_set(Some(err.message));
                 }
             }
-            submitting.set(false);
+            let _ = submitting.try_set(false);
         });
     };
 
     view! {
         <Dialog
             title=format!("New task in {space_name}")
-            on_close=Callback::new(move |_| {
-                if !submitting.get_untracked() {
-                    on_close.run(());
-                }
-            })
+            on_close=Callback::new(move |_| on_close.run(()))
         >
             <div class="jds-dialog__head" data-new-task-dialog="true">
                 <div class="jds-dialog__heading">

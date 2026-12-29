@@ -144,6 +144,20 @@ enum SpaceTab {
     Artifacts,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OpenNewTaskState {
+    space_id: String,
+    space_name: String,
+    coordinator_key: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OpenTaskDetailState {
+    task_ref: String,
+    space_name: String,
+    coordinator_key: Option<String>,
+}
+
 /// Parses `/agents/space/<id>` to extract the space id, or `None` for `/agents`.
 pub fn parse_space_id(path: &str) -> Option<String> {
     let rest = path.strip_prefix("/agents/space/")?;
@@ -827,9 +841,11 @@ fn SpaceDetailView(
     let nav = use_context::<Navigate>();
     let open_chat = use_context::<OpenAgentChat>();
     let tab = RwSignal::new(SpaceTab::Tasks);
-    let new_task_open = RwSignal::new(false);
-    let selected_task_ref = RwSignal::new(None::<String>);
+    let new_task_modal = RwSignal::new(None::<OpenNewTaskState>);
+    let detail_modal = RwSignal::new(None::<OpenTaskDetailState>);
     let send_back_target = RwSignal::new(None::<AgentTaskInfo>);
+    let can_view_dialogs =
+        Memo::new(move |_| link.get().is_some_and(|l| l.linked && l.is_linked_account));
     let sid_signal = StoredValue::new(space_id);
 
     view! {
@@ -927,10 +943,14 @@ fn SpaceDetailView(
 
                 let on_open_detail = Callback::new(move |tref: String| {
                     send_back_target.set(None);
-                    selected_task_ref.set(Some(tref));
+                    detail_modal.set(Some(OpenTaskDetailState {
+                        task_ref: tref,
+                        space_name: space_name_for_detail.clone(),
+                        coordinator_key: space_coord_for_detail.clone(),
+                    }));
                 });
                 let on_open_send_back = Callback::new(move |task: AgentTaskInfo| {
-                    selected_task_ref.set(None);
+                    detail_modal.set(None);
                     send_back_target.set(Some(task));
                 });
 
@@ -973,16 +993,27 @@ fn SpaceDetailView(
                                         "Chat with coordinator"
                                     </button>
                                 })}
-                                {(is_linked_owner && reachable).then(|| view! {
-                                    <button
-                                        type="button"
-                                        class="jds-btn jds-btn--primary"
-                                        data-action="open-new-task"
-                                        on:click=move |_| new_task_open.set(true)
-                                    >
-                                        <Icon svg=icons::PLUS name="plus" size=15 />
-                                        "New task"
-                                    </button>
+                                {(is_linked_owner && reachable).then(|| {
+                                    let sid = space_id_for_new_task.clone();
+                                    let sname = space_name_for_new_task.clone();
+                                    let coord = space_coord_for_new_task.clone();
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class="jds-btn jds-btn--primary"
+                                            data-action="open-new-task"
+                                            on:click=move |_| {
+                                                new_task_modal.set(Some(OpenNewTaskState {
+                                                    space_id: sid.clone(),
+                                                    space_name: sname.clone(),
+                                                    coordinator_key: coord.clone(),
+                                                }));
+                                            }
+                                        >
+                                            <Icon svg=icons::PLUS name="plus" size=15 />
+                                            "New task"
+                                        </button>
+                                    }
                                 })}
                             </div>
                         </header>
@@ -1213,67 +1244,72 @@ fn SpaceDetailView(
                                 }
                             }}
                         </div>
-
-                        {move || {
-                            let sid = space_id_for_new_task.clone();
-                            let sname = space_name_for_new_task.clone();
-                            let coord = space_coord_for_new_task.clone();
-                            new_task_open.get().then(|| view! {
-                                <NewTaskDialog
-                                    space_id=sid
-                                    space_name=sname
-                                    coordinator_key=coord
-                                    on_close=Callback::new(move |_| new_task_open.set(false))
-                                    on_created=Callback::new(move |_| {
-                                        new_task_open.set(false);
-                                        on_refresh.run(());
-                                    })
-                                    on_refresh=on_refresh
-                                />
-                            })
-                        }}
-
-                        {move || {
-                            let sname = space_name_for_detail.clone();
-                            let coord = space_coord_for_detail.clone();
-                            selected_task_ref.get().map(|tref| {
-                                let lookup_ref = tref.clone();
-                                let live_task = Signal::derive(move || {
-                                    overview.get().and_then(|ov| {
-                                        ov.tasks.into_iter().find(|t| t.reference == lookup_ref)
-                                    })
-                                });
-                                view! {
-                                    <TaskDetailDialog
-                                        task_ref=tref
-                                        space_name=sname
-                                        coordinator_key=coord
-                                        is_linked_owner=is_linked_owner
-                                        overview_task=live_task
-                                        busy_accept=busy_accept
-                                        on_accept=on_accept
-                                        on_close=Callback::new(move |_| selected_task_ref.set(None))
-                                        on_refresh=on_refresh
-                                    />
-                                }
-                            })
-                        }}
-
-                        {move || {
-                            send_back_target.get().map(|task| view! {
-                                <SendBackDialog
-                                    task=task
-                                    on_close=Callback::new(move |_| send_back_target.set(None))
-                                    on_sent_back=Callback::new(move |_| {
-                                        send_back_target.set(None);
-                                        on_refresh.run(());
-                                    })
-                                    on_refresh=on_refresh
-                                />
-                            })
-                        }}
                     </div>
                 }.into_any()
+            }}
+
+            {move || {
+                if !can_view_dialogs.get() {
+                    return None;
+                }
+                new_task_modal.get().map(|st| view! {
+                    <NewTaskDialog
+                        space_id=st.space_id
+                        space_name=st.space_name
+                        coordinator_key=st.coordinator_key
+                        on_close=Callback::new(move |_| new_task_modal.set(None))
+                        on_created=Callback::new(move |_| {
+                            new_task_modal.set(None);
+                            on_refresh.run(());
+                        })
+                        on_refresh=on_refresh
+                    />
+                })
+            }}
+
+            {move || {
+                let is_owner = can_view_dialogs.get();
+                if !is_owner {
+                    return None;
+                }
+                detail_modal.get().map(|st| {
+                    let lookup_ref = st.task_ref.clone();
+                    let live_task = Signal::derive(move || {
+                        overview.get().and_then(|ov| {
+                            ov.tasks.into_iter().find(|t| t.reference == lookup_ref)
+                        })
+                    });
+                    view! {
+                        <TaskDetailDialog
+                            task_ref=st.task_ref
+                            space_name=st.space_name
+                            coordinator_key=st.coordinator_key
+                            is_linked_owner=is_owner
+                            overview_task=live_task
+                            busy_accept=busy_accept
+                            on_accept=on_accept
+                            on_close=Callback::new(move |_| detail_modal.set(None))
+                            on_refresh=on_refresh
+                        />
+                    }
+                })
+            }}
+
+            {move || {
+                if !can_view_dialogs.get() {
+                    return None;
+                }
+                send_back_target.get().map(|task| view! {
+                    <SendBackDialog
+                        task=task
+                        on_close=Callback::new(move |_| send_back_target.set(None))
+                        on_sent_back=Callback::new(move |_| {
+                            send_back_target.set(None);
+                            on_refresh.run(());
+                        })
+                        on_refresh=on_refresh
+                    />
+                })
             }}
         </div>
     }

@@ -18,6 +18,17 @@ use crate::agents_send_back::SendBackBox;
 use crate::frame::{Icon, OpenAgentChat};
 use crate::icons;
 
+pub fn punctuate_retry_message(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        "Task could not be loaded.".to_string()
+    } else if trimmed.ends_with(['.', '!', '?']) {
+        trimmed.to_owned()
+    } else {
+        format!("{trimmed}.")
+    }
+}
+
 #[component]
 pub fn TaskDetailDialog(
     task_ref: String,
@@ -48,7 +59,7 @@ pub fn TaskDetailDialog(
         detail.set(None);
         spawn_local(async move {
             let loaded = fetch_task_detail(&target).await;
-            detail.set(Some(loaded));
+            let _ = detail.try_set(Some(loaded));
         });
     });
 
@@ -159,7 +170,7 @@ pub fn TaskDetailDialog(
                         }.into_any(),
                         Some(Err(msg)) => view! {
                             <crate::pane_head::RetryLine
-                                message=msg
+                                message=punctuate_retry_message(&msg)
                                 on_retry=Callback::new(move |_| {
                                     reload_tick.update(|n| *n = n.wrapping_add(1));
                                 })
@@ -285,20 +296,20 @@ pub fn TaskDetailDialog(
                                     spawn_local(async move {
                                         match send_coordinator_message(&target_coord, &sentence).await {
                                             Ok(()) => {
-                                                start_feedback.set(Some(Ok(
+                                                let _ = start_feedback.try_set(Some(Ok(
                                                     "Asked the coordinator to start this task.".to_string(),
                                                 )));
                                                 on_refresh.run(());
                                             }
                                             Err(err) => {
                                                 if err.uncertain {
-                                                    uncertain_start_locked.set(true);
+                                                    let _ = uncertain_start_locked.try_set(true);
                                                     on_refresh.run(());
                                                 }
-                                                start_feedback.set(Some(Err(err.message)));
+                                                let _ = start_feedback.try_set(Some(Err(err.message)));
                                             }
                                         }
-                                        asking_start.set(false);
+                                        let _ = asking_start.try_set(false);
                                     });
                                 }
                             >
@@ -364,5 +375,23 @@ pub fn TaskDetailDialog(
                 }}
             </div>
         </Dialog>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn punctuates_retry_error_messages_cleanly() {
+        assert_eq!(
+            punctuate_retry_message("herdr is not reachable"),
+            "herdr is not reachable."
+        );
+        assert_eq!(
+            punctuate_retry_message("Could not reach Moss. Try again."),
+            "Could not reach Moss. Try again."
+        );
+        assert_eq!(punctuate_retry_message("   "), "Task could not be loaded.");
     }
 }
