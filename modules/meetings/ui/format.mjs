@@ -1,4 +1,5 @@
 /** Pure text helpers for the Meetings screen. No DOM access, so node can test them. */
+import { momentText } from "./guest-bridge.mjs";
 
 export function esc(value) {
   return String(value ?? "").replace(
@@ -22,15 +23,7 @@ export function meetingLength(durationMs) {
   return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
 }
 
-export function meetingDate(
-  value,
-  options = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
-) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "—"
-    : new Intl.DateTimeFormat(undefined, options).format(date);
-}
+export const meetingDate = (value, now = new Date()) => momentText(value, { now }) || "No date";
 
 export function utf8Length(text) {
   return new TextEncoder().encode(text).length;

@@ -11,6 +11,28 @@ export function isAssistantSource(source) {
   return value !== "" && value !== "user" && value !== "manual";
 }
 
+const dayNumber = (day) => Date.parse(`${day}T00:00:00Z`) / 86_400_000;
+
+// The due day in words. An open overdue task shows the date beside its Overdue pill.
+export function dueMark(task, now = new Date(), timeZone = "UTC") {
+  if (!task.dueAt) return null;
+  const today = localDay(now, timeZone);
+  const day = localDay(task.dueAt, timeZone);
+  const away = dayNumber(day) - dayNumber(today);
+  const tone = task.status === "done" ? "" : away < 0 ? "overdue" : away === 0 ? "today" : "";
+  const names = { "-1": "Yesterday", 0: "Today", 1: "Tomorrow" };
+  return { day, tone, label: names[away] ?? dayLabel(day, today) };
+}
+function dayLabel(day, today) {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, {
+    timeZone: "UTC",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" })
+  });
+}
+
 // Day buckets use the account zone. Done tasks never drift.
 export function driftMark(task, now = new Date(), timeZone = "UTC") {
   if (!task.dueAt || task.status === "done") return null;
@@ -30,7 +52,7 @@ export function trackingNote(count, assistantName) {
   if (!count) return "";
   const name =
     typeof assistantName === "string" && assistantName.trim() ? assistantName.trim() : "Moss";
-  return `${name} is tracking ${count} ${count === 1 ? "task" : "tasks"} it created for you. Each is marked by source.`;
+  return `${name} is tracking ${count} ${count === 1 ? "task" : "tasks"} it created for you.`;
 }
 
 // "<name> · you" when the host supplies the account name, plain "You" otherwise.

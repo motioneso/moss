@@ -124,6 +124,12 @@
 .jds-masthead--field .jds-masthead__eyebrow {
   color: var(--masthead-accent);
 }
+.jds-masthead--field .jds-progress {
+  background: color-mix(in srgb, var(--masthead-fg) 28%, transparent);
+}
+.jds-masthead--field .jds-progress__fill {
+  background: var(--masthead-fg);
+}
 .jds-masthead--field .jds-masthead__lede {
   color: var(--masthead-fg-muted);
   font-size: var(--text-lg);
@@ -168,7 +174,9 @@
 }
 @media (max-width: 720px) {
   .jds-masthead__figures {
-    justify-content: flex-start;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
     text-align: left;
   }
   .jds-masthead__figure-value {
@@ -743,11 +751,6 @@
   row-gap: var(--space-1);
   border-bottom: 1px solid var(--border);
   padding: var(--space-5) var(--space-2);
-  box-shadow: inset 3px 0 0 transparent;
-  transition: box-shadow var(--dur-fast) var(--ease-out);
-}
-.jds-index__row:hover {
-  box-shadow: inset 3px 0 0 var(--gold);
 }
 .jds-index__row:hover .jds-index__title a {
   color: var(--forest-ink);
@@ -907,6 +910,9 @@
 .jds-navindex__row {
   border-bottom: 1px solid var(--border);
 }
+.jds-navindex__row:last-child {
+  border-bottom: 0;
+}
 .jds-navindex__item {
   display: flex;
   align-items: baseline;
@@ -924,11 +930,11 @@
   cursor: pointer;
 }
 .jds-navindex__item:hover {
-  box-shadow: inset 3px 0 0 var(--gold);
+  background: var(--hover-tint);
   color: var(--accent-fg);
 }
 .jds-navindex__item[aria-pressed="true"] {
-  box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--accent-soft);
   color: var(--accent-fg);
   font-weight: var(--weight-bold);
 }

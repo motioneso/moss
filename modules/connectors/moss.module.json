@@ -1,10 +1,10 @@
 {
   "schemaVersion": 2,
   "id": "connectors",
-  "name": "Connectors",
-  "description": "Keeps the mail and calendar connections of each account, their sign-in secrets and the Email and Calendar permissions. Gmail and Google Calendar connect through Connect Google. Existing Gmail app-password accounts keep syncing until Google connects, then stop. Yahoo, Proton Bridge, iCloud and Fastmail mail also connect with an app password and use IMAP IDLE push. Outlook calendar syncing reads the Outlook web page through a dedicated browser, calendar only and read-only. Outlook mail and sign-in are not part of this package yet.",
+  "name": "Connections",
+  "description": "Connects your mail and calendar accounts and controls what Moss may do with them.",
   "publisher": "Moss",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "fuelLimit": 200000000,
   "callLimitMs": 30000,
@@ -390,7 +390,7 @@
       "remediations": [
         {
           "id": "connectors-check-package",
-          "description": "Check that Connectors is enabled",
+          "description": "Check that Connections is enabled",
           "path": "/settings/modules"
         }
       ]
@@ -627,7 +627,7 @@
     },
     {
       "id": "connectors.email-writes",
-      "description": "Connectors provides the public mail-write operations that Email's email.draftReply and email.sendReply tools call to save a reply draft or send a reply. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
+      "description": "Connections provides the public mail-write operations that Email's email.draftReply and email.sendReply tools call to save a reply draft or send a reply. A reply goes to the original sender on the same thread, from the person's own Gmail or mail account, and is sent once and never retried. A reply that cannot be sent says why in plain words, such as reconnecting Google to grant send permission."
     },
     {
       "id": "connectors.ask-first",
@@ -653,7 +653,7 @@
       "remediations": [
         {
           "id": "connectors-check-package",
-          "description": "Check that Connectors is enabled",
+          "description": "Check that Connections is enabled",
           "path": "/settings/modules"
         }
       ]
@@ -687,7 +687,7 @@
     },
     {
       "id": "connectors.chat-approvals",
-      "description": "Moss can guide Google setup and read live mail and calendar events. Reply drafting and sending belong to Email, which calls Connectors' public mail-write operations."
+      "description": "Moss can guide Google setup and read live mail and calendar events. Reply drafting and sending belong to Email, which calls Connections' public mail-write operations."
     }
   ],
   "tools": {

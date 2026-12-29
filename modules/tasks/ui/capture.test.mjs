@@ -125,7 +125,7 @@ test("draft controls retain edits, remove items, defer writes and lock a partial
   const dom =
     new JSDOM(`<form id="task-form"><button type="submit">Save task</button></form><select id="task-list"><option>list</option></select>
     <section id="new-task-extras"><p id="capture-progress" hidden></p>
-      <div id="new-subtasks"></div><span id="add-new-subtask"><button>Add</button></span>
+      <div id="new-subtasks"></div><input id="new-subtask-title"><span id="add-new-subtask"><button>Add</button></span>
       <div id="new-tags"></div><div id="new-tag-suggestions"></div><div id="new-tags-error" hidden></div><input id="new-tag-name"><span id="add-new-tag"><button>Add</button></span>
     </section>`);
   const previous = globalThis.document;
@@ -179,18 +179,27 @@ test("draft controls retain edits, remove items, defer writes and lock a partial
       globalThis.Date = realDate;
     }
     $("add-new-subtask").querySelector("button").click();
-    let input = $("new-subtasks").querySelector("input");
+    assert.equal($("new-subtasks").children.length, 0, "an empty subtask is not added");
+    $("new-subtask-title").value = "Draft step";
+    $("add-new-subtask").querySelector("button").click();
+    assert.equal($("new-subtask-title").value, "");
+    const input = $("new-subtasks").querySelector("input");
     input.value = " First step ";
     input.dispatchEvent(new dom.window.Event("input"));
-    $("add-new-subtask").querySelector("button").click();
+    $("new-subtask-title").value = "Second step";
+    $("new-subtask-title").dispatchEvent(
+      new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+    );
     $("new-subtasks").lastElementChild.querySelector("button").click();
+    assert.equal($("new-subtasks").children.length, 1);
     assert.equal($("new-subtasks").querySelector("input").value, " First step ");
-    assert.equal(document.activeElement, $("add-new-subtask").querySelector("button"));
+    assert.equal(document.activeElement, $("new-subtask-title"));
+    $("new-subtask-title").value = "Last step"; // Save also includes an uncommitted subtask.
     $("new-tag-name").value = "#Home";
     $("new-tag-name").dispatchEvent(
       new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
     );
-    assert.equal($("new-tags").textContent, "Remove #home");
+    assert.equal($("new-tags").textContent, "#home");
     $("new-tags").querySelector("button").click();
     assert.equal($("new-tags").textContent, "");
     assert.equal(document.activeElement, $("new-tag-name"));
@@ -203,7 +212,10 @@ test("draft controls retain edits, remove items, defer writes and lock a partial
       [...$("new-task-extras").querySelectorAll("input, button")].every((node) => node.disabled)
     );
     await draft.save({ title: "Parent", listId: "list" });
-    assert.deepEqual(calls.find((c) => c.path.endsWith("/breakdown")).body.steps, ["First step"]);
+    assert.deepEqual(calls.find((c) => c.path.endsWith("/breakdown")).body.steps, [
+      "First step",
+      "Last step"
+    ]);
     assert.equal(
       calls.find((c) => c.method === "POST" && c.path === "/tasks/lists/list/tags").body.name,
       "kept"

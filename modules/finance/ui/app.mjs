@@ -2,16 +2,16 @@
 import { moduleClient } from "./guest-bridge.mjs";
 import { financeApi } from "./api.mjs";
 import { defaultLedgerMonth, parseAmountToCents, shiftMonth, thisMonth } from "./format.mjs";
-import { segmented } from "./html.mjs";
+import { showCurrentTab, tabBar } from "./html.mjs";
 import { budgetView } from "./budget.mjs";
 import { saveFailure } from "./budget-model.mjs";
-import { accountsView } from "./accounts.mjs";
-import { transactionsView } from "./transactions.mjs";
+import { accountsActions, accountsView } from "./accounts.mjs";
+import { transactionsActions, transactionsView } from "./transactions.mjs";
 import { emptyFilters, requestParams } from "./transactions-model.mjs";
 import { startView } from "./start.mjs";
 import { reportsView } from "./reports.mjs";
 import { createReports } from "./reports-ctl.mjs";
-import { upcomingView } from "./upcoming.mjs";
+import { upcomingActions, upcomingView } from "./upcoming.mjs";
 import { createUpcoming } from "./upcoming-ctl.mjs";
 import { accountDialog, entryDialog, accountRequest, entryRequest } from "./dialogs.mjs";
 
@@ -92,10 +92,19 @@ let dialogShown = false;
 
 function render() {
   const focus = saveFocus();
-  const tabs = segmented(
+  const actions =
+    state.tab === "accounts"
+      ? accountsActions(state.acct)
+      : state.tab === "upcoming"
+        ? upcomingActions(upcoming.state)
+        : state.tab === "transactions"
+          ? transactionsActions(state.tx)
+          : "";
+  const tabs = tabBar(
     "Finance sections",
     TABS.map(([id, label]) => ({ act: "tab", data: ` data-tab="${id}"`, value: id, label })),
-    state.tab
+    state.tab === "start" ? "budget" : state.tab,
+    actions
   );
   const body =
     state.tab === "budget"
@@ -114,7 +123,8 @@ function render() {
       ? accountDialog(state.dialog, state.context)
       : entryDialog(state.dialog, state.context)
     : "";
-  root.innerHTML = `<div class="fnm-stack"><h1 class="jds-sr-only">Finance</h1><nav class="fnm-tabs" aria-label="Finance sections">${tabs}</nav>${body}</div>${dialog}`;
+  root.innerHTML = `<div class="fnm-stack"><h1 class="jds-sr-only">Finance</h1>${tabs}${body}</div>${dialog}`;
+  showCurrentTab(root);
   if (focus) {
     const el = root.querySelector(focus.key);
     if (el instanceof HTMLInputElement) {
@@ -357,11 +367,30 @@ async function saveDialog() {
     state.dialog = null;
     state.tx.data = null;
     await loadAccounts();
+    if (state.tab === "transactions") await loadTransactions();
   } catch (error) {
     d.busy = false;
     d.error = error?.detail || "That could not be saved. Try again.";
     render();
   }
+}
+
+/** Without an account id the dialog asks which manual account the transaction belongs to. */
+async function openAddEntry(id) {
+  if (!state.acct.data) await loadAccounts();
+  const manual = (state.acct.data?.accounts ?? []).filter(
+    (a) => a.source === "manual" && !a.archivedAt
+  );
+  const account = manual.find((a) => a.accountId === id) ?? (id ? null : manual[0]);
+  if (!account || !(await ensureContext())) return goTab("accounts");
+  state.dialog = {
+    kind: "entry",
+    accountId: account.accountId,
+    accountName: account.name,
+    isoCurrency: account.isoCurrency,
+    ...(id ? {} : { accounts: manual })
+  };
+  render();
 }
 
 function openAddAccount() {
@@ -488,21 +517,8 @@ root.addEventListener("click", (event) => {
     case "add-account":
       return openAddAccount();
     case "add-entry":
-    case "go-add-entry": {
-      const id = target.dataset.account;
-      const account = (state.acct.data?.accounts ?? []).find((a) => a.accountId === id);
-      if (!account) return goTab("accounts");
-      return void ensureContext().then((ok) => {
-        if (!ok) return goTab("accounts");
-        state.dialog = {
-          kind: "entry",
-          accountId: id,
-          accountName: account.name,
-          isoCurrency: account.isoCurrency
-        };
-        render();
-      });
-    }
+    case "go-add-entry":
+      return void openAddEntry(target.dataset.account);
     case "dialog-close":
       state.dialog = null;
       return render();

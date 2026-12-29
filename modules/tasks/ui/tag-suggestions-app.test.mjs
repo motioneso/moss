@@ -77,8 +77,8 @@ test(
         "utf8"
       )
         .replace(
-          'import { moduleClient } from "./guest-bridge.mjs";',
-          `const moduleClient = () => globalThis.${bridgeKey};`
+          'import { moduleClient, momentText } from "./guest-bridge.mjs";',
+          `const momentText = (stamp) => stamp; const moduleClient = () => globalThis.${bridgeKey};`
         )
         .replaceAll(
           /from "(\.\/.+?\.mjs)"/g,
@@ -98,14 +98,14 @@ test(
       assert.equal($("new-tag-suggestions").children.length, 8);
       $("new-tag-suggestions").querySelector("button").click();
       await settled();
-      assert.equal($("new-tags").textContent, "Remove ##literal");
+      assert.equal($("new-tags").textContent, "##literal");
       assert.doesNotMatch($("new-tag-suggestions").textContent, /literal/);
       assert.equal(calls.filter((call) => call.method !== "GET").length, 0);
       $("task-list").value = "b";
       $("task-list").dispatchEvent(new dom.window.Event("change"));
       await settled();
-      assert.equal($("new-tag-suggestions").textContent, "Add #home");
-      assert.equal($("new-tags").textContent, "Remove ##literal", "list switches keep draft tags");
+      assert.equal($("new-tag-suggestions").textContent, "#home");
+      assert.equal($("new-tags").textContent, "##literal", "list switches keep draft tags");
       $("task-list").value = "a";
       $("task-list").dispatchEvent(new dom.window.Event("change"));
       await settled();
