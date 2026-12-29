@@ -1,7 +1,9 @@
 //! PostgreSQL gate tests for dedicated speech (`purpose = 'voice'`) routing, non-owner member
 //! allowance persistence via `AiStore::with_worker_url`, `local_ledger` vs `direct_probe` monthly
 //! window preservation, multi-route `ReportCard` aggregation, and admin pin and picker precedence.
-use super::{gate_tests::spawn_recording_provider, select_chat_choice, AiStore, PIN_PROVIDER};
+use super::{
+    gate_tests::spawn_recording_provider, select_chat_choice, AiStore, PIN_MODEL, PIN_PROVIDER,
+};
 use crate::ai_settings::MODEL_KEY;
 use moss_module_host::transcribe::TranscriptionStore;
 use moss_platform_contracts::Actor;
@@ -494,11 +496,17 @@ async fn pins_and_picker_choices(
     }
     std::fs::remove_dir_all(&temp).unwrap();
 
-    save_only_preference(root, admin, Some((PIN_PROVIDER, other_route))).await;
-    assert!(
-        TranscriptionStore::route(store, actor).await.is_err(),
-        "speech must not leave an admin's pinned provider"
-    );
+    for (case, pin) in [
+        ("provider", (PIN_PROVIDER, other_route)),
+        ("command-line provider", (PIN_PROVIDER, cli_route)),
+        ("command-line model", (PIN_MODEL, cli_model)),
+    ] {
+        save_only_preference(root, admin, Some(pin)).await;
+        assert!(
+            TranscriptionStore::route(store, actor).await.is_err(),
+            "speech must not leave an admin's pinned {case}"
+        );
+    }
     save_only_preference(root, admin, Some((PIN_PROVIDER, voice_route))).await;
     let speech = TranscriptionStore::route(store, actor)
         .await

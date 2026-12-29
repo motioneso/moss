@@ -669,6 +669,11 @@ impl AiStore {
             .map_err(|_| Error::Database)?;
         cx.commit().await.map_err(|_| Error::Database)?;
 
+        // Speech has no default to fall back to, so it keeps the pin and refuses.
+        let skip_admin_pin = actor_is_admin
+            && eff_mode == InvocationMode::Background
+            && capability != Capability::Transcription;
+
         let mut user_override = None;
         let saved_pin = if let Some(mid) = pinned_model {
             match bindings.iter().find(|b| b.id == mid) {
@@ -676,7 +681,7 @@ impl AiStore {
                     let has_http = routes_meta
                         .get(&b.route.id)
                         .is_some_and(|rm| rm.has_http_path);
-                    if actor_is_admin && eff_mode == InvocationMode::Background && !has_http {
+                    if skip_admin_pin && !has_http {
                         None
                     } else if capability == Capability::Chat || b.capabilities.contains(&capability)
                     {
@@ -701,7 +706,7 @@ impl AiStore {
             }
         } else if let Some(pid) = pinned_provider {
             let has_http = routes_meta.get(&pid).is_some_and(|rm| rm.has_http_path);
-            if actor_is_admin && eff_mode == InvocationMode::Background && !has_http {
+            if skip_admin_pin && !has_http {
                 None
             } else {
                 Some(Pin {
