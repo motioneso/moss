@@ -1,11 +1,12 @@
 //! PostgreSQL gate tests for dedicated speech (`purpose = 'voice'`) routing, non-owner member
 //! allowance persistence via `AiStore::with_worker_url`, `local_ledger` vs `direct_probe` monthly
-//! window preservation, and multi-route `ReportCard` aggregation.
-use super::{gate_tests::spawn_recording_provider, AiStore};
+//! window preservation, multi-route `ReportCard` aggregation, and admin pin and picker precedence.
+use super::{gate_tests::spawn_recording_provider, select_chat_choice, AiStore, PIN_PROVIDER};
+use crate::ai_settings::MODEL_KEY;
 use moss_module_host::transcribe::TranscriptionStore;
 use moss_platform_contracts::Actor;
 use moss_platform_routing::{
-    router::{EffortLevel, RoutingTelemetryStore, TaskType},
+    router::{EffortLevel, InvocationMode, RoutingTelemetryStore, TaskType},
     Capability, Tier, Turn, TurnRole,
 };
 use safety_core::{
@@ -323,4 +324,205 @@ async fn phase1_postgres_transcription_worker_allowances_and_report_cards() {
         "outcomes across routes must produce one aggregated ReportCard: {matching_cards:?}"
     );
     assert!((matching_cards[0].score - 50.0).abs() < 0.01);
+
+    // 4. Saved admin pins and chat picker choices.
+    pins_and_picker_choices(&root, &store, &app_db, &sealed_key, &ai_hex).await;
+}
+
+/// Checks which route a fresh admin's saved pin or picker choice reaches.
+async fn pins_and_picker_choices(
+    root: &tokio_postgres::Client,
+    store: &AiStore,
+    app_db: &Database,
+    sealed_key: &serde_json::Value,
+    ai_hex: &str,
+) {
+    root.execute("DELETE FROM app.ai_provider_configs", &[])
+        .await
+        .unwrap();
+    let admin = Uuid::new_v4();
+    root.execute(
+        "INSERT INTO app.users(id, email, name, is_instance_admin, status) \
+         VALUES ($1, $2, 'P1c Admin', true, 'active')",
+        &[&admin, &format!("p1c-{admin}@example.test")],
+    )
+    .await
+    .unwrap();
+    let actor = Actor::from_authenticated_session(admin, Uuid::new_v4());
+
+    let (addr, _, _) = spawn_recording_provider(
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        "",
+        json!({"choices": [{"message": {"content": "ok"}}]}),
+    );
+    let base = format!("http://127.0.0.1:{}/v1", addr.port());
+    let [default_route, other_route, cli_route, voice_route] = [(); 4].map(|_| Uuid::new_v4());
+    let [default_model, other_model, cli_model, voice_model] = [(); 4].map(|_| Uuid::new_v4());
+    for (route, model, name, is_default, auth, agent, purpose, capability) in [
+        (
+            default_route,
+            default_model,
+            "p1c-default",
+            true,
+            "api_key",
+            None,
+            "assistant",
+            "chat",
+        ),
+        (
+            other_route,
+            other_model,
+            "p1c-other",
+            false,
+            "api_key",
+            None,
+            "assistant",
+            "chat",
+        ),
+        (
+            cli_route,
+            cli_model,
+            "p1c-cli",
+            false,
+            "cli",
+            Some("opencode"),
+            "assistant",
+            "chat",
+        ),
+        (
+            voice_route,
+            voice_model,
+            "p1c-voice",
+            false,
+            "api_key",
+            None,
+            "voice",
+            "transcription",
+        ),
+    ] {
+        root.execute(
+            "INSERT INTO app.ai_provider_configs \
+               (id, owner_user_id, provider_kind, purpose, display_name, base_url, \
+                encrypted_credential, is_instance_default, auth_method, acp_agent_id, status) \
+             VALUES ($1, $2, 'openai-compatible', $3, $4, $5, $6, $7, $8, $9, 'active')",
+            &[
+                &route,
+                &admin,
+                &purpose,
+                &name,
+                &base,
+                sealed_key,
+                &is_default,
+                &auth,
+                &agent,
+            ],
+        )
+        .await
+        .unwrap();
+        root.execute(
+            "INSERT INTO app.ai_configured_models \
+               (id, provider_config_id, owner_user_id, provider_model_id, display_name, \
+                capabilities, status, tier) \
+             VALUES ($1, $2, $3, $4, $4, ARRAY[$5::text], 'active', 'interactive')",
+            &[&model, &route, &admin, &name, &capability],
+        )
+        .await
+        .unwrap();
+    }
+
+    for (case, preference, expected) in [
+        ("no saved choice", None, "p1c-default"),
+        ("admin pin", Some((PIN_PROVIDER, other_route)), "p1c-other"),
+        (
+            "admin pin on a CLI login",
+            Some((PIN_PROVIDER, cli_route)),
+            "p1c-default",
+        ),
+        ("picker choice", Some((MODEL_KEY, other_model)), "p1c-other"),
+        (
+            "picker choice on a CLI login",
+            Some((MODEL_KEY, cli_model)),
+            "p1c-default",
+        ),
+    ] {
+        save_only_preference(root, admin, preference).await;
+        let (picked, result) = store
+            .generate_background(
+                actor,
+                Capability::Chat,
+                Tier::Interactive,
+                &[Turn {
+                    role: TurnRole::User,
+                    content: "hello".into(),
+                }],
+                32,
+            )
+            .await;
+        assert_eq!(picked.as_deref(), Some(expected), "{case}");
+        assert!(result.is_ok(), "{case}");
+    }
+
+    // Interactive chat still honors a signed-in command-line login picked in chat.
+    let temp = std::env::temp_dir().join(format!("moss-p1c-gate-{}", Uuid::new_v4()));
+    let runner_dir = temp.join("runner");
+    std::fs::create_dir_all(&runner_dir).unwrap();
+    moss_network::config::private_write(
+        &temp.join("modules.json"),
+        &serde_json::to_vec(&json!({
+            "data": temp.join("data"),
+            "connector_key": "ab".repeat(32),
+            "ai_key": ai_hex,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let access = AccessContext::new(admin, "p1c-admin");
+    for (preference, expected) in [
+        (None, default_route),
+        (Some((MODEL_KEY, cli_model)), cli_route),
+    ] {
+        save_only_preference(root, admin, preference).await;
+        let choice = select_chat_choice(
+            app_db,
+            &access,
+            Some(&runner_dir),
+            InvocationMode::Interactive,
+        )
+        .await
+        .expect("interactive chat must select a login");
+        assert_eq!(choice.provider, Some(expected));
+    }
+    std::fs::remove_dir_all(&temp).unwrap();
+
+    save_only_preference(root, admin, Some((PIN_PROVIDER, other_route))).await;
+    assert!(
+        TranscriptionStore::route(store, actor).await.is_err(),
+        "speech must not leave an admin's pinned provider"
+    );
+    save_only_preference(root, admin, Some((PIN_PROVIDER, voice_route))).await;
+    let speech = TranscriptionStore::route(store, actor)
+        .await
+        .expect("a pin on the speech provider must still resolve");
+    assert_eq!(speech.provider, voice_route.to_string());
+}
+
+async fn save_only_preference(
+    root: &tokio_postgres::Client,
+    owner: Uuid,
+    preference: Option<(&str, Uuid)>,
+) {
+    root.execute(
+        "DELETE FROM app.preferences WHERE owner_user_id = $1",
+        &[&owner],
+    )
+    .await
+    .unwrap();
+    if let Some((key, id)) = preference {
+        root.execute(
+            "INSERT INTO app.preferences(owner_user_id, key, value_json) VALUES ($1, $2, $3)",
+            &[&owner, &key, &json!(id.to_string())],
+        )
+        .await
+        .unwrap();
+    }
 }
