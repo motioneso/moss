@@ -21,7 +21,9 @@ use moss_shell_contract::strip_coordinator_setup_prefix;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::agents_drawer::{encode_uri_part, ActiveAgentChat, SseHealthEvent};
+#[cfg(any(target_arch = "wasm32", test))]
+use crate::agents_drawer::SseHealthEvent;
+use crate::agents_drawer::{encode_uri_part, ActiveAgentChat};
 use crate::frame::Icon;
 use crate::icons;
 
@@ -65,6 +67,7 @@ pub struct AgentChatViewData {
     pub messages: Vec<AgentChatMessage>,
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
 #[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SseChatEvent {
     pub key: String,
@@ -74,6 +77,7 @@ pub struct SseChatEvent {
     pub text: Option<String>,
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatStreamAction {
     pub working: bool,
@@ -115,6 +119,7 @@ pub fn split_visible_and_unfinished(
     (visible, unfinished)
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
 /// Computes the next live-unfinished text and whether settled messages should be refreshed from
 /// `GET /api/agents/chats/{key}` upon receiving an `event: chat` SSE frame.
 pub fn apply_chat_sse_frame(
@@ -321,6 +326,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
     let poll_gen = StoredValue::new(0u64);
     let fetch_in_flight = StoredValue::new(false);
     let fetch_pending = StoredValue::new(false);
+    let poll_pending = StoredValue::new(None::<u64>);
     #[cfg(target_arch = "wasm32")]
     let stream_slot = StoredValue::new_local(None::<crate::agents_drawer::sse_wasm::StreamHandle>);
 
@@ -348,125 +354,6 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
         }
     });
 
-    fn run_coalesced_refresh(
-        active_chat: ActiveAgentChat,
-        gen_id: u64,
-        data: RwSignal<Option<AgentChatViewData>>,
-        live_unfinished: RwSignal<Option<String>>,
-        load_error: RwSignal<Option<String>>,
-        stream_live: RwSignal<bool>,
-        poll_gen: StoredValue<u64>,
-        fetch_in_flight: StoredValue<bool>,
-        fetch_pending: StoredValue<bool>,
-        #[cfg(target_arch = "wasm32")] stream_slot: StoredValue<
-            Option<crate::agents_drawer::sse_wasm::StreamHandle>,
-            LocalStorage,
-        >,
-    ) {
-        if poll_gen.try_get_value() != Some(gen_id) {
-            return;
-        }
-        if fetch_in_flight.try_get_value() == Some(true) {
-            let _ = fetch_pending.try_update_value(|p| *p = true);
-            return;
-        }
-        let _ = fetch_in_flight.try_update_value(|f| *f = true);
-        let key = active_chat.key.clone();
-        spawn_local(async move {
-            let outcome = fetch_agent_chat(&key).await;
-            if poll_gen.try_get_value() != Some(gen_id) {
-                let _ = fetch_in_flight.try_update_value(|f| *f = false);
-                return;
-            }
-            let mut is_working = false;
-            match outcome {
-                ChatFetchOutcome::Loaded(view_data) => {
-                    is_working = view_data.working;
-                    let next_live = reconcile_unfinished_on_load(
-                        &view_data,
-                        live_unfinished.get_untracked().as_deref(),
-                    );
-                    batch(move || {
-                        load_error.set(None);
-                        live_unfinished.set(next_live);
-                        if data.with_untracked(|cur| cur.as_ref() != Some(&view_data)) {
-                            data.set(Some(view_data));
-                        }
-                    });
-                }
-                ChatFetchOutcome::HerdrDown => {
-                    let offline = mark_chat_offline(data.get_untracked(), &active_chat);
-                    batch(move || {
-                        load_error.set(None);
-                        live_unfinished.set(None);
-                        data.set(Some(offline));
-                    });
-                }
-                ChatFetchOutcome::Forbidden => {
-                    stream_live.set(false);
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        let _ = stream_slot.try_update_value(|slot| {
-                            if let Some(h) = slot.take() {
-                                h.stop();
-                            }
-                        });
-                    }
-                    if data.get_untracked().is_none() {
-                        load_error.set(Some("This chat could not be loaded".to_string()));
-                    }
-                    let _ = fetch_in_flight.try_update_value(|f| *f = false);
-                    let _ = fetch_pending.try_update_value(|p| *p = false);
-                    return;
-                }
-                ChatFetchOutcome::Failed(e) => {
-                    if data.get_untracked().is_none() {
-                        load_error.set(Some(e));
-                    }
-                }
-            }
-
-            let _ = fetch_in_flight.try_update_value(|f| *f = false);
-            let rerun = fetch_pending
-                .try_update_value(|p| {
-                    let had = *p;
-                    *p = false;
-                    had
-                })
-                .unwrap_or(false);
-            if rerun && poll_gen.try_get_value() == Some(gen_id) {
-                run_coalesced_refresh(
-                    active_chat,
-                    gen_id,
-                    data,
-                    live_unfinished,
-                    load_error,
-                    stream_live,
-                    poll_gen,
-                    fetch_in_flight,
-                    fetch_pending,
-                    #[cfg(target_arch = "wasm32")]
-                    stream_slot,
-                );
-            } else if poll_gen.try_get_value() == Some(gen_id) && !stream_live.get_untracked() {
-                schedule_chat_poll(
-                    active_chat,
-                    data,
-                    live_unfinished,
-                    load_error,
-                    stream_live,
-                    poll_gen,
-                    fetch_in_flight,
-                    fetch_pending,
-                    #[cfg(target_arch = "wasm32")]
-                    stream_slot,
-                    gen_id,
-                    is_working,
-                );
-            }
-        });
-    }
-
     Effect::new(move |_| {
         let current = active.get();
         let next = poll_gen.get_value().wrapping_add(1);
@@ -490,6 +377,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
             poll_gen,
             fetch_in_flight,
             fetch_pending,
+            poll_pending,
             #[cfg(target_arch = "wasm32")]
             stream_slot,
         );
@@ -519,6 +407,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                             poll_gen,
                             fetch_in_flight,
                             fetch_pending,
+                            poll_pending,
                             stream_slot,
                         );
                     }
@@ -538,6 +427,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                         poll_gen,
                         fetch_in_flight,
                         fetch_pending,
+                        poll_pending,
                         stream_slot,
                     );
                 },
@@ -564,7 +454,8 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                                 return;
                             };
                             batch(move || {
-                                if live_unfinished.with_untracked(|cur| *cur != action.live_unfinished)
+                                if live_unfinished
+                                    .with_untracked(|cur| *cur != action.live_unfinished)
                                 {
                                     live_unfinished.set(action.live_unfinished);
                                 }
@@ -587,6 +478,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                                     poll_gen,
                                     fetch_in_flight,
                                     fetch_pending,
+                                    poll_pending,
                                     stream_slot,
                                 );
                             }
@@ -608,6 +500,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                                     poll_gen,
                                     fetch_in_flight,
                                     fetch_pending,
+                                    poll_pending,
                                     stream_slot,
                                 );
                             }
@@ -661,6 +554,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                         poll_gen,
                         fetch_in_flight,
                         fetch_pending,
+                        poll_pending,
                         #[cfg(target_arch = "wasm32")]
                         stream_slot,
                     );
@@ -683,6 +577,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                             poll_gen,
                             fetch_in_flight,
                             fetch_pending,
+                            poll_pending,
                             #[cfg(target_arch = "wasm32")]
                             stream_slot,
                         );
@@ -857,6 +752,129 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
 }
 
 #[allow(clippy::too_many_arguments)]
+fn run_coalesced_refresh(
+    active_chat: ActiveAgentChat,
+    gen_id: u64,
+    data: RwSignal<Option<AgentChatViewData>>,
+    live_unfinished: RwSignal<Option<String>>,
+    load_error: RwSignal<Option<String>>,
+    stream_live: RwSignal<bool>,
+    poll_gen: StoredValue<u64>,
+    fetch_in_flight: StoredValue<bool>,
+    fetch_pending: StoredValue<bool>,
+    poll_pending: StoredValue<Option<u64>>,
+    #[cfg(target_arch = "wasm32")] stream_slot: StoredValue<
+        Option<crate::agents_drawer::sse_wasm::StreamHandle>,
+        LocalStorage,
+    >,
+) {
+    if poll_gen.try_get_value() != Some(gen_id) {
+        return;
+    }
+    if fetch_in_flight.try_get_value() == Some(true) {
+        let _ = fetch_pending.try_update_value(|p| *p = true);
+        return;
+    }
+    let _ = fetch_in_flight.try_update_value(|f| *f = true);
+    let key = active_chat.key.clone();
+    spawn_local(async move {
+        let outcome = fetch_agent_chat(&key).await;
+        if poll_gen.try_get_value() != Some(gen_id) {
+            let _ = fetch_in_flight.try_update_value(|f| *f = false);
+            return;
+        }
+        let mut is_working = false;
+        match outcome {
+            ChatFetchOutcome::Loaded(view_data) => {
+                is_working = view_data.working;
+                let next_live = reconcile_unfinished_on_load(
+                    &view_data,
+                    live_unfinished.get_untracked().as_deref(),
+                );
+                batch(move || {
+                    load_error.set(None);
+                    live_unfinished.set(next_live);
+                    if data.with_untracked(|cur| cur.as_ref() != Some(&view_data)) {
+                        data.set(Some(view_data));
+                    }
+                });
+            }
+            ChatFetchOutcome::HerdrDown => {
+                let offline = mark_chat_offline(data.get_untracked(), &active_chat);
+                batch(move || {
+                    load_error.set(None);
+                    live_unfinished.set(None);
+                    data.set(Some(offline));
+                });
+            }
+            ChatFetchOutcome::Forbidden => {
+                stream_live.set(false);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = stream_slot.try_update_value(|slot| {
+                        if let Some(h) = slot.take() {
+                            h.stop();
+                        }
+                    });
+                }
+                if data.get_untracked().is_none() {
+                    load_error.set(Some("This chat could not be loaded".to_string()));
+                }
+                let _ = fetch_in_flight.try_update_value(|f| *f = false);
+                let _ = fetch_pending.try_update_value(|p| *p = false);
+                return;
+            }
+            ChatFetchOutcome::Failed(e) => {
+                if data.get_untracked().is_none() {
+                    load_error.set(Some(e));
+                }
+            }
+        }
+
+        let _ = fetch_in_flight.try_update_value(|f| *f = false);
+        let rerun = fetch_pending
+            .try_update_value(|p| {
+                let had = *p;
+                *p = false;
+                had
+            })
+            .unwrap_or(false);
+        if rerun && poll_gen.try_get_value() == Some(gen_id) {
+            run_coalesced_refresh(
+                active_chat,
+                gen_id,
+                data,
+                live_unfinished,
+                load_error,
+                stream_live,
+                poll_gen,
+                fetch_in_flight,
+                fetch_pending,
+                poll_pending,
+                #[cfg(target_arch = "wasm32")]
+                stream_slot,
+            );
+        } else if poll_gen.try_get_value() == Some(gen_id) && !stream_live.get_untracked() {
+            schedule_chat_poll(
+                active_chat,
+                data,
+                live_unfinished,
+                load_error,
+                stream_live,
+                poll_gen,
+                fetch_in_flight,
+                fetch_pending,
+                poll_pending,
+                #[cfg(target_arch = "wasm32")]
+                stream_slot,
+                gen_id,
+                is_working,
+            );
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
 fn schedule_chat_poll(
     active_chat: ActiveAgentChat,
     data: RwSignal<Option<AgentChatViewData>>,
@@ -866,6 +884,7 @@ fn schedule_chat_poll(
     poll_gen: StoredValue<u64>,
     fetch_in_flight: StoredValue<bool>,
     fetch_pending: StoredValue<bool>,
+    poll_pending: StoredValue<Option<u64>>,
     #[cfg(target_arch = "wasm32")] stream_slot: StoredValue<
         Option<crate::agents_drawer::sse_wasm::StreamHandle>,
         LocalStorage,
@@ -873,9 +892,17 @@ fn schedule_chat_poll(
     generation: u64,
     working: bool,
 ) {
+    // One poll chain per chat, however often the stream drops.
+    if poll_pending.try_get_value() == Some(Some(generation)) {
+        return;
+    }
+    let _ = poll_pending.try_update_value(|p| *p = Some(generation));
     let delay = if working { POLL_WORKING } else { POLL_IDLE };
     set_timeout(
         move || {
+            if poll_pending.try_get_value() == Some(Some(generation)) {
+                let _ = poll_pending.try_update_value(|p| *p = None);
+            }
             if poll_gen.try_get_value() != Some(generation) || stream_live.get_untracked() {
                 return;
             }
@@ -889,6 +916,7 @@ fn schedule_chat_poll(
                 poll_gen,
                 fetch_in_flight,
                 fetch_pending,
+                poll_pending,
                 #[cfg(target_arch = "wasm32")]
                 stream_slot,
             );

@@ -60,3 +60,7 @@ sha2 = "0.10"
 moss-platform-contracts = { path = "../../module-host/bridges/contracts" }
 moss-platform-routing = { path = "../../module-host/bridges/routing" }
 moss-platform-adapters = { path = "../../module-host/bridges/adapters" }
+
+# Paused clock for the stream re-check tests.
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }

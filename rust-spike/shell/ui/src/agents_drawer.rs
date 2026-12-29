@@ -71,11 +71,13 @@ pub struct AgentOverviewView {
     pub tasks: Vec<AgentTaskItem>,
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
 #[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SseHealthEvent {
     pub state: String,
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
 /// Applies one SSE frame (`overview` or `health`) to the drawer's current overview state.
 pub fn apply_drawer_sse_event(
     current: Option<AgentOverviewView>,
@@ -168,28 +170,11 @@ pub(crate) mod sse_wasm {
 
     use leptos::prelude::set_timeout;
     use wasm_bindgen::closure::Closure;
-    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen::JsCast;
+    use web_sys::EventSource;
 
     const RECONNECT_INITIAL_MS: u64 = 1_000;
     const RECONNECT_MAX_MS: u64 = 5_000;
-
-    #[wasm_bindgen::prelude::wasm_bindgen]
-    extern "C" {
-        #[wasm_bindgen(extends = web_sys::EventTarget)]
-        pub type EventSource;
-
-        #[wasm_bindgen(constructor)]
-        pub fn new(url: &str) -> Result<EventSource, JsValue>;
-
-        #[wasm_bindgen(method)]
-        pub fn close(this: &EventSource);
-
-        #[wasm_bindgen(method, setter)]
-        pub fn set_onopen(this: &EventSource, value: Option<&js_sys::Function>);
-
-        #[wasm_bindgen(method, setter)]
-        pub fn set_onerror(this: &EventSource, value: Option<&js_sys::Function>);
-    }
 
     struct LiveConnection {
         source: EventSource,
@@ -216,6 +201,7 @@ pub(crate) mod sse_wasm {
         events: &'static [&'static str],
         stopped: bool,
         had_disconnect: bool,
+        down: bool,
         backoff_ms: u64,
         attempt_id: u64,
         conn: Option<LiveConnection>,
@@ -255,6 +241,7 @@ pub(crate) mod sse_wasm {
             events,
             stopped: false,
             had_disconnect: false,
+            down: false,
             backoff_ms: RECONNECT_INITIAL_MS,
             attempt_id: 0,
             conn: None,
@@ -274,12 +261,19 @@ pub(crate) mod sse_wasm {
             }
             st.conn = None;
             st.had_disconnect = true;
+            let first_failure = !std::mem::replace(&mut st.down, true);
             let delay = st.backoff_ms;
             st.backoff_ms = (st.backoff_ms * 2).min(RECONNECT_MAX_MS);
             st.attempt_id = st.attempt_id.wrapping_add(1);
-            (delay, st.attempt_id, st.on_disconnected.clone())
+            (
+                delay,
+                st.attempt_id,
+                first_failure.then(|| st.on_disconnected.clone()),
+            )
         };
-        on_disc();
+        if let Some(on_disc) = on_disc {
+            on_disc();
+        }
         set_timeout(
             move || {
                 let should_connect = {
@@ -318,6 +312,7 @@ pub(crate) mod sse_wasm {
                     None
                 } else {
                     let was_disc = st.had_disconnect;
+                    st.down = false;
                     st.backoff_ms = RECONNECT_INITIAL_MS;
                     Some((st.on_connected.clone(), was_disc))
                 }
@@ -343,8 +338,8 @@ pub(crate) mod sse_wasm {
         let mut listeners = Vec::with_capacity(events.len());
         for &event_name in events {
             let ev_inner = inner.clone();
-            let cb = Closure::<dyn Fn(web_sys::MessageEvent)>::new(
-                move |ev: web_sys::MessageEvent| {
+            let cb =
+                Closure::<dyn Fn(web_sys::MessageEvent)>::new(move |ev: web_sys::MessageEvent| {
                     let handler = {
                         let st = ev_inner.borrow();
                         if st.stopped || st.attempt_id != attempt {
@@ -356,8 +351,7 @@ pub(crate) mod sse_wasm {
                     if let (Some(h), Some(text)) = (handler, ev.data().as_string()) {
                         h(event_name, text);
                     }
-                },
-            );
+                });
             let _ =
                 source.add_event_listener_with_callback(event_name, cb.as_ref().unchecked_ref());
             listeners.push((event_name, cb));
@@ -387,6 +381,7 @@ pub fn AgentsDrawerSection(
     let expanded_spaces = RwSignal::new(HashSet::<String>::new());
     let stream_live = RwSignal::new(false);
     let poll_gen = StoredValue::new(0u64);
+    let poll_pending = StoredValue::new(None::<u64>);
     #[cfg(target_arch = "wasm32")]
     let stream_slot = StoredValue::new_local(None::<sse_wasm::StreamHandle>);
     let nav = use_context::<Navigate>();
@@ -511,6 +506,7 @@ pub fn AgentsDrawerSection(
                                     open,
                                     stream_live,
                                     poll_gen,
+                                    poll_pending,
                                     gen_id,
                                 );
                             },
@@ -547,7 +543,15 @@ pub fn AgentsDrawerSection(
             return;
         }
         refresh_link_and_overview(next);
-        schedule_overview_poll(link, overview, open, stream_live, poll_gen, next);
+        schedule_overview_poll(
+            link,
+            overview,
+            open,
+            stream_live,
+            poll_gen,
+            poll_pending,
+            next,
+        );
     });
 
     let toggle_space = move |space_id: String| {
@@ -799,10 +803,19 @@ fn schedule_overview_poll(
     open: RwSignal<bool>,
     stream_live: RwSignal<bool>,
     poll_gen: StoredValue<u64>,
+    poll_pending: StoredValue<Option<u64>>,
     generation: u64,
 ) {
+    // One poll chain per open drawer, however often the stream drops.
+    if poll_pending.try_get_value() == Some(Some(generation)) {
+        return;
+    }
+    let _ = poll_pending.try_update_value(|p| *p = Some(generation));
     set_timeout(
         move || {
+            if poll_pending.try_get_value() == Some(Some(generation)) {
+                let _ = poll_pending.try_update_value(|p| *p = None);
+            }
             if poll_gen.try_get_value() != Some(generation)
                 || !open.get_untracked()
                 || stream_live.get_untracked()
@@ -833,7 +846,15 @@ fn schedule_overview_poll(
                     && open.get_untracked()
                     && !stream_live.get_untracked()
                 {
-                    schedule_overview_poll(link, overview, open, stream_live, poll_gen, generation);
+                    schedule_overview_poll(
+                        link,
+                        overview,
+                        open,
+                        stream_live,
+                        poll_gen,
+                        poll_pending,
+                        generation,
+                    );
                 }
             });
         },
