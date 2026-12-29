@@ -153,14 +153,14 @@ try:
                 deadline = time.monotonic() + 60
                 while True:
                     snapshot = browse('snapshot')
-                    if visible in snapshot and "couldn't load" not in snapshot:
+                    if visible in snapshot and "could not be loaded" not in snapshot:
                         (proof / (name + '.txt')).write_text(snapshot)
                         browse('screenshot', str(proof / (name + '.png')))
                         return
                     assert time.monotonic() < deadline, name + ' screen did not load'
                     time.sleep(1)
 
-            screen('/today', 'Nothing on the schedule yet.', 'today')
+            screen('/today', 'Nothing on the schedule', 'today')
             # Standalone screens have a second sandboxed iframe which this browser's
             # accessibility snapshot omits. Inspect their real screenshots manually.
             print('PASS: real Today panels rendered without busy read error cards', flush=True)

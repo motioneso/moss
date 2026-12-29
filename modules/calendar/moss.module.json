@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "id": "calendar",
   "name": "Calendar",
-  "description": "Calendar cached-event screens and draft tools; signed-in HTTPS Calendar pages; provider execution and full shell composition remain incomplete.",
+  "description": "Your calendars in day, week and month views, with time Moss holds for you.",
   "publisher": "Moss",
-  "version": "0.35.3",
+  "version": "0.35.5",
   "requiresMoss": ">=0.1.0, <1.0.0",
   "abi": "moss:module@1",
   "callLimitMs": 30000,
@@ -93,18 +93,10 @@
         "resourceType": "calendar_event",
         "shareKey": "id"
       },
-      "app.day_plans": {
-        "access": "owner-only"
-      },
-      "app.day_plan_blocks": {
-        "access": "owner-only"
-      },
-      "app.day_plan_operations": {
-        "access": "owner-only"
-      },
-      "app.day_plan_operation_items": {
-        "access": "owner-only"
-      }
+      "app.day_plans": { "access": "owner-only" },
+      "app.day_plan_blocks": { "access": "owner-only" },
+      "app.day_plan_operations": { "access": "owner-only" },
+      "app.day_plan_operation_items": { "access": "owner-only" }
     }
   },
   "routes": [
@@ -112,65 +104,43 @@
       "method": "GET",
       "path": "/events",
       "signIn": true,
-      "chat": {
-        "class": "read",
-        "title": "List calendar events"
-      }
+      "chat": { "class": "read", "title": "List calendar events" }
     },
     {
       "method": "GET",
       "path": "/events/:id",
       "signIn": true,
-      "chat": {
-        "class": "read",
-        "title": "Read calendar event details"
-      }
+      "chat": { "class": "read", "title": "Read calendar event details" }
     },
     {
       "method": "GET",
       "path": "/day-plan",
       "signIn": true,
-      "chat": {
-        "class": "read",
-        "title": "Read Today day plan"
-      }
+      "chat": { "class": "read", "title": "Read Today day plan" }
     },
     {
       "method": "POST",
       "path": "/day-plans",
       "signIn": true,
-      "chat": {
-        "class": "write",
-        "title": "Create day plan"
-      }
+      "chat": { "class": "write", "title": "Create day plan" }
     },
     {
       "method": "PATCH",
       "path": "/day-plans/:id/draft",
       "signIn": true,
-      "chat": {
-        "class": "write",
-        "title": "Update day plan draft"
-      }
+      "chat": { "class": "write", "title": "Update day plan draft" }
     },
     {
       "method": "POST",
       "path": "/day-plans/:id/preview",
       "signIn": true,
-      "chat": {
-        "class": "write",
-        "title": "Preview day plan changes"
-      }
+      "chat": { "class": "write", "title": "Preview day plan changes" }
     },
     {
       "method": "GET",
       "path": "/briefing-settings",
       "signIn": true,
-      "chat": {
-        "class": "read",
-        "title": "Read calendar briefing settings",
-        "content": "own"
-      }
+      "chat": { "class": "read", "title": "Read calendar briefing settings", "content": "own" }
     },
     {
       "method": "GET",
@@ -196,31 +166,19 @@
       "method": "GET",
       "path": "/display-settings",
       "signIn": true,
-      "chat": {
-        "class": "read",
-        "title": "Read calendar display settings",
-        "content": "own"
-      }
+      "chat": { "class": "read", "title": "Read calendar display settings", "content": "own" }
     },
     {
       "method": "PATCH",
       "path": "/display-settings",
       "signIn": true,
-      "chat": {
-        "class": "write",
-        "title": "Update calendar display settings",
-        "content": "own"
-      }
+      "chat": { "class": "write", "title": "Update calendar display settings", "content": "own" }
     },
     {
       "method": "PATCH",
       "path": "/briefing-settings",
       "signIn": true,
-      "chat": {
-        "class": "write",
-        "title": "Update calendar briefing settings",
-        "content": "own"
-      }
+      "chat": { "class": "write", "title": "Update calendar briefing settings", "content": "own" }
     },
     {
       "method": "GET",
@@ -308,12 +266,12 @@
   "features": [
     {
       "id": "calendar.today-plan",
-      "description": "Today shows the saved day plan together with visible calendar events, in the account timezone. Proposed task blocks carry Proposed; saved placements carry Flexible. Review task blocks opens the authored day-plan review and schedule at desktop and phone widths. Time and placement controls let you adjust existing blocks. Save changes previews and applies eligible changes; Accept all time blocks schedules proposed task additions without creating tasks. Moves and removals show a confirmation before writing. Saved results show applied, failed, pending or unknown outcomes, with Retry for eligible items. A changed plan keeps choices and asks you to review and save again; failed writes keep choices and offer another attempt. After an interrupted write, saved placements settle matching addition choices before another attempt. Another account’s plan is absent; task references that are no longer visible are marked unavailable. Calendar owns this Today section, replacing the sample schedule. Gaps between stored times show a break or open time, followed by a closing line after the last commitment. A preparation block ending within five minutes before a real calendar event names that event and its time. Automatic planning labels the review button Adjust task blocks. Partial failures name the unavailable saved plan or calendar while retaining the readable source, with Try again to reload.",
+      "description": "Today shows the saved day plan together with visible calendar events, in the account timezone. The row happening now is marked Now, the one after it Next, and rows already over are dimmed. All-day events come first, on every date they cover, marked All day. Proposed task blocks carry Proposed; saved placements carry Flexible. Review task blocks opens the authored day-plan review and schedule at desktop and phone widths. Time and placement controls let you adjust existing blocks. Save changes previews and applies eligible changes; Accept all time blocks schedules proposed task additions without creating tasks. Moves and removals show a confirmation before writing. Saved results show applied, failed, pending or unknown outcomes, with Try again for eligible items. A changed plan keeps choices and asks you to review and save again; failed writes keep choices and offer another attempt. After an interrupted write, saved placements settle matching addition choices before another attempt. Another account’s plan is absent; task references that are no longer visible are marked unavailable. Calendar owns this Today section, replacing the sample schedule. Gaps between stored times show a break or open time, followed by a closing line after the last commitment. A preparation block ending within five minutes before a real calendar event names that event and its time. Automatic planning labels the review button Adjust task blocks. Partial failures name the unavailable saved plan or calendar while retaining the readable source, with Try again to reload.",
       "errors": [
         {
           "code": "calendar_today_unavailable",
           "class": "transient",
-          "description": "The Today plan, calendar events or installed screen could not load.",
+          "description": "The Today plan, calendar events or installed screen could not be loaded.",
           "remediationRef": "retry-today-plan"
         },
         {
@@ -331,22 +289,22 @@
         },
         {
           "id": "retry-today-review",
-          "description": "Review the retained time and placement choices and use Save changes again. Use Retry for unfinished reported items. Reload Today if the latest schedule could not load.",
+          "description": "Review the retained time and placement choices and use Save changes again. Use Try again for unfinished reported items. Reload Today if the latest schedule could not be loaded.",
           "path": "/"
         }
       ]
     },
     {
       "id": "calendar.source-switches",
-      "description": "The Calendar settings screen has two switches, Include in briefings and Use for planning, both on by default. They save to the account's source-behavior preferences and change nothing for other modules. The Briefings module reads them: it leaves tomorrow's calendar out of the evening briefing when the first is off, and plans no day blocks when the second is off."
+      "description": "The Calendar settings screen has two switches, Show events in briefings and Add meetings to the day plan, both on by default. They save to the account's source-behavior preferences and change nothing for other modules. The Briefings module reads them: it leaves tomorrow's calendar out of the evening briefing when the first is off, and plans no day blocks when the second is off."
     },
     {
       "id": "calendar.cache-api",
-      "description": "Connectors adds and updates cached events through a public interface, and removes the ones a sync no longer sees. Only the signed-in person's own events are touched."
+      "description": "Connections adds and updates cached events through a public interface, and removes the ones a sync no longer sees. Only the signed-in person's own events are touched."
     },
     {
       "id": "calendar.data",
-      "description": "Reads cached events and saves private day-plan drafts. Writing events to the provider calendar is done by the three write tools below, which go through Connectors.",
+      "description": "Reads cached events and saves private day-plan drafts. Writing events to the provider calendar is done by the three write tools below, which go through Connections.",
       "errors": [
         {
           "code": "calendar-unavailable",
@@ -439,17 +397,17 @@
     },
     {
       "id": "calendar.screens",
-      "description": "Packaged Rust Day, Week and Month screens with saved views and event links. The authored grouped View and Week type controls show the selected choice; compact Previous and Next arrows, Today, keyboard-operated choices and saved Work week or Full week match the existing toolbar. Keyboard focus returns to the chosen control after a view save unless focus moved elsewhere. Day and Week initially center the current time in the measured visible grid, clamped at the day boundaries; changed-data refreshes in the same timezone retain vertical user scroll, including midnight. A changed saved account timezone recenters the current time. Calendar labels, held-event details and settings use the account assistant name. Week view explains sideways scrolling and brings today into view on navigation and resize while preserving user scroll during ordinary refreshes. The Day legend counts today’s held blocks and shows the authored event swatches. Default English date labels retain exclusive all-day and midnight ends. Timed events match the existing compact labels: title only below 44 pixels, time on taller events, and location at 58 pixels or taller in Day view. Held events show their marker, and held all-day events use the accent colour. Month keeps the existing five- or six-row layout, highlights today with the authored date pill, labels the first of each month, and omits time labels for all-day and continuation entries. Month reserves room for three event chips and the extra-events button in shorter viewports. Extra events and date buttons open Day; event chips open details. Details use the authored title marker, time/date rows, location and attendee rows, status marker and held-block note. Long detail text wraps inside the panel. Details show duration, attendee and status wording, follow successful refreshes, and close when an event disappears. Failed refreshes retain loaded events and explicit retry shows progress. The Calendar web router serves installed frames behind Rust sign-in and HTTPS. Original event and briefing-settings read and settings-write URLs dispatch through the installed package. External-calendar status, provider writes, full shell assembly and second-device acceptance remain open. A visible startup message remains until the screen mounts. Reload page in the parent retries the current screen and preserves an event link when one is present.",
+      "description": "Packaged Rust Day, Week and Month screens with saved views and event links. The authored grouped View and Week type controls show the selected choice; compact Previous and Next arrows, Today, keyboard-operated choices and saved Work week or Full week match the existing toolbar. Keyboard focus returns to the chosen control after a view save unless focus moved elsewhere. Day and Week initially center the current time in the measured visible grid, but never open above 07:00; changed-data refreshes in the same timezone retain vertical user scroll, including midnight. A changed saved account timezone recenters the current time. Calendar labels, held-event details and settings use the account assistant name. Week view explains sideways scrolling and brings today into view on navigation and resize while preserving user scroll during ordinary refreshes. The Day legend counts today’s held blocks and shows the authored event swatches. Default English date labels retain exclusive all-day and midnight ends. Timed events match the existing compact labels: title only below 44 pixels, time on taller events, and location at 58 pixels or taller in Day view. Held events show their marker, and held all-day events use the accent colour. Month keeps the existing five- or six-row layout, highlights today with the authored date pill, labels the first of each month, and omits time labels for all-day and continuation entries. Month reserves room for three event chips and the extra-events button in shorter viewports. At phone width Month shows up to three event dots a day and no extra-events button, and tapping anywhere on a day opens Day. Extra events and date buttons open Day; event chips open details. Details use the authored title marker, time/date rows, location and attendee rows, status marker and held-block note. Long detail text wraps inside the panel. Details show duration, attendee and status wording, follow successful refreshes, and close when an event disappears. Failed refreshes retain loaded events and explicit retry shows progress. The Calendar web router serves installed frames behind Rust sign-in and HTTPS. Original event and briefing-settings read and settings-write URLs dispatch through the installed package. External-calendar status, provider writes, full shell assembly and second-device acceptance remain open. A visible startup message remains until the screen mounts. Reload page in the parent retries the current screen and preserves an event link when one is present.",
       "errors": [
         {
           "code": "calendar-page-unavailable",
           "class": "transient",
-          "description": "Calendar could not load. Check that its package is installed and enabled, then reload."
+          "description": "Calendar could not be loaded. Check that its package is installed and enabled, then reload."
         },
         {
           "code": "calendar-refresh-failed",
           "class": "transient",
-          "description": "Retry Calendar. Previously loaded events remain visible."
+          "description": "Try Calendar again. Previously loaded events remain visible."
         },
         {
           "code": "calendar-view-save-failed",
@@ -459,7 +417,7 @@
         {
           "code": "calendar-startup-failed",
           "class": "transient",
-          "description": "Calendar could not start. Use Reload page above to retry. If Opening Calendar takes too long, use the same control."
+          "description": "Calendar could not be loaded. Use Reload page above to retry. If Loading Calendar takes too long, use the same control."
         }
       ]
     },
@@ -480,17 +438,17 @@
         {
           "code": "calendar-startup-failed",
           "class": "transient",
-          "description": "Calendar could not start. Use Reload page above to retry. If Opening Calendar takes too long, use the same control."
+          "description": "Calendar could not be loaded. Use Reload page above to retry. If Loading Calendar takes too long, use the same control."
         }
       ]
     },
     {
       "id": "calendar.saved_day_plan_operation_status",
-      "description": "Read saved apply progress through the installed API and original Calendar URL. Preserves selected item order, pending or completed status and access-denied guidance. Owner-only stored operations remain private. Reading never runs a provider action. Applying a plan runs through the installed Connectors package: additions are created with the operation's identity and confirmed by reading the event back, moves and removals run only after the person confirms the stored approval that binds the exact plan, operation and change set, and a replayed apply returns the settled result without executing twice. Without Connectors the routes say apply is unavailable and write nothing. Invalid ids are rejected, missing operations return not found, and unreadable stored batches return an error. Read the current account’s plan and operation ids before retrying."
+      "description": "Read saved apply progress through the installed API and original Calendar URL. Preserves selected item order, pending or completed status and access-denied guidance. Owner-only stored operations remain private. Reading never runs a provider action. Applying a plan runs through the installed Connections package: additions are created with the operation's identity and confirmed by reading the event back, moves and removals run only after the person confirms the stored approval that binds the exact plan, operation and change set, and a replayed apply returns the settled result without executing twice. Without Connections the routes say apply is unavailable and write nothing. Invalid ids are rejected, missing operations return not found, and unreadable stored batches return an error. Read the current account’s plan and operation ids before retrying."
     },
     {
       "id": "calendar.preview-busy-check",
-      "description": "When Connectors is installed, the day-plan preview checks proposed times against the person's connected calendar events and marks busy times. Without Connectors the preview works as before and skips the check."
+      "description": "When Connections is installed, the day-plan preview checks proposed times against the person's connected calendar events and marks busy times. Without Connections the preview works as before and skips the check."
     },
     {
       "id": "calendar.chat-approvals",
@@ -1000,6 +958,7 @@
       "id": "calendar",
       "label": "Calendar",
       "path": "/calendar",
+      "icon": "calendar-days",
       "description": "Day, Week and Month views of visible cached events in the saved account timezone. The Calendar web router supports signed-in event links at /calendar?event=<id> and installed-package read routing."
     }
   ],
@@ -1008,7 +967,7 @@
       "id": "calendar.automation",
       "label": "Calendar",
       "path": "/settings/calendar",
-      "description": "Saved account lookahead, prep-task, time-block, and Ask me first choices (Add an event, Change an event, Cancel an event, Reply to an invite, all on by default). Time-block mode also saves the matching writeback permission. Auto grants standing permission, which lets scheduled briefings write time blocks to the calendar without asking. Briefings can also change the Include in briefings and Use for planning switches, and only for your own account.",
+      "description": "Saved account lookahead, prep-task, time-block, and Ask me first choices (Add an event, Change an event, Cancel an event, Reply to an invite, all on by default). Time-block mode also saves the matching writeback permission. Auto grants standing permission, which lets scheduled briefings write time blocks to the calendar without asking. Briefings can also change the Show events in briefings and Add meetings to the day plan switches, and only for your own account.",
       "scope": "user"
     }
   ],

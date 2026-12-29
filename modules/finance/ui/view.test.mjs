@@ -12,7 +12,7 @@ test("the budget shows loading, error, setup and empty states", () => {
   assert.match(budgetView({ month: "2026-11", drafts: {}, errors: {} }), /Loading budget/);
   assert.match(
     budgetView({ month: "2026-11", drafts: {}, errors: {}, error: new Error("x") }),
-    /load\./
+    /could not be loaded/
   );
   assert.match(
     budgetView({
@@ -57,7 +57,7 @@ test("a budget with data shows ready to assign, the table and a phone list", () 
 
 test("accounts show loading, error and empty states", () => {
   assert.match(accountsView({}, NOW), /Loading accounts/);
-  assert.match(accountsView({ error: new Error("x") }, NOW), /load\./);
+  assert.match(accountsView({ error: new Error("x") }, NOW), /could not be loaded/);
   assert.match(
     accountsView({ data: { accounts: [], banks: [] } }, NOW),
     /Give your accounts a home/
@@ -92,7 +92,7 @@ test("a bank that cannot sync shows its status, its message and a Reconnect butt
   assert.match(html, /Sign in again to keep this bank up to date\./);
   assert.match(html, /data-act="reconnect"/);
   assert.match(html, /aria-label="Reconnect First Bank"/);
-  assert.match(html, /As of November (9|10)/);
+  assert.match(html, /As of Nov (9|10)/);
 });
 
 test("a bank with a plain connection problem has no Reconnect button", () => {
@@ -135,7 +135,7 @@ const base = {
 
 test("transactions show loading, error and empty states", () => {
   assert.match(transactionsView({ ...base }), /Loading transactions/);
-  assert.match(transactionsView({ ...base, error: new Error("x") }), /Retry register/);
+  assert.match(transactionsView({ ...base, error: new Error("x") }), /Try again/);
   const empty = {
     transactions: [],
     totalCount: 0,

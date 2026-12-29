@@ -9,11 +9,11 @@ service actions are unchanged, and an unknown action is still refused.
 
 ## Other platforms
 
-| Platform | What starts Moss | Passes an action? | Needs the fix? |
-| -------- | ---------------- | ----------------- | -------------- |
-| Mac      | Finder runs `Contents/MacOS/Moss` | No | Yes (this fix) |
-| Windows  | Start Menu shortcut and post-install run, both `moss-launcher.exe` | Yes, `moss-app` (`moss.iss.in`) | No, but a bare double-click on `moss-launcher.exe` now works too |
-| Linux    | Desktop entry `Exec=moss` runs a script that starts the Python bootstrap, which starts the launcher with `moss-app` | Yes, `moss-app` | No |
+| Platform | What starts Moss                                                                                                    | Passes an action?               | Needs the fix?                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------- |
+| Mac      | Finder runs `Contents/MacOS/Moss`                                                                                   | No                              | Yes (this fix)                                                   |
+| Windows  | Start Menu shortcut and post-install run, both `moss-launcher.exe`                                                  | Yes, `moss-app` (`moss.iss.in`) | No, but a bare double-click on `moss-launcher.exe` now works too |
+| Linux    | Desktop entry `Exec=moss` runs a script that starts the Python bootstrap, which starts the launcher with `moss-app` | Yes, `moss-app`                 | No                                                               |
 
 ## Proof
 
@@ -30,8 +30,8 @@ service actions are unchanged, and an unknown action is still refused.
 
 ## Ledger row
 
-| Row | Mac | Windows |
-| --- | --- | ------- |
+| Row                             | Mac                           | Windows                                                                                    |
+| ------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
 | A plain double-click opens Moss | pass (this run, stand-in app) | pass by shortcut parameter; bare double-click covered by the host test, not run on Windows |
 
 ## Not proven

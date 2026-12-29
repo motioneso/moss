@@ -32,7 +32,10 @@ export async function checkGridScroll(
           scroll.evaluate((el) => {
             const marker = el.querySelector<HTMLElement>(".cal-now")!;
             const centered = parseFloat(marker.style.top) - el.clientHeight / 2;
-            const expected = Math.max(0, Math.min(centered, el.scrollHeight - el.clientHeight));
+            const expected = Math.min(
+              Math.max(7 * 58 - 12, centered),
+              el.scrollHeight - el.clientHeight
+            );
             return Math.abs(el.scrollTop - expected);
           })
         )

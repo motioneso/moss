@@ -32,11 +32,14 @@ fn package_owns_every_existing_tasks_table() {
     assert!(
         m.navigation.len() == 1
             && m.settings.len() == 1
-            && m.settings[0]["path"] == "/tasks"
+            && m.settings[0]["path"] == "/settings/tasks"
             && m.screens
                 .get("/tasks")
-                .is_some_and(|path| path == "ui/index.html"),
-        "Task settings are reached from the implemented Tasks package screen"
+                .is_some_and(|path| path == "ui/index.html")
+            && m.screens
+                .get("/settings/tasks")
+                .is_some_and(|path| path == "ui/settings.html"),
+        "Task settings have their own page in the settings frame"
     );
 }
 #[test]

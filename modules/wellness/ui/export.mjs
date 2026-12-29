@@ -1,6 +1,6 @@
 /* global document */
 
-import { h, icon, PATHS, button, linkButton } from "./dom.mjs";
+import { h, icon, PATHS, button, loading } from "./dom.mjs";
 
 // Medication and insight export is not offered by the Rust routes yet, so only the two
 // categories the server accepts are listed.
@@ -9,7 +9,7 @@ export const CATEGORIES = [
   ["therapyNotes", "Therapy notes"]
 ];
 const SENSITIVE_COPY =
-  "This export will contain sensitive health and wellness data. Anyone you share it with will see it. Generate only if you trust the recipient (e.g. your doctor or therapist).";
+  "This file holds sensitive health data. I trust the person I'm sharing it with.";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const POLL_MS = 2000;
 
@@ -74,14 +74,14 @@ export function openExportDialog({ api, save, today = browserToday(), returnFocu
   let closed = false;
 
   const body = h("div", { class: "jds-dialog__body" });
+  const foot = h("div", { class: "jds-dialog__foot" });
   const dialog = h(
     "div",
     {
-      class: "jds-dialog wl-dialog wl-dialog--export",
+      class: "jds-dialog jds-dialog--scroll-body",
       role: "dialog",
       "aria-modal": "true",
       "aria-labelledby": "wl-export-title",
-      "aria-describedby": "wl-export-desc",
       tabIndex: -1
     },
     h(
@@ -94,17 +94,12 @@ export function openExportDialog({ api, save, today = browserToday(), returnFocu
         h(
           "button",
           { type: "button", class: "jds-iconbtn", "aria-label": "Close export", onclick: close },
-          icon(PATHS.close, { size: 18 })
+          icon(PATHS.close, { size: 18, stroke: 1.6 })
         )
-      ),
-      h("div", { class: "jds-dialog__desc", id: "wl-export-desc" }, "Share")
+      )
     ),
     body,
-    h(
-      "div",
-      { class: "jds-dialog__foot" },
-      button("Close", { variant: "secondary", onclick: close })
-    )
+    foot
   );
   const scrim = h("div", { class: "jds-dialog-scrim" }, dialog);
   scrim.addEventListener("click", (event) => {
@@ -143,120 +138,97 @@ export function openExportDialog({ api, save, today = browserToday(), returnFocu
   const from = () => draft.from ?? defaults.from;
   const to = () => draft.to ?? defaults.to;
 
-  function check(label, checked, onchange, disabled, extra = {}) {
-    const input = h("input", { type: "checkbox", checked, disabled, ...extra });
+  function check(label, checked, onchange, disabled, className = "") {
+    const input = h("input", { type: "checkbox", checked, disabled });
     input.addEventListener("change", () => onchange(input.checked));
     return h(
       "label",
-      { class: "jds-check", style: extra.style },
+      { class: `jds-check${className}` },
       input,
-      h(
-        "span",
-        { class: "jds-check__box" },
-        icon('<polyline points="2,7 5,10 11,3"/>', { size: 13 })
-      ),
-      label
+      h("span", { class: "jds-check__box" }, icon(PATHS.check, { size: 13, stroke: 2.6 })),
+      h("span", {}, label)
     );
   }
 
   function field(id, label, value, { max, onchange, disabled }) {
-    const input = h("input", { id, type: "date", class: "wl-input", value, max, disabled });
+    const input = h("input", { id, type: "date", class: "jds-input", value, max, disabled });
     input.addEventListener("change", () => onchange(input.value));
     return h(
-      "div",
-      { class: "wl-field", style: "margin-bottom: 12px" },
-      h("label", { for: id, class: "wl-field__label" }, label),
+      "label",
+      { class: "jds-field", for: id },
+      h("span", { class: "jds-label" }, label),
       input
     );
   }
+
+  const cancel = () => button("Cancel", { variant: "quiet", onclick: close });
+  const problem = (text) => h("p", { class: "jds-hint jds-hint--error", role: "alert" }, text);
 
   function form() {
     const days = exportRangeDays(from(), to());
     const rangeValid = days !== null && days <= 366 && to() <= defaults.to;
     const canGenerate = rangeValid && draft.categories.length > 0 && acknowledged && !starting;
-    const failedMessage = startError ?? (status?.status === "failed" ? "Export failed." : null);
-    const generate = button(starting ? "Starting…" : "Generate export", {
-      iconPaths: PATHS.download,
-      disabled: !canGenerate,
-      onclick: start
-    });
-    return [
-      h(
-        "p",
-        { class: "wl-modal__desc", style: "margin-bottom: 14px" },
-        "Generate a printable document of your wellness data for a date range and the categories you choose. Open it in a browser and print to PDF to share."
-      ),
-      h(
-        "p",
-        { class: "jds-note jds-note--practical wl-export-boundaries" },
-        "UTC days, up to 366."
-      ),
-      rangeValid ? null : h("p", { role: "alert" }, "Choose a date range of up to 366 days."),
-      field("wlexport-from", "From", from(), {
-        max: to(),
-        disabled: starting,
-        onchange: (value) => {
-          draft.from = value;
-          paint();
-        }
-      }),
-      field("wlexport-to", "To", to(), {
-        max: defaults.to,
-        disabled: starting,
-        onchange: (value) => {
-          draft.to = value;
-          paint();
-        }
-      }),
-      h(
-        "fieldset",
-        { class: "wl-fieldset", style: "margin-bottom: 12px" },
-        h("legend", { class: "wl-field__label" }, "Include"),
-        CATEGORIES.map(([key, label]) =>
-          check(
-            label,
-            draft.categories.includes(key),
-            (on) => {
-              draft.categories = on
-                ? [...draft.categories, key]
-                : draft.categories.filter((c) => c !== key);
-              paint();
-            },
-            starting
-          )
-        )
-      ),
-      h(
-        "label",
-        { class: "jds-check", style: "margin-bottom: 14px; align-items: flex-start" },
-        (() => {
-          const input = h("input", { type: "checkbox", checked: acknowledged, disabled: starting });
-          input.addEventListener("change", () => {
-            acknowledged = input.checked;
-            paint();
-          });
-          return input;
-        })(),
+    const failedMessage = startError ?? (status?.status === "failed" ? "The export failed." : null);
+    return {
+      body: h(
+        "div",
+        { class: "jds-form" },
         h(
-          "span",
-          { class: "jds-check__box" },
-          icon('<polyline points="2,7 5,10 11,3"/>', { size: 13 })
+          "div",
+          { class: "wl-two" },
+          field("wlexport-from", "From", from(), {
+            max: to(),
+            disabled: starting,
+            onchange: (value) => {
+              draft.from = value;
+              paint();
+            }
+          }),
+          field("wlexport-to", "To", to(), {
+            max: defaults.to,
+            disabled: starting,
+            onchange: (value) => {
+              draft.to = value;
+              paint();
+            }
+          })
         ),
-        h("span", { class: "wl-consent-text" }, SENSITIVE_COPY)
-      ),
-      failedMessage
-        ? h(
-            "div",
-            {
-              class: "wl-modal__note wl-modal__note--error",
-              role: "alert",
-              style: "margin-bottom: 10px"
-            },
-            failedMessage
+        rangeValid ? null : problem("Choose a date range of up to 366 days."),
+        h(
+          "div",
+          { class: "jds-field", role: "group", "aria-label": "Include" },
+          h("span", { class: "jds-label" }, "Include"),
+          CATEGORIES.map(([key, label]) =>
+            check(
+              label,
+              draft.categories.includes(key),
+              (on) => {
+                draft.categories = on
+                  ? [...draft.categories, key]
+                  : draft.categories.filter((c) => c !== key);
+                paint();
+              },
+              starting
+            )
           )
-        : null,
-      generate
-    ];
+        ),
+        check(
+          SENSITIVE_COPY,
+          acknowledged,
+          (on) => {
+            acknowledged = on;
+            paint();
+          },
+          starting,
+          " wl-consent"
+        ),
+        failedMessage ? problem(failedMessage) : null
+      ),
+      foot: [
+        cancel(),
+        button(starting ? "Starting" : "Create export", { disabled: !canGenerate, onclick: start })
+      ]
+    };
   }
 
   function reset() {
@@ -295,71 +267,51 @@ export function openExportDialog({ api, save, today = browserToday(), returnFocu
       (state === "ready" && expiresAt && Date.parse(expiresAt) <= Date.now());
     if (!draft.jobId || state === "failed") return form();
     const known = ["pending", "building", "ready", "failed", "expired"].includes(state);
+    const empty = (title, role = "status") =>
+      h("div", { class: "jds-empty", role }, h("div", { class: "jds-empty__title" }, title));
+    const again = () => button("New export", { variant: "secondary", onclick: reset });
     if (expired || status?.unavailable || (status && !known)) {
-      return [
-        h(
-          "div",
-          { role: "status" },
-          h("p", {}, expired ? "This export has expired." : "This export is no longer available."),
-          button("Generate again", { onclick: reset })
-        )
-      ];
+      return {
+        body: empty(expired ? "This export has expired" : "This export is no longer available"),
+        foot: [cancel(), button("New export", { onclick: reset })]
+      };
     }
     if (statusFailed) {
-      return [
-        h(
-          "p",
-          { role: "alert" },
-          "Could not check your export. ",
-          linkButton("Try again", () => void poll())
-        )
-      ];
+      return {
+        body: empty("Your export could not be loaded", "alert"),
+        foot: [cancel(), button("Try again", { onclick: () => void poll() })]
+      };
     }
     if (state === "ready") {
-      return [
-        h(
+      return {
+        body: h(
           "div",
-          { class: "wl-modal__ready", role: "status" },
-          h(
-            "p",
-            { class: "wl-modal__note" },
-            "Your export is ready. Open it in a browser and print to PDF to share."
-          ),
-          downloadFailed
-            ? h(
-                "p",
-                { class: "wl-modal__note wl-modal__note--error", role: "alert" },
-                "Could not download the export. Try again."
-              )
-            : null,
-          h(
-            "div",
-            { style: "display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap" },
-            button(downloading ? "Downloading…" : "Download", {
-              size: "sm",
-              disabled: downloading,
-              iconPaths: PATHS.download,
-              onclick: () => void download()
-            }),
-            button("Start a new export", { variant: "quiet", size: "sm", onclick: reset })
-          )
-        )
-      ];
+          { role: "status" },
+          empty("Your export is ready"),
+          downloadFailed ? problem("The export could not be downloaded. Try again.") : null
+        ),
+        foot: [
+          again(),
+          button(downloading ? "Downloading" : "Download", {
+            disabled: downloading,
+            onclick: () => void download()
+          })
+        ]
+      };
     }
-    return [
-      h(
-        "div",
-        { class: "wl-modal__progress", role: "status" },
-        h("p", {}, "Building your export… this usually takes a few seconds.")
-      )
-    ];
+    return {
+      body: loading("Building your export"),
+      foot: [button("Close", { variant: "quiet", onclick: close })]
+    };
   }
 
   function paint() {
     if (closed) return;
-    const stops = () => [...body.querySelectorAll("button, input, a[href]")];
+    const stops = () => [...dialog.querySelectorAll("button, input, a[href]")];
     const at = stops().indexOf(document.activeElement);
-    body.replaceChildren(...view().filter(Boolean));
+    const next = view();
+    body.replaceChildren(next.body);
+    foot.replaceChildren(...next.foot);
     // Keep keyboard focus inside the dialog: same position if it still exists, else the dialog.
     if (at >= 0) (stops()[at] ?? dialog).focus();
     else if (!dialog.contains(document.activeElement)) dialog.focus();
@@ -403,7 +355,7 @@ export function openExportDialog({ api, save, today = browserToday(), returnFocu
       startError =
         error?.status === 409
           ? "Another export with different settings is in progress."
-          : "Export failed.";
+          : "The export failed.";
     } finally {
       starting = false;
     }

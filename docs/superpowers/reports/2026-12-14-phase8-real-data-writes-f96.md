@@ -5,14 +5,14 @@ stated scope below and adds one open row. **Row 7 stays Partly; this is not appr
 
 ## Result
 
-| Module                            | Write through the installed product | Withheld-write control                                  | Pass |
-| --------------------------------- | ----------------------------------- | ------------------------------------------------------- | ---- |
-| Finance                           | 2 own rows added, read back         | failed for the read-back reason, 0 rows added           | yes  |
-| Meals                             | 3 own rows added, read back         | failed for the read-back reason, 0 rows added           | yes  |
-| Wellness create with reminder on  | armed at create, 1+ job, 1 schedule | control (change not sent) fails the same judge          | yes  |
-| Wellness schedule change          | new time listed and armed           | control (change not sent) fails the same judge          | yes  |
-| Wellness reminder off             | listed off, slot and schedule gone  | control (still on) fails the same judge                 | yes  |
-| Wellness saved notification       | 1 saved, owner sees it, read clears | control (saved notice deleted) fails the delivery judge | yes  |
+| Module                           | Write through the installed product | Withheld-write control                                  | Pass |
+| -------------------------------- | ----------------------------------- | ------------------------------------------------------- | ---- |
+| Finance                          | 2 own rows added, read back         | failed for the read-back reason, 0 rows added           | yes  |
+| Meals                            | 3 own rows added, read back         | failed for the read-back reason, 0 rows added           | yes  |
+| Wellness create with reminder on | armed at create, 1+ job, 1 schedule | control (change not sent) fails the same judge          | yes  |
+| Wellness schedule change         | new time listed and armed           | control (change not sent) fails the same judge          | yes  |
+| Wellness reminder off            | listed off, slot and schedule gone  | control (still on) fails the same judge                 | yes  |
+| Wellness saved notification      | 1 saved, owner sees it, read clears | control (saved notice deleted) fails the delivery judge | yes  |
 
 Other owners' rows did not change. The check hashed every row of the 54 watched tables that belongs to
 another owner before and after: **3617 rows present, digests equal**. Watched tables: Finance 28, Meals 20,

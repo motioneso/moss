@@ -2,7 +2,7 @@
 import { moduleClient } from "./guest-bridge.mjs";
 import { meetingsApi } from "./api.mjs";
 import { esc } from "./format.mjs";
-import { alertHint, btn, field, hint, select, sectionHead, status, textarea } from "./kit.mjs";
+import { btn, load, select, status, textarea } from "./kit.mjs";
 import { devicesSection } from "./devices.mjs";
 import { audioOptions, checkVocabulary, languageOptions, savedMode } from "./settings-logic.mjs";
 
@@ -25,8 +25,6 @@ const s = {
 
 const linked = new URLSearchParams(document.location?.search).get("focus") === "linked";
 const devices = devicesSection({ api, draw: () => draw(), linked });
-
-const backLink = `<button type="button" class="jds-btn jds-btn--quiet pair-back" data-act="back"><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24" width="18" height="18"><path d="M15 18l-6-6 6-6"/></svg><span>Recordings</span></button>`;
 
 const failedAccess = (error) => error?.status === 401 || error?.status === 403;
 
@@ -57,12 +55,10 @@ async function save(changes, { vocabulary = false } = {}) {
     if (vocabulary) {
       s.vocab = (s.prefs.transcriptVocabulary ?? []).join("\n");
       s.vocabDirty = false;
-      s.vocabMessage = changes.transcriptVocabulary.length
-        ? "Vocabulary saved."
-        : "Vocabulary cleared.";
+      s.vocabMessage = changes.transcriptVocabulary.length ? "Saved" : "Cleared";
     }
   } catch {
-    const text = "Couldn’t save your settings.";
+    const text = "That could not be saved.";
     if (vocabulary) s.vocabError = text;
     else s.error = text;
     s.retry = () => save(changes, { vocabulary });
@@ -81,51 +77,35 @@ function vocabularyProblem() {
   }
 }
 
+const failed = (text) =>
+  `<p role="alert" class="jds-hint jds-hint--error">${text} ${btn("Try again", "retry", { variant: "link" })}</p>`;
+
+const row = (id, label, control, { detail = "", stack = true } = {}) =>
+  `<div class="jds-setting${stack ? " jds-setting--stack" : ""}"><label class="jds-setting__label" for="${id}">${label}${
+    detail ? `<span class="jds-setting__detail">${detail}</span>` : ""
+  }</label><div class="jds-setting__control">${control}</div></div>`;
+
 function prefsSection() {
-  if (s.phase === "denied") return alertHint("Mac access could not be verified. Sign in again.");
-  if (s.phase === "loading") return status("Loading your meeting settings…");
-  if (s.phase === "failed")
-    return `<p role="alert" class="jds-hint jds-hint--error">Couldn’t load your meeting settings. ${btn("Retry loading settings", "reload", { variant: "link" })}</p>`;
+  if (s.phase === "loading")
+    return `<section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">Recording</h2></div>${load("Loading settings")}</section>`;
+  if (s.phase !== "ready")
+    return `<section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">Recording</h2></div><p role="alert" class="jds-hint jds-hint--error">${
+      s.phase === "denied"
+        ? "Recording settings are unavailable"
+        : `Settings could not be loaded. ${btn("Try again", "reload", { variant: "link" })}`
+    }</p></section>`;
   const p = s.prefs;
   const problem = vocabularyProblem();
-  const language = [["", "Automatic detection"], ...languages];
-  return `
-    <div class="meeting-settings-audio">
-      ${field("meeting-settings-audio", "Audio source", select("meeting-settings-audio", audioOptions(p), savedMode(p), { model: "mode", disabled: s.busy }))}
-    </div>
-    ${field(
-      "meeting-settings-language",
-      "Transcript language",
-      select("meeting-settings-language", language, p.transcriptLanguage ?? "", {
-        model: "language",
-        disabled: s.busy
-      }),
-      hint("Used for upcoming transcription, including imports. Existing text stays unchanged.")
-    )}
-    ${
-      !p.transcriptLanguage && s.vocab.trim()
-        ? hint("Clear vocabulary before choosing Automatic detection.")
-        : ""
-    }
-    ${field(
-      "meeting-settings-vocabulary",
-      "Transcript vocabulary",
-      textarea("meeting-settings-vocabulary", s.vocab, {
-        rows: 4,
-        max: 2000,
-        model: "vocab",
-        disabled: s.busy
-      }),
-      `<p class="jds-hint">One spelling per line, up to 20. Choose a transcript language and use spellings in that language. The complete hint, including separators, must fit within 200 UTF-8 bytes. Saved spellings go to your selected audio service for upcoming meeting clips and normal imports. Hints are best effort: the service may ignore them and accuracy is not guaranteed. Existing text and hold recordings stay unchanged.</p>
-       <p class="jds-hint" role="status">${esc(problem)}</p>
-       <div class="meeting-vocabulary-actions">${btn("Save vocabulary", "vocab-save", { disabled: s.busy || !!problem })}${btn("Clear vocabulary", "vocab-clear", { variant: "quiet", disabled: s.busy })}</div>
-       ${s.vocabError ? `<p role="alert" class="jds-hint jds-hint--error">${esc(s.vocabError)} ${btn("Retry", "retry", { variant: "link" })}</p>` : ""}
-       ${s.vocabMessage ? status(esc(s.vocabMessage)) : ""}`
-    )}
-    <label class="jds-switch"><input type="checkbox" data-in="summarize" id="meeting-settings-summarize"${p.summarizeOnStop ? " checked" : ""}${s.busy ? " disabled" : ""} /><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span><span class="jds-switch__label">Summarize automatically after Stop</span></label>
-    ${hint("Uses your default model after recording or import. You can also use Rewrite summary.")}
-    ${s.busy ? status("Saving…") : ""}
-    ${s.error ? `<p role="alert" class="jds-hint jds-hint--error">${esc(s.error)} ${btn("Retry", "retry", { variant: "link" })}</p>` : ""}`;
+  const language = [["", "Automatic"], ...languages];
+  return `<section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">Recording</h2></div>
+${row("meeting-settings-audio", "Audio source", select("meeting-settings-audio", audioOptions(p), savedMode(p), { model: "mode", disabled: s.busy }))}
+${row("meeting-settings-language", "Transcript language", select("meeting-settings-language", language, p.transcriptLanguage ?? "", { model: "language", disabled: s.busy }))}
+<div class="jds-setting"><label class="jds-setting__label" for="meeting-settings-summarize">Summarize when a recording ends</label><label class="jds-setting__control jds-switch"><input type="checkbox" data-in="summarize" id="meeting-settings-summarize"${p.summarizeOnStop ? " checked" : ""}${s.busy ? " disabled" : ""} /><span class="jds-switch__track"><span class="jds-switch__thumb"></span></span></label></div>
+${s.error ? failed(esc(s.error)) : ""}</section>
+<section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">Vocabulary</h2><div class="meetings-head__end">${btn("Clear", "vocab-clear", { variant: "quiet", sm: true, disabled: s.busy || !s.vocab.trim() })}${btn("Save", "vocab-save", { sm: true, disabled: s.busy || !s.vocabDirty || !!problem })}</div></div>
+<div class="meetings-vocabulary">${textarea("meeting-settings-vocabulary", s.vocab, { rows: 5, max: 2000, model: "vocab", label: "Vocabulary", placeholder: "Names and terms, one per line", disabled: s.busy })}
+${problem ? `<p class="jds-hint jds-hint--error" role="status">${esc(problem)}</p>` : ""}
+${s.vocabError ? failed(esc(s.vocabError)) : ""}${s.vocabMessage ? status(esc(s.vocabMessage)) : ""}</div></section>`;
 }
 
 function draw() {
@@ -137,7 +117,7 @@ function draw() {
   } catch {
     caret = null;
   }
-  root.innerHTML = `${backLink}${devices.render()}${sectionHead("Meetings")}${prefsSection()}${devices.dialog()}`;
+  root.innerHTML = `${devices.render()}${prefsSection()}${devices.dialog()}`;
   const wanted = devices.takeFocus();
   const next = wanted
     ? document.getElementById(wanted)
@@ -155,7 +135,6 @@ root.addEventListener("click", (event) => {
   if (!target || target.disabled) return;
   const act = target.dataset.act;
   if (devices.acts[act]) devices.acts[act](target);
-  else if (act === "back") void client.navigate("/meetings");
   else if (act === "reload") void loadPrefs();
   else if (act === "retry") void s.retry?.();
   else if (act === "vocab-save") {

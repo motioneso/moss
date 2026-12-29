@@ -1,5 +1,11 @@
+/* The grain overlay covers the whole window. A second one on the body would make module frames
+   show as flat boxes on the page. */
+body {
+  background-image: none;
+}
+
 /* Installed module screens in the page area. */
-moss-goals-today {
+moss-goals-today:not([hidden]) {
   display: block;
 }
 .goals-today-frame {
@@ -12,9 +18,15 @@ moss-goals-today {
 .module-screen {
   display: block;
   width: 100%;
-  height: calc(100dvh - 9rem);
-  min-height: 24rem;
+  height: calc(100dvh - var(--topbar-h));
   border: 0;
+}
+
+/* Pages, module screens and Settings own their gutters, so the page area adds none. */
+.content-surface:has(> .jds-page),
+.content-surface:has(> .module-screen),
+.content-surface:has(> .settings-frame) {
+  padding: 0;
 }
 
 /* Persistent package slot, positioned to the approved Scratchpad frames. */
@@ -95,24 +107,38 @@ moss-goals-today {
 .action-request-card {
   margin: 0 0 var(--space-4);
 }
-.action-request-card .action-request-preview__label {
-  font-size: 11px;
+.action-request-card .action-request-target:not(.action-request-summary) {
+  color: var(--text-muted);
 }
-.chatd-receipt {
+.action-request-card .action-request-preview {
+  margin: 0;
+}
+.action-request-field {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+.action-request-outcome {
   margin-bottom: var(--space-3);
+  padding-left: 36px;
 }
-.chatd-receipt .chatd-status {
-  padding: 0 0 var(--space-1);
+.action-request-outcome .chatd-status {
+  margin: 0;
+  padding: 0;
+}
+.chatd-receipt .action-request-fields {
+  gap: var(--space-1);
+  margin-top: var(--space-1);
 }
 .chatd-was {
   color: var(--text-muted);
   text-decoration: line-through;
 }
 .action-request-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   max-block-size: min(55vh, 32rem);
   overflow-y: auto;
   overflow-wrap: anywhere;
-  scrollbar-gutter: stable;
 }
 .action-request-details .action-request-preview__body {
   max-height: none;
@@ -148,6 +174,7 @@ moss-goals-today {
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
+  font-weight: var(--weight-regular);
   cursor: pointer;
 }
 .action-request-batch__item:hover {
@@ -174,6 +201,7 @@ moss-goals-today {
 }
 .action-request-batch__label {
   font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -181,12 +209,6 @@ moss-goals-today {
   font-size: var(--text-xs);
 }
 @media (max-width: 600px) {
-  .action-request-details .action-request-field {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .action-request-card .action-request-actions {
-    flex-direction: column;
-  }
   .action-request-batch__item {
     min-height: 44px;
     align-items: center;
@@ -198,61 +220,28 @@ moss-goals-today {
   }
 }
 
-/* Today with no quick-actions rail: one column. */
-.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: none;
-}
-.cmd-grid.cmd-grid--solo:is([data-mode="day"], [data-mode="evening"]) > .cmd-main {
-  grid-row: auto;
-}
-
-.today-hero__title {
-  word-spacing: 0.12em;
-}
-
-.today-hero--pending {
-  min-height: 340px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 16px;
-}
-
 /* P1 AI settings: shared primitives carry the visual treatment. */
 .ai-settings-warning {
   margin-block: var(--space-3);
 }
-.ai-settings-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-7);
+.ai-settings__status:empty {
+  display: none;
 }
 .ai-settings-form {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
   gap: var(--space-3);
-  margin-top: var(--space-5);
+  padding-block: var(--space-3);
 }
-.ai-settings-grid > * {
-  min-width: 0;
-}
-.ai-settings input,
-.ai-settings select {
-  max-width: 100%;
-  min-width: 0;
+.ai-settings__next {
+  justify-content: flex-end;
+  margin-top: var(--space-6);
 }
 @media (max-width: 720px) {
-  .ai-settings-grid {
+  .ai-settings-form {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.ai-agent-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
 }
 
 /* "Stop telling me about X" result in the chat: a Muted pill with Undo, or choices to pick from. */
@@ -340,6 +329,10 @@ moss-goals-today {
   animation: spin 0.9s linear infinite;
 }
 
+.chatd-loading {
+  padding: 0;
+}
+
 .chatd-peek--quiet .chatd-steps {
   margin: 0;
 }
@@ -364,6 +357,155 @@ moss-goals-today {
   .chatd-caret {
     animation: none;
   }
+}
+
+/* The account menu is as wide as its button. */
+.shell-account-menu .jds-menu__list {
+  right: 0;
+  min-width: 0;
+  max-width: none;
+  box-shadow: var(--shadow-xl);
+}
+
+/* Chat drawer: one message box with its controls on a row beneath the text. */
+.chatd-input {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--surface);
+}
+.chatd-input textarea {
+  flex: 1 0 100%;
+  padding: var(--space-1) var(--space-2);
+  line-height: 1.5;
+}
+.chatd-input__gap {
+  flex: 1;
+}
+.chatd-model--locked {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatd-msg--me > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.chatd-blank {
+  margin-block: var(--space-8);
+}
+
+/* An empty chat opens with a line in the display face, resting just above the message box. */
+.chatd-thread:has(> .chatd-open) {
+  display: grid;
+  align-content: end;
+  min-height: 100%;
+}
+.chatd-thread:has(> .chatd-open--off) {
+  align-content: center;
+}
+.chatd-open {
+  display: grid;
+  gap: var(--space-5);
+  justify-items: start;
+}
+.chatd-open__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  word-spacing: 0.08em;
+}
+.chatd-open__title span {
+  display: block;
+  color: var(--accent-fg);
+}
+.chatd-open__starters {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+.chatd-open__starters li {
+  border-bottom: 1px solid var(--border);
+}
+.chatd-open__starters button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--text-md);
+  text-align: left;
+}
+.chatd-open__starters button:hover {
+  color: var(--accent-fg);
+}
+.chatd-open__starters svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent-fg);
+}
+
+.chatd-md__table {
+  margin: 0 0 var(--space-3);
+  overflow-x: auto;
+}
+.chatd-md__table table {
+  margin: 0;
+  table-layout: auto;
+}
+.chatd-md__table th,
+.chatd-md__table td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+}
+.chatd-md__table th {
+  border-bottom-color: var(--border);
+  color: var(--text-muted);
+}
+
+.chatd-conversations__overlay {
+  padding: 0 var(--space-4) var(--space-5);
+}
+.chatd-conversations__head {
+  flex: none;
+  min-height: 57px;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: 0 14px 0 var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.chatd-conversations__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+.chatd-conversations__empty {
+  font-size: var(--text-sm);
 }
 
 /* Background job card (Moss chat like Claude Code, section 5 mockup 2-job-card). */
@@ -439,7 +581,7 @@ moss-goals-today {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-3);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -486,4 +628,150 @@ moss-goals-today {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Sign-in, sign-up and owner setup: the green field on one side, the form on the other. */
+.auth-screen--split {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 0;
+  place-items: stretch;
+  padding: 0;
+}
+.auth-band {
+  display: grid;
+  border-bottom: 0;
+}
+.auth-band__inner {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-8) clamp(2rem, 5vw, 5rem);
+}
+.auth-band :is(.auth-brand, .brand-mark) {
+  color: var(--masthead-fg);
+}
+.auth-brand {
+  padding: 0;
+}
+.auth-brand__bar {
+  fill: var(--masthead-accent);
+}
+.auth-card {
+  display: grid;
+  place-content: center;
+  grid-template-columns: min(400px, 100%);
+  padding: var(--space-7) var(--space-6);
+}
+.auth-card .auth-panel {
+  gap: var(--space-5);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.auth-card h1 {
+  font-size: var(--text-3xl);
+}
+.auth-card .jds-btn--primary {
+  width: 100%;
+  min-height: 44px;
+}
+.auth-card :is(#status, .auth-link) {
+  margin: 0;
+}
+.auth-card :is(form[hidden], .auth-link[hidden], #status:empty) {
+  display: none;
+}
+.auth-card .auth-link {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.auth-card .auth-link:not([hidden]) ~ .auth-link {
+  margin-top: calc(-1 * var(--space-3));
+  padding-top: 0;
+  border-top: 0;
+}
+@media (max-width: 860px) {
+  .auth-screen--split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content 1fr;
+  }
+  .auth-band {
+    border-bottom: 2px solid var(--gold);
+  }
+  .auth-band__inner {
+    gap: var(--space-7);
+    padding: var(--space-6) var(--page-gutter);
+  }
+  .auth-card {
+    align-content: start;
+    padding: var(--space-7) var(--page-gutter);
+  }
+}
+
+/* First setup, steps 2 and 3: one settings pane beside the field, with the frame out of reach. */
+body:has(.setup-screen) :is(.sidebar, .topbar, .chatd, .sidebar-scrim) {
+  display: none;
+}
+.setup-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow-y: auto;
+  background: var(--bg);
+}
+.setup-screen > .auth-band {
+  position: sticky;
+  top: 0;
+  max-height: 100dvh;
+}
+.setup-screen__body {
+  align-self: center;
+  justify-self: center;
+  width: 100%;
+  max-width: 640px;
+  padding: var(--space-8) 0;
+}
+.setup-screen__body > .ai-settings__next {
+  margin-inline: var(--page-gutter);
+}
+.setup-screen .pane-head__back {
+  display: none;
+}
+.setup-screen .pane-head {
+  margin-bottom: var(--space-6);
+}
+.setup-screen .pane-head__title {
+  font-size: var(--text-3xl);
+}
+.setup-screen .ai-settings-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.setup-screen .ai-settings-form > .jds-btn {
+  justify-self: start;
+}
+.setup-screen .sharing-page [aria-labelledby="security-title"] {
+  display: none;
+}
+@media (max-width: 860px) {
+  .setup-screen > .auth-band {
+    position: relative;
+    max-height: none;
+  }
+  .setup-screen__body {
+    align-self: start;
+    padding: var(--space-6) 0;
+  }
+}
+
+/* Dims the window around a module screen while that screen shows a dialog. */
+.module-shade {
+  position: fixed;
+  z-index: 1000;
+  box-shadow: 0 0 0 200vmax var(--scrim);
+  pointer-events: none;
 }

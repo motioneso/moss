@@ -92,10 +92,10 @@ describe("shared typography audit", () => {
     for (const selector of ["div.jds-empty__title", "h2.jds-empty__title", ".chatd-empty__title"]) {
       const title = computed(selector);
       expect(title.fontFamily).toContain("Archivo");
-      expect(title.fontWeight).toBe("600");
-      expect(title.lineHeight).toBe("1.15");
+      expect(title.fontWeight).toBe(selector.includes("jds-") ? "900" : "600");
+      expect(title.lineHeight).toBe(selector.includes("jds-") ? "1.1" : "1.15");
     }
-    expect(computed("div.jds-empty__title").fontSize).toBe("21px");
+    expect(computed("div.jds-empty__title").fontSize).toBe("24px");
     expect(computed(".chatd-empty__title").fontSize).toBe("19px");
     expect(computed(".source-tray__title").fontWeight).toBe("600");
     expect(computed(".source-tray__title").fontSize).toBe("17px");

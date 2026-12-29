@@ -49,13 +49,12 @@ fn shows_every_email_label_ask_first_section_and_removes_legacy_draft_toggle() {
         "Ask me first",
         "Save a draft",
         "Send a reply",
-        "Never create tasks from email.",
-        "Stage suggestions for your review (default).",
-        "Auto-add bills and hard deadlines; stage the rest.",
-        "Auto-add anything your assistant is confident about.",
     ] {
         assert!(html.contains(text), "missing {text}: {html}");
     }
+    // Only the chosen task mode is described.
+    assert!(html.contains("Stage suggestions for your review"), "{html}");
+    assert!(!html.contains("Never create tasks from email."), "{html}");
     assert!(
         !html.contains("Let your assistant draft email replies without asking"),
         "legacy draft toggle should be removed: {html}"
@@ -80,7 +79,10 @@ fn ask_first_lists_every_declared_switch_once_in_spec_order_and_defaults_on() {
         parsed.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
         ["save_draft", "send_reply", "delete"]
     );
-    assert!(parsed.iter().all(|s| s.ask), "missing ask defaults on: {parsed:?}");
+    assert!(
+        parsed.iter().all(|s| s.ask),
+        "missing ask defaults on: {parsed:?}"
+    );
 }
 
 #[test]
@@ -127,7 +129,7 @@ fn failed_ask_first_save_shows_error_under_section_and_keeps_saved_state() {
     }
     .to_html();
     assert!(html.contains("role=\"alert\""), "{html}");
-    assert!(html.contains("Could not save your ask-first choice"), "{html}");
+    assert!(html.contains("That could not be saved"), "{html}");
     // Both switches remain checked (the saved state).
     assert_eq!(html.matches("checked").count(), 2, "{html}");
 }
@@ -143,7 +145,10 @@ fn failed_ask_first_load_shows_error_inside_section_only() {
     }
     .to_html();
     assert!(html.contains("role=\"alert\""), "{html}");
-    assert!(html.contains("Could not load your ask-first switches"), "{html}");
+    assert!(
+        html.contains("Your ask-first switches could not be loaded"),
+        "{html}"
+    );
 }
 
 #[test]
@@ -154,15 +159,27 @@ fn each_choice_saves_through_its_own_route() {
     );
     assert_eq!(
         model::save_request("quietHoursEnabled", &json!(true)),
-        Some(("PUT", "/alert-settings", json!({"quietHours":{"enabled":true}})))
+        Some((
+            "PUT",
+            "/alert-settings",
+            json!({"quietHours":{"enabled":true}})
+        ))
     );
     assert_eq!(
         model::save_request("quietHoursStart", &json!("21:30")),
-        Some(("PUT", "/alert-settings", json!({"quietHours":{"start":"21:30"}})))
+        Some((
+            "PUT",
+            "/alert-settings",
+            json!({"quietHours":{"start":"21:30"}})
+        ))
     );
     assert_eq!(
         model::save_request("quietHoursEnd", &json!("06:30")),
-        Some(("PUT", "/alert-settings", json!({"quietHours":{"end":"06:30"}})))
+        Some((
+            "PUT",
+            "/alert-settings",
+            json!({"quietHours":{"end":"06:30"}})
+        ))
     );
     assert_eq!(
         model::save_request("enabled", &json!(false)),

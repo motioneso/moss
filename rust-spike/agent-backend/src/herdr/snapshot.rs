@@ -24,7 +24,11 @@ pub fn status_from_word(w: &str) -> Result<Status, BackendError> {
         "ready" => Status::Ready,
         "merging" => Status::Merging,
         "done" => Status::Done,
-        other => return Err(BackendError::Refused(format!("unknown status word '{other}'"))),
+        other => {
+            return Err(BackendError::Refused(format!(
+                "unknown status word '{other}'"
+            )))
+        }
     })
 }
 
@@ -50,7 +54,12 @@ pub fn absolute_folder(raw: &str, home: &Path) -> Option<PathBuf> {
 
 pub fn parse_snapshot(snap: &Value, home: &Path) -> Result<Overview, BackendError> {
     let local = local_machine(snap);
-    let arr = |k: &str| snap.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    let arr = |k: &str| {
+        snap.get(k)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
 
     let machines = arr("machines")
         .iter()
@@ -70,7 +79,11 @@ pub fn parse_snapshot(snap: &Value, home: &Path) -> Result<Overview, BackendErro
             Space {
                 id: SpaceId(s(p, "id").unwrap_or_default()),
                 name: s(p, "name").unwrap_or_default(),
-                folder: if here { raw.and_then(|r| absolute_folder(&r, home)) } else { None },
+                folder: if here {
+                    raw.and_then(|r| absolute_folder(&r, home))
+                } else {
+                    None
+                },
                 machine,
                 coordinator: s(p, "chat").map(ChatKey),
                 coordinator_running: p
@@ -89,11 +102,21 @@ pub fn parse_snapshot(snap: &Value, home: &Path) -> Result<Overview, BackendErro
             reference: s(&t, "id").unwrap_or_default(),
             title: s(&t, "name").unwrap_or_default(),
             space: SpaceId(s(&t, "place").unwrap_or_default()),
-            needs: if status == Status::NeedsYou { sub.clone() } else { None },
+            needs: if status == Status::NeedsYou {
+                sub.clone()
+            } else {
+                None
+            },
             status,
             status_line: sub,
-            progress: t.pointer("/report/progress").and_then(Value::as_u64).map(|p| p.min(100) as u8),
-            chat: t.pointer("/agent/chat").and_then(Value::as_str).map(|c| ChatKey(c.into())),
+            progress: t
+                .pointer("/report/progress")
+                .and_then(Value::as_u64)
+                .map(|p| p.min(100) as u8),
+            chat: t
+                .pointer("/agent/chat")
+                .and_then(Value::as_str)
+                .map(|c| ChatKey(c.into())),
             updated_at: t.get("at").and_then(time_ms),
             done_at: t.get("doneAt").and_then(time_ms),
             // The only served text that sums a task up is its facts line (O5).
@@ -112,5 +135,10 @@ pub fn parse_snapshot(snap: &Value, home: &Path) -> Result<Overview, BackendErro
         })
         .collect();
 
-    Ok(Overview { machines, spaces, tasks, artifacts })
+    Ok(Overview {
+        machines,
+        spaces,
+        tasks,
+        artifacts,
+    })
 }
