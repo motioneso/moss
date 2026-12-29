@@ -106,15 +106,7 @@ impl Installer {
             "This update asks for more access or new migrations and needs administrator approval"
         );
         self.stage(&package, bytes)?;
-        self.lifecycle.pause_jobs(id)?;
-        let snapshot = match self.lifecycle.snapshot(id) {
-            Ok(s) => s,
-            Err(e) => {
-                self.reconcile_module_runtime(id, self.catalog.load()?.installed.get(id))?;
-                return Err(e);
-            }
-        };
-        self.begin_change(id, &snapshot, Some(package.digest.clone()))?;
+        self.open_change(id, Some(package.digest.clone()))?;
         let outcome = (|| -> Result<()> {
             progress(InstallStage::SettingUpData)?;
             self.lifecycle
@@ -161,6 +153,6 @@ impl Installer {
             self.catalog.commit(revision, &state)?;
             Ok(())
         })();
-        self.complete_change(id, &snapshot, outcome)
+        self.complete_change(id, outcome)
     }
 }

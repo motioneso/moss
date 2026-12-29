@@ -57,6 +57,10 @@ pub struct Installed {
 pub trait CatalogStore: Send + Sync {
     fn load(&self) -> Result<State>;
     fn commit(&self, expected: u64, next: &State) -> Result<()>;
+    /// Loads the state after any commit whose reply was lost has landed or failed.
+    fn load_settled(&self) -> Result<State> {
+        self.load()
+    }
 }
 /// This trusted service composes existing queue and migration services with the host. A
 /// module can never obtain it through the guest linker. A snapshot precedes any data change.
@@ -172,8 +176,7 @@ impl Installer {
             fence: RwLock::new(()),
             warm: RwLock::new(None),
         };
-        let _disk_lock = installer.disk_lock(true)?;
-        installer.recover_locked()?;
+        let _disk_lock = installer.change_lock()?;
         installer.apply_cached_revocations()?;
         installer.cleanup_snapshots(chrono::Utc::now())?;
         for module in installer.catalog.load()?.installed.values() {
@@ -264,6 +267,13 @@ impl Installer {
         }
         Ok(file)
     }
+    /// The exclusive lock for every change to the catalog or to module data. An open change
+    /// settles first, because recovery compares the catalog with the revision it started from.
+    pub(crate) fn change_lock(&self) -> Result<std::fs::File> {
+        let lock = self.disk_lock(true)?;
+        self.recover_locked()?;
+        Ok(lock)
+    }
     pub(crate) fn admin(&self, access: &AccessContext) -> Result<()> {
         ensure!(
             self.lifecycle.is_admin(access)?,
@@ -296,7 +306,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk_lock = self.disk_lock(true)?;
+        let _disk_lock = self.change_lock()?;
         ensure!(
             self.catalog.load()?.revision == previous,
             "Module settings changed during the registry transfer; refresh again"
@@ -425,7 +435,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk_lock = self.disk_lock(true)?;
+        let _disk_lock = self.change_lock()?;
         self.check_selection(
             &self.catalog.load()?,
             catalog,
@@ -505,7 +515,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk_lock = self.disk_lock(true)?;
+        let _disk_lock = self.change_lock()?;
         let digest = trust::digest(bytes);
         let package = Package::read(bytes, &digest, &self.moss)?;
         catalog
@@ -634,7 +644,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk_lock = self.disk_lock(true)?;
+        let _disk_lock = self.change_lock()?;
         let mut state = self.catalog.load()?;
         let revision = state.revision;
         let installed = state
@@ -659,7 +669,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
+        let _disk = self.change_lock()?;
         let mut state = self.catalog.load()?;
         let revision = state.revision;
         let installed = state
@@ -681,8 +691,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk_lock = self.disk_lock(true)?;
-        self.recover_locked()?;
+        let _disk_lock = self.change_lock()?;
         let mut state = self.catalog.load()?;
         let revision = state.revision;
         let module = state
@@ -709,20 +718,8 @@ impl Installer {
                 "Type the module name to delete every account's data"
             );
         }
-        self.lifecycle.pause_jobs(id)?;
-        let snapshot = if delete_data.is_some() {
-            match self.lifecycle.snapshot(id) {
-                Ok(snapshot) => Some(snapshot),
-                Err(error) => {
-                    self.reconcile_module_runtime(id, self.catalog.load()?.installed.get(id))?;
-                    return Err(error);
-                }
-            }
-        } else {
-            None
-        };
-        if let Some(snapshot) = &snapshot {
-            self.begin_change(id, snapshot, None)?;
+        if delete_data.is_some() {
+            self.open_change(id, None)?;
         }
         let outcome = (|| -> Result<()> {
             if delete_data.is_some() {
@@ -730,6 +727,7 @@ impl Installer {
                 self.lifecycle.purge(id)?;
                 state.retained.remove(id);
             } else {
+                self.lifecycle.pause_jobs(id)?;
                 let mut retained = module.clone();
                 retained.pin = None;
                 state.retained.insert(id.into(), retained);
@@ -739,11 +737,10 @@ impl Installer {
             self.catalog.commit(revision, &state)?;
             Ok(())
         })();
-        if let Some(snapshot) = &snapshot {
-            self.complete_change(id, snapshot, outcome)?;
+        if delete_data.is_some() {
+            self.complete_change(id, outcome)?;
         } else {
-            outcome?;
-            self.lifecycle.resume_jobs(id)?;
+            self.complete_removal(id, revision, outcome)?;
         }
         match self.root.subdir("installed")?.subdir(id) {
             Ok(path) => {

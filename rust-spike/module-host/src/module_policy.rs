@@ -61,7 +61,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
+        let _disk = self.change_lock()?;
         let mut state = self.catalog.load()?;
         let revision = state.revision;
         let module = state
@@ -97,7 +97,7 @@ impl Installer {
             .fence
             .write()
             .map_err(|_| anyhow::anyhow!("Module changes are busy"))?;
-        let _disk = self.disk_lock(true)?;
+        let _disk = self.change_lock()?;
         let mut state = self.catalog.load()?;
         let revision = state.revision;
         state.update_policy = policy;
