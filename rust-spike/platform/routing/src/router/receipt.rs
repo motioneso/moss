@@ -6,7 +6,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::availability::{Availability, UsageSummary};
-use super::resolve::{resolve_v2, Rejected, RoutingError};
+use super::resolve::{resolve_shadow, resolve_v2, Rejected, RoutingError};
 use super::types::*;
 
 #[derive(Clone, Debug, Serialize)]
@@ -80,6 +80,32 @@ pub async fn decide<S: RoutingTelemetryStore + ?Sized>(
 ) -> Result<DecisionReceipt, DecideError> {
     let telemetry = store.snapshot(actor).await.map_err(DecideError::Store)?;
     let receipt = resolve_v2(request, catalog, &telemetry, now).map_err(DecideError::Routing)?;
+    if request.mode != InvocationMode::PreviewNoLog {
+        store
+            .record_receipt(actor, &receipt)
+            .await
+            .map_err(DecideError::Store)?;
+    }
+    Ok(receipt)
+}
+
+/// Like `decide`, enforcing hard filters live while executing the incumbent selector among
+/// eligible routes and persisting the v2 ranker's pick as `shadow_choice`.
+pub async fn decide_shadow<S, F>(
+    store: &S,
+    actor: Actor,
+    request: &RoutingRequest,
+    catalog: &RoutingCatalog,
+    now: UnixSecs,
+    incumbent: F,
+) -> Result<DecisionReceipt, DecideError>
+where
+    S: RoutingTelemetryStore + ?Sized,
+    F: Fn(&Choice, &Choice) -> std::cmp::Ordering,
+{
+    let telemetry = store.snapshot(actor).await.map_err(DecideError::Store)?;
+    let receipt = resolve_shadow(request, catalog, &telemetry, now, incumbent)
+        .map_err(DecideError::Routing)?;
     if request.mode != InvocationMode::PreviewNoLog {
         store
             .record_receipt(actor, &receipt)

@@ -483,6 +483,41 @@ pub fn resolve_v2(
     telemetry: &TelemetrySnapshot,
     now: UnixSecs,
 ) -> Result<DecisionReceipt, RoutingError> {
+    resolve_inner(
+        request,
+        catalog,
+        telemetry,
+        now,
+        None::<fn(&Choice, &Choice) -> Ordering>,
+    )
+}
+
+/// Enforces every hard filter, privacy bound, safety cap and explicit pin live, while executing
+/// the incumbent selector among eligible survivors and recording the v2 ranker's top pick as
+/// `shadow_choice`.
+pub fn resolve_shadow<F>(
+    request: &RoutingRequest,
+    catalog: &RoutingCatalog,
+    telemetry: &TelemetrySnapshot,
+    now: UnixSecs,
+    incumbent: F,
+) -> Result<DecisionReceipt, RoutingError>
+where
+    F: Fn(&Choice, &Choice) -> Ordering,
+{
+    resolve_inner(request, catalog, telemetry, now, Some(incumbent))
+}
+
+fn resolve_inner<F>(
+    request: &RoutingRequest,
+    catalog: &RoutingCatalog,
+    telemetry: &TelemetrySnapshot,
+    now: UnixSecs,
+    incumbent: Option<F>,
+) -> Result<DecisionReceipt, RoutingError>
+where
+    F: Fn(&Choice, &Choice) -> Ordering,
+{
     let limits = constraints(request, catalog);
 
     let mut survivors: Vec<Candidate> = Vec::new();
@@ -542,7 +577,18 @@ pub fn resolve_v2(
         .map(|id| (id, summarize(telemetry.reading(id), now)))
         .collect();
 
-    let top = &survivors[0];
+    let ranked_top = &survivors[0];
+    let (chosen, clamped, shadow_choice) = match incumbent {
+        Some(cmp) => {
+            let shadow = ranked_top.choice();
+            let picked = survivors
+                .iter()
+                .min_by(|a, b| cmp(&a.choice(), &b.choice()))
+                .unwrap_or(ranked_top);
+            (picked.choice(), picked.clamped, Some(shadow))
+        }
+        None => (ranked_top.choice(), ranked_top.clamped, None),
+    };
     let retry = request.retry.as_ref();
     Ok(DecisionReceipt {
         decision_id: request.decision_id,
@@ -553,8 +599,8 @@ pub fn resolve_v2(
         invocation_mode: request.mode,
         policy_version: request.policy_version,
         effective_privacy: limits.bound,
-        chosen: top.choice(),
-        effort_clamped: top.clamped,
+        chosen,
+        effort_clamped: clamped,
         diversity_skipped,
         usage,
         candidates: survivors
@@ -563,7 +609,7 @@ pub fn resolve_v2(
             .map(Candidate::choice)
             .collect(),
         rejected,
-        shadow_choice: None,
+        shadow_choice,
         experiment: None,
         created_at: now,
     })
