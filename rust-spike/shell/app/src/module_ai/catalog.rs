@@ -769,7 +769,7 @@ impl AiStore {
                     }
                 ) && p.pin.names_target()
             });
-            if !has_instance_chat_pin {
+            if !has_instance_chat_pin && user_override.is_none() {
                 let explicit_default = routes_meta
                     .iter()
                     .find(|(_, m)| m.assistant && m.is_instance_default && m.has_http_path)

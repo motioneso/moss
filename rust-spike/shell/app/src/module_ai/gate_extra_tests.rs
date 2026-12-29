@@ -92,6 +92,54 @@ async fn phase1_postgres_transcription_worker_allowances_and_report_cards() {
     assert_eq!(speech.model, "whisper-large-v3");
     assert_eq!(speech.provider, voice_id.to_string());
 
+    // `LocalOnly`-labelled voice endpoint refuses remote URLs and DNS-rebound `localhost` IPs.
+    root.execute(
+        "UPDATE app.ai_provider_configs \
+         SET base_url = 'https://speech.remote.example/v1', privacy_class = 'local_only' \
+         WHERE id = $1",
+        &[&voice_id],
+    )
+    .await
+    .unwrap();
+    assert!(
+        TranscriptionStore::route(&store, member_actor)
+            .await
+            .is_err(),
+        "LocalOnly voice endpoint with remote URL must fail closed"
+    );
+    // Changing `base_url` intentionally drops the old `local_only` label via `set_ai_route_defaults`;
+    // re-apply `privacy_class = 'local_only'` on the new endpoint to test DNS rebinding.
+    root.execute(
+        "UPDATE app.ai_provider_configs \
+         SET base_url = 'http://localhost:19999/v1' \
+         WHERE id = $1",
+        &[&voice_id],
+    )
+    .await
+    .unwrap();
+    root.execute(
+        "UPDATE app.ai_provider_configs SET privacy_class = 'local_only' WHERE id = $1",
+        &[&voice_id],
+    )
+    .await
+    .unwrap();
+    let rebound_ip: IpAddr = "198.51.100.88".parse().unwrap();
+    let rebound_voice_store = store.clone().with_resolver(Arc::new(move |_, port| {
+        Ok(vec![std::net::SocketAddr::new(rebound_ip, port)])
+    }));
+    assert!(
+        TranscriptionStore::route(&rebound_voice_store, member_actor)
+            .await
+            .is_err(),
+        "LocalOnly voice endpoint with DNS-rebound IP must fail closed"
+    );
+    assert!(
+        TranscriptionStore::route(&store, member_actor)
+            .await
+            .is_ok(),
+        "LocalOnly voice endpoint on verified loopback must resolve"
+    );
+
     // Ensure the `purpose = 'voice'` endpoint is rejected for `BackgroundModule` calls.
     let (bg_pick, bg_res) = store
         .generate_background(

@@ -25,14 +25,14 @@ use moss_module_host::{
     transcribe::{TranscriptionRoute, TranscriptionStore},
 };
 use moss_platform_adapters::{
-    default_host_resolver, AdapterReply, Endpoint, EndpointStore, HostResolver, HttpAdapters,
-    Secret,
+    default_host_resolver, resolve_loopback_addrs, AdapterReply, Endpoint, EndpointStore,
+    HostResolver, HttpAdapters, Secret,
 };
 use moss_platform_contracts::{Actor, Error};
 use moss_platform_routing::{
     router::{
         decide_shadow, Choice as RouterChoice, DecideError, DecisionReceipt, InvocationMode,
-        RoutingError, RoutingRequest, TaskType,
+        PrivacyClass, RoutingError, RoutingRequest, TaskType,
     },
     Capability, CapabilityTransport, Configuration, ConfigurationStore, Generated, Model, Tier,
     Turn, TurnRole,
@@ -542,7 +542,8 @@ impl TranscriptionStore for AiStore {
         let row = cx
             .db()
             .query_opt(
-                "SELECT provider_kind::text, base_url, encrypted_credential \
+                "SELECT provider_kind::text, base_url, encrypted_credential, auth_method, \
+                        privacy_class \
                  FROM app.ai_provider_configs WHERE id = $1 AND status = 'active'",
                 &[&provider_id],
             )
@@ -566,12 +567,22 @@ impl TranscriptionStore for AiStore {
         let key = fields
             .get("apiKey")
             .ok_or_else(|| anyhow::anyhow!("The speech credential is not available"))?;
-        let base = row.get::<_, Option<String>>(1).unwrap_or_default();
+        let base_opt: Option<String> = row.get(1);
+        let auth_method: String = row.get(3);
+        let privacy_class =
+            parse_privacy_class(&row.get::<_, String>(4), &auth_method, base_opt.as_deref());
+        let base: reqwest::Url = base_opt.unwrap_or_default().parse()?;
+        if privacy_class == PrivacyClass::LocalOnly {
+            resolve_loopback_addrs(&base, &self.resolver)
+                .map_err(|_| anyhow::anyhow!("The speech provider is not available"))?;
+        }
         Ok(TranscriptionRoute {
-            base: base.parse()?,
+            base,
             model: receipt.chosen.provider_model_id,
             provider: provider_id.to_string(),
             credential: safety_core::secret::Secret::new(key.expose_secret().to_owned()),
+            privacy_class,
+            resolver: self.resolver.clone(),
         })
     }
 }

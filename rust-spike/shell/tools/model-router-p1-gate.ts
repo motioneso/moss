@@ -7,6 +7,7 @@ const urls = getMossDatabaseUrls();
 const lock = process.env.MOSS_BUILD_LOCK;
 const env = {
   ...process.env,
+  CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? "1",
   JS48_APP_URL: urls.app,
   JS48_WORKER_URL: urls.worker,
   JS48_BOOTSTRAP_URL: urls.bootstrap,

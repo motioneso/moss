@@ -227,18 +227,23 @@ pub(crate) fn parse_rfc3339_secs(s: &str) -> Option<UnixSecs> {
         } else {
             -1_i64
         };
-        let (oh, om) = rest[idx + 1..].split_once(':')?;
-        let offset = sign * (oh.parse::<i64>().ok()? * 3600 + om.parse::<i64>().ok()? * 60);
+        let (oh_s, om_s) = rest[idx + 1..].split_once(':')?;
+        let oh: u32 = oh_s.parse().ok()?;
+        let om: u32 = om_s.parse().ok()?;
+        if oh > 23 || om > 59 {
+            return None;
+        }
+        let offset = sign * (i64::from(oh) * 3600 + i64::from(om) * 60);
         (&rest[..idx], offset)
     } else {
         return None;
     };
     let mut t = time_part.split(':');
-    let hour: i64 = t.next()?.parse().ok()?;
-    let minute: i64 = t.next()?.parse().ok()?;
+    let hour: u32 = t.next()?.parse().ok()?;
+    let minute: u32 = t.next()?.parse().ok()?;
     let sec_str = t.next()?;
     let sec_whole = sec_str.split('.').next()?;
-    let second: i64 = sec_whole.parse().ok()?;
+    let second: u32 = sec_whole.parse().ok()?;
     if t.next().is_some() || hour > 23 || minute > 59 || second > 60 {
         return None;
     }
@@ -249,5 +254,8 @@ pub(crate) fn parse_rfc3339_secs(s: &str) -> Option<UnixSecs> {
     let doy = (153 * mp + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    Some(days * 86_400 + hour * 3600 + minute * 60 + second - offset_secs)
+    Some(
+        days * 86_400 + i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second)
+            - offset_secs,
+    )
 }
