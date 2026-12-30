@@ -463,7 +463,7 @@ pub const KINDS: &[Kind] = &[
         retry_limit: 0,
         retry_delay: 30,
         backoff: false,
-        lease: 900,
+        lease: 120,
         retention: 86400,
         ..PUSH
     },
@@ -531,6 +531,20 @@ pub fn queue_specs() -> Vec<QueueSpec> {
             lease_seconds: k.lease,
             retention_seconds: k.retention,
         })
+        .collect()
+}
+
+fn background_queue_specs() -> Vec<QueueSpec> {
+    queue_specs()
+        .into_iter()
+        .filter(|spec| spec.name != agents_import::AGENTS_IMPORT)
+        .collect()
+}
+
+fn import_queue_specs() -> Vec<QueueSpec> {
+    queue_specs()
+        .into_iter()
+        .filter(|spec| spec.name == agents_import::AGENTS_IMPORT)
         .collect()
 }
 
@@ -753,6 +767,22 @@ pub mod liveness {
     }
 }
 
+/// Runs user-initiated `agents.import` jobs on a dedicated loop so bulk background queues
+/// (`agents.keep-chat`, `agents.embed-message`, scheduled scans) cannot starve an active import.
+async fn work_import(
+    queue: Arc<Queue>,
+    jobs: Arc<HostJobs>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) {
+    use std::sync::atomic::Ordering;
+    while !stop.load(Ordering::Relaxed) {
+        match queue.run_one(jobs.as_ref()).await {
+            Ok(true) => continue,
+            _ => tokio::time::sleep(std::time::Duration::from_millis(500)).await,
+        }
+    }
+}
+
 /// Opens the worker queue and database, starts the job loop, and returns the producer queue
 /// that `ensure_schedules` uses.
 // Keep the existing caller-facing port arguments stable during digest continuity work.
@@ -773,18 +803,28 @@ pub async fn start(
 ) -> Result<Arc<Queue>, String> {
     use moss_platform_jobs::Role;
     use safety_core::db::RuntimeRole;
-    let producer = Queue::connect(producer_url, Role::Producer, queue_specs())
-        .await
-        .map_err(|_| "host jobs queue".to_owned())?;
-    let worker = Queue::connect(worker_url, Role::Worker, queue_specs())
-        .await
-        .map_err(|_| "host jobs worker queue".to_owned())?;
+    let producer = Arc::new(
+        Queue::connect(producer_url, Role::Producer, queue_specs())
+            .await
+            .map_err(|_| "host jobs queue".to_owned())?,
+    );
+    let worker = Arc::new(
+        Queue::connect(worker_url, Role::Worker, background_queue_specs())
+            .await
+            .map_err(|_| "host jobs worker queue".to_owned())?,
+    );
+    let import_worker = Arc::new(
+        Queue::connect(worker_url, Role::Worker, import_queue_specs())
+            .await
+            .map_err(|_| "host jobs import worker queue".to_owned())?,
+    );
     let db = Database::connect(worker_url, 4, RuntimeRole::Worker).await?;
-    let worker = Arc::new(worker);
-    let jobs = HostJobs {
+    // Give handlers the producer queue rather than the worker queue so enqueuing follow-up jobs
+    // never contends with `Queue::run_one`'s lease-renewal lock on the worker connection.
+    let jobs = Arc::new(HostJobs {
         db,
         ai_env,
-        queue: Some(worker.clone()),
+        queue: Some(producer.clone()),
         export,
         model,
         release,
@@ -793,9 +833,7 @@ pub async fn start(
         voice,
         reads,
         digest,
-    };
-    let producer = Arc::new(producer);
-    let jobs = Arc::new(jobs);
+    });
     digest_startup::start(producer_url.to_owned(), producer.clone(), stop.clone()).await;
     // Saved now, as the old worker did, so check-ins resume after a restart with nobody signed in.
     // One try now. A failure is logged and retried in the background until it saves, so a slow or
@@ -813,7 +851,8 @@ pub async fn start(
             .await;
         });
     }
-    tokio::spawn(work(worker, jobs, stop));
+    tokio::spawn(work(worker, jobs.clone(), stop.clone()));
+    tokio::spawn(work_import(import_worker, jobs, stop));
     Ok(producer)
 }
 

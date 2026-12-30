@@ -268,6 +268,7 @@ async fn sync_overview_and_watch(
     backend: &dyn AgentBackend,
     owner: Uuid,
     rotation_offset: usize,
+    last_watched: &mut Vec<ChatKey>,
 ) -> (Vec<ChatKey>, HashMap<String, ChatMeta>) {
     let mut watch_keys = Vec::new();
     let mut meta = HashMap::new();
@@ -277,7 +278,9 @@ async fn sync_overview_and_watch(
 
     for space in &overview.spaces {
         if let Some(coord_key) = &space.coordinator {
-            watch_keys.push(coord_key.clone());
+            if space.coordinator_running {
+                watch_keys.push(coord_key.clone());
+            }
             meta.insert(
                 coord_key.0.clone(),
                 ChatMeta {
@@ -306,9 +309,15 @@ async fn sync_overview_and_watch(
         }
     }
 
-    if !watch_keys.is_empty() {
+    if watch_keys.is_empty() {
+        if !last_watched.is_empty() && backend.watch(&OwnerId(owner), &[]).await.is_ok() {
+            last_watched.clear();
+        }
+    } else {
         let rotated = rotated_slice(&watch_keys, rotation_offset);
-        let _ = backend.watch(&OwnerId(owner), &rotated).await;
+        if rotated != *last_watched && backend.watch(&OwnerId(owner), &rotated).await.is_ok() {
+            *last_watched = rotated;
+        }
     }
 
     (watch_keys, meta)
@@ -361,8 +370,9 @@ async fn run_keeper_session(
 ) {
     let mut changes = backend.changes();
     let mut rotation_offset: usize = 0;
+    let mut last_watched: Vec<ChatKey> = Vec::new();
     let (mut watch_keys, mut meta_map) =
-        sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
+        sync_overview_and_watch(backend.as_ref(), owner, rotation_offset, &mut last_watched).await;
     let mut throttle = ChatThrottle::new(CHAT_KEEP_THROTTLE);
     let mut last_unknown_sync: Option<Instant> = None;
     let mut rotate_tick = tokio::time::interval(ROTATE_INTERVAL);
@@ -384,7 +394,13 @@ async fn run_keeper_session(
                                 .is_none_or(|t| now.saturating_duration_since(t) >= CHAT_KEEP_THROTTLE)
                         {
                             last_unknown_sync = Some(now);
-                            let (wk, mm) = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
+                            let (wk, mm) = sync_overview_and_watch(
+                                backend.as_ref(),
+                                owner,
+                                rotation_offset,
+                                &mut last_watched,
+                            )
+                            .await;
                             watch_keys = wk;
                             meta_map = mm;
                         }
@@ -395,16 +411,30 @@ async fn run_keeper_session(
                         }
                     }
                     Ok(Change::Overview) | Ok(Change::Health) => {
-                        let (wk, mm) = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
+                        let (wk, mm) = sync_overview_and_watch(
+                            backend.as_ref(),
+                            owner,
+                            rotation_offset,
+                            &mut last_watched,
+                        )
+                        .await;
                         watch_keys = wk;
                         meta_map = mm;
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        let (wk, mm) = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
+                        let (wk, mm) = sync_overview_and_watch(
+                            backend.as_ref(),
+                            owner,
+                            rotation_offset,
+                            &mut last_watched,
+                        )
+                        .await;
                         watch_keys = wk;
                         meta_map = mm;
+                        // Only catch up the active watched window so a burst cannot fan out
+                        // into a queue storm across hundreds of unwatched chats.
                         let now = Instant::now();
-                        for key in &watch_keys {
+                        for key in last_watched.iter().take(WATCH_LIMIT) {
                             if throttle.record_notice(&key.0, now) {
                                 if let Some(meta) = meta_map.get(&key.0) {
                                     ensure_and_enqueue_keep(database, queue, owner, meta).await;
@@ -436,7 +466,11 @@ async fn run_keeper_session(
                 if watch_keys.len() > WATCH_LIMIT {
                     rotation_offset = (rotation_offset + WATCH_LIMIT) % watch_keys.len();
                     let rotated = rotated_slice(&watch_keys, rotation_offset);
-                    let _ = backend.watch(&OwnerId(owner), &rotated).await;
+                    if rotated != last_watched
+                        && backend.watch(&OwnerId(owner), &rotated).await.is_ok()
+                    {
+                        last_watched = rotated;
+                    }
                 }
             }
             changed = gen_rx.changed() => {

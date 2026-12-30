@@ -13,14 +13,14 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{rejection::JsonRejection, Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use chrono::SecondsFormat;
+use chrono::{SecondsFormat, Utc};
 use moss_agent_backend::{BackendError, Health, Overview, OwnerId, Status};
 use moss_chat_store::agents::{
     self, AgentImportRun, AgentSpace, ImportState, BACKEND_HERDR_SERVICE,
@@ -288,6 +288,129 @@ pub async fn get_import_exports(
     handle_get_import_exports(&AgentsApi::from_accounts(&accounts), &access).await
 }
 
+const IMPORT_ENQUEUE_GRACE: Duration = Duration::from_secs(10);
+
+fn recent_import_enqueues() -> &'static Mutex<HashMap<Uuid, Instant>> {
+    static MAP: OnceLock<Mutex<HashMap<Uuid, Instant>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn note_import_enqueued(run_id: Uuid) {
+    let now = Instant::now();
+    if let Ok(mut map) = recent_import_enqueues().lock() {
+        map.retain(|_, at| now.saturating_duration_since(*at) < IMPORT_ENQUEUE_GRACE);
+        map.insert(run_id, now);
+    }
+}
+
+fn was_recently_enqueued(run_id: Uuid) -> bool {
+    let now = Instant::now();
+    recent_import_enqueues()
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&run_id).copied())
+        .is_some_and(|at| now.saturating_duration_since(at) < IMPORT_ENQUEUE_GRACE)
+}
+
+/// If a run is marked `running` in `app.agent_import_runs` but its `agents.import` job is no
+/// longer `pending` or `running` in `moss_queue.jobs` (for example after a lease timeout,
+/// crash, or rejected payload), transition it to `failed` with a visible reason so it never
+/// hangs forever at `Running` or permanently blocks new imports with `409`.
+async fn reconcile_stranded_import_run(
+    cx: &DataContext,
+    run: AgentImportRun,
+    has_queue: bool,
+) -> AgentImportRun {
+    if !has_queue || run.state != ImportState::Running {
+        return run;
+    }
+    let run_id_str = run.id.to_string();
+    if cx
+        .db()
+        .batch_execute("SAVEPOINT agents_import_reconcile")
+        .await
+        .is_err()
+    {
+        return run;
+    }
+    let rows = match cx
+        .db()
+        .query(
+            "SELECT state, failure_code \
+             FROM moss_queue.jobs \
+             WHERE queue = $1 \
+               AND payload -> 'params' ->> 'runId' = $2 \
+             ORDER BY finished_at DESC NULLS FIRST, run_at DESC",
+            &[&agents_import::AGENTS_IMPORT, &run_id_str],
+        )
+        .await
+    {
+        Ok(rows) => {
+            let _ = cx
+                .db()
+                .batch_execute("RELEASE SAVEPOINT agents_import_reconcile")
+                .await;
+            rows
+        }
+        Err(_) => {
+            let _ = cx
+                .db()
+                .batch_execute(
+                    "ROLLBACK TO SAVEPOINT agents_import_reconcile; \
+                     RELEASE SAVEPOINT agents_import_reconcile",
+                )
+                .await;
+            return run;
+        }
+    };
+
+    if rows.iter().any(|r| {
+        let state: &str = r.get(0);
+        state == "pending" || state == "running"
+    }) {
+        return run;
+    }
+
+    if was_recently_enqueued(run.id) {
+        return run;
+    }
+
+    let failed_row = rows.iter().find(|r| {
+        let state: &str = r.get(0);
+        state == "failed" || state == "cancelled"
+    });
+    let reason = if let Some(row) = failed_row {
+        let code: Option<String> = row.get(1);
+        match code.as_deref() {
+            Some("lease-expired") => {
+                "Import timed out or was interrupted before finishing. Start a new import."
+            }
+            Some("invalid-payload") => "Import job payload was invalid. Start a new import.",
+            _ => "Import job stopped unexpectedly. Start a new import.",
+        }
+    } else if Utc::now().signed_duration_since(run.started_at) >= chrono::Duration::seconds(10) {
+        "Import job ended before finishing. Start a new import."
+    } else {
+        return run;
+    };
+
+    let mut counts = match run.counts.clone() {
+        Value::Object(map) => map,
+        _ => serde_json::Map::new(),
+    };
+    counts.insert("error".into(), json!(reason));
+    let counts_value = Value::Object(counts);
+    match agents::finish_import_run(cx.db(), run.id, ImportState::Failed, &counts_value).await {
+        Ok(Some(updated)) => updated,
+        Ok(None) => agents::get_import_run(cx.db(), run.id)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(run),
+        Err(_) => run,
+    }
+}
+
 fn import_run_json(run: &AgentImportRun) -> Value {
     json!({
         "id": run.id.to_string(),
@@ -370,6 +493,7 @@ pub async fn handle_post_import(
         Err(reply) => return reply,
     }
     if let Ok(Some(existing)) = agents::latest_import_run(cx.db()).await {
+        let existing = reconcile_stranded_import_run(&cx, existing, api.queue.is_some()).await;
         if matches!(existing.state, ImportState::Running | ImportState::Paused) {
             let _ = cx.commit().await;
             return json_reply(
@@ -402,6 +526,7 @@ pub async fn handle_post_import(
     {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
+    note_import_enqueued(run.id);
     if cx.commit().await.is_err() {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
@@ -414,7 +539,7 @@ pub async fn handle_post_import(
                 fail_cx.db(),
                 run.id,
                 ImportState::Failed,
-                &json!({ "error": "enqueue_failed" }),
+                &json!({ "error": "Could not schedule the import. Try again." }),
             )
             .await;
             let _ = fail_cx.commit().await;
@@ -510,6 +635,7 @@ pub async fn handle_post_import_resume(api: &AgentsApi, access: &AccessContext) 
     {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
+    note_import_enqueued(run.id);
     if cx.commit().await.is_err() {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
     }
@@ -535,6 +661,10 @@ pub async fn handle_get_import(api: &AgentsApi, access: &AccessContext) -> Respo
     };
     let Ok(run) = agents::latest_import_run(cx.db()).await else {
         return err_reply(StatusCode::SERVICE_UNAVAILABLE, "Agents unavailable");
+    };
+    let run = match run {
+        Some(r) => Some(reconcile_stranded_import_run(&cx, r, api.queue.is_some()).await),
+        None => None,
     };
     let _ = cx.commit().await;
     json_reply(
@@ -1531,6 +1661,116 @@ mod tests {
         assert!(texts.contains(&"P4 Admin started importing agent history"));
         assert!(texts.contains(&"P4 Admin paused importing agent history"));
         assert!(texts.contains(&"P4 Admin resumed importing agent history"));
+
+        let cx = DataContext::open(&app_db, &acc_admin).await.unwrap();
+        let _ = agents::unlink(cx.db()).await;
+        cx.commit().await.unwrap();
+    }
+
+    /// Regression test for JS-801: a `running` import whose queue job failed (for example
+    /// `lease-expired` after a crash) reconciles cleanly to `failed` with a visible reason
+    /// and unblocks starting a fresh import.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore]
+    async fn agents_p4_routes_messages_and_import_lifecycle_reconciles_stranded_run() {
+        assert_eq!(std::env::var("JARVIS_GATE_RUN").as_deref(), Ok("1"));
+        let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} not set"));
+        let (root, conn) = tokio_postgres::connect(&env("JS48_BOOTSTRAP_URL"), NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+
+        let has_queue: bool = root
+            .query_one("SELECT to_regclass('moss_queue.jobs') IS NOT NULL", &[])
+            .await
+            .unwrap()
+            .get(0);
+        if !has_queue {
+            root.batch_execute(moss_platform_jobs::MIGRATION)
+                .await
+                .unwrap();
+        }
+        root.execute("DELETE FROM app.agent_links", &[])
+            .await
+            .unwrap();
+
+        let admin = Uuid::new_v4();
+        root.execute(
+            "INSERT INTO app.users(id, email, name, is_instance_admin, status) \
+             VALUES($1, $2, 'Stranded Admin', true, 'active')",
+            &[&admin, &format!("p4-stranded-{admin}@example.test")],
+        )
+        .await
+        .unwrap();
+
+        let app_db = Database::connect(&env("JS48_APP_URL"), 4, RuntimeRole::App)
+            .await
+            .unwrap();
+        let producer = Arc::new(
+            Queue::connect(
+                &env("JS48_APP_URL"),
+                moss_platform_jobs::Role::Producer,
+                moss_host_jobs::queue_specs(),
+            )
+            .await
+            .unwrap(),
+        );
+        let api = AgentsApi {
+            database: app_db.clone(),
+            backend: AgentBackendHolder::with_connector(Arc::new(FakeConnector {
+                overview: sample_overview(),
+                down: false,
+            })),
+            queue: Some(producer.clone()),
+        };
+        let acc_admin = AccessContext::new(admin, "p4-stranded-admin");
+        let (st, _) = read_json(handle_post_link(&api, &acc_admin).await).await;
+        assert_eq!(st, StatusCode::OK);
+
+        // Create a running import run directly (without touching the in-memory grace map)
+        // and simulate its queue job expiring with `lease-expired`.
+        let cx = DataContext::open(&app_db, &acc_admin).await.unwrap();
+        let stranded = agents::create_import_run(cx.db(), false).await.unwrap();
+        cx.commit().await.unwrap();
+        agents_import::enqueue_import(&producer, admin, stranded.id)
+            .await
+            .unwrap();
+        root.execute(
+            "UPDATE moss_queue.jobs \
+             SET state = 'failed', failure_code = 'lease-expired', lease_token = NULL, lease_until = NULL \
+             WHERE queue = $1 AND payload -> 'params' ->> 'runId' = $2",
+            &[&agents_import::AGENTS_IMPORT, &stranded.id.to_string()],
+        )
+        .await
+        .unwrap();
+
+        // GET /api/agents/import must reconcile it to failed with a plain-language reason.
+        let (st, body) = read_json(handle_get_import(&api, &acc_admin).await).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["run"]["state"], "failed");
+        assert!(
+            body["run"]["counts"]["error"]
+                .as_str()
+                .is_some_and(|msg| msg.contains("timed out") || msg.contains("interrupted")),
+            "expected visible error message on reconciled run, got {body}"
+        );
+
+        // Starting a fresh import now succeeds instead of failing with 409 forever.
+        let (st, body) = read_json(
+            handle_post_import(
+                &api,
+                &acc_admin,
+                Ok(Json(StartImportBody {
+                    import_notes: false,
+                })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        assert_eq!(body["run"]["state"], "running");
 
         let cx = DataContext::open(&app_db, &acc_admin).await.unwrap();
         let _ = agents::unlink(cx.db()).await;
