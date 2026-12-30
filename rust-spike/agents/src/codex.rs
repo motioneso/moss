@@ -231,6 +231,7 @@ impl CodexSession {
             tool_call_id: params["itemId"].as_str().unwrap_or_default().into(),
             title: params["reason"].as_str().unwrap_or(tool).into(),
             deletes: removed.is_some(),
+            kind: None,
             paths,
             raw_input: input,
         };

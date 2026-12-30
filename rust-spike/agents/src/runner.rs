@@ -16,6 +16,7 @@ use crate::approvals::CallFacts;
 use crate::confine::{Confinement, SYSTEM_READ, SYSTEM_WRITE};
 use crate::driver::*;
 use crate::gateway::{CallFactsFn, Confirm, Confirmation, GatewayHost, ToolDef, ToolHost};
+use crate::launch::{valid_agent_id, LaunchRecord};
 use crate::policy;
 use crate::session::AgentSession;
 use crate::turn_tools::TurnTools;
@@ -24,6 +25,8 @@ use crate::turn_tools::TurnTools;
 #[derive(Debug, Clone)]
 pub struct AccountSetup {
     pub kind: AgentKind,
+    /// How to start an ACP agent. `None` for Claude and Codex.
+    pub record: Option<LaunchRecord>,
     /// The agent's native program.
     pub program: PathBuf,
     /// Where the agent finds its own sign-in. The agent can write it, so no two accounts may
@@ -85,10 +88,27 @@ pub struct ApprovalCard {
     /// answer it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub delete_only: bool,
+    /// Set when Moss cannot say what the agent's tool does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unknown: Option<UnknownTool>,
+}
+
+/// What the agent reported about a tool Moss does not know.
+#[derive(Debug, Clone, Serialize)]
+pub struct UnknownTool {
+    /// The agent's display name.
+    pub agent: String,
+    /// The protocol's tool type.
+    pub kind: Option<String>,
+    pub files: Vec<String>,
+    pub command: Option<String>,
 }
 
 pub type ApprovalFuture = std::pin::Pin<Box<dyn std::future::Future<Output = Confirmation> + Send>>;
 pub type AskPerson = Arc<dyn Fn(ApprovalCard) -> ApprovalFuture + Send + Sync>;
+
+/// The names of the Moss tools an agent holds right now.
+type MossNames = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 /// Who answers approval cards during the current turn. Empty between turns, so a late ask
 /// is refused.
@@ -134,6 +154,10 @@ pub enum RunnerError {
     SignInShared,
     #[error("the sign-in folder is or holds the person's home, or sits in it outside this account's Moss folder; the agent could escape confinement")]
     PersonHome,
+    #[error("the agent's launch record is missing or its id is not usable")]
+    BadRecord,
+    #[error("the agent asks to read a folder that is or holds the person's home or Moss's account folders")]
+    ReadableExposes,
     #[error(transparent)]
     Agent(#[from] AgentError),
 }
@@ -156,6 +180,8 @@ impl RunnerError {
             RunnerError::SignInOverlap => "sign-in-overlap",
             RunnerError::SignInShared => "sign-in-shared",
             RunnerError::PersonHome => "person-home",
+            RunnerError::BadRecord => "bad-record",
+            RunnerError::ReadableExposes => "readable-exposes",
             RunnerError::Agent(AgentError::Launch(_)) => "agent-launch",
             RunnerError::Agent(AgentError::Protocol(_)) => "agent-protocol",
             RunnerError::Agent(AgentError::Rpc(_)) => "agent-refused",
@@ -195,6 +221,18 @@ pub fn windows_environment(home: &str, run: &Path, program: &Path) -> Vec<(Strin
         ("TEMP".into(), run.clone()),
         ("TMP".into(), run),
     ]
+}
+
+/// Creates `dir` if needed and closes it to other users.
+fn create_private(dir: &Path) -> Result<(), RunnerError> {
+    std::fs::create_dir_all(dir).map_err(RunnerError::Folders)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(RunnerError::Folders)?;
+    }
+    Ok(())
 }
 
 /// Account ids become folder names, so only plain characters pass.
@@ -313,6 +351,71 @@ impl Runner {
         Err(std::io::Error::other("unix sockets are not available here"))
     }
 
+    /// Fills in what the runner decides for itself. An agent that is new to Moss gets its own
+    /// home folder under the account, whatever the account file says. Claude, Codex and OpenCode
+    /// keep the folder that already holds their sign-in.
+    pub fn settled(
+        &self,
+        account: &str,
+        setup: &AccountSetup,
+    ) -> Result<AccountSetup, RunnerError> {
+        let mut setup = setup.clone();
+        if setup.kind != AgentKind::Acp {
+            return Ok(setup);
+        }
+        let record = setup.record.as_ref().ok_or(RunnerError::BadRecord)?;
+        if !valid_account(account) {
+            return Err(RunnerError::BadAccount);
+        }
+        if !valid_agent_id(&record.id) {
+            return Err(RunnerError::BadRecord);
+        }
+        if !record.is_opencode() {
+            let home = self.agent_folder(account, &record.id).join("home");
+            create_private(&home)?;
+            setup.sign_in_home = home;
+            setup.person_home = false;
+        }
+        Ok(setup)
+    }
+
+    /// Holds one agent's home and what Moss records about it.
+    fn agent_folder(&self, account: &str, agent: &str) -> PathBuf {
+        self.cfg
+            .root
+            .join("accounts")
+            .join(account)
+            .join("agents")
+            .join(agent)
+    }
+
+    /// Refuses a launch whose readable folders would open more than the program. A new agent's
+    /// program folder is checked the same way.
+    fn check_readable(&self, root: &Path, setup: &AccountSetup) -> Result<(), RunnerError> {
+        let Some(record) = &setup.record else {
+            return Ok(());
+        };
+        let person = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+            .and_then(|h| std::fs::canonicalize(h).ok());
+        let mut folders = record.readable.clone();
+        if !record.is_opencode() {
+            folders.extend(crate::confine::program_folder(&setup.program));
+        }
+        for folder in folders {
+            let folder = std::fs::canonicalize(folder).map_err(RunnerError::Folders)?;
+            // Programs Moss installed live under the root, apart from every account.
+            let installed = ["programs", "runtimes"]
+                .iter()
+                .any(|d| folder.starts_with(root.join(d)));
+            let holds_home = person.as_ref().is_some_and(|p| p.starts_with(&folder));
+            let holds_accounts = root.starts_with(&folder);
+            if holds_home || holds_accounts || (folder.starts_with(root) && !installed) {
+                return Err(RunnerError::ReadableExposes);
+            }
+        }
+        Ok(())
+    }
+
     fn prepare(&self, account: &str, setup: &AccountSetup) -> Result<AccountFolders, RunnerError> {
         if !valid_account(account) {
             return Err(RunnerError::BadAccount);
@@ -342,6 +445,7 @@ impl Runner {
         {
             return Err(RunnerError::SignInOverlap);
         }
+        self.check_readable(&root, setup)?;
         {
             let mut taken = self.sign_ins.lock().unwrap();
             let clash = taken.iter().any(|(h, owner)| {
@@ -355,15 +459,9 @@ impl Runner {
         let f = self.folders(account);
         let base = f.work.parent().expect("account folder").to_path_buf();
         for d in [&f.work, &f.agent_home, &f.run, &base] {
-            std::fs::create_dir_all(d).map_err(RunnerError::Folders)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700))
-                    .map_err(RunnerError::Folders)?;
-            }
+            create_private(d)?;
         }
-        if setup.kind == AgentKind::OpenCode {
+        if setup.record.as_ref().is_some_and(LaunchRecord::is_opencode) {
             let mark = |folder: &Path| {
                 crate::opencode_folder::mark_installed(folder).map_err(RunnerError::Folders)
             };
@@ -386,7 +484,12 @@ impl Runner {
         tools: ToolServer,
     ) -> LaunchSpec {
         let home = setup.sign_in_home.to_string_lossy().into_owned();
-        let mut env = vec![
+        // The record's settings come first, so Moss's own win over them.
+        let mut env = setup
+            .record
+            .as_ref()
+            .map_or_else(Vec::new, |r| r.env.clone());
+        env.extend([
             ("HOME".to_string(), home.clone()),
             (
                 "PATH".to_string(),
@@ -396,7 +499,7 @@ impl Runner {
             ("TERM".to_string(), "dumb".to_string()),
             ("NO_COLOR".to_string(), "1".to_string()),
             ("TMPDIR".to_string(), f.run.to_string_lossy().into_owned()),
-        ];
+        ]);
         #[cfg(windows)]
         env.extend(windows_environment(&home, &f.run, &setup.program));
         let agent_home = f.agent_home.to_string_lossy().into_owned();
@@ -409,15 +512,16 @@ impl Runner {
                     .to_string_lossy()
                     .into_owned(),
             )),
-            AgentKind::OpenCode => {
+            AgentKind::Acp if setup.record.as_ref().is_some_and(LaunchRecord::is_opencode) => {
                 env.push(("XDG_CONFIG_HOME".into(), agent_home));
                 env.push(("XDG_DATA_HOME".into(), format!("{home}/.local/share")));
                 // Without this OpenCode loads, and installs into, every `.opencode` folder from the
                 // work folder up to the disk root.
                 env.push(("OPENCODE_DISABLE_PROJECT_CONFIG".into(), "true".into()));
             }
-            // Claude is kept to Moss's settings by its launch flags.
-            AgentKind::Claude => {}
+            // Claude is kept to Moss's settings by its launch flags. A new agent's settings live
+            // in its own home.
+            AgentKind::Claude | AgentKind::Acp => {}
         }
 
         let confinement = self.cfg.confine_bin.as_ref().map(|launcher| {
@@ -425,18 +529,26 @@ impl Runner {
             for p in [&setup.program, &self.cfg.gateway_bin] {
                 read.extend(crate::confine::program_folder(p));
             }
+            if let Some(record) = &setup.record {
+                // Granted by real path, which is the path `prepare` checked.
+                read.extend(
+                    record
+                        .readable
+                        .iter()
+                        .filter_map(|p| std::fs::canonicalize(p).ok()),
+                );
+            }
             let mut write: Vec<PathBuf> = SYSTEM_WRITE
                 .iter()
                 .map(PathBuf::from)
                 .filter(|p| p.exists())
                 .collect();
             // Agents keep sessions and caches beside their sign-in, so that folder is writable.
-            write.extend([
-                setup.sign_in_home.clone(),
-                f.work.clone(),
-                f.agent_home.clone(),
-                f.run.clone(),
-            ]);
+            write.extend([setup.sign_in_home.clone(), f.work.clone(), f.run.clone()]);
+            // OpenCode reads its settings here, so no other agent may change them.
+            if setup.record.as_ref().is_some_and(LaunchRecord::is_opencode) {
+                write.push(f.agent_home.clone());
+            }
             Confinement {
                 read,
                 write,
@@ -447,6 +559,7 @@ impl Runner {
 
         LaunchSpec {
             kind: setup.kind,
+            record: setup.record.clone(),
             program: setup.program.clone(),
             cwd: f.work.clone(),
             env,
@@ -482,6 +595,7 @@ impl Runner {
         setup: &AccountSetup,
         definitions: Vec<ToolDef>,
     ) -> Result<Arc<tokio::sync::Mutex<Account>>, RunnerError> {
+        let setup = &self.settled(account, setup)?;
         let f = self.prepare(account, setup)?;
         let slot: Slot = Arc::default();
 
@@ -497,6 +611,7 @@ impl Runner {
                             tool,
                             input,
                             delete_only: false,
+                            unknown: None,
                         })
                         .await
                     }
@@ -541,8 +656,28 @@ impl Runner {
         if let Some(credential) = self.credentials.lock().unwrap().get(account) {
             credential.apply(&mut spec).map_err(RunnerError::Folders)?;
         }
-        let approve = approver(f.work.clone(), setup.sign_in_home.clone(), slot.clone());
+        let agent = setup
+            .record
+            .as_ref()
+            .map_or_else(|| setup.kind.label().to_string(), |r| r.name.clone());
+        // An agent outside the tool table is judged by the names Moss hands it.
+        let moss_names = setup.record.as_ref().filter(|r| !r.is_opencode()).map(|_| {
+            let tools = account_tools.clone();
+            let account = account.to_string();
+            Arc::new(move || tools.tools(&account).into_iter().map(|t| t.name).collect())
+                as MossNames
+        });
+        let approve = approver(
+            f.work.clone(),
+            setup.sign_in_home.clone(),
+            slot.clone(),
+            agent,
+            moss_names,
+        );
         let session = AgentSession::start(&spec, approve).await?;
+        if let (Some(record), Some(answer)) = (&setup.record, session.initialize()) {
+            self.keep_initialize(account, &record.id, answer)?;
+        }
         Ok(Arc::new(tokio::sync::Mutex::new(Account {
             session,
             _gateway: gateway,
@@ -550,6 +685,23 @@ impl Runner {
             tools: account_tools,
             instructions_sent: None,
         })))
+    }
+
+    /// Keeps the agent's `initialize` answer where the agent cannot write it.
+    fn keep_initialize(
+        &self,
+        account: &str,
+        agent: &str,
+        answer: &Value,
+    ) -> Result<(), RunnerError> {
+        let mut answer = answer.clone();
+        if let Some(credential) = self.credentials.lock().unwrap().get(account) {
+            crate::credential::scrub(&mut answer, credential.secret());
+        }
+        let folder = self.agent_folder(account, agent);
+        create_private(&folder)?;
+        std::fs::write(folder.join("initialize.json"), answer.to_string())
+            .map_err(RunnerError::Folders)
     }
 
     /// Runs one chat turn for the account. Turns for one account run one at a time.
@@ -713,29 +865,69 @@ fn instructions_digest(text: &str) -> String {
     format!("{hash:016x}")
 }
 
+/// A path as the card shows it, relative to the agent's working folder when inside it.
+fn shown_path(path: &str, cwd: &Path) -> String {
+    let climbs = |inside: &Path| inside.components().any(|c| c.as_os_str() == "..");
+    match Path::new(path).strip_prefix(cwd) {
+        Ok(inside) if !inside.as_os_str().is_empty() && !climbs(inside) => {
+            inside.display().to_string()
+        }
+        _ => path.to_string(),
+    }
+}
+
 /// The agent's own permission asks. The policy settles most; the rest become approval cards.
 /// `home` is the agent's HOME. As in the TypeScript chat, anything under it is refused outright,
 /// so a person cannot approve an agent reading its own sign-in token.
-fn approver(cwd: PathBuf, home: PathBuf, slot: Slot) -> Approver {
+fn approver(
+    cwd: PathBuf,
+    home: PathBuf,
+    slot: Slot,
+    agent: String,
+    untested: Option<MossNames>,
+) -> Approver {
     Arc::new(move |ask: PermissionAsk| {
-        let decision = policy::classify(
-            &policy::Request {
-                tool_name: ask.tool_name.as_deref(),
-                raw_input: &ask.raw_input,
-                locations: &ask.paths,
-            },
-            &policy::Folders {
-                cwd: &cwd,
-                home: Some(&home),
-            },
-        );
+        let request = policy::Request {
+            tool_name: ask.tool_name.as_deref(),
+            raw_input: &ask.raw_input,
+            locations: &ask.paths,
+        };
+        let folders = policy::Folders {
+            cwd: &cwd,
+            home: Some(&home),
+        };
+        let name = ask.tool_name.as_deref();
+        let family = name.map(policy::family);
+        let (decision, is_moss, listed) = match &untested {
+            Some(moss_names) => {
+                let moss = moss_names();
+                (
+                    policy::classify_untested(&request, &folders, &moss),
+                    name.is_some_and(|n| policy::is_handed_over(n, &moss)),
+                    false,
+                )
+            }
+            None => (
+                policy::classify(&request, &folders),
+                family == Some(policy::Family::Moss),
+                family.is_some_and(|f| f != policy::Family::Unknown),
+            ),
+        };
+        let unknown = (!is_moss && !listed).then(|| UnknownTool {
+            agent: agent.clone(),
+            kind: ask.kind.clone(),
+            files: ask
+                .paths
+                .iter()
+                .map(|path| shown_path(path, &cwd))
+                .collect(),
+            command: command_of(&ask.raw_input),
+        });
         let person = slot.lock().unwrap().clone();
 
         // A reported delete asks even where the table allows the change. Moss's own tools
         // raise their own card.
-        let delete_only = ask.deletes
-            && decision == policy::Decision::Allow
-            && ask.tool_name.as_deref().map(policy::family) != Some(policy::Family::Moss);
+        let delete_only = ask.deletes && decision == policy::Decision::Allow && !is_moss;
 
         Box::pin(async move {
             match decision {
@@ -748,6 +940,7 @@ fn approver(cwd: PathBuf, home: PathBuf, slot: Slot) -> Approver {
                         title: ask.title,
                         input: ask.raw_input,
                         delete_only,
+                        unknown,
                     })
                     .await
                     .unwrap_or(Answer::Deny),
@@ -756,6 +949,21 @@ fn approver(cwd: PathBuf, home: PathBuf, slot: Slot) -> Approver {
             }
         })
     })
+}
+
+/// The command a tool input names, as one line.
+fn command_of(input: &Value) -> Option<String> {
+    match &input["command"] {
+        Value::String(command) => Some(command.clone()),
+        Value::Array(words) => Some(
+            words
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+        _ => None,
+    }
 }
 
 /// Facts for a runner with no YOLO switch, outside-content taint or marks yet: every call
@@ -893,6 +1101,7 @@ mod tests {
     fn setup(home: &Path) -> AccountSetup {
         AccountSetup {
             kind: AgentKind::Codex,
+            record: None,
             program: "/bin/sh".into(),
             sign_in_home: home.into(),
             person_home: false,
@@ -997,18 +1206,124 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_record_cannot_open_other_folders() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap().join("data");
+        let program = dir.path().join("tool/bin/goose");
+        for folder in ["accounts/bob", "programs/goose", "../tool/bin"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        std::fs::write(&program, "").unwrap();
+        let r = runner(&root);
+        let check = |readable: PathBuf| {
+            let mut record = crate::launch::built_in("goose").unwrap();
+            record.readable = vec![readable];
+            r.check_readable(
+                &root,
+                &AccountSetup {
+                    kind: AgentKind::Acp,
+                    record: Some(record),
+                    program: program.clone(),
+                    ..setup(dir.path())
+                },
+            )
+        };
+
+        assert!(check(root.join("programs/goose")).is_ok());
+
+        let person = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
+        for folder in [root.join("accounts/bob"), root.clone(), person.into()] {
+            assert!(
+                matches!(check(folder.clone()), Err(RunnerError::ReadableExposes)),
+                "{folder:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_opencode_may_write_its_settings_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = runner(dir.path());
+        let folders = r.folders("alice");
+        for (id, expected) in [("opencode", true), ("goose", false)] {
+            let spec = r.launch_spec(
+                &AccountSetup {
+                    kind: AgentKind::Acp,
+                    record: crate::launch::built_in(id),
+                    ..setup(dir.path())
+                },
+                &folders,
+                ToolServer {
+                    command: "/bin/true".into(),
+                    args: vec![],
+                    env: vec![],
+                },
+            );
+            let write = spec.confinement.expect("confined").write;
+            assert_eq!(write.contains(&folders.agent_home), expected, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_card_shows_a_working_folder_file_by_its_short_path() {
+        let cwd = Path::new("/srv/work");
+        assert_eq!(
+            shown_path("/srv/work/garden/plan.md", cwd),
+            "garden/plan.md"
+        );
+        assert_eq!(shown_path("/srv/other/plan.md", cwd), "/srv/other/plan.md");
+        assert_eq!(shown_path("/srv/work", cwd), "/srv/work");
+        assert_eq!(shown_path("/srv/work/../x", cwd), "/srv/work/../x");
+    }
+
+    #[tokio::test]
+    async fn a_new_agent_asks_before_a_tool_a_tested_agent_runs_freely() {
+        for (untested, expected) in [(false, Answer::Allow), (true, Answer::Deny)] {
+            let asked: Slot = Arc::new(Mutex::new(Some(Arc::new(|_| {
+                Box::pin(async { Ok(Answer::Deny) }) as ApprovalFuture
+            }))));
+            let names = untested.then(|| Arc::new(Vec::new) as MossNames);
+            let approve = approver(
+                "/srv/work".into(),
+                "/home/p".into(),
+                asked,
+                "goose".into(),
+                names,
+            );
+            let ask = PermissionAsk {
+                tool_name: Some("Read".into()),
+                tool_call_id: "t1".into(),
+                title: "Read".into(),
+                raw_input: serde_json::json!({"file_path": "/srv/work/a.txt"}),
+                paths: vec!["/srv/work/a.txt".into()],
+                kind: None,
+                deletes: false,
+            };
+            assert_eq!(approve(ask).await, expected, "untested: {untested}");
+        }
+    }
+
     #[tokio::test]
     async fn reading_inside_the_agent_home_is_refused_not_asked() {
         let asked: Slot = Arc::new(Mutex::new(Some(Arc::new(|_| {
             Box::pin(async { Ok(Answer::Allow) }) as ApprovalFuture
         }))));
-        let approve = approver("/srv/work".into(), "/home/p".into(), asked);
+        let approve = approver(
+            "/srv/work".into(),
+            "/home/p".into(),
+            asked,
+            "Claude".into(),
+            None,
+        );
         let ask = PermissionAsk {
             tool_name: Some("Read".into()),
             tool_call_id: "t1".into(),
             title: "Read".into(),
             raw_input: serde_json::json!({"file_path": "/home/p/.codex/auth.json"}),
             paths: vec!["/home/p/.codex/auth.json".into()],
+            kind: None,
             deletes: false,
         };
         assert_eq!(approve(ask).await, Answer::Deny);
@@ -1092,6 +1407,7 @@ mod tests {
         let r = runner(dir.path());
         let setup = AccountSetup {
             kind: AgentKind::Codex,
+            record: None,
             program: "/bin/sh".into(),
             sign_in_home: "/home/someone".into(),
             person_home: false,

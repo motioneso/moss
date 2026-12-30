@@ -671,7 +671,8 @@ describe("MVP foundation schema catalog", () => {
         { version: "0375", name: "0375_agent_import.sql" },
         { version: "0376", name: "0376_connector_account_delete.sql" },
         { version: "0377", name: "0377_agent_chat_memory.sql" },
-        { version: "0378", name: "0378_ai_model_router.sql" }
+        { version: "0378", name: "0378_ai_model_router.sql" },
+        { version: "0380", name: "0380_ai_agents.sql" }
       ]);
     } finally {
       await client.end();

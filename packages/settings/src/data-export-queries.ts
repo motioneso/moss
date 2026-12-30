@@ -242,6 +242,27 @@ export function aiProviderConfigsQuery(userId: string) {
   `;
 }
 
+/** The sealed sign-in and settings stay out of exports. */
+export function aiAgentUsersQuery(userId: string) {
+  return sql<Record<string, unknown>>`
+    SELECT
+      agent_id AS "agentId",
+      user_id::text AS "userId",
+      chosen_model AS "chosenModel",
+      test_result AS "testResult",
+      test_version AS "testVersion",
+      tested_at AS "testedAt",
+      agreed,
+      sealed_sign_in IS NOT NULL AS "hasSignIn",
+      sealed_settings IS NOT NULL AS "hasSecretSettings",
+      created_at AS "createdAt",
+      updated_at AS "updatedAt"
+    FROM app.ai_agent_users
+    WHERE user_id = ${userId}::uuid
+    ORDER BY agent_id
+  `;
+}
+
 export function aiConfiguredModelsQuery(userId: string) {
   return sql<Record<string, unknown>>`
     SELECT

@@ -181,6 +181,8 @@ describe("AI provider foundation", () => {
     expect(manifest?.database?.ownedTables).toEqual([
       "app.ai_provider_configs",
       "app.ai_configured_models",
+      "app.ai_agents",
+      "app.ai_agent_users",
       "app.ai_assistant_action_requests",
       "app.moss_action_audit_log",
       "app.moss_error_log",
