@@ -114,33 +114,49 @@ enum Scroll {
     End,
     /// The named request card from its first line, or the end if the rest fits.
     Card(String),
+    /// The named card's first line, only if it now starts above the view.
+    Reveal(String),
     Stay,
 }
 
 /// Where the chat goes after its messages or cards change. `before` and `now` hold the ids
 /// of the cards on screen. A reader away from the end of a chat with cards is left there.
 fn scroll_after(before: &[String], now: &[String], at_end: bool) -> Scroll {
-    match now.iter().find(|id| !before.contains(id)) {
-        Some(new) if before.is_empty() || at_end => Scroll::Card(new.clone()),
-        Some(_) => Scroll::Stay,
-        None if before != now => Scroll::Stay,
-        None if now.is_empty() || at_end => Scroll::End,
-        None => Scroll::Stay,
+    let new = now.iter().find(|id| !before.contains(id));
+    if let Some(new) = new.filter(|_| before.is_empty() || at_end) {
+        return Scroll::Card(new.clone());
+    }
+    if let Some(left) = before.iter().position(|id| !now.contains(id)) {
+        // The card that moves into the gap may arrive there with its start out of view.
+        let next = before[left + 1..]
+            .iter()
+            .find(|id| now.contains(id))
+            .or(new);
+        return next.map_or(Scroll::Stay, |id| Scroll::Reveal(id.clone()));
+    }
+    if before == now && (now.is_empty() || at_end) {
+        Scroll::End
+    } else {
+        Scroll::Stay
     }
 }
 
 fn apply_scroll(body: &web_sys::HtmlDivElement, scroll: Scroll) {
-    match scroll {
-        Scroll::End => body.set_scroll_top(body.scroll_height()),
-        Scroll::Card(id) => {
-            let id = id.replace('\\', "\\\\").replace('"', "\\\"");
-            if let Ok(Some(card)) = body.query_selector(&format!("[data-ask-id=\"{id}\"]")) {
-                let gap =
-                    card.get_bounding_client_rect().top() - body.get_bounding_client_rect().top();
-                body.set_scroll_top(body.scroll_top() + gap as i32);
-            }
-        }
-        Scroll::Stay => {}
+    // How far the card's first line sits below the top of the view.
+    let below_top = |id: String| {
+        let id = id.replace('\\', "\\\\").replace('"', "\\\"");
+        let card = body.query_selector(&format!("[data-ask-id=\"{id}\"]"));
+        let top = card.ok().flatten()?.get_bounding_client_rect().top();
+        Some((top - body.get_bounding_client_rect().top()) as i32)
+    };
+    let by = match scroll {
+        Scroll::End => return body.set_scroll_top(body.scroll_height()),
+        Scroll::Card(id) => below_top(id),
+        Scroll::Reveal(id) => below_top(id).filter(|gap| *gap < 0),
+        Scroll::Stay => None,
+    };
+    if let Some(by) = by {
+        body.set_scroll_top(body.scroll_top() + by);
     }
 }
 
@@ -471,13 +487,33 @@ mod tests {
     }
 
     #[test]
-    fn a_later_card_shows_from_its_first_line_and_a_leaving_one_moves_nothing() {
+    fn a_later_card_shows_from_its_first_line() {
         let two = ids(&["a", "b"]);
         assert_eq!(
             scroll_after(&ids(&["a"]), &two, true),
             Scroll::Card("b".into())
         );
-        assert_eq!(scroll_after(&two, &ids(&["b"]), true), Scroll::Stay);
+    }
+
+    #[test]
+    fn the_card_moving_into_a_gap_shows_its_first_line() {
+        let two = ids(&["a", "b"]);
+        for at_end in [true, false] {
+            assert_eq!(
+                scroll_after(&two, &ids(&["b"]), at_end),
+                Scroll::Reveal("b".into())
+            );
+            assert_eq!(scroll_after(&two, &ids(&["a"]), at_end), Scroll::Stay);
+            assert_eq!(scroll_after(&ids(&["a"]), &[], at_end), Scroll::Stay);
+        }
+        assert_eq!(
+            scroll_after(&ids(&["a"]), &ids(&["b"]), false),
+            Scroll::Reveal("b".into())
+        );
+        assert_eq!(
+            scroll_after(&ids(&["a"]), &ids(&["b"]), true),
+            Scroll::Card("b".into())
+        );
     }
 
     #[test]
