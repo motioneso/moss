@@ -440,7 +440,7 @@ pub(crate) async fn handle_post_task_send_back_with(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
@@ -471,14 +471,14 @@ mod tests {
     use crate::app_actions::{execute_call_action, AppActionCaller};
     use crate::route_catalog_shell::build_shipping_catalog;
 
-    struct MemoryTaskEnv {
+    pub(crate) struct MemoryTaskEnv {
         owner: Option<Uuid>,
         backend: Option<Arc<dyn AgentBackend>>,
-        logs: Mutex<Vec<(String, Value)>>,
+        pub(crate) logs: Mutex<Vec<(String, Value)>>,
     }
 
     impl MemoryTaskEnv {
-        fn linked(owner: Uuid, backend: Arc<dyn AgentBackend>) -> Self {
+        pub(crate) fn linked(owner: Uuid, backend: Arc<dyn AgentBackend>) -> Self {
             Self {
                 owner: Some(owner),
                 backend: Some(backend),
@@ -508,11 +508,11 @@ mod tests {
     /// Wraps `FakeBackend` but hides one space and one task from `overview()` while keeping them
     /// reachable in `task_show`, `task_add`, and `task_mutate`. Proves the route handlers enforce
     /// the live-overview guard themselves before calling the backend.
-    struct HiddenFromOverviewBackend {
-        inner: Arc<FakeBackend>,
-        hidden_space: String,
-        hidden_task: String,
-        backend_calls: AtomicUsize,
+    pub(crate) struct HiddenFromOverviewBackend {
+        pub(crate) inner: Arc<FakeBackend>,
+        pub(crate) hidden_space: String,
+        pub(crate) hidden_task: String,
+        pub(crate) backend_calls: AtomicUsize,
     }
 
     #[async_trait::async_trait]
@@ -596,6 +596,7 @@ mod tests {
         }
 
         async fn stop(&self, owner: &OwnerId, chat: &ChatKey) -> Result<(), BackendError> {
+            self.backend_calls.fetch_add(1, Ordering::SeqCst);
             self.inner.stop(owner, chat).await
         }
 
@@ -630,6 +631,7 @@ mod tests {
             space: &SpaceId,
             on: bool,
         ) -> Result<(), BackendError> {
+            self.backend_calls.fetch_add(1, Ordering::SeqCst);
             self.inner.set_autopilot(owner, space, on).await
         }
 
@@ -666,14 +668,14 @@ mod tests {
         }
     }
 
-    async fn read_json(resp: Response) -> (StatusCode, Value) {
+    pub(crate) async fn read_json(resp: Response) -> (StatusCode, Value) {
         let status = resp.status();
         let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         (status, body)
     }
 
-    fn sample_overview() -> Overview {
+    pub(crate) fn sample_overview() -> Overview {
         Overview {
             machines: vec![Machine {
                 id: "m:local".into(),
@@ -889,11 +891,37 @@ mod tests {
             );
         }
 
+        let phase6 = [
+            (
+                Method::POST,
+                "/api/agents/tasks/AL-2/change",
+                json!({ "kind": "close" }),
+            ),
+            (Method::POST, "/api/agents/chats/p:alpha/stop", json!({})),
+            (
+                Method::PUT,
+                "/api/agents/spaces/alpha/autopilot",
+                json!({ "on": true }),
+            ),
+        ];
+        for (method, path, _) in &phase6 {
+            let (entry, _) = catalog
+                .match_request(method, path)
+                .unwrap_or_else(|| panic!("{method} {path} missing from catalog"));
+            assert_eq!(entry.class, RouteChatClass::Blocked, "{path}");
+            assert_eq!(
+                entry.blocked_because,
+                Some(BlockedReason::SelfAuthority),
+                "{path}"
+            );
+        }
+
         // Execute `app_callAction` against a front-door router carrying live handlers that count
         // hits; neither write may ever reach the front door.
         let hits = Arc::new(AtomicUsize::new(0));
         let hits_add = hits.clone();
         let hits_sb = hits.clone();
+        let [hits_change, hits_stop, hits_auto] = [hits.clone(), hits.clone(), hits.clone()];
         let front_door = Router::new()
             .route(
                 "/api/agents/spaces/{id}/tasks",
@@ -918,6 +946,24 @@ mod tests {
             .route(
                 "/api/agents/tasks/{task_ref}",
                 get(|| async { Json(json!({ "brief": "ok" })) }),
+            )
+            .route(
+                "/api/agents/tasks/{task_ref}/change",
+                post(move || async move {
+                    hits_change.fetch_add(1, Ordering::SeqCst);
+                }),
+            )
+            .route(
+                "/api/agents/chats/{key}/stop",
+                post(move || async move {
+                    hits_stop.fetch_add(1, Ordering::SeqCst);
+                }),
+            )
+            .route(
+                "/api/agents/spaces/{id}/autopilot",
+                axum::routing::put(move || async move {
+                    hits_auto.fetch_add(1, Ordering::SeqCst);
+                }),
             );
 
         let pool = |role| Database::unconnected("postgres://nobody@127.0.0.1:1/none", role);
@@ -944,30 +990,33 @@ mod tests {
         };
 
         let actor = AccessContext::new(Uuid::new_v4(), "phase3-call-action");
-        for (path, payload) in [
+        let phase3 = [
             (
+                Method::POST,
                 "/api/agents/spaces/alpha/tasks",
                 json!({ "title": "Injected task", "brief": "Should be blocked" }),
             ),
             (
+                Method::POST,
                 "/api/agents/tasks/AL-2/send-back",
                 json!({ "comment": "Injected send-back" }),
             ),
-        ] {
+        ];
+        for (method, path, payload) in phase3.into_iter().chain(phase6) {
             let outcome = execute_call_action(
                 &caller,
                 &actor,
                 Uuid::new_v4(),
                 "turn-phase3",
                 &json!({
-                    "method": "POST",
+                    "method": method.as_str(),
                     "path": path,
                     "body": payload,
                 }),
                 false,
             )
             .await
-            .expect_err("app_callAction must refuse SelfAuthority-blocked Phase 3 write");
+            .expect_err("app_callAction must refuse a SelfAuthority-blocked write");
             assert_eq!(outcome["ok"], false, "{path}");
             assert_eq!(outcome["error"], "blocked_action", "{path}");
             assert_eq!(outcome["reason"], "self_authority", "{path}");

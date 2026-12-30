@@ -14,6 +14,10 @@ pub const SEAM_VERSION: u32 = 2;
 /// Maximum length (in Unicode scalar values) accepted for notes, answers, briefs, and replies.
 pub const MAX_NOTE_CHARS: usize = 1_000;
 pub const MAX_TEXT_CHARS: usize = 4_000;
+
+/// Why `set_autopilot` refuses a space on a linked machine. Callers match on it.
+pub const AUTOPILOT_OTHER_MACHINE: &str =
+    "autopilot can only be changed on the space's own machine";
 pub const MAX_TITLE_CHARS: usize = 300;
 
 /// The eight statuses a task can show.

@@ -427,6 +427,31 @@ async fn accept_refuses_a_task_that_is_not_ready() {
 }
 
 #[tokio::test]
+async fn autopilot_on_another_machine_is_never_sent() {
+    let (svc, rec) = service();
+    let space = svc.overview(&owner()).await.unwrap().spaces[0].id.clone();
+    svc.set_autopilot(&owner(), &space, true).await.unwrap();
+    assert_eq!(rec.actions.lock().unwrap()[0]["type"], "mode");
+
+    let mut raw = frames();
+    let line = raw
+        .iter_mut()
+        .find(|l| l.contains(r#""type": "snapshot""#))
+        .unwrap();
+    let mut v: Value = serde_json::from_str(line).unwrap();
+    v["snapshot"]["places"][0]["machine"] = json!("machine-b");
+    *line = v.to_string();
+    let rec = Arc::new(Rec::default());
+    let svc = HerdrService::from_frames(owner(), PathBuf::from("/home/test"), &raw, rec.clone());
+    let space = svc.overview(&owner()).await.unwrap().spaces[0].id.clone();
+    assert_eq!(
+        svc.set_autopilot(&owner(), &space, true).await,
+        Err(BackendError::Refused(AUTOPILOT_OTHER_MACHINE.into()))
+    );
+    assert!(rec.actions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn other_major_version_is_shown_as_wrong_version() {
     let rec = Arc::new(Rec::default());
     let svc = HerdrService::from_frames(

@@ -1,0 +1,426 @@
+//! Task controls, stop and autopilot (Daily work Phase 6):
+//! - `TaskControls` inside `TaskDetailDialog`
+//! - `AutopilotSwitch` on the space page
+//! - `stop_agent` for the dialog and the agent chat
+//!
+//! The server owns every rule. These helpers only decide what to offer, and a refusal is shown
+//! as the server wrote it, with the typed text kept.
+
+use gloo_net::http::{Request, RequestBuilder};
+use leptos::ev;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use moss_module_ui::{Field, FormLabel, Switch};
+use serde_json::{json, Value};
+
+use crate::agents_pages::{encode_segment, AgentTaskInfo, AgentWriteError};
+
+async fn write(builder: RequestBuilder, body: Value) -> Result<(), AgentWriteError> {
+    let response = builder
+        .json(&body)
+        .map_err(|e| AgentWriteError {
+            message: crate::api::unreachable(e),
+            uncertain: false,
+        })?
+        .send()
+        .await
+        .map_err(|_| AgentWriteError {
+            message: "Could not reach Moss. Check before you try again.".to_string(),
+            uncertain: true,
+        })?;
+    let status = response.status();
+    if (200..=299).contains(&status) {
+        return Ok(());
+    }
+    let message = response
+        .json::<Value>()
+        .await
+        .ok()
+        .and_then(|v| v["error"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| format!("That didn't work ({status})"));
+    Err(AgentWriteError {
+        message,
+        uncertain: status == 504,
+    })
+}
+
+async fn change_task(task_ref: &str, body: Value) -> Result<(), AgentWriteError> {
+    let url = format!("/api/agents/tasks/{}/change", encode_segment(task_ref));
+    write(Request::post(&url), body).await
+}
+
+pub async fn stop_agent(chat_key: &str) -> Result<(), AgentWriteError> {
+    let url = format!("/api/agents/chats/{}/stop", encode_segment(chat_key));
+    write(Request::post(&url), json!({})).await
+}
+
+async fn set_autopilot(space_id: &str, on: bool) -> Result<(), AgentWriteError> {
+    let url = format!("/api/agents/spaces/{}/autopilot", encode_segment(space_id));
+    write(Request::put(&url), json!({ "on": on })).await
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Control {
+    Stop,
+    Resume,
+    MoveFirst,
+    MoveLast,
+    Hold,
+    Release,
+    Edit,
+    Note,
+    Comment,
+    Close,
+}
+
+impl Control {
+    fn label(self) -> &'static str {
+        match self {
+            Control::Stop => "Stop",
+            Control::Resume => "Resume",
+            Control::MoveFirst => "Move to top",
+            Control::MoveLast => "Move to bottom",
+            Control::Hold => "Hold",
+            Control::Release => "Release",
+            Control::Edit => "Edit brief",
+            Control::Note => "Add note",
+            Control::Comment => "Comment",
+            Control::Close => "Close task",
+        }
+    }
+
+    fn action(self) -> &'static str {
+        match self {
+            Control::Stop => "stop",
+            Control::Resume => "resume",
+            Control::MoveFirst => "move-first",
+            Control::MoveLast => "move-last",
+            Control::Hold => "hold",
+            Control::Release => "release",
+            Control::Edit => "edit",
+            Control::Note => "note",
+            Control::Comment => "comment",
+            Control::Close => "close",
+        }
+    }
+}
+
+/// The controls a task offers in its current state.
+pub fn task_controls(status: &str, held: bool, has_chat: bool) -> Vec<Control> {
+    let held = held || status == "hold";
+    let done = status == "done";
+    let mut out = Vec::new();
+    if status == "working" && has_chat {
+        out.push(Control::Stop);
+    }
+    if !held && matches!(status, "working" | "needs" | "ready" | "merging" | "done") {
+        out.push(Control::Resume);
+    }
+    if status == "todo" {
+        out.extend([Control::MoveFirst, Control::MoveLast]);
+    }
+    if !done {
+        out.push(if held {
+            Control::Release
+        } else {
+            Control::Hold
+        });
+    }
+    out.extend([Control::Edit, Control::Note]);
+    if status == "ready" {
+        out.push(Control::Comment);
+    }
+    if !done {
+        out.push(Control::Close);
+    }
+    out
+}
+
+#[component]
+pub fn TaskControls(
+    task_ref: String,
+    task: Memo<Option<AgentTaskInfo>>,
+    /// `held` and `brief` come from the task detail, so nothing is offered until it loads.
+    detail: Memo<Option<(bool, String)>>,
+    on_changed: Callback<()>,
+) -> impl IntoView {
+    let tref = StoredValue::new(task_ref);
+    let open = RwSignal::new(None::<Control>);
+    let text = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let uncertain = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+    let locked = move || busy.get() || uncertain.get();
+
+    let run = move |control: Control| {
+        if busy.get_untracked() || uncertain.get_untracked() {
+            return;
+        }
+        error.set(None);
+        busy.set(true);
+        let target = tref.get_value();
+        let chat = task.get_untracked().and_then(|t| t.chat);
+        let typed = text.get_untracked();
+        spawn_local(async move {
+            let result = match control {
+                Control::Stop => stop_agent(chat.as_deref().unwrap_or_default()).await,
+                Control::Resume => change_task(&target, json!({ "kind": "resume" })).await,
+                Control::MoveFirst => {
+                    change_task(&target, json!({ "kind": "move", "to": "first" })).await
+                }
+                Control::MoveLast => {
+                    change_task(&target, json!({ "kind": "move", "to": "last" })).await
+                }
+                Control::Hold => change_task(&target, json!({ "kind": "hold" })).await,
+                Control::Release => change_task(&target, json!({ "kind": "release" })).await,
+                Control::Close => change_task(&target, json!({ "kind": "close" })).await,
+                Control::Edit | Control::Note | Control::Comment => {
+                    let body = json!({ "kind": control.action(), "text": typed });
+                    change_task(&target, body).await
+                }
+            };
+            match result {
+                Ok(()) => {
+                    let _ = open.try_set(None);
+                    on_changed.run(());
+                }
+                Err(err) => {
+                    if err.uncertain {
+                        let _ = uncertain.try_set(true);
+                        on_changed.run(());
+                    }
+                    let _ = error.try_set(Some(err.message));
+                }
+            }
+            let _ = busy.try_set(false);
+        });
+    };
+
+    let choose = move |control: Control| {
+        error.set(None);
+        match control {
+            Control::Edit => {
+                text.set(detail.get_untracked().map(|d| d.1).unwrap_or_default());
+                open.set(Some(control));
+            }
+            Control::Note | Control::Comment => {
+                text.set(String::new());
+                open.set(Some(control));
+            }
+            Control::Close => open.set(Some(control)),
+            _ => run(control),
+        }
+    };
+
+    // A memo, so a board refresh that changes nothing leaves the buttons in place.
+    let offered = Memo::new(move |_| {
+        let held = detail.get()?.0;
+        let t = task.get()?;
+        Some(task_controls(&t.status, held, t.chat.is_some()))
+    });
+
+    view! {
+        {move || offered.get().map(|controls| view! {
+            <section class="agents-detail__section" data-task-controls="true">
+                <h3 class="agents-detail__heading">"Controls"</h3>
+                <div class="agents-detail__controls">
+                    {controls.into_iter().map(|control| view! {
+                        <button
+                            type="button"
+                            class="jds-btn jds-btn--secondary jds-btn--sm"
+                            data-action=format!("task-{}", control.action())
+                            disabled=locked
+                            on:click=move |_| choose(control)
+                        >
+                            {control.label()}
+                        </button>
+                    }).collect_view()}
+                </div>
+            </section>
+        })}
+
+        {move || open.get().map(|control| {
+            if control == Control::Close {
+                return view! {
+                    <div class="jds-inset" data-task-close-confirm="true">
+                        <p>"Close this task? It moves to Done."</p>
+                        <div class="agents-sendback__actions">
+                            <button
+                                type="button"
+                                class="jds-btn jds-btn--primary jds-btn--sm"
+                                data-action="confirm-close"
+                                disabled=locked
+                                on:click=move |_| run(Control::Close)
+                            >
+                                "Close task"
+                            </button>
+                            <button
+                                type="button"
+                                class="jds-btn jds-btn--quiet jds-btn--sm"
+                                data-action="cancel-control"
+                                disabled=move || busy.get()
+                                on:click=move |_| open.set(None)
+                            >
+                                "Cancel"
+                            </button>
+                        </div>
+                    </div>
+                }.into_any();
+            }
+            let (field, submit) = match control {
+                Control::Edit => ("Brief", "Save brief"),
+                Control::Note => ("Note", "Add note"),
+                _ => ("Comment", "Send comment"),
+            };
+            // No `maxlength`: the browser would cut a long paste without saying so.
+            view! {
+                <div class="jds-inset" data-task-text-box=control.action()>
+                    <form
+                        class="jds-form"
+                        on:submit=move |ev: ev::SubmitEvent| {
+                            ev.prevent_default();
+                            run(control);
+                        }
+                    >
+                        <Field>
+                            <FormLabel control_id="agents-detail-control-text">{field}</FormLabel>
+                            <textarea
+                                id="agents-detail-control-text"
+                                class="jds-textarea"
+                                rows="4"
+                                data-input="task-control-text"
+                                disabled=move || busy.get()
+                                prop:value=move || text.get()
+                                on:input=move |ev| {
+                                    uncertain.set(false);
+                                    text.set(event_target_value(&ev));
+                                }
+                            ></textarea>
+                        </Field>
+                        <div class="agents-sendback__actions">
+                            <button
+                                type="submit"
+                                class="jds-btn jds-btn--primary jds-btn--sm"
+                                data-action="confirm-control"
+                                disabled=locked
+                            >
+                                {submit}
+                            </button>
+                            <button
+                                type="button"
+                                class="jds-btn jds-btn--quiet jds-btn--sm"
+                                data-action="cancel-control"
+                                disabled=move || busy.get()
+                                on:click=move |_| open.set(None)
+                            >
+                                "Cancel"
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            }.into_any()
+        })}
+
+        {move || error.get().map(|msg| view! {
+            <p class="jds-hint jds-hint--error" role="alert">{msg}</p>
+        })}
+    }
+}
+
+/// `error` lives on the page, because a board refresh rebuilds this switch.
+#[component]
+pub fn AutopilotSwitch(
+    space_id: String,
+    checked: bool,
+    error: RwSignal<Option<String>>,
+    on_changed: Callback<()>,
+) -> impl IntoView {
+    let on = RwSignal::new(checked);
+    let busy = RwSignal::new(false);
+    let sid = StoredValue::new(space_id);
+
+    view! {
+        <span class="agents-autopilot" data-autopilot="true">
+            <span>"Autopilot"</span>
+            <Switch
+                aria_label="Autopilot"
+                checked=on
+                disabled=busy
+                on_change=Callback::new(move |next: bool| {
+                    error.set(None);
+                    on.set(next);
+                    busy.set(true);
+                    let space = sid.get_value();
+                    spawn_local(async move {
+                        if let Err(err) = set_autopilot(&space, next).await {
+                            let _ = on.try_set(!next);
+                            let _ = error.try_set(Some(err.message));
+                        }
+                        let _ = busy.try_set(false);
+                        on_changed.run(());
+                    });
+                })
+            />
+        </span>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offers(status: &str, held: bool, control: Control) -> bool {
+        task_controls(status, held, true).contains(&control)
+    }
+
+    const ALL: [&str; 8] = [
+        "todo", "queued", "hold", "working", "needs", "ready", "merging", "done",
+    ];
+
+    #[test]
+    fn comment_is_offered_on_ready_tasks_only() {
+        for status in ALL {
+            assert_eq!(
+                offers(status, false, Control::Comment),
+                status == "ready",
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn reorder_is_offered_on_to_do_tasks_only() {
+        for status in ALL {
+            for control in [Control::MoveFirst, Control::MoveLast] {
+                assert_eq!(offers(status, false, control), status == "todo", "{status}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_held_task_offers_release_and_no_resume() {
+        let held = task_controls("working", true, true);
+        assert!(held.contains(&Control::Release));
+        assert!(!held.contains(&Control::Hold));
+        assert!(!held.contains(&Control::Resume));
+    }
+
+    #[test]
+    fn a_done_task_cannot_be_held_or_closed() {
+        for control in [
+            Control::Hold,
+            Control::Release,
+            Control::Close,
+            Control::Stop,
+        ] {
+            assert!(!offers("done", false, control), "{control:?}");
+        }
+    }
+
+    #[test]
+    fn stop_needs_a_working_agent() {
+        assert!(offers("working", false, Control::Stop));
+        assert!(!task_controls("working", false, false).contains(&Control::Stop));
+        assert!(!offers("ready", false, Control::Stop));
+    }
+}

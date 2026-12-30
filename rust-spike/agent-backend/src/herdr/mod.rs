@@ -810,9 +810,7 @@ impl AgentBackend for HerdrService {
             .find(|s| s.id == *space)
             .ok_or(BackendError::NotFound)?;
         if local.as_deref() != Some(found.machine.as_str()) {
-            return Err(BackendError::Refused(
-                "autopilot can only be changed on the space's own machine".into(),
-            ));
+            return Err(BackendError::Refused(AUTOPILOT_OTHER_MACHINE.into()));
         }
         let mode = if on { "autopilot" } else { "regular" };
         self.actions
