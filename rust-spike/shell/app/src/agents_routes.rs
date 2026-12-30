@@ -138,6 +138,7 @@ fn overview_payload(
             "space": a.space.0,
             "at": secs(Some(a.at)),
             "by": a.by,
+            "version": a.version,
         })).collect::<Vec<_>>(),
     })
 }

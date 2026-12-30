@@ -1,6 +1,6 @@
 //! Agents pages: Spaces list (`/agents`) and Space detail page (`/agents/space/<id>`)
-//! with Tasks board (Accept on Ready tasks for the linked account), Chats tab, and Artifacts list
-//! (Stage 1 P6).
+//! with Tasks board, New task, Task detail, Send back, Accept on Ready tasks,
+//! Chats tab, and Artifacts list (Stage 1 P6 & Daily work Phase 3).
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -12,12 +12,22 @@ use leptos::task::spawn_local;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::agents_artifact::{
+    artifact_page_path, fetch_evidence, parse_artifact_path, proof_destination, ArtifactViewer,
+};
+use crate::agents_board_card::AgentBoardCard;
 use crate::agents_drawer::{task_status_meta, ActiveAgentChat};
+use crate::agents_new_task::NewTaskDialog;
+use crate::agents_send_back::SendBackDialog;
+use crate::agents_task_detail::TaskDetailDialog;
 use crate::frame::{Icon, Navigate, OpenAgentChat};
 use crate::move_from_herdr::MoveFromHerdrCard;
 use crate::{api, icons};
 
 const PAGE_REFRESH: Duration = Duration::from_secs(5);
+
+pub const MAX_TASK_TITLE_CHARS: usize = 300;
+pub const MAX_TASK_TEXT_CHARS: usize = 4_000;
 
 #[derive(Deserialize, Clone, PartialEq)]
 pub struct AgentLinkInfo {
@@ -88,6 +98,8 @@ pub struct AgentArtifactInfo {
     pub at: Option<u64>,
     #[serde(default)]
     pub by: String,
+    #[serde(default)]
+    pub version: u32,
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -103,11 +115,52 @@ pub struct AgentOverviewInfo {
     pub artifacts: Vec<AgentArtifactInfo>,
 }
 
+#[derive(Deserialize, Clone, PartialEq)]
+pub struct AgentTaskNoteInfo {
+    #[serde(default)]
+    pub at: Option<u64>,
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub text: String,
+}
+
+#[derive(Deserialize, Clone, PartialEq)]
+pub struct AgentTaskDetailInfo {
+    pub task: AgentTaskInfo,
+    #[serde(default)]
+    pub brief: String,
+    #[serde(default)]
+    pub held: bool,
+    #[serde(default)]
+    pub notes: Vec<AgentTaskNoteInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentWriteError {
+    pub message: String,
+    pub uncertain: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SpaceTab {
     Tasks,
     Chats,
     Artifacts,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OpenNewTaskState {
+    space_id: String,
+    space_name: String,
+    coordinator_key: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OpenTaskDetailState {
+    task_ref: String,
+    space_name: String,
+    coordinator_key: Option<String>,
 }
 
 /// Parses `/agents/space/<id>` to extract the space id, or `None` for `/agents`.
@@ -220,7 +273,7 @@ fn current_chat_query(path: &str) -> Option<String> {
     None
 }
 
-fn decode_segment(raw: &str) -> String {
+pub(crate) fn decode_segment(raw: &str) -> String {
     #[cfg(target_arch = "wasm32")]
     {
         js_sys::decode_uri_component(raw)
@@ -234,7 +287,7 @@ fn decode_segment(raw: &str) -> String {
     }
 }
 
-fn encode_segment(raw: &str) -> String {
+pub(crate) fn encode_segment(raw: &str) -> String {
     #[cfg(target_arch = "wasm32")]
     {
         js_sys::encode_uri_component(raw).into()
@@ -247,6 +300,20 @@ fn encode_segment(raw: &str) -> String {
 
 pub fn can_accept_task(status: &str, is_linked_account: bool) -> bool {
     is_linked_account && status == "ready"
+}
+
+pub fn can_send_back_task(status: &str, is_linked_account: bool) -> bool {
+    is_linked_account && status == "ready"
+}
+
+pub fn can_ask_to_start_task(status: &str, is_linked_account: bool, has_coordinator: bool) -> bool {
+    is_linked_account && has_coordinator && status == "todo"
+}
+
+/// Deterministic coordinator sentence from Spec §5.6 & §6: built strictly from the backend's
+/// task key, with no model involvement.
+pub fn ask_to_start_sentence(task_ref: &str) -> String {
+    format!("Start task {}.", task_ref.trim())
 }
 
 pub async fn accept_task(task_ref: &str, comment: Option<&str>) -> Result<(), String> {
@@ -269,6 +336,119 @@ pub async fn accept_task(task_ref: &str, comment: Option<&str>) -> Result<(), St
             .and_then(|v| v["error"].as_str().map(str::to_string))
             .unwrap_or_else(|| format!("Accept failed ({})", response.status()));
         return Err(msg);
+    }
+    Ok(())
+}
+
+pub async fn fetch_task_detail(task_ref: &str) -> Result<AgentTaskDetailInfo, String> {
+    let url = format!("/api/agents/tasks/{}", encode_segment(task_ref));
+    api::get_json::<AgentTaskDetailInfo>(&url).await
+}
+
+pub async fn create_space_task(
+    space_id: &str,
+    title: &str,
+    brief: &str,
+) -> Result<String, AgentWriteError> {
+    let url = format!("/api/agents/spaces/{}/tasks", encode_segment(space_id));
+    let response = Request::post(&url)
+        .json(&json!({ "title": title, "brief": brief }))
+        .map_err(|e| AgentWriteError {
+            message: crate::api::unreachable(e),
+            uncertain: false,
+        })?
+        .send()
+        .await
+        .map_err(|_| AgentWriteError {
+            message: "Could not reach Moss. Check the board before trying again.".to_string(),
+            uncertain: true,
+        })?;
+    let status = response.status();
+    let body = response.json::<Value>().await.unwrap_or(Value::Null);
+    if !(200..=299).contains(&status) {
+        let message = body["error"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("Could not add task ({status})"));
+        return Err(AgentWriteError {
+            message,
+            uncertain: status == 504,
+        });
+    }
+    let created_ref = body["ref"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| AgentWriteError {
+            message: "No reply from Herdr. Check before you try again.".to_string(),
+            uncertain: true,
+        })?;
+    Ok(created_ref.to_owned())
+}
+
+pub async fn send_back_task(task_ref: &str, comment: Option<&str>) -> Result<(), AgentWriteError> {
+    let url = format!("/api/agents/tasks/{}/send-back", encode_segment(task_ref));
+    let payload = match comment.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(text) => json!({ "comment": text }),
+        None => json!({}),
+    };
+    let response = Request::post(&url)
+        .json(&payload)
+        .map_err(|e| AgentWriteError {
+            message: crate::api::unreachable(e),
+            uncertain: false,
+        })?
+        .send()
+        .await
+        .map_err(|_| AgentWriteError {
+            message: "Could not reach Moss. Check the board before trying again.".to_string(),
+            uncertain: true,
+        })?;
+    let status = response.status();
+    if !(200..=299).contains(&status) {
+        let message = response
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|v| v["error"].as_str().map(str::to_string))
+            .unwrap_or_else(|| format!("Send back failed ({status})"));
+        return Err(AgentWriteError {
+            message,
+            uncertain: status == 504,
+        });
+    }
+    Ok(())
+}
+
+pub async fn send_coordinator_message(
+    coordinator_key: &str,
+    text: &str,
+) -> Result<(), AgentWriteError> {
+    let url = format!("/api/agents/chats/{}/send", encode_segment(coordinator_key));
+    let response = Request::post(&url)
+        .json(&json!({ "text": text }))
+        .map_err(|e| AgentWriteError {
+            message: crate::api::unreachable(e),
+            uncertain: false,
+        })?
+        .send()
+        .await
+        .map_err(|_| AgentWriteError {
+            message: "Could not reach Moss. Check coordinator chat before trying again."
+                .to_string(),
+            uncertain: true,
+        })?;
+    let status = response.status();
+    if !(200..=299).contains(&status) {
+        let message = response
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|v| v["error"].as_str().map(str::to_string))
+            .unwrap_or_else(|| format!("Message failed ({status})"));
+        return Err(AgentWriteError {
+            message,
+            uncertain: status == 504,
+        });
     }
     Ok(())
 }
@@ -296,19 +476,17 @@ async fn update_learn_facts(space_id: &str, learn_facts: bool) -> Result<bool, S
         .unwrap_or(learn_facts))
 }
 
-fn format_timestamp(secs: Option<u64>) -> Option<String> {
+pub(crate) fn format_timestamp(secs: Option<u64>) -> Option<String> {
     let ts = secs?;
     #[cfg(target_arch = "wasm32")]
     {
         let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64((ts as f64) * 1000.0));
-        const MONTHS: [&str; 12] = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ];
-        let m = MONTHS.get(date.get_month() as usize).copied().unwrap_or("");
-        let d = date.get_date();
-        let hh = date.get_hours();
-        let mm = date.get_minutes();
-        Some(format!("{m} {d}, {hh:02}:{mm:02}"))
+        if date.get_time().is_nan() {
+            return None;
+        }
+        let iso: String = date.to_iso_string().into();
+        let formatted = crate::dates::moment(&iso);
+        (!formatted.is_empty()).then_some(formatted)
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -433,7 +611,25 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
         });
     });
 
-    // A later refresh that works replaces this page on its own.
+    let nav = use_context::<Navigate>();
+    // The proof is looked up only when asked for, then opened on its own page.
+    let on_open_proof = Callback::new(move |task_ref: String| {
+        action_error.set(None);
+        spawn_local(async move {
+            let found = fetch_evidence(&task_ref).await;
+            match found.and_then(|evidence| proof_destination(&task_ref, evidence)) {
+                Ok(to) => {
+                    if let Some(n) = nav {
+                        n.0.run(to);
+                    }
+                }
+                Err(msg) => {
+                    let _ = action_error.try_set(Some(msg));
+                }
+            }
+        });
+    });
+
     let nothing_loaded =
         Memo::new(move |_| load_failed.get() && (link.get().is_none() || overview.get().is_none()));
 
@@ -450,7 +646,19 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
                     }.into_any();
                 }
                 let current_path = path.get();
-                if let Some(space_id) = parse_space_id(&current_path) {
+                if let Some((space_id, artifact_id)) = parse_artifact_path(&current_path) {
+                    view! {
+                        <ArtifactViewer
+                            space_id=space_id
+                            artifact_id=artifact_id
+                            link=link
+                            overview=overview
+                            busy_accept=busy_accept
+                            on_accept=on_accept
+                            on_refresh=on_refresh
+                        />
+                    }.into_any()
+                } else if let Some(space_id) = parse_space_id(&current_path) {
                     view! {
                         <SpaceDetailView
                             space_id=space_id
@@ -458,6 +666,8 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
                             overview=overview
                             busy_accept=busy_accept
                             on_accept=on_accept
+                            on_open_proof=on_open_proof
+                            on_refresh=on_refresh
                         />
                     }.into_any()
                 } else {
@@ -543,105 +753,105 @@ fn SpacesListView(
                             </p>
                         })}
                         <ul class="jds-rows agents-spaces">
-                        {ov.spaces.into_iter().map(|space| {
-                            let sid = space.id.clone();
-                            let sname = space.name.clone();
-                            let href = format!("/agents/space/{}", encode_segment(&sid));
-                            let nav_to = href.clone();
-                            let open_count = tasks
-                                .iter()
-                                .filter(|t| t.space == sid && t.status != "done")
-                                .count();
-                            let machine_label = space.machine.as_deref().map(|mid| {
-                                machines
+                            {ov.spaces.into_iter().map(|space| {
+                                let sid = space.id.clone();
+                                let sname = space.name.clone();
+                                let href = format!("/agents/space/{}", encode_segment(&sid));
+                                let nav_to = href.clone();
+                                let open_count = tasks
                                     .iter()
-                                    .find(|m| m.id == mid)
-                                    .map(|m| m.label.clone())
-                                    .unwrap_or_else(|| mid.to_string())
-                            });
-                            let (coord_cls, coord_label) = if !reachable {
-                                ("jds-indicator--task-waiting", "herdr unreachable")
-                            } else if space.coordinator_running {
-                                ("jds-indicator--task-working", "Coordinator running")
-                            } else if space.coordinator.is_some() {
-                                ("jds-indicator--task-waiting", "Coordinator idle")
-                            } else {
-                                ("jds-indicator--task-waiting", "No coordinator")
-                            };
-                            let learn = space.learn_facts;
-                            let toggle_sid = sid.clone();
-                            let toggle_sid_busy = sid.clone();
-                            let switch_label = format!("Learn facts from {}", sname);
-                            view! {
-                                <li data-space-id=sid.clone()>
-                                    <div class="jds-rows__main">
-                                        <a
-                                            href=href
-                                            class="jds-rows__title agents-space-row__title"
-                                            on:click=move |ev: ev::MouseEvent| {
-                                                if ev.ctrl_key() || ev.meta_key() || ev.shift_key() {
-                                                    return;
+                                    .filter(|t| t.space == sid && t.status != "done")
+                                    .count();
+                                let machine_label = space.machine.as_deref().map(|mid| {
+                                    machines
+                                        .iter()
+                                        .find(|m| m.id == mid)
+                                        .map(|m| m.label.clone())
+                                        .unwrap_or_else(|| mid.to_string())
+                                });
+                                let (coord_cls, coord_label) = if !reachable {
+                                    ("jds-indicator--task-waiting", "herdr unreachable")
+                                } else if space.coordinator_running {
+                                    ("jds-indicator--task-working", "Coordinator running")
+                                } else if space.coordinator.is_some() {
+                                    ("jds-indicator--task-waiting", "Coordinator idle")
+                                } else {
+                                    ("jds-indicator--task-waiting", "No coordinator")
+                                };
+                                let learn = space.learn_facts;
+                                let toggle_sid = sid.clone();
+                                let toggle_sid_busy = sid.clone();
+                                let switch_label = format!("Learn facts from {}", sname);
+                                view! {
+                                    <li data-space-id=sid.clone()>
+                                        <div class="jds-rows__main">
+                                            <a
+                                                href=href
+                                                class="jds-rows__title agents-space-row__title"
+                                                on:click=move |ev: ev::MouseEvent| {
+                                                    if ev.ctrl_key() || ev.meta_key() || ev.shift_key() {
+                                                        return;
+                                                    }
+                                                    ev.prevent_default();
+                                                    if let Some(n) = nav {
+                                                        n.0.run(nav_to.clone());
+                                                    }
                                                 }
-                                                ev.prevent_default();
-                                                if let Some(n) = nav {
-                                                    n.0.run(nav_to.clone());
+                                            >
+                                                {sname.clone()}
+                                            </a>
+                                            <span class="jds-rows__detail">
+                                                {[space.folder, machine_label]
+                                                    .into_iter()
+                                                    .flatten()
+                                                    .collect::<Vec<_>>()
+                                                    .join(" · ")}
+                                            </span>
+                                        </div>
+                                        <span class=format!("jds-indicator {coord_cls}")>
+                                            <span class="jds-indicator__dot" aria-hidden="true"></span>
+                                            {coord_label}
+                                        </span>
+                                        <span class="agents-spaces__count">
+                                            {if !reachable {
+                                                String::new()
+                                            } else if open_count == 0 {
+                                                "No open tasks".to_string()
+                                            } else if open_count == 1 {
+                                                "1 open task".to_string()
+                                            } else {
+                                                format!("{open_count} open tasks")
+                                            }}
+                                        </span>
+                                        <label class="jds-switch">
+                                            <span class="jds-switch__label">"Learn facts"</span>
+                                            <input
+                                                type="checkbox"
+                                                role="switch"
+                                                aria-label=switch_label
+                                                data-learn-facts=sid.clone()
+                                                prop:checked=learn
+                                                disabled=move || busy_toggle.with(|s| s.contains(&toggle_sid_busy))
+                                                on:change=move |ev: ev::Event| {
+                                                    let checked = event_target_checked(&ev);
+                                                    on_toggle_facts.run((toggle_sid.clone(), checked));
                                                 }
-                                            }
-                                        >
-                                            {sname.clone()}
-                                        </a>
-                                        <span class="jds-rows__detail">
-                                            {[space.folder, machine_label]
-                                                .into_iter()
-                                                .flatten()
-                                                .collect::<Vec<_>>()
-                                                .join(" · ")}
-                                        </span>
-                                    </div>
-                                    <span class=format!("jds-indicator {coord_cls}")>
-                                        <span class="jds-indicator__dot" aria-hidden="true"></span>
-                                        {coord_label}
-                                    </span>
-                                    <span class="agents-spaces__count">
-                                        {if !reachable {
-                                            String::new()
-                                        } else if open_count == 0 {
-                                            "No open tasks".to_string()
-                                        } else if open_count == 1 {
-                                            "1 open task".to_string()
-                                        } else {
-                                            format!("{open_count} open tasks")
-                                        }}
-                                    </span>
-                                    <label class="jds-switch">
-                                        <span class="jds-switch__label">"Learn facts"</span>
-                                        <input
-                                            type="checkbox"
-                                            role="switch"
-                                            aria-label=switch_label
-                                            data-learn-facts=sid.clone()
-                                            prop:checked=learn
-                                            disabled=move || busy_toggle.with(|s| s.contains(&toggle_sid_busy))
-                                            on:change=move |ev: ev::Event| {
-                                                let checked = event_target_checked(&ev);
-                                                on_toggle_facts.run((toggle_sid.clone(), checked));
-                                            }
-                                        />
-                                        <span class="jds-switch__track">
-                                            <span class="jds-switch__thumb"></span>
-                                        </span>
-                                    </label>
-                                </li>
-                            }
-                        }).collect_view()}
+                                            />
+                                            <span class="jds-switch__track">
+                                                <span class="jds-switch__thumb"></span>
+                                            </span>
+                                        </label>
+                                    </li>
+                                }
+                            }).collect_view()}
                         </ul>
                     </section>
                 }.into_any()
             }}
 
             {move || {
-                let admin_effective = is_admin
-                    || link.get().is_some_and(|l| l.is_admin || l.can_link);
+                let admin_effective =
+                    is_admin || link.get().is_some_and(|l| l.is_admin || l.can_link);
                 let other_owner = link.get().is_some_and(|l| l.linked && !l.is_linked_account);
                 (admin_effective && !other_owner).then(|| view! {
                     <MoveFromHerdrCard
@@ -663,10 +873,17 @@ fn SpaceDetailView(
     overview: RwSignal<Option<AgentOverviewInfo>>,
     busy_accept: RwSignal<HashSet<String>>,
     on_accept: Callback<String>,
+    on_open_proof: Callback<String>,
+    on_refresh: Callback<()>,
 ) -> impl IntoView {
     let nav = use_context::<Navigate>();
     let open_chat = use_context::<OpenAgentChat>();
     let tab = RwSignal::new(SpaceTab::Tasks);
+    let new_task_modal = RwSignal::new(None::<OpenNewTaskState>);
+    let detail_modal = RwSignal::new(None::<OpenTaskDetailState>);
+    let send_back_target = RwSignal::new(None::<AgentTaskInfo>);
+    let can_view_dialogs =
+        Memo::new(move |_| link.get().is_some_and(|l| l.linked && l.is_linked_account));
     let sid_signal = StoredValue::new(space_id);
 
     view! {
@@ -753,9 +970,27 @@ fn SpaceDetailView(
 
                 let coord_btn_key = space.coordinator.clone();
                 let coord_btn_space = space.name.clone();
+                let space_id_for_new_task = space.id.clone();
                 let space_name_for_tabs = space.name.clone();
+                let space_name_for_new_task = space.name.clone();
+                let space_name_for_detail = space.name.clone();
                 let space_coord_for_chats = space.coordinator.clone();
+                let space_coord_for_new_task = space.coordinator.clone();
+                let space_coord_for_detail = space.coordinator.clone();
                 let reachable = ov.reachable;
+
+                let on_open_detail = Callback::new(move |tref: String| {
+                    send_back_target.set(None);
+                    detail_modal.set(Some(OpenTaskDetailState {
+                        task_ref: tref,
+                        space_name: space_name_for_detail.clone(),
+                        coordinator_key: space_coord_for_detail.clone(),
+                    }));
+                });
+                let on_open_send_back = Callback::new(move |task: AgentTaskInfo| {
+                    detail_modal.set(None);
+                    send_back_target.set(Some(task));
+                });
 
                 view! {
                     <div>
@@ -795,6 +1030,28 @@ fn SpaceDetailView(
                                         <Icon svg=icons::MESSAGE_SQUARE name="message-square" size=15 />
                                         "Chat with coordinator"
                                     </button>
+                                })}
+                                {(is_linked_owner && reachable).then(|| {
+                                    let sid = space_id_for_new_task.clone();
+                                    let sname = space_name_for_new_task.clone();
+                                    let coord = space_coord_for_new_task.clone();
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class="jds-btn jds-btn--primary"
+                                            data-action="open-new-task"
+                                            on:click=move |_| {
+                                                new_task_modal.set(Some(OpenNewTaskState {
+                                                    space_id: sid.clone(),
+                                                    space_name: sname.clone(),
+                                                    coordinator_key: coord.clone(),
+                                                }));
+                                            }
+                                        >
+                                            <Icon svg=icons::PLUS name="plus" size=15 />
+                                            "New task"
+                                        </button>
+                                    }
                                 })}
                             </div>
                         </header>
@@ -864,121 +1121,43 @@ fn SpaceDetailView(
                                     view! {
                                         <div id="agents-panel-tasks" role="tabpanel" aria-labelledby="agents-tab-tasks" class="jds-tabs__panel">
                                             <div class="agents-board" data-task-board="true">
-                                        {cols.into_iter().map(|(col_key, col_title)| {
-                                            let col_tasks: Vec<AgentTaskInfo> = space_tasks
-                                                .iter()
-                                                .filter(|t| board_column_for_status(&t.status) == col_key)
-                                                .cloned()
-                                                .collect();
-                                            let count = col_tasks.len();
-                                            let sname_col = sname_board.clone();
-                                            view! {
-                                                <section class="agents-board__col" class:agents-board__col--empty=count==0 data-board-col=col_key>
-                                                    <h2 class="agents-board__col-title">
-                                                        {col_title}
-                                                        <span class="agents-board__count">{count}</span>
-                                                    </h2>
-                                                    {if col_tasks.is_empty() {
-                                                        view! { <p class="agents-board__empty">"None"</p> }.into_any()
-                                                    } else {
-                                                        view! {
-                                                            <div class="agents-board__cards">
-                                                                {col_tasks.into_iter().map(|task| {
-                                                                    let (dot_cls, status_label) = task_status_meta(&task.status);
-                                                                    let show_accept = can_accept_task(&task.status, is_linked_owner);
-                                                                    let tref = task.reference.clone();
-                                                                    let tref_accept = tref.clone();
-                                                                    let tref_busy = tref.clone();
-                                                                    let tchat = task.chat.clone();
-                                                                    let sname_card = sname_col.clone();
-                                                                    let tref_chat = tref.clone();
-                                                                    let line = if task.status == "needs" {
-                                                                        task.needs.clone().or(task.status_line.clone())
-                                                                    } else {
-                                                                        task.status_line.clone()
-                                                                    };
-                                                                    view! {
-                                                                        <article
-                                                                            class="agents-tcard"
-                                                                            data-task-ref=tref.clone()
-                                                                            data-task-status=task.status.clone()
-                                                                        >
-                                                                            <div class="agents-tcard__top">
-                                                                                <span class="agents-tcard__ref">{tref.clone()}</span>
-                                                                                <span class=format!("jds-indicator {dot_cls}")>
-                                                                                    <span class="jds-indicator__dot" aria-hidden="true"></span>
-                                                                                    {status_label}
-                                                                                </span>
-                                                                            </div>
-                                                                            <p class="agents-tcard__title">{task.title.clone()}</p>
-                                                                            {line.map(|l| view! {
-                                                                                <p class="agents-tcard__line">{l}</p>
-                                                                            })}
-                                                                            {task.progress.map(|pct| {
-                                                                                let clamped = pct.min(100);
-                                                                                let width = format!("{clamped}%");
-                                                                                let aria = format!("{clamped}% done");
-                                                                                view! {
-                                                                                    <div class="jds-progress" role="img" aria-label=aria>
-                                                                                        <div class="jds-progress__fill" style:width=width></div>
-                                                                                    </div>
-                                                                                }
-                                                                            })}
-                                                                            {task.summary.clone().map(|s| view! {
-                                                                                <p class="agents-tcard__summary">{s}</p>
-                                                                            })}
-                                                                            {(show_accept || tchat.is_some()).then(|| view! {
-                                                                                <div class="agents-tcard__actions">
-                                                                                    {show_accept.then(|| {
-                                                                                        let accept_ref = tref_accept.clone();
-                                                                                        let busy_ref = tref_busy.clone();
-                                                                                        view! {
-                                                                                            <button
-                                                                                                type="button"
-                                                                                                class="jds-btn jds-btn--primary jds-btn--sm"
-                                                                                                data-action="accept-task"
-                                                                                                data-task-ref=accept_ref.clone()
-                                                                                                disabled=move || busy_accept.with(|s| s.contains(&busy_ref))
-                                                                                                on:click=move |_| on_accept.run(accept_ref.clone())
-                                                                                            >
-                                                                                                "Accept"
-                                                                                            </button>
-                                                                                        }
-                                                                                    })}
-                                                                                    {tchat.clone().map(|ckey| {
-                                                                                        let open_ref = tref_chat.clone();
-                                                                                        let open_space = sname_card.clone();
-                                                                                        view! {
-                                                                                            <button
-                                                                                                type="button"
-                                                                                                class="jds-btn jds-btn--secondary jds-btn--sm"
-                                                                                                data-action="open-task-chat"
-                                                                                                on:click=move |_| {
-                                                                                                    if let Some(opener) = open_chat {
-                                                                                                        opener.0.run(ActiveAgentChat {
-                                                                                                            key: ckey.clone(),
-                                                                                                            title: open_ref.clone(),
-                                                                                                            space_name: open_space.clone(),
-                                                                                                            is_coordinator: false,
-                                                                                                        });
-                                                                                                    }
-                                                                                                }
-                                                                                            >
-                                                                                                "Open chat"
-                                                                                            </button>
-                                                                                        }
-                                                                                    })}
-                                                                                </div>
-                                                                            })}
-                                                                        </article>
-                                                                    }
-                                                                }).collect_view()}
-                                                            </div>
-                                                        }.into_any()
-                                                    }}
-                                                </section>
-                                            }
-                                            }).collect_view()}
+                                                {cols.into_iter().map(|(col_key, col_title)| {
+                                                    let col_tasks: Vec<AgentTaskInfo> = space_tasks
+                                                        .iter()
+                                                        .filter(|t| board_column_for_status(&t.status) == col_key)
+                                                        .cloned()
+                                                        .collect();
+                                                    let count = col_tasks.len();
+                                                    let sname_col = sname_board.clone();
+                                                    view! {
+                                                        <section class="agents-board__col" class:agents-board__col--empty=count==0 data-board-col=col_key>
+                                                            <h2 class="agents-board__col-title">
+                                                                {col_title}
+                                                                <span class="agents-board__count">{count}</span>
+                                                            </h2>
+                                                            {if col_tasks.is_empty() {
+                                                                view! { <p class="agents-board__empty">"None"</p> }.into_any()
+                                                            } else {
+                                                                view! {
+                                                                    <div class="agents-board__cards">
+                                                                        {col_tasks.into_iter().map(|task| view! {
+                                                                            <AgentBoardCard
+                                                                                task=task
+                                                                                space_name=sname_col.clone()
+                                                                                is_linked_owner=is_linked_owner
+                                                                                busy_accept=busy_accept
+                                                                                on_accept=on_accept
+                                                                                on_open_detail=on_open_detail
+                                                                                on_open_send_back=on_open_send_back
+                                                                                on_open_proof=on_open_proof
+                                                                            />
+                                                                        }).collect_view()}
+                                                                    </div>
+                                                                }.into_any()
+                                                            }}
+                                                        </section>
+                                                    }
+                                                }).collect_view()}
                                             </div>
                                         </div>
                                     }.into_any()
@@ -1003,66 +1182,66 @@ fn SpaceDetailView(
                                     view! {
                                         <div id="agents-panel-chats" role="tabpanel" aria-labelledby="agents-tab-chats" class="jds-tabs__panel">
                                             <ul class="jds-rows jds-rows--inline" data-space-chats="true">
-                                        {coord_key.map(|ckey| {
-                                            let sname = sname_chats.clone();
-                                            view! {
-                                                <li>
-                                                    <div class="jds-rows__main">
-                                                        <span class="jds-rows__title">"Coordinator"</span>
-                                                        <span class="jds-rows__detail">{coord_label}</span>
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        class="jds-btn jds-btn--secondary jds-btn--sm"
-                                                        on:click=move |_| {
-                                                            if let Some(opener) = open_chat {
-                                                                opener.0.run(ActiveAgentChat {
-                                                                    key: ckey.clone(),
-                                                                    title: "Coordinator".to_string(),
-                                                                    space_name: sname.clone(),
-                                                                    is_coordinator: true,
-                                                                });
-                                                            }
-                                                        }
-                                                    >
-                                                        "Open chat"
-                                                    </button>
-                                                </li>
-                                            }
-                                        })}
-                                        {chat_tasks.into_iter().map(|t| {
-                                            let ckey = t.chat.clone().unwrap_or_default();
-                                            let (dot_cls, status_label) = task_status_meta(&t.status);
-                                            let tref = t.reference.clone();
-                                            let sname = sname_chats.clone();
-                                            view! {
-                                                <li>
-                                                    <div class="jds-rows__main">
-                                                        <span class="jds-rows__title">{format!("{} · {}", t.reference, t.title)}</span>
-                                                        <span class=format!("jds-indicator {dot_cls}")>
-                                                            <span class="jds-indicator__dot" aria-hidden="true"></span>
-                                                            {status_label}
-                                                        </span>
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        class="jds-btn jds-btn--secondary jds-btn--sm"
-                                                        on:click=move |_| {
-                                                            if let Some(opener) = open_chat {
-                                                                opener.0.run(ActiveAgentChat {
-                                                                    key: ckey.clone(),
-                                                                    title: tref.clone(),
-                                                                    space_name: sname.clone(),
-                                                                    is_coordinator: false,
-                                                                });
-                                                            }
-                                                        }
-                                                    >
-                                                        "Open chat"
-                                                    </button>
-                                                </li>
-                                            }
-                                            }).collect_view()}
+                                                {coord_key.map(|ckey| {
+                                                    let sname = sname_chats.clone();
+                                                    view! {
+                                                        <li>
+                                                            <div class="jds-rows__main">
+                                                                <span class="jds-rows__title">"Coordinator"</span>
+                                                                <span class="jds-rows__detail">{coord_label}</span>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                class="jds-btn jds-btn--secondary jds-btn--sm"
+                                                                on:click=move |_| {
+                                                                    if let Some(opener) = open_chat {
+                                                                        opener.0.run(ActiveAgentChat {
+                                                                            key: ckey.clone(),
+                                                                            title: "Coordinator".to_string(),
+                                                                            space_name: sname.clone(),
+                                                                            is_coordinator: true,
+                                                                        });
+                                                                    }
+                                                                }
+                                                            >
+                                                                "Open chat"
+                                                            </button>
+                                                        </li>
+                                                    }
+                                                })}
+                                                {chat_tasks.into_iter().map(|t| {
+                                                    let ckey = t.chat.clone().unwrap_or_default();
+                                                    let (dot_cls, status_label) = task_status_meta(&t.status);
+                                                    let tref = t.reference.clone();
+                                                    let sname = sname_chats.clone();
+                                                    view! {
+                                                        <li>
+                                                            <div class="jds-rows__main">
+                                                                <span class="jds-rows__title">{format!("{} · {}", t.reference, t.title)}</span>
+                                                                <span class=format!("jds-indicator {dot_cls}")>
+                                                                    <span class="jds-indicator__dot" aria-hidden="true"></span>
+                                                                    {status_label}
+                                                                </span>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                class="jds-btn jds-btn--secondary jds-btn--sm"
+                                                                on:click=move |_| {
+                                                                    if let Some(opener) = open_chat {
+                                                                        opener.0.run(ActiveAgentChat {
+                                                                            key: ckey.clone(),
+                                                                            title: tref.clone(),
+                                                                            space_name: sname.clone(),
+                                                                            is_coordinator: false,
+                                                                        });
+                                                                    }
+                                                                }
+                                                            >
+                                                                "Open chat"
+                                                            </button>
+                                                        </li>
+                                                    }
+                                                }).collect_view()}
                                             </ul>
                                         </div>
                                     }.into_any()
@@ -1082,10 +1261,26 @@ fn SpaceDetailView(
                                             <ul class="jds-rows jds-rows--inline" data-space-artifacts="true">
                                                 {space_artifacts.iter().map(|art| {
                                                     let when = format_timestamp(art.at);
+                                                    let href = artifact_page_path(&art.space, &art.id, None);
+                                                    let to = href.clone();
                                                     view! {
                                                         <li data-artifact-id=art.id.clone()>
                                                             <div class="jds-rows__main">
-                                                                <span class="jds-rows__title">{art.title.clone()}</span>
+                                                                <a
+                                                                    class="jds-rows__title agents-space-row__title"
+                                                                    href=href
+                                                                    on:click=move |ev: ev::MouseEvent| {
+                                                                        if ev.ctrl_key() || ev.meta_key() || ev.shift_key() {
+                                                                            return;
+                                                                        }
+                                                                        ev.prevent_default();
+                                                                        if let Some(n) = nav {
+                                                                            n.0.run(to.clone());
+                                                                        }
+                                                                    }
+                                                                >
+                                                                    {art.title.clone()}
+                                                                </a>
                                                                 <span class="jds-rows__detail">
                                                                     {match (art.by.is_empty(), when) {
                                                                         (false, Some(ts)) => format!("{} · {}", art.by, ts),
@@ -1106,6 +1301,70 @@ fn SpaceDetailView(
                         </div>
                     </div>
                 }.into_any()
+            }}
+
+            {move || {
+                if !can_view_dialogs.get() {
+                    return None;
+                }
+                new_task_modal.get().map(|st| view! {
+                    <NewTaskDialog
+                        space_id=st.space_id
+                        space_name=st.space_name
+                        coordinator_key=st.coordinator_key
+                        on_close=Callback::new(move |_| new_task_modal.set(None))
+                        on_created=Callback::new(move |_| {
+                            new_task_modal.set(None);
+                            on_refresh.run(());
+                        })
+                        on_refresh=on_refresh
+                    />
+                })
+            }}
+
+            {move || {
+                let is_owner = can_view_dialogs.get();
+                if !is_owner {
+                    return None;
+                }
+                detail_modal.get().map(|st| {
+                    let lookup_ref = st.task_ref.clone();
+                    let live_task = Signal::derive(move || {
+                        overview.get().and_then(|ov| {
+                            ov.tasks.into_iter().find(|t| t.reference == lookup_ref)
+                        })
+                    });
+                    view! {
+                        <TaskDetailDialog
+                            task_ref=st.task_ref
+                            space_name=st.space_name
+                            coordinator_key=st.coordinator_key
+                            is_linked_owner=is_owner
+                            overview_task=live_task
+                            busy_accept=busy_accept
+                            on_accept=on_accept
+                            on_close=Callback::new(move |_| detail_modal.set(None))
+                            on_refresh=on_refresh
+                        />
+                    }
+                })
+            }}
+
+            {move || {
+                if !can_view_dialogs.get() {
+                    return None;
+                }
+                send_back_target.get().map(|task| view! {
+                    <SendBackDialog
+                        task=task
+                        on_close=Callback::new(move |_| send_back_target.set(None))
+                        on_sent_back=Callback::new(move |_| {
+                            send_back_target.set(None);
+                            on_refresh.run(());
+                        })
+                        on_refresh=on_refresh
+                    />
+                })
             }}
         </div>
     }
@@ -1222,9 +1481,11 @@ mod tests {
     }
 
     #[test]
-    fn accept_is_only_offered_for_ready_tasks_to_linked_owner() {
+    fn accept_and_send_back_are_only_offered_for_ready_tasks_to_linked_owner() {
         assert!(can_accept_task("ready", true));
+        assert!(can_send_back_task("ready", true));
         assert!(!can_accept_task("ready", false));
+        assert!(!can_send_back_task("ready", false));
         for status in [
             "working", "needs", "merging", "todo", "queued", "hold", "done",
         ] {
@@ -1232,7 +1493,20 @@ mod tests {
                 !can_accept_task(status, true),
                 "unexpected accept for {status}"
             );
+            assert!(
+                !can_send_back_task(status, true),
+                "unexpected send_back for {status}"
+            );
         }
+    }
+
+    #[test]
+    fn ask_to_start_requires_todo_linked_owner_and_coordinator() {
+        assert!(can_ask_to_start_task("todo", true, true));
+        assert!(!can_ask_to_start_task("todo", false, true));
+        assert!(!can_ask_to_start_task("todo", true, false));
+        assert!(!can_ask_to_start_task("working", true, true));
+        assert_eq!(ask_to_start_sentence("GP-18"), "Start task GP-18.");
     }
 
     #[test]
