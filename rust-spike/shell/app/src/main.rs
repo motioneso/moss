@@ -34,6 +34,7 @@ mod agents_backend;
 mod agents_chat_routes;
 mod agents_events_routes;
 mod agents_routes;
+mod agents_task_routes;
 mod ai_settings;
 mod app_actions;
 mod backup_restore;
