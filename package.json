@@ -447,6 +447,7 @@
     "test:rust-agents-p5": "tsx rust-spike/shell/tools/agents-p5-gate.ts",
     "test:rust-agents-p7": "tsx rust-spike/shell/tools/agents-p7-gate.ts",
     "test:rust-agents-p5-live": "tsx rust-spike/shell/tools/agents-p5-live.ts",
+    "test:rust-agents-asks-live": "tsx rust-spike/shell/tools/agents-asks-live.ts",
     "test:rust-agents-p6": "tsx rust-spike/shell/tools/agents-p6-gate.ts",
     "test:rust-agents-p6-live": "tsx rust-spike/shell/tools/agents-p6-live.ts",
     "test:rust-agents-artifact-live": "tsx rust-spike/shell/tools/agents-artifact-live.ts",

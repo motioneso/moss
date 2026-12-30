@@ -32,6 +32,8 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/api/agents/artifacts/{id}/versions/{v}/files/{name}", get(agents_artifact_routes::get_artifact_file))
         .route("/api/agents/artifacts/{id}/versions/{v}/reply", post(agents_artifact_routes::post_artifact_reply))
         .route("/api/agents/threads/{id}/messages", get(agents_routes::get_thread_messages))
+        .route("/api/agents/asks", get(agents_asks_routes::get_asks))
+        .route("/api/agents/asks/{id}/answer", post(agents_asks_routes::post_ask_answer))
         .route("/api/agents/import", get(agents_routes::get_import).post(agents_routes::post_import))
         .route("/api/agents/import/exports", get(agents_routes::get_import_exports))
         .route("/api/agents/import/pause", post(agents_routes::post_import_pause))

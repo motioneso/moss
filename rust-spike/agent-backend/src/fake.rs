@@ -32,6 +32,7 @@ struct State {
     task_evidence: HashMap<String, TaskEvidence>,
     asks: Vec<Ask>,
     answered_asks: Vec<(String, AskAnswer)>,
+    unchecked_answers: bool,
     recipes: HashMap<(String, u32), Recipe>,
     artifact_files: HashMap<(String, u32, String), Vec<u8>>,
     artifact_replies: Vec<(String, u32, String, Option<String>)>,
@@ -78,6 +79,7 @@ impl FakeBackend {
                 task_evidence: HashMap::new(),
                 asks: vec![],
                 answered_asks: vec![],
+                unchecked_answers: false,
                 recipes: HashMap::new(),
                 artifact_files: HashMap::new(),
                 artifact_replies: vec![],
@@ -135,6 +137,11 @@ impl FakeBackend {
             .unwrap()
             .task_evidence
             .insert(task.into(), evidence);
+    }
+
+    /// Takes every answer unchecked, so a caller's own checks can be tested.
+    pub fn accept_any_answer(&self) {
+        self.state.lock().unwrap().unchecked_answers = true;
     }
 
     pub fn set_asks(&self, asks: Vec<Ask>) {
@@ -623,6 +630,11 @@ impl AgentBackend for FakeBackend {
         self.check(owner)?;
         let mut st = self.state.lock().unwrap();
         Self::take_injected_error(&mut st)?;
+        if st.unchecked_answers {
+            st.asks.retain(|a| a.id != ask);
+            st.answered_asks.push((ask.to_string(), answer));
+            return Ok(());
+        }
         let pos = st
             .asks
             .iter()

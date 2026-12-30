@@ -1,6 +1,7 @@
 // Native view tests nest deeper than the compiler's default allows.
 #![recursion_limit = "1024"]
 
+mod agent_asks;
 mod agent_chat;
 mod agent_signin;
 mod agents_artifact;

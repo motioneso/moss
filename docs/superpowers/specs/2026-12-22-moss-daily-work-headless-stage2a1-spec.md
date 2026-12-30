@@ -221,9 +221,9 @@ Every version 1 method and contract test stays as it is.
 | ---------------- | --------------------------------------------------------------------------------------------------------------- |
 | `NewTask`        | `title: String`, `brief: String`                                                                                |
 | `SendOptions`    | `hold: bool`, wait for the current turn to end                                                                  |
-| `Ask`            | `id`, `chat: ChatKey`, `task: Option<String>`, `at`, `kind: AskKind`, `text`, `questions`                       |
+| `Ask`            | `id`, `chat: ChatKey`, `task: Option<String>`, `at`, `kind: AskKind`, `text`, `questions`, `cut`, `window_only` |
 | `AskKind`        | `Permission`, `Question`, `Plan`, or `Secret`                                                                   |
-| `AskQuestion`    | `text`, `choices`, `many: bool`                                                                                 |
+| `AskQuestion`    | `text`, `choices`, `notes`, `many: bool`                                                                        |
 | `AskAnswer`      | `Allow`, `Deny`, `ApprovePlan`, `KeepPlanning(String)`, or `Answers(Vec<QuestionAnswer>)` with one per question |
 | `QuestionAnswer` | `Picked(Vec<usize>)` as positions in the offered choices, or `Typed(String)`                                    |
 | `TaskDetail`     | `task: Task`, `brief`, `held: bool`, `notes: Vec<TaskNote>` with time, author, and text                         |
@@ -248,6 +248,8 @@ The adapter maps answers to the service's `answer` fields (**stated**):
 
 The service reads `choice: 1` on a one-question card as the second option (**stated**). The adapter
 therefore refuses an answer whose type doesn't fit the request's `AskKind`, before anything is sent.
+The service approves whatever choice sits first, so the adapter also refuses `Allow`, `Deny`, and
+`ApprovePlan` when the offered choices are not in the expected order.
 
 The service's evidence reply also holds folder paths and agent command lines (**stated**). The seam
 drops them. The proof's version comes from the overview's artifact list.
@@ -334,6 +336,20 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
   (**stated**).
 - The service marks a request it cut short only with a sentence in the request's text (**stated**). It
   refuses **Approve** on that request, and the card then says to use the Herdr window. **Reject** works.
+- The service shortens a long search pattern or web search in a request's title without marking it
+  cut, so Moss can approve one it did not show whole (**read in code**).
+- A file edit card does not say whether the edit replaces every match (**read in code**).
+- Answer buttons turn off for 0.7 seconds after the chat or its cards change, when a card gains or
+  loses a line, and when the window comes back. A click already on its way then cannot answer a card that just moved under the pointer.
+- **Approve** and **Send answer** stay off until the request's opening lines have been on screen, in a
+  visible window that has focus, after the chat has held still. Lines covered by the Conversations
+  list or anything else drawn over the chat do not count. While the window is in use and a
+  card's start is off screen, the card says to scroll up and read it. **Reject** and **Keep planning**
+  do not wait for this.
+- The first request shows from its first line, and so does a later one that arrives while the reader
+  is at the end. A card that moves up into an answered card's place is brought back to its first line
+  if that line is above the view. While a card is showing, the chat follows new messages only for a
+  reader who is already at the end.
 - The service cuts a note or typed answer at 4,000 characters with no warning (**stated**). Moss
   refuses a longer one and keeps the text in the box.
 - A request already answered elsewhere disappears, and a late click gets a plain "Already answered."
