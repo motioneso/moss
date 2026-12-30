@@ -1192,6 +1192,69 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_record_cannot_open_other_folders() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap().join("data");
+        let program = dir.path().join("tool/bin/goose");
+        for folder in ["accounts/bob", "programs/goose", "../tool/bin"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        std::fs::write(&program, "").unwrap();
+        let r = runner(&root);
+        let check = |readable: PathBuf| {
+            let mut record = crate::launch::built_in("goose").unwrap();
+            record.readable = vec![readable];
+            r.check_readable(
+                &root,
+                &AccountSetup {
+                    kind: AgentKind::Acp,
+                    record: Some(record),
+                    program: program.clone(),
+                    ..setup(dir.path())
+                },
+            )
+        };
+
+        assert!(check(root.join("programs/goose")).is_ok());
+
+        let person = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
+        for folder in [root.join("accounts/bob"), root.clone(), person.into()] {
+            assert!(
+                matches!(check(folder.clone()), Err(RunnerError::ReadableExposes)),
+                "{folder:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_agent_asks_before_a_tool_a_tested_agent_runs_freely() {
+        for (untested, expected) in [(false, Answer::Allow), (true, Answer::Deny)] {
+            let asked: Slot = Arc::new(Mutex::new(Some(Arc::new(|_| {
+                Box::pin(async { Ok(Answer::Deny) }) as ApprovalFuture
+            }))));
+            let names = untested.then(|| Arc::new(Vec::new) as MossNames);
+            let approve = approver(
+                "/srv/work".into(),
+                "/home/p".into(),
+                asked,
+                "goose".into(),
+                names,
+            );
+            let ask = PermissionAsk {
+                tool_name: Some("Read".into()),
+                tool_call_id: "t1".into(),
+                title: "Read".into(),
+                raw_input: serde_json::json!({"file_path": "/srv/work/a.txt"}),
+                paths: vec!["/srv/work/a.txt".into()],
+                kind: None,
+                deletes: false,
+            };
+            assert_eq!(approve(ask).await, expected, "untested: {untested}");
+        }
+    }
+
     #[tokio::test]
     async fn reading_inside_the_agent_home_is_refused_not_asked() {
         let asked: Slot = Arc::new(Mutex::new(Some(Arc::new(|_| {

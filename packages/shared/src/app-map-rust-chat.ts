@@ -30,7 +30,7 @@ export const RUST_CHAT_FEATURES: readonly (AppMapItem & {
     id: "rust-chat-unknown-tool",
     runtime: "rust",
     description:
-      "When an agent wants to use a tool Moss does not know, chat shows a card titled with the agent's name, 'wants to use a tool Moss doesn't know', listing the tool, its type and the file, command or details it was given. The buttons are Allow once and Don't allow. The answer covers that one call only, such cards are never grouped, and auto-approve does not skip them. For an agent Moss has not tested yet, every tool other than Moss's own asks this way. A tool that names a protected folder is refused without a card."
+      "When an agent wants to use a tool Moss does not know, chat shows a card titled with the agent's name, 'wants to use a tool Moss doesn't know', listing the tool, its type and the file, command or details it was given. The buttons are Allow once and Don't allow. The answer covers that one call only, and such cards are never grouped. For an agent Moss has not tested yet, every tool other than Moss's own asks this way. A tool that names a protected folder is refused without a card."
   },
   {
     moduleId: "core",
