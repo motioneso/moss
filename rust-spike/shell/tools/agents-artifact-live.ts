@@ -90,7 +90,8 @@ writeFileSync(
   { mode: 0o755 }
 );
 
-// The real herdr-task refuses `hc` calls under a scratch HOME, so Accept edits the scratch store.
+// The real herdr-task refuses `hc` calls under a scratch HOME, so Accept edits the scratch store
+// and the proof lookup reads it with `--snapshot`, which asks no agents.
 writeFileSync(
   join(scratchLocalBin, "herdr-task"),
   `#!/usr/bin/env python3
@@ -115,6 +116,9 @@ if args and args[0] == "accept":
                 sys.exit(0)
     print(json.dumps({"error": f"task {ref} is not ready"}))
     sys.exit(1)
+
+if "show" in args and "--evidence" in args:
+    args.append("--snapshot")
 
 os.execv("${realHome}/.local/bin/herdr-task", ["herdr-task"] + args)
 `,
@@ -513,30 +517,39 @@ try {
         writeFileSync(full, JSON.stringify(store, null, 2));
       }
     }
-    const taskState = () => {
-      const listed = JSON.parse(
-        execFileSync("herdr-task", ["list", "--json", "--all", "--folder", scratchSpaceDir], {
-          env,
-          encoding: "utf8"
+    const taskState = () =>
+      readdirSync(tasksDir)
+        .filter((f) => f.endsWith(".json"))
+        .flatMap((file) => {
+          const store = JSON.parse(readFileSync(join(tasksDir, file), "utf8")) as {
+            prefix?: string;
+            tasks?: Array<{ id: number | string; state?: string }>;
+          };
+          return (store.tasks ?? []).map((t) => ({
+            ref: store.prefix ? `${store.prefix}-${t.id}` : String(t.id),
+            state: t.state
+          }));
         })
-      );
-      const groups = (Array.isArray(listed) ? listed : [listed]) as Array<{
-        tasks?: Array<{ ref?: string; id?: number | string; state?: string }>;
-      }>;
-      const found = groups
-        .flatMap((g) => g.tasks ?? [])
-        .find((t) => t.ref === taskRef || taskRef.endsWith(`-${t.id}`));
-      return found?.state ?? "";
-    };
+        .find((t) => t.ref === taskRef)?.state ?? "";
 
     // 6. Proof button -> the proof, with its pictures.
     const proofButton = page.locator(
       `button[data-action="open-proof"][data-task-ref="${taskRef}"]`
     );
     await proofButton.waitFor({ timeout: 30_000 });
+    // The artifact list trails a publish by a few seconds.
+    await page.locator('button[data-tab="artifacts"] .jds-tabs__count', { hasText: "2" }).waitFor();
     await page.screenshot({ path: join(shots, "1-board-proof-button.png") });
     await proofButton.click();
-    await page.waitForSelector(`[data-artifact-view="${proofId}"]`, { timeout: 30_000 });
+    await page
+      .waitForSelector(`[data-artifact-view="${proofId}"]`, { timeout: 30_000 })
+      .catch(async (error: unknown) => {
+        await page.screenshot({ path: join(shots, "failed.png"), fullPage: true });
+        console.error("at", page.url(), await page.locator("body").innerText());
+        const found = await admin.get(`/api/agents/tasks/${taskRef}/evidence`);
+        console.error("evidence", found.status(), await found.text());
+        throw error;
+      });
     await picturesDrawn(page);
     const proofUrl = new URL(page.url());
     assert.equal(proofUrl.pathname, `/agents/space/${spaceId}/artifacts/${proofId}`);
@@ -587,7 +600,7 @@ try {
       dotDot: (await admin.get(files(proofId, "..%2Frecipe.json"))).status(),
       encodedDotDot: (await admin.get(files(proofId, "%2E%2E%2Fboard.png"))).status(),
       realPicture: (await admin.get(files(proofId, "board.png"))).status(),
-      otherAccountPage: (await other.get(`/api/agents/artifacts/${proofId}`)).status(),
+      otherAccountRecipe: (await other.get(`/api/agents/artifacts/${proofId}/versions/1`)).status(),
       otherAccountPicture: (await other.get(files(proofId, "board.png"))).status()
     };
     assert.deepEqual(statuses, {
@@ -595,7 +608,7 @@ try {
       dotDot: 400,
       encodedDotDot: 400,
       realPicture: 200,
-      otherAccountPage: 403,
+      otherAccountRecipe: 403,
       otherAccountPicture: 403
     });
 
@@ -605,7 +618,7 @@ try {
     await page.waitForSelector(`[data-artifact-view="${proofId}"]`, { timeout: 30_000 });
     assert.equal(taskState(), "ready");
     await accept.click();
-    await until("herdr to show the task done", () => taskState() === "done");
+    await until("the task store to show done", () => taskState() === "done");
     await accept.waitFor({ state: "detached" });
     await page.screenshot({ path: join(shots, "7-proof-after-accept.png") });
 

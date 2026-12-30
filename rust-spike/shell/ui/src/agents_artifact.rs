@@ -215,6 +215,22 @@ pub struct Evidence {
     pub proof: Option<ProofRef>,
 }
 
+/// Where the board's Proof button goes, or what it says when it can't go there.
+///
+/// A proof with no version is named by its task but not yet in the artifact list.
+pub fn proof_destination(task_ref: &str, evidence: Evidence) -> Result<String, String> {
+    match evidence.proof {
+        Some(proof) if proof.version.is_some() => {
+            let space = proof.space.unwrap_or_default();
+            Ok(artifact_page_path(&space, &proof.id, Some(task_ref)))
+        }
+        Some(_) => Err(format!(
+            "The proof for {task_ref} can't be opened yet. Try again in a moment."
+        )),
+        None => Err(format!("{task_ref} has no proof.")),
+    }
+}
+
 /// Extracts the space and artifact ids from `/agents/space/<space>/artifacts/<id>`.
 pub fn parse_artifact_path(path: &str) -> Option<(String, String)> {
     let rest = path.strip_prefix("/agents/space/")?;
@@ -376,7 +392,7 @@ fn send_reply(ctx: &RecipeCtx, block: Option<String>, text: String, state: RwSig
 fn reply_status(state: RwSignal<ReplyState>) -> impl IntoView {
     move || match state.get() {
         ReplyState::Sent => view! {
-            <p class="jds-hint" role="status">"· Sent"</p>
+            <p class="jds-hint" role="status">"Sent"</p>
         }
         .into_any(),
         ReplyState::Unknown(msg) | ReplyState::Failed(msg) => view! {
@@ -1226,6 +1242,25 @@ mod tests {
             };
             render_blocks(blocks, &ctx).to_html()
         })
+    }
+
+    #[test]
+    fn proof_button_tells_an_unlisted_proof_from_a_missing_one() {
+        let at = |body: serde_json::Value| {
+            proof_destination("AL-2", serde_json::from_value(body).unwrap())
+        };
+        assert_eq!(
+            at(serde_json::json!({ "proof": { "id": "p", "space": "alpha", "version": 1 } })),
+            Ok("/agents/space/alpha/artifacts/p?task=AL-2".to_string())
+        );
+        assert_eq!(
+            at(serde_json::json!({ "proof": { "id": "p", "version": null } })),
+            Err("The proof for AL-2 can't be opened yet. Try again in a moment.".to_string())
+        );
+        assert_eq!(
+            at(serde_json::json!({ "proof": null })),
+            Err("AL-2 has no proof.".to_string())
+        );
     }
 
     #[test]

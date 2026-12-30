@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::agents_artifact::{
-    artifact_page_path, fetch_evidence, parse_artifact_path, ArtifactViewer,
+    artifact_page_path, fetch_evidence, parse_artifact_path, proof_destination, ArtifactViewer,
 };
 use crate::agents_board_card::AgentBoardCard;
 use crate::agents_drawer::{task_status_meta, ActiveAgentChat};
@@ -616,19 +616,13 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
     let on_open_proof = Callback::new(move |task_ref: String| {
         action_error.set(None);
         spawn_local(async move {
-            match fetch_evidence(&task_ref).await {
-                Ok(evidence) => match evidence.proof {
-                    Some(proof) if proof.version.is_some() => {
-                        let space = proof.space.unwrap_or_default();
-                        let to = artifact_page_path(&space, &proof.id, Some(&task_ref));
-                        if let Some(n) = nav {
-                            n.0.run(to);
-                        }
+            let found = fetch_evidence(&task_ref).await;
+            match found.and_then(|evidence| proof_destination(&task_ref, evidence)) {
+                Ok(to) => {
+                    if let Some(n) = nav {
+                        n.0.run(to);
                     }
-                    _ => {
-                        let _ = action_error.try_set(Some(format!("{task_ref} has no proof.")));
-                    }
-                },
+                }
                 Err(msg) => {
                     let _ = action_error.try_set(Some(msg));
                 }
