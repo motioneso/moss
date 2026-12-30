@@ -708,7 +708,9 @@ pub fn unknown_tool_card(
     if let Some(command) = command {
         fields.push(field("Command", command));
     }
-    if let Some(deletes) = text_of(&input["deletes"]) {
+    let deletes = text_of(&input["deletes"]);
+    let all_deletes_shown = whole_text(&input["deletes"]).is_some();
+    if let Some(deletes) = deletes {
         fields.push(field("Deletes", &deletes));
     }
     // The person never answers without seeing the rest of what the tool was given.
@@ -718,20 +720,36 @@ pub fn unknown_tool_card(
     };
     let mut rest = input.clone();
     if let Some(object) = rest.as_object_mut() {
-        object.remove("deletes");
-        object.retain(|_, value| {
+        object.retain(|key, value| {
             let listed = value.as_str().is_some_and(|v| paths.iter().any(|p| p == v));
-            let repeated = command.is_some() && text_of(value).as_deref() == command;
-            !listed && !repeated
+            let repeated = command.is_some() && whole_text(value).as_deref() == command;
+            !(listed || repeated || key == "deletes" && all_deletes_shown)
         });
     }
-    if !rest.is_null() && rest != json!({}) {
-        fields.push(capped("Details", masked(&rest).to_string()));
+    // Each input has its own field, so a long one cannot push another off the card.
+    match masked(&rest) {
+        Value::Null => {}
+        Value::Object(map) => fields.extend(map.into_iter().map(|(key, value)| {
+            let shown = match value {
+                Value::String(text) => text,
+                other => other.to_string(),
+            };
+            capped("Details", format!("{key}: {shown}"))
+        })),
+        other => fields.push(capped("Details", other.to_string())),
     }
     (
         format!("{agent} wants to use a tool Moss doesn\u{2019}t know"),
         fields,
     )
+}
+
+/// The text of a value only when none of it is left out.
+fn whole_text(v: &Value) -> Option<String> {
+    match v {
+        Value::Array(items) if !items.iter().all(Value::is_string) => None,
+        _ => text_of(v),
+    }
 }
 
 /// Tool input with secrets masked value by value, because compact JSON reads as one word.
@@ -743,7 +761,8 @@ fn masked(v: &Value) -> Value {
         Value::Object(map) => map
             .iter()
             .map(|(key, value)| {
-                let probe = format!("{key}=");
+                // A colon keeps a long plain key from reading as a token.
+                let probe = format!("{key}:");
                 let value = if mask(&probe) == probe {
                     masked(value)
                 } else {

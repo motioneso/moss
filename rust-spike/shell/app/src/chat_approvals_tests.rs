@@ -635,6 +635,8 @@ fn an_unknown_tool_has_its_own_card_and_is_never_grouped() {
             "args": ["-rf", "plans"],
             "body": "sk-ant-oat01-AbCdEf0123456789xyz",
             "command": "rm",
+            "deletes": [{"id": 7}],
+            "destination_directory": "plans",
             "password": "hunter2",
             "path": "/srv/work/plan.md",
         }),
@@ -650,10 +652,11 @@ fn an_unknown_tool_has_its_own_card_and_is_never_grouped() {
             ("Tool", "Run"),
             ("File", "plan.md"),
             ("Command", "rm"),
-            (
-                "Details",
-                r#"{"args":["-rf","plans"],"body":"[hidden]","password":"[hidden]"}"#
-            )
+            ("Details", r#"args: ["-rf","plans"]"#),
+            ("Details", "body: [hidden]"),
+            ("Details", r#"deletes: [{"id":7}]"#),
+            ("Details", "destination_directory: plans"),
+            ("Details", "password: [hidden]")
         ]
     );
 

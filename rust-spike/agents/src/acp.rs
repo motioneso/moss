@@ -25,7 +25,7 @@ pub struct AcpSession {
     deletes: HashSet<String>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Announced {
     /// The real tool name. Titles are written by the model and never stand in for it.
     name: Option<String>,
@@ -198,8 +198,7 @@ impl AcpSession {
                         }
                         Some("tool_call") => {
                             let id = u["toolCallId"].as_str().unwrap_or_default().to_string();
-                            let call = self.announced.entry(id.clone()).or_default();
-                            call.take(u);
+                            let call = announce(&mut self.announced, &id, u);
                             let name = call.name.clone();
                             events(AgentEvent::ToolStarted {
                                 id,
@@ -256,14 +255,7 @@ impl AcpSession {
     async fn answer_permission(&mut self, id: Value, params: &Value) -> Result<(), AgentError> {
         let call = &params["toolCall"];
         let call_id = call["toolCallId"].as_str().unwrap_or_default().to_string();
-        let mut seen = Announced::default();
-        if let Some(before) = self.announced.get(&call_id) {
-            seen.name = before.name.clone();
-            seen.title = before.title.clone();
-            seen.kind = before.kind.clone();
-            seen.input = before.input.clone();
-            seen.paths = before.paths.clone();
-        }
+        let mut seen = recall(&self.announced, &call_id);
         // The ask's own fields are the latest word on the call.
         seen.take(call);
         let deletes = seen.kind.as_deref() == Some("delete") || self.deletes.contains(&call_id);
@@ -316,10 +308,30 @@ fn real_tool_name(call: &Value) -> Option<String> {
     None
 }
 
+/// A new call starts clean, so a reused id cannot inherit an earlier call's name.
+fn announce<'a>(
+    announced: &'a mut HashMap<String, Announced>,
+    id: &str,
+    call: &Value,
+) -> &'a Announced {
+    let entry = announced.entry(id.to_string()).or_default();
+    *entry = Announced::default();
+    entry.take(call);
+    entry
+}
+
+/// What was announced for a call. An ask without an id matches nothing.
+fn recall(announced: &HashMap<String, Announced>, id: &str) -> Announced {
+    match announced.get(id) {
+        Some(before) if !id.is_empty() => before.clone(),
+        _ => Announced::default(),
+    }
+}
+
 /// Least privilege: allow once, never a standing grant; reject once on deny.
 fn pick_option(options: &[Value], allow: bool) -> Option<String> {
     let wanted: &[&str] = if allow {
-        &["allow_once", "allow_always"]
+        &["allow_once"]
     } else {
         &["reject_once", "reject_always"]
     };
@@ -329,4 +341,29 @@ fn pick_option(options: &[Value], allow: bool) -> Option<String> {
             .find(|o| o["kind"] == *kind)
             .and_then(|o| o["optionId"].as_str().map(str::to_string))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowing_never_picks_a_standing_grant() {
+        let always = [
+            json!({"optionId": "a", "kind": "allow_always"}),
+            json!({"optionId": "r", "kind": "reject_always"}),
+        ];
+        assert_eq!(pick_option(&always, true), None);
+        assert_eq!(pick_option(&always, false), Some("r".into()));
+    }
+
+    #[test]
+    fn a_call_does_not_inherit_from_an_earlier_one() {
+        let mut announced = HashMap::new();
+        let named = json!({"_meta": {"toolName": "moss_tasks_list"}});
+        announce(&mut announced, "1", &named);
+        assert_eq!(announce(&mut announced, "1", &json!({})).name, None);
+        announce(&mut announced, "", &named);
+        assert_eq!(recall(&announced, "").name, None);
+    }
 }
