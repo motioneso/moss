@@ -30,6 +30,8 @@ const authSecretTables = [
 const authOwnerTable = ["users"] as const;
 
 const protectedTables = [
+  "ai_agent_users",
+  "ai_agents",
   "ai_assistant_action_requests",
   "ai_configured_models",
   "ai_provider_configs",
@@ -60,6 +62,10 @@ const protectedTablesWithWorkerDelete = new Set<string>([
 ]);
 
 const protectedTablesWithAppDelete = new Set<string>([
+  // Migration 0380: a person removes their own agent sign-in, and an administrator removes an
+  // agent. Both policies keep FORCE RLS.
+  "ai_agent_users",
+  "ai_agents",
   // #982/#869 D6: CLI model reconciliation hard-deletes concrete rows only. Migration 0163 keeps
   // FORCE RLS, requires an admin actor, and protects the `default` sentinel in policy + code.
   "ai_configured_models",
