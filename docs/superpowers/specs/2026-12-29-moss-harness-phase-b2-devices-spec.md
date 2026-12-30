@@ -335,12 +335,12 @@ If the probe fails for either action, that action moves to Phase E and its butto
 
 Each merge goes live, so the order must never lock the owner out. Phases 1 and 2 change nothing about who can write.
 
-| Phase | Ships                                                                                                 | Gate to move on                                                  |
-| ----- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| 1     | 0380, device cookie, `devices.rs`, sign-in and sign-up changes, device routes, server command         | Rows 1 to 9 below                                                |
-| 2     | Devices page under You, Everyone tab, notice, app map                                                 | Live: a second browser is approved, and the server command works |
-| 3     | 0381, the Talk layer, "always allow" check, unconfined-server check, Look only screens, activity list | Rows 10 to 17, and Gate B2 live                                  |
-| 4     | Delete: probe, seam, routes, dialogs                                                                  | Rows 18 to 20, and one live delete of each kind                  |
+| Phase | Ships                                                                                                                         | Gate to move on                                                  |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 1     | 0380, 0381, device cookie, `devices.rs`, sign-in and sign-up changes, device routes, server command                           | Rows 1 to 9 below                                                |
+| 2     | Devices page under You, Everyone tab, notice, app map                                                                         | Live: a second browser is approved, and the server command works |
+| 3     | The Talk layer, action rows for agent writes, "always allow" check, unconfined-server check, Look only screens, activity list | Rows 10 to 17, and Gate B2 live                                  |
+| 4     | Delete: probe, seam, routes, dialogs                                                                                          | Rows 18 to 20, and one live delete of each kind                  |
 
 **What the owner sees on the day phase 3 goes live:** a browser approved in phase 2 works as before. Any other browser shows Look only with **Ask to approve**. An owner who skipped phase 2 enters their password once, and that first browser is approved (§4.3).
 
