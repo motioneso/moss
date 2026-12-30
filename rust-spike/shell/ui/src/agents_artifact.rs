@@ -220,10 +220,14 @@ pub struct Evidence {
 /// A proof with no version is named by its task but not yet in the artifact list.
 pub fn proof_destination(task_ref: &str, evidence: Evidence) -> Result<String, String> {
     match evidence.proof {
-        Some(proof) if proof.version.is_some() => {
-            let space = proof.space.unwrap_or_default();
-            Ok(artifact_page_path(&space, &proof.id, Some(task_ref)))
-        }
+        Some(proof) if proof.version.is_some() => match proof.space.as_deref() {
+            Some(space) if !space.is_empty() => {
+                Ok(artifact_page_path(space, &proof.id, Some(task_ref)))
+            }
+            _ => Err(format!(
+                "The proof for {task_ref} is outside every open space, so it can't be opened here."
+            )),
+        },
         Some(_) => Err(format!(
             "The proof for {task_ref} can't be opened yet. Try again in a moment."
         )),
@@ -1028,7 +1032,7 @@ pub fn ArtifactViewer(
             ov.as_ref()?
                 .tasks
                 .iter()
-                .find(|t| t.reference == wanted && t.space == space_id.get_value())
+                .find(|t| t.reference == wanted)
                 .cloned()
         })
     });
@@ -1256,6 +1260,13 @@ mod tests {
         assert_eq!(
             at(serde_json::json!({ "proof": { "id": "p", "version": null } })),
             Err("The proof for AL-2 can't be opened yet. Try again in a moment.".to_string())
+        );
+        assert_eq!(
+            at(serde_json::json!({ "proof": { "id": "p", "space": "", "version": 1 } })),
+            Err(
+                "The proof for AL-2 is outside every open space, so it can't be opened here."
+                    .to_string()
+            )
         );
         assert_eq!(
             at(serde_json::json!({ "proof": null })),

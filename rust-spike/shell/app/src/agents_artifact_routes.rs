@@ -84,11 +84,12 @@ async fn find_artifact(
         .overview(&owner)
         .await
         .map_err(overview_error_reply)?;
-    let artifact = overview
-        .artifacts
-        .into_iter()
-        .find(|a| a.id == id && (1..=a.version).contains(&version))
-        .ok_or_else(|| err_reply(StatusCode::NOT_FOUND, "Artifact not found"))?;
+    // An id listed twice (two linked machines) names no one artifact, so it is refused.
+    let mut listed = overview.artifacts.into_iter().filter(|a| a.id == id);
+    let artifact = match (listed.next(), listed.next()) {
+        (Some(a), None) if (1..=a.version).contains(&version) => a,
+        _ => return Err(err_reply(StatusCode::NOT_FOUND, "Artifact not found")),
+    };
     Ok(ArtifactTarget {
         owner,
         backend,
@@ -587,7 +588,12 @@ mod tests {
                 done_at: None,
                 summary: None,
             }],
-            artifacts: vec![artifact(ID, 2), artifact("page-only", 1)],
+            artifacts: vec![
+                artifact(ID, 2),
+                artifact("page-only", 1),
+                artifact("twice", 1),
+                artifact("twice", 1),
+            ],
         };
         let fake = Arc::new(FakeBackend::new(OwnerId(owner), overview, vec![]));
         fake.set_recipe(
@@ -683,7 +689,7 @@ mod tests {
     #[tokio::test]
     async fn artifact_reads_stay_inside_the_live_overview() {
         let (env, access) = setup();
-        for (id, version) in [("unlisted", 1), (ID, 3), (ID, 0)] {
+        for (id, version) in [("unlisted", 1), (ID, 3), (ID, 0), ("twice", 1)] {
             let reply = handle_get_artifact_with(env.as_ref(), &access, id, version).await;
             assert_eq!(reply.status(), StatusCode::NOT_FOUND, "{id} v{version}");
         }
