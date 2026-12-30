@@ -212,11 +212,6 @@ impl Draft {
 /// can move a card under the pointer must not be answered by a click already on its way.
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(700);
 
-/// True when a chat with no cards gets its first.
-fn first_arrival(had: Option<bool>, has: bool) -> bool {
-    has && had != Some(true)
-}
-
 /// False from each change until [`SETTLE`] passes with no further one.
 fn settles(changed: impl Fn() + 'static) -> ReadSignal<bool> {
     let (settled, set_settled) = signal(false);
@@ -238,13 +233,6 @@ fn settles(changed: impl Fn() + 'static) -> ReadSignal<bool> {
     settled
 }
 
-/// Scrolls the open chat to its end, where the cards are.
-fn show_newest() {
-    if let Ok(Some(body)) = document().query_selector(".chatd__body") {
-        body.set_scroll_top(body.scroll_height());
-    }
-}
-
 /// The cards for one coordinator chat.
 #[component]
 pub fn AskList(
@@ -252,6 +240,8 @@ pub fn AskList(
     /// Changes whenever the messages above the cards do.
     #[prop(into)]
     thread: Signal<()>,
+    /// Reports the ids of the cards on screen, so the chat can decide where to scroll.
+    cards: RwSignal<Vec<String>>,
 ) -> impl IntoView {
     let feed = AsksFeed::watch();
     let gone = RwSignal::new(None::<String>);
@@ -271,13 +261,9 @@ pub fn AskList(
         shown.track();
         gone.track();
     });
-    // A first card must not arrive below the visible part of the chat.
-    Effect::new(move |had: Option<bool>| {
-        let has = shown.with(|ids| !ids.is_empty());
-        if first_arrival(had, has) {
-            request_animation_frame(show_newest);
-        }
-        has
+    Effect::new(move |_| cards.set(shown.get()));
+    on_cleanup(move || {
+        cards.try_set(Vec::new());
     });
     let in_terminal = move || {
         let key = coordinator.get();
@@ -511,14 +497,6 @@ fn question_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_first_card_scrolls_the_chat() {
-        assert!(first_arrival(None, true));
-        assert!(first_arrival(Some(false), true));
-        assert!(!first_arrival(Some(true), true));
-        assert!(!first_arrival(Some(true), false));
-    }
 
     #[test]
     fn direction_marks_are_spelled_out() {

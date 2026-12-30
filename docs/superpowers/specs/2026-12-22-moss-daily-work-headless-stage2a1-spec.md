@@ -341,6 +341,8 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
 - A file edit card does not say whether the edit replaces every match (**read in code**).
 - Answer buttons turn off for 0.7 seconds after the chat or its cards change. A click already on its
   way then cannot answer a card that just moved under the pointer.
+- A new request shows from its first line. While a card is showing, the chat follows new messages
+  only for a reader who is already at the end.
 - The service cuts a note or typed answer at 4,000 characters with no warning (**stated**). Moss
   refuses a longer one and keeps the text in the box.
 - A request already answered elsewhere disappears, and a late click gets a plain "Already answered."

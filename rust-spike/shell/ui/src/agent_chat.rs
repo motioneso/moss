@@ -106,6 +106,44 @@ async fn send_agent_message(key: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// How close to the end still counts as reading the end.
+const AT_END_PX: i32 = 24;
+
+#[derive(Debug, PartialEq)]
+enum Scroll {
+    End,
+    /// The named request card from its first line, or the end if the rest fits.
+    Card(String),
+    Stay,
+}
+
+/// Where the chat goes after its messages or cards change. `before` and `now` hold the ids
+/// of the cards on screen. A reader away from the end of a chat with cards is left there.
+fn scroll_after(before: &[String], now: &[String], at_end: bool) -> Scroll {
+    match now.iter().find(|id| !before.contains(id)) {
+        Some(new) if before.is_empty() || at_end => Scroll::Card(new.clone()),
+        Some(_) => Scroll::Stay,
+        None if before != now => Scroll::Stay,
+        None if now.is_empty() || at_end => Scroll::End,
+        None => Scroll::Stay,
+    }
+}
+
+fn apply_scroll(body: &web_sys::HtmlDivElement, scroll: Scroll) {
+    match scroll {
+        Scroll::End => body.set_scroll_top(body.scroll_height()),
+        Scroll::Card(id) => {
+            let id = id.replace('\\', "\\\\").replace('"', "\\\"");
+            if let Ok(Some(card)) = body.query_selector(&format!("[data-ask-id=\"{id}\"]")) {
+                let gap =
+                    card.get_bounding_client_rect().top() - body.get_bounding_client_rect().top();
+                body.set_scroll_top(body.scroll_top() + gap as i32);
+            }
+        }
+        Scroll::Stay => {}
+    }
+}
+
 #[component]
 pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl IntoView {
     let data = RwSignal::new(None::<AgentChatViewData>);
@@ -115,6 +153,8 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
     let sending = RwSignal::new(false);
     let body_ref = NodeRef::<html::Div>::new();
     let poll_gen = StoredValue::new(0u64);
+    // Kept from scroll events, so it still describes the view before new content arrives.
+    let at_end = StoredValue::new(true);
 
     on_cleanup(move || {
         let _ = poll_gen.try_update_value(|g| *g = g.wrapping_add(1));
@@ -151,19 +191,34 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
         let next = poll_gen.get_value().wrapping_add(1);
         poll_gen.set_value(next);
         data.set(None);
+        at_end.set_value(true);
         load_error.set(None);
         send_error.set(None);
         load_now(current.key, next);
     });
 
-    Effect::new(move |_| {
-        let _len = data.with(|d| d.as_ref().map_or(0, |v| v.messages.len()));
+    let cards = RwSignal::new(Vec::<String>::new());
+    Effect::new(move |before: Option<Vec<String>>| {
+        let loaded = data.with(Option::is_some);
+        let now = cards.get();
+        let scroll = scroll_after(&before.unwrap_or_default(), &now, at_end.get_value());
         request_animation_frame(move || {
             if let Some(body) = body_ref.get_untracked() {
-                body.set_scroll_top(body.scroll_height());
+                apply_scroll(&body, scroll);
             }
         });
+        if loaded {
+            now
+        } else {
+            Vec::new()
+        }
     });
+    let note_position = move |_| {
+        if let Some(body) = body_ref.get_untracked() {
+            let below = body.scroll_height() - body.scroll_top() - body.client_height();
+            at_end.set_value(below <= AT_END_PX);
+        }
+    };
 
     let send = move || {
         if sending.get_untracked() {
@@ -221,7 +276,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
         </div>
 
         <div class="chatd__body-wrap">
-            <div class="chatd__body" node_ref=body_ref>
+            <div class="chatd__body" node_ref=body_ref on:scroll=note_position>
                 {move || load_error.get().map(|_| view! {
                     <div class="jds-empty chatd-blank" role="alert">
                         <p class="jds-empty__title">"This chat could not be loaded"</p>
@@ -297,6 +352,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                     <crate::agent_asks::AskList
                         coordinator=Signal::derive(move || active.get().key)
                         thread=Signal::derive(move || data.track())
+                        cards=cards
                     />
                 </Show>
             </div>
@@ -384,6 +440,45 @@ fn schedule_chat_poll(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|id| id.to_string()).collect()
+    }
+
+    #[test]
+    fn a_chat_without_cards_follows_new_messages() {
+        for at_end in [true, false] {
+            assert_eq!(scroll_after(&[], &[], at_end), Scroll::End);
+        }
+    }
+
+    #[test]
+    fn a_first_card_shows_from_its_first_line() {
+        for at_end in [true, false] {
+            assert_eq!(
+                scroll_after(&[], &ids(&["a"]), at_end),
+                Scroll::Card("a".into())
+            );
+        }
+    }
+
+    #[test]
+    fn a_reader_away_from_the_end_is_not_moved_while_a_card_shows() {
+        let one = ids(&["a"]);
+        assert_eq!(scroll_after(&one, &one, false), Scroll::Stay);
+        assert_eq!(scroll_after(&one, &ids(&["a", "b"]), false), Scroll::Stay);
+        assert_eq!(scroll_after(&one, &one, true), Scroll::End);
+    }
+
+    #[test]
+    fn a_later_card_shows_from_its_first_line_and_a_leaving_one_moves_nothing() {
+        let two = ids(&["a", "b"]);
+        assert_eq!(
+            scroll_after(&ids(&["a"]), &two, true),
+            Scroll::Card("b".into())
+        );
+        assert_eq!(scroll_after(&two, &ids(&["b"]), true), Scroll::Stay);
+    }
 
     #[test]
     fn hides_herdr_setup_only_first_message() {
