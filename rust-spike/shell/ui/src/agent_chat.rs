@@ -141,7 +141,13 @@ fn scroll_after(before: &[String], now: &[String], at_end: bool) -> Scroll {
     }
 }
 
-fn apply_scroll(body: &web_sys::HtmlDivElement, scroll: Scroll) {
+/// Whether the view reads the end of the chat.
+fn reads_end(body: &web_sys::HtmlDivElement) -> bool {
+    body.scroll_height() - body.scroll_top() - body.client_height() <= AT_END_PX
+}
+
+/// Returns whether it placed the view.
+fn apply_scroll(body: &web_sys::HtmlDivElement, scroll: Scroll) -> bool {
     // How far the card's first line sits below the top of the view.
     let below_top = |id: String| {
         let id = id.replace('\\', "\\\\").replace('"', "\\\"");
@@ -150,7 +156,10 @@ fn apply_scroll(body: &web_sys::HtmlDivElement, scroll: Scroll) {
         Some((top - body.get_bounding_client_rect().top()) as i32)
     };
     let by = match scroll {
-        Scroll::End => return body.set_scroll_top(body.scroll_height()),
+        Scroll::End => {
+            body.set_scroll_top(body.scroll_height());
+            return true;
+        }
         Scroll::Card(id) => below_top(id),
         Scroll::Reveal(id) => below_top(id).filter(|gap| *gap < 0),
         Scroll::Stay => None,
@@ -158,6 +167,7 @@ fn apply_scroll(body: &web_sys::HtmlDivElement, scroll: Scroll) {
     if let Some(by) = by {
         body.set_scroll_top(body.scroll_top() + by);
     }
+    by.is_some()
 }
 
 #[component]
@@ -169,7 +179,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
     let sending = RwSignal::new(false);
     let body_ref = NodeRef::<html::Div>::new();
     let poll_gen = StoredValue::new(0u64);
-    // Kept from scroll events, so it still describes the view before new content arrives.
+    // Set by scroll events and our own scrolls, so it describes the view before new content.
     let at_end = StoredValue::new(true);
 
     on_cleanup(move || {
@@ -217,10 +227,17 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
     Effect::new(move |before: Option<Vec<String>>| {
         let loaded = data.with(Option::is_some);
         let now = cards.get();
-        let scroll = scroll_after(&before.unwrap_or_default(), &now, at_end.get_value());
+        let before = before.unwrap_or_default();
+        let after = now.clone();
+        // A hidden window holds frames back, so several can run together on its return. Each
+        // decides from where the one before it left the view.
         request_animation_frame(move || {
-            if let Some(body) = body_ref.get_untracked() {
-                apply_scroll(&body, scroll);
+            let (Some(body), Some(at_end_now)) = (body_ref.get_untracked(), at_end.try_get_value())
+            else {
+                return;
+            };
+            if apply_scroll(&body, scroll_after(&before, &after, at_end_now)) {
+                at_end.set_value(reads_end(&body));
             }
         });
         if loaded {
@@ -231,8 +248,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
     });
     let note_position = move |_| {
         if let Some(body) = body_ref.get_untracked() {
-            let below = body.scroll_height() - body.scroll_top() - body.client_height();
-            at_end.set_value(below <= AT_END_PX);
+            at_end.set_value(reads_end(&body));
         }
     };
 

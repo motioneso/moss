@@ -339,8 +339,8 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
 - The service shortens a long search pattern or web search in a request's title without marking it
   cut, so Moss can approve one it did not show whole (**read in code**).
 - A file edit card does not say whether the edit replaces every match (**read in code**).
-- Answer buttons turn off for 0.7 seconds after the chat or its cards change. A click already on its
-  way then cannot answer a card that just moved under the pointer.
+- Answer buttons turn off for 0.7 seconds after the chat or its cards change, and when the window
+  comes back. A click already on its way then cannot answer a card that just moved under the pointer.
 - The first request shows from its first line, and so does a later one that arrives while the reader
   is at the end. A card that moves up into an answered card's place is brought back to its first line
   if that line is above the view. While a card is showing, the chat follows new messages only for a

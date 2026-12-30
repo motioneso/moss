@@ -212,12 +212,22 @@ impl Draft {
 /// can move a card under the pointer must not be answered by a click already on its way.
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(700);
 
-/// False from each change until [`SETTLE`] passes with no further one.
+/// False from each change until [`SETTLE`] passes with no further one. Coming back to the
+/// window counts as a change, because the chat may have moved while it was away.
 fn settles(changed: impl Fn() + 'static) -> ReadSignal<bool> {
     let (settled, set_settled) = signal(false);
     let latest = StoredValue::new(0u64);
+    let returned = RwSignal::new(0u64);
+    let again = move || returned.update(|n| *n += 1);
+    let focus = window_event_listener(leptos::ev::focus, move |_| again());
+    let visibility = window_event_listener(leptos::ev::visibilitychange, move |_| again());
+    on_cleanup(move || {
+        focus.remove();
+        visibility.remove();
+    });
     Effect::new(move |_| {
         changed();
+        returned.track();
         latest.update_value(|n| *n += 1);
         let mine = latest.get_value();
         set_settled.set(false);
