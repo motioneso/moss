@@ -544,12 +544,11 @@ impl Runner {
                 .filter(|p| p.exists())
                 .collect();
             // Agents keep sessions and caches beside their sign-in, so that folder is writable.
-            write.extend([
-                setup.sign_in_home.clone(),
-                f.work.clone(),
-                f.agent_home.clone(),
-                f.run.clone(),
-            ]);
+            write.extend([setup.sign_in_home.clone(), f.work.clone(), f.run.clone()]);
+            // OpenCode reads its settings here, so no other agent may change them.
+            if setup.record.as_ref().is_some_and(LaunchRecord::is_opencode) {
+                write.push(f.agent_home.clone());
+            }
             Confinement {
                 read,
                 write,
@@ -1240,6 +1239,30 @@ mod tests {
                 matches!(check(folder.clone()), Err(RunnerError::ReadableExposes)),
                 "{folder:?}"
             );
+        }
+    }
+
+    #[test]
+    fn only_opencode_may_write_its_settings_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = runner(dir.path());
+        let folders = r.folders("alice");
+        for (id, expected) in [("opencode", true), ("goose", false)] {
+            let spec = r.launch_spec(
+                &AccountSetup {
+                    kind: AgentKind::Acp,
+                    record: crate::launch::built_in(id),
+                    ..setup(dir.path())
+                },
+                &folders,
+                ToolServer {
+                    command: "/bin/true".into(),
+                    args: vec![],
+                    env: vec![],
+                },
+            );
+            let write = spec.confinement.expect("confined").write;
+            assert_eq!(write.contains(&folders.agent_home), expected, "{id}");
         }
     }
 

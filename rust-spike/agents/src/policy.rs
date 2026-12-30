@@ -82,6 +82,8 @@ const TABLE: &[(&str, Family)] = &[
     ("ExitPlanMode", Family::Mode),
     ("EnterPlanMode", Family::Mode),
     ("Task", Family::NotOffered),
+    ("Agent", Family::NotOffered),
+    ("Workflow", Family::NotOffered),
     ("Skill", Family::NotOffered),
     ("SlashCommand", Family::NotOffered),
     ("AskUserQuestion", Family::NotOffered),
@@ -107,7 +109,9 @@ const OPENCODE_TABLE: &[(&str, Family)] = &[
     ("edit", Family::Write),
     ("patch", Family::Write),
     ("bash", Family::Shell),
+    ("shell", Family::Shell),
     ("task", Family::NotOffered),
+    ("subagent", Family::NotOffered),
     ("skill", Family::NotOffered),
 ];
 
@@ -390,14 +394,13 @@ fn classify_unknown(req: &Request, folders: &Folders) -> Decision {
     }
 }
 
-/// Whether `name` is one of the tools Moss handed over, with or without the prefix an agent puts
-/// on its `moss` tool server.
+/// Whether `name` is one of the tools Moss handed over, under the prefix an agent puts on its
+/// `moss` tool server. A bare name can be the agent's own tool, so it does not count.
 pub fn is_handed_over(name: &str, moss_tools: &[String]) -> bool {
-    let bare = [MOSS_PREFIX, "moss__", "moss_"]
+    [MOSS_PREFIX, "moss__", "moss_"]
         .iter()
-        .find_map(|prefix| name.strip_prefix(prefix))
-        .unwrap_or(name);
-    moss_tools.iter().any(|tool| tool == name || tool == bare)
+        .filter_map(|prefix| name.strip_prefix(prefix))
+        .any(|bare| moss_tools.iter().any(|tool| tool == bare))
 }
 
 /// For an agent whose own tool names Moss has not learned. The gateway still decides each Moss
@@ -479,15 +482,15 @@ mod tests {
             )
         };
         for name in [
-            "tasks_list",
             "moss_tasks_list",
             "moss__tasks_list",
             "mcp__moss__tasks_list",
         ] {
             assert_eq!(decide(name, json!({})), Decision::Allow, "{name}");
         }
-        // Names that pass for a known agent.
+        // Bare names, and names that pass for a known agent.
         for name in [
+            "tasks_list",
             "moss_x",
             "mcp__moss__x",
             "TodoWrite",

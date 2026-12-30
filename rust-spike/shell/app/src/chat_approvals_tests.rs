@@ -628,6 +628,35 @@ fn an_unknown_tool_has_its_own_card_and_is_never_grouped() {
         "/srv/moss-data/a1b2/garden/plan.md /srv/[hidden]/x"
     );
 
+    let (_, fields) = unknown_tool_card(
+        "unknown",
+        "Run",
+        &serde_json::json!({
+            "args": ["-rf", "plans"],
+            "body": "sk-ant-oat01-AbCdEf0123456789xyz",
+            "command": "rm",
+            "password": "hunter2",
+            "path": "/srv/work/plan.md",
+        }),
+        &serde_json::json!({"files": ["plan.md"], "command": "rm"}),
+    );
+    let shown: Vec<_> = fields
+        .iter()
+        .map(|f| (f.label.as_str(), f.value.as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Tool", "Run"),
+            ("File", "plan.md"),
+            ("Command", "rm"),
+            (
+                "Details",
+                r#"{"args":["-rf","plans"],"body":"[hidden]","password":"[hidden]"}"#
+            )
+        ]
+    );
+
     let mut book = Book::default();
     for runner_id in [1, 2] {
         let mut r = record("a", "t", ApprovalKind::Permission, runner_id);

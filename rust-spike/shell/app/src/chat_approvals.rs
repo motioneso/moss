@@ -5,7 +5,7 @@
 use moss_shell_contract::{
     ApprovalItem, ApprovalKind, ApprovalState, ApprovalView, CardField, ChatError, Decision,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use uuid::Uuid;
@@ -704,23 +704,57 @@ pub fn unknown_tool_card(
         fields.push(field("Type", &capitalize(kind)));
     }
     let command = unknown["command"].as_str();
-    let files = files_field(&unknown["files"]);
-    let named = files.is_some();
-    fields.extend(files);
+    fields.extend(files_field(&unknown["files"]));
     if let Some(command) = command {
         fields.push(field("Command", command));
     }
     if let Some(deletes) = text_of(&input["deletes"]) {
         fields.push(field("Deletes", &deletes));
     }
-    // The person never answers without seeing what the tool was given.
-    if !named && command.is_none() && !input.is_null() {
-        fields.push(field("Details", &input.to_string()));
+    // The person never answers without seeing the rest of what the tool was given.
+    let paths = match unknown["files"].as_array() {
+        Some(files) if !files.is_empty() => moss_agents::policy::paths_in(input),
+        _ => Vec::new(),
+    };
+    let mut rest = input.clone();
+    if let Some(object) = rest.as_object_mut() {
+        object.remove("deletes");
+        object.retain(|_, value| {
+            let listed = value.as_str().is_some_and(|v| paths.iter().any(|p| p == v));
+            let repeated = command.is_some() && text_of(value).as_deref() == command;
+            !listed && !repeated
+        });
+    }
+    if !rest.is_null() && rest != json!({}) {
+        fields.push(capped("Details", masked(&rest).to_string()));
     }
     (
         format!("{agent} wants to use a tool Moss doesn\u{2019}t know"),
         fields,
     )
+}
+
+/// Tool input with secrets masked value by value, because compact JSON reads as one word.
+fn masked(v: &Value) -> Value {
+    let mask = moss_agents::redact::redact_line;
+    match v {
+        Value::String(text) => Value::String(mask(text)),
+        Value::Array(items) => items.iter().map(masked).collect(),
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, value)| {
+                let probe = format!("{key}=");
+                let value = if mask(&probe) == probe {
+                    masked(value)
+                } else {
+                    json!("[hidden]")
+                };
+                (key.clone(), value)
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        _ => v.clone(),
+    }
 }
 
 fn text_of(v: &Value) -> Option<String> {
