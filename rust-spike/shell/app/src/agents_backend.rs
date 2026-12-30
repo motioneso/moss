@@ -306,7 +306,6 @@ impl WatchTiers {
 }
 
 struct Watched {
-    keys: Vec<ChatKey>,
     meta: HashMap<String, ChatMeta>,
     step: usize,
 }
@@ -320,11 +319,7 @@ async fn sync_overview_and_watch(
     let mut tiers = WatchTiers::default();
     let mut meta = HashMap::new();
     let Ok(overview) = backend.overview(&OwnerId(owner)).await else {
-        return Watched {
-            keys: Vec::new(),
-            meta,
-            step: 0,
-        };
+        return Watched { meta, step: 0 };
     };
 
     for space in &overview.spaces {
@@ -388,7 +383,7 @@ async fn sync_overview_and_watch(
         last_watched.clone_from(&keys);
     }
 
-    Watched { keys, meta, step }
+    Watched { meta, step }
 }
 
 async fn ensure_and_enqueue_keep(database: &Database, queue: &Queue, owner: Uuid, meta: &ChatMeta) {
@@ -560,6 +555,7 @@ mod tests {
             needs: None,
             updated_at: None,
             done_at: None,
+            agent_running: false,
             summary: None,
         }
     }
@@ -631,7 +627,7 @@ mod tests {
             offset += step;
             step = sync_overview_and_watch(&backend, owner, offset, &mut last)
                 .await
-               .step;
+                .step;
             let watched = backend.watched();
             assert_eq!(count(&watched[..3], "WAIT"), 3);
             turns.extend(watched[..SURE_WATCH].iter().cloned());
@@ -663,7 +659,7 @@ mod tests {
         for _ in 0..6 {
             offset += sync_overview_and_watch(&backend, owner, offset, &mut last)
                 .await
-               .step;
+                .step;
             let watched = backend.watched();
             assert!(watched[..SURE_WATCH].contains(&card), "{watched:?}");
             turns.extend(watched);

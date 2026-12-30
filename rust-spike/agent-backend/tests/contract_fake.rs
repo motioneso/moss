@@ -45,6 +45,7 @@ fn fixture(
         chat: None,
         updated_at: None,
         done_at: None,
+        agent_running: false,
         summary: None,
     };
     let ov = Overview {
@@ -150,6 +151,7 @@ async fn fake_passes_v2_contract() {
         chat: None,
         updated_at: None,
         done_at: None,
+        agent_running: false,
         summary: None,
     };
     let ready = Task {
@@ -163,6 +165,7 @@ async fn fake_passes_v2_contract() {
         chat: Some(ChatKey("T-2/worker".into())),
         updated_at: None,
         done_at: None,
+        agent_running: true,
         summary: Some("Done".into()),
     };
     let art = Artifact {

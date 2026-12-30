@@ -19,6 +19,7 @@ use crate::agents_board_card::AgentBoardCard;
 use crate::agents_drawer::{task_status_meta, ActiveAgentChat};
 use crate::agents_new_task::NewTaskDialog;
 use crate::agents_send_back::SendBackDialog;
+use crate::agents_task_controls::AutopilotSwitch;
 use crate::agents_task_detail::TaskDetailDialog;
 use crate::frame::{Icon, Navigate, OpenAgentChat};
 use crate::move_from_herdr::MoveFromHerdrCard;
@@ -64,6 +65,8 @@ pub struct AgentSpaceInfo {
     pub coordinator_running: bool,
     #[serde(default)]
     pub learn_facts: bool,
+    #[serde(default)]
+    pub autopilot: bool,
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -81,6 +84,8 @@ pub struct AgentTaskInfo {
     pub needs: Option<String>,
     #[serde(default)]
     pub chat: Option<String>,
+    #[serde(default)]
+    pub agent_running: bool,
     #[serde(default)]
     pub updated_at: Option<u64>,
     #[serde(default)]
@@ -883,9 +888,27 @@ fn SpaceDetailView(
     let new_task_modal = RwSignal::new(None::<OpenNewTaskState>);
     let detail_modal = RwSignal::new(None::<OpenTaskDetailState>);
     let send_back_target = RwSignal::new(None::<AgentTaskInfo>);
+    let autopilot_error = RwSignal::new(None::<String>);
+    let autopilot_pending = RwSignal::new(None::<bool>);
     let can_view_dialogs =
         Memo::new(move |_| link.get().is_some_and(|l| l.linked && l.is_linked_account));
     let sid_signal = StoredValue::new(space_id);
+
+    // Made here so a board refresh does not drop it while a change is pending.
+    let on_autopilot_done = Callback::new(move |saved: Option<bool>| {
+        if let Some(on) = saved {
+            overview.update(|maybe_ov| {
+                let id = sid_signal.get_value();
+                if let Some(space) = maybe_ov
+                    .as_mut()
+                    .and_then(|ov| ov.spaces.iter_mut().find(|s| s.id == id))
+                {
+                    space.autopilot = on;
+                }
+            });
+        }
+        on_refresh.run(());
+    });
 
     view! {
         <div data-space-detail=sid_signal.get_value()>
@@ -1012,6 +1035,15 @@ fn SpaceDetailView(
                                 </div>
                             </div>
                             <div class="agents-actions">
+                                {(is_linked_owner && reachable).then(|| view! {
+                                    <AutopilotSwitch
+                                        space_id=space.id.clone()
+                                        checked=space.autopilot
+                                        pending=autopilot_pending
+                                        error=autopilot_error
+                                        on_done=on_autopilot_done
+                                    />
+                                })}
                                 {coord_btn_key.map(|ckey| view! {
                                     <button
                                         type="button"
@@ -1056,6 +1088,9 @@ fn SpaceDetailView(
                                 })}
                             </div>
                         </header>
+                        {move || autopilot_error.get().map(|msg| view! {
+                            <p class="jds-hint jds-hint--error" role="alert">{msg}</p>
+                        })}
 
                         <div class="jds-tabs__root">
                             <nav class="jds-tabs__list" role="tablist" aria-label=space_name_for_tabs.clone()>
@@ -1454,6 +1489,7 @@ mod tests {
                 folder: None,
                 coordinator_running: true,
                 learn_facts: false,
+                autopilot: false,
             }],
             tasks: vec![AgentTaskInfo {
                 reference: "AL-1".into(),
@@ -1466,6 +1502,7 @@ mod tests {
                 chat: Some("t:AL-1".into()),
                 updated_at: None,
                 done_at: None,
+                agent_running: true,
                 summary: None,
             }],
             artifacts: vec![],

@@ -69,6 +69,7 @@ fn task(reference: &str, status: Status) -> Task {
         chat: Some(ChatKey(format!("{reference}/worker"))),
         updated_at: None,
         done_at: None,
+        agent_running: false,
         summary: None,
     }
 }

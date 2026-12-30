@@ -117,6 +117,7 @@ fn overview_payload(
             "coordinator": s.coordinator.as_ref().map(|c| &c.0),
             "folder": s.folder,
             "coordinator_running": s.coordinator_running,
+            "autopilot": s.autopilot,
             "learn_facts": learn_facts.get(&s.id.0).copied().unwrap_or(false),
         })).collect::<Vec<_>>(),
         "tasks": overview.tasks.iter().map(|t| json!({
@@ -130,6 +131,7 @@ fn overview_payload(
             "chat": t.chat.as_ref().map(|c| &c.0),
             "updated_at": secs(t.updated_at),
             "done_at": secs(t.done_at),
+            "agent_running": t.agent_running,
             "summary": t.summary,
         })).collect::<Vec<_>>(),
         "artifacts": overview.artifacts.iter().map(|a| json!({
@@ -155,6 +157,7 @@ fn offline_overview_payload(spaces: &[AgentSpace], health: &Health) -> Value {
             "coordinator": Value::Null,
             "folder": Value::Null,
             "coordinator_running": false,
+            "autopilot": false,
             "learn_facts": s.learn_facts,
         })).collect::<Vec<_>>(),
         "tasks": [],
@@ -1246,6 +1249,7 @@ mod tests {
                 chat: Some(ChatKey("t:AL-1".into())),
                 updated_at: None,
                 done_at: None,
+                agent_running: true,
                 summary: None,
             }],
             artifacts: vec![],

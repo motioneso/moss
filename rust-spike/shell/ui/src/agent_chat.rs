@@ -24,6 +24,7 @@ use serde_json::{json, Value};
 #[cfg(target_arch = "wasm32")]
 use crate::agents_drawer::SseHealthEvent;
 use crate::agents_drawer::{encode_uri_part, ActiveAgentChat};
+use crate::agents_task_controls::stop_agent;
 use crate::frame::Icon;
 use crate::icons;
 
@@ -396,6 +397,7 @@ pub fn AgentChatView(
     let draft = RwSignal::new(String::new());
     let sending = RwSignal::new(false);
     let stream_live = RwSignal::new(false);
+    let stopping = RwSignal::new(false);
     let body_ref = NodeRef::<html::Div>::new();
     let pinned_to_bottom = StoredValue::new(true);
     let poll_gen = StoredValue::new(0u64);
@@ -690,6 +692,45 @@ pub fn AgentChatView(
         });
     };
 
+    let stop = move |_| {
+        if stopping.get_untracked() {
+            return;
+        }
+        let current = active.get_untracked();
+        let gen_id = poll_gen.get_value();
+        stopping.set(true);
+        send_error.set(None);
+        spawn_local(async move {
+            // The chat may have closed while the request ran.
+            let result = stop_agent(&current.key).await;
+            if poll_gen.try_get_value().is_none() {
+                return;
+            }
+            match result {
+                Ok(()) => {
+                    run_coalesced_refresh(
+                        current,
+                        gen_id,
+                        data,
+                        live_unfinished,
+                        load_error,
+                        stream_live,
+                        poll_gen,
+                        fetch_in_flight,
+                        fetch_pending,
+                        poll_pending,
+                        #[cfg(target_arch = "wasm32")]
+                        stream_slot,
+                    );
+                }
+                Err(err) => send_error.set(Some(err.message)),
+            }
+            stopping.set(false);
+        });
+    };
+    let can_stop =
+        Memo::new(move |_| data.with(|d| d.as_ref().is_some_and(|v| v.working && v.can_send)));
+
     view! {
         <div class="chatd-agentbar" data-agent-bar="true">
             <span class="chatd-agentbar__meta">
@@ -713,6 +754,17 @@ pub fn AgentChatView(
                     }
                 }}
             </span>
+            {move || can_stop.get().then(|| view! {
+                <button
+                    type="button"
+                    class="jds-btn jds-btn--quiet jds-btn--sm"
+                    data-action="agent-stop"
+                    disabled=move || stopping.get()
+                    on:click=stop
+                >
+                    "Stop"
+                </button>
+            })}
         </div>
 
         <div class="chatd__body-wrap">
@@ -1097,7 +1149,10 @@ mod tests {
     fn a_reader_away_from_the_end_is_not_moved_while_a_card_shows() {
         let one = ids(&["a"]);
         assert_eq!(scroll_after(&one, &one, false, false), Scroll::Stay);
-        assert_eq!(scroll_after(&one, &ids(&["a", "b"]), false, false), Scroll::Stay);
+        assert_eq!(
+            scroll_after(&one, &ids(&["a", "b"]), false, false),
+            Scroll::Stay
+        );
         assert_eq!(scroll_after(&one, &one, true, false), Scroll::End);
     }
 
@@ -1118,7 +1173,10 @@ mod tests {
                 scroll_after(&two, &ids(&["b"]), at_end, false),
                 Scroll::Reveal("b".into())
             );
-            assert_eq!(scroll_after(&two, &ids(&["a"]), at_end, false), Scroll::Stay);
+            assert_eq!(
+                scroll_after(&two, &ids(&["a"]), at_end, false),
+                Scroll::Stay
+            );
             assert_eq!(scroll_after(&ids(&["a"]), &[], at_end, false), Scroll::Stay);
         }
         assert_eq!(

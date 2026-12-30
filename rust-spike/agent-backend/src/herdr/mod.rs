@@ -30,6 +30,9 @@ fn hash_chat_value(value: &Value) -> u64 {
     hasher.finish()
 }
 
+/// How long to wait for the switch to show: the service reads it at least every ten seconds.
+const AUTOPILOT_READ_BACK: Duration = Duration::from_secs(12);
+
 fn url_encode_component(raw: &str) -> String {
     raw.bytes()
         .map(|b| match b {
@@ -310,6 +313,12 @@ impl HerdrService {
             frame: Arc::new(Notify::new()),
             live: false,
         }
+    }
+
+    /// Applies one more recorded frame, as the socket would.
+    pub fn feed_frame(&self, frame: &str) {
+        self.shared.lock().unwrap().apply_frame(frame);
+        self.frame.notify_waiters();
     }
 
     /// The last snapshot and chat frames as served, for the probe.
@@ -900,15 +909,26 @@ impl AgentBackend for HerdrService {
             .find(|s| s.id == *space)
             .ok_or(BackendError::NotFound)?;
         if local.as_deref() != Some(found.machine.as_str()) {
-            return Err(BackendError::Refused(
-                "autopilot can only be changed on the space's own machine".into(),
-            ));
+            return Err(BackendError::Refused(AUTOPILOT_OTHER_MACHINE.into()));
         }
         let mode = if on { "autopilot" } else { "regular" };
         self.actions
             .action(json!({ "type": "mode", "place": space.0, "mode": mode }))
-            .await
-            .map(|_| ())
+            .await?;
+        // The service reads the switch back later, so an early overview still shows the old value.
+        let shows_it = |sh: &Shared| {
+            sh.snapshot
+                .as_ref()
+                .and_then(|snap| snapshot::parse_snapshot(snap, &sh.home).ok())
+                .is_some_and(|ov| {
+                    ov.spaces
+                        .iter()
+                        .any(|s| s.id == *space && s.autopilot == on)
+                })
+        };
+        // The change is made either way, so a slow read back is not a failure.
+        let _ = self.wait_for(shows_it, AUTOPILOT_READ_BACK).await;
+        Ok(())
     }
 
     async fn artifact_get(

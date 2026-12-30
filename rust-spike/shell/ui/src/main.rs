@@ -10,6 +10,7 @@ mod agents_drawer;
 mod agents_new_task;
 mod agents_pages;
 mod agents_send_back;
+mod agents_task_controls;
 mod agents_task_detail;
 mod ai_chat_check;
 mod ai_settings;

@@ -351,6 +351,7 @@ impl AgentBackend for FakeBackend {
             chat: None,
             updated_at: Some(SystemTime::now()),
             done_at: None,
+            agent_running: false,
             summary: None,
         });
         st.task_details.insert(
@@ -664,9 +665,7 @@ impl AgentBackend for FakeBackend {
             .find(|s| s.id == *space)
             .ok_or(BackendError::NotFound)?;
         if local.as_deref() != Some(found.machine.as_str()) {
-            return Err(BackendError::Refused(
-                "autopilot can only be changed on the space's own machine".into(),
-            ));
+            return Err(BackendError::Refused(AUTOPILOT_OTHER_MACHINE.into()));
         }
         found.autopilot = on;
         let _ = self.tx.send(Change::Overview);

@@ -461,6 +461,7 @@ async fn agents_phase2_sse_events_controls_and_burst() {
             chat: Some(ChatKey("AL-1/worker".into())),
             updated_at: Some(SystemTime::now()),
             done_at: None,
+            agent_running: false,
             summary: None,
         }],
         artifacts: vec![],
@@ -728,6 +729,7 @@ async fn agents_phase2_sse_events_controls_and_burst() {
             chat: Some(ChatKey("AL-1/worker".into())),
             updated_at: Some(SystemTime::now()),
             done_at: None,
+            agent_running: false,
             summary: None,
         });
     }
