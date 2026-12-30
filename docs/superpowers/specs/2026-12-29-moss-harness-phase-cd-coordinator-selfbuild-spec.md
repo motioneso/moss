@@ -54,6 +54,7 @@ Each claim carries one of these marks.
 | `agents_searchChats` is a new tool                     | It exists as `app_searchAgentChats` (`agent_chat_search.rs`)                                                                           | Keeps the existing tool                                                    |
 | A 60-second health check swaps the program back        | There is no such check. `activated` is recorded before the new server starts, and `recovery.rs` never rolls back after it              | Adds a trial run before `activated` (§4.5)                                 |
 | Swap only the program back and keep new data           | `installed_instances.rs` `check` refuses a program whose version differs from the data's record. `migrate.rs` ignores newer migrations | Not in v1. Nothing proves an old program can safely run on newer data (§9) |
+| Routine progress goes into the daily brief             | No agent code feeds the brief (**searched, not found**)                                                                                | Posts nothing for it. JS-737 can add it later                              |
 | A new `moss-self-deploy` program survives the restart  | `updates.rs` `start` already launches a detached helper that does                                                                      | Reuses the helper                                                          |
 | Task types `moss_build`, `moss_plan` and `code_review` | The router has `Plan`, `BuildQuick`, `Build`, `BuildHard`, `Debug`, `Review`, `ReviewFinal` (**read on branch**, JS-804)               | Uses the router's names                                                    |
 
@@ -116,7 +117,7 @@ New file `rust-spike/shell/app/src/agents_tools.rs`. The tools are listed only w
 - Space names are cut to 60 characters on one line. An agent that can rename a space could still place a few words there. That limit is accepted.
 - The server decides whether a chat is a coordinator's. It takes one overview snapshot, matches the key against `spaces[].coordinator`, and reads the chat with the same key. No match, or no overview, counts as "any other chat".
 - **Only the coordinator's own replies are clean.** `agent-backend/src/herdr/chat.rs` labels every incoming message `Person`, whoever sent it (**read in code**), so a worker's message can look like Ben's. For a coordinator, `agents_readChat` returns only messages with sender `Coordinator` and kind `Text`. It gives a count of the rest. Reading those goes through `app_searchAgentChats`, which marks the chat.
-- **Device level.** The Phase B2 spec (JS-812, in progress) lets a new browser or phone only read agents until Ben approves it. Its check sits on the routes, and these tools do not pass through routes. The message route therefore asks B2's `device_level` and saves the answer on the turn. The approval routes ask it again for the device that presses Approve. A turn with no device, such as a scheduled one, gets no write tools.
+- **Device level.** The Phase B2 spec (JS-812, in progress) lets a new browser or phone only read agents until Ben approves it. Its check sits on the routes, and these tools do not pass through routes. The message route therefore asks B2's `device_level` and saves the answer on the turn. The approval routes ask it again for the device that presses Approve. A message typed while Moss is busy waits in a queue that stores only text today. The queued entry must also keep the device id, and the check runs again when its turn starts. Voice and scheduled turns have no approved device, so they get no write tools. Moss then says it can do that from a typed message.
 - **Turn context.** `ChatTools::run` gets only a module, a tool and arguments today. These tools also need the chat, the turn, the mark and the device level. A new `ChatTools::run_in_turn(&TurnContext, ...)` carries them, and `dispatch_checked` in `runner_data.rs` calls it. Other tools keep `run`.
 - `SendMessage` in `shell/contract/src/lib.rs` gains a `device` field that is never read from the request body. Only the message route sets it.
 - `agents_suggestTask` is not here because JS-743 owns its table and card. That tool joins this list when JS-743 ships.
@@ -168,6 +169,7 @@ CREATE TABLE app.coordinator_task_state (
   task_ref text NOT NULL,
   last_status text NOT NULL,
   last_activity_at timestamptz NOT NULL,
+  activity_hash text NOT NULL,
   notice text NOT NULL DEFAULT 'none'
     CHECK (notice IN ('none', 'held', 'posted')),
   stall_notice text NOT NULL DEFAULT 'none'
@@ -186,7 +188,7 @@ CREATE TABLE app.coordinator_space_state (
 ```
 
 - All three tables use `ENABLE` and `FORCE ROW LEVEL SECURITY` with owner-only policies for the app and worker roles, copied from `packages/chat/sql/0374_agent_chats.sql`.
-- None of them stores message text. The text is already in the chat.
+- None of them stores message text. `activity_hash` is a digest of the status line, progress and `updated_at`, and shows only that something changed. The text is already in the chat.
 - All three join `packages/chat/src/manifest-database.ts` and the account export (`rust-spike/host-jobs/tools/gen_export_sql.py`, which regenerates `export_sql.rs`).
 
 **Sending.**
@@ -269,7 +271,7 @@ The Ready card for a self-build shows the summary, the proof, the files changed,
 The server builds this list from the pull request on GitHub. A list read from the builder's own folder could be wrong or changed by the builder.
 
 1. New method `task_pull_request(owner, task) -> u64` in the Herdr connection gives only the pull request number. Phase B2 plans to take version 3, so this takes the next one.
-2. New file `rust-spike/shell/app/src/self_build_github.rs` reads that pull request's head commit and files from GitHub's public API. The repository name comes from server settings.
+2. New file `rust-spike/shell/app/src/self_build_github.rs` reads that pull request's head commit and its count of changed files from GitHub's public API. It then asks for the files between the base and that exact commit, page by page. If the two counts differ, the list counts as unreadable. The repository name comes from server settings.
 3. Accept saves that head as `accepted_head`. After the merge, the watcher asks GitHub again. If the merged head is not `accepted_head`, nothing installs and the run becomes `needs_ben`.
 
 If the number points at the wrong pull request, the accepted one never merges, so nothing installs.
@@ -279,14 +281,14 @@ If the number points at the wrong pull request, the accepted one never merges, s
 | Area                      | Paths                                                                                                                                                                                                                       |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sign-in and secrets       | `rust-spike/safety-core/`, `rust-spike/network/`, `rust-spike/keystore/`, `packages/auth/`, and Phase B2's `device_access.rs` and `device_routes.rs`                                                                        |
-| Data access               | Any `.sql` file                                                                                                                                                                                                             |
+| Data access and restore   | Any `.sql` file, `rust-spike/chat-store/`, `rust-spike/backup/`, `rust-spike/bundled-db/`                                                                                                                                   |
 | Approvals and tool limits | `rust-spike/agents/`, `rust-spike/module-host/src/`, and in `rust-spike/shell/app/src/`: `app_actions.rs`, `chat_approvals.rs`, `chat_provenance.rs`, `chat_tools.rs`, `runner_*.rs`, `route_catalog*.rs`, `yolo_routes.rs` |
-| Updates and signing       | `rust-spike/app-update/`, `rust-spike/update-switch/`, `rust-spike/portability/`, `rust-spike/shell/launcher/`, `updates.rs`, `trial.rs`                                                                                    |
-| Agent control and Accept  | `rust-spike/agent-backend/`, and in `rust-spike/shell/app/src/`: `agents_*.rs`, `self_build*.rs`                                                                                                                            |
+| Updates and signing       | `rust-spike/app-update/`, `rust-spike/update-switch/`, `rust-spike/portability/`, `rust-spike/shell/launcher/`, `rust-spike/shell/connect/`, `updates.rs`, `trial.rs`                                                       |
+| Agent control and Accept  | `rust-spike/agent-backend/`, `rust-spike/shell/contract/`, `rust-spike/host-jobs/src/lib.rs`, any file named `self_build*.rs`, and in `rust-spike/shell/app/src/`: `agents_*.rs`, `shell_routes.rs`                         |
 | Checks and dependencies   | `.github/`, `scripts/`, `rust-spike/**/tools/`, every `Cargo.toml`, `Cargo.lock`, `package.json` and `pnpm-lock.yaml`                                                                                                       |
 
 - A list that cannot be read counts as a match.
-- A test follows each `#[path]` include out of a listed file. It fails when the included file is not on the list. `app-update` already borrows its signature check from `module-host` this way.
+- A test follows each `#[path]` include out of a listed file, and each local crate that `app-update` and `update-switch` depend on. It fails when one is not on the list. `app-update` already borrows its signature check from `module-host` this way.
 - For a task in the self-build space, the accept route returns 409 if the commit has moved or if a safety match has no tick. The older Accept buttons send neither, so they get the 409 and open the Ready card.
 - This meets the 2026-11-03 rule that a person must approve safety changes directly. That spec also said Moss "never touches" those files. Open question 3 asks Ben to confirm the change.
 
@@ -299,8 +301,8 @@ If the number points at the wrong pull request, the accepted one never merges, s
 | `PUT /api/agents/self-build`                        | `{ enabled, spaceId }`, saved in `app.instance_settings` as `agents.self_build` | Admin and owner, person only |
 | `GET /api/agents/tasks/{task_ref}/change`           | `{ pullRequest, head, files, added, removed, safetyAreas }`                     | Linked owner, `read_outside` |
 | `POST /api/agents/tasks/{task_ref}/accept` (exists) | Adds `head` and `safetyAck`                                                     | Linked owner, person only    |
-| `POST /api/agents/self-build/runs/{id}/live`        | `{ commit, safetyAck }`                                                         | Admin and owner, person only |
-| `POST /api/updates/install` (exists)                | Adds `commit` and `safetyAck`                                                   | Admin, `admin_destructive`   |
+| `POST /api/agents/self-build/live`                  | `{ commit, safetyAck }`                                                         | Admin and owner, person only |
+| `POST /api/updates/install` (exists)                | No new field. Adds the reply 409 `needs_review`                                 | Admin, `admin_destructive`   |
 
 ### 4.4 From merge to release
 
@@ -309,29 +311,39 @@ If the number points at the wrong pull request, the accepted one never merges, s
 - **The signing key needs a tighter home first.** The app update signing secrets are set for the whole repository, so a workflow on any pushed branch could ask for them (**read in code**, `rust-phase7-update-feed.yml` names no environment). Before D2, Ben moves them into a GitHub environment that only `main` may use and removes the old copies. The existing `cli-tools-signing` environment is the pattern.
 - After that move, a pushed branch cannot read the key. Someone who can merge a workflow change to `main` still can. A builder shares the account that merges, so this stays a known risk until Phase E (§8).
 - No script on `main` makes the update package outside the test tools. D2 adds one, because `build.py` makes desktop installers and the updater needs a plain archive of the version folder.
+- **Where it is published.** The list, its signature and the archive are files on one fixed GitHub release, `rust-app-stable`. GitHub answers such links with a redirect, and the updater follows none today (`update-switch/src/download.rs`). D2 lets it follow one HTTPS redirect from that release to GitHub's own file host, and nothing else. Trust still comes from the signature and the digest.
 - A signed list expires after seven days (`app-update/src/main.rs`). The workflow therefore also runs daily and signs the same release again with a higher serial.
 - The version is `7.<minor>.<run number>`. It must always rise because the update engine refuses a version folder that already exists.
-- Each release entry gains an optional signed `commit` field. `Artifact` in `app-update/src/lib.rs` refuses unknown fields, so an older installed app cannot read a list that has it. The code that accepts the field must therefore ship first.
+- Each release entry gains an optional signed `commit` field. `Artifact` in `app-update/src/lib.rs` refuses unknown fields, so an older installed app cannot read a list that has it. The code that accepts the field and the redirect must therefore ship first.
 - If GitHub is down or its checks are stuck, the run waits and Moss says so. A local release needs Ben's yes each time and is not automated here.
 
 ### 4.5 Going live safely
 
 New table `app.self_build_runs`, owner-only with forced row-level security. D3 creates it, because the routing receipt needs it first.
 
-| Column                                                         | Holds                                                                                                             |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `id`, `owner_user_id`, `dispatch_id`, `task_ref`, `receipt_id` | Links                                                                                                             |
-| `accepted_head`, `merged_commit`, `release_version`            | What was accepted, merged and released                                                                            |
-| `state`                                                        | `building`, `ready`, `accepted`, `merged`, `released`, `installing`, `live`, `rolled_back`, `needs_ben`, `closed` |
-| `failure_code`, `created_at`, `updated_at`                     | A fixed code and times. No raw error text                                                                         |
+| Column                                                              | Holds                                                                                                             |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `id`, `owner_user_id`, `dispatch_id`, `task_ref`, `receipt_id`      | Links                                                                                                             |
+| `pull_request`, `accepted_head`, `merged_commit`, `release_version` | What was accepted, merged and released                                                                            |
+| `state`                                                             | `building`, `ready`, `accepted`, `merged`, `released`, `installing`, `live`, `rolled_back`, `needs_ben`, `closed` |
+| `failure_code`, `created_at`, `updated_at`                          | A fixed code and times. No raw error text                                                                         |
 
 Only `handle_post_accept` can set `accepted`.
 
-**Everything in the release must be accepted.** A release holds every commit on `main` since the running version, including merges nobody accepted in Moss. The watcher lists those commits. It installs by itself only when each one belongs to a run Ben accepted.
+**Everything in the release must be accepted.** A release holds every commit on `main` since the running version, including merges nobody accepted in Moss. The watcher lists those commits. It installs by itself only when each one passes one of these tests:
 
-Otherwise the run becomes `needs_ben`. The card lists the other merges, runs the safety check over the whole list and offers **Make it live**. The Install button in Updates shows the same list while self-build is on, and its route returns 409 without the tick.
+- It belongs to a run Ben accepted.
+- It changes only Markdown files under `docs/`. The release-notes bot merges such a commit after most product changes (`.github/workflows/release-notes.yml`). The test reads the changed paths and never trusts the author or title.
 
-Job kind `agents.self-build-watch` carries the owner's id and the run's id. It runs every three minutes while a run is between `accepted` and `installing`. That stays under GitHub's limit of 60 anonymous requests an hour.
+Accepting any task of the self-build space in Moss makes a run, so ordinary Moss work counts too. A task accepted in Herdr's own panel does not count, because Moss cannot see who accepted it.
+
+The release workflow writes its commit into `build.json`. The running server reads its starting commit from there. A missing commit counts as not accepted.
+
+Otherwise the run becomes `needs_ben`. The card lists the other merges, runs the safety check over the whole list and offers **Make it live**. While self-build is on, the Install button in Updates shows the same list. `POST /api/updates/install` then returns 409 `needs_review` for any release that is not fully accepted, and the button uses the **Make it live** route instead. Moss can call the install route from chat and cannot call the other one, so Moss can never tick the box.
+
+Every way to install must follow this rule, including the desktop app's own updater (`run_apply` in `shell/launcher/src/app_update.rs`, called from `shell/connect/src/updates.rs`). The check therefore lives in one function in `shell/launcher`, and `run_apply` refuses a release without its result.
+
+Job kind `agents.self-build-watch` carries the owner's id and the run's id. It runs every three minutes while a run is between `accepted` and `installing`. GitHub allows 60 anonymous requests an hour, so each run makes one request at most until the merge. After it, the watcher reads only the signed list until the release appears, and then checks the commits once. If GitHub refuses, the watcher waits an hour.
 
 1. Read the pull request's merge commit and merged head from GitHub. Stop unless the head is `accepted_head`.
 2. Check the signed list. Wait until an entry's `commit` is the merge commit or a later commit on `main` that contains it. Check that every commit up to it was accepted.
@@ -356,7 +368,7 @@ The trial must not change or send anything:
 - It does not write `running.json`, so apps and the launcher cannot mistake it for the live server.
 - The normal server guard (`update_fence::consumer`) refuses a fenced folder. The trial uses the updater's own path instead (`installed_instances::check` with `updating` set), which works **only** on a fenced copy.
 
-The installed updater runs each update. The release that first brings the trial is therefore installed without one.
+The installed updater runs each update. The release that first brings the trial is therefore installed without one, by hand. D5 ships after D1, so a server that can install by itself always has the trial.
 
 **Result of each failure.**
 
@@ -437,11 +449,12 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 | Every tool in `agents_tools.rs` has a mark rule                          | Delete one rule            |
 | An account that is not linked sees none of these tools and gets no data  | Remove the owner check     |
 
+- **Required check:** no job in "CI gate" runs the `moss-server` tests as a set. Add a `shell-server` suite to `hostGates` in `scripts/rust-gate-matrix.mjs`, so the controls in C2, C3 and D4 can stop a merge.
 - **App map:** describe the tools in `rust-agents` and `app-map-rust-chat.ts`.
 
 ### C3. Write tools
 
-- **Turn context:** `chat_tools.rs` (`run_in_turn`, `card_with_taint`, `run_approved`); `runner_data.rs` (`dispatch_checked`, the turn's device, `decide_approval` and its batch and whole-turn forms); `chat_provenance.rs` (`resolve_turn_call`); `shell/contract/src/lib.rs` (`SendMessage`); `shell/app/src/shell_routes.rs` (the message, queue, steer and approval routes).
+- **Turn context:** `chat_tools.rs` (`run_in_turn`, `card_with_taint`, `run_approved`); `runner_data.rs` (`dispatch_checked`, the turn's device, `decide_approval` and its batch and whole-turn forms); `chat_provenance.rs` (`resolve_turn_call`); `shell/contract/src/lib.rs` (`SendMessage`); `shell/app/src/shell_routes.rs` (the message, queue, steer and approval routes); `chat-store/src/lib.rs` (`insert_queued_message`, `load_queued_message`, for the device id in the stored JSON).
 - **Other files:** `agents_tools.rs`; `chat-store/src/dispatches.rs`; `shell/ui/src/chat_cards.rs`; `shell/ui/src/agents_pages.rs`.
 - **Size:** if this does not fit one session, ship the turn context first with no write tools.
 - **Tests and controls:**
@@ -455,6 +468,8 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 | A message from an unapproved device cannot dispatch or approve  | Skip the device check              |
 | A scheduled turn has no write tools                             | Offer them to every turn           |
 | A `device` value in the request body is ignored                 | Read it from the body              |
+| A queued message from a device removed meanwhile cannot write   | Check only when it is queued       |
+| A voice turn has no write tools                                 | Default to an approved device      |
 | No tool list and no catalog entry open to chat can reach accept | Change the accept route to `write` |
 
 - **App map:** `rust-agents-space` for the mode control.
@@ -510,10 +525,10 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 
 ### D2. Release from `main`
 
-- **Files:** `app-update/src/lib.rs`, `app-update/src/main.rs`; new `.github/workflows/rust-app-release.yml`; new `update-switch/tools/pack_release.py` for the archive; `.github/workflows/rust-phase7-update-feed.yml` to use the new environment.
-- **Order:** the code that accepts `commit` ships first. The workflow that writes it ships second.
-- **Tests:** agents test only with a throwaway key. A changed `commit` breaks the signature. The real updater installs the packed archive. The daily run raises the serial and keeps the release.
-- **Controls:** leave `commit` out of the signed bytes, and the tamper test fails. Stop the daily run in the test, and an eight-day-old list is refused.
+- **Files:** `app-update/src/lib.rs`, `app-update/src/main.rs`; new `.github/workflows/rust-app-release.yml`; new `update-switch/tools/pack_release.py` for the archive and its `build.json`; `update-switch/src/download.rs` and the update check in `shell/launcher/src/app_update.rs` for the redirect; `.github/workflows/rust-phase7-update-feed.yml` to use the new environment.
+- **Order:** the code that accepts `commit` and the redirect ships first. The workflow that writes it ships second.
+- **Tests:** agents test only with a throwaway key. A changed `commit` breaks the signature. The real updater installs the packed archive. The daily run raises the serial and keeps the release. The updater reads a real GitHub release link over HTTPS.
+- **Controls:** leave `commit` out of the signed bytes, and the tamper test fails. Allow any redirect, and a test link to another host is followed. Stop the daily run in the test, and an eight-day-old list is refused.
 - **Key check:** use a dummy secret in the new environment. A workflow pushed on a side branch must fail to read it. Drop the branch rule, and that workflow must read it.
 - **App map:** none. The Updates screen looks the same.
 - **Ben:** moves the signing secrets, approves the first real run, and installs that release once by hand. Before that, someone must find out how an installed server gets its release list address, because the updater refuses to run without `update.json` (**read in code**, `shell/launcher/src/app_update.rs`).
@@ -542,12 +557,14 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 | A renamed safety file still matches by its old path | Read only new names          |
 | Files outside the list that listed code includes    | Remove `module-host/src/`    |
 | The list comes from GitHub, not the task's folder   | Read the folder              |
+| A safety file on the last page gives the warning    | Read only the first page     |
+| A list cut short gives the warning                  | Skip the count check         |
 
 - **App map:** the switch in `app-map-rust-settings.ts` and the card in `rust-agents-space`.
 
 ### D5. Install after Accept
 
-- **Files:** new `host-jobs/src/self_build_watch.rs`; `host-jobs/src/lib.rs`; `chat-store/src/self_build.rs`; `shell/app/src/updates.rs` (let the watcher start the helper with the same admin check and lock, and check the list on Install); `shell/app/src/self_build.rs` (**Make it live**); `update-switch/src/main.rs` (`expect` in `Apply`); `shell/ui/src/server_updates.rs`.
+- **Files:** new `host-jobs/src/self_build_watch.rs`; `host-jobs/src/lib.rs`; `chat-store/src/self_build.rs`; `shell/app/src/updates.rs` (give the watcher a port that calls `start` with the same admin check and lock, and check the list on Install); `shell/launcher/src/app_update.rs` (the shared check, and `expect` in the plan it writes); `shell/app/src/self_build.rs` (**Make it live**); `update-switch/src/main.rs` (`expect` in `Apply`); `shell/ui/src/server_updates.rs`.
 - **Tests and controls:**
 
 | Test                                                           | Control                                 |
@@ -556,7 +573,12 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 | An unaccepted merge, then an accepted one, does not install    | Check only the last merge               |
 | A commit pushed after Accept and then merged does not install  | Skip the `accepted_head` check          |
 | A newer release published after the check is refused           | Leave `expect` out of the plan          |
-| Install and **Make it live** return 409 without the tick       | Check it only in the browser            |
+| Install returns 409 for a release that is not fully accepted   | Check it only in the browser            |
+| **Make it live** returns 409 without the tick                  | Check it only in the browser            |
+| Moss cannot call **Make it live**                              | Change its catalog entry to `write`     |
+| The desktop updater refuses the same release                   | Check only in the server route          |
+| Accept, a release-notes merge, then Accept does install        | Count the release-notes merge           |
+| A commit by the bot that also changes code does not install    | Trust the author                        |
 | A release that lacks the merge commit does not install         | Skip the commit check                   |
 | Two watcher runs start one install                             | Remove the lock                         |
 | After a restart mid-install, the run ends in one correct state | Trust the state from before the restart |
@@ -588,7 +610,7 @@ cargo +1.95.0 test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-
 
 | Crate                | Manifest                              | Phases             |
 | -------------------- | ------------------------------------- | ------------------ |
-| `moss-server`        | `rust-spike/shell/Cargo.toml`         | All but C1, C4, D2 |
+| `moss-server`        | `rust-spike/shell/Cargo.toml`         | All but D2         |
 | `moss-chat-store`    | `rust-spike/chat-store/Cargo.toml`    | C1, C3, C4, D3, D5 |
 | `moss-host-jobs`     | `rust-spike/host-jobs/Cargo.toml`     | C1, C4, D3, D5     |
 | `moss-agent-backend` | `rust-spike/agent-backend/Cargo.toml` | D3, D4             |
