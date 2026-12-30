@@ -146,6 +146,7 @@ fn backend_error_message(err: &BackendError) -> &'static str {
         BackendError::Down => {
             "herdr is not reachable right now. Check that it is running and try again."
         }
+        BackendError::Uncertain => "No reply from herdr. Check before you try again.",
         BackendError::WrongVersion(_) => "This version of herdr is not supported by Moss.",
         BackendError::WrongOwner => "Only the linked account can run an import.",
         BackendError::NotLinked => "herdr is not linked to Moss.",
