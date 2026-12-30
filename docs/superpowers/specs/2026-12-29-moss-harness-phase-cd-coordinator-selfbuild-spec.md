@@ -119,7 +119,7 @@ New file `rust-spike/shell/app/src/agents_tools.rs`. The tools are listed only w
 - **Only the coordinator's own replies are clean.** `agent-backend/src/herdr/chat.rs` labels every incoming message `Person`, whoever sent it (**read in code**), so a worker's message can look like Ben's. For a coordinator, `agents_readChat` returns only messages with sender `Coordinator` and kind `Text`. It gives a count of the rest. Reading those goes through `app_searchAgentChats`, which marks the chat.
 - **Device level.** The Phase B2 spec (JS-812, in progress) lets a new browser or phone only read agents until Ben approves it. Its check sits on the routes, and these tools do not pass through routes. The message route therefore asks B2's `device_level` and saves the answer on the turn. The approval routes ask it again for the device that presses Approve. A message typed while Moss is busy waits in a queue that stores only text today. The queued entry must also keep the device id, and the check runs again when its turn starts. Voice and scheduled turns have no approved device, so they get no write tools. Moss then says it can do that from a typed message.
 - **Turn context.** `ChatTools::run` gets only a module, a tool and arguments today. These tools also need the chat, the turn, the mark and the device level. A new `ChatTools::run_in_turn(&TurnContext, ...)` carries them, and `dispatch_checked` in `runner_data.rs` calls it. Other tools keep `run`.
-- `SendMessage` in `shell/contract/src/lib.rs` gains a `device` field that is never read from the request body. Only the message route sets it.
+- `SendMessage` in `shell/contract/src/lib.rs` gains a `device` field that is never read from the request body. The server sets it from the signed-in session in the message route, or from the stored entry when a queued turn starts.
 - `agents_suggestTask` is not here because JS-743 owns its table and card. That tool joins this list when JS-743 ships.
 
 **Standing instructions.** `StandingContext` in `chat_instructions.rs` gains `has_agent_tools`, detected the same way as `has_diagnostic_tools`. The text is fixed and holds no live state. It tells Moss to check the overview first, use one short voice, never show pane or chat ids, and say plainly that only Ben can accept.
@@ -271,24 +271,24 @@ The Ready card for a self-build shows the summary, the proof, the files changed,
 The server builds this list from the pull request on GitHub. A list read from the builder's own folder could be wrong or changed by the builder.
 
 1. New method `task_pull_request(owner, task) -> u64` in the Herdr connection gives only the pull request number. Phase B2 plans to take version 3, so this takes the next one.
-2. New file `rust-spike/shell/app/src/self_build_github.rs` reads that pull request's head commit and its count of changed files from GitHub's public API. It then asks for the files between the base and that exact commit, page by page. If the two counts differ, the list counts as unreadable. The repository name comes from server settings.
+2. New file `rust-spike/shell/app/src/self_build_github.rs` reads that pull request's head commit and its count of changed files from GitHub's public API. It then asks for the files between the base and that exact commit. GitHub returns at most 300 files for such a request. If the two counts differ, the list counts as unreadable, so a change of more than 300 files always gives the warning. The repository name comes from server settings.
 3. Accept saves that head as `accepted_head`. After the merge, the watcher asks GitHub again. If the merged head is not `accepted_head`, nothing installs and the run becomes `needs_ben`.
 
 If the number points at the wrong pull request, the accepted one never merges, so nothing installs.
 
 **Safety files.** The server checks the file list against a fixed table in a new file, `rust-spike/shell/app/src/self_build_safety.rs`. A match shows a red warning that names the area. Ben ticks a box before Accept works.
 
-| Area                      | Paths                                                                                                                                                                                                                       |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in and secrets       | `rust-spike/safety-core/`, `rust-spike/network/`, `rust-spike/keystore/`, `packages/auth/`, and Phase B2's `device_access.rs` and `device_routes.rs`                                                                        |
-| Data access and restore   | Any `.sql` file, `rust-spike/chat-store/`, `rust-spike/backup/`, `rust-spike/bundled-db/`                                                                                                                                   |
-| Approvals and tool limits | `rust-spike/agents/`, `rust-spike/module-host/src/`, and in `rust-spike/shell/app/src/`: `app_actions.rs`, `chat_approvals.rs`, `chat_provenance.rs`, `chat_tools.rs`, `runner_*.rs`, `route_catalog*.rs`, `yolo_routes.rs` |
-| Updates and signing       | `rust-spike/app-update/`, `rust-spike/update-switch/`, `rust-spike/portability/`, `rust-spike/shell/launcher/`, `rust-spike/shell/connect/`, `updates.rs`, `trial.rs`                                                       |
-| Agent control and Accept  | `rust-spike/agent-backend/`, `rust-spike/shell/contract/`, `rust-spike/host-jobs/src/lib.rs`, any file named `self_build*.rs`, and in `rust-spike/shell/app/src/`: `agents_*.rs`, `shell_routes.rs`                         |
-| Checks and dependencies   | `.github/`, `scripts/`, `rust-spike/**/tools/`, every `Cargo.toml`, `Cargo.lock`, `package.json` and `pnpm-lock.yaml`                                                                                                       |
+| Area                      | Paths                                                                                                                                                                                                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in and secrets       | `rust-spike/safety-core/`, `rust-spike/network/`, `rust-spike/keystore/`, `rust-spike/vault/`, `rust-spike/access-context/`, `packages/auth/`, `module_admin.rs`, `admin_devices.rs`, and Phase B2's `device_access.rs` and `device_routes.rs`                                   |
+| Data access and restore   | Any `.sql` file, `rust-spike/chat-store/`, `rust-spike/backup/`, `rust-spike/bundled-db/`                                                                                                                                                                                        |
+| Approvals and tool limits | `rust-spike/agents/`, `rust-spike/module-host/src/`, and in `rust-spike/shell/app/src/`: `app_actions.rs`, `chat_approvals.rs`, `chat_provenance.rs`, `chat_tools.rs`, `runner_*.rs`, `route_catalog*.rs`, `yolo_routes.rs`                                                      |
+| Updates and signing       | `rust-spike/app-update/`, `rust-spike/update-switch/`, `rust-spike/portability/`, `rust-spike/shell/launcher/`, `rust-spike/shell/connect/`, `updates.rs`, `trial.rs`                                                                                                            |
+| Agent control and Accept  | `rust-spike/agent-backend/`, `rust-spike/shell/contract/`, `rust-spike/host-jobs/src/lib.rs`, any file named `self_build*.rs`, and in `rust-spike/shell/app/src/`: `agents_*.rs`, `shell_routes.rs`; in `rust-spike/shell/ui/src/`: `agent_notice_cards.rs`, `server_updates.rs` |
+| Checks and dependencies   | `.github/`, `scripts/`, `rust-spike/**/tools/`, every `Cargo.toml`, `Cargo.lock`, `package.json` and `pnpm-lock.yaml`                                                                                                                                                            |
 
 - A list that cannot be read counts as a match.
-- A test follows each `#[path]` include out of a listed file, and each local crate that `app-update` and `update-switch` depend on. It fails when one is not on the list. `app-update` already borrows its signature check from `module-host` this way.
+- A test follows each `#[path]` include out of a listed file, and every local crate that `app-update`, `update-switch` or `network` depends on, directly or through another crate. It fails when one is not on the list. `app-update` already borrows its signature check from `module-host` this way.
 - For a task in the self-build space, the accept route returns 409 if the commit has moved or if a safety match has no tick. The older Accept buttons send neither, so they get the 409 and open the Ready card.
 - This meets the 2026-11-03 rule that a person must approve safety changes directly. That spec also said Moss "never touches" those files. Open question 3 asks Ben to confirm the change.
 
@@ -330,35 +330,46 @@ New table `app.self_build_runs`, owner-only with forced row-level security. D3 c
 
 Only `handle_post_accept` can set `accepted`.
 
-**Everything in the release must be accepted.** A release holds every commit on `main` since the running version, including merges nobody accepted in Moss. The watcher lists those commits. It installs by itself only when each one passes one of these tests:
+**Everything in the release must be accepted.** A release holds every commit on `main` since the running version, including merges nobody accepted in Moss. The server lists those commits. It starts at the release's commit and follows each commit's first parent back to the running version's commit. This works for squash merges and merge commits.
+
+A release counts as **fully accepted** only when each of those commits passes one of these tests:
 
 - It belongs to a run Ben accepted.
-- It changes only Markdown files under `docs/`. The release-notes bot merges such a commit after most product changes (`.github/workflows/release-notes.yml`). The test reads the changed paths and never trusts the author or title.
+- It changes only Markdown files under `docs/`. The release-notes bot merges such a commit after most product changes (`.github/workflows/release-notes.yml`). The test reads the changed paths, old and new names, and never trusts the author or title.
+
+GitHub sends a commit's files in pages of 300, and says so with a "next" link. One recent commit on `main` has 523 files (**checked against GitHub**). The server reads every page. GitHub stops at 3,000 files, so a commit that reaches that number, or has a page that cannot be read, counts as not accepted and as a safety match. The safety check for the whole range uses the same lists.
 
 Accepting any task of the self-build space in Moss makes a run, so ordinary Moss work counts too. A task accepted in Herdr's own panel does not count, because Moss cannot see who accepted it.
 
 The release workflow writes its commit into `build.json`. The running server reads its starting commit from there. A missing commit counts as not accepted.
 
-Otherwise the run becomes `needs_ben`. The card lists the other merges, runs the safety check over the whole list and offers **Make it live**. While self-build is on, the Install button in Updates shows the same list. `POST /api/updates/install` then returns 409 `needs_review` for any release that is not fully accepted, and the button uses the **Make it live** route instead. Moss can call the install route from chat and cannot call the other one, so Moss can never tick the box.
+Otherwise the run becomes `needs_ben`. The card lists the other merges, shows the safety check for the whole range and offers **Make it live**. While self-build is on, the Install button in Updates shows the same list. `POST /api/updates/install` then returns 409 `needs_review` for any release that is not fully accepted, and the button uses the **Make it live** route instead. Moss can call the install route from chat and cannot call the other one, so Moss can never tick the box.
 
-Every way to install must follow this rule, including the desktop app's own updater (`run_apply` in `shell/launcher/src/app_update.rs`, called from `shell/connect/src/updates.rs`). The launcher starts the database but has no code to query it (**read in code**, `shell/launcher/Cargo.toml` has no database client). So the server does the check and `run_apply` enforces the result (**proposed**):
+**Where the rule is enforced.** Every update that Moss can start ends in `moss-update apply`, including the desktop app's own updater (`run_apply` in `shell/launcher/src/app_update.rs`, called from `shell/connect/src/updates.rs`). The updater cannot check runs, so the server does the check and the updater enforces the result (**proposed**).
 
-- `update.json` in the program folder gains a `selfBuild` field with the server's id and the one version and commit that may be installed, or none. `run_apply` already refuses when `update.json` is missing or cannot be read, so deleting the file does not open a way round.
-- Turning self-build on writes the field before it saves the setting. Turning it off saves the setting and then removes the field. The switch is person only, so Moss cannot remove the field that way.
-- Only one server per program folder can turn self-build on. A second one gets 409.
-- At start, the server makes the field match its saved setting, with nothing allowed. It leaves a field that holds another server's id alone.
-- The watcher and **Make it live** write the version and commit after their checks pass. The server clears them when the install ends.
-- `run_apply` reads the field. Without it, updates work as they do today. With it, any other release is refused, and Ben is told to open Updates in Moss.
-- `Config` refuses fields it does not know (**read in code**). An older Moss therefore refuses all updates while the field is there, until someone removes it by hand.
+- `update.json` in the program folder gains a `selfBuild` field. It holds the data folder of the server that owns it, and the one version and commit that may be installed, or none.
+- `moss-update apply` reads `update.json` itself while it holds `update.lock`. It compares the field with the signed list entry before it downloads the archive. The plan file is not used for this, because every update check rewrites that file.
+- Without the field, updates work as they do today. With it, any other release is refused. A missing or unreadable `update.json` is also refused.
+- The refusal has its own code, `app_update_not_allowed`, and the text "Open Updates in Moss to review this version." Today `recover_locked` reports every early failure as "not signed by Moss", so it needs a new outcome for this one.
+- The desktop app offers no update while the field does not allow it.
+
+**Who writes the field.**
+
+- One server function writes the allowed version and commit and then calls `start`, both under the install lock. The watcher, `POST /api/updates/install` and **Make it live** all use it, each after its own check passes. A fully accepted release therefore installs from the normal button too. The function replaces `update.json` in one step, so a reader never sees half a file. When another server owns the field, it returns 409.
+- The install helper sets the field back to "none" when it ends. The server also does so at start.
+- Turning self-build on writes the field before it saves the setting. Turning it off saves the setting and then removes the field. The switch is person only, so Moss cannot remove the field that way. With no `update.json`, turning it on returns 409, because updates are not set up.
+- Only one server per program folder can own the field. A second one gets 409. A server that starts removes a field whose owner is no longer in the program folder's list of servers (`installed_instances.rs`).
+- At start, the owning server puts back a missing field if its saved setting is on.
+- `Config` refuses fields it does not know (**read in code**). An older Moss therefore refuses all updates while the field is there, until someone removes it by hand. The same step is needed when the owning server cannot start.
 
 This stops mistakes and stops Moss acting through its own routes. It does not stop a program that already runs as the same system user, because such a program could change `update.json` or the updater itself.
 
-Job kind `agents.self-build-watch` carries the owner's id and the run's id. It runs every three minutes while a run is between `accepted` and `installing`. GitHub allows 60 anonymous requests an hour, so each run makes one request at most until the merge. After it, the watcher reads only the signed list until the release appears, and then checks the commits once. If GitHub refuses, the watcher waits an hour.
+Job kind `agents.self-build-watch` carries the owner's id and the run's id. It runs every three minutes while a run is between `accepted` and `installing`. GitHub allows 60 anonymous requests an hour, so each run makes one request at most until the merge. After it, the watcher reads only the signed list until the release appears, and then checks each commit once. That takes one request per commit, or more for a large one. The server keeps the answers in memory, because a commit never changes. If GitHub refuses, the watcher waits an hour and goes on from there.
 
 1. Read the pull request's merge commit and merged head from GitHub. Stop unless the head is `accepted_head`.
-2. Check the signed list. Wait until an entry's `commit` is the merge commit or a later commit on `main` that contains it. Check that every commit up to it was accepted.
-3. Wait until no chat reply is running, for 30 minutes at most. Then ask Ben.
-4. Start the existing install helper (`start` in `updates.rs`) with the checked version and commit. `Apply` in `update-switch/src/main.rs` gains an `expect` field for them. The updater refuses any other release before it stops a server. The helper runs outside the server, so the restart does not stop it.
+2. Run `moss-update check`, which now also prints the entry's `commit`. Wait until it is the merge commit or a later commit on `main` that contains it. Check that the release is fully accepted.
+3. Wait until no chat reply is running, for 30 minutes at most. After that the run becomes `needs_ben`, and the card offers **Install now**. It calls `POST /api/updates/install`, which does not wait for replies.
+4. Allow the checked version and commit, and start the existing install helper (`start` in `updates.rs`). If a newer release has appeared since the check, the updater refuses before it stops a server. The helper runs outside the server, so the restart does not stop it.
 5. After the restart, the new server reads the update result, sets the final state and posts one notice.
 
 **The trial.** `Generation::prepare` in `generation.rs` runs it after the `checked` step, on the migrated copy, while everything is still fenced. The updater runs `moss-server trial --instance <copy>` from the new version folder, with a 60-second limit.
@@ -459,7 +470,7 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 | Every tool in `agents_tools.rs` has a mark rule                          | Delete one rule            |
 | An account that is not linked sees none of these tools and gets no data  | Remove the owner check     |
 
-- **Required check:** no job in "CI gate" runs the `moss-server` tests as a set. Add a `shell-server` suite to `hostGates` in `scripts/rust-gate-matrix.mjs`, so the controls in C2, C3 and D4 can stop a merge.
+- **Required check:** no job in "CI gate" runs the `moss-server` tests as a set. Add a `shell-server` suite to `hostGates` in `scripts/rust-gate-matrix.mjs`, and a matching `test:rust-shell-server` script in `package.json` that tests `moss-server` and `moss-launcher`, so the controls in C2, C3 and D4 can stop a merge.
 - **App map:** describe the tools in `rust-agents` and `app-map-rust-chat.ts`.
 
 ### C3. Write tools
@@ -521,7 +532,7 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 - **Files:** `update-switch/src/generation.rs`; `update-switch/src/main.rs`; `shell/app/src/main.rs` (the `trial` command); new `shell/app/src/trial.rs`; `shell/launcher/src/database.rs`.
 - **Journal:** new records `trial-intent` and `trial-passed`. Any failure before `activated` already leads to `recover_locked`.
 - **Tests:** extend `update-switch/tools/phase7_update_rollback.py` and `rollback_negative_controls.py`; run them in `.github/workflows/rust-phase7-update-switch.yml`.
-- **Required check:** that workflow is not part of "CI gate" today, so a failing update test does not stop a merge. Add an update suite to `scripts/rust-gate-matrix.mjs`, which feeds the gate. Prove it by failing the suite once on a draft pull request.
+- **Required check:** that workflow is not part of "CI gate" today, so a failing update test does not stop a merge. Add an `update-engine` suite to `hostGates` in `scripts/rust-gate-matrix.mjs`, which feeds the gate, and a matching `test:rust-update-engine` script in `package.json`. Prove it by failing the suite once on a draft pull request.
 
 | Test                                                                  | Control                                 |
 | --------------------------------------------------------------------- | --------------------------------------- |
@@ -535,7 +546,7 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 
 ### D2. Release from `main`
 
-- **Files:** `app-update/src/lib.rs`, `app-update/src/main.rs`; new `.github/workflows/rust-app-release.yml`; new `update-switch/tools/pack_release.py` for the archive and its `build.json`; `update-switch/src/download.rs` and the update check in `shell/launcher/src/app_update.rs` for the redirect; `.github/workflows/rust-phase7-update-feed.yml` to use the new environment.
+- **Files:** `app-update/src/lib.rs`, `app-update/src/main.rs`; new `.github/workflows/rust-app-release.yml`; new `update-switch/tools/pack_release.py` for the archive and its `build.json`; `update-switch/src/download.rs` for the redirect; `.github/workflows/rust-phase7-update-feed.yml` to use the new environment.
 - **Order:** the code that accepts `commit` and the redirect ships first. The workflow that writes it ships second.
 - **Tests:** agents test only with a throwaway key. A changed `commit` breaks the signature. The real updater installs the packed archive. The daily run raises the serial and keeps the release. The updater reads a real GitHub release link over HTTPS.
 - **Controls:** leave `commit` out of the signed bytes, and the tamper test fails. Allow any redirect, and a test link to another host is followed. Stop the daily run in the test, and an eight-day-old list is refused.
@@ -567,35 +578,43 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 | A renamed safety file still matches by its old path | Read only new names          |
 | Files outside the list that listed code includes    | Remove `module-host/src/`    |
 | The list comes from GitHub, not the task's folder   | Read the folder              |
-| A safety file on the last page gives the warning    | Read only the first page     |
-| A list cut short gives the warning                  | Skip the count check         |
+| A change of more than 300 files gives the warning   | Skip the count check         |
 
 - **App map:** the switch in `app-map-rust-settings.ts` and the card in `rust-agents-space`.
 
 ### D5. Install after Accept
 
-- **Files:** new `host-jobs/src/self_build_watch.rs`; `host-jobs/src/lib.rs`; `chat-store/src/self_build.rs`; `shell/app/src/updates.rs` (give the watcher a port that calls `start` with the same admin check and lock, and check the list on Install); `shell/launcher/src/app_update.rs` (read `selfBuild` in `run_apply`, and write `expect` into the plan); `shell/app/src/self_build.rs` (**Make it live**); `update-switch/src/main.rs` (`expect` in `Apply`); `shell/ui/src/server_updates.rs`.
+- **Updater files:** `update-switch/src/main.rs` (read `selfBuild` in `apply`, print `commit` in `check`); `update-switch/src/download.rs` (compare before the archive download); `update-switch/src/recovery.rs` (the new outcome); `shell/launcher/src/app_update.rs` (the field in `Config`, the new code and text); `shell/connect/src/updates.rs` (offer nothing that is not allowed).
+- **Server files:** new `host-jobs/src/self_build_watch.rs`; `host-jobs/src/lib.rs`; `chat-store/src/self_build.rs`; `shell/app/src/updates.rs` (the shared function that allows and starts, a port for the watcher with the same admin check and lock, and the check on Install); `shell/app/src/self_build.rs` (**Make it live**); `shell/app/src/self_build_github.rs` (the range); `shell/ui/src/server_updates.rs`; `shell/ui/src/agent_notice_cards.rs` (**Install now**).
+- **Required check:** the updater rows run in the `update-engine` suite and the server rows in `shell-server`. The `moss-app` tests are in no required suite. The desktop row only affects what is shown, because the updater refuses by itself. The update tests that call the updater directly must now write an `update.json`.
 - **Tests and controls:**
 
-| Test                                                           | Control                                 |
-| -------------------------------------------------------------- | --------------------------------------- |
-| A merge with no recorded Accept does not install               | Start from `merged`                     |
-| An unaccepted merge, then an accepted one, does not install    | Check only the last merge               |
-| A commit pushed after Accept and then merged does not install  | Skip the `accepted_head` check          |
-| A newer release published after the check is refused           | Leave `expect` out of the plan          |
-| Install returns 409 for a release that is not fully accepted   | Check it only in the browser            |
-| **Make it live** returns 409 without the tick                  | Check it only in the browser            |
-| Moss cannot call **Make it live**                              | Change its catalog entry to `write`     |
-| The desktop updater refuses the same release                   | Check only in the server route          |
-| The desktop updater refuses when the field allows nothing      | Treat "none" as "any"                   |
-| The desktop updater refuses a release the field does not name  | Skip the version and commit comparison  |
-| A server with self-build on puts back a missing field at start | Skip the start-up step                  |
-| A second server in the same program folder cannot turn it on   | Skip the owner check                    |
-| Accept, a release-notes merge, then Accept does install        | Count the release-notes merge           |
-| A commit by the bot that also changes code does not install    | Trust the author                        |
-| A release that lacks the merge commit does not install         | Skip the commit check                   |
-| Two watcher runs start one install                             | Remove the lock                         |
-| After a restart mid-install, the run ends in one correct state | Trust the state from before the restart |
+| Test                                                                | Control                                     |
+| ------------------------------------------------------------------- | ------------------------------------------- |
+| A merge with no recorded Accept does not install                    | Start from `merged`                         |
+| An unaccepted merge, then an accepted one, does not install         | Check only the last merge                   |
+| A commit pushed after Accept and then merged does not install       | Skip the `accepted_head` check              |
+| A newer release published after the check is refused                | Skip the version and commit comparison      |
+| Install works from the normal button for a fully accepted release   | Let only the watcher allow a release        |
+| An update check during an install does not lift the refusal         | Read the allowed release from the plan file |
+| A code file past the first 300 in a commit stops the install        | Read only the first page                    |
+| A safety file past the first 300 gives the warning                  | Read only the first page                    |
+| Install returns 409 for a release that is not fully accepted        | Check it only in the browser                |
+| **Make it live** returns 409 without the tick                       | Check it only in the browser                |
+| Moss cannot call **Make it live**                                   | Change its catalog entry to `write`         |
+| The updater refuses the same release when the desktop app starts it | Check only in the server route              |
+| The updater refuses when the field allows nothing                   | Treat "none" as "any"                       |
+| The updater refuses when `update.json` is missing                   | Treat it as no field                        |
+| A refused release shows its own text and leaves no version folder   | Reuse the "not signed" outcome              |
+| The desktop app offers nothing that is not allowed                  | Skip the field in its check                 |
+| A server with self-build on puts back a missing field at start      | Skip the start-up step                      |
+| A second server in the same program folder cannot turn it on        | Skip the owner check                        |
+| A field left by a removed server is cleared at the next start       | Skip the clean-up                           |
+| Accept, a release-notes merge, then Accept does install             | Count the release-notes merge               |
+| A commit by the bot that also changes code does not install         | Trust the author                            |
+| A release that lacks the merge commit does not install              | Skip the commit check                       |
+| Two watcher runs start one install                                  | Remove the lock                             |
+| After a restart mid-install, the run ends in one correct state      | Trust the state from before the restart     |
 
 - **App map:** `app-map-rust-server.ts` and `rust-agents-space`.
 
@@ -630,6 +649,8 @@ cargo +1.95.0 test --locked --manifest-path rust-spike/shell/Cargo.toml -p moss-
 | `moss-agent-backend` | `rust-spike/agent-backend/Cargo.toml` | D3, D4             |
 | `moss-app-update`    | `rust-spike/app-update/Cargo.toml`    | D2                 |
 | `moss-update`        | `rust-spike/update-switch/Cargo.toml` | D1, D5             |
+| `moss-launcher`      | `rust-spike/shell/Cargo.toml`         | D1, D5             |
+| `moss-app`           | `rust-spike/shell/Cargo.toml`         | D5                 |
 
 D1 and D5 also run `pnpm test:rust-phase7-update-switch` and `pnpm test:rust-phase7-update-rollback`. Any test that needs a database runs through the `verify-gate` skill.
 
