@@ -264,11 +264,17 @@ fn opening_on_screen(card: &web_sys::Element) -> bool {
         return false;
     };
     let view_top = body.get_bounding_client_rect().top();
-    opening_shown(
+    let line = text.get_bounding_client_rect();
+    if !opening_shown(
         card.get_bounding_client_rect().top() - view_top,
-        text.get_bounding_client_rect().top() - view_top,
+        line.top() - view_top,
         f64::from(body.client_height()),
-    )
+    ) {
+        return false;
+    }
+    // Something drawn over the first line, such as a list or dialog, hides it.
+    let on_top = document().element_from_point(line.left() as f32 + 8.0, line.top() as f32 + 8.0);
+    card.contains(on_top.as_ref().map(AsRef::<web_sys::Node>::as_ref))
 }
 
 /// Runs once the current layout has been painted, after any scroll still waiting for a frame.
@@ -288,6 +294,9 @@ pub fn AskList(
     /// Changes whenever the chat scrolls.
     #[prop(into)]
     scrolled: Signal<()>,
+    /// True while a list lies over the chat.
+    #[prop(into)]
+    covered: Signal<bool>,
 ) -> impl IntoView {
     let feed = AsksFeed::watch();
     let gone = RwSignal::new(None::<String>);
@@ -309,6 +318,7 @@ pub fn AskList(
         shown.track();
         gone.track();
         resized.track();
+        covered.track();
     });
     Effect::new(move |_| cards.set(shown.get()));
     on_cleanup(move || {
@@ -326,7 +336,7 @@ pub fn AskList(
     view! {
         {move || gone.get().map(|text| view! { <p class="jds-hint" role="status">{text}</p> })}
         <For each=mine key=|ask| ask.id.clone() let:ask>
-            <AskCard ask=ask feed=feed gone=gone resized=resized settled=settled scrolled=scrolled />
+            <AskCard ask=ask feed=feed gone=gone resized=resized settled=settled scrolled=scrolled covered=covered />
         </For>
         <Show when=in_terminal>
             <p class="chatd-agent-notice" role="status">
@@ -344,6 +354,7 @@ fn AskCard(
     resized: RwSignal<u32>,
     settled: ReadSignal<bool>,
     scrolled: Signal<()>,
+    covered: Signal<bool>,
 ) -> impl IntoView {
     // Approving or answering waits until the request has been readable from its start.
     let seen = RwSignal::new(false);
@@ -355,9 +366,9 @@ fn AskCard(
             return;
         }
         after_paint(move || {
-            // Coming back to the window restarts the pause, which runs this again.
+            // Returning to the window or closing the list restarts the pause, which runs this again.
             let node = card.try_get_untracked().flatten();
-            let Some(node) = node.filter(|_| window_in_use()) else {
+            let Some(node) = node.filter(|_| window_in_use() && !covered.get_untracked()) else {
                 return;
             };
             let shown = opening_on_screen(&node);
@@ -379,7 +390,10 @@ fn AskCard(
             return;
         }
         busy.set(true);
-        error.set(None);
+        if error.get_untracked().is_some() {
+            error.set(None);
+            resized.update(|n| *n += 1);
+        }
         gone.set(None);
         spawn_local(async move {
             match send_answer(&id.get_value(), body).await {

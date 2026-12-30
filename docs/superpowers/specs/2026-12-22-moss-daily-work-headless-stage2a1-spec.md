@@ -342,7 +342,8 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
 - Answer buttons turn off for 0.7 seconds after the chat or its cards change, when a card gains or
   loses a line, and when the window comes back. A click already on its way then cannot answer a card that just moved under the pointer.
 - **Approve** and **Send answer** stay off until the request's opening lines have been on screen, in a
-  visible window that has focus, after the chat has held still. While the window is in use and a
+  visible window that has focus, after the chat has held still. Lines covered by the Conversations
+  list or anything else drawn over the chat do not count. While the window is in use and a
   card's start is off screen, the card says to scroll up and read it. **Reject** and **Keep planning**
   do not wait for this.
 - The first request shows from its first line, and so does a later one that arrives while the reader

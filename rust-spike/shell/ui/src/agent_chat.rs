@@ -171,7 +171,12 @@ fn apply_scroll(body: &web_sys::HtmlDivElement, scroll: Scroll) -> bool {
 }
 
 #[component]
-pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl IntoView {
+pub fn AgentChatView(
+    #[prop(into)] active: Signal<ActiveAgentChat>,
+    /// True while the Conversations list lies over this chat.
+    #[prop(into)]
+    covered: Signal<bool>,
+) -> impl IntoView {
     let data = RwSignal::new(None::<AgentChatViewData>);
     let load_error = RwSignal::new(None::<String>);
     let send_error = RwSignal::new(None::<String>);
@@ -388,6 +393,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                         thread=Signal::derive(move || data.track())
                         cards=cards
                         scrolled=scrolled
+                        covered=covered
                     />
                 </Show>
             </div>
