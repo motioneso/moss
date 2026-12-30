@@ -94,6 +94,11 @@ impl AgentBackendHolder {
         self.generation.send_modify(|g| *g = g.wrapping_add(1));
     }
 
+    /// Subscribes to backend replacement / reconnect notifications.
+    pub fn subscribe_generation(&self) -> watch::Receiver<u64> {
+        self.generation.subscribe()
+    }
+
     /// Connects a new backend for `owner` without installing it yet.
     pub async fn connect_for(&self, owner: OwnerId) -> Result<Arc<dyn AgentBackend>, BackendError> {
         self.connector.connect(owner).await

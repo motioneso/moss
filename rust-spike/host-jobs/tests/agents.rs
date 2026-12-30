@@ -9,8 +9,8 @@ use access_context::AccessContext;
 use async_trait::async_trait;
 use moss_agent_backend::fake::FakeBackend;
 use moss_agent_backend::{
-    AgentBackend, BackendError, Change, Chat, ChatKey, Health, Machine, Message, MessageKind,
-    Overview, OwnerId, Sender, Space, SpaceId, Status, Task,
+    AgentBackend, BackendError, Change, Chat, ChatKey, CoordinatorStatus, Health, Machine, Message,
+    MessageKind, Overview, OwnerId, Sender, Space, SpaceId, Status, Task,
 };
 use moss_chat_store::agents::{self, AgentSender, ImportState, NewAgentThread, ThreadKind};
 use moss_host_jobs::agents_export_file::{EXPECTED_FORMAT, EXPORT_RELATIVE_PATH};
@@ -334,6 +334,8 @@ async fn import_walks_overview_imports_export_and_respects_existing_notes() {
                 coordinator: Some(ChatKey("p:alpha".into())),
                 folder: Some(space_dir.path().to_path_buf()),
                 coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
             },
             Space {
                 id: SpaceId("remote-space".into()),
@@ -342,6 +344,8 @@ async fn import_walks_overview_imports_export_and_respects_existing_notes() {
                 coordinator: Some(ChatKey("p:remote-space".into())),
                 folder: None,
                 coordinator_running: false,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
             },
         ],
         tasks: vec![Task {

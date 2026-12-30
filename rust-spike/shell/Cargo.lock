@@ -4370,6 +4370,7 @@ dependencies = [
  "base64 0.22.1",
  "bundled-db",
  "chrono",
+ "futures-core",
  "keystore",
  "libc",
  "moss-agent-backend",
