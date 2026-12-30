@@ -511,10 +511,31 @@ try {
         .click({ timeout: 30_000 });
       await page.locator('[data-task-controls="true"]').waitFor({ timeout: 30_000 });
     };
-    const offered = async () => page.locator('[data-task-controls="true"] button').allInnerTexts();
+    const more = control("task-more");
+    // Opens More first when the control is under it.
+    const press = async (action: string) => {
+      const button = control(`task-${action}`);
+      if (!(await button.isVisible())) await more.click();
+      await button.click();
+    };
+    // Every control the task offers, on show or under More.
+    const offered = async () => {
+      const buttons = page.locator('[data-task-controls="true"] button');
+      const hasMore = await more.isVisible();
+      const shown = await buttons.allInnerTexts();
+      assert(shown.length <= (hasMore ? 4 : 3), `too many buttons on show: ${shown.join(", ")}`);
+      if (!hasMore) return shown;
+      await more.click();
+      const all = await buttons.allInnerTexts();
+      await more.click();
+      return all.filter((label) => label !== "More");
+    };
     const submit = async (action: string, text: string) => {
-      await control(`task-${action}`).click();
-      await box.fill(text);
+      await press(action);
+      await box.fill(text).catch(async (error) => {
+        await shot("99-no-text-box");
+        throw error;
+      });
       await control("confirm-control").click();
     };
     const shot = (name: string) => page.screenshot({ path: join(shots, `${name}.png`) });
@@ -554,7 +575,7 @@ try {
     const order = () => (placeOf(seeds) ?? Infinity) < (placeOf(shed) ?? Infinity);
     assert.equal(order(), false, "seeds starts below shed");
     await openTask(seeds);
-    await control("task-move-first").click();
+    await press("move-first");
     await until("seeds at the top", order);
     readBack.push(
       `== order after Move to top\n${seeds}: ${placeOf(seeds)}, ${shed}: ${placeOf(shed)}`
@@ -564,8 +585,45 @@ try {
     await openTask(shed);
     const offeredToDo = await offered();
     await shot("03-todo-controls");
+    const restingAt = await more.boundingBox();
+    await more.click();
+    await shot("03b-todo-more");
+    // Opening the menu neither scrolls the dialog nor spills out of it.
+    assert.deepEqual(await more.boundingBox(), restingAt, "More does not move");
+    const menuAt = await page.getByRole("menu").boundingBox();
+    const dialogAt = await dialog.boundingBox();
+    assert(menuAt && dialogAt && menuAt.y >= dialogAt.y, "the menu stays inside the dialog");
+    // The keyboard moves through the menu, and Escape closes it but leaves the task open.
+    const focused = () =>
+      page.evaluate(() => document.activeElement?.getAttribute("data-action") ?? "");
+    const onFocus = async (action: string) =>
+      until(`focus on ${action}`, async () => (await focused()) === action);
+    const closed = async () => {
+      await control("task-close").waitFor({ state: "detached" });
+      await page.waitForTimeout(300);
+      assert(await dialog.isVisible(), "the task stays open");
+    };
+    await onFocus("task-move-first");
+    await page.keyboard.press("ArrowDown");
+    await onFocus("task-move-last");
+    await page.keyboard.press("End");
+    await onFocus("task-close");
+    await page.keyboard.press("Escape");
+    await closed();
+    await onFocus("task-more");
+    await page.keyboard.press("Enter");
+    await onFocus("task-move-first");
+    await page.keyboard.press("Tab");
+    await closed();
+    await more.focus();
+    await page.keyboard.press("ArrowUp");
+    await onFocus("task-close");
+    await dialog.getByRole("heading", { name: "Controls" }).click();
+    await closed();
     await submit("edit", "Label every shelf, left to right.");
     await until("the new brief", () => show(shed, "edit brief").includes("left to right"));
+    // The controls are redrawn once the screen has reloaded the task.
+    await dialog.locator('[data-task-brief="true"]').getByText("left to right").waitFor();
     await submit("note", "x".repeat(1001));
     await dialog.getByText("at most 1000", { exact: false }).waitFor();
     assert.equal((await box.inputValue()).length, 1001, "nothing was cut");
@@ -576,11 +634,11 @@ try {
     await until("the note", () => show(shed, "add note").includes("blue drawer"));
 
     // Hold and release.
-    await control("task-hold").click();
+    await press("hold");
     await control("task-release").waitFor();
     show(shed, "hold");
     await shot("05-on-hold");
-    await control("task-release").click();
+    await press("release");
     await control("task-hold").waitFor();
     show(shed, "release");
 
@@ -596,7 +654,7 @@ try {
     await openTask(fence);
     const offeredWorking = await offered();
     await shot("07-working-controls");
-    await control("task-stop").click();
+    await press("stop");
     await until("the stop key at the worker", () => received("worker").includes("STOP KEY"));
     // Resume is offered once the agent has ended, never while it runs.
     assert(!offeredWorking.includes("Resume"), "no resume while the agent runs");
@@ -619,7 +677,7 @@ try {
     const resumed = page.waitForResponse(
       (r) => r.url().endsWith("/change") && r.request().method() === "POST"
     );
-    await control("task-resume").click();
+    await press("resume");
     // Closing the task while the request runs must not break the page.
     await page.keyboard.press("Escape");
     await page.locator('[data-task-controls="true"]').waitFor({ state: "detached" });
@@ -630,7 +688,7 @@ try {
 
     // Close.
     await openTask(shed);
-    await control("task-close").click();
+    await press("close");
     await shot("08-close-asks-first");
     await control("confirm-close").click();
     await until("the task closed", () => /done/i.test(show(shed, "close")));
@@ -650,6 +708,10 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await openTask(seeds);
     await shot("10-phone-controls");
+    await more.click();
+    await shot("10b-phone-more");
+    const list = await page.getByRole("menu").boundingBox();
+    assert(list && list.x >= 0 && list.x + list.width <= 390, "the menu fits the phone");
 
     assert.deepEqual(dialogs, [], "no browser prompts");
     assert(!offeredToDo.includes("Comment"), "no comment on a To do task");

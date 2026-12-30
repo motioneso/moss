@@ -10,6 +10,7 @@ use gloo_net::http::{Request, RequestBuilder};
 use leptos::ev;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos::wasm_bindgen::JsCast;
 use moss_module_ui::{Field, FormLabel, Switch};
 use serde_json::{json, Value};
 
@@ -139,6 +140,55 @@ pub fn task_controls(status: &str, held: bool, agent_running: bool) -> Vec<Contr
     out
 }
 
+/// The buttons that may sit beside More, most wanted first. Everything else goes under it.
+const COMMON: [Control; 7] = [
+    Control::Stop,
+    Control::Release,
+    Control::Comment,
+    Control::Resume,
+    Control::Hold,
+    Control::Note,
+    Control::Edit,
+];
+const SHOWN: usize = 3;
+
+/// Splits a task's controls into the buttons on show and the ones under More.
+pub fn split_controls(all: Vec<Control>) -> (Vec<Control>, Vec<Control>) {
+    if all.len() <= SHOWN {
+        return (all, Vec::new());
+    }
+    let shown: Vec<Control> = COMMON
+        .into_iter()
+        .filter(|c| all.contains(c))
+        .take(SHOWN)
+        .collect();
+    let more = all.into_iter().filter(|c| !shown.contains(c)).collect();
+    (shown, more)
+}
+
+fn focus(element: Option<web_sys::Element>) {
+    if let Some(element) = element.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
+        let _ = element.focus();
+    }
+}
+
+/// Moves through the open More list on the arrow, Home and End keys.
+fn focus_menu_item(list: &web_sys::Element, key: &str) {
+    let current = document()
+        .active_element()
+        .filter(|e| list.contains(Some(e)));
+    focus(match key {
+        "ArrowDown" => current
+            .and_then(|e| e.next_element_sibling())
+            .or_else(|| list.first_element_child()),
+        "ArrowUp" => current
+            .and_then(|e| e.previous_element_sibling())
+            .or_else(|| list.last_element_child()),
+        "Home" => list.first_element_child(),
+        _ => list.last_element_child(),
+    });
+}
+
 #[component]
 pub fn TaskControls(
     task_ref: String,
@@ -154,6 +204,40 @@ pub fn TaskControls(
     let uncertain = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let locked = move || busy.get() || uncertain.get();
+    let more_open = RwSignal::new(false);
+    let more_button = NodeRef::<leptos::html::Button>::new();
+    let more_menu = NodeRef::<leptos::html::Div>::new();
+    let more_list = NodeRef::<leptos::html::Div>::new();
+    let open_at_end = StoredValue::new(false);
+    // An opened list takes focus, as the shared menu does.
+    Effect::new(move |_| {
+        if let Some(list) = more_list.get() {
+            focus(if open_at_end.get_value() {
+                list.last_element_child()
+            } else {
+                list.first_element_child()
+            });
+        }
+    });
+    #[cfg(target_arch = "wasm32")]
+    {
+        let outside = window_event_listener(ev::pointerdown, move |ev| {
+            let Some(menu) = more_menu.get_untracked() else {
+                return;
+            };
+            let target = ev.target().and_then(|t| t.dyn_into::<web_sys::Node>().ok());
+            if !menu.contains(target.as_ref()) {
+                more_open.set(false);
+            }
+        });
+        on_cleanup(move || outside.remove());
+    }
+    let close_more = move || {
+        more_open.set(false);
+        if let Some(button) = more_button.get_untracked() {
+            let _ = button.focus();
+        }
+    };
 
     let run = move |control: Control| {
         if busy.get_untracked() || uncertain.get_untracked() {
@@ -223,23 +307,90 @@ pub fn TaskControls(
     });
 
     view! {
-        {move || offered.get().map(|controls| view! {
-            <section class="agents-detail__section" data-task-controls="true">
-                <h3 class="agents-detail__heading">"Controls"</h3>
-                <div class="agents-detail__controls">
-                    {controls.into_iter().map(|control| view! {
-                        <button
-                            type="button"
-                            class="jds-btn jds-btn--secondary jds-btn--sm"
-                            data-action=format!("task-{}", control.action())
-                            disabled=locked
-                            on:click=move |_| choose(control)
-                        >
-                            {control.label()}
-                        </button>
-                    }).collect_view()}
+        {move || offered.get().map(|controls| {
+            let (shown, more) = split_controls(controls);
+            let item = move |control: Control, class: &'static str, role: Option<&'static str>| view! {
+                <button
+                    type="button"
+                    class=class
+                    role=role
+                    tabindex=role.map(|_| "-1")
+                    data-action=format!("task-{}", control.action())
+                    disabled=locked
+                    on:click=move |_| {
+                        if role.is_some() {
+                            close_more();
+                        }
+                        choose(control)
+                    }
+                >
+                    {control.label()}
+                </button>
+            };
+            let menu = (!more.is_empty()).then(|| view! {
+                <div
+                    node_ref=more_menu
+                    class="jds-menu"
+                    on:keydown=move |ev: ev::KeyboardEvent| {
+                        let key = ev.key();
+                        if !more_open.get_untracked() {
+                            if matches!(key.as_str(), "ArrowDown" | "ArrowUp") {
+                                ev.prevent_default();
+                                open_at_end.set_value(key == "ArrowUp");
+                                more_open.set(true);
+                            }
+                            return;
+                        }
+                        match key.as_str() {
+                            // Escape closes the menu and leaves the task dialog open.
+                            "Escape" => {
+                                ev.prevent_default();
+                                ev.stop_propagation();
+                                close_more();
+                            }
+                            // Focus returns to More before Tab picks the next control.
+                            "Tab" => close_more(),
+                            "ArrowDown" | "ArrowUp" | "Home" | "End" => {
+                                ev.prevent_default();
+                                if let Some(list) = more_list.get_untracked() {
+                                    focus_menu_item(&list, &key);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                >
+                    <button
+                        node_ref=more_button
+                        type="button"
+                        class="jds-btn jds-btn--secondary jds-btn--sm"
+                        data-action="task-more"
+                        aria-haspopup="menu"
+                        aria-expanded=move || if more_open.get() { "true" } else { "false" }
+                        disabled=locked
+                        on:click=move |_| {
+                            open_at_end.set_value(false);
+                            more_open.update(|open| *open = !*open)
+                        }
+                    >
+                        "More"
+                    </button>
+                    <Show when=move || more_open.get()>
+                        <div node_ref=more_list class="jds-menu__list jds-menu__list--top" role="menu" aria-label="More controls">
+                            {more.clone().into_iter().map(|c| item(c, "", Some("menuitem"))).collect_view()}
+                        </div>
+                    </Show>
                 </div>
-            </section>
+            });
+            view! {
+                <section class="agents-detail__section" data-task-controls="true">
+                    <h3 class="agents-detail__heading">"Controls"</h3>
+                    <div class="agents-detail__controls">
+                        {shown.into_iter().map(|c| item(c, "jds-btn jds-btn--secondary jds-btn--sm", None)).collect_view()}
+                        {menu}
+                    </div>
+                </section>
+            }
         })}
 
         {move || open.get().map(|control| {
@@ -431,6 +582,53 @@ mod tests {
                 "{status}"
             );
         }
+    }
+
+    #[test]
+    fn more_holds_exactly_what_is_not_on_show() {
+        for status in ALL {
+            for (held, running) in [(false, false), (false, true), (true, false), (true, true)] {
+                let all = task_controls(status, held, running);
+                let (shown, more) = split_controls(all.clone());
+                let case = format!("{status} held={held} running={running}");
+                assert_eq!(shown.len() + more.len(), all.len(), "{case}");
+                for control in &all {
+                    assert!(shown.contains(control) != more.contains(control), "{case}");
+                }
+                assert!(shown.len() <= SHOWN, "{case}");
+                assert_eq!(more.is_empty(), all.len() <= SHOWN, "{case}");
+                if all.contains(&Control::Stop) {
+                    assert!(shown.contains(&Control::Stop), "{case}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn close_and_reorder_sit_under_more() {
+        let (shown, more) = split_controls(task_controls("todo", false, false));
+        assert_eq!(shown, [Control::Hold, Control::Note, Control::Edit]);
+        assert_eq!(
+            more,
+            [Control::MoveFirst, Control::MoveLast, Control::Close]
+        );
+    }
+
+    #[test]
+    fn each_state_shows_its_common_buttons() {
+        let shown = |status, running| split_controls(task_controls(status, false, running)).0;
+        assert_eq!(
+            shown("working", true),
+            [Control::Stop, Control::Hold, Control::Note]
+        );
+        assert_eq!(
+            shown("working", false),
+            [Control::Resume, Control::Hold, Control::Note]
+        );
+        assert_eq!(
+            shown("ready", false),
+            [Control::Comment, Control::Resume, Control::Hold]
+        );
     }
 
     #[test]

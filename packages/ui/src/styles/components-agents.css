@@ -546,6 +546,11 @@
   gap: var(--space-2);
 }
 
+/* More sits at the row's end, so its right-aligned list stays inside the dialog. */
+.agents-detail__controls .jds-menu {
+  margin-inline-start: auto;
+}
+
 .agents-autopilot {
   display: inline-flex;
   align-items: center;
