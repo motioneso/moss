@@ -428,7 +428,8 @@ async fn accept_refuses_a_task_that_is_not_ready() {
 
 #[tokio::test]
 async fn autopilot_on_another_machine_is_never_sent() {
-    let (svc, rec) = service();
+    let rec = Arc::new(Rec::default());
+    let svc = HerdrService::from_frames(owner(), "/home/test".into(), &v2_frames(), rec.clone());
     let space = svc.overview(&owner()).await.unwrap().spaces[0].id.clone();
     svc.set_autopilot(&owner(), &space, true).await.unwrap();
     assert_eq!(rec.actions.lock().unwrap()[0]["type"], "mode");
@@ -449,6 +450,64 @@ async fn autopilot_on_another_machine_is_never_sent() {
         Err(BackendError::Refused(AUTOPILOT_OTHER_MACHINE.into()))
     );
     assert!(rec.actions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_task_says_if_its_agent_runs_and_has_no_time_of_zero() {
+    let frames = [
+        r#"{"type":"hello","version":"3.0.0"}"#.to_string(),
+        json!({"type": "snapshot", "snapshot": {
+            "places": [],
+            "tasks": [
+                {"id": "T-1", "name": "a", "place": "s", "status": "work", "at": 0,
+                 "agent": {"chat": "T-1/worker", "running": true}},
+                {"id": "T-2", "name": "b", "place": "s", "status": "need", "at": 1797644757898u64,
+                 "agent": {"chat": "T-2/worker", "running": false}}
+            ]
+        }})
+        .to_string(),
+    ];
+    let svc = HerdrService::from_frames(owner(), "/h".into(), &frames, Arc::new(Rec::default()));
+    let tasks = svc.overview(&owner()).await.unwrap().tasks;
+    assert!(tasks[0].agent_running);
+    assert_eq!(tasks[0].updated_at, None);
+    assert!(!tasks[1].agent_running);
+    assert!(tasks[1].updated_at.is_some());
+}
+
+#[tokio::test]
+async fn autopilot_returns_once_the_overview_shows_it() {
+    let rec = Arc::new(Rec::default());
+    let svc = Arc::new(HerdrService::from_frames(
+        owner(),
+        "/home/test".into(),
+        &frames(),
+        rec.clone(),
+    ));
+    let space = svc.overview(&owner()).await.unwrap().spaces[0].id.clone();
+    assert!(!svc.overview(&owner()).await.unwrap().spaces[0].autopilot);
+
+    let call = tokio::spawn({
+        let (svc, space) = (svc.clone(), space.clone());
+        async move { svc.set_autopilot(&owner(), &space, true).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !call.is_finished(),
+        "returned while the old value still showed"
+    );
+
+    let snapshot = v2_frames()
+        .into_iter()
+        .find(|l| l.contains(r#""type":"snapshot""#) || l.contains(r#""type": "snapshot""#))
+        .unwrap();
+    svc.feed_frame(&snapshot);
+    tokio::time::timeout(Duration::from_secs(2), call)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(svc.overview(&owner()).await.unwrap().spaces[0].autopilot);
 }
 
 #[tokio::test]

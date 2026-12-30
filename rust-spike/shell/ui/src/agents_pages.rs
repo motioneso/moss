@@ -85,6 +85,8 @@ pub struct AgentTaskInfo {
     #[serde(default)]
     pub chat: Option<String>,
     #[serde(default)]
+    pub agent_running: bool,
+    #[serde(default)]
     pub updated_at: Option<u64>,
     #[serde(default)]
     pub done_at: Option<u64>,
@@ -886,9 +888,26 @@ fn SpaceDetailView(
     let detail_modal = RwSignal::new(None::<OpenTaskDetailState>);
     let send_back_target = RwSignal::new(None::<AgentTaskInfo>);
     let autopilot_error = RwSignal::new(None::<String>);
+    let autopilot_pending = RwSignal::new(None::<bool>);
     let can_view_dialogs =
         Memo::new(move |_| link.get().is_some_and(|l| l.linked && l.is_linked_account));
     let sid_signal = StoredValue::new(space_id);
+
+    // Made here so a board refresh does not drop it while a change is pending.
+    let on_autopilot_done = Callback::new(move |saved: Option<bool>| {
+        if let Some(on) = saved {
+            overview.update(|maybe_ov| {
+                let id = sid_signal.get_value();
+                if let Some(space) = maybe_ov
+                    .as_mut()
+                    .and_then(|ov| ov.spaces.iter_mut().find(|s| s.id == id))
+                {
+                    space.autopilot = on;
+                }
+            });
+        }
+        on_refresh.run(());
+    });
 
     view! {
         <div data-space-detail=sid_signal.get_value()>
@@ -1019,8 +1038,9 @@ fn SpaceDetailView(
                                     <AutopilotSwitch
                                         space_id=space.id.clone()
                                         checked=space.autopilot
+                                        pending=autopilot_pending
                                         error=autopilot_error
-                                        on_changed=on_refresh
+                                        on_done=on_autopilot_done
                                     />
                                 })}
                                 {coord_btn_key.map(|ckey| view! {
@@ -1481,6 +1501,7 @@ mod tests {
                 chat: Some("t:AL-1".into()),
                 updated_at: None,
                 done_at: None,
+                agent_running: true,
                 summary: None,
             }],
             artifacts: vec![],

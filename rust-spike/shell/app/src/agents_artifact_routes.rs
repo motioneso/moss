@@ -586,6 +586,7 @@ mod tests {
                 chat: None,
                 updated_at: None,
                 done_at: None,
+                agent_running: false,
                 summary: None,
             }],
             artifacts: vec![

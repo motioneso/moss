@@ -716,6 +716,7 @@ pub(crate) mod tests {
                     chat: Some(ChatKey("AL-1/worker".into())),
                     updated_at: Some(SystemTime::now()),
                     done_at: None,
+                    agent_running: true,
                     summary: None,
                 },
                 Task {
@@ -729,6 +730,7 @@ pub(crate) mod tests {
                     chat: Some(ChatKey("AL-2/worker".into())),
                     updated_at: Some(SystemTime::now()),
                     done_at: None,
+                    agent_running: true,
                     summary: Some("Fixed watering reminder time zone.".into()),
                 },
                 Task {
@@ -742,6 +744,7 @@ pub(crate) mod tests {
                     chat: None,
                     updated_at: None,
                     done_at: None,
+                    agent_running: false,
                     summary: None,
                 },
             ],

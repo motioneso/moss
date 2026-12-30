@@ -318,6 +318,7 @@ impl AgentBackend for FakeBackend {
             chat: None,
             updated_at: Some(SystemTime::now()),
             done_at: None,
+            agent_running: false,
             summary: None,
         });
         st.task_details.insert(

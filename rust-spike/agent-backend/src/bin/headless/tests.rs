@@ -27,6 +27,7 @@ impl ControlledBackend {
             chat: None,
             updated_at: None,
             done_at: None,
+            agent_running: false,
             summary: None,
         };
         let ov = Overview {
@@ -415,6 +416,7 @@ fn to_do_order_follows_overview_task_order() {
         chat: None,
         updated_at: None,
         done_at: None,
+        agent_running: false,
         summary: None,
     };
     let ov = Overview {

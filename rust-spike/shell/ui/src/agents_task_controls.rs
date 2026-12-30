@@ -106,14 +106,17 @@ impl Control {
 }
 
 /// The controls a task offers in its current state.
-pub fn task_controls(status: &str, held: bool, has_chat: bool) -> Vec<Control> {
+pub fn task_controls(status: &str, held: bool, agent_running: bool) -> Vec<Control> {
     let held = held || status == "hold";
     let done = status == "done";
     let mut out = Vec::new();
-    if status == "working" && has_chat {
+    if status == "working" && agent_running {
         out.push(Control::Stop);
     }
-    if !held && matches!(status, "working" | "needs" | "ready" | "merging" | "done") {
+    if !held
+        && !agent_running
+        && matches!(status, "working" | "needs" | "ready" | "merging" | "done")
+    {
         out.push(Control::Resume);
     }
     if status == "todo" {
@@ -216,7 +219,7 @@ pub fn TaskControls(
     let offered = Memo::new(move |_| {
         let held = detail.get()?.0;
         let t = task.get()?;
-        Some(task_controls(&t.status, held, t.chat.is_some()))
+        Some(task_controls(&t.status, held, t.agent_running))
     });
 
     view! {
@@ -327,16 +330,16 @@ pub fn TaskControls(
     }
 }
 
-/// `error` lives on the page, because a board refresh rebuilds this switch.
+/// `pending` and `error` live on the page, because a board refresh rebuilds this switch.
+/// `on_done` gets the saved value, or `None` when the change failed.
 #[component]
 pub fn AutopilotSwitch(
     space_id: String,
     checked: bool,
+    pending: RwSignal<Option<bool>>,
     error: RwSignal<Option<String>>,
-    on_changed: Callback<()>,
+    on_done: Callback<Option<bool>>,
 ) -> impl IntoView {
-    let on = RwSignal::new(checked);
-    let busy = RwSignal::new(false);
     let sid = StoredValue::new(space_id);
 
     view! {
@@ -344,20 +347,22 @@ pub fn AutopilotSwitch(
             <span>"Autopilot"</span>
             <Switch
                 aria_label="Autopilot"
-                checked=on
-                disabled=busy
+                checked=Signal::derive(move || pending.get().unwrap_or(checked))
+                disabled=Signal::derive(move || pending.get().is_some())
                 on_change=Callback::new(move |next: bool| {
                     error.set(None);
-                    on.set(next);
-                    busy.set(true);
+                    pending.set(Some(next));
                     let space = sid.get_value();
                     spawn_local(async move {
-                        if let Err(err) = set_autopilot(&space, next).await {
-                            let _ = on.try_set(!next);
-                            let _ = error.try_set(Some(err.message));
-                        }
-                        let _ = busy.try_set(false);
-                        on_changed.run(());
+                        let saved = match set_autopilot(&space, next).await {
+                            Ok(()) => Some(next),
+                            Err(err) => {
+                                let _ = error.try_set(Some(err.message));
+                                None
+                            }
+                        };
+                        let _ = on_done.try_run(saved);
+                        let _ = pending.try_set(None);
                     });
                 })
             />
@@ -399,7 +404,7 @@ mod tests {
 
     #[test]
     fn a_held_task_offers_release_and_no_resume() {
-        let held = task_controls("working", true, true);
+        let held = task_controls("working", true, false);
         assert!(held.contains(&Control::Release));
         assert!(!held.contains(&Control::Hold));
         assert!(!held.contains(&Control::Resume));
@@ -414,6 +419,17 @@ mod tests {
             Control::Stop,
         ] {
             assert!(!offers("done", false, control), "{control:?}");
+        }
+    }
+
+    #[test]
+    fn resume_needs_the_agent_to_have_ended() {
+        for status in ["working", "needs", "ready", "merging", "done"] {
+            assert!(!offers(status, false, Control::Resume), "{status}");
+            assert!(
+                task_controls(status, false, false).contains(&Control::Resume),
+                "{status}"
+            );
         }
     }
 

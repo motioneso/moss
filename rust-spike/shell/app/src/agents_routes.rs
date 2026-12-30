@@ -131,6 +131,7 @@ fn overview_payload(
             "chat": t.chat.as_ref().map(|c| &c.0),
             "updated_at": secs(t.updated_at),
             "done_at": secs(t.done_at),
+            "agent_running": t.agent_running,
             "summary": t.summary,
         })).collect::<Vec<_>>(),
         "artifacts": overview.artifacts.iter().map(|a| json!({
@@ -1096,6 +1097,7 @@ mod tests {
                 chat: Some(ChatKey("t:AL-1".into())),
                 updated_at: None,
                 done_at: None,
+                agent_running: true,
                 summary: None,
             }],
             artifacts: vec![],

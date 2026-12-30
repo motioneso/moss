@@ -540,6 +540,7 @@ mod tests {
                 chat: Some(ChatKey("AL-1/worker".into())),
                 updated_at: Some(SystemTime::now()),
                 done_at: None,
+                agent_running: true,
                 summary: None,
             }],
             artifacts: vec![],
@@ -782,6 +783,7 @@ mod tests {
                     chat: Some(ChatKey("AL-1/worker".into())),
                     updated_at: Some(SystemTime::now()),
                     done_at: None,
+                    agent_running: true,
                     summary: None,
                 },
                 Task {
@@ -795,6 +797,7 @@ mod tests {
                     chat: Some(ChatKey("AL-2/worker".into())),
                     updated_at: Some(SystemTime::now()),
                     done_at: None,
+                    agent_running: true,
                     summary: Some("All tests passed.".into()),
                 },
             ],

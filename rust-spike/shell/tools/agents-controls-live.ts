@@ -132,7 +132,7 @@ const scratchClaudePath = join(scratchBin, "claude");
 writeFileSync(
   scratchClaudePath,
   `#!/usr/bin/env python3
-import ctypes, datetime, json, os, re, signal, sys, tty, uuid
+import ctypes, datetime, json, os, re, signal, sys, time, tty, uuid
 
 try:
     ctypes.CDLL("libc.so.6").prctl(15, b"claude\\x00", 0, 0, 0)
@@ -166,15 +166,24 @@ def note(line):
     with open(received, "a") as f:
         f.write(line + "\\n")
 
+# The terminal service reads an agent's state from OSC 7501, which Claude Code prints.
+# The chat is sent again when its log changes, not on state alone, so log lines follow the report.
+def report(state):
+    sys.stdout.write("\\033]7501;state=" + state + "\\033\\\\")
+
 def busy():
+    report("working")
     print("\\033[2J\\033[H* Working... (esc to interrupt)", flush=True)
 
 def idle():
+    report("idle")
     print("\\033[2J\\033[HReady.\\n> ", flush=True)
 
 def stopped(*_):
     note("STOP KEY")
     idle()
+    time.sleep(2)
+    turn("assistant", "Stopped.")
 
 signal.signal(signal.SIGINT, stopped)
 tty.setcbreak(sys.stdin.fileno())
@@ -198,8 +207,10 @@ while True:
         if ch in "\\r\\n":
             if line.strip():
                 note(line.strip())
-                turn("user", line.strip())
                 busy()
+                time.sleep(2)
+                turn("user", line.strip())
+                turn("assistant", "On it.")
             line = ""
         else:
             line += ch
@@ -294,7 +305,13 @@ try {
 
   // The last two need states that only an agent reaches, so they are written into the list.
   const tasksDir = join(scratchHome, ".herdr", "tasks");
-  const listFile = join(tasksDir, readdirSync(tasksDir).find((f) => f.endsWith(".json"))!);
+  const listName = readdirSync(tasksDir).find(
+    (f) =>
+      f.endsWith(".json") &&
+      Array.isArray(JSON.parse(readFileSync(join(tasksDir, f), "utf8")).tasks)
+  );
+  assert(listName, `no task list among ${readdirSync(tasksDir).join(", ")}`);
+  const listFile = join(tasksDir, listName);
   const list = JSON.parse(readFileSync(listFile, "utf8")) as {
     prefix: string;
     tasks: Array<Record<string, unknown>>;
@@ -463,7 +480,7 @@ try {
     await page.locator('button[data-action="start-link"]').click({ timeout: 30_000 });
     await page.locator(`[data-space-id="${spaceId}"] a.agents-space-row__title`).click();
     await page.waitForSelector('[data-task-board="true"]', { timeout: 30_000 });
-    await page.getByText("Show the proof viewer").first().waitFor();
+    await page.getByText("Label the shed shelves").first().waitFor();
 
     const readBack: string[] = [];
     const show = (ref: string, what: string) => {
@@ -471,11 +488,6 @@ try {
         env,
         encoding: "utf8"
       });
-      readBack.push(`== ${what}\n${text}`);
-      return text;
-    };
-    const listed = (what: string) => {
-      const text = task("list", "--all");
       readBack.push(`== ${what}\n${text}`);
       return text;
     };
@@ -506,6 +518,14 @@ try {
 
     // Autopilot.
     await page.locator('[data-autopilot="true"] .jds-switch__track').click();
+    // The switch must not fall back while the board catches up.
+    const seen: boolean[] = [];
+    for (let i = 0; i < 35; i++) {
+      seen.push(await page.locator('[data-autopilot="true"] input').isChecked());
+      await page.waitForTimeout(200);
+    }
+    if (seen.includes(false))
+      throw new Error(`autopilot switch fell back: ${seen.map(Number).join("")}`);
     const autopilotState = () =>
       JSON.parse(
         execFileSync("herdr-task", ["autopilot", "show", "--space", spaceId, "--json"], {
@@ -518,14 +538,22 @@ try {
     await shot("02-autopilot-on");
 
     // Reorder.
-    const order = () => {
-      const text = listed("order");
-      return text.indexOf(seeds) < text.indexOf(shed);
+    // `herdr-task list` needs `hc`, so the To do order comes from the scratch list itself.
+    const placeOf = (ref: string) => {
+      const stored = JSON.parse(readFileSync(listFile, "utf8")) as {
+        prefix: string;
+        tasks: Array<{ id: number; order?: number }>;
+      };
+      return stored.tasks.find((t) => `${stored.prefix}-${t.id}` === ref)?.order;
     };
+    const order = () => (placeOf(seeds) ?? Infinity) < (placeOf(shed) ?? Infinity);
     assert.equal(order(), false, "seeds starts below shed");
     await openTask(seeds);
     await control("task-move-first").click();
     await until("seeds at the top", order);
+    readBack.push(
+      `== order after Move to top\n${seeds}: ${placeOf(seeds)}, ${shed}: ${placeOf(shed)}`
+    );
 
     // Edit brief and add note.
     await openTask(shed);
@@ -565,7 +593,22 @@ try {
     await shot("07-working-controls");
     await control("task-stop").click();
     await until("the stop key at the worker", () => received("worker").includes("STOP KEY"));
-    await openTask(fence);
+    // Resume is offered once the agent has ended, never while it runs.
+    assert(!offeredWorking.includes("Resume"), "no resume while the agent runs");
+    const agents = JSON.parse(execFileSync("hc", ["ls", "--all"], { env, encoding: "utf8" })) as {
+      terminals: { address: string; name?: string }[];
+    };
+    const worker = agents.terminals.find((t) => t.name === "scratch-worker");
+    assert(worker, "the scratch worker is listed");
+    execFileSync("hc", ["kill", worker.address], { env, stdio: "ignore" });
+    await page.goto(`${origin}/agents/space/${spaceId}`, { waitUntil: "domcontentloaded" });
+    await until("resume offered", async () => {
+      await openTask(fence);
+      if ((await offered()).includes("Resume")) return true;
+      await page.keyboard.press("Escape");
+      return false;
+    });
+    await shot("07b-ended-controls");
     await control("task-resume").click();
     await until("the resume call", () => calls().includes("resume"));
 

@@ -96,6 +96,8 @@ pub struct Task {
     pub progress: Option<u8>,
     pub needs: Option<String>,
     pub chat: Option<ChatKey>,
+    /// An agent is alive on the task now, so it can be stopped and cannot be resumed.
+    pub agent_running: bool,
     pub updated_at: Option<SystemTime>,
     pub done_at: Option<SystemTime>,
     pub summary: Option<String>,
