@@ -218,6 +218,12 @@ impl Runner {
         }
     }
 
+    /// Whether the agents this runner starts have local sockets closed. It takes both a launcher
+    /// and a kernel that accepts the filter.
+    pub fn closes_local_sockets(&self) -> bool {
+        self.cfg.confine_bin.is_some() && crate::local_sockets::supported()
+    }
+
     pub fn folders(&self, account: &str) -> AccountFolders {
         let base = self.cfg.root.join("accounts").join(account);
         AccountFolders {
@@ -435,6 +441,7 @@ impl Runner {
                 read,
                 write,
                 launcher: launcher.clone(),
+                open_local_sockets: false,
             }
         });
 
@@ -498,15 +505,22 @@ impl Runner {
             })
         });
         let account_tools = Arc::new(TurnTools::new(account, definitions, self.tools.clone()));
-        let socket_dir = self
-            .socket_dir(account, &f.run)
-            .map_err(RunnerError::Folders)?;
-        let gateway = GatewayHost::start(
+        // An agent without local sockets reaches Moss over loopback and proves itself with its
+        // session's lease. The agent can read that lease, which opens only its own tools.
+        let loopback = crate::ipc::loopback() || self.closes_local_sockets();
+        let gateway_dir = if loopback {
+            f.run.clone()
+        } else {
+            self.socket_dir(account, &f.run)
+                .map_err(RunnerError::Folders)?
+        };
+        let gateway = GatewayHost::start_on(
             account,
-            &socket_dir,
+            &gateway_dir,
             account_tools.clone(),
             confirm,
             self.facts.clone(),
+            loopback,
         )
         .map_err(RunnerError::Folders)?;
         let tools = ToolServer {
@@ -1046,6 +1060,15 @@ mod tests {
             !launch.contains(lease.trim()),
             "the lease reached the agent's launch"
         );
+    }
+
+    #[test]
+    fn a_runner_without_a_launcher_leaves_local_sockets_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = runner(dir.path());
+        assert_eq!(r.closes_local_sockets(), crate::local_sockets::supported());
+        r.cfg.confine_bin = None;
+        assert!(!r.closes_local_sockets());
     }
 
     #[test]

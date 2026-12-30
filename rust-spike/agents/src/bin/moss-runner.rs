@@ -302,6 +302,15 @@ async fn main() {
         );
     }
 
+    // Settings reads this to decide whether to warn.
+    let closed = runner.closes_local_sockets();
+    moss_agents::confine::record_local_sockets(&cfg.root, closed)
+        .unwrap_or_else(|e| die(&format!("root: {e}")));
+    eprintln!(
+        "moss-runner: local sockets for agents: {}",
+        if closed { "closed" } else { "open" }
+    );
+
     let secret = moss_agents::hello::random_secret();
     let secret_path = cfg.root.join("runner.secret");
     write_private(&secret_path, &secret);
