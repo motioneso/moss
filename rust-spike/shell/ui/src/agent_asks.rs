@@ -208,29 +208,51 @@ impl Draft {
     }
 }
 
+/// How long answer buttons stay off after the chat or its cards change. Anything that
+/// can move a card under the pointer must not be answered by a click already on its way.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(700);
+
 /// True when a chat with no cards gets its first.
 fn first_arrival(had: Option<bool>, has: bool) -> bool {
     has && had != Some(true)
 }
 
-/// New messages scroll the chat only while there is at most one card to keep still.
-pub fn follows_new_messages(cards: u32) -> bool {
-    cards < 2
+/// False from each change until [`SETTLE`] passes with no further one.
+fn settles(changed: impl Fn() + 'static) -> ReadSignal<bool> {
+    let (settled, set_settled) = signal(false);
+    let latest = StoredValue::new(0u64);
+    Effect::new(move |_| {
+        changed();
+        latest.update_value(|n| *n += 1);
+        let mine = latest.get_value();
+        set_settled.set(false);
+        set_timeout(
+            move || {
+                if latest.try_get_value() == Some(mine) {
+                    set_settled.try_set(true);
+                }
+            },
+            SETTLE,
+        );
+    });
+    settled
 }
 
-pub const CARD_SELECTOR: &str = ".action-request-card";
-
-/// Brings the oldest request into view from its first line.
-fn show_first_card() {
-    let selector = format!(".chatd__body {CARD_SELECTOR}");
-    if let Ok(Some(card)) = document().query_selector(&selector) {
-        card.scroll_into_view_with_bool(true);
+/// Scrolls the open chat to its end, where the cards are.
+fn show_newest() {
+    if let Ok(Some(body)) = document().query_selector(".chatd__body") {
+        body.set_scroll_top(body.scroll_height());
     }
 }
 
 /// The cards for one coordinator chat.
 #[component]
-pub fn AskList(#[prop(into)] coordinator: Signal<String>) -> impl IntoView {
+pub fn AskList(
+    #[prop(into)] coordinator: Signal<String>,
+    /// Changes whenever the messages above the cards do.
+    #[prop(into)]
+    thread: Signal<()>,
+) -> impl IntoView {
     let feed = AsksFeed::watch();
     let gone = RwSignal::new(None::<String>);
     let mine = move || {
@@ -243,13 +265,17 @@ pub fn AskList(#[prop(into)] coordinator: Signal<String>) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     };
-    // The view never moves for a card that arrives while another is showing, so a
-    // click meant for one request cannot land on another.
+    let shown = Memo::new(move |_| mine().into_iter().map(|a| a.id).collect::<Vec<_>>());
+    let settled = settles(move || {
+        thread.get();
+        shown.track();
+        gone.track();
+    });
+    // A first card must not arrive below the visible part of the chat.
     Effect::new(move |had: Option<bool>| {
-        let has = !mine().is_empty();
+        let has = shown.with(|ids| !ids.is_empty());
         if first_arrival(had, has) {
-            // The second frame runs after the chat's own scroll to the newest message.
-            request_animation_frame(|| request_animation_frame(show_first_card));
+            request_animation_frame(show_newest);
         }
         has
     });
@@ -265,7 +291,7 @@ pub fn AskList(#[prop(into)] coordinator: Signal<String>) -> impl IntoView {
     view! {
         {move || gone.get().map(|text| view! { <p class="jds-hint" role="status">{text}</p> })}
         <For each=mine key=|ask| ask.id.clone() let:ask>
-            <AskCard ask=ask feed=feed gone=gone />
+            <AskCard ask=ask feed=feed gone=gone settled=settled />
         </For>
         <Show when=in_terminal>
             <p class="chatd-agent-notice" role="status">
@@ -276,7 +302,12 @@ pub fn AskList(#[prop(into)] coordinator: Signal<String>) -> impl IntoView {
 }
 
 #[component]
-fn AskCard(ask: AgentAsk, feed: AsksFeed, gone: RwSignal<Option<String>>) -> impl IntoView {
+fn AskCard(
+    ask: AgentAsk,
+    feed: AsksFeed,
+    gone: RwSignal<Option<String>>,
+    settled: ReadSignal<bool>,
+) -> impl IntoView {
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let note = RwSignal::new(String::new());
@@ -312,7 +343,7 @@ fn AskCard(ask: AgentAsk, feed: AsksFeed, gone: RwSignal<Option<String>>) -> imp
     let approve_button = move |label: &'static str, decision: &'static str| {
         view! {
             <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-action="approve-ask"
-                disabled=move || busy.get()
+                disabled=move || busy.get() || !settled.get()
                 on:click=move |_| send(json!({ "decision": decision }))>{label}</button>
         }
     };
@@ -329,7 +360,7 @@ fn AskCard(ask: AgentAsk, feed: AsksFeed, gone: RwSignal<Option<String>>) -> imp
             <div class="action-request-actions">
                 {(!ask.cut).then(|| approve_button("Approve", "allow"))}
                 <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-action="reject-ask"
-                    disabled=move || busy.get()
+                    disabled=move || busy.get() || !settled.get()
                     on:click=move |_| send(json!({ "decision": "deny" }))>"Reject"</button>
             </div>
         }
@@ -347,7 +378,7 @@ fn AskCard(ask: AgentAsk, feed: AsksFeed, gone: RwSignal<Option<String>>) -> imp
                 <div class="action-request-actions">
                     {(!ask.cut).then(|| approve_button("Approve", "approve_plan"))}
                     <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-action="keep-planning"
-                        disabled=move || busy.get() || note.with(|n| n.trim().is_empty())
+                        disabled=move || busy.get() || !settled.get() || note.with(|n| n.trim().is_empty())
                         on:click=move |_| send(json!({ "decision": "keep_planning", "note": note.get_untracked() }))>
                         "Keep planning"
                     </button>
@@ -365,7 +396,7 @@ fn AskCard(ask: AgentAsk, feed: AsksFeed, gone: RwSignal<Option<String>>) -> imp
                 {error_line}
                 <div class="action-request-actions">
                     <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-action="send-answer"
-                        disabled=move || busy.get() || drafts.with(|d| d.iter().any(Draft::is_empty))
+                        disabled=move || busy.get() || !settled.get() || drafts.with(|d| d.iter().any(Draft::is_empty))
                         on:click=move |_| {
                             let answers: Vec<Value> = drafts.with_untracked(|d| d.iter().map(Draft::body).collect());
                             send(json!({ "decision": "answers", "answers": answers }));
@@ -482,13 +513,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_first_card_moves_the_view() {
+    fn only_a_first_card_scrolls_the_chat() {
         assert!(first_arrival(None, true));
         assert!(first_arrival(Some(false), true));
         assert!(!first_arrival(Some(true), true));
         assert!(!first_arrival(Some(true), false));
-        assert!(follows_new_messages(1));
-        assert!(!follows_new_messages(2));
     }
 
     #[test]

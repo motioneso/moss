@@ -160,12 +160,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
         let _len = data.with(|d| d.as_ref().map_or(0, |v| v.messages.len()));
         request_animation_frame(move || {
             if let Some(body) = body_ref.get_untracked() {
-                let cards = body
-                    .query_selector_all(crate::agent_asks::CARD_SELECTOR)
-                    .map_or(0, |found| found.length());
-                if crate::agent_asks::follows_new_messages(cards) {
-                    body.set_scroll_top(body.scroll_height());
-                }
+                body.set_scroll_top(body.scroll_height());
             }
         });
     });
@@ -299,7 +294,10 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                 }}
                 // Outside the thread's own redraw, so typed answers survive each poll.
                 <Show when=move || data.get().is_some_and(|d| d.is_coordinator && d.can_send)>
-                    <crate::agent_asks::AskList coordinator=Signal::derive(move || active.get().key) />
+                    <crate::agent_asks::AskList
+                        coordinator=Signal::derive(move || active.get().key)
+                        thread=Signal::derive(move || data.track())
+                    />
                 </Show>
             </div>
         </div>
