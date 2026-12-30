@@ -235,3 +235,27 @@ async fn token_never_shows_in_debug_or_errors() {
     assert!(req.contains(&format!("Host: 127.0.0.1:{port}")));
     assert!(!req.to_lowercase().contains("origin:"));
 }
+
+#[tokio::test]
+async fn non_live_coordinator_chat_returns_not_found_immediately() {
+    let (svc, _) = service();
+    // space-8 in frames.jsonl has assistantTab.live = false.
+    let err = svc
+        .chat(&owner(), &ChatKey("p:space-8".into()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, BackendError::NotFound),
+        "expected NotFound for non-live coordinator, got {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn watching_identical_keys_keeps_watch_list_stable() {
+    let (svc, _) = service();
+    let keys = vec![ChatKey("p:space-1".into()), ChatKey("p:space-2".into())];
+    svc.watch(&owner(), &keys).await.unwrap();
+    let first = svc.watching();
+    svc.watch(&owner(), &keys).await.unwrap();
+    assert_eq!(svc.watching(), first);
+}

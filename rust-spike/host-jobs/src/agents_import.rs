@@ -5,12 +5,12 @@
 //! present), storing redacted turns under source `export` with origin `unmarked` and optionally
 //! writing notes to `Agents/<space>/<note_id>.md` through `VaultContext` without overwriting.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use access_context::AccessContext;
 use chrono::Utc;
-use moss_agent_backend::{AgentBackend, OwnerId};
+use moss_agent_backend::{AgentBackend, BackendError, OwnerId};
 use moss_chat_store::agents::{
     self, AgentSender, ImportState, MessageSource, NewAgentMessage, NewAgentThread, ThreadKind,
 };
@@ -89,6 +89,7 @@ pub struct ImportCounts {
     pub skipped_oversize_record: u64,
     pub export_errors: u64,
     pub spaces: BTreeMap<String, SpaceImportCounts>,
+    pub error: Option<String>,
 }
 
 impl ImportCounts {
@@ -97,23 +98,90 @@ impl ImportCounts {
         for (id, s) in &self.spaces {
             spaces.insert(id.clone(), s.to_json());
         }
-        json!({
-            "spaces_seen": self.spaces_seen,
-            "chats_queued": self.chats_queued,
-            "export_chats": self.export_chats,
-            "export_turns_imported": self.export_turns_imported,
-            "export_turns_existing": self.export_turns_existing,
-            "notes_imported": self.notes_imported,
-            "notes_skipped_existing": self.notes_skipped_existing,
-            "notes_failed": self.notes_failed,
-            "skipped_unknown_type": self.skipped_unknown_type,
-            "skipped_invalid_record": self.skipped_invalid_record,
-            "skipped_duplicate_id": self.skipped_duplicate_id,
-            "skipped_oversize_record": self.skipped_oversize_record,
-            "export_errors": self.export_errors,
-            "spaces": Value::Object(spaces),
-        })
+        let mut map = serde_json::Map::new();
+        map.insert("spaces_seen".into(), json!(self.spaces_seen));
+        map.insert("chats_queued".into(), json!(self.chats_queued));
+        map.insert("export_chats".into(), json!(self.export_chats));
+        map.insert(
+            "export_turns_imported".into(),
+            json!(self.export_turns_imported),
+        );
+        map.insert(
+            "export_turns_existing".into(),
+            json!(self.export_turns_existing),
+        );
+        map.insert("notes_imported".into(), json!(self.notes_imported));
+        map.insert(
+            "notes_skipped_existing".into(),
+            json!(self.notes_skipped_existing),
+        );
+        map.insert("notes_failed".into(), json!(self.notes_failed));
+        map.insert(
+            "skipped_unknown_type".into(),
+            json!(self.skipped_unknown_type),
+        );
+        map.insert(
+            "skipped_invalid_record".into(),
+            json!(self.skipped_invalid_record),
+        );
+        map.insert(
+            "skipped_duplicate_id".into(),
+            json!(self.skipped_duplicate_id),
+        );
+        map.insert(
+            "skipped_oversize_record".into(),
+            json!(self.skipped_oversize_record),
+        );
+        map.insert("export_errors".into(), json!(self.export_errors));
+        map.insert("spaces".into(), Value::Object(spaces));
+        if let Some(err) = &self.error {
+            map.insert("error".into(), json!(err));
+        }
+        Value::Object(map)
     }
+}
+
+fn backend_error_message(err: &BackendError) -> &'static str {
+    match err {
+        BackendError::Down => {
+            "herdr is not reachable right now. Check that it is running and try again."
+        }
+        BackendError::WrongVersion(_) => "This version of herdr is not supported by Moss.",
+        BackendError::WrongOwner => "Only the linked account can run an import.",
+        BackendError::NotLinked => "herdr is not linked to Moss.",
+        BackendError::NotFound | BackendError::Refused(_) => {
+            "Could not read spaces and tasks from herdr."
+        }
+    }
+}
+
+fn job_error_message(err: Error) -> &'static str {
+    match err {
+        Error::Database => "Database error while saving imported history. Try again.",
+        Error::Unavailable => "Background job service became unavailable during import. Try again.",
+        Error::InvalidPayload => "Import job payload was invalid. Start a new import.",
+        Error::StaleLease => "Import timed out before finishing. Start a new import.",
+        Error::InvalidDeclaration | Error::Transport => {
+            "Import stopped unexpectedly. Start a new import."
+        }
+    }
+}
+
+fn log_import_event(event: &str, counts: &ImportCounts) {
+    eprintln!(
+        "{}",
+        json!({
+            "level": "info",
+            "component": "agents.import",
+            "event": event,
+            "spaces_seen": counts.spaces_seen,
+            "chats_queued": counts.chats_queued,
+            "export_chats": counts.export_chats,
+            "export_turns_imported": counts.export_turns_imported,
+            "notes_imported": counts.notes_imported,
+            "has_error": counts.error.is_some(),
+        })
+    );
 }
 
 /// Builds and validates a strictly UUID-only payload for `agents.import`.
@@ -195,6 +263,32 @@ pub async fn run_import_with(
     owner: Uuid,
     run_id: Uuid,
 ) -> Result<ImportCounts, Error> {
+    let mut counts = ImportCounts::default();
+    run_import_into(
+        db,
+        queue,
+        backend,
+        vaults_dir,
+        on_stored,
+        owner,
+        run_id,
+        &mut counts,
+    )
+    .await?;
+    Ok(counts)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_import_into(
+    db: &Database,
+    queue: Option<&Queue>,
+    backend: &dyn AgentBackend,
+    vaults_dir: Option<&Path>,
+    on_stored: Option<&dyn AgentMessageHook>,
+    owner: Uuid,
+    run_id: Uuid,
+    counts: &mut ImportCounts,
+) -> Result<(), Error> {
     let run = {
         let access = AccessContext::new(owner, Uuid::new_v4());
         let cx = DataContext::open(db, &access)
@@ -207,26 +301,29 @@ pub async fn run_import_with(
         found
     };
     let Some(run) = run else {
-        return Ok(ImportCounts::default());
+        return Ok(());
     };
     if run.state != ImportState::Running {
-        return Ok(ImportCounts::default());
+        return Ok(());
     }
 
-    let mut counts = ImportCounts::default();
+    log_import_event("started", counts);
 
     let overview = match backend.overview(&OwnerId(owner)).await {
         Ok(ov) => ov,
-        Err(_) => {
-            finish_run(db, owner, run_id, ImportState::Failed, &counts).await?;
-            return Ok(counts);
+        Err(err) => {
+            counts.error = Some(backend_error_message(&err).to_owned());
+            log_import_event("failed_overview", counts);
+            finish_run(db, owner, run_id, ImportState::Failed, counts).await?;
+            return Ok(());
         }
     };
 
     for space in &overview.spaces {
         if is_run_paused(db, owner, run_id).await? {
-            save_counts(db, owner, run_id, &counts).await?;
-            return Ok(counts);
+            save_counts(db, owner, run_id, counts).await?;
+            log_import_event("paused", counts);
+            return Ok(());
         }
 
         counts.spaces_seen += 1;
@@ -237,8 +334,9 @@ pub async fn run_import_with(
         };
 
         // 1. Persist space and ensure threads for its coordinator and all listed tasks,
-        //    then enqueue `agents.keep-chat` for each.
+        //    then enqueue `agents.keep-chat` for each unique thread.
         let mut threads_to_keep: Vec<Uuid> = Vec::new();
+        let mut seen_threads: HashSet<Uuid> = HashSet::new();
         {
             let access = AccessContext::new(owner, Uuid::new_v4());
             let cx = DataContext::open(db, &access)
@@ -262,7 +360,9 @@ pub async fn run_import_with(
                 )
                 .await
                 .map_err(|_| Error::Database)?;
-                threads_to_keep.push(tid);
+                if seen_threads.insert(tid) {
+                    threads_to_keep.push(tid);
+                }
             }
 
             for task in overview.tasks.iter().filter(|t| t.space == space.id) {
@@ -280,7 +380,9 @@ pub async fn run_import_with(
                     )
                     .await
                     .map_err(|_| Error::Database)?;
-                    threads_to_keep.push(tid);
+                    if seen_threads.insert(tid) {
+                        threads_to_keep.push(tid);
+                    }
                 }
             }
             cx.commit().await.map_err(|_| Error::Database)?;
@@ -294,25 +396,41 @@ pub async fn run_import_with(
             }
         }
 
+        // Persist incremental progress before reading potentially large export files so the
+        // UI reflects active work immediately rather than appearing stuck at zeros.
+        counts
+            .spaces
+            .insert(space.id.0.clone(), space_counts.clone());
+        save_counts(db, owner, run_id, counts).await?;
+
         // 2. Read this space's export file if its folder is local to this machine.
         match &space.folder {
             None => {
                 space_counts.export_status = EXPORT_NOT_READABLE.to_owned();
             }
-            Some(folder) => match read_export_file_capped(folder) {
-                Ok(None) => {
-                    space_counts.export_status = EXPORT_NOT_FOUND.to_owned();
-                }
-                Err(_) => {
-                    space_counts.export_status = EXPORT_INVALID.to_owned();
-                    counts.export_errors += 1;
-                }
-                Ok(Some(bytes)) => match parse_export(&bytes, &space.id.0) {
-                    Err(_) => {
+            Some(folder) => {
+                let folder = folder.clone();
+                let space_id = space.id.0.clone();
+                let loaded =
+                    tokio::task::spawn_blocking(move || match read_export_file_capped(&folder) {
+                        Ok(None) => Ok(None),
+                        Err(_) => Err(()),
+                        Ok(Some(bytes)) => match parse_export(&bytes, &space_id) {
+                            Ok(export) => Ok(Some(export)),
+                            Err(_) => Err(()),
+                        },
+                    })
+                    .await
+                    .map_err(|_| Error::Unavailable)?;
+                match loaded {
+                    Ok(None) => {
+                        space_counts.export_status = EXPORT_NOT_FOUND.to_owned();
+                    }
+                    Err(()) => {
                         space_counts.export_status = EXPORT_INVALID.to_owned();
                         counts.export_errors += 1;
                     }
-                    Ok(export) => {
+                    Ok(Some(export)) => {
                         space_counts.export_status = EXPORT_IMPORTED.to_owned();
                         space_counts.export_chats = export.chats.len() as u64;
                         counts.export_chats += space_counts.export_chats;
@@ -454,21 +572,23 @@ pub async fn run_import_with(
                             }
                         }
                     }
-                },
-            },
+                }
+            }
         }
 
         counts.spaces.insert(space.id.0.clone(), space_counts);
-        save_counts(db, owner, run_id, &counts).await?;
+        save_counts(db, owner, run_id, counts).await?;
     }
 
     if is_run_paused(db, owner, run_id).await? {
-        save_counts(db, owner, run_id, &counts).await?;
-        return Ok(counts);
+        save_counts(db, owner, run_id, counts).await?;
+        log_import_event("paused", counts);
+        return Ok(());
     }
 
-    finish_run(db, owner, run_id, ImportState::Done, &counts).await?;
-    Ok(counts)
+    finish_run(db, owner, run_id, ImportState::Done, counts).await?;
+    log_import_event("done", counts);
+    Ok(())
 }
 
 impl HostJobs {
@@ -479,32 +599,32 @@ impl HostJobs {
             .and_then(|s| Uuid::parse_str(s).ok())
             .ok_or(Error::InvalidPayload)?;
         let Some(env) = agents_env() else {
-            finish_run(
-                &self.db,
-                actor,
-                run_id,
-                ImportState::Failed,
-                &ImportCounts::default(),
-            )
-            .await?;
+            let counts = ImportCounts {
+                error: Some("Agent import service is not configured.".to_owned()),
+                ..Default::default()
+            };
+            log_import_event("failed_no_env", &counts);
+            finish_run(&self.db, actor, run_id, ImportState::Failed, &counts).await?;
             return Ok(());
         };
         let Some(backend) = env.backend.backend().await else {
-            finish_run(
-                &self.db,
-                actor,
-                run_id,
-                ImportState::Failed,
-                &ImportCounts::default(),
-            )
-            .await?;
+            let counts = ImportCounts {
+                error: Some(
+                    "Could not connect to herdr. Check that herdr is running and try again."
+                        .to_owned(),
+                ),
+                ..Default::default()
+            };
+            log_import_event("failed_no_backend", &counts);
+            finish_run(&self.db, actor, run_id, ImportState::Failed, &counts).await?;
             return Ok(());
         };
         let vaults_dir = env
             .vaults_dir
             .as_deref()
             .or_else(|| self.export.as_ref().map(|e| e.vaults_dir.as_path()));
-        match run_import_with(
+        let mut counts = ImportCounts::default();
+        match run_import_into(
             &self.db,
             self.queue.as_deref(),
             backend.as_ref(),
@@ -512,21 +632,17 @@ impl HostJobs {
             env.on_stored.as_deref(),
             actor,
             run_id,
+            &mut counts,
         )
         .await
         {
-            Ok(_) => Ok(()),
+            Ok(()) => Ok(()),
             Err(err) => {
-                // With retry_limit=0, mark the run failed so a mid-run error never strands it
-                // in `running` and blocks future imports.
-                let _ = finish_run(
-                    &self.db,
-                    actor,
-                    run_id,
-                    ImportState::Failed,
-                    &ImportCounts::default(),
-                )
-                .await;
+                // With retry_limit=0, mark the run failed with partial progress and a visible
+                // reason so a mid-run error never strands it in `running`.
+                counts.error = Some(job_error_message(err).to_owned());
+                log_import_event("failed_mid_run", &counts);
+                let _ = finish_run(&self.db, actor, run_id, ImportState::Failed, &counts).await;
                 Err(err)
             }
         }

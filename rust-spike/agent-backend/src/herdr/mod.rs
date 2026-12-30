@@ -8,7 +8,9 @@ pub(crate) mod socket;
 use crate::*;
 use actions::Actions;
 use serde_json::Value;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,6 +21,13 @@ pub const WATCH_LIMIT: usize = 40;
 /// The service major version this adapter was built against.
 pub const SUPPORTED_MAJOR: &str = "3";
 const PRIORITY_KEEP: usize = 10;
+const CHAT_FINGERPRINT_CAP: usize = 2048;
+
+fn hash_chat_value(value: &Value) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.to_string().hash(&mut hasher);
+    hasher.finish()
+}
 
 /// The bearer token. Held in memory only; never printed.
 #[derive(Clone)]
@@ -71,6 +80,7 @@ pub(crate) struct Shared {
     pub version: Option<String>,
     pub snapshot: Option<Value>,
     pub chats: HashMap<String, Value>,
+    pub chat_fingerprints: HashMap<String, u64>,
     pub up: bool,
     pub down_since: SystemTime,
     pub home: PathBuf,
@@ -82,6 +92,7 @@ impl Shared {
             version: None,
             snapshot: None,
             chats: HashMap::new(),
+            chat_fingerprints: HashMap::new(),
             up: false,
             down_since: SystemTime::now(),
             home,
@@ -117,8 +128,21 @@ impl Shared {
                 Some(c) => match c.get("key").and_then(Value::as_str) {
                     Some(k) => {
                         let key = k.to_string();
+                        let fingerprint = hash_chat_value(c);
+                        let unchanged = self.chat_fingerprints.get(&key) == Some(&fingerprint)
+                            || self.chats.get(&key).is_some_and(|prev| prev == c);
                         self.chats.insert(key.clone(), c.clone());
-                        vec![Change::Chat(ChatKey(key))]
+                        if self.chat_fingerprints.len() >= CHAT_FINGERPRINT_CAP
+                            && !self.chat_fingerprints.contains_key(&key)
+                        {
+                            self.chat_fingerprints.clear();
+                        }
+                        self.chat_fingerprints.insert(key.clone(), fingerprint);
+                        if unchanged {
+                            vec![]
+                        } else {
+                            vec![Change::Chat(ChatKey(key))]
+                        }
                     }
                     None => vec![],
                 },
@@ -136,8 +160,12 @@ impl Shared {
             .get("places")
             .and_then(Value::as_array)
             .map_or(false, |a| {
-                a.iter()
-                    .any(|p| p.get("chat").and_then(Value::as_str) == Some(key))
+                a.iter().any(|p| {
+                    p.get("chat").and_then(Value::as_str) == Some(key)
+                        && p.pointer("/assistantTab/live")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(true)
+                })
             });
         in_places
             || s.get("tasks").and_then(Value::as_array).map_or(false, |a| {
@@ -211,7 +239,7 @@ impl HerdrService {
             .map(PathBuf::from)
             .ok_or(BackendError::NotLinked)?;
         let shared = Arc::new(Mutex::new(Shared::new(home)));
-        let (tx, _) = broadcast::channel(256);
+        let (tx, _) = broadcast::channel(1024);
         let (want_tx, want_rx) = watch::channel(Vec::<String>::new());
         let frame = Arc::new(Notify::new());
         tokio::spawn(socket::run(socket::Link {
@@ -290,7 +318,9 @@ impl HerdrService {
         let mut sh = self.shared.lock().unwrap();
         sh.chats.retain(|k, _| keys.contains(k));
         drop(sh);
-        self.want_tx.send_replace(keys);
+        if *self.want_tx.borrow() != keys {
+            self.want_tx.send_replace(keys);
+        }
     }
 
     async fn wait_for(
@@ -432,5 +462,65 @@ impl AgentBackend for HerdrService {
             body["comment"] = c.into();
         }
         self.actions.action(body).await.map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identical_chat_frame_does_not_reemit_change_even_after_cache_eviction() {
+        let mut sh = Shared::new(PathBuf::from("/tmp"));
+        let frame =
+            r#"{"type":"chat","chat":{"key":"p:alpha","messages":[{"id":"m1","text":"hi"}]}}"#;
+        let first = sh.apply_frame(frame);
+        assert_eq!(first.len(), 1);
+
+        // Identical frame while cached produces no change event.
+        assert!(sh.apply_frame(frame).is_empty());
+
+        // Evict cached body (as rotation does) and re-deliver identical frame: still no storm.
+        sh.chats.clear();
+        assert!(sh.apply_frame(frame).is_empty());
+
+        // Real new message produces a fresh Change::Chat.
+        let updated = r#"{"type":"chat","chat":{"key":"p:alpha","messages":[{"id":"m1","text":"hi"},{"id":"m2","text":"next"}]}}"#;
+        assert_eq!(sh.apply_frame(updated).len(), 1);
+    }
+
+    #[test]
+    fn push_want_skips_watch_channel_signal_when_keys_are_unchanged() {
+        let (want_tx, mut want_rx) = watch::channel(Vec::<String>::new());
+        let (tx, _) = broadcast::channel(16);
+        struct DummyActions;
+        #[async_trait::async_trait]
+        impl Actions for DummyActions {
+            async fn action(&self, _body: Value) -> Result<Value, BackendError> {
+                Ok(Value::Null)
+            }
+            async fn health(&self) -> Result<Value, BackendError> {
+                Ok(Value::Null)
+            }
+        }
+        let svc = HerdrService {
+            owner: OwnerId(uuid::Uuid::from_u128(1)),
+            shared: Arc::new(Mutex::new(Shared::new(PathBuf::from("/tmp")))),
+            actions: Arc::new(DummyActions),
+            want: Mutex::new(Want::default()),
+            want_tx,
+            tx,
+            frame: Arc::new(Notify::new()),
+            live: false,
+        };
+        let mut w = svc.want.lock().unwrap();
+        w.background = vec!["p:alpha".into(), "p:beta".into()];
+        svc.push_want(&mut w);
+        assert!(want_rx.has_changed().unwrap());
+        let _ = want_rx.borrow_and_update();
+
+        // Calling push_want again with the exact same keys must not mark want_rx changed.
+        svc.push_want(&mut w);
+        assert!(!want_rx.has_changed().unwrap());
     }
 }
