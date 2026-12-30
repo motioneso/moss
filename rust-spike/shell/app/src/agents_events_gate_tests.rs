@@ -72,6 +72,28 @@ fn a_brief_or_setup_text_is_never_sent_as_an_unfinished_reply() {
 }
 
 #[test]
+fn a_reply_waiting_on_the_person_is_not_sent_as_half_written() {
+    let chat = Chat {
+        key: ChatKey("p:alpha".into()),
+        program: Some("claude".into()),
+        messages: vec![Message {
+            id: "m1".into(),
+            sender: Sender::Coordinator,
+            kind: MessageKind::Text,
+            text: "Which branch should I use?".into(),
+            at: None,
+            settled: false,
+        }],
+        working: false,
+        finished: false,
+    };
+    assert_eq!(
+        chat_frame_payload(&chat, true),
+        json!({ "key": "p:alpha", "working": false })
+    );
+}
+
+#[test]
 fn extract_unfinished_reply_masks_planted_secret_and_skips_settled_or_person() {
     let planted = "Checking config with api_key=FAKE-PLANTED-KEY-805-SECRET before retrying";
     let streaming_chat = Chat {

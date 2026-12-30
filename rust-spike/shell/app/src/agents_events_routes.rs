@@ -170,9 +170,12 @@ pub(crate) fn asks_payload(asks: &[Ask]) -> Value {
 
 /// Extracts and redacts the unfinished reply text of an agent chat, if any.
 ///
-/// Only the last message counts, and only when the agent wrote it. Briefs and setup text are
-/// also unsettled while the agent works on them.
+/// Only the last message counts, and only when the agent wrote it and is still working. Briefs,
+/// setup text and messages waiting on the person are also unsettled.
 pub(crate) fn extract_unfinished_reply(chat: &Chat) -> Option<String> {
+    if !chat.working {
+        return None;
+    }
     let msg = chat
         .messages
         .last()
