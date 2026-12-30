@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use moss_agent_backend::herdr::{HerdrConfig, HerdrService, WATCH_LIMIT};
-use moss_agent_backend::{AgentBackend, BackendError, Change, ChatKey, Health, OwnerId, Status};
+use moss_agent_backend::{
+    AgentBackend, BackendError, Change, ChatKey, CoordinatorStatus, Health, OwnerId, Status,
+};
 use moss_chat_store::agents::{self, NewAgentThread, ThreadKind};
 use moss_host_jobs::agents_keep::{enqueue_keep_chat, AgentsBackendPort};
 use moss_platform_jobs::Queue;
@@ -264,20 +266,69 @@ impl ChatThrottle {
     }
 }
 
+/// Chats the service always watches: its limit less the ten it may keep for opened chats.
+const SURE_WATCH: usize = WATCH_LIMIT - 10;
+
+/// Chats to watch, most urgent group first.
+#[derive(Default)]
+struct WatchTiers {
+    /// A request card is open.
+    pinned: Vec<ChatKey>,
+    waiting: Vec<ChatKey>,
+    working: Vec<ChatKey>,
+    idle: Vec<ChatKey>,
+}
+
+impl WatchTiers {
+    /// The keys in watch order, and how far to move `offset` at the next rotation. Only the
+    /// first group that overflows the limit rotates, and open cards never do.
+    fn order(self, offset: usize) -> (Vec<ChatKey>, usize) {
+        let mut keys = self.pinned;
+        let mut step = 0;
+        for mut tier in [self.waiting, self.working, self.idle] {
+            let mut seen: HashSet<ChatKey> = keys.iter().cloned().collect();
+            tier.retain(|k| seen.insert(k.clone()));
+            let room = SURE_WATCH.saturating_sub(keys.len());
+            if step == 0 && tier.len() > room {
+                step = room.max(1);
+                let start = offset % tier.len().max(1);
+                tier.rotate_left(start);
+            }
+            keys.extend(tier);
+        }
+        (keys, step)
+    }
+}
+
+struct Watched {
+    keys: Vec<ChatKey>,
+    meta: HashMap<String, ChatMeta>,
+    step: usize,
+}
+
 async fn sync_overview_and_watch(
     backend: &dyn AgentBackend,
     owner: Uuid,
     rotation_offset: usize,
-) -> (Vec<ChatKey>, HashMap<String, ChatMeta>) {
-    let mut watch_keys = Vec::new();
+) -> Watched {
+    let mut tiers = WatchTiers::default();
     let mut meta = HashMap::new();
     let Ok(overview) = backend.overview(&OwnerId(owner)).await else {
-        return (watch_keys, meta);
+        return Watched {
+            keys: Vec::new(),
+            meta,
+            step: 0,
+        };
     };
 
     for space in &overview.spaces {
         if let Some(coord_key) = &space.coordinator {
-            watch_keys.push(coord_key.clone());
+            match space.status {
+                CoordinatorStatus::NeedsYou => &mut tiers.waiting,
+                CoordinatorStatus::Working => &mut tiers.working,
+                CoordinatorStatus::Idle | CoordinatorStatus::Offline => &mut tiers.idle,
+            }
+            .push(coord_key.clone());
             meta.insert(
                 coord_key.0.clone(),
                 ChatMeta {
@@ -293,9 +344,16 @@ async fn sync_overview_and_watch(
 
     for task in &overview.tasks {
         if let Some(task_key) = &task.chat {
-            if task.status != Status::Done && !watch_keys.contains(task_key) {
-                watch_keys.push(task_key.clone());
+            match task.status {
+                Status::Done => None,
+                Status::NeedsYou => Some(&mut tiers.waiting),
+                Status::Working | Status::Merging => Some(&mut tiers.working),
+                Status::ToDo | Status::Queued | Status::OnHold | Status::Ready => {
+                    Some(&mut tiers.idle)
+                }
             }
+            .into_iter()
+            .for_each(|tier| tier.push(task_key.clone()));
             meta.entry(task_key.0.clone()).or_insert_with(|| ChatMeta {
                 chat_key: task_key.0.clone(),
                 space_id: task.space.0.clone(),
@@ -306,24 +364,23 @@ async fn sync_overview_and_watch(
         }
     }
 
-    if !watch_keys.is_empty() {
-        let rotated = rotated_slice(&watch_keys, rotation_offset);
-        let _ = backend.watch(&OwnerId(owner), &rotated).await;
+    // Without the open cards the list could drop one of their chats, so it stays as it was.
+    let asks = backend.asks(&OwnerId(owner)).await;
+    let readable = asks.is_ok();
+    let mut seen = HashSet::new();
+    tiers.pinned = asks
+        .unwrap_or_default()
+        .into_iter()
+        .map(|a| a.chat)
+        .filter(|chat| seen.insert(chat.clone()))
+        .collect();
+
+    let (keys, step) = tiers.order(rotation_offset);
+    if readable && !keys.is_empty() {
+        let _ = backend.watch(&OwnerId(owner), &keys).await;
     }
 
-    (watch_keys, meta)
-}
-
-fn rotated_slice(keys: &[ChatKey], offset: usize) -> Vec<ChatKey> {
-    if keys.len() <= WATCH_LIMIT {
-        return keys.to_vec();
-    }
-    let start = offset % keys.len();
-    let mut out = Vec::with_capacity(keys.len());
-    for i in 0..keys.len() {
-        out.push(keys[(start + i) % keys.len()].clone());
-    }
-    out
+    Watched { keys, meta, step }
 }
 
 async fn ensure_and_enqueue_keep(database: &Database, queue: &Queue, owner: Uuid, meta: &ChatMeta) {
@@ -361,8 +418,7 @@ async fn run_keeper_session(
 ) {
     let mut changes = backend.changes();
     let mut rotation_offset: usize = 0;
-    let (mut watch_keys, mut meta_map) =
-        sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
+    let mut watched = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
     let mut throttle = ChatThrottle::new(CHAT_KEEP_THROTTLE);
     let mut last_unknown_sync: Option<Instant> = None;
     let mut rotate_tick = tokio::time::interval(ROTATE_INTERVAL);
@@ -379,34 +435,28 @@ async fn run_keeper_session(
                 match recv {
                     Ok(Change::Chat(key)) => {
                         let now = Instant::now();
-                        if !meta_map.contains_key(&key.0)
+                        if !watched.meta.contains_key(&key.0)
                             && last_unknown_sync
                                 .is_none_or(|t| now.saturating_duration_since(t) >= CHAT_KEEP_THROTTLE)
                         {
                             last_unknown_sync = Some(now);
-                            let (wk, mm) = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
-                            watch_keys = wk;
-                            meta_map = mm;
+                            watched = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
                         }
                         if throttle.record_notice(&key.0, now) {
-                            if let Some(meta) = meta_map.get(&key.0) {
+                            if let Some(meta) = watched.meta.get(&key.0) {
                                 ensure_and_enqueue_keep(database, queue, owner, meta).await;
                             }
                         }
                     }
                     Ok(Change::Overview) | Ok(Change::Health) => {
-                        let (wk, mm) = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
-                        watch_keys = wk;
-                        meta_map = mm;
+                        watched = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        let (wk, mm) = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
-                        watch_keys = wk;
-                        meta_map = mm;
+                        watched = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
                         let now = Instant::now();
-                        for key in &watch_keys {
+                        for key in &watched.keys {
                             if throttle.record_notice(&key.0, now) {
-                                if let Some(meta) = meta_map.get(&key.0) {
+                                if let Some(meta) = watched.meta.get(&key.0) {
                                     ensure_and_enqueue_keep(database, queue, owner, meta).await;
                                 }
                             }
@@ -424,7 +474,7 @@ async fn run_keeper_session(
             } => {
                 let ready = throttle.drain_ready(Instant::now());
                 for key in ready {
-                    if let Some(meta) = meta_map.get(&key) {
+                    if let Some(meta) = watched.meta.get(&key) {
                         ensure_and_enqueue_keep(database, queue, owner, meta).await;
                     }
                 }
@@ -433,11 +483,8 @@ async fn run_keeper_session(
                 if lookup_link_owner(database).await != Ok(Some(owner)) {
                     return;
                 }
-                if watch_keys.len() > WATCH_LIMIT {
-                    rotation_offset = (rotation_offset + WATCH_LIMIT) % watch_keys.len();
-                    let rotated = rotated_slice(&watch_keys, rotation_offset);
-                    let _ = backend.watch(&OwnerId(owner), &rotated).await;
-                }
+                rotation_offset = rotation_offset.wrapping_add(watched.step);
+                watched = sync_overview_and_watch(backend.as_ref(), owner, rotation_offset).await;
             }
             changed = gen_rx.changed() => {
                 let _ = changed;
@@ -460,7 +507,127 @@ async fn lookup_link_owner(database: &Database) -> Result<Option<Uuid>, ()> {
 
 #[cfg(test)]
 mod tests {
+    use moss_agent_backend::fake::FakeBackend;
+    use moss_agent_backend::{Ask, AskKind, Overview, Space, SpaceId, Task};
+
     use super::*;
+
+    fn task(reference: String, status: Status) -> Task {
+        Task {
+            chat: Some(ChatKey(format!("{reference}/worker"))),
+            title: reference.clone(),
+            reference,
+            space: SpaceId("alpha".into()),
+            status,
+            status_line: None,
+            progress: None,
+            needs: None,
+            updated_at: None,
+            done_at: None,
+            summary: None,
+        }
+    }
+
+    fn tasks(prefix: &str, count: usize, status: Status) -> impl Iterator<Item = Task> + '_ {
+        (1..=count).map(move |n| task(format!("{prefix}-{n}"), status))
+    }
+
+    fn fake(owner: Uuid, tasks: Vec<Task>) -> FakeBackend {
+        let overview = Overview {
+            machines: vec![],
+            spaces: vec![Space {
+                id: SpaceId("alpha".into()),
+                name: "Alpha".into(),
+                machine: "m:local".into(),
+                coordinator: Some(ChatKey("p:alpha".into())),
+                folder: None,
+                coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
+            }],
+            tasks,
+            artifacts: vec![],
+        };
+        FakeBackend::new(OwnerId(owner), overview, vec![])
+    }
+
+    fn count(keys: &[ChatKey], prefix: &str) -> usize {
+        keys.iter().filter(|k| k.0.starts_with(prefix)).count()
+    }
+
+    #[tokio::test]
+    async fn waiting_and_working_chats_are_watched_before_idle_ones() {
+        let owner = Uuid::new_v4();
+        // Idle tasks come first in the overview, so only the ordering can put them last.
+        let all = tasks("IDLE", 20, Status::Ready)
+            .chain(tasks("BUSY", 41, Status::Working))
+            .chain(tasks("WAIT", 3, Status::NeedsYou))
+            .collect();
+        let backend = fake(owner, all);
+
+        let first = sync_overview_and_watch(&backend, owner, 0).await;
+        let watched = backend.watched();
+        println!(
+            "watched {}: {} waiting, {} working, {} idle",
+            watched.len(),
+            count(&watched, "WAIT"),
+            count(&watched, "BUSY"),
+            count(&watched, "IDLE") + count(&watched, "p:")
+        );
+        println!(
+            "{}",
+            watched
+                .iter()
+                .map(|k| k.0.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        assert_eq!(watched.len(), WATCH_LIMIT);
+        assert_eq!(count(&watched[..3], "WAIT"), 3);
+        assert_eq!(count(&watched, "BUSY"), 37);
+
+        // Every working chat gets a turn among the sure places.
+        let mut turns = HashSet::new();
+        let mut offset = 0;
+        let mut step = first.step;
+        for _ in 0..3 {
+            offset += step;
+            step = sync_overview_and_watch(&backend, owner, offset).await.step;
+            let watched = backend.watched();
+            assert_eq!(count(&watched[..3], "WAIT"), 3);
+            turns.extend(watched[..SURE_WATCH].iter().cloned());
+        }
+        assert_eq!(turns.iter().filter(|k| k.0.starts_with("BUSY")).count(), 41);
+    }
+
+    #[tokio::test]
+    async fn control_6_a_chat_with_an_open_card_stays_watched_through_a_rotation() {
+        let owner = Uuid::new_v4();
+        let all = tasks("IDLE", 90, Status::Ready).collect();
+        let backend = fake(owner, all);
+        let card = ChatKey("IDLE-77/worker".into());
+        backend.set_asks(vec![Ask {
+            id: "term.1.1".into(),
+            chat: card.clone(),
+            task: Some("IDLE-77".into()),
+            at: None,
+            kind: AskKind::Permission,
+            text: "Run a command".into(),
+            questions: vec![],
+            cut: false,
+            window_only: false,
+        }]);
+
+        let mut offset = 0;
+        let mut turns = HashSet::new();
+        for _ in 0..6 {
+            offset += sync_overview_and_watch(&backend, owner, offset).await.step;
+            let watched = backend.watched();
+            assert!(watched[..SURE_WATCH].contains(&card), "{watched:?}");
+            turns.extend(watched);
+        }
+        assert_eq!(turns.len(), 91, "the other chats still take turns");
+    }
 
     #[test]
     fn chat_throttle_enforces_two_second_spacing_and_flushes_trailing_notice() {

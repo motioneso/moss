@@ -190,6 +190,49 @@ pub fn parse_snapshot(snap: &Value, home: &Path) -> Result<Overview, BackendErro
     })
 }
 
+/// The service's own words for a request too long to show whole.
+const CUT_NOTE: &str = "Some of it is too long for the chat; the terminal shows it all.";
+
+fn is_cut(q: &Value) -> bool {
+    s(q, "plan").is_some_and(|p| p.ends_with(CUT_NOTE))
+}
+
+/// Removes the code fence the service puts around a permission's detail, since Moss shows the
+/// words as written. Anything that is not exactly that wrapper is kept whole.
+fn unfenced(detail: String) -> String {
+    let ticks = detail.bytes().take_while(|b| *b == b'`').count();
+    let (fence, rest) = detail.split_at(ticks);
+    let inner = rest
+        .strip_prefix("text\n")
+        .filter(|_| ticks >= 3)
+        .and_then(|body| body.split_once(&format!("\n{fence}")))
+        .and_then(|(body, tail)| match tail {
+            "" => Some(body.to_string()),
+            _ if tail.strip_prefix("\n\n") == Some(CUT_NOTE) => Some(format!("{body}{tail}")),
+            _ => None,
+        });
+    inner.unwrap_or(detail)
+}
+
+fn has_need(v: &Value) -> bool {
+    v.get("choices").and_then(Value::as_array).is_some_and(|a| {
+        a.iter()
+            .any(|c| c.get("need").is_some_and(|n| !n.is_null()))
+    })
+}
+
+/// The position of the choice labelled `label` on the pending request `id`.
+pub fn offered_position(snap: &Value, id: &str, label: &str) -> Option<usize> {
+    snap.get("needs")?
+        .as_array()?
+        .iter()
+        .find(|n| s(n, "id").as_deref() == Some(id))?
+        .pointer("/question/choices")?
+        .as_array()?
+        .iter()
+        .position(|c| s(c, "label").as_deref() == Some(label))
+}
+
 fn choice_labels(v: &Value) -> Vec<String> {
     v.get("choices")
         .and_then(Value::as_array)
@@ -197,6 +240,22 @@ fn choice_labels(v: &Value) -> Vec<String> {
             arr.iter()
                 .filter_map(|c| s(c, "label"))
                 .collect::<Vec<String>>()
+        })
+        .unwrap_or_default()
+}
+
+/// What the service says about each labelled choice, in the order of `choice_labels`.
+fn choice_notes(v: &Value) -> Vec<ChoiceNote> {
+    v.get("choices")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter(|c| s(c, "label").is_some())
+                .map(|c| ChoiceNote {
+                    description: s(c, "description").unwrap_or_default(),
+                    recommended: c.get("recommended").and_then(Value::as_bool) == Some(true),
+                })
+                .collect()
         })
         .unwrap_or_default()
 }
@@ -246,6 +305,8 @@ pub fn parse_asks(snap: &Value) -> Vec<Ask> {
                 kind: AskKind::Secret,
                 text,
                 questions: vec![],
+                cut: false,
+                window_only: false,
             });
             continue;
         }
@@ -266,6 +327,8 @@ pub fn parse_asks(snap: &Value) -> Vec<Ask> {
                 kind: AskKind::Plan,
                 text,
                 questions: vec![],
+                cut: is_cut(q),
+                window_only: false,
             });
         } else if is_other {
             let title = s(q, "title").unwrap_or_default();
@@ -279,6 +342,7 @@ pub fn parse_asks(snap: &Value) -> Vec<Ask> {
                     .map(|p| AskQuestion {
                         text: s(p, "title").unwrap_or_default(),
                         choices: choice_labels(p),
+                        notes: choice_notes(p),
                         many: p.get("multi").and_then(Value::as_bool).unwrap_or(false),
                     })
                     .collect()
@@ -286,9 +350,14 @@ pub fn parse_asks(snap: &Value) -> Vec<Ask> {
                 vec![AskQuestion {
                     text: title.clone(),
                     choices: choice_labels(q),
+                    notes: choice_notes(q),
                     many: q.get("multi").and_then(Value::as_bool).unwrap_or(false),
                 }]
             };
+            let window_only = has_need(q)
+                || q.get("parts")
+                    .and_then(Value::as_array)
+                    .is_some_and(|p| p.iter().any(has_need));
             let text = join_title_and_detail(Some(title), s(q, "plan"));
             out.push(Ask {
                 id,
@@ -298,11 +367,13 @@ pub fn parse_asks(snap: &Value) -> Vec<Ask> {
                 kind: AskKind::Question,
                 text,
                 questions,
+                cut: false,
+                window_only,
             });
         } else {
             // The service labels permission cards and questions alike; anything without
             // `other: true` (and not `kind: "Plan"`) is treated as a Permission request.
-            let text = join_title_and_detail(s(q, "title"), s(q, "plan"));
+            let text = join_title_and_detail(s(q, "title"), s(q, "plan").map(unfenced));
             out.push(Ask {
                 id,
                 chat: ChatKey(chat),
@@ -311,6 +382,8 @@ pub fn parse_asks(snap: &Value) -> Vec<Ask> {
                 kind: AskKind::Permission,
                 text,
                 questions: vec![],
+                cut: is_cut(q),
+                window_only: false,
             });
         }
     }

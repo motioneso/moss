@@ -745,25 +745,48 @@ impl AgentBackend for HerdrService {
         answer: AskAnswer,
     ) -> Result<(), BackendError> {
         self.check(owner)?;
-        let target = {
+        let (target, snap) = {
             let sh = self.shared.lock().unwrap();
-            let snap = sh.snapshot.as_ref().ok_or(BackendError::Down)?;
-            snapshot::parse_asks(snap)
+            let snap = sh.snapshot.clone().ok_or(BackendError::Down)?;
+            let target = snapshot::parse_asks(&snap)
                 .into_iter()
                 .find(|a| a.id == ask)
-                .ok_or(BackendError::NotFound)?
+                .ok_or(BackendError::NotFound)?;
+            (target, snap)
         };
         validate_ask_answer(&target, &answer)?;
+        // Send the position of the offered choice, so a changed card is refused and not guessed.
+        let offered = |label: &str| {
+            snapshot::offered_position(&snap, ask, label)
+                .ok_or_else(|| BackendError::Refused("choice was not offered".into()))
+        };
+
+        // The service approves whatever sits first, whatever its label says.
+        let approving = match target.kind {
+            AskKind::Permission => Some("Allow"),
+            AskKind::Plan => Some("Approve"),
+            _ => None,
+        };
+        if let Some(label) = approving {
+            if offered(label)? != 0 {
+                return Err(BackendError::Refused(
+                    "the choices are in an unexpected order".into(),
+                ));
+            }
+        }
 
         let body = match answer {
-            AskAnswer::Allow | AskAnswer::ApprovePlan => {
-                json!({ "type": "answer", "question": ask, "choice": 0 })
+            AskAnswer::Allow => {
+                json!({ "type": "answer", "question": ask, "choice": offered("Allow")? })
+            }
+            AskAnswer::ApprovePlan => {
+                json!({ "type": "answer", "question": ask, "choice": offered("Approve")? })
             }
             AskAnswer::Deny => {
-                json!({ "type": "answer", "question": ask, "choice": 1 })
+                json!({ "type": "answer", "question": ask, "choice": offered("Deny")? })
             }
             AskAnswer::KeepPlanning(note) => {
-                json!({ "type": "answer", "question": ask, "choice": 1, "note": note })
+                json!({ "type": "answer", "question": ask, "choice": offered("Keep planning")?, "note": note })
             }
             AskAnswer::Answers(answers) => {
                 if target.questions.len() == 1 {
@@ -793,7 +816,12 @@ impl AgentBackend for HerdrService {
                 }
             }
         };
-        self.actions.action(body).await.map(|_| ())
+        match self.actions.action(body).await {
+            Err(BackendError::Refused(why)) if why.contains("already answered or closed") => {
+                Err(BackendError::NotFound)
+            }
+            other => other.map(|_| ()),
+        }
     }
 
     async fn set_autopilot(

@@ -106,8 +106,77 @@ async fn send_agent_message(key: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// How close to the end still counts as reading the end.
+const AT_END_PX: i32 = 24;
+
+#[derive(Debug, PartialEq)]
+enum Scroll {
+    End,
+    /// The named request card from its first line, or the end if the rest fits.
+    Card(String),
+    /// The named card's first line, only if it now starts above the view.
+    Reveal(String),
+    Stay,
+}
+
+/// Where the chat goes after its messages or cards change. `before` and `now` hold the ids
+/// of the cards on screen. A reader away from the end of a chat with cards is left there.
+fn scroll_after(before: &[String], now: &[String], at_end: bool) -> Scroll {
+    let new = now.iter().find(|id| !before.contains(id));
+    if let Some(new) = new.filter(|_| before.is_empty() || at_end) {
+        return Scroll::Card(new.clone());
+    }
+    if let Some(left) = before.iter().position(|id| !now.contains(id)) {
+        // The card that moves into the gap may arrive there with its start out of view.
+        let next = before[left + 1..]
+            .iter()
+            .find(|id| now.contains(id))
+            .or(new);
+        return next.map_or(Scroll::Stay, |id| Scroll::Reveal(id.clone()));
+    }
+    if before == now && (now.is_empty() || at_end) {
+        Scroll::End
+    } else {
+        Scroll::Stay
+    }
+}
+
+/// Whether the view reads the end of the chat.
+fn reads_end(body: &web_sys::HtmlDivElement) -> bool {
+    body.scroll_height() - body.scroll_top() - body.client_height() <= AT_END_PX
+}
+
+/// Returns whether it placed the view.
+fn apply_scroll(body: &web_sys::HtmlDivElement, scroll: Scroll) -> bool {
+    // How far the card's first line sits below the top of the view.
+    let below_top = |id: String| {
+        let id = id.replace('\\', "\\\\").replace('"', "\\\"");
+        let card = body.query_selector(&format!("[data-ask-id=\"{id}\"]"));
+        let top = card.ok().flatten()?.get_bounding_client_rect().top();
+        Some((top - body.get_bounding_client_rect().top()) as i32)
+    };
+    let by = match scroll {
+        Scroll::End => {
+            body.set_scroll_top(body.scroll_height());
+            return true;
+        }
+        Scroll::Card(id) => below_top(id),
+        Scroll::Reveal(id) => below_top(id).filter(|gap| *gap < 0),
+        Scroll::Stay => None,
+    };
+    if let Some(by) = by {
+        body.set_scroll_top(body.scroll_top() + by);
+    }
+    by.is_some()
+}
+
 #[component]
-pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl IntoView {
+pub fn AgentChatView(
+    #[prop(into)] active: Signal<ActiveAgentChat>,
+    /// True while the Conversations list lies over this chat.
+    #[prop(into)]
+    covered: Signal<bool>,
+) -> impl IntoView {
     let data = RwSignal::new(None::<AgentChatViewData>);
     let load_error = RwSignal::new(None::<String>);
     let send_error = RwSignal::new(None::<String>);
@@ -115,6 +184,8 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
     let sending = RwSignal::new(false);
     let body_ref = NodeRef::<html::Div>::new();
     let poll_gen = StoredValue::new(0u64);
+    // Set by scroll events and our own scrolls, so it describes the view before new content.
+    let at_end = StoredValue::new(true);
 
     on_cleanup(move || {
         let _ = poll_gen.try_update_value(|g| *g = g.wrapping_add(1));
@@ -151,19 +222,42 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
         let next = poll_gen.get_value().wrapping_add(1);
         poll_gen.set_value(next);
         data.set(None);
+        at_end.set_value(true);
         load_error.set(None);
         send_error.set(None);
         load_now(current.key, next);
     });
 
-    Effect::new(move |_| {
-        let _len = data.with(|d| d.as_ref().map_or(0, |v| v.messages.len()));
+    let cards = RwSignal::new(Vec::<String>::new());
+    let scrolled = RwSignal::new(());
+    Effect::new(move |before: Option<Vec<String>>| {
+        let loaded = data.with(Option::is_some);
+        let now = cards.get();
+        let before = before.unwrap_or_default();
+        let after = now.clone();
+        // A hidden window holds frames back, so several can run together on its return. Each
+        // decides from where the one before it left the view.
         request_animation_frame(move || {
-            if let Some(body) = body_ref.get_untracked() {
-                body.set_scroll_top(body.scroll_height());
+            let (Some(body), Some(at_end_now)) = (body_ref.get_untracked(), at_end.try_get_value())
+            else {
+                return;
+            };
+            if apply_scroll(&body, scroll_after(&before, &after, at_end_now)) {
+                at_end.set_value(reads_end(&body));
             }
         });
+        if loaded {
+            now
+        } else {
+            Vec::new()
+        }
     });
+    let note_position = move |_| {
+        if let Some(body) = body_ref.get_untracked() {
+            at_end.set_value(reads_end(&body));
+        }
+        scrolled.set(());
+    };
 
     let send = move || {
         if sending.get_untracked() {
@@ -221,7 +315,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
         </div>
 
         <div class="chatd__body-wrap">
-            <div class="chatd__body" node_ref=body_ref>
+            <div class="chatd__body" node_ref=body_ref on:scroll=note_position>
                 {move || load_error.get().map(|_| view! {
                     <div class="jds-empty chatd-blank" role="alert">
                         <p class="jds-empty__title">"This chat could not be loaded"</p>
@@ -292,6 +386,16 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                         </div>
                     }.into_any()
                 }}
+                // Outside the thread's own redraw, so typed answers survive each poll.
+                <Show when=move || data.get().is_some_and(|d| d.is_coordinator && d.can_send)>
+                    <crate::agent_asks::AskList
+                        coordinator=Signal::derive(move || active.get().key)
+                        thread=Signal::derive(move || data.track())
+                        cards=cards
+                        scrolled=scrolled
+                        covered=covered
+                    />
+                </Show>
             </div>
         </div>
 
@@ -377,6 +481,65 @@ fn schedule_chat_poll(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|id| id.to_string()).collect()
+    }
+
+    #[test]
+    fn a_chat_without_cards_follows_new_messages() {
+        for at_end in [true, false] {
+            assert_eq!(scroll_after(&[], &[], at_end), Scroll::End);
+        }
+    }
+
+    #[test]
+    fn a_first_card_shows_from_its_first_line() {
+        for at_end in [true, false] {
+            assert_eq!(
+                scroll_after(&[], &ids(&["a"]), at_end),
+                Scroll::Card("a".into())
+            );
+        }
+    }
+
+    #[test]
+    fn a_reader_away_from_the_end_is_not_moved_while_a_card_shows() {
+        let one = ids(&["a"]);
+        assert_eq!(scroll_after(&one, &one, false), Scroll::Stay);
+        assert_eq!(scroll_after(&one, &ids(&["a", "b"]), false), Scroll::Stay);
+        assert_eq!(scroll_after(&one, &one, true), Scroll::End);
+    }
+
+    #[test]
+    fn a_later_card_shows_from_its_first_line() {
+        let two = ids(&["a", "b"]);
+        assert_eq!(
+            scroll_after(&ids(&["a"]), &two, true),
+            Scroll::Card("b".into())
+        );
+    }
+
+    #[test]
+    fn the_card_moving_into_a_gap_shows_its_first_line() {
+        let two = ids(&["a", "b"]);
+        for at_end in [true, false] {
+            assert_eq!(
+                scroll_after(&two, &ids(&["b"]), at_end),
+                Scroll::Reveal("b".into())
+            );
+            assert_eq!(scroll_after(&two, &ids(&["a"]), at_end), Scroll::Stay);
+            assert_eq!(scroll_after(&ids(&["a"]), &[], at_end), Scroll::Stay);
+        }
+        assert_eq!(
+            scroll_after(&ids(&["a"]), &ids(&["b"]), false),
+            Scroll::Reveal("b".into())
+        );
+        assert_eq!(
+            scroll_after(&ids(&["a"]), &ids(&["b"]), true),
+            Scroll::Card("b".into())
+        );
+    }
 
     #[test]
     fn hides_herdr_setup_only_first_message() {

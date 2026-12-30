@@ -435,6 +435,8 @@ fn an_unrelated_card_is_never_answered() {
         kind: AskKind::Permission,
         text: text.into(),
         questions: vec![],
+        cut: false,
+        window_only: false,
     };
     let other = vec![perm("1", "hc read t1")];
     assert_eq!(

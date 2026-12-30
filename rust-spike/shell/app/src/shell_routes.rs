@@ -26,6 +26,8 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/api/agents/tasks/{task_ref}/accept", post(agents_chat_routes::post_accept))
         .route("/api/agents/tasks/{task_ref}/send-back", post(agents_task_routes::post_task_send_back))
         .route("/api/agents/threads/{id}/messages", get(agents_routes::get_thread_messages))
+        .route("/api/agents/asks", get(agents_asks_routes::get_asks))
+        .route("/api/agents/asks/{id}/answer", post(agents_asks_routes::post_ask_answer))
         .route("/api/agents/import", get(agents_routes::get_import).post(agents_routes::post_import))
         .route("/api/agents/import/exports", get(agents_routes::get_import_exports))
         .route("/api/agents/import/pause", post(agents_routes::post_import_pause))
