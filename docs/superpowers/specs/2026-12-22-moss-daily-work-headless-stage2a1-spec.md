@@ -35,12 +35,13 @@ local service keep running underneath.
 
 ## 2. Rulings applied (Ben, 2026-12-22)
 
-| Ruling                                                                                                                             | Effect here                                                                                                                   |
-| ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Start building                                                                                                                     | Phase 0 can start once this spec is accepted                                                                                  |
-| Deletes and sends ask by default, also under YOLO or "never ask on this service again". Users can turn that asking off in settings | B1 ships no delete and no tool that sends outside Moss, so it adds no such card. The rule binds Phase C and custom connectors |
-| A trusted coordinator passing on a planted instruction with no card is an accepted risk                                            | Nothing to build. The risk begins in Phase C                                                                                  |
-| Suggested tasks and one voice are built early                                                                                      | JS-743 lands before or beside this work. Its **Add** button moves to `task_add` in Phase 3                                    |
+| Ruling                                                                                                                                                    | Effect here                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Open question O1, as recommended: any signed-in session of the linked account may approve an agent's permission request in B1, and B2 follows right after | Phase 5 ships **Approve**                                                                                                     |
+| Start building                                                                                                                                            | Phase 0 can start once this spec is accepted                                                                                  |
+| Deletes and sends ask by default, also under YOLO or "never ask on this service again". Users can turn that asking off in settings                        | B1 ships no delete and no tool that sends outside Moss, so it adds no such card. The rule binds Phase C and custom connectors |
+| A trusted coordinator passing on a planted instruction with no card is an accepted risk                                                                   | Nothing to build. The risk begins in Phase C                                                                                  |
+| Suggested tasks and one voice are built early                                                                                                             | JS-743 lands before or beside this work. Its **Add** button moves to `task_add` in Phase 3                                    |
 
 A message to a coordinator counts as coordination and not as a send (cutover plan §9). This spec
 applies the same reading to comments and answers to Ben's own agents (**proposed**).
@@ -320,7 +321,7 @@ New handlers live in new sibling files, because `agents_routes.rs` is already 1,
 - The card shows who asks, the command or question, the space, and the choices the service offered.
   The service sends no folder.
 - A card with several questions takes an answer for each before it can be sent.
-- A plan card offers **Approve** and **Keep planning**, which needs a note. Plan approval follows O1.
+- A plan card offers **Approve** and **Keep planning**, which needs a note. Plan approval follows the O1 ruling (§2).
 - Moss watches the chats of waiting and working agents first, so their requests become cards. A chat
   with an open card is never rotated out. When more than 40 are working, some requests stay at the
   terminal.
@@ -367,16 +368,16 @@ B1 adds no model prompt.
 
 Each phase is one builder, one pull request, and one live proof.
 
-| Phase | Builds                                   | Needs            | Can run beside |
-| ----- | ---------------------------------------- | ---------------- | -------------- |
-| 0     | Headless probe (Step B0)                 | This spec        | JS-743         |
-| 1     | Backend seam version 2                   | Phase 0 gate     | M1, M2, M3     |
-| 2     | Live updates                             | 1, M3            | 3, 4           |
-| 3     | New task, send back, task detail         | 1, M1            | 2              |
-| 4     | Artifact and proof viewer                | 1, 3, M3         | 2              |
-| 5     | Answer a request                         | 2, 3, 4, O1 (§9) | None           |
-| 6     | Remaining task controls, stop, autopilot | 5, M2            | None           |
-| 7     | Gate B1 run                              | 2 to 6           | None           |
+| Phase | Builds                                   | Needs        | Can run beside |
+| ----- | ---------------------------------------- | ------------ | -------------- |
+| 0     | Headless probe (Step B0)                 | This spec    | JS-743         |
+| 1     | Backend seam version 2                   | Phase 0 gate | M1, M2, M3     |
+| 2     | Live updates                             | 1, M3        | 3, 4           |
+| 3     | New task, send back, task detail         | 1, M1        | 2              |
+| 4     | Artifact and proof viewer                | 1, 3, M3     | 2              |
+| 5     | Answer a request                         | 2, 3, 4      | None           |
+| 6     | Remaining task controls, stop, autopilot | 5, M2        | None           |
+| 7     | Gate B1 run                              | 2 to 6       | None           |
 
 Phases 2, 3, 4, and 6 each update `packages/shared/src/app-map-rust-agents.ts` in the same pull
 request. So does Phase 5. Phases 0 and 1 change no product screen, so they need no app map change.
@@ -449,7 +450,7 @@ request. So does Phase 5. Phases 0 and 1 change no product screen, so they need 
   request, and a second answer are each refused. A chat with an open card stays watched through a rotation. Another account gets `403`.
   `app.callAction` cannot answer. Each is observed failing with its guard removed.
 - **Live proof:** a scratch agent asks to run a harmless command. **Reject** in Moss stops it. A second
-  request with **Approve** runs it, unless O1 moves **Approve** to B2. With 41 working
+  request with **Approve** runs it. With 41 working
   chats on the fake backend, waiting and working chats are watched before idle ones.
 
 ### Phase 6: remaining controls
@@ -495,7 +496,7 @@ space, never the production port and never a real space. B1 needs no database ch
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | B1 adds writes while any signed-in session of the linked account can still use them         | Known and unchanged until Phase B2. B2 should follow B1 directly. Delete waits for it                              |
 | With the window closed, a permission request in an unwatched chat can't be answered in Moss | Phase 5 watches waiting and working agents first. Past 40, or after a restart, the card points to the Herdr window |
-| A stolen session could approve an agent's permission request                                | Follows from any signed-in session being able to write. See O1                                                     |
+| A stolen session could approve an agent's permission request                                | Follows from any signed-in session being able to write. Accepted by the O1 ruling (§2), with B2 right after.       |
 | A compromised Moss server can read Herdr's token and act as Ben                             | Unchanged until Phase E separates the accounts                                                                     |
 | Artifact and chat text may hold planted instructions                                        | The new read routes are declared as outside content (§5.2). A person still sees the text as written                |
 | Redaction misses a secret in live text                                                      | Accepted limit. The filter only knows patterns, and only the linked account sees the text                          |
@@ -504,11 +505,10 @@ space, never the production port and never a real space. B1 needs no database ch
 
 ## 9. Open questions
 
-| #   | Question                                                                                         | Recommendation                                                                                                                                                                                                                                                                                    | Blocks            |
-| --- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| O1  | May any signed-in session of the linked account approve an agent's permission request before B2? | Yes, with B2 built right after. This grants more than sending does today, because a message can't pass an agent's permission prompt and **Approve** can. Without it, every approval needs the Herdr window until B2. The narrower choice is questions and **Reject** in B1, and **Approve** in B2 | Phase 5           |
-| O2  | Are the three mockup additions (§6) right?                                                       | Draw them together and show Ben once                                                                                                                                                                                                                                                              | Phases 2, 3, 4, 6 |
-| O3  | Which scratch space, scratch tasks, and low-cost model does the probe use?                       | Coordinator names them                                                                                                                                                                                                                                                                            | Phase 0           |
+| #   | Question                                                                   | Recommendation                       | Blocks            |
+| --- | -------------------------------------------------------------------------- | ------------------------------------ | ----------------- |
+| O2  | Are the three mockup additions (§6) right?                                 | Draw them together and show Ben once | Phases 2, 3, 4, 6 |
+| O3  | Which scratch space, scratch tasks, and low-cost model does the probe use? | Coordinator names them               | Phase 0           |
 
 ## 10. Not proven
 

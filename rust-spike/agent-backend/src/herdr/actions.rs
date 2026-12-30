@@ -34,6 +34,11 @@ fn dechunk(mut b: &[u8]) -> Vec<u8> {
 }
 
 impl HttpActions {
+    /// A plain GET of one of the service's own paths.
+    pub async fn get(&self, path: &str) -> Result<(u16, Vec<u8>), BackendError> {
+        self.call("GET", path, None).await
+    }
+
     async fn call(
         &self,
         method: &str,
