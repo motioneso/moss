@@ -341,7 +341,13 @@ The release workflow writes its commit into `build.json`. The running server rea
 
 Otherwise the run becomes `needs_ben`. The card lists the other merges, runs the safety check over the whole list and offers **Make it live**. While self-build is on, the Install button in Updates shows the same list. `POST /api/updates/install` then returns 409 `needs_review` for any release that is not fully accepted, and the button uses the **Make it live** route instead. Moss can call the install route from chat and cannot call the other one, so Moss can never tick the box.
 
-Every way to install must follow this rule, including the desktop app's own updater (`run_apply` in `shell/launcher/src/app_update.rs`, called from `shell/connect/src/updates.rs`). The check therefore lives in one function in `shell/launcher`, and `run_apply` refuses a release without its result.
+Every way to install must follow this rule, including the desktop app's own updater (`run_apply` in `shell/launcher/src/app_update.rs`, called from `shell/connect/src/updates.rs`). The launcher cannot read the database, so the server does the check and `run_apply` enforces the result:
+
+- While self-build is on, the server keeps `self-build-install.json` in the server's own data folder. It names the one version and commit that may be installed, or none. Turning self-build off removes the file.
+- The watcher and **Make it live** write the version and commit after their checks pass.
+- `run_apply` reads the file. With no file, updates work as they do today. With a file, it refuses any other release and tells Ben to open Updates in Moss.
+
+The file stops mistakes and stops Moss acting through its own routes. It does not stop a program that already runs as the same system user, because such a program could change the file or the updater itself.
 
 Job kind `agents.self-build-watch` carries the owner's id and the run's id. It runs every three minutes while a run is between `accepted` and `installing`. GitHub allows 60 anonymous requests an hour, so each run makes one request at most until the merge. After it, the watcher reads only the signed list until the release appears, and then checks the commits once. If GitHub refuses, the watcher waits an hour.
 
@@ -564,7 +570,7 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 
 ### D5. Install after Accept
 
-- **Files:** new `host-jobs/src/self_build_watch.rs`; `host-jobs/src/lib.rs`; `chat-store/src/self_build.rs`; `shell/app/src/updates.rs` (give the watcher a port that calls `start` with the same admin check and lock, and check the list on Install); `shell/launcher/src/app_update.rs` (the shared check, and `expect` in the plan it writes); `shell/app/src/self_build.rs` (**Make it live**); `update-switch/src/main.rs` (`expect` in `Apply`); `shell/ui/src/server_updates.rs`.
+- **Files:** new `host-jobs/src/self_build_watch.rs`; `host-jobs/src/lib.rs`; `chat-store/src/self_build.rs`; `shell/app/src/updates.rs` (give the watcher a port that calls `start` with the same admin check and lock, and check the list on Install); `shell/launcher/src/app_update.rs` (read `self-build-install.json` in `run_apply`, and write `expect` into the plan); `shell/app/src/self_build.rs` (**Make it live**); `update-switch/src/main.rs` (`expect` in `Apply`); `shell/ui/src/server_updates.rs`.
 - **Tests and controls:**
 
 | Test                                                           | Control                                 |
