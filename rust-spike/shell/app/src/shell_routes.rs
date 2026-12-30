@@ -17,6 +17,7 @@ pub(super) fn router(data: Arc<Accounts>, web: PathBuf) -> Router {
         .route("/agents", page(index.clone()))
         .route("/agents/space/{space}", page(index.clone()))
         .route("/api/agents/link", get(agents_routes::get_link).post(agents_routes::post_link))
+        .route("/api/agents/events", get(agents_events_routes::get_events))
         .route("/api/agents/overview", get(agents_routes::get_overview))
         .route("/api/agents/spaces/{id}", axum::routing::put(agents_routes::put_space))
         .route("/api/agents/chats/{key}", get(agents_chat_routes::get_chat))

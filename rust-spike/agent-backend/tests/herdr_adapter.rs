@@ -316,6 +316,22 @@ async fn watching_41_keys_keeps_40_and_reports_the_dropped_one() {
 }
 
 #[tokio::test]
+async fn an_open_chat_stays_watched_past_the_limit() {
+    let (svc, _) = service();
+    let ov = svc.overview(&owner()).await.unwrap();
+    let open = ov.spaces[0].coordinator.clone().unwrap();
+    svc.keep_open(&owner(), &open).await.unwrap();
+    let others: Vec<ChatKey> = (0..80).map(|i| ChatKey(format!("k{i}"))).collect();
+    svc.watch(&owner(), &others).await.unwrap();
+    for _ in 0..4 {
+        assert!(svc.watching().contains(&open.0));
+        assert_eq!(svc.watching().len(), WATCH_LIMIT);
+        assert!(svc.chat(&owner(), &open).await.is_ok());
+        svc.rotate();
+    }
+}
+
+#[tokio::test]
 async fn herdr_service_passes_the_contract_on_fixtures() {
     let (svc, rec) = service();
     let ov = svc.overview(&owner()).await.unwrap();
