@@ -891,6 +891,18 @@ async fn non_live_coordinator_chat_returns_not_found_immediately() {
 }
 
 #[tokio::test]
+async fn sending_to_a_stopped_coordinator_reaches_the_service() {
+    let (svc, rec) = service();
+    // space-8 has assistantTab.live = false, and this send is what starts it.
+    let key = ChatKey("p:space-8".into());
+    svc.send(&owner(), &key, "start").await.expect("send");
+    assert_eq!(
+        rec.actions.lock().unwrap().last(),
+        Some(&json!({"type": "send", "chat": "p:space-8", "text": "start"}))
+    );
+}
+
+#[tokio::test]
 async fn watching_identical_keys_keeps_watch_list_stable() {
     let (svc, _) = service();
     let keys = vec![ChatKey("p:space-1".into()), ChatKey("p:space-2".into())];

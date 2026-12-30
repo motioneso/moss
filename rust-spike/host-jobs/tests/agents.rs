@@ -9,8 +9,10 @@ use access_context::AccessContext;
 use async_trait::async_trait;
 use moss_agent_backend::fake::FakeBackend;
 use moss_agent_backend::{
-    AgentBackend, BackendError, Change, Chat, ChatKey, CoordinatorStatus, Health, Machine, Message,
-    MessageKind, Overview, OwnerId, Sender, Space, SpaceId, Status, Task,
+    AgentBackend, ArtifactFile, Ask, AskAnswer, BackendError, Change, Chat, ChatKey,
+    CoordinatorStatus, Health, Machine, Message, MessageKind, NewTask, Overview, OwnerId, Recipe,
+    SendOptions, SendOutcome, Sender, Space, SpaceId, Status, Task, TaskChange, TaskDetail,
+    TaskEvidence,
 };
 use moss_chat_store::agents::{self, AgentSender, ImportState, NewAgentThread, ThreadKind};
 use moss_host_jobs::agents_export_file::{EXPECTED_FORMAT, EXPORT_RELATIVE_PATH};
@@ -509,6 +511,75 @@ impl AgentBackend for SlowChatBackend {
     ) -> Result<(), BackendError> {
         Ok(())
     }
+
+    // The import path calls none of the methods below.
+
+    async fn task_show(&self, _: &OwnerId, _: &str) -> Result<TaskDetail, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn task_add(&self, _: &OwnerId, _: &SpaceId, _: NewTask) -> Result<String, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn task_mutate(&self, _: &OwnerId, _: &str, _: TaskChange) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn task_evidence(&self, _: &OwnerId, _: &str) -> Result<TaskEvidence, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn stop(&self, _: &OwnerId, _: &ChatKey) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn send_with_options(
+        &self,
+        _: &OwnerId,
+        _: &ChatKey,
+        _: &str,
+        _: SendOptions,
+    ) -> Result<SendOutcome, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn asks(&self, _: &OwnerId) -> Result<Vec<Ask>, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn answer_ask(&self, _: &OwnerId, _: &str, _: AskAnswer) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn set_autopilot(&self, _: &OwnerId, _: &SpaceId, _: bool) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn artifact_get(&self, _: &OwnerId, _: &str, _: u32) -> Result<Recipe, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn artifact_file(
+        &self,
+        _: &OwnerId,
+        _: &str,
+        _: u32,
+        _: &str,
+    ) -> Result<ArtifactFile, BackendError> {
+        Err(BackendError::NotFound)
+    }
+
+    async fn artifact_reply(
+        &self,
+        _: &OwnerId,
+        _: &str,
+        _: u32,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<(), BackendError> {
+        Err(BackendError::NotFound)
+    }
 }
 
 /// Regression test for JS-801: when slow/retrying `agents.keep-chat` jobs back up the
@@ -532,6 +603,8 @@ async fn import_advances_and_completes_under_keep_chat_backlog() {
                 coordinator: Some(ChatKey("p:alpha".into())),
                 folder: None,
                 coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
             },
             Space {
                 id: SpaceId("beta".into()),
@@ -540,6 +613,8 @@ async fn import_advances_and_completes_under_keep_chat_backlog() {
                 coordinator: Some(ChatKey("p:beta".into())),
                 folder: None,
                 coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
             },
         ],
         tasks: vec![Task {

@@ -162,6 +162,22 @@ impl Shared {
         }
     }
 
+    /// A known chat that can be read now. A stopped coordinator has no chat to wait for.
+    fn readable_chat(&self, key: &str) -> bool {
+        let stopped = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.get("places").and_then(Value::as_array))
+            .is_some_and(|places| {
+                places.iter().any(|p| {
+                    p.get("chat").and_then(Value::as_str) == Some(key)
+                        && p.pointer("/assistantTab/live").and_then(Value::as_bool) == Some(false)
+                })
+            });
+        !stopped && self.known_chat(key)
+    }
+
+    /// A chat that can be sent to. Sending is what starts a stopped coordinator.
     fn known_chat(&self, key: &str) -> bool {
         let Some(s) = &self.snapshot else {
             return false;
@@ -170,12 +186,8 @@ impl Shared {
             .get("places")
             .and_then(Value::as_array)
             .map_or(false, |a| {
-                a.iter().any(|p| {
-                    p.get("chat").and_then(Value::as_str) == Some(key)
-                        && p.pointer("/assistantTab/live")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(true)
-                })
+                a.iter()
+                    .any(|p| p.get("chat").and_then(Value::as_str) == Some(key))
             });
         in_places
             || s.get("tasks").and_then(Value::as_array).map_or(false, |a| {
@@ -429,7 +441,7 @@ impl AgentBackend for HerdrService {
         self.check(owner)?;
         {
             let sh = self.shared.lock().unwrap();
-            if !sh.known_chat(&key.0) {
+            if !sh.readable_chat(&key.0) {
                 return Err(BackendError::NotFound);
             }
             if let Some(c) = sh.chats.get(&key.0) {
@@ -458,7 +470,7 @@ impl AgentBackend for HerdrService {
 
     async fn keep_open(&self, owner: &OwnerId, key: &ChatKey) -> Result<(), BackendError> {
         self.check(owner)?;
-        if !self.shared.lock().unwrap().known_chat(&key.0) {
+        if !self.shared.lock().unwrap().readable_chat(&key.0) {
             return Err(BackendError::NotFound);
         }
         let mut w = self.want.lock().unwrap();
