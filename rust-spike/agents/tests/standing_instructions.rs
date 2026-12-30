@@ -136,6 +136,8 @@ async fn assert_agent_receives_standing_instructions(kind: AgentKind, script: &s
     );
     let setup = AccountSetup {
         kind,
+        record: (kind == AgentKind::Acp)
+            .then(|| moss_agents::launch::built_in("opencode").unwrap()),
         program,
         sign_in_home: home,
         person_home: true,
@@ -291,7 +293,7 @@ async fn codex_session_receives_standing_instructions() {
 
 #[tokio::test]
 async fn opencode_session_receives_standing_instructions() {
-    assert_agent_receives_standing_instructions(AgentKind::OpenCode, FAKE_OPENCODE).await;
+    assert_agent_receives_standing_instructions(AgentKind::Acp, FAKE_OPENCODE).await;
 }
 
 /// Fake Claude CLI whose first run fails with an error and whose second run succeeds, proving
@@ -352,6 +354,7 @@ async fn failed_first_turn_resets_session_and_next_turn_receives_standing_instru
     );
     let setup = AccountSetup {
         kind: AgentKind::Claude,
+        record: None,
         program,
         sign_in_home: home,
         person_home: true,

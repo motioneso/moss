@@ -3,7 +3,8 @@
 //!
 //! Identity comes only from the real tool name, never the display title:
 //!
-//! - no name, or a name outside the table: refuse, nobody is asked;
+//! - no name, or a name outside the table: the forbidden zone refuses, anything else asks (the
+//!   TypeScript refused these);
 //! - mode changes and tools never offered (subagents, skills, self-scheduling): refuse;
 //! - Moss's own tools: allow, the tool gateway decides the real call;
 //! - reads: inside the session folder allow, secret-shaped names ask, the forbidden zone
@@ -11,6 +12,9 @@
 //! - web: fetches allow except loopback, private ranges and bare hostnames, which ask;
 //! - writes: inside allow, forbidden zone refuses, elsewhere asks;
 //! - shell: always asks.
+//!
+//! The table describes Claude, Codex and OpenCode. Any other agent goes through
+//! `classify_untested`, where only Moss's own tools pass without a question.
 //!
 //! Containment is lexical, as in the TypeScript: a link inside the folder is not resolved.
 
@@ -36,7 +40,6 @@ pub enum Family {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DenyReason {
-    UnknownTool,
     NotOffered,
     ForbiddenZone,
     Malformed,
@@ -377,16 +380,41 @@ fn classify_web(name: &str, req: &Request) -> Decision {
     }
 }
 
+/// An ask Moss cannot place. The person decides, unless it touches the forbidden zone.
+fn classify_unknown(req: &Request, folders: &Folders) -> Decision {
+    match classify_zone(&extract_paths(req), folders) {
+        Zone::Forbidden => Decision::Deny {
+            reason: DenyReason::ForbiddenZone,
+        },
+        _ => Decision::Ask,
+    }
+}
+
+/// Whether `name` is one of the tools Moss handed over, with or without the prefix an agent puts
+/// on its `moss` tool server.
+pub fn is_handed_over(name: &str, moss_tools: &[String]) -> bool {
+    let bare = [MOSS_PREFIX, "moss__", "moss_"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
+        .unwrap_or(name);
+    moss_tools.iter().any(|tool| tool == name || tool == bare)
+}
+
+/// For an agent whose own tool names Moss has not learned. The gateway still decides each Moss
+/// call.
+pub fn classify_untested(req: &Request, folders: &Folders, moss_tools: &[String]) -> Decision {
+    match req.tool_name {
+        Some(name) if is_handed_over(name, moss_tools) => Decision::Allow,
+        _ => classify_unknown(req, folders),
+    }
+}
+
 pub fn classify(req: &Request, folders: &Folders) -> Decision {
     let Some(name) = req.tool_name else {
-        return Decision::Deny {
-            reason: DenyReason::UnknownTool,
-        };
+        return classify_unknown(req, folders);
     };
     match family(name) {
-        Family::Unknown => Decision::Deny {
-            reason: DenyReason::UnknownTool,
-        },
+        Family::Unknown => classify_unknown(req, folders),
         Family::Mode | Family::NotOffered => Decision::Deny {
             reason: DenyReason::NotOffered,
         },
@@ -419,13 +447,62 @@ mod tests {
     }
 
     #[test]
-    fn unknown_and_unnamed_tools_are_refused() {
-        let unknown = Decision::Deny {
-            reason: DenyReason::UnknownTool,
+    fn unknown_and_unnamed_tools_ask_unless_they_touch_the_forbidden_zone() {
+        for name in [None, Some("Frobnicate"), Some("mcp__moss__")] {
+            assert_eq!(decide(name, json!({})), Decision::Ask, "{name:?}");
+            assert_eq!(
+                decide(name, json!({"path": "/proc/self/environ"})),
+                Decision::Deny {
+                    reason: DenyReason::ForbiddenZone
+                },
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_agent_passes_only_the_tools_moss_handed_over() {
+        let folders = Folders {
+            cwd: Path::new("/srv/acct/work"),
+            home: Some(Path::new("/srv/acct/home")),
         };
-        assert_eq!(decide(None, json!({})), unknown);
-        assert_eq!(decide(Some("Frobnicate"), json!({})), unknown);
-        assert_eq!(decide(Some("mcp__moss__"), json!({})), unknown);
+        let moss = ["tasks_list".to_string()];
+        let decide = |name: &str, input: Value| {
+            classify_untested(
+                &Request {
+                    tool_name: Some(name),
+                    raw_input: &input,
+                    locations: &[],
+                },
+                &folders,
+                &moss,
+            )
+        };
+        for name in [
+            "tasks_list",
+            "moss_tasks_list",
+            "moss__tasks_list",
+            "mcp__moss__tasks_list",
+        ] {
+            assert_eq!(decide(name, json!({})), Decision::Allow, "{name}");
+        }
+        // Names that pass for a known agent.
+        for name in [
+            "moss_x",
+            "mcp__moss__x",
+            "TodoWrite",
+            "Read",
+            "read",
+            "WebSearch",
+        ] {
+            assert_eq!(decide(name, json!({})), Decision::Ask, "{name}");
+        }
+        assert_eq!(
+            decide("read", json!({"path": "/srv/acct/home/auth.json"})),
+            Decision::Deny {
+                reason: DenyReason::ForbiddenZone
+            }
+        );
     }
 
     #[test]

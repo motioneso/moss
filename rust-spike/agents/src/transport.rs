@@ -377,7 +377,8 @@ mod credential_boundary_tests {
     async fn an_agent_echo_is_removed_before_protocol_and_error_delivery() {
         let secret = "opaque-boundary-sentinel";
         let spec = LaunchSpec {
-            kind: crate::driver::AgentKind::OpenCode,
+            kind: crate::driver::AgentKind::Acp,
+            record: None,
             program: "/bin/sh".into(),
             cwd: "/".into(),
             env: vec![("MOSS_AI_KEY".into(), secret.into())],
@@ -414,7 +415,8 @@ mod credential_boundary_tests {
         std::fs::write(&file, "opaque-lease-sentinel\n").unwrap();
         let path = file.to_string_lossy().into_owned();
         let spec = LaunchSpec {
-            kind: crate::driver::AgentKind::OpenCode,
+            kind: crate::driver::AgentKind::Acp,
+            record: None,
             program: "/bin/sh".into(),
             cwd: "/".into(),
             env: vec![("LEASE".into(), path.clone())],
@@ -464,6 +466,7 @@ mod credential_boundary_tests {
         .unwrap();
         let spec = LaunchSpec {
             kind: crate::driver::AgentKind::Codex,
+            record: None,
             program: "/usr/bin/python3".into(),
             cwd: dir.path().into(),
             env: vec![(
