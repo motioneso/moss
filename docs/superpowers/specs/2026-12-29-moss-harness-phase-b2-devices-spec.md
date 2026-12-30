@@ -18,7 +18,7 @@ Today any signed-in browser of the linked account can send messages to agents an
 - Deleting a task or an artifact becomes possible, with Talk and a question first.
 - Every Talk action appears in the owner's own activity list, without any message text.
 
-Three choices in §10 need Ben. Each has a recommendation that this spec already follows.
+Four choices in §10 need Ben. Each has a recommendation that this spec already follows.
 
 ### How claims are marked
 
@@ -86,7 +86,8 @@ One row is one browser for one person.
 Constraints:
 
 - Unique `(owner_user_id, token_hash)` among rows that are not revoked, so two people can share a browser and each needs their own approval.
-- A revoked row never changes again. A new request from that browser makes a new row.
+- A trigger refuses any update to a revoked row. A new request from that browser makes a new row.
+- An approved row must have a `session_id`.
 - Unique `owner_user_id` where `approved_via = 'bootstrap'`. The row outlives removal, so the first-device path can never run twice.
 - Checks tie `state` to `code`, `expires_at`, `approved_at` and `revoked_at`.
 
@@ -101,21 +102,36 @@ The database limits who can touch a row. The rules for moving between states liv
 
 ### 3.3 `app.agent_action_log` [new]
 
-| Column                      | Notes                                                                      |
-| --------------------------- | -------------------------------------------------------------------------- |
-| `id`, `owner_user_id`, `at` | Same owner-only forced policy as §3.2                                      |
-| `action text`               | A fixed list, such as `send`, `accept`, `task_delete` and `device_approve` |
-| `target_kind`, `target_ref` | Chat, task, artifact, space or device, by id only                          |
-| `device_id uuid`            | The device that acted                                                      |
-| `outcome text`              | `started`, `done`, `failed` or `unknown`                                   |
+| Column                      | Notes                                             |
+| --------------------------- | ------------------------------------------------- |
+| `id`, `owner_user_id`, `at` | Same owner-only forced policy as §3.2             |
+| `action text`               | One value from the list below                     |
+| `target_kind`, `target_ref` | Chat, task, artifact, space or device, by id only |
+| `device_id uuid`            | The device that acted                             |
+| `outcome text`              | `started`, `done`, `failed` or `unknown`          |
 
-The app role gets SELECT, INSERT and UPDATE on `outcome` alone. It gets no DELETE. No column can hold a message, a comment or a title.
+The app role gets SELECT, INSERT and UPDATE on `outcome` alone. It gets no DELETE. The worker role gets SELECT for account export. No column can hold a message, a comment or a title.
+
+`action` accepts exactly these values:
+
+- **Chats and requests:** `send`, `stop`, `answer_ask`
+- **Tasks:** `task_add`, `task_accept`, `task_send_back`, `task_change`, `task_delete`
+- **Artifacts:** `artifact_reply`, `artifact_delete`
+- **Spaces and link:** `space_settings`, `autopilot`, `link`, `import_start`, `import_pause`, `import_resume`
+- **Devices:** `device_approve`, `device_deny`, `device_remove`, `device_rename`
 
 ## 4. Approving a device
 
 ### 4.1 What proves a device
 
 Moss sets a second cookie holding 32 random bytes **[new]**. It is HttpOnly, SameSite=Lax, and Secure whenever the session cookie is. Both cookies are built by `SessionCookies` in `rust-spike/safety-core/src/auth.rs`.
+
+- **Name:** `moss.device`, with the same `__Secure-` prefix rule as the session cookie.
+- **Created:** at sign-up or sign-in, when the browser has none.
+- **Lifetime:** 400 days, renewed at each sign-in. Closing the browser does not clear it.
+- **Sign-out:** leaves it in place. `clear_cookies` lists only the three sign-in cookies **[main]**.
+
+A cookie belongs to one address. A browser that opens Moss at two addresses counts as two devices.
 
 A request has Talk only when all three are true:
 
@@ -131,6 +147,8 @@ A request has Talk only when all three are true:
 | Cookies cleared                                      | Look, as a new device                                                  |
 | Someone copies only the session token                | Look                                                                   |
 | Someone copies every cookie from an approved browser | Talk, until the device is removed or signed out. B2 does not stop this |
+| Someone has the device cookie and the password       | Talk, because this looks the same as the owner signing in again        |
+| Password sign-in while a request is pending          | The request is cancelled, and the browser asks again                   |
 
 If tying the row fails, sign-in still succeeds and the browser has Look.
 
@@ -143,7 +161,7 @@ If tying the row fails, sign-in still succeeds and the browser has Look.
 3. The new browser requests approval. The server refuses unless the session's `created_at` is under 10 minutes old. Session refresh never changes `created_at` **[main]**.
 4. The page shows a six-digit code and waits. The code lasts 10 minutes. A repeat request replaces the earlier one.
 5. An approved device shows the same browser and code under **Waiting for you**. The person compares the codes and presses **Codes match, approve**.
-6. The approve request carries the code that was on screen. If the pending request has since changed, the server answers 409 and shows the new one.
+6. The approve request carries the code that was on screen. One update approves the row only if it is still pending, unexpired and has that code. Otherwise the answer is 409 and the page reloads the list.
 7. Moss posts a fixed notice in Main chat naming the new device. `handle_post_link` in `rust-spike/shell/app/src/agents_routes.rs` already posts a notice this way **[main]**.
 
 The code is for a person to compare. It is not a secret, and knowing it grants nothing.
@@ -158,7 +176,7 @@ The code is for a person to compare. It is not a secret, and knowing it grants n
 A command on the server approves the pending request with a matching code. It follows `moss-server agents unlink`, handled by `run_cli` in `rust-spike/shell/app/src/agents_routes.rs` **[main]**.
 
 ```
-moss-server devices approve --account EMAIL --code CODE --instance DIR
+moss-server devices approve --account EMAIL --code CODE --instance DIR | --network FILE
 ```
 
 It needs shell access to the server. It still needs the fresh sign-in, because only that creates a pending request.
@@ -218,9 +236,18 @@ On the JS-808 branch, "always allow" fails only because the answer body has no s
 
 - `AlwaysAllow` in `AnswerBody` and `AskAnswer`.
 - A check in the answer handler that returns 403 with `"code": "drive_required", "level": "talk"`.
-- A second refusal in the Herdr adapter, which stays until Phase E.
+- An arm in `validate_ask_answer` that accepts it for a permission request, so the fake backend can receive it.
+- A refusal in the Herdr adapter, which stays until Phase E.
 
-The control in §9 removes the handler check and sees the fake backend receive the answer.
+The control in §9 removes the handler check and sees the fake backend record the answer.
+
+### 5.5 Main Moss on servers that do not confine agents
+
+Main Moss runs as a program on the server. On Linux with Landlock, it can reach only its own folders. On macOS, Windows and older Linux kernels it is not confined, and `status()` in `rust-spike/agents/src/confine.rs` reports that **[main]**.
+
+There, a Look browser could ask Main Moss to run the approve command from §4.4, or to use Herdr directly, and then allow the shell card itself. The approval routes under `/api/chat/approvals` accept any signed-in session **[main]**.
+
+B2 closes this path (§10 Q4) **[new]**. When agents are not confined, allowing a card raised by the agent's own shell or file tools (`ApprovalSource::Agent`) needs Talk. This covers the single, batch and whole-turn answers. Declining stays open to every session. The runner records whether it confines agents, as `record_local_sockets` does for local sockets, and a missing record counts as unconfined. YOLO does not skip these cards, because `approver` in `rust-spike/agents/src/runner.rs` always asks the person **[main]**. Any later feature that runs programs on the server needs the same rule.
 
 ## 6. Screens and device routes
 
@@ -233,6 +260,7 @@ The control in §9 removes the handler check and sees the fake backend receive t
 | `DELETE /api/me/devices/request`    | Signed in           | Cancels this browser's own request                    |
 | `POST /api/me/devices/{id}/approve` | Talk, matching code | Approves                                              |
 | `POST /api/me/devices/{id}/deny`    | Talk                | Marks the request revoked. That browser may ask again |
+| `PATCH /api/me/devices/{id}`        | Talk                | Renames                                               |
 | `DELETE /api/me/devices/{id}`       | Talk                | Removes (§4.5)                                        |
 | `GET /api/admin/approved-devices`   | Admin               | Everyone tab (§6.3)                                   |
 
@@ -251,7 +279,7 @@ Handlers go in `rust-spike/shell/app/src/device_routes.rs` **[new]**. In `rust-s
 - The page moves to the **You** group, after Alerts. Its address stays `/settings/devices`.
 - **Mine** shows Waiting for you, then Approved, as in the mockup. "Link a device" opens the steps for signing in on the other device.
 - Linked recorders and the older Android link stay on the page in their own section, with their current routes. They never show Talk.
-- **Everyone** appears for admins only. It shows the owner's name, device name, kind and last seen, with no buttons. The data comes from one `SECURITY DEFINER` function that checks `app.current_actor_is_admin()` and returns only those four columns.
+- **Everyone** appears for admins only. It shows the owner's name, device name, kind and last seen, with no buttons. The data comes from one `SECURITY DEFINER` function that checks `app.current_actor_is_admin()` and returns only those four columns. Execute is revoked from PUBLIC and granted to `jarvis_app_runtime` alone.
 - "Where you're signed in" stays in Profile. It lists sign-ins, and Devices lists approvals.
 
 ### 6.4 App map
@@ -294,9 +322,9 @@ If the probe fails for either action, that action moves to Phase E and its butto
 
 ## 8. Activity log
 
-1. After the Talk check and before calling the backend, the handler writes a `started` row. If that write fails, the answer is 503 and the action does not run.
+1. After the Talk and ownership checks, and before calling the backend, the handler writes a `started` row. If that write fails, the answer is 503 and the action does not run.
 2. After the backend answers, the handler sets `done`, `failed` or `unknown`. If this second write fails, the row stays `started`, which the page shows as "Result not recorded".
-3. Approve, deny and remove write rows too.
+3. Approve, deny, rename and remove write rows too.
 4. `GET /api/me/activity` gains `agentActions`. The page shows **Agent actions** above Model calls, as in the mockup, without its Drive filter.
 5. Names come from the current chat, task or space at the time of reading. A deleted item shows its id.
 6. The admin server log keeps its current send and accept notes.
@@ -307,12 +335,12 @@ If the probe fails for either action, that action moves to Phase E and its butto
 
 Each merge goes live, so the order must never lock the owner out. Phases 1 and 2 change nothing about who can write.
 
-| Phase | Ships                                                                                         | Gate to move on                                                  |
-| ----- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| 1     | 0380, device cookie, `devices.rs`, sign-in and sign-up changes, device routes, server command | Rows 1 to 6 below                                                |
-| 2     | Devices page under You, Everyone tab, notice, app map                                         | Live: a second browser is approved, and the server command works |
-| 3     | 0381, the Talk layer, "always allow" check, Look only screens, activity list                  | Rows 7 to 11, and Gate B2 live                                   |
-| 4     | Delete: probe, seam, routes, dialogs                                                          | Rows 12 to 14, and one live delete of each kind                  |
+| Phase | Ships                                                                                                 | Gate to move on                                                  |
+| ----- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 1     | 0380, device cookie, `devices.rs`, sign-in and sign-up changes, device routes, server command         | Rows 1 to 9 below                                                |
+| 2     | Devices page under You, Everyone tab, notice, app map                                                 | Live: a second browser is approved, and the server command works |
+| 3     | 0381, the Talk layer, "always allow" check, unconfined-server check, Look only screens, activity list | Rows 10 to 17, and Gate B2 live                                  |
+| 4     | Delete: probe, seam, routes, dialogs                                                                  | Rows 18 to 20, and one live delete of each kind                  |
 
 **What the owner sees on the day phase 3 goes live:** a browser approved in phase 2 works as before. Any other browser shows Look only with **Ask to approve**. An owner who skipped phase 2 enters their password once, and that first browser is approved (§4.3).
 
@@ -320,24 +348,30 @@ Each merge goes live, so the order must never lock the owner out. Phases 1 and 2
 
 "Control" is the protection to remove. The test must then fail.
 
-| #   | Test                                                                                                                        | Control                                    |
-| --- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| 1   | Another person, and an admin, read and change none of the owner's device rows                                               | Drop the owner policy                      |
-| 2   | The worker role cannot select `token_hash`, `session_id` or `code`                                                          | Grant the whole table                      |
-| 3   | A request from a session older than 10 minutes is refused                                                                   | Remove the age check                       |
-| 4   | A second `bootstrap` approval is refused, also after the first device is removed and asks again                             | Drop the unique index                      |
-| 5   | A Look session cannot approve itself or another request, or remove a device                                                 | Remove the Talk check on those routes      |
-| 6   | Approving with an old code gets 409                                                                                         | Remove the code comparison                 |
-| 7   | A Look session calls **every** non-GET `/api/agents/` entry in the route catalog and always gets `device_approval_required` | Remove the layer                           |
-| 8   | The session cookie alone, a device cookie with a different session, a bearer and an `app.callAction` call all lack Talk     | Remove each condition in §4.1 in turn      |
-| 9   | After revoking the row with the session left alive, the next write gets 403                                                 | Ignore `state`                             |
-| 10  | "Always allow" from an approved device gets `drive_required`, and the fake backend records nothing                          | Remove the check. The fake then records it |
-| 11  | When the log write fails, the backend is not called. Marked text sent to an agent appears in no log column                  | Move the log write after the call          |
-| 12  | Delete without `confirmed` deletes nothing while the switch is on                                                           | Remove the switch check                    |
-| 13  | An uncertain delete is sent once                                                                                            | Add a retry                                |
-| 14  | A fake service that says ok but keeps the item is reported as failed                                                        | Remove the read after delete               |
+| #   | Test                                                                                                                                               | Control                                                                               |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 1   | The owner reads their own device rows. Another person and an admin read and change none                                                            | Make the owner policy `USING (true)`                                                  |
+| 2   | The worker role cannot select `token_hash`, `session_id` or `code`, and the export file has none of them                                           | Grant the whole table and add the columns to the export                               |
+| 3   | A request from a session older than 10 minutes is refused                                                                                          | Remove the age check                                                                  |
+| 4   | Two browsers ask to be first at the same moment. One is approved. After that device is removed, no other becomes first                             | Drop the unique index                                                                 |
+| 5   | A Look session cannot approve, deny, rename or remove any device, including itself                                                                 | Remove the Talk check on those routes                                                 |
+| 6   | Approving with an old code, or after 10 minutes, gets 409                                                                                          | Remove the code comparison, then the expiry comparison                                |
+| 7   | Remove ends the device's session, and a revoked row cannot be set back to approved                                                                 | Remove the `end_session` call, then the trigger                                       |
+| 8   | Sign-in with the device cookie of a pending or revoked row leaves the browser at Look                                                              | Tie rows of any state                                                                 |
+| 9   | A member who calls the Everyone function gets nothing                                                                                              | Remove the admin check inside the function                                            |
+| 10  | A Look session calls **every** non-GET `/api/agents/` entry in the route catalog and always gets `device_approval_required`                        | Remove the layer                                                                      |
+| 11  | Look for a session cookie alone, for a device cookie with another of the person's sessions, and for an older bearer with an approved device cookie | Remove the device cookie check for the first, and the session match for the other two |
+| 12  | `app.callAction` from an approved browser cannot write to agents                                                                                   | Keep cookies on those calls and unblock the catalog entry                             |
+| 13  | With the row revoked and its session left alive, the next write gets 403                                                                           | Ignore `state`                                                                        |
+| 14  | "Always allow" from an approved device gets `drive_required`, and the fake backend records nothing                                                 | Remove the handler check                                                              |
+| 15  | On a server reported as unconfined, a Look session cannot allow an agent shell card one at a time, in a batch or for the turn. It can decline      | Remove that check                                                                     |
+| 16  | When the log write fails, the backend is not called. Another person cannot read the row. Marked text sent to an agent appears in no log column     | Move the write after the call, then make the policy `USING (true)`, then log the body |
+| 17  | An approved session calls every non-GET `/api/agents/` entry with a valid body. Each adds one row with the right device                            | Remove the log call from any one handler                                              |
+| 18  | Delete without `confirmed` deletes nothing while the switch is on                                                                                  | Remove the switch check                                                               |
+| 19  | An uncertain delete reaches the backend once                                                                                                       | Handle `Uncertain` like an ordinary failure that may be tried again                   |
+| 20  | A fake service that says ok but keeps the item is reported as failed                                                                               | Remove the read after delete                                                          |
 
-Test 7 reads the catalog, so a future route is included the day it is added. It runs through the real router, as `rust-spike/shell/app/src/admin_devices_gate_tests.rs` does **[main]**. It also fails if the catalog lists no agent writes.
+Tests 10 and 17 read the catalog, so a future route is included the day it is added. They run through the real router, as `rust-spike/shell/app/src/admin_devices_gate_tests.rs` does **[main]**. Both fail if the catalog lists no agent writes, or if a write has no sample body.
 
 ### 9.3 Gate B2, live
 
@@ -354,17 +388,18 @@ Add `rust-spike/shell/tools/devices-gate.ts` and `rust-spike/shell/tools/devices
 
 ### 9.4 Files to change
 
-| Area           | Files                                                                                                                                                                                                                |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in        | `rust-spike/safety-core/src/auth.rs`, `rust-spike/safety-core/src/devices.rs` **[new]**                                                                                                                              |
-| Server         | `device_access.rs` and `device_routes.rs` **[new]**, `shell_routes.rs`, `route_catalog_shell.rs`, `agents_routes.rs`, `agents_chat_routes.rs`, `activity_settings.rs`, `main.rs`, all in `rust-spike/shell/app/src/` |
-| Agents store   | `rust-spike/chat-store/src/agents.rs`, for writing and reading the action log                                                                                                                                        |
-| Backend        | `lib.rs`, `fake.rs`, `contract.rs`, `herdr/actions.rs`, `herdr/mod.rs`, all in `rust-spike/agent-backend/src/`                                                                                                       |
-| Screens        | `rust-spike/shell/contract/src/settings.rs`, and `server_people.rs`, `settings_page.rs`, `you_activity.rs`, `agent_chat.rs`, `agents_pages.rs` in `rust-spike/shell/ui/src/`                                         |
-| Export         | `rust-spike/host-jobs/src/export_sql.rs`. Both tables, without `token_hash`, `session_id` and `code`                                                                                                                 |
-| Chat manifest  | `packages/chat/src/manifest.ts`, `packages/chat/src/manifest-database.ts`                                                                                                                                            |
-| Existing tests | `tests/integration/foundation-schema-catalog.test.ts`, `tests/integration/module-data-lifecycle-cascade.test.ts`, `tests/unit/app-map-integrity.test.ts`                                                             |
-| New tests      | `tests/integration/approved-devices-rls.test.ts` **[new]**, modelled on `tests/integration/agent-chats-rls.test.ts`                                                                                                  |
+| Area               | Files                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in            | `rust-spike/safety-core/src/auth.rs`, `rust-spike/safety-core/src/devices.rs` **[new]**                                                                                                                                                                                                                                                                           |
+| Server             | `device_access.rs` and `device_routes.rs` **[new]**, `shell_routes.rs`, `route_catalog_shell.rs`, `agents_routes.rs`, `agents_chat_routes.rs`, `agents_task_routes.rs` and `agents_artifact_routes.rs` [JS-814], `agents_asks_routes.rs` [JS-808], JS-811's new handlers, `activity_settings.rs`, `runner_data.rs`, `main.rs`, all in `rust-spike/shell/app/src/` |
+| Confinement record | `rust-spike/agents/src/confine.rs`, `rust-spike/agents/src/bin/moss-runner.rs`                                                                                                                                                                                                                                                                                    |
+| Agents store       | `rust-spike/chat-store/src/agents.rs`, for writing and reading the action log                                                                                                                                                                                                                                                                                     |
+| Backend            | `lib.rs`, `fake.rs`, `contract.rs`, `herdr/actions.rs`, `herdr/mod.rs`, all in `rust-spike/agent-backend/src/`                                                                                                                                                                                                                                                    |
+| Screens            | `rust-spike/shell/contract/src/settings.rs`, and `server_people.rs`, `settings_page.rs`, `you_activity.rs`, `agent_chat.rs`, `agents_pages.rs` in `rust-spike/shell/ui/src/`                                                                                                                                                                                      |
+| Export             | `rust-spike/host-jobs/src/export_sql.rs`. Both tables, without `token_hash`, `session_id` and `code`                                                                                                                                                                                                                                                              |
+| Chat manifest      | `packages/chat/src/manifest.ts`, `packages/chat/src/manifest-database.ts`                                                                                                                                                                                                                                                                                         |
+| Existing tests     | `tests/integration/foundation-schema-catalog.test.ts`, `tests/integration/module-data-lifecycle-cascade.test.ts`, `tests/unit/app-map-integrity.test.ts`                                                                                                                                                                                                          |
+| New tests          | `tests/integration/approved-devices-rls.test.ts` **[new]**, modelled on `tests/integration/agent-chats-rls.test.ts`                                                                                                                                                                                                                                               |
 
 B2 adds no environment variable or settings key.
 
@@ -389,12 +424,19 @@ B2 adds no environment variable or settings key.
 
 - **Drop the tab.** An admin could then only sign a person out from People.
 
+### Q4. On Mac and Windows servers, should Main Moss's shell requests need an approved device?
+
+**Recommended: yes.** Without this, a new browser on those servers can use Main Moss to approve itself (§5.5). The cost is that a new browser cannot allow Main Moss's shell and file requests there until it is approved. Linux servers with Landlock are unaffected.
+
+- **Leave it for Phase E.** B2 would then protect agents only on Linux servers with Landlock, and the Devices page must not claim more.
+
 ## 11. Limits
 
 - A Look session can still use the rest of Moss, including mail, notes, modules and settings. B2 protects agents only.
 - A copied full set of cookies from an approved browser works until that device is removed or signed out.
-- Until Phase E, a compromised Moss server can read Herdr's token and act without any device check. Root on the server can read everything.
+- Until Phase E, a compromised Moss server can still read Herdr's token and act without any device check. Root on the server can read everything.
 - A person can approve a device without comparing the codes.
+- Restoring a backup brings back the approvals it held, including a device removed since. The restore steps must tell the owner to check Devices.
 - Task and artifact delete are untested against a real Herdr service. It is unknown whether either can be undone, and what happens to a task with a running agent. The dialog must not promise either until the probe answers.
 
 ## 12. Done when
