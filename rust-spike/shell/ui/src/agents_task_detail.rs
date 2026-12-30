@@ -15,6 +15,7 @@ use crate::agents_pages::{
     AgentTaskInfo,
 };
 use crate::agents_send_back::SendBackBox;
+use crate::agents_task_controls::TaskControls;
 use crate::frame::{Icon, OpenAgentChat};
 use crate::icons;
 
@@ -68,6 +69,9 @@ pub fn TaskDetailDialog(
             .get()
             .or_else(|| detail.get().and_then(|res| res.ok().map(|d| d.task)))
     });
+
+    let held_and_brief =
+        Memo::new(move |_| detail.get().and_then(|r| r.ok().map(|d| (d.held, d.brief))));
 
     view! {
         <Dialog
@@ -220,6 +224,18 @@ pub fn TaskDetailDialog(
                             }.into_any()
                         }
                     }}
+
+                    {is_linked_owner.then(|| view! {
+                        <TaskControls
+                            task_ref=tref.get_value()
+                            task=active_task
+                            detail=held_and_brief
+                            on_changed=Callback::new(move |_| {
+                                on_refresh.run(());
+                                reload_tick.update(|n| *n = n.wrapping_add(1));
+                            })
+                        />
+                    })}
 
                     {move || show_send_back.get().then(|| view! {
                         <SendBackBox

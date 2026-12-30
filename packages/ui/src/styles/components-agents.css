@@ -540,6 +540,24 @@
   margin-top: var(--space-3);
 }
 
+.agents-detail__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* More sits at the row's end, so its right-aligned list stays inside the dialog. */
+.agents-detail__controls .jds-menu {
+  margin-inline-start: auto;
+}
+
+.agents-autopilot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
 /* Artifact and proof viewer: the recipe in one column, its task beside it. */
 .agents-art {
   display: grid;

@@ -18,6 +18,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::agents_drawer::ActiveAgentChat;
+use crate::agents_task_controls::stop_agent;
 use crate::frame::Icon;
 use crate::{api, icons};
 
@@ -113,6 +114,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
     let send_error = RwSignal::new(None::<String>);
     let draft = RwSignal::new(String::new());
     let sending = RwSignal::new(false);
+    let stopping = RwSignal::new(false);
     let body_ref = NodeRef::<html::Div>::new();
     let poll_gen = StoredValue::new(0u64);
 
@@ -195,6 +197,33 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
         });
     };
 
+    let stop = move |_| {
+        if stopping.get_untracked() {
+            return;
+        }
+        let key = active.get_untracked().key;
+        stopping.set(true);
+        send_error.set(None);
+        spawn_local(async move {
+            // The chat may have closed while the request ran.
+            let result = stop_agent(&key).await;
+            let Some(last) = poll_gen.try_get_value() else {
+                return;
+            };
+            match result {
+                Ok(()) => {
+                    let gen_id = last.wrapping_add(1);
+                    poll_gen.set_value(gen_id);
+                    load_now(key, gen_id);
+                }
+                Err(err) => send_error.set(Some(err.message)),
+            }
+            stopping.set(false);
+        });
+    };
+    let can_stop =
+        Memo::new(move |_| data.with(|d| d.as_ref().is_some_and(|v| v.working && v.can_send)));
+
     view! {
         <div class="chatd-agentbar" data-agent-bar="true">
             <span class="chatd-agentbar__meta">
@@ -218,6 +247,17 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                     }
                 }}
             </span>
+            {move || can_stop.get().then(|| view! {
+                <button
+                    type="button"
+                    class="jds-btn jds-btn--quiet jds-btn--sm"
+                    data-action="agent-stop"
+                    disabled=move || stopping.get()
+                    on:click=stop
+                >
+                    "Stop"
+                </button>
+            })}
         </div>
 
         <div class="chatd__body-wrap">

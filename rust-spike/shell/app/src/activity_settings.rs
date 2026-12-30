@@ -280,6 +280,15 @@ impl Event<'_> {
             crate::agents_task_routes::AGENTS_SEND_BACK => {
                 format!("{who} sent an agent task back")
             }
+            crate::agents_change_routes::AGENTS_TASK_CHANGE => {
+                format!("{who} changed an agent task")
+            }
+            crate::agents_change_routes::AGENTS_STOP => format!("{who} stopped an agent"),
+            crate::agents_change_routes::AGENTS_AUTOPILOT => match on {
+                Some(true) => format!("{who} turned on autopilot for a space"),
+                Some(false) => format!("{who} turned off autopilot for a space"),
+                None => format!("{who} changed autopilot for a space"),
+            },
             crate::agents_artifact_routes::AGENTS_ARTIFACT_REPLY => {
                 format!("{who} replied to an agent artifact")
             }

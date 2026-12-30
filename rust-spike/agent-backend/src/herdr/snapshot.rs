@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 pub(crate) fn time_ms(v: &Value) -> Option<SystemTime> {
-    v.as_u64().map(|ms| UNIX_EPOCH + Duration::from_millis(ms))
+    // The service sends 0 for a time it does not know.
+    v.as_u64()
+        .filter(|ms| *ms > 0)
+        .map(|ms| UNIX_EPOCH + Duration::from_millis(ms))
 }
 
 fn s(v: &Value, k: &str) -> Option<String> {
@@ -140,6 +143,10 @@ pub fn parse_snapshot(snap: &Value, home: &Path) -> Result<Overview, BackendErro
                 .pointer("/agent/chat")
                 .and_then(Value::as_str)
                 .map(|c| ChatKey(c.into())),
+            agent_running: t
+                .pointer("/agent/running")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             updated_at: t.get("at").and_then(time_ms),
             done_at: t.get("doneAt").and_then(time_ms),
             // The only served text that sums a task up is its facts line (O5).
