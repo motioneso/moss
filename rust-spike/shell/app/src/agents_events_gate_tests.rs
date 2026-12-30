@@ -50,6 +50,28 @@ impl SessionRecheck for FlagRecheck {
 }
 
 #[test]
+fn a_brief_or_setup_text_is_never_sent_as_an_unfinished_reply() {
+    let chat = Chat {
+        key: ChatKey("p:alpha".into()),
+        program: Some("claude".into()),
+        messages: vec![Message {
+            id: "m1".into(),
+            sender: Sender::Unmarked,
+            kind: MessageKind::Text,
+            text: "You are the coordinator of one space in Herdr.".into(),
+            at: None,
+            settled: false,
+        }],
+        working: true,
+        finished: false,
+    };
+    assert_eq!(
+        chat_frame_payload(&chat, true),
+        json!({ "key": "p:alpha", "working": true })
+    );
+}
+
+#[test]
 fn extract_unfinished_reply_masks_planted_secret_and_skips_settled_or_person() {
     let planted = "Checking config with api_key=FAKE-PLANTED-KEY-805-SECRET before retrying";
     let streaming_chat = Chat {

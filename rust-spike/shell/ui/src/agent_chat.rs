@@ -107,11 +107,13 @@ pub fn split_visible_and_unfinished(
         if display_text.trim().is_empty() {
             continue;
         }
-        let is_trailing_unfinished =
-            idx + 1 == total && !m.settled && m.sender != "person" && view_data.working;
-        if is_trailing_unfinished {
+        let is_trailing_reply = idx + 1 == total
+            && !m.settled
+            && matches!(m.sender.as_str(), "agent" | "coordinator")
+            && view_data.working;
+        if is_trailing_reply {
             unfinished = Some((m.sender.clone(), display_text));
-        } else if m.settled || m.sender == "person" {
+        } else {
             visible.push((m.id.clone(), m.sender.clone(), display_text));
         }
     }
@@ -946,6 +948,27 @@ mod tests {
             unmarked_senders: false,
             messages,
         }
+    }
+
+    #[test]
+    fn an_unfinished_brief_is_a_normal_row_not_a_streaming_reply() {
+        let row = |id: &str, sender: &str, text: &str, settled: bool| AgentChatMessage {
+            id: id.into(),
+            sender: sender.into(),
+            kind: "text".into(),
+            text: text.into(),
+            settled,
+        };
+        let view = sample_loaded(
+            vec![
+                row("m1", "person", "Status?", true),
+                row("m2", "unmarked", "Brief: check the build.", false),
+            ],
+            true,
+        );
+        let (visible, unfinished) = split_visible_and_unfinished(&view);
+        assert_eq!(visible.len(), 2);
+        assert_eq!(unfinished, None);
     }
 
     #[test]
