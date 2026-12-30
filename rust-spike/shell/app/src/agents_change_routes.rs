@@ -167,7 +167,11 @@ fn checked_text(raw: &str, max: usize, what: &str, empty: &str) -> Result<String
 }
 
 /// The change to send, once the task's live status allows it.
-fn checked_change(body: ChangeBody, status: Status) -> Result<TaskChange, Response> {
+fn checked_change(
+    body: ChangeBody,
+    status: Status,
+    agent_running: bool,
+) -> Result<TaskChange, Response> {
     let done = status == Status::Done;
     Ok(match body {
         ChangeBody::Hold {} | ChangeBody::Release {} if done => {
@@ -214,6 +218,11 @@ fn checked_change(body: ChangeBody, status: Status) -> Result<TaskChange, Respon
                 return Err(conflict("This task hasn't started yet"));
             }
             Status::OnHold => return Err(conflict("Take this task off hold first")),
+            _ if agent_running => {
+                return Err(conflict(
+                    "Its agent is still running, so there is nothing to resume",
+                ));
+            }
             _ => TaskChange::Resume,
         },
         ChangeBody::Close {} if done => return Err(conflict("This task is already done")),
@@ -267,7 +276,7 @@ async fn task_change(
         .iter()
         .find(|t| t.reference == task_ref)
         .ok_or_else(|| err_reply(StatusCode::NOT_FOUND, "Task not found"))?;
-    let change = checked_change(body, task.status)?;
+    let change = checked_change(body, task.status, task.agent_running)?;
     let (kind, refused) = change_words(&change);
     backend
         .task_mutate(&owner, task_ref, change)

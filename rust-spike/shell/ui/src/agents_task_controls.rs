@@ -185,12 +185,12 @@ pub fn TaskControls(
             match result {
                 Ok(()) => {
                     let _ = open.try_set(None);
-                    on_changed.run(());
+                    let _ = on_changed.try_run(());
                 }
                 Err(err) => {
                     if err.uncertain {
                         let _ = uncertain.try_set(true);
-                        on_changed.run(());
+                        let _ = on_changed.try_run(());
                     }
                     let _ = error.try_set(Some(err.message));
                 }

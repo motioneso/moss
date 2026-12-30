@@ -27,8 +27,14 @@ fn overview() -> Overview {
         task.reference = reference.into();
         task.status = status;
         task.chat = None;
+        task.agent_running = false;
         overview.tasks.push(task);
     }
+    let mut running = base.clone();
+    running.reference = "T-running".into();
+    running.status = Status::Working;
+    running.agent_running = true;
+    overview.tasks.push(running);
     overview
 }
 
@@ -238,6 +244,14 @@ async fn resume_hold_and_close_follow_the_task_status() {
         let (st, _) = f.change(task, json!({ "kind": kind })).await;
         assert_eq!(st, StatusCode::CONFLICT, "{task} {kind}");
     }
+    assert_eq!(f.calls(), 0);
+}
+
+#[tokio::test]
+async fn resume_is_refused_while_the_agent_runs() {
+    let f = Fixture::new();
+    let (st, reply) = f.change("T-running", json!({ "kind": "resume" })).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{reply}");
     assert_eq!(f.calls(), 0);
 }
 

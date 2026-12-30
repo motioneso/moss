@@ -205,9 +205,14 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
         stopping.set(true);
         send_error.set(None);
         spawn_local(async move {
-            match stop_agent(&key).await {
+            // The chat may have closed while the request ran.
+            let result = stop_agent(&key).await;
+            let Some(last) = poll_gen.try_get_value() else {
+                return;
+            };
+            match result {
                 Ok(()) => {
-                    let gen_id = poll_gen.get_value().wrapping_add(1);
+                    let gen_id = last.wrapping_add(1);
                     poll_gen.set_value(gen_id);
                     load_now(key, gen_id);
                 }

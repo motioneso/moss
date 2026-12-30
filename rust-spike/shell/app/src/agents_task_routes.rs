@@ -275,6 +275,7 @@ pub(crate) async fn handle_get_task_with(
                 "progress": detail.task.progress,
                 "needs": detail.task.needs,
                 "chat": detail.task.chat.as_ref().map(|c| &c.0),
+                "agent_running": detail.task.agent_running,
                 "updated_at": secs(detail.task.updated_at),
                 "done_at": secs(detail.task.done_at),
                 "summary": detail.task.summary,

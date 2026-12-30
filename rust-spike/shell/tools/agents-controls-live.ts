@@ -114,7 +114,12 @@ if verb in ("hold", "unhold", "resume", "comment"):
             with open(path + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
             os.replace(path + ".tmp", path)
-            print(json.dumps({"ok": True}))
+            if verb == "resume":
+                # Slow, so the task can be closed while Moss is still waiting.
+                time.sleep(2)
+                print(json.dumps({"ok": True, "terminal": "t:stand-in"}))
+            else:
+                print(json.dumps({"ok": True}))
             sys.exit(0)
     print(json.dumps({"error": "task not found"}))
     sys.exit(1)
@@ -609,8 +614,19 @@ try {
       return false;
     });
     await shot("07b-ended-controls");
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const resumed = page.waitForResponse(
+      (r) => r.url().endsWith("/change") && r.request().method() === "POST"
+    );
     await control("task-resume").click();
+    // Closing the task while the request runs must not break the page.
+    await page.keyboard.press("Escape");
+    await page.locator('[data-task-controls="true"]').waitFor({ state: "detached" });
+    assert((await resumed).status() === 200, "resume is accepted");
     await until("the resume call", () => calls().includes("resume"));
+    await page.waitForTimeout(1000);
+    assert(errors.length === 0, `the page broke: ${errors.join("; ")}`);
 
     // Close.
     await openTask(shed);
