@@ -116,6 +116,7 @@ New file `rust-spike/shell/app/src/agents_tools.rs`. The tools are listed only w
 - Space names are cut to 60 characters on one line. An agent that can rename a space could still place a few words there. That limit is accepted.
 - The server decides whether a chat is a coordinator's. It takes one overview snapshot, matches the key against `spaces[].coordinator`, and reads the chat with the same key. No match, or no overview, counts as "any other chat".
 - A coordinator's chat also holds messages from workers. `agents_readChat` returns only messages whose sender is `Person` or `Coordinator`. It gives a count of the others. Reading those goes through `app_searchAgentChats` or the worker's own chat, and both mark the chat.
+- **Device level.** The Phase B2 spec (JS-812, in progress) lets a new browser or phone only read agents until Ben approves it. Its check sits on the routes, and these tools do not pass through routes. Each write tool therefore asks B2's `device_level` about the device that sent the message. The device that approves a card is checked the same way. A turn with no device, such as a scheduled one, gets no write tools.
 - `agents_suggestTask` is not here because JS-743 owns its table and card. That tool joins this list when JS-743 ships.
 
 **Standing instructions.** `StandingContext` in `chat_instructions.rs` gains `has_agent_tools`, detected the same way as `has_diagnostic_tools`. The text is fixed and holds no live state. It tells Moss to check the overview first, use one short voice, never show pane or chat ids, and say plainly that only Ben can accept.
@@ -140,7 +141,7 @@ This applies to a space whose mode is `on`. `ask_first` always shows a card.
 
 ### 3.4 Record of what Moss sent
 
-New migration in `packages/chat/sql/`. Migration `0378` is taken by the router branch, so use the next free number at build time and run `pnpm check:migration-numbers`.
+New migration in `packages/chat/sql/`. Migrations `0378` to `0381` are taken or reserved by the router, JS-793 and Phase B2. Use the next free number at build time and run `pnpm check:migration-numbers`.
 
 ```sql
 CREATE TABLE app.coordinator_dispatches (
@@ -250,7 +251,7 @@ These rules guide the builder. Builders and the Moss server share one operating 
 
 The Ready card for a self-build shows the summary, the proof, the files changed, lines added and removed, and the exact commit.
 
-New method `task_change(owner, task) -> ChangeSet { base, head, files, added, removed }` in the Herdr connection, version 3. The Herdr adapter runs fixed read-only `git` commands in the task's own folder. The builder does not supply the list.
+New method `task_change(owner, task) -> ChangeSet { base, head, files, added, removed }` in the Herdr connection. Phase B2 plans to take version 3, so this takes the next one. The Herdr adapter runs fixed read-only `git` commands in the task's own folder. The builder does not supply the list.
 
 **Safety files.** The server checks the file list against a fixed table in a new file, `rust-spike/shell/app/src/self_build_safety.rs`. A match shows a red warning that names the area. Ben ticks a box before Accept works.
 
@@ -350,7 +351,7 @@ Each phase is one pull request and one working session. Each one updates the app
 | C0    | Mark the two unmarked agent routes        | Nothing. Buildable today      | D1, D2         |
 | C1    | Tables, mode column, export               | C0                            | D1, D2         |
 | C2    | Read tools and standing instructions      | C1, JS-814 on `main`          | D1, D2         |
-| C3    | Write tools, cards, mode control          | C2, mockups                   | C4             |
+| C3    | Write tools, cards, mode control          | C2, mockups, Phase B2         | C4             |
 | C4    | Relay job and stored notices              | C1, JS-814 on `main`          | C3             |
 | C5    | Main chat cards with Accept               | C4, mockups                   | D3             |
 | C6    | Pilot on the Moss space, then Kill Gate C | C3, C5                        | D1 to D3       |
@@ -404,6 +405,8 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 | A space at `off` refuses, also after a card was approved        | Skip the check on approval         |
 | A lost reply gives `uncertain` and exactly one call to Herdr    | Retry on `Uncertain`               |
 | Stop asks under YOLO while "ask before deleting" is on          | Declare the tool as Write          |
+| A message from an unapproved device cannot dispatch or approve  | Skip the device check              |
+| A scheduled turn has no write tools                             | Offer them to every turn           |
 | No tool list and no catalog entry open to chat can reach accept | Change the accept route to `write` |
 
 - **App map:** `rust-agents-space` for the mode control.
@@ -468,7 +471,7 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 
 ### D4. Change list and safety warning
 
-- **Files:** `agent-backend/src/lib.rs` (`task_change`, version 3) and `agent-backend/src/herdr/`; new `shell/app/src/self_build_safety.rs`; `shell/app/src/agents_chat_routes.rs` (`handle_post_accept`); `shell/ui/src/agent_notice_cards.rs`; the admin switch route and its settings row.
+- **Files:** `agent-backend/src/lib.rs` (`task_change`) and `agent-backend/src/herdr/`; new `shell/app/src/self_build_safety.rs`; `shell/app/src/agents_chat_routes.rs` (`handle_post_accept`); `shell/ui/src/agent_notice_cards.rs`; the admin switch route and its settings row.
 - **Tests and controls:**
 
 | Test                                                | Control                      |
@@ -527,7 +530,8 @@ A gate passes only when every line has live proof. A control counts only if it w
 5. No Moss tool or route open to a Moss tool can accept a task.
 6. A task title that holds an instruction changes nothing Moss does.
 7. One change gives one notice across a server restart.
-8. In the pilot week, no dispatch went to the wrong space.
+8. A browser Ben has not approved can ask Moss about agents and cannot make Moss send to them.
+9. In the pilot week, no dispatch went to the wrong space.
 
 **Kill Gate D (after D6, on the throwaway instance)**
 
@@ -565,7 +569,7 @@ A gate passes only when every line has live proof. A control counts only if it w
 ## 10. Not proven
 
 - Nothing here has been built or run. The proposed parts are a design.
-- JS-804, JS-808, JS-811 and JS-814 are not on `main`. Their names and shapes may change before they land.
+- JS-804, JS-808, JS-811, JS-812 and JS-814 are not on `main`. Their names and shapes may change before they land.
 - Whether Herdr refuses an accept from an agent.
 - Whether Herdr can launch an exact agent, model and effort for one task.
 - Whether Herdr's task record gives the pull request number and commit.
