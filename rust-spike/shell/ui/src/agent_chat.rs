@@ -224,6 +224,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
     });
 
     let cards = RwSignal::new(Vec::<String>::new());
+    let scrolled = RwSignal::new(());
     Effect::new(move |before: Option<Vec<String>>| {
         let loaded = data.with(Option::is_some);
         let now = cards.get();
@@ -250,6 +251,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
         if let Some(body) = body_ref.get_untracked() {
             at_end.set_value(reads_end(&body));
         }
+        scrolled.set(());
     };
 
     let send = move || {
@@ -385,6 +387,7 @@ pub fn AgentChatView(#[prop(into)] active: Signal<ActiveAgentChat>) -> impl Into
                         coordinator=Signal::derive(move || active.get().key)
                         thread=Signal::derive(move || data.track())
                         cards=cards
+                        scrolled=scrolled
                     />
                 </Show>
             </div>

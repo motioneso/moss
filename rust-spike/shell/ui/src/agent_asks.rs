@@ -243,6 +243,39 @@ fn settles(changed: impl Fn() + 'static) -> ReadSignal<bool> {
     settled
 }
 
+/// Room a request's first line of text takes, with its padding.
+const FIRST_LINE_PX: f64 = 32.0;
+
+/// Whether a card can be read from its start. Both tops are measured from the top of the view.
+fn opening_shown(card_top: f64, text_top: f64, view_height: f64) -> bool {
+    card_top >= -1.0 && text_top + FIRST_LINE_PX <= view_height + 1.0
+}
+
+/// Whether the person can be looking at the page.
+fn window_in_use() -> bool {
+    let page = document();
+    !page.hidden() && page.has_focus().unwrap_or(false)
+}
+
+fn opening_on_screen(card: &web_sys::Element) -> bool {
+    let body = card.closest(".chatd__body").ok().flatten();
+    let text = card.query_selector("pre").ok().flatten();
+    let (Some(body), Some(text)) = (body, text) else {
+        return false;
+    };
+    let view_top = body.get_bounding_client_rect().top();
+    opening_shown(
+        card.get_bounding_client_rect().top() - view_top,
+        text.get_bounding_client_rect().top() - view_top,
+        f64::from(body.client_height()),
+    )
+}
+
+/// Runs once the current layout has been painted, after any scroll still waiting for a frame.
+fn after_paint(run: impl FnOnce() + 'static) {
+    request_animation_frame(move || request_animation_frame(run));
+}
+
 /// The cards for one coordinator chat.
 #[component]
 pub fn AskList(
@@ -252,6 +285,9 @@ pub fn AskList(
     thread: Signal<()>,
     /// Reports the ids of the cards on screen, so the chat can decide where to scroll.
     cards: RwSignal<Vec<String>>,
+    /// Changes whenever the chat scrolls.
+    #[prop(into)]
+    scrolled: Signal<()>,
 ) -> impl IntoView {
     let feed = AsksFeed::watch();
     let gone = RwSignal::new(None::<String>);
@@ -266,10 +302,13 @@ pub fn AskList(
         })
     };
     let shown = Memo::new(move |_| mine().into_iter().map(|a| a.id).collect::<Vec<_>>());
+    // A hint or an error line changes a card's height, which moves the buttons under it.
+    let resized = RwSignal::new(0u32);
     let settled = settles(move || {
         thread.get();
         shown.track();
         gone.track();
+        resized.track();
     });
     Effect::new(move |_| cards.set(shown.get()));
     on_cleanup(move || {
@@ -287,7 +326,7 @@ pub fn AskList(
     view! {
         {move || gone.get().map(|text| view! { <p class="jds-hint" role="status">{text}</p> })}
         <For each=mine key=|ask| ask.id.clone() let:ask>
-            <AskCard ask=ask feed=feed gone=gone settled=settled />
+            <AskCard ask=ask feed=feed gone=gone resized=resized settled=settled scrolled=scrolled />
         </For>
         <Show when=in_terminal>
             <p class="chatd-agent-notice" role="status">
@@ -302,8 +341,33 @@ fn AskCard(
     ask: AgentAsk,
     feed: AsksFeed,
     gone: RwSignal<Option<String>>,
+    resized: RwSignal<u32>,
     settled: ReadSignal<bool>,
+    scrolled: Signal<()>,
 ) -> impl IntoView {
+    // Approving or answering waits until the request has been readable from its start.
+    let seen = RwSignal::new(false);
+    let unread = RwSignal::new(false);
+    let card = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        scrolled.track();
+        if !settled.get() || seen.get_untracked() {
+            return;
+        }
+        after_paint(move || {
+            // Coming back to the window restarts the pause, which runs this again.
+            let node = card.try_get_untracked().flatten();
+            let Some(node) = node.filter(|_| window_in_use()) else {
+                return;
+            };
+            let shown = opening_on_screen(&node);
+            seen.try_set(shown);
+            if unread.try_get_untracked() != Some(!shown) {
+                unread.try_set(!shown);
+                resized.try_update(|n| *n += 1);
+            }
+        });
+    });
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let note = RwSignal::new(String::new());
@@ -328,6 +392,7 @@ fn AskCard(
                 Err((status, message)) => {
                     let _ = error.try_set(Some(message));
                     let _ = busy.try_set(false);
+                    resized.try_update(|n| *n += 1);
                     if status == 504 {
                         feed.refresh();
                     }
@@ -339,9 +404,14 @@ fn AskCard(
     let approve_button = move |label: &'static str, decision: &'static str| {
         view! {
             <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-action="approve-ask"
-                disabled=move || busy.get() || !settled.get()
+                disabled=move || busy.get() || !settled.get() || !seen.get()
                 on:click=move |_| send(json!({ "decision": decision }))>{label}</button>
         }
+    };
+    let read_first = move || {
+        unread.get().then(|| {
+            view! { <p class="jds-hint" role="status">"Scroll up and read this from the start first."</p> }
+        })
     };
     let error_line = move || {
         error
@@ -353,6 +423,7 @@ fn AskCard(
         _ if !ask.answerable => view! { <p class="jds-hint">{WINDOW_ONLY}</p> }.into_any(),
         "permission" => view! {
             {error_line}
+            {(!ask.cut).then_some(read_first)}
             <div class="action-request-actions">
                 {(!ask.cut).then(|| approve_button("Approve", "allow"))}
                 <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-action="reject-ask"
@@ -371,6 +442,7 @@ fn AskCard(
                         on:input=move |e| note.set(event_target_value(&e))></textarea>
                 </Field>
                 {error_line}
+                {(!ask.cut).then_some(read_first)}
                 <div class="action-request-actions">
                     {(!ask.cut).then(|| approve_button("Approve", "approve_plan"))}
                     <button type="button" class="jds-btn jds-btn--quiet jds-btn--sm" data-action="keep-planning"
@@ -384,15 +456,16 @@ fn AskCard(
         }
         _ => {
             let several = ask.questions.len() > 1;
-            let card = ask.id.clone();
+            let asked = ask.id.clone();
             view! {
                 {ask.questions.clone().into_iter().enumerate()
-                    .map(|(at, question)| question_fields(&card, at, question, several, drafts))
+                    .map(|(at, question)| question_fields(&asked, at, question, several, drafts))
                     .collect_view()}
                 {error_line}
+                {read_first}
                 <div class="action-request-actions">
                     <button type="button" class="jds-btn jds-btn--primary jds-btn--sm" data-action="send-answer"
-                        disabled=move || busy.get() || !settled.get() || drafts.with(|d| d.iter().any(Draft::is_empty))
+                        disabled=move || busy.get() || !settled.get() || !seen.get() || drafts.with(|d| d.iter().any(Draft::is_empty))
                         on:click=move |_| {
                             let answers: Vec<Value> = drafts.with_untracked(|d| d.iter().map(Draft::body).collect());
                             send(json!({ "decision": "answers", "answers": answers }));
@@ -406,7 +479,8 @@ fn AskCard(
     };
 
     view! {
-        <div class="action-request-card" role="region" aria-label="Agent request" data-ask-id=ask.id.clone()>
+        <div class="action-request-card" role="region" aria-label="Agent request" data-ask-id=ask.id.clone()
+            node_ref=card>
             <div class="jds-card jds-card--pad-sm">
                 <div class="action-request-stack">
                     <h2 class="action-request-title">{title(&ask.kind)}</h2>
@@ -507,6 +581,19 @@ fn question_fields(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_counts_as_read_only_from_its_start() {
+        assert!(opening_shown(0.0, 80.0, 368.0));
+        assert!(opening_shown(150.0, 230.0, 368.0));
+        // Its top has moved above the view.
+        assert!(!opening_shown(-36.0, 44.0, 368.0));
+        assert!(!opening_shown(-2162.0, -2082.0, 368.0));
+        // Only the heading peeks in at the bottom.
+        assert!(!opening_shown(300.0, 380.0, 368.0));
+        // The chat is not laid out.
+        assert!(!opening_shown(0.0, 0.0, 0.0));
+    }
 
     #[test]
     fn direction_marks_are_spelled_out() {
