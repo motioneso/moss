@@ -778,6 +778,7 @@ mod socket {
                 expires: Instant::now() - Duration::from_secs(1),
                 state: moss_shell_contract::ApprovalState::Pending,
                 tainted: false,
+                once: false,
             });
         }
         assert_eq!(

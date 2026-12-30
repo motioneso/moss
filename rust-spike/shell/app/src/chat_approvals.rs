@@ -40,6 +40,8 @@ pub struct Record {
     pub state: ApprovalState,
     /// Outside content was in the chat when this card was raised.
     pub tainted: bool,
+    /// Asks about a tool Moss does not know. It stays on its own card.
+    pub once: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -432,6 +434,7 @@ fn single_view(r: &Record) -> ApprovalView {
             && r.content.is_none()
             && !r.tainted
             && r.action.as_ref().is_some_and(grantable),
+        once: r.once,
         target: r.target.clone(),
         content: r.content.clone(),
         items: Vec::new(),
@@ -444,6 +447,7 @@ fn group_key(r: &Record) -> Option<GroupKey> {
             let a = r.action.as_ref()?;
             Some((r.turn.clone(), r.kind, a.module.clone(), a.tool.clone()))
         }
+        ApprovalKind::Permission if r.once => None,
         ApprovalKind::Permission => {
             let tool = r
                 .fields
@@ -485,6 +489,7 @@ fn grouped_pending_view(group: &[&Record]) -> ApprovalView {
         fields: Vec::new(),
         danger: group.iter().any(|r| r.danger),
         allow_for_turn: false,
+        once: false,
         target,
         content: None,
         items,
@@ -572,6 +577,7 @@ fn settled_batch_view(
         fields: Vec::new(),
         danger: false,
         allow_for_turn: false,
+        once: false,
         target: String::new(),
         content: None,
         items: Vec::new(),
@@ -677,6 +683,45 @@ pub fn permission_fields(tool: &str, input: &Value) -> Vec<CardField> {
         fields.push(field("Details", &input.to_string()));
     }
     fields
+}
+
+/// Heading and labelled values for a tool Moss does not know. The agent's name comes from its
+/// launch record. The rest came from the agent and is redacted and capped like any field.
+pub fn unknown_tool_card(
+    tool: &str,
+    title: &str,
+    input: &Value,
+    unknown: &Value,
+) -> (String, Vec<CardField>) {
+    let agent = field("Agent", unknown["agent"].as_str().unwrap_or("Your agent")).value;
+    let name = if tool == "unknown" && !title.trim().is_empty() {
+        title
+    } else {
+        tool
+    };
+    let mut fields = vec![field("Tool", name)];
+    if let Some(kind) = unknown["kind"].as_str() {
+        fields.push(field("Type", &capitalize(kind)));
+    }
+    let files = text_of(&unknown["files"]);
+    let command = unknown["command"].as_str();
+    if let Some(files) = &files {
+        fields.push(field("File", files));
+    }
+    if let Some(command) = command {
+        fields.push(field("Command", command));
+    }
+    if let Some(deletes) = text_of(&input["deletes"]) {
+        fields.push(field("Deletes", &deletes));
+    }
+    // The person never answers without seeing what the tool was given.
+    if files.is_none() && command.is_none() && !input.is_null() {
+        fields.push(field("Details", &input.to_string()));
+    }
+    (
+        format!("{agent} wants to use a tool Moss doesn\u{2019}t know"),
+        fields,
+    )
 }
 
 fn text_of(v: &Value) -> Option<String> {

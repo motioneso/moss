@@ -18,6 +18,7 @@ fn record(actor: &str, turn: &str, kind: ApprovalKind, runner_id: u64) -> Record
         expires: Instant::now() + Duration::from_secs(600),
         state: ApprovalState::Pending,
         tainted: false,
+        once: false,
     }
 }
 
@@ -592,4 +593,52 @@ fn a_card_raised_in_a_tainted_chat_cannot_grant_or_be_covered() {
     let mut later = commitment_reject("u", "turn-1", 2, 2);
     later.tainted = true;
     assert!(!clean.add_or_cover(later));
+}
+
+#[test]
+fn an_unknown_tool_has_its_own_card_and_is_never_grouped() {
+    let (title, fields) = unknown_tool_card(
+        "unknown",
+        "Rewrite project notes",
+        &serde_json::json!({}),
+        &serde_json::json!({"agent": "goose", "kind": "edit", "files": ["garden/plan.md"]}),
+    );
+    assert_eq!(title, "goose wants to use a tool Moss doesn\u{2019}t know");
+    let shown: Vec<_> = fields
+        .iter()
+        .map(|f| (f.label.as_str(), f.value.as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Tool", "Rewrite project notes"),
+            ("Type", "Edit"),
+            ("File", "garden/plan.md")
+        ]
+    );
+
+    let mut book = Book::default();
+    for runner_id in [1, 2] {
+        let mut r = record("a", "t", ApprovalKind::Permission, runner_id);
+        r.fields = fields.clone();
+        r.once = true;
+        assert!(!book.add_or_cover(r));
+    }
+    let views = book.views("a");
+    assert_eq!(views.len(), 2);
+    assert!(views
+        .iter()
+        .all(|v| v.once && !v.allow_for_turn && v.items.is_empty()));
+}
+
+#[test]
+fn a_tool_with_no_file_or_command_still_shows_what_it_was_given() {
+    let (_, fields) = unknown_tool_card(
+        "post_update",
+        "",
+        &serde_json::json!({"to": "team"}),
+        &serde_json::json!({"agent": "goose", "files": []}),
+    );
+    let details = fields.iter().find(|f| f.label == "Details").unwrap();
+    assert!(details.value.contains("team"));
 }

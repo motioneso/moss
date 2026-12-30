@@ -9,6 +9,7 @@
 //! account over its authenticated local socket. An owner receives its own credential; a shared
 //! provider gives the member only a scoped local relay bearer. The provider secret stays in the
 //! server for that path. Legacy parity: acp-launch-credential.ts and acp-host.ts.
+use moss_agents::launch;
 use safety_core::{
     access::AccessContext,
     db::{DataContext, Database},
@@ -29,8 +30,28 @@ fn agent(acp_agent_id: &str) -> Option<(&'static str, &'static str)> {
         "claude-acp" => Some(("claude", "claude")),
         "codex-acp" => Some(("codex", "codex")),
         "opencode" => Some(("opencode", "opencode")),
-        _ => None,
+        id => Some(("acp", launch::built_in_program(id)?)),
     }
+}
+
+/// Names of the installed agents Moss starts over ACP and has no sign-in for.
+pub fn new_agents(runner: &Path, home: Option<&Path>) -> Vec<String> {
+    launch::built_in_ids()
+        .filter(|id| *id != launch::OPENCODE)
+        .filter_map(launch::built_in)
+        .filter(|record| {
+            launch::built_in_program(&record.id)
+                .is_some_and(|name| find_program(runner, name, home).is_some())
+        })
+        .map(|record| record.name)
+        .collect()
+}
+
+/// The launch record the runner needs for an agent it has no driver of its own for.
+fn launch_record(choice: &Choice, program: &Path) -> Option<launch::LaunchRecord> {
+    let id = launch::built_in_ids()
+        .find(|id| launch::built_in_program(id) == Some(choice.program_name))?;
+    launch::found(id, program)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -208,16 +229,17 @@ pub fn apply(
         Some((choice, program)) => {
             let home = runner.join("accounts").join(account).join("home");
             make_private_dir(&home)?;
-            accounts.insert(
-                account.to_string(),
-                json!({
-                    "kind": choice.kind,
-                    "program": program,
-                    "sign_in_home": home,
-                    "person_home": false,
-                    "model": choice.model,
-                }),
-            );
+            let mut entry = json!({
+                "kind": choice.kind,
+                "program": program,
+                "sign_in_home": home,
+                "person_home": false,
+                "model": choice.model,
+            });
+            if choice.kind == "acp" {
+                entry["record"] = json!(launch_record(choice, program));
+            }
+            accounts.insert(account.to_string(), entry);
         }
         None => {
             accounts.remove(account);
@@ -363,6 +385,9 @@ mod tests {
         assert_eq!(agent("claude-acp"), Some(("claude", "claude")));
         assert_eq!(agent("codex-acp"), Some(("codex", "codex")));
         assert_eq!(agent("opencode"), Some(("opencode", "opencode")));
+        assert_eq!(agent("goose"), Some(("acp", "goose")));
+        assert_eq!(agent("muse-code"), Some(("acp", "muse")));
+        assert_eq!(agent("gemini"), Some(("acp", "gemini")));
         assert_eq!(agent("antigravity-acp"), None);
     }
 
@@ -407,6 +432,40 @@ mod tests {
         assert_eq!(mode(dir.join("accounts/alice")), 0o700);
         assert_eq!(mode(dir.join("accounts/alice/home")), 0o700);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_acp_entry_carries_its_launch_record() {
+        let root = scratch();
+        let choice = Choice {
+            kind: "acp",
+            program_name: "muse",
+            model: None,
+            provider: None,
+            shared: false,
+            ready: true,
+        };
+        apply(&root, "a", Some((&choice, Path::new("/opt/muse")))).unwrap();
+        let text = std::fs::read_to_string(root.join(FILE)).unwrap();
+        let entry = &serde_json::from_str::<Value>(&text).unwrap()["accounts"]["a"];
+        assert_eq!(entry["record"]["id"], "muse-code");
+        assert_eq!(entry["record"]["args"], json!(["acp"]));
+        assert_eq!(entry["record"]["source"], "built_in");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_new_agent_list_names_what_is_installed() {
+        let root = scratch();
+        let programs = root.join("programs");
+        std::fs::create_dir(&programs).unwrap();
+        for name in ["goose", "muse", "opencode"] {
+            std::fs::write(programs.join(name), "").unwrap();
+        }
+        let names = new_agents(&root, None);
+        assert!(names.contains(&"goose".into()) && names.contains(&"Muse Code".into()));
+        assert!(!names.contains(&"OpenCode".into()));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
