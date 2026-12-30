@@ -1,6 +1,6 @@
 //! Board task card on `/agents/space/<id>` (`Tasks` tab).
 //! Split from `agents_pages.rs` in Phase 3 so Phase 4 (`Proof`) and Phase 5 (`Answer`)
-//! can extend card actions cleanly.
+//! can extend card actions cleanly. Phase 4 adds **Proof** on finished work.
 
 use std::collections::HashSet;
 
@@ -19,6 +19,7 @@ pub fn AgentBoardCard(
     on_accept: Callback<String>,
     on_open_detail: Callback<String>,
     on_open_send_back: Callback<AgentTaskInfo>,
+    on_open_proof: Callback<String>,
 ) -> impl IntoView {
     let open_chat = use_context::<OpenAgentChat>();
     let (dot_cls, status_label) = task_status_meta(&task.status);
@@ -29,6 +30,9 @@ pub fn AgentBoardCard(
     let tref_accept = tref.clone();
     let tref_busy = tref.clone();
     let tref_send_back = tref.clone();
+    let tref_proof = tref.clone();
+    let show_proof =
+        is_linked_owner && matches!(task.status.as_str(), "ready" | "merging" | "done");
     let task_for_send_back = task.clone();
     let tchat = task.chat.clone();
     let tref_chat = tref.clone();
@@ -76,7 +80,7 @@ pub fn AgentBoardCard(
             {task.summary.clone().map(|s| view! {
                 <p class="agents-tcard__summary">{s}</p>
             })}
-            {(show_accept || show_send_back || tchat.is_some()).then(|| view! {
+            {(show_accept || show_send_back || show_proof || tchat.is_some()).then(|| view! {
                 <div class="agents-tcard__actions">
                     {show_accept.then(|| {
                         let accept_ref = tref_accept.clone();
@@ -106,6 +110,20 @@ pub fn AgentBoardCard(
                                 on:click=move |_| on_open_send_back.run(sb_task.clone())
                             >
                                 "Send back"
+                            </button>
+                        }
+                    })}
+                    {show_proof.then(|| {
+                        let proof_ref = tref_proof.clone();
+                        view! {
+                            <button
+                                type="button"
+                                class="jds-btn jds-btn--quiet jds-btn--sm"
+                                data-action="open-proof"
+                                data-task-ref=proof_ref.clone()
+                                on:click=move |_| on_open_proof.run(proof_ref.clone())
+                            >
+                                "Proof"
                             </button>
                         }
                     })}

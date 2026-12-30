@@ -12,6 +12,9 @@ use leptos::task::spawn_local;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::agents_artifact::{
+    artifact_page_path, fetch_evidence, parse_artifact_path, proof_destination, ArtifactViewer,
+};
 use crate::agents_board_card::AgentBoardCard;
 use crate::agents_drawer::{task_status_meta, ActiveAgentChat};
 use crate::agents_new_task::NewTaskDialog;
@@ -95,6 +98,8 @@ pub struct AgentArtifactInfo {
     pub at: Option<u64>,
     #[serde(default)]
     pub by: String,
+    #[serde(default)]
+    pub version: u32,
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -268,7 +273,7 @@ fn current_chat_query(path: &str) -> Option<String> {
     None
 }
 
-fn decode_segment(raw: &str) -> String {
+pub(crate) fn decode_segment(raw: &str) -> String {
     #[cfg(target_arch = "wasm32")]
     {
         js_sys::decode_uri_component(raw)
@@ -606,6 +611,25 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
         });
     });
 
+    let nav = use_context::<Navigate>();
+    // The proof is looked up only when asked for, then opened on its own page.
+    let on_open_proof = Callback::new(move |task_ref: String| {
+        action_error.set(None);
+        spawn_local(async move {
+            let found = fetch_evidence(&task_ref).await;
+            match found.and_then(|evidence| proof_destination(&task_ref, evidence)) {
+                Ok(to) => {
+                    if let Some(n) = nav {
+                        n.0.run(to);
+                    }
+                }
+                Err(msg) => {
+                    let _ = action_error.try_set(Some(msg));
+                }
+            }
+        });
+    });
+
     let nothing_loaded =
         Memo::new(move |_| load_failed.get() && (link.get().is_none() || overview.get().is_none()));
 
@@ -622,7 +646,19 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
                     }.into_any();
                 }
                 let current_path = path.get();
-                if let Some(space_id) = parse_space_id(&current_path) {
+                if let Some((space_id, artifact_id)) = parse_artifact_path(&current_path) {
+                    view! {
+                        <ArtifactViewer
+                            space_id=space_id
+                            artifact_id=artifact_id
+                            link=link
+                            overview=overview
+                            busy_accept=busy_accept
+                            on_accept=on_accept
+                            on_refresh=on_refresh
+                        />
+                    }.into_any()
+                } else if let Some(space_id) = parse_space_id(&current_path) {
                     view! {
                         <SpaceDetailView
                             space_id=space_id
@@ -630,6 +666,7 @@ pub fn AgentsPage(#[prop(into)] path: Signal<String>, is_admin: bool) -> impl In
                             overview=overview
                             busy_accept=busy_accept
                             on_accept=on_accept
+                            on_open_proof=on_open_proof
                             on_refresh=on_refresh
                         />
                     }.into_any()
@@ -836,6 +873,7 @@ fn SpaceDetailView(
     overview: RwSignal<Option<AgentOverviewInfo>>,
     busy_accept: RwSignal<HashSet<String>>,
     on_accept: Callback<String>,
+    on_open_proof: Callback<String>,
     on_refresh: Callback<()>,
 ) -> impl IntoView {
     let nav = use_context::<Navigate>();
@@ -1111,6 +1149,7 @@ fn SpaceDetailView(
                                                                                 on_accept=on_accept
                                                                                 on_open_detail=on_open_detail
                                                                                 on_open_send_back=on_open_send_back
+                                                                                on_open_proof=on_open_proof
                                                                             />
                                                                         }).collect_view()}
                                                                     </div>
@@ -1222,10 +1261,26 @@ fn SpaceDetailView(
                                             <ul class="jds-rows jds-rows--inline" data-space-artifacts="true">
                                                 {space_artifacts.iter().map(|art| {
                                                     let when = format_timestamp(art.at);
+                                                    let href = artifact_page_path(&art.space, &art.id, None);
+                                                    let to = href.clone();
                                                     view! {
                                                         <li data-artifact-id=art.id.clone()>
                                                             <div class="jds-rows__main">
-                                                                <span class="jds-rows__title">{art.title.clone()}</span>
+                                                                <a
+                                                                    class="jds-rows__title agents-space-row__title"
+                                                                    href=href
+                                                                    on:click=move |ev: ev::MouseEvent| {
+                                                                        if ev.ctrl_key() || ev.meta_key() || ev.shift_key() {
+                                                                            return;
+                                                                        }
+                                                                        ev.prevent_default();
+                                                                        if let Some(n) = nav {
+                                                                            n.0.run(to.clone());
+                                                                        }
+                                                                    }
+                                                                >
+                                                                    {art.title.clone()}
+                                                                </a>
                                                                 <span class="jds-rows__detail">
                                                                     {match (art.by.is_empty(), when) {
                                                                         (false, Some(ts)) => format!("{} · {}", art.by, ts),

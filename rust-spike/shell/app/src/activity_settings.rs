@@ -280,6 +280,9 @@ impl Event<'_> {
             crate::agents_task_routes::AGENTS_SEND_BACK => {
                 format!("{who} sent an agent task back")
             }
+            crate::agents_artifact_routes::AGENTS_ARTIFACT_REPLY => {
+                format!("{who} replied to an agent artifact")
+            }
             _ => format!("{who} changed a server setting"),
         }
     }

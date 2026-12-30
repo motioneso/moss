@@ -28,7 +28,7 @@ use crate::Accounts;
 pub(crate) const AGENTS_TASK_ADD: &str = "agents.task_add";
 pub(crate) const AGENTS_SEND_BACK: &str = "agents.send_back";
 
-const UNCERTAIN_REPLY: &str = "No reply from Herdr. Check before you try again.";
+pub(crate) const UNCERTAIN_REPLY: &str = "No reply from Herdr. Check before you try again.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -118,7 +118,7 @@ fn send_back_error_reply(err: BackendError) -> Response {
     }
 }
 
-fn overview_error_reply(err: BackendError) -> Response {
+pub(crate) fn overview_error_reply(err: BackendError) -> Response {
     match err {
         BackendError::WrongOwner => err_reply(
             StatusCode::FORBIDDEN,
@@ -161,7 +161,10 @@ impl TaskRouteEnv for AgentsApi {
     }
 }
 
-async fn require_owner(env: &dyn TaskRouteEnv, access: &AccessContext) -> Result<Uuid, Response> {
+pub(crate) async fn require_owner(
+    env: &dyn TaskRouteEnv,
+    access: &AccessContext,
+) -> Result<Uuid, Response> {
     match env.linked_owner(access).await? {
         None => Err(err_reply(StatusCode::NOT_FOUND, "herdr is not linked")),
         Some(id) if id != access.actor_user_id() => Err(err_reply(
