@@ -703,11 +703,10 @@ pub fn unknown_tool_card(
     if let Some(kind) = unknown["kind"].as_str() {
         fields.push(field("Type", &capitalize(kind)));
     }
-    let files = text_of(&unknown["files"]);
     let command = unknown["command"].as_str();
-    if let Some(files) = &files {
-        fields.push(field("File", files));
-    }
+    let files = files_field(&unknown["files"]);
+    let named = files.is_some();
+    fields.extend(files);
     if let Some(command) = command {
         fields.push(field("Command", command));
     }
@@ -715,7 +714,7 @@ pub fn unknown_tool_card(
         fields.push(field("Deletes", &deletes));
     }
     // The person never answers without seeing what the tool was given.
-    if files.is_none() && command.is_none() && !input.is_null() {
+    if !named && command.is_none() && !input.is_null() {
         fields.push(field("Details", &input.to_string()));
     }
     (
@@ -736,7 +735,28 @@ fn text_of(v: &Value) -> Option<String> {
 }
 
 fn field(label: &str, value: &str) -> CardField {
-    let value = moss_agents::redact::redact_line(value);
+    capped(label, moss_agents::redact::redact_line(value))
+}
+
+/// The files a tool names. Each part of a path is masked on its own, because
+/// a whole path reads as one long token.
+fn files_field(files: &Value) -> Option<CardField> {
+    let shown: Vec<String> = files
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|file| {
+            let parts: Vec<String> = file
+                .split('/')
+                .map(moss_agents::redact::redact_line)
+                .collect();
+            parts.join("/")
+        })
+        .collect();
+    (!shown.is_empty()).then(|| capped("File", shown.join(" ")))
+}
+
+fn capped(label: &str, value: String) -> CardField {
     let value = if value.chars().count() > FIELD_CAP {
         let cut: String = value.chars().take(FIELD_CAP).collect();
         format!("{cut}…")

@@ -617,6 +617,17 @@ fn an_unknown_tool_has_its_own_card_and_is_never_grouped() {
         ]
     );
 
+    let (_, fields) = unknown_tool_card(
+        "unknown",
+        "Rewrite",
+        &serde_json::json!({}),
+        &serde_json::json!({"files": ["/srv/moss-data/a1b2/garden/plan.md", "/srv/sk-ant-api03-abcdefgh12345678/x"]}),
+    );
+    assert_eq!(
+        fields[1].value,
+        "/srv/moss-data/a1b2/garden/plan.md /srv/[hidden]/x"
+    );
+
     let mut book = Book::default();
     for runner_id in [1, 2] {
         let mut r = record("a", "t", ApprovalKind::Permission, runner_id);

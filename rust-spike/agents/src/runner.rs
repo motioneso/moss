@@ -866,6 +866,17 @@ fn instructions_digest(text: &str) -> String {
     format!("{hash:016x}")
 }
 
+/// A path as the card shows it, relative to the agent's working folder when inside it.
+fn shown_path(path: &str, cwd: &Path) -> String {
+    let climbs = |inside: &Path| inside.components().any(|c| c.as_os_str() == "..");
+    match Path::new(path).strip_prefix(cwd) {
+        Ok(inside) if !inside.as_os_str().is_empty() && !climbs(inside) => {
+            inside.display().to_string()
+        }
+        _ => path.to_string(),
+    }
+}
+
 /// The agent's own permission asks. The policy settles most; the rest become approval cards.
 /// `home` is the agent's HOME. As in the TypeScript chat, anything under it is refused outright,
 /// so a person cannot approve an agent reading its own sign-in token.
@@ -906,7 +917,11 @@ fn approver(
         let unknown = (!is_moss && !listed).then(|| UnknownTool {
             agent: agent.clone(),
             kind: ask.kind.clone(),
-            files: ask.paths.clone(),
+            files: ask
+                .paths
+                .iter()
+                .map(|path| shown_path(path, &cwd))
+                .collect(),
             command: command_of(&ask.raw_input),
         });
         let person = slot.lock().unwrap().clone();
@@ -1226,6 +1241,18 @@ mod tests {
                 "{folder:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_card_shows_a_working_folder_file_by_its_short_path() {
+        let cwd = Path::new("/srv/work");
+        assert_eq!(
+            shown_path("/srv/work/garden/plan.md", cwd),
+            "garden/plan.md"
+        );
+        assert_eq!(shown_path("/srv/other/plan.md", cwd), "/srv/other/plan.md");
+        assert_eq!(shown_path("/srv/work", cwd), "/srv/work");
+        assert_eq!(shown_path("/srv/work/../x", cwd), "/srv/work/../x");
     }
 
     #[tokio::test]
