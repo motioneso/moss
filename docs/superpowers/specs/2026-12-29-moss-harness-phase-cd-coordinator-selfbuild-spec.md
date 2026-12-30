@@ -341,13 +341,16 @@ The release workflow writes its commit into `build.json`. The running server rea
 
 Otherwise the run becomes `needs_ben`. The card lists the other merges, runs the safety check over the whole list and offers **Make it live**. While self-build is on, the Install button in Updates shows the same list. `POST /api/updates/install` then returns 409 `needs_review` for any release that is not fully accepted, and the button uses the **Make it live** route instead. Moss can call the install route from chat and cannot call the other one, so Moss can never tick the box.
 
-Every way to install must follow this rule, including the desktop app's own updater (`run_apply` in `shell/launcher/src/app_update.rs`, called from `shell/connect/src/updates.rs`). The launcher cannot read the database, so the server does the check and `run_apply` enforces the result:
+Every way to install must follow this rule, including the desktop app's own updater (`run_apply` in `shell/launcher/src/app_update.rs`, called from `shell/connect/src/updates.rs`). The launcher starts the database but has no code to query it (**read in code**, `shell/launcher/Cargo.toml` has no database client). So the server does the check and `run_apply` enforces the result (**proposed**):
 
-- While self-build is on, the server keeps `self-build-install.json` in the server's own data folder. It names the one version and commit that may be installed, or none. Turning self-build off removes the file.
-- The watcher and **Make it live** write the version and commit after their checks pass.
-- `run_apply` reads the file. With no file, updates work as they do today. With a file, it refuses any other release and tells Ben to open Updates in Moss.
+- While self-build is on, `self-build-install.json` sits in the shared program folder, beside `update.json` and the install lock. It names the one version and commit that may be installed, or none.
+- Only one server per program folder can turn self-build on. A second one gets 409. The file holds that server's id.
+- Turning self-build on writes the file before it saves the setting. Turning it off saves the setting and then removes the file. The switch is person only, so Moss cannot remove the file that way.
+- At start, a server with self-build on puts back a missing file, with nothing allowed. A server with it off removes a leftover file that holds its own id.
+- The watcher and **Make it live** write the version and commit after their checks pass. The server clears them when the install ends.
+- `run_apply` reads the file. With no file, updates work as they do today. With a file it cannot read, or one that names another release or none, it refuses and tells Ben to open Updates in Moss.
 
-The file stops mistakes and stops Moss acting through its own routes. It does not stop a program that already runs as the same system user, because such a program could change the file or the updater itself.
+The server's own install route also reads the saved setting, so a missing file does not open that route. A missing file does open the desktop updater until the server next starts. The file stops mistakes and stops Moss acting through its own routes. It does not stop a program that already runs as the same system user, because such a program could change the file or the updater itself.
 
 Job kind `agents.self-build-watch` carries the owner's id and the run's id. It runs every three minutes while a run is between `accepted` and `installing`. GitHub allows 60 anonymous requests an hour, so each run makes one request at most until the merge. After it, the watcher reads only the signed list until the release appears, and then checks the commits once. If GitHub refuses, the watcher waits an hour.
 
@@ -583,6 +586,10 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 | **Make it live** returns 409 without the tick                  | Check it only in the browser            |
 | Moss cannot call **Make it live**                              | Change its catalog entry to `write`     |
 | The desktop updater refuses the same release                   | Check only in the server route          |
+| The desktop updater refuses when the file allows nothing       | Treat "none" as "any"                   |
+| The desktop updater refuses a release the file does not name   | Skip the version and commit comparison  |
+| A server with self-build on puts back a missing file at start  | Skip the start-up step                  |
+| A second server in the same program folder cannot turn it on   | Skip the owner check                    |
 | Accept, a release-notes merge, then Accept does install        | Count the release-notes merge           |
 | A commit by the bot that also changes code does not install    | Trust the author                        |
 | A release that lacks the merge commit does not install         | Skip the commit check                   |
