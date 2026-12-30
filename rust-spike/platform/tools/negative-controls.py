@@ -23,7 +23,8 @@ def run_control(name, mutate, command, expected):
         copy = pathlib.Path(scratch)/'platform'
         shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns('target', '__pycache__'))
         mutate(copy)
-        env = dict(os.environ, CARGO_TARGET_DIR=str(ROOT/'target/negative'))
+        target = pathlib.Path(os.environ.get('CARGO_TARGET_DIR') or ROOT/'target')
+        env = dict(os.environ, CARGO_TARGET_DIR=str(target/'negative'))
         result = subprocess.run(command(copy), cwd=copy, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if result.returncode == 0 or expected not in result.stdout:
             raise RuntimeError(name+' did not fail for the expected reason:\n'+result.stdout[-3000:])
@@ -60,10 +61,20 @@ def dependencies(copy):
     s=p.read_text();needle='if module and owner and module != owner and not target_meta.get(\'public-api\', False):';assert needle in s
     p.write_text(s.replace(needle,'if False:'))
 
+def privacy_bound(copy):
+    p=copy/'routing/src/router/resolve.rs'
+    p.write_text(replace_body(p.read_text(),'within_privacy_bound','true'))
+
+def space_pin(copy):
+    p=copy/'routing/src/router/resolve.rs'
+    p.write_text(replace_body(p.read_text(),'within_pin','true'))
+
 cargo=lambda copy,test,name:['cargo','test','--manifest-path',str(copy/'Cargo.toml'),'--test',test,name,'--','--exact','--nocapture']
 run_control('payload refusal removed',payload,lambda p:cargo(p,'protections','payload_refuses_content_and_secrets'),'accepted forbidden top-level field content')
 run_control('route coverage removed',routes,lambda p:cargo(p,'protections','undeclared_route_is_refused'),'undeclared route reached startup')
 run_control('provider lint removed',providers,lambda p:cargo(p,'boundaries','provider_literal_is_rejected'),'provider guard accepted a hardcoded provider')
 run_control('payload shape lint removed',shapes,lambda p:cargo(p,'boundaries','payload_shape_is_rejected'),'payload guard accepted free text')
 run_control('module edge check removed',dependencies,lambda p:['python3',str(p/'tools/test-boundaries.py')],'private implementation edge was allowed')
-print('NEGATIVE PASS: all five removed protections made their own regression check fail')
+run_control('privacy bound removed',privacy_bound,lambda p:cargo(p,'router','privacy_bound_refuses_cloud_fallback'),'privacy bound fell back to cloud')
+run_control('provider pin removed',space_pin,lambda p:cargo(p,'router','a_pinned_space_refuses_rather_than_use_another_provider'),'pinned space used another provider')
+print('NEGATIVE PASS: all seven removed protections made their own regression check fail')
