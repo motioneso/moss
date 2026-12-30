@@ -1,7 +1,5 @@
-//! OpenCode, driven through `opencode acp` (Agent Client Protocol, JSON-RPC 2.0).
-//!
-//! OpenCode ships as a native program with the protocol server built in, so this is a plain ACP
-//! client. The same client would drive any other ACP agent.
+//! Any agent that speaks the Agent Client Protocol (JSON-RPC 2.0 over its standard streams).
+//! The launch record gives the start words, so no agent needs code of its own here.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -18,19 +16,62 @@ pub struct AcpSession {
     approver: Approver,
     session_id: String,
     pub model: String,
-    /// Real tool names announced by `tool_call` updates, keyed by tool call id. Permission asks
-    /// are matched to these, never to their model-written titles.
-    announced: HashMap<String, String>,
+    /// The agent's answer to `initialize`: its sign-in methods, abilities and version.
+    pub initialize: Value,
+    /// What `tool_call` updates have said, keyed by tool call id. A permission ask may carry
+    /// only the id.
+    announced: HashMap<String, Announced>,
     /// Tool call ids the agent reported as deleting.
     deletes: HashSet<String>,
 }
 
+#[derive(Clone, Default)]
+struct Announced {
+    /// The real tool name. Titles are written by the model and never stand in for it.
+    name: Option<String>,
+    title: Option<String>,
+    kind: Option<String>,
+    input: Value,
+    paths: Vec<String>,
+}
+
+impl Announced {
+    /// Folds one update in. A field the update leaves out keeps its last value, and locations
+    /// only add up, so a later update cannot hide a file from the check.
+    fn take(&mut self, call: &Value) {
+        if let Some(name) = real_tool_name(call) {
+            self.name = Some(name);
+        }
+        for (field, key) in [(&mut self.title, "title"), (&mut self.kind, "kind")] {
+            if let Some(value) = call[key].as_str() {
+                *field = Some(value.into());
+            }
+        }
+        if !call["rawInput"].is_null() {
+            self.input = call["rawInput"].clone();
+            self.paths.extend(crate::policy::paths_in(&self.input));
+        }
+        for loc in call["locations"].as_array().into_iter().flatten() {
+            if let Some(p) = loc["path"].as_str() {
+                self.paths.push(p.into());
+            }
+        }
+        self.paths.sort();
+        self.paths.dedup();
+    }
+}
+
 impl AcpSession {
     pub async fn start(spec: &LaunchSpec, approver: Approver) -> Result<Self, AgentError> {
-        let lines = JsonLines::spawn(spec, &["acp".to_string()])?;
+        let record = spec
+            .record
+            .as_ref()
+            .ok_or_else(|| AgentError::Launch("the agent has no launch record".into()))?;
+        let lines = JsonLines::spawn(spec, &record.args)?;
         let mut rpc = JsonRpc::new(lines);
         let setup = Duration::from_secs(60);
-        rpc.call(
+        let initialize = rpc
+            .call(
             "initialize",
             json!({
                 "protocolVersion": 1,
@@ -104,6 +145,7 @@ impl AcpSession {
             approver,
             session_id,
             model,
+            initialize,
             announced: HashMap::new(),
             deletes: HashSet::new(),
         })
@@ -156,20 +198,25 @@ impl AcpSession {
                         }
                         Some("tool_call") => {
                             let id = u["toolCallId"].as_str().unwrap_or_default().to_string();
-                            let real = real_tool_name(u);
-                            let name = real.clone().unwrap_or_else(|| {
-                                u["title"].as_str().unwrap_or("tool").to_string()
-                            });
+                            let call = announce(&mut self.announced, &id, u);
+                            let name = call.name.clone();
                             events(AgentEvent::ToolStarted {
-                                id: id.clone(),
-                                name: name.clone(),
+                                id,
+                                name: name.clone().unwrap_or_else(|| {
+                                    call.title.clone().unwrap_or_else(|| "tool".into())
+                                }),
                             });
-                            if let Some(n) = real {
-                                self.announced.insert(id, n.clone());
-                                tools_used.push(n);
-                            }
+                            tools_used.extend(name);
                         }
                         Some("tool_call_update") => {
+                            if let Some(id) = u["toolCallId"].as_str() {
+                                let call = self.announced.entry(id.into()).or_default();
+                                let unnamed = call.name.is_none();
+                                call.take(u);
+                                if unnamed {
+                                    tools_used.extend(call.name.clone());
+                                }
+                            }
                             let status = u["status"].as_str();
                             if matches!(status, Some("completed") | Some("failed")) {
                                 // A code-running tool reports the tools it called inside it.
@@ -208,26 +255,18 @@ impl AcpSession {
     async fn answer_permission(&mut self, id: Value, params: &Value) -> Result<(), AgentError> {
         let call = &params["toolCall"];
         let call_id = call["toolCallId"].as_str().unwrap_or_default().to_string();
-        let tool_name = self
-            .announced
-            .get(&call_id)
-            .cloned()
-            .or_else(|| real_tool_name(call));
-        let input = call["rawInput"].clone();
-        let mut paths = crate::policy::paths_in(&input);
-        for loc in call["locations"].as_array().into_iter().flatten() {
-            if let Some(p) = loc["path"].as_str() {
-                paths.push(p.into());
-            }
-        }
-        let deletes = call["kind"] == "delete" || self.deletes.contains(&call_id);
+        let mut seen = recall(&self.announced, &call_id);
+        // The ask's own fields are the latest word on the call.
+        seen.take(call);
+        let deletes = seen.kind.as_deref() == Some("delete") || self.deletes.contains(&call_id);
         let ask = PermissionAsk {
-            tool_name,
+            tool_name: seen.name,
             deletes,
             tool_call_id: call_id,
-            title: call["title"].as_str().unwrap_or_default().into(),
-            raw_input: input,
-            paths,
+            title: seen.title.unwrap_or_default(),
+            kind: seen.kind,
+            raw_input: seen.input,
+            paths: seen.paths,
         };
         let options = params["options"].as_array().cloned().unwrap_or_default();
         let outcome = match (self.approver)(ask).await {
@@ -252,9 +291,12 @@ impl AcpSession {
     }
 }
 
-/// The tool's real name from the agent's own metadata. OpenCode puts it in `_meta`; titles are
-/// written by the model and never used.
+/// The tool's real name: the protocol's `name` field, then the agent's own metadata, where
+/// OpenCode puts it.
 fn real_tool_name(call: &Value) -> Option<String> {
+    if let Some(n) = call["name"].as_str().filter(|n| !n.is_empty()) {
+        return Some(n.into());
+    }
     for key in ["toolName", "tool_name", "tool"] {
         if let Some(n) = call["_meta"][key].as_str() {
             return Some(n.into());
@@ -266,10 +308,30 @@ fn real_tool_name(call: &Value) -> Option<String> {
     None
 }
 
+/// A new call starts clean, so a reused id cannot inherit an earlier call's name.
+fn announce<'a>(
+    announced: &'a mut HashMap<String, Announced>,
+    id: &str,
+    call: &Value,
+) -> &'a Announced {
+    let entry = announced.entry(id.to_string()).or_default();
+    *entry = Announced::default();
+    entry.take(call);
+    entry
+}
+
+/// What was announced for a call. An ask without an id matches nothing.
+fn recall(announced: &HashMap<String, Announced>, id: &str) -> Announced {
+    match announced.get(id) {
+        Some(before) if !id.is_empty() => before.clone(),
+        _ => Announced::default(),
+    }
+}
+
 /// Least privilege: allow once, never a standing grant; reject once on deny.
 fn pick_option(options: &[Value], allow: bool) -> Option<String> {
     let wanted: &[&str] = if allow {
-        &["allow_once", "allow_always"]
+        &["allow_once"]
     } else {
         &["reject_once", "reject_always"]
     };
@@ -279,4 +341,29 @@ fn pick_option(options: &[Value], allow: bool) -> Option<String> {
             .find(|o| o["kind"] == *kind)
             .and_then(|o| o["optionId"].as_str().map(str::to_string))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowing_never_picks_a_standing_grant() {
+        let always = [
+            json!({"optionId": "a", "kind": "allow_always"}),
+            json!({"optionId": "r", "kind": "reject_always"}),
+        ];
+        assert_eq!(pick_option(&always, true), None);
+        assert_eq!(pick_option(&always, false), Some("r".into()));
+    }
+
+    #[test]
+    fn a_call_does_not_inherit_from_an_earlier_one() {
+        let mut announced = HashMap::new();
+        let named = json!({"_meta": {"toolName": "moss_tasks_list"}});
+        announce(&mut announced, "1", &named);
+        assert_eq!(announce(&mut announced, "1", &json!({})).name, None);
+        announce(&mut announced, "", &named);
+        assert_eq!(recall(&announced, "").name, None);
+    }
 }

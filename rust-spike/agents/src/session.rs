@@ -8,7 +8,7 @@ use crate::driver::*;
 pub enum AgentSession {
     Claude(ClaudeSession),
     Codex(CodexSession),
-    OpenCode(AcpSession),
+    Acp(AcpSession),
 }
 
 impl AgentSession {
@@ -16,7 +16,7 @@ impl AgentSession {
         Ok(match spec.kind {
             AgentKind::Claude => Self::Claude(ClaudeSession::start(spec, approver).await?),
             AgentKind::Codex => Self::Codex(CodexSession::start(spec, approver).await?),
-            AgentKind::OpenCode => Self::OpenCode(AcpSession::start(spec, approver).await?),
+            AgentKind::Acp => Self::Acp(AcpSession::start(spec, approver).await?),
         })
     }
 
@@ -28,7 +28,7 @@ impl AgentSession {
         match self {
             Self::Claude(s) => s.prompt(text, events).await,
             Self::Codex(s) => s.prompt(text, events).await,
-            Self::OpenCode(s) => s.prompt(text, events).await,
+            Self::Acp(s) => s.prompt(text, events).await,
         }
     }
 
@@ -36,7 +36,15 @@ impl AgentSession {
         match self {
             Self::Claude(s) => &s.model,
             Self::Codex(s) => &s.model,
-            Self::OpenCode(s) => &s.model,
+            Self::Acp(s) => &s.model,
+        }
+    }
+
+    /// The agent's answer to `initialize`, kept for ACP agents.
+    pub fn initialize(&self) -> Option<&serde_json::Value> {
+        match self {
+            Self::Acp(s) => Some(&s.initialize),
+            _ => None,
         }
     }
 
@@ -44,7 +52,7 @@ impl AgentSession {
         match self {
             Self::Claude(s) => s.pid(),
             Self::Codex(s) => s.pid(),
-            Self::OpenCode(s) => s.pid(),
+            Self::Acp(s) => s.pid(),
         }
     }
 
@@ -52,7 +60,7 @@ impl AgentSession {
         match self {
             Self::Claude(s) => s.shutdown().await,
             Self::Codex(s) => s.shutdown().await,
-            Self::OpenCode(s) => s.shutdown().await,
+            Self::Acp(s) => s.shutdown().await,
         }
     }
 }
