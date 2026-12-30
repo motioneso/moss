@@ -1260,6 +1260,7 @@ impl Inner {
                 .usage
                 .and_then(|u| u.1)
                 .and_then(|n| u32::try_from(n).ok()),
+            ..Default::default()
         };
         let (input_tokens, output_tokens) = moss_module_host::ai::usage_columns(Some(counts));
         let duration = report.started.map(|t| t.elapsed());

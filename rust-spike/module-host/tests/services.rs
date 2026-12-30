@@ -816,6 +816,7 @@ impl moss_platform_routing::CapabilityTransport for CountingAi {
             usage: Some(moss_platform_routing::Usage {
                 input_tokens: Some(12),
                 output_tokens: Some(5),
+                ..Default::default()
             }),
         })
     }
