@@ -343,14 +343,15 @@ Otherwise the run becomes `needs_ben`. The card lists the other merges, runs the
 
 Every way to install must follow this rule, including the desktop app's own updater (`run_apply` in `shell/launcher/src/app_update.rs`, called from `shell/connect/src/updates.rs`). The launcher starts the database but has no code to query it (**read in code**, `shell/launcher/Cargo.toml` has no database client). So the server does the check and `run_apply` enforces the result (**proposed**):
 
-- While self-build is on, `self-build-install.json` sits in the shared program folder, beside `update.json` and the install lock. It names the one version and commit that may be installed, or none.
-- Only one server per program folder can turn self-build on. A second one gets 409. The file holds that server's id.
-- Turning self-build on writes the file before it saves the setting. Turning it off saves the setting and then removes the file. The switch is person only, so Moss cannot remove the file that way.
-- At start, a server with self-build on puts back a missing file, with nothing allowed. A server with it off removes a leftover file that holds its own id.
+- `update.json` in the program folder gains a `selfBuild` field with the server's id and the one version and commit that may be installed, or none. `run_apply` already refuses when `update.json` is missing or cannot be read, so deleting the file does not open a way round.
+- Turning self-build on writes the field before it saves the setting. Turning it off saves the setting and then removes the field. The switch is person only, so Moss cannot remove the field that way.
+- Only one server per program folder can turn self-build on. A second one gets 409.
+- At start, the server makes the field match its saved setting, with nothing allowed. It leaves a field that holds another server's id alone.
 - The watcher and **Make it live** write the version and commit after their checks pass. The server clears them when the install ends.
-- `run_apply` reads the file. With no file, updates work as they do today. With a file it cannot read, or one that names another release or none, it refuses and tells Ben to open Updates in Moss.
+- `run_apply` reads the field. Without it, updates work as they do today. With it, any other release is refused, and Ben is told to open Updates in Moss.
+- `Config` refuses fields it does not know (**read in code**). An older Moss therefore refuses all updates while the field is there, until someone removes it by hand.
 
-The server's own install route also reads the saved setting, so a missing file does not open that route. A missing file does open the desktop updater until the server next starts. The file stops mistakes and stops Moss acting through its own routes. It does not stop a program that already runs as the same system user, because such a program could change the file or the updater itself.
+This stops mistakes and stops Moss acting through its own routes. It does not stop a program that already runs as the same system user, because such a program could change `update.json` or the updater itself.
 
 Job kind `agents.self-build-watch` carries the owner's id and the run's id. It runs every three minutes while a run is between `accepted` and `installing`. GitHub allows 60 anonymous requests an hour, so each run makes one request at most until the merge. After it, the watcher reads only the signed list until the release appears, and then checks the commits once. If GitHub refuses, the watcher waits an hour.
 
@@ -573,7 +574,7 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 
 ### D5. Install after Accept
 
-- **Files:** new `host-jobs/src/self_build_watch.rs`; `host-jobs/src/lib.rs`; `chat-store/src/self_build.rs`; `shell/app/src/updates.rs` (give the watcher a port that calls `start` with the same admin check and lock, and check the list on Install); `shell/launcher/src/app_update.rs` (read `self-build-install.json` in `run_apply`, and write `expect` into the plan); `shell/app/src/self_build.rs` (**Make it live**); `update-switch/src/main.rs` (`expect` in `Apply`); `shell/ui/src/server_updates.rs`.
+- **Files:** new `host-jobs/src/self_build_watch.rs`; `host-jobs/src/lib.rs`; `chat-store/src/self_build.rs`; `shell/app/src/updates.rs` (give the watcher a port that calls `start` with the same admin check and lock, and check the list on Install); `shell/launcher/src/app_update.rs` (read `selfBuild` in `run_apply`, and write `expect` into the plan); `shell/app/src/self_build.rs` (**Make it live**); `update-switch/src/main.rs` (`expect` in `Apply`); `shell/ui/src/server_updates.rs`.
 - **Tests and controls:**
 
 | Test                                                           | Control                                 |
@@ -586,9 +587,9 @@ Paths below are under `rust-spike/` unless they start with `packages/`, `tests/`
 | **Make it live** returns 409 without the tick                  | Check it only in the browser            |
 | Moss cannot call **Make it live**                              | Change its catalog entry to `write`     |
 | The desktop updater refuses the same release                   | Check only in the server route          |
-| The desktop updater refuses when the file allows nothing       | Treat "none" as "any"                   |
-| The desktop updater refuses a release the file does not name   | Skip the version and commit comparison  |
-| A server with self-build on puts back a missing file at start  | Skip the start-up step                  |
+| The desktop updater refuses when the field allows nothing      | Treat "none" as "any"                   |
+| The desktop updater refuses a release the field does not name  | Skip the version and commit comparison  |
+| A server with self-build on puts back a missing field at start | Skip the start-up step                  |
 | A second server in the same program folder cannot turn it on   | Skip the owner check                    |
 | Accept, a release-notes merge, then Accept does install        | Count the release-notes merge           |
 | A commit by the bot that also changes code does not install    | Trust the author                        |
