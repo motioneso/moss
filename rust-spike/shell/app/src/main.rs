@@ -32,6 +32,7 @@ mod agent_chat_search;
 mod agent_signin;
 mod agents_backend;
 mod agents_chat_routes;
+mod agents_events_routes;
 mod agents_routes;
 mod ai_settings;
 mod app_actions;

@@ -21,6 +21,47 @@ use serde_json::{json, Value};
 use crate::agents_routes::{err_reply, json_reply, require_linked_owner, secs, AgentsApi};
 use crate::Accounts;
 
+const UNCERTAIN_REPLY: &str = "No reply from Herdr. Check before you try again.";
+
+fn send_backend_error_reply(err: BackendError) -> Response {
+    match err {
+        BackendError::WrongOwner => err_reply(
+            StatusCode::FORBIDDEN,
+            "Only the linked account can send to agents",
+        ),
+        BackendError::NotLinked | BackendError::NotFound => {
+            err_reply(StatusCode::NOT_FOUND, "Coordinator chat not found")
+        }
+        BackendError::Down | BackendError::WrongVersion(_) => {
+            err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable")
+        }
+        BackendError::Uncertain => err_reply(StatusCode::GATEWAY_TIMEOUT, UNCERTAIN_REPLY),
+        BackendError::Refused(_) => err_reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "herdr refused the message",
+        ),
+    }
+}
+
+fn accept_backend_error_reply(err: BackendError) -> Response {
+    match err {
+        BackendError::WrongOwner => err_reply(
+            StatusCode::FORBIDDEN,
+            "Only the linked account can accept tasks",
+        ),
+        BackendError::NotLinked | BackendError::NotFound => {
+            err_reply(StatusCode::NOT_FOUND, "Task not found")
+        }
+        BackendError::Down | BackendError::WrongVersion(_) => {
+            err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable")
+        }
+        BackendError::Uncertain => err_reply(StatusCode::GATEWAY_TIMEOUT, UNCERTAIN_REPLY),
+        BackendError::Refused(_) => {
+            err_reply(StatusCode::UNPROCESSABLE_ENTITY, "herdr refused the accept")
+        }
+    }
+}
+
 const MAX_AGENT_SEND_BYTES: usize = 32 * 1024;
 const MAX_ACCEPT_COMMENT_BYTES: usize = 4 * 1024;
 
@@ -250,14 +291,21 @@ pub async fn handle_get_chat(api: &AgentsApi, access: &AccessContext, key: &str)
             "working": chat.working,
             "finished": chat.finished,
             "unmarked_senders": unmarked_senders,
-            "messages": chat.messages.iter().map(|m| json!({
-                "id": m.id,
-                "sender": sender_str(m.sender),
-                "kind": kind_str(m.kind),
-                "text": m.text,
-                "at": secs(m.at),
-                "settled": m.settled,
-            })).collect::<Vec<_>>(),
+            "messages": chat.messages.iter().map(|m| {
+                let text = if !m.settled && m.sender != Sender::Person {
+                    safety_core::redact::redact_text(&m.text)
+                } else {
+                    m.text.clone()
+                };
+                json!({
+                    "id": m.id,
+                    "sender": sender_str(m.sender),
+                    "kind": kind_str(m.kind),
+                    "text": text,
+                    "at": secs(m.at),
+                    "settled": m.settled,
+                })
+            }).collect::<Vec<_>>(),
         }),
     )
 }
@@ -313,29 +361,11 @@ pub async fn handle_post_send(
         );
     }
 
-    match backend
+    if let Err(err) = backend
         .send(&OwnerId(owner), &ChatKey(key.to_string()), &body.text)
         .await
     {
-        Ok(()) => {}
-        Err(BackendError::WrongOwner) => {
-            return err_reply(
-                StatusCode::FORBIDDEN,
-                "Only the linked account can send to agents",
-            );
-        }
-        Err(BackendError::NotLinked | BackendError::NotFound) => {
-            return err_reply(StatusCode::NOT_FOUND, "Coordinator chat not found");
-        }
-        Err(BackendError::Down | BackendError::WrongVersion(_)) => {
-            return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
-        }
-        Err(BackendError::Refused(_)) => {
-            return err_reply(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "herdr refused the message",
-            );
-        }
+        return send_backend_error_reply(err);
     }
 
     // Fixed server log entry: never includes message text or private content.
@@ -404,23 +434,8 @@ pub async fn handle_post_accept(
         return err_reply(StatusCode::CONFLICT, "Only ready tasks can be accepted");
     }
 
-    match backend.accept(&OwnerId(owner), task_ref, comment).await {
-        Ok(()) => {}
-        Err(BackendError::WrongOwner) => {
-            return err_reply(
-                StatusCode::FORBIDDEN,
-                "Only the linked account can accept tasks",
-            );
-        }
-        Err(BackendError::NotLinked | BackendError::NotFound) => {
-            return err_reply(StatusCode::NOT_FOUND, "Task not found");
-        }
-        Err(BackendError::Down | BackendError::WrongVersion(_)) => {
-            return err_reply(StatusCode::SERVICE_UNAVAILABLE, "herdr is not reachable");
-        }
-        Err(BackendError::Refused(_)) => {
-            return err_reply(StatusCode::UNPROCESSABLE_ENTITY, "herdr refused the accept");
-        }
+    if let Err(err) = backend.accept(&OwnerId(owner), task_ref, comment).await {
+        return accept_backend_error_reply(err);
     }
 
     // Fixed server log entry: never includes free-text comment.
@@ -444,7 +459,8 @@ mod tests {
     use axum::body::to_bytes;
     use moss_agent_backend::fake::FakeBackend;
     use moss_agent_backend::{
-        AgentBackend, Chat, Health, Machine, Message, Overview, Space, SpaceId, Status, Task,
+        AgentBackend, Chat, CoordinatorStatus, Health, Machine, Message, Overview, Space, SpaceId,
+        Status, Task,
     };
     use moss_chat_store::agents::{MessageSource, NewAgentMessage, NewAgentThread};
     use safety_core::db::{Database, RuntimeRole};
@@ -517,6 +533,8 @@ mod tests {
                 coordinator: Some(ChatKey("p:alpha".into())),
                 folder: Some(PathBuf::from("/tmp/alpha")),
                 coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
             }],
             tasks: vec![Task {
                 reference: "AL-1".into(),
@@ -756,6 +774,8 @@ mod tests {
                 coordinator: Some(ChatKey("p:alpha".into())),
                 folder: Some(PathBuf::from("/tmp/alpha")),
                 coordinator_running: true,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
             }],
             tasks: vec![
                 Task {
@@ -875,5 +895,24 @@ mod tests {
             .unwrap()
             .get(0);
         assert_eq!(logged, 1);
+    }
+
+    #[tokio::test]
+    async fn uncertain_send_and_accept_return_504_with_plain_message() {
+        let (st_send, body_send) =
+            read_json(send_backend_error_reply(BackendError::Uncertain)).await;
+        assert_eq!(st_send, StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(
+            body_send["error"],
+            "No reply from Herdr. Check before you try again."
+        );
+
+        let (st_accept, body_accept) =
+            read_json(accept_backend_error_reply(BackendError::Uncertain)).await;
+        assert_eq!(st_accept, StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(
+            body_accept["error"],
+            "No reply from Herdr. Check before you try again."
+        );
     }
 }

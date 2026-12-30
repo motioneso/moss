@@ -675,6 +675,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "Check whether herdr is linked and reachable",
         ),
         blocked("POST", "/api/agents/link", SelfAuthority),
+        blocked("GET", "/api/agents/events", InternalTransport),
         read(
             "GET",
             "/api/agents/overview",

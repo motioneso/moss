@@ -1,99 +1,270 @@
-//! The four controls, against a fake service.
+//! The four Phase 0 controls, exercised through the version 2 `AgentBackend` seam.
 
 use super::*;
+use moss_agent_backend::fake::FakeBackend;
+use moss_agent_backend::*;
 use std::any::Any;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 
-struct Fake {
-    window: Window,
-    /// Whether a hold really happens, and what the service claims about it.
-    applies: bool,
-    reply_ok: bool,
-    kept: bool,
-    held: Mutex<bool>,
-    title: Mutex<String>,
+struct ControlledBackend {
+    inner: FakeBackend,
+    applies_hold: bool,
+    refuse_hold: bool,
     writes: AtomicUsize,
 }
 
-impl Fake {
-    fn new() -> Self {
-        Fake {
-            window: Window::Closed,
-            applies: true,
-            reply_ok: true,
-            kept: true,
-            held: Mutex::new(false),
-            title: Mutex::new(String::new()),
+impl ControlledBackend {
+    fn new(owner: OwnerId, applies_hold: bool, refuse_hold: bool) -> Self {
+        let task = |reference: &str, space: &str| Task {
+            reference: reference.into(),
+            title: reference.into(),
+            space: SpaceId(space.into()),
+            status: Status::Ready,
+            status_line: None,
+            progress: None,
+            needs: None,
+            chat: None,
+            updated_at: None,
+            done_at: None,
+            summary: None,
+        };
+        let ov = Overview {
+            machines: vec![Machine {
+                id: "m".into(),
+                label: "Local".into(),
+                online: true,
+            }],
+            spaces: vec![Space {
+                id: SpaceId("s".into()),
+                name: "Scratch".into(),
+                machine: "m".into(),
+                coordinator: Some(ChatKey("p:s".into())),
+                folder: Some(PathBuf::from("/tmp/scratch")),
+                coordinator_running: false,
+                autopilot: false,
+                status: CoordinatorStatus::Idle,
+            }],
+            tasks: vec![
+                task("A-1", "s"),
+                task("A-2", "s"),
+                task("A-3", "s"),
+                task("B-1", "other"),
+            ],
+            artifacts: vec![Artifact {
+                id: "art".into(),
+                title: "Proof".into(),
+                space: SpaceId("s".into()),
+                at: std::time::SystemTime::UNIX_EPOCH,
+                by: "agent".into(),
+                version: 1,
+                machine: None,
+            }],
+        };
+        let inner = FakeBackend::new(owner, ov, vec![]);
+        inner.set_recipe(
+            "art",
+            1,
+            Recipe {
+                version: 1,
+                blocks: vec![RecipeBlock {
+                    id: None,
+                    kind: BlockKind::Text { md: "ok".into() },
+                }],
+            },
+        );
+        ControlledBackend {
+            inner,
+            applies_hold,
+            refuse_hold,
             writes: AtomicUsize::new(0),
         }
     }
 }
 
 #[async_trait]
-impl Svc for Fake {
-    async fn action(&self, body: Value) -> Result<Value, ()> {
-        match body["type"].as_str().unwrap_or("") {
-            "task-show" => Ok(
-                json!({"title": *self.title.lock().unwrap(), "prompt": "sleep 90", "held": *self.held.lock().unwrap(), "notes": []}),
-            ),
-            kind => {
-                self.writes.fetch_add(1, Ordering::SeqCst);
-                match kind {
-                    "task-add" => {
-                        *self.title.lock().unwrap() = body["title"].as_str().unwrap().into()
-                    }
-                    "task-hold" => {
-                        if self.applies {
-                            *self.held.lock().unwrap() = body["on"] == json!(true);
-                        }
-                        return Ok(json!({"ok": self.reply_ok}));
-                    }
-                    _ => {}
-                }
-                Ok(json!({"ok": true}))
+impl AgentBackend for ControlledBackend {
+    async fn health(&self) -> Health {
+        self.inner.health().await
+    }
+    async fn overview(&self, owner: &OwnerId) -> Result<Overview, BackendError> {
+        self.inner.overview(owner).await
+    }
+    async fn chat(&self, owner: &OwnerId, key: &ChatKey) -> Result<Chat, BackendError> {
+        self.inner.chat(owner, key).await
+    }
+    async fn watch(&self, owner: &OwnerId, keys: &[ChatKey]) -> Result<(), BackendError> {
+        self.inner.watch(owner, keys).await
+    }
+    fn changes(&self) -> tokio::sync::broadcast::Receiver<Change> {
+        self.inner.changes()
+    }
+    async fn send(&self, owner: &OwnerId, key: &ChatKey, text: &str) -> Result<(), BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.send(owner, key, text).await
+    }
+    async fn accept(
+        &self,
+        owner: &OwnerId,
+        task: &str,
+        comment: Option<&str>,
+    ) -> Result<(), BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.accept(owner, task, comment).await
+    }
+    async fn task_show(&self, owner: &OwnerId, task: &str) -> Result<TaskDetail, BackendError> {
+        self.inner.task_show(owner, task).await
+    }
+    async fn task_add(
+        &self,
+        owner: &OwnerId,
+        space: &SpaceId,
+        new: NewTask,
+    ) -> Result<String, BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.task_add(owner, space, new).await
+    }
+    async fn task_mutate(
+        &self,
+        owner: &OwnerId,
+        task: &str,
+        change: TaskChange,
+    ) -> Result<(), BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        if matches!(change, TaskChange::Hold | TaskChange::Release) {
+            if self.refuse_hold {
+                return Err(BackendError::Refused(
+                    "the service refused the request".into(),
+                ));
             }
+            if !self.applies_hold {
+                return Ok(());
+            }
+        }
+        self.inner.task_mutate(owner, task, change).await
+    }
+    async fn task_evidence(
+        &self,
+        owner: &OwnerId,
+        task: &str,
+    ) -> Result<TaskEvidence, BackendError> {
+        self.inner.task_evidence(owner, task).await
+    }
+    async fn stop(&self, owner: &OwnerId, chat: &ChatKey) -> Result<(), BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.stop(owner, chat).await
+    }
+    async fn send_with_options(
+        &self,
+        owner: &OwnerId,
+        chat: &ChatKey,
+        text: &str,
+        options: SendOptions,
+    ) -> Result<SendOutcome, BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner
+            .send_with_options(owner, chat, text, options)
+            .await
+    }
+    async fn asks(&self, owner: &OwnerId) -> Result<Vec<Ask>, BackendError> {
+        self.inner.asks(owner).await
+    }
+    async fn answer_ask(
+        &self,
+        owner: &OwnerId,
+        ask: &str,
+        answer: AskAnswer,
+    ) -> Result<(), BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.answer_ask(owner, ask, answer).await
+    }
+    async fn set_autopilot(
+        &self,
+        owner: &OwnerId,
+        space: &SpaceId,
+        on: bool,
+    ) -> Result<(), BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.set_autopilot(owner, space, on).await
+    }
+    async fn artifact_get(
+        &self,
+        owner: &OwnerId,
+        id: &str,
+        version: u32,
+    ) -> Result<Recipe, BackendError> {
+        self.inner.artifact_get(owner, id, version).await
+    }
+    async fn artifact_file(
+        &self,
+        owner: &OwnerId,
+        id: &str,
+        version: u32,
+        name: &str,
+    ) -> Result<ArtifactFile, BackendError> {
+        self.inner.artifact_file(owner, id, version, name).await
+    }
+    async fn artifact_reply(
+        &self,
+        owner: &OwnerId,
+        id: &str,
+        version: u32,
+        text: &str,
+        block: Option<&str>,
+    ) -> Result<(), BackendError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner
+            .artifact_reply(owner, id, version, text, block)
+            .await
+    }
+}
+
+struct Fake {
+    window: Window,
+    kept: bool,
+    owner: OwnerId,
+    backend: ControlledBackend,
+}
+
+impl Fake {
+    fn new() -> Self {
+        let owner = OwnerId(uuid::Uuid::from_u128(1));
+        Fake {
+            window: Window::Closed,
+            kept: true,
+            owner,
+            backend: ControlledBackend::new(owner, true, false),
         }
     }
 
+    fn with_hold(applies_hold: bool, refuse_hold: bool) -> Self {
+        let owner = OwnerId(uuid::Uuid::from_u128(1));
+        Fake {
+            window: Window::Closed,
+            kept: true,
+            owner,
+            backend: ControlledBackend::new(owner, applies_hold, refuse_hold),
+        }
+    }
+}
+
+#[async_trait]
+impl Svc for Fake {
+    fn backend(&self) -> &dyn AgentBackend {
+        &self.backend
+    }
+    fn owner(&self) -> OwnerId {
+        self.owner
+    }
     async fn health(&self) -> Result<Value, ()> {
         Ok(json!({"version": "3.0.0", "jobs": true}))
     }
-
-    async fn snapshot(&self) -> Result<Value, ()> {
-        let task = |id: &str, place: &str| json!({"id": id, "place": place, "status": "ready"});
-        let mut tasks = vec![
-            task("A-1", "s"),
-            task("A-2", "s"),
-            task("A-3", "s"),
-            task("B-1", "other"),
-        ];
-        let title = self.title.lock().unwrap().clone();
-        if !title.is_empty() {
-            tasks.push(json!({"id": "A-4", "place": "s", "name": title, "status": "todo"}));
-        }
-        Ok(
-            json!({"machines": [{"here": true, "machine": "m"}], "places": [{"id": "s", "machine": "m"}],
-            "tasks": tasks, "artifacts": [{"id": "art", "place": "s", "kind": "recipe", "v": 1}]}),
-        )
-    }
-
-    async fn chat(&self, _: &str) -> Result<Value, ()> {
-        Err(())
-    }
-
-    async fn kept_in(&self, _: &str, _: &str) -> Result<bool, ()> {
+    async fn kept_in(&self, _: &str, _: &Path) -> Result<bool, ()> {
         Ok(self.kept)
     }
-
     async fn watch(&self, _: &str) -> Result<Box<dyn Any + Send>, ()> {
         Ok(Box::new(()))
     }
-
-    async fn get(&self, _: &str) -> Result<(u16, Vec<u8>), ()> {
-        Err(())
-    }
-
     async fn window(&self) -> Window {
         self.window
     }
@@ -129,7 +300,7 @@ async fn an_open_window_refuses_before_any_case() {
             ..Fake::new()
         };
         assert!(run(&fake, &opts(&[])).await.is_err());
-        assert_eq!(fake.writes.load(Ordering::SeqCst), 0);
+        assert_eq!(fake.backend.writes.load(Ordering::SeqCst), 0);
     }
 }
 
@@ -144,7 +315,7 @@ async fn a_task_from_another_space_refuses_and_changes_nothing() {
         run(&fake, &o).await.err(),
         Some("a named task is outside the space")
     );
-    assert_eq!(fake.writes.load(Ordering::SeqCst), 0);
+    assert_eq!(fake.backend.writes.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
@@ -157,7 +328,7 @@ async fn an_artifact_from_an_outside_agent_refuses_and_changes_nothing() {
         run(&fake, &opts(&[])).await.err(),
         Some("the artifact was not published by a scratch task's agent")
     );
-    assert_eq!(fake.writes.load(Ordering::SeqCst), 0);
+    assert_eq!(fake.backend.writes.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -170,8 +341,18 @@ fn only_a_listed_tasks_agent_counts_as_the_publisher() {
 
 #[test]
 fn a_held_message_counts_only_below_the_end_of_the_turn() {
-    let say = |id: u64, who: &str, words: &str| json!({"id": id, "who": who, "text": words});
-    let (held, done) = (say(3, "you", "m held"), say(2, "agent", "Done."));
+    let say = |id: &str, sender: Sender, text: &str| Message {
+        id: id.into(),
+        sender,
+        kind: MessageKind::Text,
+        text: text.into(),
+        at: None,
+        settled: true,
+    };
+    let (held, done) = (
+        say("3", Sender::Person, "m held"),
+        say("2", Sender::Agent, "Done."),
+    );
     assert!(cases::after_the_turn(
         &[done.clone(), held.clone()],
         &[],
@@ -183,35 +364,34 @@ fn a_held_message_counts_only_below_the_end_of_the_turn() {
         "m held"
     ));
     assert!(!cases::after_the_turn(
-        &[say(1, "agent", "then I reply done"), held.clone()],
+        &[say("1", Sender::Agent, "then I reply done"), held.clone()],
         &[],
         "m held"
     ));
-    assert!(!cases::after_the_turn(&[done, held], &[json!(2)], "m held"));
+    assert!(!cases::after_the_turn(
+        &[done.clone(), held.clone()],
+        &["2".to_string()],
+        "m held"
+    ));
+    let mut queued = held;
+    queued.settled = false;
+    assert!(!cases::after_the_turn(&[done, queued], &[], "m held"));
 }
 
 #[tokio::test]
-async fn an_ok_false_reply_fails_the_case() {
+async fn a_refused_write_fails_the_case() {
     assert_eq!(
         hold_row(&Fake::new()).await["passed"],
         json!(true),
         "the honest fake passes"
     );
-    let row = hold_row(&Fake {
-        reply_ok: false,
-        ..Fake::new()
-    })
-    .await;
-    assert_eq!(row["error"], json!("the service answered ok: false"));
+    let row = hold_row(&Fake::with_hold(true, true)).await;
+    assert_eq!(row["error"], json!("the service refused the call"));
 }
 
 #[tokio::test]
 async fn a_change_that_does_not_read_back_fails_the_case() {
-    let row = hold_row(&Fake {
-        applies: false,
-        ..Fake::new()
-    })
-    .await;
+    let row = hold_row(&Fake::with_hold(false, false)).await;
     assert_eq!(row["error"], json!("the hold flag did not change"));
 }
 
@@ -223,24 +403,47 @@ async fn a_rehearsal_never_passes() {
 }
 
 #[test]
-fn to_do_order_follows_the_place_number_not_the_list() {
-    let task = |id: &str, at: u64| json!({"id": id, "slot": {"at": at, "of": 2}});
-    let moved = json!({"tasks": [task("A-1", 2), task("A-2", 1)]});
-    assert_eq!(cases::above(&moved, "A-2", "A-1"), Ok(true));
-    assert_eq!(cases::above(&moved, "A-1", "A-2"), Ok(false));
+fn to_do_order_follows_overview_task_order() {
+    let task = |reference: &str| Task {
+        reference: reference.into(),
+        title: reference.into(),
+        space: SpaceId("s".into()),
+        status: Status::ToDo,
+        status_line: None,
+        progress: None,
+        needs: None,
+        chat: None,
+        updated_at: None,
+        done_at: None,
+        summary: None,
+    };
+    let ov = Overview {
+        tasks: vec![task("A-2"), task("A-1")],
+        ..Overview::default()
+    };
+    assert_eq!(cases::above_in_overview(&ov, "s", "A-2", "A-1"), Ok(true));
+    assert_eq!(cases::above_in_overview(&ov, "s", "A-1", "A-2"), Ok(false));
 }
 
 #[test]
 fn an_unrelated_card_is_never_answered() {
-    let need = |id: &str, words: &str| json!({"id": id, "chat": "p:s", "question": {"plan": words, "choices": [{"label": "Allow"}, {"label": "Deny"}]}});
-    let other = json!({"needs": [need("1", "hc read t1")]});
+    let perm = |id: &str, text: &str| Ask {
+        id: id.into(),
+        chat: ChatKey("p:s".into()),
+        task: None,
+        at: None,
+        kind: AskKind::Permission,
+        text: text.into(),
+        questions: vec![],
+    };
+    let other = vec![perm("1", "hc read t1")];
     assert_eq!(
-        cases::card_in(&other, "p:s", &["Allow", "Deny"], "probe-1"),
+        cases::find_permission_ask(&other, &ChatKey("p:s".into()), "probe-1"),
         None
     );
-    let both = json!({"needs": [need("1", "hc read t1"), need("2", "touch probe-1")]});
+    let both = vec![perm("1", "hc read t1"), perm("2", "touch probe-1")];
     assert_eq!(
-        cases::card_in(&both, "p:s", &["Allow", "Deny"], "probe-1").map(|c| c.0),
+        cases::find_permission_ask(&both, &ChatKey("p:s".into()), "probe-1"),
         Some("2".into())
     );
 }

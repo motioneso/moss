@@ -1,10 +1,13 @@
 use moss_agent_backend::contract::*;
 use moss_agent_backend::herdr::actions::{Actions, HttpActions};
-use moss_agent_backend::herdr::{snapshot, HerdrService, Token, WATCH_LIMIT};
+use moss_agent_backend::herdr::{recipe, snapshot, HerdrService, Token, WATCH_LIMIT};
 use moss_agent_backend::*;
 use serde_json::{json, Value};
+use std::io::Cursor;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 fn frames() -> Vec<String> {
     std::fs::read_to_string(concat!(
@@ -22,16 +25,68 @@ fn owner() -> OwnerId {
 }
 
 #[derive(Default)]
-struct Rec(Mutex<Vec<Value>>);
+struct Rec {
+    actions: Mutex<Vec<Value>>,
+    gets: Mutex<Vec<String>>,
+    streams: Mutex<Vec<String>>,
+}
 
 #[async_trait::async_trait]
 impl Actions for Rec {
     async fn action(&self, body: Value) -> Result<Value, BackendError> {
-        self.0.lock().unwrap().push(body);
-        Ok(json!({"ok": true}))
+        self.actions.lock().unwrap().push(body.clone());
+        match body.get("type").and_then(Value::as_str) {
+            Some("task-show") => Ok(json!({
+                "title": "Task title",
+                "prompt": "Original brief",
+                "state": "todo",
+                "held": false,
+                "notes": [{"at": 1798053063111u64, "by": "coordinator", "text": "hello"}]
+            })),
+            Some("task-add") => Ok(json!({"ok": true, "ref": "T-999"})),
+            Some("evidence") => Ok(json!({
+                "folder": "/secret/local/path",
+                "agents": [{"argv": ["claude", "--secret-flag"]}],
+                "evidence": {
+                    "summary": "All checks passed",
+                    "details": "- Verified v2 seam",
+                    "proof": {"id": "art-1", "title": "Proof"}
+                }
+            })),
+            Some("send") if body.get("hold") == Some(&json!(true)) => {
+                Ok(json!({"ok": true, "waiting": true}))
+            }
+            _ => Ok(json!({"ok": true})),
+        }
     }
+
     async fn health(&self) -> Result<Value, BackendError> {
         Ok(json!({"ok": true}))
+    }
+
+    async fn get_json(&self, path: &str) -> Result<Value, BackendError> {
+        self.gets.lock().unwrap().push(path.to_string());
+        Ok(json!({
+            "recipe": 1,
+            "blocks": [
+                {"id": "b1", "type": "heading", "text": "Proof", "level": 1},
+                {"id": "b2", "type": "image", "src": "shot.png", "caption": "After"},
+                {"type": "future-widget", "x": 1}
+            ]
+        }))
+    }
+
+    async fn get_stream(&self, path: &str) -> Result<ByteStream, BackendError> {
+        self.streams.lock().unwrap().push(path.to_string());
+        if path.contains("bad.svg") {
+            Ok(Box::pin(Cursor::new(
+                b"<svg xmlns='http://www.w3.org/2000/svg'></svg>".to_vec(),
+            )))
+        } else {
+            Ok(Box::pin(Cursor::new(
+                b"\x89PNG\r\n\x1a\nrecorded-png-bytes".to_vec(),
+            )))
+        }
     }
 }
 
@@ -41,6 +96,105 @@ fn service() -> (HerdrService, Arc<Rec>) {
         HerdrService::from_frames(owner(), PathBuf::from("/home/test"), &frames(), rec.clone()),
         rec,
     )
+}
+
+fn v2_frames() -> Vec<String> {
+    let mut raw = frames();
+    let snap_line = raw
+        .iter_mut()
+        .find(|l| l.contains(r#""type": "snapshot""#))
+        .unwrap();
+    let mut v: Value = serde_json::from_str(snap_line).unwrap();
+    v["snapshot"]["places"][0]["mode"] = json!("autopilot");
+    v["snapshot"]["places"][0]["status"] = json!("work");
+    v["snapshot"]["artifacts"][0]["v"] = json!(2);
+    v["snapshot"]["artifacts"][1]["v"] = json!(3);
+    v["snapshot"]["artifacts"][1]["machine"] = json!("machine-b");
+    v["snapshot"]["needs"] = json!([
+        {
+            "id": "attention",
+            "chat": "T-900/worker",
+            "place": "space-1",
+            "task": "T-900",
+            "at": 1797644757898u64,
+            "text": "Waiting in terminal"
+        },
+        {
+            "id": "ask-perm",
+            "chat": "p:space-1",
+            "place": "space-1",
+            "at": 1797644757899u64,
+            "question": {
+                "id": "ask-perm",
+                "title": "Run command",
+                "kind": "Question",
+                "to": "p:space-1",
+                "plan": "```text\ntouch probe-1\n```",
+                "choices": [{"label": "Allow"}, {"label": "Deny"}]
+            }
+        },
+        {
+            "id": "ask-q1",
+            "chat": "p:space-1",
+            "place": "space-1",
+            "at": 1797644757900u64,
+            "question": {
+                "id": "ask-q1",
+                "title": "Which colour?",
+                "kind": "Question",
+                "to": "p:space-1",
+                "other": true,
+                "choices": [{"label": "Red"}, {"label": "Blue"}]
+            }
+        },
+        {
+            "id": "ask-q2",
+            "chat": "p:space-1",
+            "place": "space-1",
+            "at": 1797644757901u64,
+            "question": {
+                "id": "ask-q2",
+                "title": "2 questions",
+                "kind": "Question",
+                "to": "p:space-1",
+                "other": true,
+                "choices": [],
+                "parts": [
+                    {"title": "Pick one", "choices": [{"label": "Alpha"}, {"label": "Beta"}]},
+                    {"title": "Any note?", "choices": [{"label": "None"}]}
+                ]
+            }
+        },
+        {
+            "id": "ask-plan",
+            "chat": "p:space-1",
+            "place": "space-1",
+            "at": 1797644757902u64,
+            "question": {
+                "id": "ask-plan",
+                "title": "Approve plan",
+                "kind": "Plan",
+                "to": "p:space-1",
+                "plan": "1. Do step one",
+                "choices": [{"label": "Approve"}, {"label": "Keep planning"}],
+                "noteRequiredFor": 1
+            }
+        },
+        {
+            "id": "secret:t1:API_KEY",
+            "chat": "T-902/worker",
+            "place": "space-1",
+            "task": "T-902",
+            "at": 1797644757903u64,
+            "secret": {
+                "id": "secret:t1:API_KEY",
+                "name": "API_KEY",
+                "why": "Needed for deploy"
+            }
+        }
+    ]);
+    *snap_line = v.to_string();
+    raw
 }
 
 #[tokio::test]
@@ -84,6 +238,37 @@ async fn snapshot_fixture_parses_every_status() {
         .spaces
         .iter()
         .any(|s| s.folder.as_deref() == Some(std::path::Path::new("/home/test/space-1"))));
+}
+
+#[test]
+fn snapshot_parses_space_mode_status_artifact_version_machine_and_todo_order() {
+    let snap = json!({
+        "machines": [{"machine": "m1", "name": "Local", "status": "idle", "here": true}],
+        "places": [
+            {"id": "s1", "name": "S1", "machine": "m1", "mode": "autopilot", "status": "need", "where": "~/s1"},
+            {"id": "s2", "name": "S2", "machine": "m1", "mode": "regular", "status": "work", "where": "~/s2"}
+        ],
+        "tasks": [
+            {"id": "T-1", "name": "First in file", "status": "todo", "place": "s1", "slot": {"at": 2, "of": 2}},
+            {"id": "T-2", "name": "Second in file", "status": "todo", "place": "s1", "slot": {"at": 1, "of": 2}}
+        ],
+        "artifacts": [
+            {"id": "a1", "title": "Local art", "place": "s1", "at": 1700000000000u64, "by": "Claude", "v": 4},
+            {"id": "a2", "title": "Remote art", "place": "s1", "at": 1700000000000u64, "by": "Claude", "v": 2, "machine": "mac"}
+        ]
+    });
+    let ov = snapshot::parse_snapshot(&snap, std::path::Path::new("/home/test")).unwrap();
+    assert!(ov.spaces[0].autopilot);
+    assert_eq!(ov.spaces[0].status, CoordinatorStatus::NeedsYou);
+    assert!(!ov.spaces[1].autopilot);
+    assert_eq!(ov.spaces[1].status, CoordinatorStatus::Working);
+    // To do tasks ordered by slot.at (T-2 before T-1).
+    assert_eq!(ov.tasks[0].reference, "T-2");
+    assert_eq!(ov.tasks[1].reference, "T-1");
+    assert_eq!(ov.artifacts[0].version, 4);
+    assert_eq!(ov.artifacts[0].machine, None);
+    assert_eq!(ov.artifacts[1].version, 2);
+    assert_eq!(ov.artifacts[1].machine.as_deref(), Some("mac"));
 }
 
 #[test]
@@ -131,6 +316,22 @@ async fn watching_41_keys_keeps_40_and_reports_the_dropped_one() {
 }
 
 #[tokio::test]
+async fn an_open_chat_stays_watched_past_the_limit() {
+    let (svc, _) = service();
+    let ov = svc.overview(&owner()).await.unwrap();
+    let open = ov.spaces[0].coordinator.clone().unwrap();
+    svc.keep_open(&owner(), &open).await.unwrap();
+    let others: Vec<ChatKey> = (0..80).map(|i| ChatKey(format!("k{i}"))).collect();
+    svc.watch(&owner(), &others).await.unwrap();
+    for _ in 0..4 {
+        assert!(svc.watching().contains(&open.0));
+        assert_eq!(svc.watching().len(), WATCH_LIMIT);
+        assert!(svc.chat(&owner(), &open).await.is_ok());
+        svc.rotate();
+    }
+}
+
+#[tokio::test]
 async fn herdr_service_passes_the_contract_on_fixtures() {
     let (svc, rec) = service();
     let ov = svc.overview(&owner()).await.unwrap();
@@ -156,7 +357,7 @@ async fn herdr_service_passes_the_contract_on_fixtures() {
         ready_task: Some(ready.clone()),
     };
     run_contract(&svc, &script).await;
-    let sent = rec.0.lock().unwrap().clone();
+    let sent = rec.actions.lock().unwrap().clone();
     assert_eq!(
         sent[0],
         json!({"type": "send", "chat": "T-902/worker", "text": "hello"})
@@ -168,6 +369,68 @@ async fn herdr_service_passes_the_contract_on_fixtures() {
 }
 
 #[tokio::test]
+async fn herdr_service_passes_the_v2_contract_on_recorded_replies() {
+    let rec = Arc::new(Rec::default());
+    let svc = HerdrService::from_frames(
+        owner(),
+        PathBuf::from("/home/test"),
+        &v2_frames(),
+        rec.clone(),
+    );
+
+    let script = ContractV2Script {
+        owner: owner(),
+        stranger: OwnerId(uuid::Uuid::from_u128(2)),
+        local_space: SpaceId("space-1".into()),
+        remote_space: SpaceId("space-8".into()),
+        missing_space: SpaceId("no-space".into()),
+        todo_task: "T-8".into(),
+        ready_task: "T-902".into(),
+        working_chat: ChatKey("T-902/worker".into()),
+        missing_chat: ChatKey("nope".into()),
+        permission_ask: "ask-perm".into(),
+        single_question_ask: "ask-q1".into(),
+        multi_question_ask: "ask-q2".into(),
+        plan_ask: "ask-plan".into(),
+        secret_ask: "secret:t1:API_KEY".into(),
+        artifact_id: "art-1".into(),
+        artifact_version: 2,
+        image_file: "shot.png".into(),
+        svg_file: "bad.svg".into(),
+    };
+    run_contract_v2(&svc, &script).await;
+
+    // Verify wire shapes sent by the adapter.
+    let actions = rec.actions.lock().unwrap().clone();
+    assert!(actions.contains(&json!({"type": "answer", "question": "ask-perm", "choice": 1})));
+    assert!(actions.contains(&json!({"type": "answer", "question": "ask-q1", "choices": [1]})));
+    assert!(actions.contains(&json!({
+        "type": "answer",
+        "question": "ask-q2",
+        "answers": ["Alpha", "custom answer"]
+    })));
+    assert!(actions.contains(&json!({
+        "type": "answer",
+        "question": "ask-plan",
+        "choice": 1,
+        "note": "Add error tests"
+    })));
+    assert!(actions.contains(&json!({
+        "type": "artifact-say",
+        "artifact": "art-1",
+        "v": 2,
+        "text": "Looks great",
+        "target": "b1"
+    })));
+
+    // Remote artifact includes &on=<machine> in the GET path.
+    svc.artifact_get(&owner(), "art-2", 3).await.unwrap();
+    let gets = rec.gets.lock().unwrap().clone();
+    assert!(gets.contains(&"/api/artifacts/art-1/recipe?v=2".to_string()));
+    assert!(gets.contains(&"/api/artifacts/art-2/recipe?v=3&on=machine-b".to_string()));
+}
+
+#[tokio::test]
 async fn accept_refuses_a_task_that_is_not_ready() {
     let (svc, rec) = service();
     let ov = svc.overview(&owner()).await.unwrap();
@@ -176,7 +439,7 @@ async fn accept_refuses_a_task_that_is_not_ready() {
         svc.accept(&owner(), &todo.reference, None).await,
         Err(BackendError::Refused(_))
     ));
-    assert!(rec.0.lock().unwrap().is_empty());
+    assert!(rec.actions.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -193,6 +456,383 @@ async fn other_major_version_is_shown_as_wrong_version() {
         svc.overview(&owner()).await,
         Err(BackendError::WrongVersion(_))
     ));
+}
+
+/// Negative control 1: a reply cut off after the request gives Uncertain and one request on the wire.
+#[tokio::test]
+async fn control1_cutoff_reply_gives_uncertain_and_single_request() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_srv = hits.clone();
+    tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        while let Ok((mut c, _)) = l.accept().await {
+            hits_srv.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf).await;
+            // Drop immediately without sending any reply.
+            drop(c);
+        }
+    });
+    let h = HttpActions::new(port, Token::new("tok"));
+    let err = h
+        .action(json!({"type": "send", "chat": "p:s1", "text": "hi"}))
+        .await
+        .unwrap_err();
+    assert_eq!(err, BackendError::Uncertain);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // A truncated HTTP body (Content-Length unsatisfied) also yields Uncertain and 1 request.
+    let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port2 = l2.local_addr().unwrap().port();
+    let hits2 = Arc::new(AtomicUsize::new(0));
+    let hits2_srv = hits2.clone();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((mut c, _)) = l2.accept().await {
+            hits2_srv.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf).await;
+            let _ = c
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{\"ok\":")
+                .await;
+            drop(c);
+        }
+    });
+    let h2 = HttpActions::new(port2, Token::new("tok"));
+    let err2 = h2
+        .action(json!({"type": "stop", "chat": "p:s1"}))
+        .await
+        .unwrap_err();
+    assert_eq!(err2, BackendError::Uncertain);
+    assert_eq!(hits2.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn connect_failure_gives_down_and_reply_timeout_gives_uncertain() {
+    // Closed port -> failure before request is written -> Down.
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed_port = l.local_addr().unwrap().port();
+    drop(l);
+    let h_down = HttpActions::with_timeouts(
+        closed_port,
+        Token::new("tok"),
+        Duration::from_millis(200),
+        Duration::from_millis(200),
+    );
+    assert_eq!(
+        h_down.action(json!({"type": "stop"})).await.unwrap_err(),
+        BackendError::Down
+    );
+
+    // Server reads request and stalls past reply_timeout -> Uncertain and 1 request.
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_srv = hits.clone();
+    tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        if let Ok((mut c, _)) = l.accept().await {
+            hits_srv.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+    let h_slow = HttpActions::with_timeouts(
+        port,
+        Token::new("tok"),
+        Duration::from_millis(200),
+        Duration::from_millis(100),
+    );
+    assert_eq!(
+        h_slow.action(json!({"type": "stop"})).await.unwrap_err(),
+        BackendError::Uncertain
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+}
+
+/// Negative control 2: an ok:false reply with no error text gives Refused.
+#[tokio::test]
+async fn control2_ok_false_without_error_text_gives_refused() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut c, _) = l.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = c.read(&mut buf).await;
+        let body = r#"{"ok":false}"#;
+        let _ = c
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await;
+    });
+    let h = HttpActions::new(port, Token::new("tok"));
+    let err = h
+        .action(json!({"type": "stop", "chat": "p:s1"}))
+        .await
+        .unwrap_err();
+    match err {
+        BackendError::Refused(why) => assert!(!why.trim().is_empty()),
+        other => panic!("expected Refused, got {other:?}"),
+    }
+}
+
+/// Negative control 3: an answer that was not offered never reaches the service.
+#[tokio::test]
+async fn control3_unoffered_answer_never_reaches_service() {
+    let rec = Arc::new(Rec::default());
+    let svc = HerdrService::from_frames(
+        owner(),
+        PathBuf::from("/home/test"),
+        &v2_frames(),
+        rec.clone(),
+    );
+    let err = svc
+        .answer_ask(
+            &owner(),
+            "ask-q1",
+            AskAnswer::Answers(vec![QuestionAnswer::Picked(vec![5])]),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, BackendError::Refused(_)));
+    assert!(
+        rec.actions.lock().unwrap().is_empty(),
+        "unoffered choice must never reach the service"
+    );
+}
+
+/// Negative control 4: Deny sent to a question is refused before anything is sent.
+#[tokio::test]
+async fn control4_deny_sent_to_question_is_refused() {
+    let rec = Arc::new(Rec::default());
+    let svc = HerdrService::from_frames(
+        owner(),
+        PathBuf::from("/home/test"),
+        &v2_frames(),
+        rec.clone(),
+    );
+    let err = svc
+        .answer_ask(&owner(), "ask-q1", AskAnswer::Deny)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, BackendError::Refused(_)));
+    assert!(
+        rec.actions.lock().unwrap().is_empty(),
+        "Deny on a question must never reach the service"
+    );
+}
+
+/// Streaming artifact_file decodes chunked HTTP responses without buffering the full body.
+#[tokio::test]
+async fn artifact_file_streams_chunked_png_and_refuses_svg() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let png_payload = {
+        let mut p = b"\x89PNG\r\n\x1a\n".to_vec();
+        p.extend_from_slice(&vec![0x42u8; 32_768]);
+        p
+    };
+    let expected = png_payload.clone();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for _ in 0..2 {
+            let (mut c, _) = l.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let n = c.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]);
+            if req.contains("evil.svg") {
+                let body = b"<svg><script>alert(1)</script></svg>";
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\n\r\n",
+                    body.len()
+                );
+                let _ = c.write_all(head.as_bytes()).await;
+                let _ = c.write_all(body).await;
+            } else {
+                let _ = c
+                    .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                    .await;
+                for part in png_payload.chunks(5000) {
+                    let hdr = format!("{:x}\r\n", part.len());
+                    let _ = c.write_all(hdr.as_bytes()).await;
+                    let _ = c.write_all(part).await;
+                    let _ = c.write_all(b"\r\n").await;
+                }
+                let _ = c.write_all(b"0\r\n\r\n").await;
+            }
+        }
+    });
+
+    let http = Arc::new(HttpActions::new(port, Token::new("tok")));
+    let svc = HerdrService::from_frames(owner(), PathBuf::from("/home/test"), &v2_frames(), http);
+
+    let file = svc
+        .artifact_file(&owner(), "art-1", 2, "shot.png")
+        .await
+        .unwrap();
+    assert_eq!(file.image_type, ImageType::Png);
+    let got = file.read_all().await.unwrap();
+    assert_eq!(got, expected);
+
+    // SVG renamed or served with image/png header is still refused by magic-byte sniffing.
+    let err = svc
+        .artifact_file(&owner(), "art-1", 2, "evil.svg")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, BackendError::Refused(_)));
+}
+
+#[test]
+fn recipe_parser_handles_all_17_block_types_and_unknown() {
+    let raw = json!({
+        "recipe": 1,
+        "blocks": [
+            {"id": "h1", "type": "heading", "text": "Title", "level": 1},
+            {"type": "text", "md": "**bold**"},
+            {"type": "list", "items": ["a", "b"], "ordered": true},
+            {"type": "table", "columns": ["Col", {"label": "Num", "align": "right"}], "rows": [["x", 42]]},
+            {"type": "chart", "kind": "bar", "labels": ["Q1"], "series": [{"name": "S", "values": [1.5]}]},
+            {"type": "stats", "items": [{"label": "Pass", "value": 17, "note": "all"}]},
+            {"type": "image", "src": "a.png", "caption": "cap", "w": 100, "h": 50},
+            {"type": "pair", "before": {"src": "b.png"}, "after": {"src": "a.png", "caption": "after"}},
+            {"type": "code", "text": "echo hi", "lang": "sh"},
+            {"type": "callout", "tone": "warn", "title": "Note", "md": "careful"},
+            {"type": "columns", "columns": [[{"type": "text", "md": "left"}], [{"type": "divider"}]]},
+            {"type": "tabs", "tabs": [{"label": "Tab 1", "blocks": [{"type": "text", "md": "in tab"}]}]},
+            {"type": "details", "summary": "More", "blocks": [{"type": "text", "md": "hidden"}]},
+            {"type": "divider"},
+            {"type": "choice", "question": "Ship?", "options": [{"label": "Yes", "description": "now"}]},
+            {"type": "form", "title": "Feedback", "fields": [{"name": "f", "label": "F", "kind": "select", "options": ["1", "2"]}], "submit": "Send"},
+            {"type": "button", "label": "Go", "reply": "go"},
+            {"type": "chart", "kind": "radar", "labels": ["A"], "series": []},
+            {"type": "brand-new-block", "foo": "bar"}
+        ]
+    });
+    let parsed = recipe::parse_recipe(&raw).unwrap();
+    assert_eq!(parsed.version, 1);
+    assert_eq!(parsed.blocks.len(), 19);
+    assert!(matches!(
+        parsed.blocks[17].kind,
+        BlockKind::Unknown { ref block_type } if block_type == "chart"
+    ));
+    assert!(matches!(
+        parsed.blocks.last().unwrap().kind,
+        BlockKind::Unknown { ref block_type } if block_type == "brand-new-block"
+    ));
+}
+
+#[tokio::test]
+async fn plain_text_400_refusal_keeps_service_message() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut c, _) = l.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = c.read(&mut buf).await;
+        let body = "Too long to show here in full: answer it in the terminal.";
+        let _ = c
+            .write_all(
+                format!(
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await;
+    });
+    let h = HttpActions::new(port, Token::new("tok"));
+    let err = h
+        .action(json!({"type": "answer", "question": "q1", "choice": 0}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err,
+        BackendError::Refused("Too long to show here in full: answer it in the terminal.".into())
+    );
+}
+
+#[tokio::test]
+async fn artifact_file_times_out_during_sniff_and_detects_truncated_content_length() {
+    // 1. Server sends headers then stalls before body bytes -> Uncertain on reply_timeout.
+    let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port1 = l1.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        if let Ok((mut c, _)) = l1.accept().await {
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf).await;
+            let _ = c
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n")
+                .await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+    let http1 = Arc::new(HttpActions::with_timeouts(
+        port1,
+        Token::new("tok"),
+        Duration::from_millis(200),
+        Duration::from_millis(100),
+    ));
+    let svc1 = HerdrService::from_frames(owner(), PathBuf::from("/home/test"), &v2_frames(), http1);
+    assert_eq!(
+        svc1.artifact_file(&owner(), "art-1", 2, "shot.png")
+            .await
+            .unwrap_err(),
+        BackendError::Uncertain
+    );
+
+    // 2. Server declares Content-Length: 100 but closes after 16 bytes -> UnexpectedEof on stream.
+    let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port2 = l2.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        if let Ok((mut c, _)) = l2.accept().await {
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf).await;
+            let _ = c
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n\x89PNG\r\n\x1a\n12345678",
+                )
+                .await;
+            drop(c);
+        }
+    });
+    let http2 = Arc::new(HttpActions::new(port2, Token::new("tok")));
+    let svc2 = HerdrService::from_frames(owner(), PathBuf::from("/home/test"), &v2_frames(), http2);
+    let file = svc2
+        .artifact_file(&owner(), "art-1", 2, "shot.png")
+        .await
+        .unwrap();
+    assert_eq!(file.image_type, ImageType::Png);
+    let err = file.read_all().await.unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
+}
+
+#[test]
+fn waiting_message_in_chat_frame_parses_as_unsettled() {
+    let raw = json!({
+        "key": "p:space-1",
+        "cli": "claude",
+        "working": false,
+        "finished": false,
+        "messages": [
+            {"id": "m1", "who": "agent", "text": "Done."},
+            {"id": "m2", "who": "you", "text": "Queued follow-up", "waiting": true}
+        ]
+    });
+    let parsed = moss_agent_backend::herdr::chat::parse_chat(&raw).unwrap();
+    assert!(parsed.messages[0].settled);
+    assert!(!parsed.messages[1].settled);
 }
 
 const SECRET: &str = "tok-SECRET-0123456789";
@@ -223,7 +863,7 @@ async fn token_never_shows_in_debug_or_errors() {
             )
             .await;
     });
-    let h = HttpActions { port, token: t };
+    let h = HttpActions::new(port, t);
     assert!(!format!("{h:?}").contains(SECRET));
     let err = h.action(json!({"type": "send"})).await.unwrap_err();
     assert!(!format!("{err:?} {err}").contains(SECRET));

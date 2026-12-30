@@ -1,14 +1,14 @@
-//! The real service: its socket for snapshot and chats, its HTTP calls for the rest.
+//! The real service: every action and read goes through `HerdrService` (the v2 `AgentBackend`
+//! seam). Plain `/api/health` and CLI tools are used only for the Phase 0 preconditions.
 
 use super::{Svc, Window};
 use async_trait::async_trait;
 use moss_agent_backend::herdr::actions::{Actions, HttpActions};
-use moss_agent_backend::herdr::snapshot::absolute_folder;
 use moss_agent_backend::herdr::{HerdrConfig, HerdrService, Token};
-use moss_agent_backend::{AgentBackend, BackendError, ChatKey};
+use moss_agent_backend::{AgentBackend, BackendError, Chat, ChatKey, OwnerId};
 use serde_json::Value;
 use std::any::Any;
-use std::path::PathBuf;
+use std::path::Path;
 use std::time::Duration;
 
 const CALL_LIMIT: Duration = Duration::from_secs(90);
@@ -24,26 +24,18 @@ impl Live {
         let token = tokio::fs::read_to_string(&cfg.token_file)
             .await
             .map_err(|_| BackendError::Refused("the service token file cannot be read".into()))?;
-        let http = HttpActions {
-            port: cfg.port,
-            token: Token::new(token.trim()),
-        };
+        let http = HttpActions::new(cfg.port, Token::new(token.trim()));
         let service = HerdrService::connect(cfg, super::super::owner()).await?;
         Ok(Live { service, http })
     }
 }
 
 /// A connection with `key`'s chat open. The chat stays watched until it is dropped.
-async fn watching(key: &str) -> Result<HerdrService, ()> {
-    let cfg = HerdrConfig::from_herdr_defaults().map_err(drop)?;
-    let service = HerdrService::connect(cfg, super::super::owner())
-        .await
-        .map_err(drop)?;
-    service
-        .chat(&super::super::owner(), &ChatKey(key.to_string()))
-        .await
-        .map_err(drop)?;
-    Ok(service)
+async fn watching(key: &ChatKey) -> Result<(HerdrService, Chat), BackendError> {
+    let cfg = HerdrConfig::from_herdr_defaults()?;
+    let service = HerdrService::connect(cfg, super::super::owner()).await?;
+    let chat = service.chat(&super::super::owner(), key).await?;
+    Ok((service, chat))
 }
 
 /// The JSON one of the person's own command-line tools prints.
@@ -92,11 +84,18 @@ fn window_from(code: Option<i32>, stderr: &str) -> Window {
 
 #[async_trait]
 impl Svc for Live {
-    async fn action(&self, body: Value) -> Result<Value, ()> {
-        tokio::time::timeout(CALL_LIMIT, self.http.action(body))
-            .await
-            .map_err(drop)?
-            .map_err(drop)
+    fn backend(&self) -> &dyn AgentBackend {
+        &self.service
+    }
+
+    fn owner(&self) -> OwnerId {
+        super::super::owner()
+    }
+
+    /// A new connection each time. A long-lived watch can keep saying "working" after the agent stopped.
+    async fn fresh_chat(&self, key: &ChatKey) -> Result<Chat, BackendError> {
+        let (_svc, chat) = watching(key).await?;
+        Ok(chat)
     }
 
     async fn health(&self) -> Result<Value, ()> {
@@ -106,18 +105,7 @@ impl Svc for Live {
             .map_err(drop)
     }
 
-    async fn snapshot(&self) -> Result<Value, ()> {
-        self.service.raw_snapshot().ok_or(())
-    }
-
-    /// A new connection each time. A long-lived watch can keep saying "working" after the agent stopped.
-    async fn chat(&self, key: &str) -> Result<Value, ()> {
-        watching(key).await?.raw_chat(key).ok_or(())
-    }
-
-    async fn kept_in(&self, artifact: &str, folder: &str) -> Result<bool, ()> {
-        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or(())?;
-        let folder = absolute_folder(folder, &home).ok_or(())?;
+    async fn kept_in(&self, artifact: &str, folder: &Path) -> Result<bool, ()> {
         let folder = folder.to_str().ok_or(())?;
         let shown = tool("herdr-artifact", &["show", artifact, "--json"]).await?;
         let tasks = tool("herdr-task", &["list", "--json", "--folder", folder]).await?;
@@ -125,14 +113,8 @@ impl Svc for Live {
     }
 
     async fn watch(&self, key: &str) -> Result<Box<dyn Any + Send>, ()> {
-        Ok(Box::new(watching(key).await?))
-    }
-
-    async fn get(&self, path: &str) -> Result<(u16, Vec<u8>), ()> {
-        tokio::time::timeout(CALL_LIMIT, self.http.get(path))
-            .await
-            .map_err(drop)?
-            .map_err(drop)
+        let (svc, _) = watching(&ChatKey(key.to_string())).await.map_err(drop)?;
+        Ok(Box::new(svc))
     }
 
     async fn window(&self) -> Window {
