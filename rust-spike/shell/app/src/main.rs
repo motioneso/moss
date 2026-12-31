@@ -120,6 +120,7 @@ mod runner_data;
 mod runner_relay;
 mod settings_limit;
 mod source_pack;
+mod trial;
 mod updates;
 mod yolo_routes;
 
@@ -494,6 +495,419 @@ fn installed_consumer(folder: &Path) -> std::io::Result<std::fs::File> {
     Ok(guard)
 }
 
+/// Everything a start builds before it serves.
+struct Assembled {
+    listening: tls::Listening,
+    acceptor: tls::TlsAcceptor,
+    app: Router,
+    running: Option<instance::Running>,
+    modules: modules::Slot,
+    loader: Option<tokio::task::JoinHandle<()>>,
+    platform: Arc<safety_core::http::Platform>,
+}
+
+/// Builds the server. An updater's trial passes its own settings, which point at the fenced
+/// copy, and gets the same app with nothing running in the background.
+async fn assemble(
+    args: &Args,
+    modules_path: Option<PathBuf>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    trial_config: Option<Config>,
+) -> Result<Assembled, String> {
+    let trying = trial_config.is_some();
+    let mut config = match trial_config {
+        Some(config) => config,
+        None => Config::read(&args.network)?,
+    };
+    let folder = args
+        .instance
+        .clone()
+        .or_else(|| args.network.parent().map(Path::to_path_buf))
+        .ok_or("The network file needs a folder")?;
+    if !trying {
+        portability::update_fence::check(&folder).map_err(|e| e.to_string())?;
+        safety_core::diag::init(&folder);
+        safety_core::diag::step("server", "starting");
+    }
+    let firewall = firewall::Firewall::new(
+        &folder,
+        std::env::current_exe().map_err(|_| "Cannot find the server program")?,
+    );
+    // Saved sharing reopens the network only when the live rule still carries Moss's
+    // marker for the current port. That check runs against the real rule, with no
+    // stand-in shortcut, and the record is kept when it fails.
+    // No prompt at startup. Keep the saved intent and rule token; the local app offers
+    // Resume when verifying the live marker needs authorization or cannot succeed.
+    if !trying {
+        config.sharing = firewall
+            .startup(config.sharing, config.listen.port())
+            .map_err(|_| "Cannot record the sharing startup state")?;
+    }
+    if let Ok(raw) = moss_network::config::private_read(&config.credentials) {
+        if !moss_network::config::is_bundle(&raw) {
+            eprintln!("moss-server: this instance still keeps its keys in a plain file. Run moss-server migrate-keys --instance <folder> to move them into the key store.");
+        }
+    }
+    let platform = match trial::data_copy() {
+        Some(copy) => config.platform_at(|address| copy.url(address)).await?,
+        None => config.platform().await?,
+    };
+    // Module settings no longer hold their secrets after key custody.
+    if let Ok(secrets) = config.module_secrets() {
+        modules::set_module_secrets(modules::ModuleSecrets {
+            connector_key: secrets.connector_key,
+            ai_key: secrets.ai_key,
+            ai_key_id: secrets.ai_key_id,
+            ai_keys_retired: secrets.ai_keys_retired,
+            connector_key_id: secrets.connector_key_id,
+            connector_keys_retired: secrets.connector_keys_retired,
+            producer_url: secrets.producer_url,
+            migrations_url: secrets.migrations_url,
+            worker_url: secrets.worker_url,
+            embeddings_api_key: secrets.embeddings_api_key,
+        });
+    }
+    let acceptor = tls::acceptor(&config.certificate, &config.private_key)?;
+    // Sharing off binds loopback only. The switch rebinds when the owner changes it.
+    let listen = if trying {
+        std::net::SocketAddr::from(([127, 0, 0, 1], 0))
+    } else {
+        config.listen
+    };
+    let (listening, switch) = tls::Listening::bind(listen, config.sharing).await?;
+    let listening = if config.redirect_plain_http {
+        listening.redirect_plain_http(config.origins.clone())
+    } else {
+        listening
+    };
+    let port = listening.port();
+    let running = match &args.instance {
+        Some(folder) if !trying => Some(running_record(folder, &config, port)?),
+        _ => None,
+    };
+    let control = (!trying).then_some(moss_network::sharing::Control {
+        switch,
+        firewall,
+        port,
+    });
+    let local_origin = config
+        .origins
+        .iter()
+        .map(|s| s.trim_end_matches('/'))
+        .find(|s| {
+            s.starts_with("https://localhost:")
+                || s.starts_with("https://127.0.0.1:")
+                || s.starts_with("https://[::1]:")
+        })
+        .or_else(|| config.origins.first().map(|s| s.trim_end_matches('/')))
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("https://localhost:{port}"));
+    let local_authority = local_origin.trim_start_matches("https://").to_owned();
+    let network = Network::with_control(platform.clone(), config, args.network.clone(), control)?;
+    // The registry and file-import paths do not run install-module. Prepare the core
+    // device lookup before loading modules or accepting a pairing request.
+    if !trying
+        && companion_startup::prepare(
+            &platform.auth,
+            modules_path.as_deref(),
+            args.instance.as_deref(),
+        )
+        .await
+        .is_err()
+    {
+        eprintln!("moss-server: device lookup is unavailable; linking stays disabled until module installation or a successful restart");
+    }
+    if !trying {
+        activity_settings::note_version(&platform.app, args.instance.as_deref(), instance::VERSION)
+            .await;
+    }
+    let agents_backend = agents_backend::AgentBackendHolder::herdr();
+    if !trying {
+        agents_backend
+            .connect_on_startup(platform.app.clone(), stop.clone())
+            .await;
+    }
+    // The host opens in the background, last: errors above must not drop its runtimes on
+    // this executor, and a module installed later is picked up without a restart.
+    let modules: modules::Slot = Arc::new(Mutex::new(None));
+    let loader = modules_path.clone().filter(|_| !trying).map(|path| {
+        let (slot, database, agents_backend, stop) = (
+            modules.clone(),
+            platform.app.clone(),
+            agents_backend.clone(),
+            stop.clone(),
+        );
+        let instance = args.instance.clone();
+        tokio::task::spawn_blocking(move || {
+            modules::load_when_ready(slot, path, database, agents_backend, stop, instance)
+        })
+    });
+    let admin = args
+        .instance
+        .clone()
+        .map(|folder| Arc::new(module_admin::Admin::new(platform.clone(), folder)));
+    let startup_catalog = Arc::new(std::sync::RwLock::new(
+        route_catalog_shell::build_shipping_catalog()?,
+    ));
+    let shipped_source = source_pack::SourcePack::open_default().map(Arc::new);
+    let front_door_slot = Arc::new(std::sync::OnceLock::new());
+    let app_action_caller = app_actions::AppActionCaller {
+        catalog: startup_catalog,
+        source_pack: shipped_source,
+        front_door: front_door_slot.clone(),
+        local_origin,
+        local_authority,
+        platform: platform.clone(),
+        modules: modules.clone(),
+    };
+    let attachments = chat_attachment_setup::open(modules_path.as_deref(), platform.clone());
+    let data = Arc::new(Accounts {
+        attachments,
+        platform: platform.clone(),
+        agents: agents_backend,
+        app_actions: app_action_caller,
+        can_install_modules: args.instance.is_some(),
+        module_admin: admin.clone(),
+        runner: args.runner.clone(),
+        modules: modules.clone(),
+        data: Mutex::new(HashMap::new()),
+    });
+    companion::register_revoker(&data);
+    let private = router(data.clone(), args.web.clone());
+    let private = match &modules_path {
+        Some(_) => private.merge(modules::routes(modules.clone(), args.web.clone())),
+        None => private,
+    };
+    let ai_cipher = modules_path
+        .as_deref()
+        .and_then(|p| modules::read_settings(p).ok())
+        .and_then(|settings| settings.ai_key)
+        .and_then(|key| safety_core::secret::SecretCipher::ai(&modules::ai_keyring_env(&key)).ok());
+    let private = private.merge(ai_settings::routes(ai_settings::Settings {
+        database: platform.app.clone(),
+        cipher: ai_cipher.map(Arc::new),
+        runner: data.runner.clone(),
+    }));
+    let private = private.merge(yolo_routes::routes(platform.app.clone()));
+    let private = private.merge(profile_settings::routes(platform.clone()));
+    let private = private.merge(activity_settings::routes(platform.clone()));
+    let private = private.merge(assistant_settings::routes(platform.app.clone()));
+    let private = private.merge(safety_core::admin::routes().with_state(platform.clone()));
+    let private = private.merge(admin_devices::routes(platform.clone()));
+    // Embedding settings are served by the host itself, so the credential never reaches a
+    // module's guest code.
+    let private = match modules_path
+        .as_deref()
+        .and_then(|path| modules::read_settings(path).ok())
+    {
+        Some(settings) => match module_embedding::EmbeddingConfig::new(
+            platform.app.clone(),
+            &settings.connector_key,
+            &settings.data,
+            settings.embeddings.is_some(),
+        ) {
+            Ok(embedding) => private.merge(module_embedding::routes(Arc::new(embedding))),
+            Err(_) => private,
+        },
+        None => private,
+    };
+    let private = private.merge(digest_mail::routes(Arc::new(digest_mail::Routes {
+        database: platform.app.clone(),
+        modules: modules.clone(),
+        queue: &HOST_JOBS,
+    })));
+    let private = private.merge(heartbeat_routes::routes(Arc::new(
+        heartbeat_routes::Routes {
+            database: platform.app.clone(),
+        },
+    )));
+    let private = private.merge(ask_first_routes::routes(Arc::new(
+        ask_first_routes::Routes {
+            modules: modules.clone(),
+            database: platform.app.clone(),
+        },
+    )));
+    let private = private.merge(proactive_feedback::routes(Arc::new(
+        proactive_feedback::Feedback::new(
+            platform.app.clone(),
+            Arc::new(proactive_scan::QueueSink(&HOST_JOBS)),
+            &HOST_JOBS,
+        ),
+    )));
+
+    let private = match modules_path
+        .as_deref()
+        .filter(|_| !trying)
+        .and_then(|path| modules::read_settings(path).ok())
+    {
+        Some(settings) => {
+            let wiring = integrations::Wiring {
+                producer_url: settings.producer_url.clone(),
+                worker_url: settings.worker_url.clone(),
+                model: None,
+            };
+            let ai_env = settings.ai_key.as_deref().map(modules::ai_keyring_env);
+            let vaults_dir = settings.data.join("vault").join("private");
+            let export = moss_host_jobs::export::ExportEnv {
+                auth: platform.auth.clone(),
+                vaults_dir: vaults_dir.clone(),
+            };
+            let model = modules::job_model(platform.app.clone(), &settings)
+                .ok()
+                .flatten();
+            let wiring = integrations::Wiring {
+                model: model.clone(),
+                ..wiring
+            };
+            if let Some(model) = &model {
+                let _ = SUMMARY_MODEL.set(model.clone());
+            }
+            let release = moss_host_jobs::upgrade_jobs::FeedRelease::installed()
+                .map(|r| Arc::new(r) as Arc<dyn moss_host_jobs::upgrade_jobs::ReleasePort>);
+            type Provider = Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>;
+            let proactive: moss_host_jobs::proactive_scan::Providers = [
+                (
+                    "tasks".to_owned(),
+                    Arc::new(proactive_scan::TasksSignals {
+                        modules: modules.clone(),
+                    }) as Provider,
+                ),
+                (
+                    "calendar".to_owned(),
+                    Arc::new(proactive_sources::CalendarSignals {
+                        modules: modules.clone(),
+                    }) as Provider,
+                ),
+                (
+                    "notes".to_owned(),
+                    Arc::new(proactive_sources::NotesSignals {
+                        modules: modules.clone(),
+                    }) as Provider,
+                ),
+                (
+                    "email".to_owned(),
+                    Arc::new(proactive_sources::EmailSignals {
+                        modules: modules.clone(),
+                    }) as Provider,
+                ),
+            ]
+            .into();
+            let archive = Arc::new(chat_archive::NotesArchive {
+                modules: modules.clone(),
+            }) as moss_host_jobs::archive_job::Port;
+            let _ = chat_voice::RUNTIME.set(tokio::runtime::Handle::current());
+            let runner_turns = Arc::new(chat_voice::RunnerTurns {
+                accounts: data.clone(),
+            });
+            moss_host_jobs::chat_background_jobs::set_queued_turn_port(runner_turns.clone());
+            let voice = runner_turns as moss_host_jobs::voice_request::Port;
+            let reads = Arc::new(heartbeat_reads::ModuleReads {
+                modules: modules.clone(),
+            }) as moss_host_jobs::source_read::Reader;
+            let digest = Arc::new(digest_mail::ConnectorsDigest {
+                modules: modules.clone(),
+            }) as moss_host_jobs::digest_job::Port;
+            let (memory_hook, memory_hook_queue) =
+                moss_host_jobs::agents_embed::AgentMemoryHook::deferred(platform.app.clone());
+            moss_host_jobs::agents_keep::set_agents_env(moss_host_jobs::agents_keep::AgentsEnv {
+                backend: Arc::new(data.agents.clone()),
+                vaults_dir: Some(vaults_dir.clone()),
+                on_stored: Some(Arc::new(memory_hook)),
+            });
+            let mut private = private;
+            let started = moss_host_jobs::start(
+                &settings.producer_url,
+                &settings.worker_url,
+                stop.clone(),
+                ai_env,
+                Some(export),
+                model,
+                release,
+                proactive,
+                Some(archive),
+                Some(voice),
+                Some(reads),
+                Some(digest),
+            )
+            .await;
+            if let Err(why) = &started {
+                eprintln!("moss-server: host jobs did not start: {why}");
+            }
+            if let Ok(queue) = started {
+                let _ = memory_hook_queue.set(queue.clone());
+                data.agents
+                    .start_chat_keeper(platform.app.clone(), queue.clone(), stop.clone());
+                private = private.merge(data_export::routes(Arc::new(data_export::Exports {
+                    app: platform.app.clone(),
+                    queue: queue.clone(),
+                    vaults_dir,
+                })));
+                let _ = HOST_JOBS.set(queue);
+            }
+            match integrations::routes(platform.app.clone(), wiring, stop.clone()).await {
+                Ok(routes) => private.merge(routes),
+                Err(_) => private,
+            }
+        }
+        None => private,
+    };
+    let private = match admin {
+        Some(admin) => {
+            if !trying {
+                module_refresh::start(admin.clone(), modules.clone(), stop.clone());
+                backups::schedule(admin.clone(), stop.clone());
+            }
+            let private = private.merge(backups::routes(admin.clone()));
+            let private = private.merge(updates::routes(Arc::new(updates::Server::new(
+                admin.clone(),
+                args.runner.clone(),
+            ))));
+            private.merge(module_admin::routes(admin))
+        }
+        None => private,
+    };
+    let private = private.layer(Extension(modules.clone()));
+    let app = web::router(network, private, args.web.clone());
+    let fence_folder = folder.clone();
+    let app = if trying {
+        app
+    } else {
+        app.layer(axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let folder = fence_folder.clone();
+                async move {
+                    if let Err(refused) = portability::update_fence::check(&folder) {
+                        let message = refused.to_string();
+                        let code = if message.starts_with("app_import_rolled_back") {
+                            "app_import_rolled_back"
+                        } else {
+                            "app_update_in_progress"
+                        };
+                        return (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            Json(serde_json::json!({
+                                "error": code, "message": message
+                            })),
+                        )
+                            .into_response();
+                    }
+                    next.run(request).await
+                }
+            },
+        ))
+    };
+    let _ = front_door_slot.set(app.clone());
+    Ok(Assembled {
+        listening,
+        acceptor,
+        app,
+        running,
+        modules,
+        loader,
+        platform,
+    })
+}
+
 fn main() {
     if moss_chat_attachments::worker_main() {
         return;
@@ -501,6 +915,13 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("update-fence-protocol") {
         println!("{}", portability::update_fence::PROTOCOL);
         return;
+    }
+    // The updater's trial runs on a fenced copy, which the consumer guard below refuses.
+    if std::env::args().nth(1).as_deref() == Some("trial") {
+        // Leaving here skips the runtime teardown, which the trial has no use for.
+        std::process::exit(trial::command(
+            &std::env::args().skip(2).collect::<Vec<_>>(),
+        ));
     }
     // Includes lifecycle/installer children and the legacy positional package form.
     // Keep the shared guard through all of main, including child result-file writes.
@@ -626,288 +1047,16 @@ fn main() {
             .map(|folder| folder.join("modules.json"))
             .filter(|path| path.is_file())
     });
-    let prepared = runtime.block_on(async {
-        let mut config = Config::read(&args.network)?;
-        let folder = args
-            .instance
-            .clone()
-            .or_else(|| args.network.parent().map(Path::to_path_buf))
-            .ok_or("The network file needs a folder")?;
-        portability::update_fence::check(&folder).map_err(|e| e.to_string())?;
-        safety_core::diag::init(&folder);
-        safety_core::diag::step("server", "starting");
-        let firewall = firewall::Firewall::new(
-            &folder,
-            std::env::current_exe().map_err(|_| "Cannot find the server program")?,
-        );
-        // Saved sharing reopens the network only when the live rule still carries Moss's
-        // marker for the current port. That check runs against the real rule, with no
-        // stand-in shortcut, and the record is kept when it fails.
-        // No prompt at startup. Keep the saved intent and rule token; the local app offers
-        // Resume when verifying the live marker needs authorization or cannot succeed.
-        config.sharing = firewall.startup(config.sharing, config.listen.port())
-            .map_err(|_| "Cannot record the sharing startup state")?;
-        if let Ok(raw) = moss_network::config::private_read(&config.credentials) {
-            if !moss_network::config::is_bundle(&raw) {
-                eprintln!("moss-server: this instance still keeps its keys in a plain file. Run moss-server migrate-keys --instance <folder> to move them into the key store.");
-            }
-        }
-        let platform = config.platform().await?;
-        // Module settings no longer hold their secrets after key custody.
-        if let Ok(secrets) = config.module_secrets() {
-            modules::set_module_secrets(modules::ModuleSecrets {
-                connector_key: secrets.connector_key,
-                ai_key: secrets.ai_key,
-                ai_key_id: secrets.ai_key_id,
-                ai_keys_retired: secrets.ai_keys_retired,
-                connector_key_id: secrets.connector_key_id,
-                connector_keys_retired: secrets.connector_keys_retired,
-                producer_url: secrets.producer_url,
-                migrations_url: secrets.migrations_url,
-                worker_url: secrets.worker_url,
-                embeddings_api_key: secrets.embeddings_api_key,
-            });
-        }
-        let acceptor = tls::acceptor(&config.certificate, &config.private_key)?;
-        // Sharing off binds loopback only. The switch rebinds when the owner changes it.
-        let (listening, switch) = tls::Listening::bind(config.listen, config.sharing).await?;
-        let listening = if config.redirect_plain_http {
-            listening.redirect_plain_http(config.origins.clone())
-        } else {
-            listening
-        };
-        let port = listening.port();
-        let running = match &args.instance {
-            Some(folder) => Some(running_record(folder, &config, port)?),
-            None => None,
-        };
-        let control = moss_network::sharing::Control {
-            switch,
-            firewall,
-            port,
-        };
-        let local_origin = config
-            .origins
-            .iter()
-            .map(|s| s.trim_end_matches('/'))
-            .find(|s| {
-                s.starts_with("https://localhost:")
-                    || s.starts_with("https://127.0.0.1:")
-                    || s.starts_with("https://[::1]:")
-            })
-            .or_else(|| config.origins.first().map(|s| s.trim_end_matches('/')))
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("https://localhost:{port}"));
-        let local_authority = local_origin.trim_start_matches("https://").to_owned();
-        let network = Network::with_control(platform.clone(), config, args.network, Some(control))?;
-        // The registry and file-import paths do not run install-module. Prepare the core
-        // device lookup before loading modules or accepting a pairing request.
-        if companion_startup::prepare(&platform.auth, modules_path.as_deref(), args.instance.as_deref())
-            .await.is_err() {
-            eprintln!("moss-server: device lookup is unavailable; linking stays disabled until module installation or a successful restart");
-        }
-        activity_settings::note_version(&platform.app, args.instance.as_deref(), instance::VERSION)
-            .await;
-        let agents_backend = agents_backend::AgentBackendHolder::herdr();
-        agents_backend
-            .connect_on_startup(platform.app.clone(), stop.clone())
-            .await;
-        // The host opens in the background, last: errors above must not drop its runtimes on
-        // this executor, and a module installed later is picked up without a restart.
-        let modules: modules::Slot = Arc::new(Mutex::new(None));
-        let loader = modules_path.clone().map(|path| {
-            let (slot, database, agents_backend, stop) = (
-                modules.clone(),
-                platform.app.clone(),
-                agents_backend.clone(),
-                stop.clone(),
-            );
-            let instance = args.instance.clone();
-            tokio::task::spawn_blocking(move || {
-                modules::load_when_ready(slot, path, database, agents_backend, stop, instance)
-            })
-        });
-        let admin = args
-            .instance
-            .clone()
-            .map(|folder| Arc::new(module_admin::Admin::new(platform.clone(), folder)));
-        let startup_catalog = Arc::new(std::sync::RwLock::new(
-            route_catalog_shell::build_shipping_catalog()?,
-        ));
-        let shipped_source = source_pack::SourcePack::open_default().map(Arc::new);
-        let front_door_slot = Arc::new(std::sync::OnceLock::new());
-        let app_action_caller = app_actions::AppActionCaller {
-            catalog: startup_catalog,
-            source_pack: shipped_source,
-            front_door: front_door_slot.clone(),
-            local_origin,
-            local_authority,
-            platform: platform.clone(),
-            modules: modules.clone(),
-        };
-        let attachments =
-            chat_attachment_setup::open(modules_path.as_deref(), platform.clone());
-        let data = Arc::new(Accounts {
-            attachments,
-            platform: platform.clone(),
-            agents: agents_backend,
-            app_actions: app_action_caller,
-            can_install_modules: args.instance.is_some(),
-            module_admin: admin.clone(),
-            runner: args.runner.clone(),
-            modules: modules.clone(),
-            data: Mutex::new(HashMap::new()),
-        });
-        companion::register_revoker(&data);
-        let private = router(data.clone(), args.web.clone());
-        let private = match &loader {
-            Some(_) => private.merge(modules::routes(modules.clone(), args.web.clone())),
-            None => private,
-        };
-        let ai_cipher = modules_path.as_deref()
-            .and_then(|p| modules::read_settings(p).ok())
-            .and_then(|settings| settings.ai_key)
-            .and_then(|key| safety_core::secret::SecretCipher::ai(&modules::ai_keyring_env(&key)).ok());
-        let private = private.merge(ai_settings::routes(ai_settings::Settings {
-            database: platform.app.clone(), cipher: ai_cipher.map(Arc::new), runner: data.runner.clone(),
-        }));
-        let private = private.merge(yolo_routes::routes(platform.app.clone()));
-        let private = private.merge(profile_settings::routes(platform.clone()));
-        let private = private.merge(activity_settings::routes(platform.clone()));
-        let private = private.merge(assistant_settings::routes(platform.app.clone()));
-        let private = private.merge(safety_core::admin::routes().with_state(platform.clone()));
-        let private = private.merge(admin_devices::routes(platform.clone()));
-        // Embedding settings are served by the host itself, so the credential never reaches a
-        // module's guest code.
-        let private = match modules_path
-            .as_deref()
-            .and_then(|path| modules::read_settings(path).ok())
-        {
-            Some(settings) => match module_embedding::EmbeddingConfig::new(
-                platform.app.clone(),
-                &settings.connector_key,
-                &settings.data,
-                settings.embeddings.is_some(),
-            ) {
-                Ok(embedding) => private.merge(module_embedding::routes(Arc::new(embedding))),
-                Err(_) => private,
-            },
-            None => private,
-        };
-        let private = private.merge(digest_mail::routes(Arc::new(digest_mail::Routes {
-            database: platform.app.clone(),
-            modules: modules.clone(),
-            queue: &HOST_JOBS,
-        })));
-        let private = private.merge(heartbeat_routes::routes(Arc::new(heartbeat_routes::Routes {
-            database: platform.app.clone(),
-        })));
-        let private = private.merge(ask_first_routes::routes(Arc::new(ask_first_routes::Routes {
-            modules: modules.clone(),
-            database: platform.app.clone(),
-        })));
-        let private = private.merge(proactive_feedback::routes(Arc::new(
-            proactive_feedback::Feedback::new(platform.app.clone(), Arc::new(proactive_scan::QueueSink(&HOST_JOBS)), &HOST_JOBS),
-        )));
-
-        let private = match modules_path
-            .as_deref()
-            .and_then(|path| modules::read_settings(path).ok())
-        {
-            Some(settings) => {
-                let wiring = integrations::Wiring {
-                    producer_url: settings.producer_url.clone(),
-                    worker_url: settings.worker_url.clone(),
-                    model: None,
-                };
-                let ai_env = settings.ai_key.as_deref().map(modules::ai_keyring_env);
-                let vaults_dir = settings.data.join("vault").join("private");
-                let export = moss_host_jobs::export::ExportEnv { auth: platform.auth.clone(), vaults_dir: vaults_dir.clone() };
-                let model = modules::job_model(platform.app.clone(), &settings).ok().flatten();
-                let wiring = integrations::Wiring { model: model.clone(), ..wiring };
-                if let Some(model) = &model {
-                    let _ = SUMMARY_MODEL.set(model.clone());
-                }
-                let release = moss_host_jobs::upgrade_jobs::FeedRelease::installed()
-                    .map(|r| Arc::new(r) as Arc<dyn moss_host_jobs::upgrade_jobs::ReleasePort>);
-                type Provider = Arc<dyn moss_host_jobs::proactive_scan::SignalProvider>;
-                let proactive: moss_host_jobs::proactive_scan::Providers = [
-                    ("tasks".to_owned(), Arc::new(proactive_scan::TasksSignals { modules: modules.clone() }) as Provider),
-                    ("calendar".to_owned(), Arc::new(proactive_sources::CalendarSignals { modules: modules.clone() }) as Provider),
-                    ("notes".to_owned(), Arc::new(proactive_sources::NotesSignals { modules: modules.clone() }) as Provider),
-                    ("email".to_owned(), Arc::new(proactive_sources::EmailSignals { modules: modules.clone() }) as Provider),
-                ]
-                .into();
-                let archive = Arc::new(chat_archive::NotesArchive { modules: modules.clone() }) as moss_host_jobs::archive_job::Port;
-                let _ = chat_voice::RUNTIME.set(tokio::runtime::Handle::current());
-                let runner_turns = Arc::new(chat_voice::RunnerTurns { accounts: data.clone() });
-                moss_host_jobs::chat_background_jobs::set_queued_turn_port(runner_turns.clone());
-                let voice = runner_turns as moss_host_jobs::voice_request::Port;
-                let reads = Arc::new(heartbeat_reads::ModuleReads { modules: modules.clone() }) as moss_host_jobs::source_read::Reader;
-                let digest = Arc::new(digest_mail::ConnectorsDigest { modules: modules.clone() }) as moss_host_jobs::digest_job::Port;
-                let (memory_hook, memory_hook_queue) =
-                    moss_host_jobs::agents_embed::AgentMemoryHook::deferred(platform.app.clone());
-                moss_host_jobs::agents_keep::set_agents_env(moss_host_jobs::agents_keep::AgentsEnv {
-                    backend: Arc::new(data.agents.clone()),
-                    vaults_dir: Some(vaults_dir.clone()),
-                    on_stored: Some(Arc::new(memory_hook)),
-                });
-                let mut private = private;
-                let started =
-                    moss_host_jobs::start(&settings.producer_url, &settings.worker_url, stop.clone(), ai_env, Some(export), model, release, proactive, Some(archive), Some(voice), Some(reads), Some(digest)).await;
-                if let Err(why) = &started {
-                    eprintln!("moss-server: host jobs did not start: {why}");
-                }
-                if let Ok(queue) = started {
-                    let _ = memory_hook_queue.set(queue.clone());
-                    data.agents.start_chat_keeper(platform.app.clone(), queue.clone(), stop.clone());
-                    private = private.merge(data_export::routes(Arc::new(data_export::Exports {
-                        app: platform.app.clone(),
-                        queue: queue.clone(),
-                        vaults_dir,
-                    })));
-                    let _ = HOST_JOBS.set(queue);
-                }
-                match integrations::routes(platform.app.clone(), wiring, stop.clone()).await {
-                    Ok(routes) => private.merge(routes),
-                    Err(_) => private,
-                }
-            }
-            None => private,
-        };
-        let private = match admin {
-            Some(admin) => {
-                module_refresh::start(admin.clone(), modules.clone(), stop.clone());
-                backups::schedule(admin.clone(), stop.clone());
-                let private = private.merge(backups::routes(admin.clone()));
-                let private = private.merge(updates::routes(Arc::new(updates::Server::new(
-                    admin.clone(),
-                    args.runner.clone(),
-                ))));
-                private.merge(module_admin::routes(admin))
-            },
-            None => private,
-        };
-        let private = private.layer(Extension(modules.clone()));
-        let app = web::router(network, private, args.web);
-        let fence_folder = folder.clone();
-        let app = app.layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
-            let folder = fence_folder.clone();
-            async move {
-                if let Err(refused) = portability::update_fence::check(&folder) {
-                    let message = refused.to_string();
-                    let code = if message.starts_with("app_import_rolled_back") { "app_import_rolled_back" } else { "app_update_in_progress" };
-                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                        "error": code, "message": message
-                    }))).into_response();
-                }
-                next.run(request).await
-            }
-        }));
-        let _ = front_door_slot.set(app.clone());
-        Ok::<_, String>((listening, acceptor, app, running, modules, loader))
-    });
-    let (listening, acceptor, app, running, modules, loader) = match prepared {
+    let prepared = runtime.block_on(assemble(&args, modules_path.clone(), stop.clone(), None));
+    let Assembled {
+        listening,
+        acceptor,
+        app,
+        running,
+        modules,
+        loader,
+        ..
+    } = match prepared {
         Ok(parts) => parts,
         Err(reason) => {
             // The reasons are fixed messages that never carry secrets.

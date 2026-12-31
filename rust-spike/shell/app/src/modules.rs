@@ -495,6 +495,23 @@ pub fn read_settings(path: &Path) -> Result<Settings> {
         !settings.connector_key.is_empty(),
         "Module connector key is required"
     );
+    if let Some(copy) = crate::trial::data_copy() {
+        settings.data = copy.path(&settings.data);
+        for folder in [
+            &mut settings.notes_base,
+            &mut settings.private_base,
+            &mut settings.browser_dir,
+        ] {
+            *folder = folder.as_deref().map(|path| copy.path(path));
+        }
+        for url in [
+            &mut settings.migrations_url,
+            &mut settings.producer_url,
+            &mut settings.worker_url,
+        ] {
+            *url = copy.url(url);
+        }
+    }
     Ok(settings)
 }
 

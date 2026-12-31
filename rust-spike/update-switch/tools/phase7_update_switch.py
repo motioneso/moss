@@ -43,7 +43,8 @@ def command(argv, **kwargs):
 
 
 def build():
-    env = dict(os.environ, CARGO_BUILD_JOBS='1', CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_TEST_DEBUG='0', CARGO_INCREMENTAL='0')
+    env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_TEST_DEBUG='0', CARGO_INCREMENTAL='0')
+    env.setdefault('CARGO_BUILD_JOBS', '1')
     for manifest, packages in [('rust-spike/Cargo.toml', ['-p', 'bundled-db', '-p', 'moss-backup', '-p', 'keystore', '--bins']),
                                 ('rust-spike/shell/Cargo.toml', ['-p', 'moss-launcher', '-p', 'moss-server', '--bins', '--examples']),
                                 ('rust-spike/app-update/Cargo.toml', ['--bin', 'moss-app-update']),

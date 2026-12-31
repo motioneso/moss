@@ -20,6 +20,21 @@ def main():
         ('skip-journal-resume', REPO / 'rust-spike/shell/launcher/src/main.rs',
          '&& root.join("update-pending.json").exists()', '&& false && root.join("update-pending.json").exists()',
          'resume', 'startup replays the pending journal (deadline)'),
+        ('skip-trial', REPO / 'rust-spike/update-switch/src/generation.rs',
+         'trial(next, &self.staged)?;', 'if false { trial(next, &self.staged)?; }',
+         'trial-broken', 'a build that cannot start never goes live'),
+        ('no-trial-limit', REPO / 'rust-spike/update-switch/src/generation.rs',
+         'if Instant::now() >= deadline {', 'if false && Instant::now() >= deadline {',
+         'trial-hang', 'a hung trial stops at 60 seconds'),
+        ('writable-trial', REPO / 'rust-spike/shell/app/src/trial.rs',
+         'options=-c%20default_transaction_read_only%3Don', 'application_name=moss-trial',
+         'trial-safety', 'a write during the trial is refused, so a good build goes live'),
+        ('unfenced-trial', REPO / 'rust-spike/shell/app/src/trial.rs',
+         'require_fenced(&install, &folder)?;', 'if false { require_fenced(&install, &folder)?; }',
+         'trial-safety', 'the trial refuses a folder that is not fenced'),
+        ('trial-starts-jobs', REPO / 'rust-spike/shell/app/src/main.rs',
+         '.filter(|_| !trying)\n        .and_then(', '.and_then(',
+         'trial-quiet', 'no job runs during the trial'),
     ]
     failed = []
     for name, path, old, new, case, expected in controls:
