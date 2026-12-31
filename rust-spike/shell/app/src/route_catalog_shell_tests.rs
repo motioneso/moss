@@ -226,3 +226,44 @@ fn chat_can_read_the_ask_first_switches_but_never_change_them_or_the_draft_tier(
         assert_eq!(entry.class, RouteChatClass::Blocked, "{path}");
     }
 }
+
+#[test]
+fn agent_overview_and_thread_messages_are_outside_and_mark_the_chat() {
+    use crate::chat_provenance::{
+        tool_admits_outside_content, MemoryProvenance, OutsideSource, ProvenancePort,
+    };
+    use axum::http::Method;
+    use moss_module_host::manifest::RouteContentOrigin;
+    use uuid::Uuid;
+
+    let catalog = build_shipping_catalog().expect("shipping catalog must validate cleanly");
+    for path in [
+        "/api/agents/overview",
+        "/api/agents/threads/thread-1/messages",
+    ] {
+        let (entry, _) = catalog
+            .match_request(&Method::GET, path)
+            .unwrap_or_else(|| panic!("GET {path} is not in the catalog"));
+        assert_eq!(entry.content, RouteContentOrigin::Outside, "{path}");
+        let source = tool_admits_outside_content(
+            crate::app_actions::APP_MODULE_ID,
+            crate::app_actions::CALL_ACTION_WIRE,
+            Some(entry),
+        );
+        assert_eq!(
+            source,
+            Some(OutsideSource::OutsideAppRoute),
+            "app_callAction read of {path} must admit outside content"
+        );
+        let provenance = MemoryProvenance::default();
+        let thread = Uuid::new_v4();
+        assert!(!provenance.is_tainted(thread));
+        if let Some(source) = source {
+            provenance.mark_outside(thread, source);
+        }
+        assert!(
+            provenance.is_tainted(thread),
+            "app_callAction read of {path} must mark the chat"
+        );
+    }
+}

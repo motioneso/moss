@@ -681,7 +681,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
         ),
         blocked("POST", "/api/agents/link", SelfAuthority),
         blocked("GET", "/api/agents/events", InternalTransport),
-        read(
+        read_outside(
             "GET",
             "/api/agents/overview",
             "Read linked agent spaces, machines and tasks",
@@ -728,7 +728,7 @@ pub fn declared_shell_routes() -> Vec<DeclaredShellRoute> {
             "/api/agents/artifacts/{id}/versions/{v}/reply",
             SelfAuthority,
         ),
-        read(
+        read_outside(
             "GET",
             "/api/agents/threads/{id}/messages",
             "Read stored messages of an agent chat thread",
