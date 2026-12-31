@@ -11,8 +11,10 @@
 //! off, because a user-defined one with allow rules would run without asking.
 //!
 //! Settings can still get round this. OpenCode 1 lets a `build` rule written with wildcards or
-//! in another key order win. OpenCode 2 honours an "always allow" saved for the project, though
-//! Moss only ever answers "allow once". Tool servers, plugins and custom tools a person added to
+//! in another key order win, under `agent` or `mode`, from the sign-in folder's `.opencode` or
+//! from Moss's own config folder. An allowed command or edit can write such a file, and so can
+//! the person when `person_home` makes their home the sign-in folder. OpenCode 2 honours an
+//! "always allow" saved for the project, though Moss only ever answers "allow once". Tool servers, plugins and custom tools a person added to
 //! OpenCode, and settings pushed by a machine or organisation, are not covered or tested.
 
 use serde_json::{json, Map, Value};
