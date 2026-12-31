@@ -295,7 +295,7 @@ async fn phase2a_postgres_spawn_privacy_relay_and_launch_effort() {
     let ipc_text = serde_json::to_string(&msgs).unwrap();
     assert!(!ipc_text.contains(secret_sentinel));
     let cred = &msgs[1]["credential"];
-    assert_eq!(cred["type"], "compatible");
+    assert_eq!(cred["type"], "compatible_relay");
     let relay_addr = cred["address"].as_str().unwrap().to_owned();
     let relay_token = cred["key"].as_str().unwrap().to_owned();
     assert!(relay_addr.starts_with("http://127.0.0.1:"));

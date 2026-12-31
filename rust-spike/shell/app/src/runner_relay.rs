@@ -161,7 +161,7 @@ pub async fn credential(
     Ok(if choice.kind == "claude" {
         json!({"type":"claude_relay","token":token.to_string(),"address":relay.address})
     } else {
-        json!({"type":"compatible","key":token.to_string(),"address":relay.address})
+        json!({"type":"compatible_relay","key":token.to_string(),"address":relay.address})
     })
 }
 
@@ -370,7 +370,8 @@ pub(crate) async fn transmit_guarded(
     if privacy == PrivacyClass::LocalOnly {
         let local_client = build_local_only_client(
             &url,
-            Duration::from_secs(180),
+            // A model on this computer can spend minutes loading before its first answer.
+            Duration::from_secs(600),
             Duration::from_secs(10),
             resolver,
         )
@@ -441,8 +442,12 @@ async fn transmit(
     // No upstream headers, remote errors, redirects or credential-bearing diagnostics escape.
     Ok((content_type, output))
 }
+/// Real keys are long. A shorter value is a placeholder, such as the name of a local server,
+/// and ordinary replies may contain it.
+const MIN_SECRET_LEN: usize = 8;
+
 fn echoes(output: &[u8], key: &str) -> bool {
-    if key.is_empty() {
+    if key.len() < MIN_SECRET_LEN {
         return false;
     }
     fn value_echoes(value: &Value, key: &str) -> bool {
@@ -609,8 +614,11 @@ mod tests {
         assert!(allowed_path("claude", "/v1/messages"));
         assert!(!allowed_path("claude", "/v1/chat/completions"));
         assert!(!allowed_path("opencode", "/v1/files"));
-        assert!(echoes(br#"{"text":"se\u0063ret"}"#, "secret"));
-        assert!(echoes(b"data: {\"text\":\"se\\u0063ret\"}\n\n", "secret"));
+        assert!(echoes(br#"{"text":"topse\u0063ret"}"#, "topsecret"));
+        assert!(echoes(
+            b"data: {\"text\":\"topse\\u0063ret\"}\n\n",
+            "topsecret"
+        ));
     }
     #[tokio::test]
     async fn relay_rejects_missing_expired_and_wrong_model_authorization_before_database_access() {

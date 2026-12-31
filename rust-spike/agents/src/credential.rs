@@ -5,9 +5,23 @@ use serde::Deserialize;
 #[derive(Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Credential {
-    Subscription { token: String },
-    Compatible { key: String, address: String },
-    ClaudeRelay { token: String, address: String },
+    Subscription {
+        token: String,
+    },
+    /// The owner's own provider, reached directly at its saved address.
+    Compatible {
+        key: String,
+        address: String,
+    },
+    /// A scoped bearer for the server's local relay. The address must be loopback.
+    CompatibleRelay {
+        key: String,
+        address: String,
+    },
+    ClaudeRelay {
+        token: String,
+        address: String,
+    },
 }
 
 /// A relay address the agent may talk to: plain HTTP on a loopback host only. A remote or
@@ -37,17 +51,15 @@ pub fn is_loopback_relay_address(address: &str) -> bool {
         }
         host
     } else {
-        let (host, port) = match authority.rsplit_once(':') {
+        match authority.rsplit_once(':') {
             Some((host, port)) => {
                 if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
                     return false;
                 }
-                (host, Some(()))
+                host
             }
-            None => (authority, None),
-        };
-        let _ = port;
-        host
+            None => authority,
+        }
     };
     if host.eq_ignore_ascii_case("localhost") {
         return true;
@@ -61,7 +73,7 @@ impl Credential {
     pub fn secret(&self) -> &str {
         match self {
             Self::Subscription { token } | Self::ClaudeRelay { token, .. } => token,
-            Self::Compatible { key, .. } => key,
+            Self::Compatible { key, .. } | Self::CompatibleRelay { key, .. } => key,
         }
     }
 
@@ -88,10 +100,12 @@ impl Credential {
                     .push(("ANTHROPIC_BASE_URL".into(), address.clone()));
                 spec.env.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
             }
-            (Self::Compatible { key, address }, AgentKind::Acp)
-                if spec.record.as_ref().is_some_and(|r| r.is_opencode()) =>
-            {
-                if !is_loopback_relay_address(address) {
+            (
+                Self::Compatible { key, address } | Self::CompatibleRelay { key, address },
+                AgentKind::Acp,
+            ) if spec.record.as_ref().is_some_and(|r| r.is_opencode()) => {
+                let relayed = matches!(self, Self::CompatibleRelay { .. });
+                if relayed && !is_loopback_relay_address(address) {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
                         "relay address must be loopback HTTP",
@@ -121,7 +135,7 @@ impl Drop for Credential {
     fn drop(&mut self) {
         let text = match self {
             Self::Subscription { token } | Self::ClaudeRelay { token, .. } => token,
-            Self::Compatible { key, .. } => key,
+            Self::Compatible { key, .. } | Self::CompatibleRelay { key, .. } => key,
         };
         // Keep this crate independent of the database/cipher; erase owned bytes on drop.
         unsafe { text.as_bytes_mut().fill(0) };
@@ -242,7 +256,7 @@ mod tests {
             tools: None,
             confinement: None,
         };
-        let remote = super::Credential::Compatible {
+        let remote = super::Credential::CompatibleRelay {
             key: "key".into(),
             address: "http://model.example:4180".into(),
         };
@@ -251,6 +265,18 @@ mod tests {
             spec.env.is_empty(),
             "refused launch changed the environment"
         );
+
+        // The owner's own remote provider is not a relay and still launches.
+        let direct = super::Credential::Compatible {
+            key: "key".into(),
+            address: "https://model.example/v1".into(),
+        };
+        direct.apply(&mut spec).unwrap();
+        assert!(spec
+            .env
+            .iter()
+            .any(|(name, value)| name == "OPENCODE_CONFIG_CONTENT"
+                && value.contains("https://model.example/v1")));
     }
 
     #[test]

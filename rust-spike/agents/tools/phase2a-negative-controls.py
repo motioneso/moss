@@ -21,20 +21,19 @@ def replace_body(source, name, replacement):
 
 
 TEST = 'relay_credentials_refuse_non_loopback_addresses_before_launch'
-GUARD = 'if !is_loopback_relay_address(address) {'
+CLAUDE_GUARD = 'if !is_loopback_relay_address(address) {'
+OPENCODE_GUARD = 'if relayed && !is_loopback_relay_address(address) {'
 
 
-def nth_guard(source, n):
-    """Disable the n-th launch guard."""
-    parts = source.split(GUARD)
-    assert len(parts) == 3, 'expected two launch guards'
-    return GUARD.join(parts[: n + 1]) + 'if false {' + GUARD.join(parts[n + 1 :])
+def disable(source, guard):
+    assert source.count(guard) == 1, 'expected one launch guard: ' + guard
+    return source.replace(guard, 'if false {')
 
 
 CONTROLS = {
     'loopback check': lambda s: replace_body(s, 'is_loopback_relay_address', 'true'),
-    'Claude launch guard': lambda s: nth_guard(s, 0),
-    'OpenCode launch guard': lambda s: nth_guard(s, 1),
+    'Claude launch guard': lambda s: disable(s, CLAUDE_GUARD),
+    'OpenCode launch guard': lambda s: disable(s, OPENCODE_GUARD),
 }
 
 with tempfile.TemporaryDirectory(prefix='moss-agents-negative-') as scratch:

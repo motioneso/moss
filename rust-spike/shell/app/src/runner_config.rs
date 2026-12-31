@@ -181,7 +181,6 @@ fn find_program_on(
         .find(|p| p.is_file())
 }
 
-/// Sets or removes one account's entry. Returns true when the file changed.
 /// The decision receipt and agent kind behind an account's next turn.
 pub(crate) fn turn_decision(runner: &Path, account: &str) -> Option<(uuid::Uuid, String)> {
     let raw = std::fs::read_to_string(runner.join(FILE)).ok()?;
@@ -193,6 +192,7 @@ pub(crate) fn turn_decision(runner: &Path, account: &str) -> Option<(uuid::Uuid,
     ))
 }
 
+/// Sets or removes one account's entry. Returns true when the file changed.
 pub fn apply(
     runner: &Path,
     account: &str,
