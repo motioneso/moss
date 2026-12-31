@@ -29,13 +29,21 @@ fn toml_str(s: &str) -> String {
     serde_json::to_string(s).expect("string")
 }
 
+/// Codex's highest effort is `xhigh`.
+fn codex_effort(effort: EffortLevel) -> &'static str {
+    match effort {
+        EffortLevel::Max => EffortLevel::XHigh.as_str(),
+        other => other.as_str(),
+    }
+}
+
 /// Effort reaches Codex through both its launch config and the thread/turn protocol fields.
 fn codex_args(effort: Option<EffortLevel>, servers: String) -> Vec<String> {
     let mut args = vec!["app-server".to_string(), "-c".into(), servers];
     if let Some(effort) = effort {
         args.extend([
             "-c".into(),
-            format!("model_reasoning_effort={}", toml_str(effort.as_str())),
+            format!("model_reasoning_effort={}", toml_str(codex_effort(effort))),
         ]);
     }
     args
@@ -52,7 +60,7 @@ fn thread_params(spec: &LaunchSpec) -> Value {
         params["model"] = json!(m);
     }
     if let Some(effort) = spec.effort {
-        params["config"] = json!({"model_reasoning_effort": effort.as_str()});
+        params["config"] = json!({"model_reasoning_effort": codex_effort(effort)});
     }
     params
 }
@@ -127,7 +135,7 @@ impl CodexSession {
             "input": [{"type": "text", "text": text}],
         });
         if let Some(effort) = self.effort {
-            turn_params["effort"] = json!(effort.as_str());
+            turn_params["effort"] = json!(codex_effort(effort));
         }
         let turn_req = self.rpc.start_request("turn/start", turn_params).await?;
         let mut tools_used = Vec::new();
@@ -359,5 +367,6 @@ mod effort_tests {
         assert_eq!(params["config"]["model_reasoning_effort"], "medium");
         assert_eq!(params["model"], "gpt");
         assert!(!args.join(" ").contains("sk-"));
+        assert_eq!(codex_effort(EffortLevel::Max), "xhigh");
     }
 }

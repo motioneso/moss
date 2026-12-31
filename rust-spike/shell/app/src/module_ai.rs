@@ -470,6 +470,8 @@ fn to_runner_choice(
 
 /// Picks the route and model for an agent launched inside a space. `InvocationMode::AgentSpawn`
 /// applies the space's privacy bound and provider pin fail-closed before any agent starts.
+/// Its production caller is Phase 2b's task spawn.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) async fn select_agent_spawn_choice(
     db: &Database,
     access: &AccessContext,

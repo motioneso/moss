@@ -167,6 +167,28 @@ fn parse_accounts(raw: &str) -> Result<HashMap<String, AccountSetup>, String> {
         .collect()
 }
 
+/// Whether a saved entry differs enough to end the running agent. The decision receipt id is
+/// new on every turn, so it never ends a session.
+fn needs_restart(old: &AccountSetup, new: &AccountSetup) -> bool {
+    (
+        new.kind,
+        &new.record,
+        &new.program,
+        &new.sign_in_home,
+        new.person_home,
+        &new.model,
+        new.effort,
+    ) != (
+        old.kind,
+        &old.record,
+        &old.program,
+        &old.sign_in_home,
+        old.person_home,
+        &old.model,
+        old.effort,
+    )
+}
+
 impl Accounts {
     fn fixed(map: HashMap<String, AccountSetup>) -> Self {
         Self {
@@ -219,27 +241,7 @@ impl Accounts {
             .map
             .iter()
             .filter(|(account, old)| {
-                fresh.get(*account).map(|new| {
-                    (
-                        new.kind,
-                        &new.record,
-                        &new.program,
-                        &new.sign_in_home,
-                        new.person_home,
-                        &new.model,
-                        new.effort,
-                        new.decision_id,
-                    ) != (
-                        old.kind,
-                        &old.record,
-                        &old.program,
-                        &old.sign_in_home,
-                        old.person_home,
-                        &old.model,
-                        old.effort,
-                        old.decision_id,
-                    )
-                }) != Some(false)
+                fresh.get(*account).map(|new| needs_restart(old, new)) != Some(false)
             })
             .map(|(account, _)| account.clone())
             .collect();
@@ -745,6 +747,20 @@ mod tests {
             cfg._accounts["alice"].sign_in_home,
             cfg._accounts["bob"].sign_in_home
         );
+    }
+
+    #[test]
+    fn a_new_decision_id_does_not_restart_the_agent() {
+        let entry = |effort: &str| {
+            let id = uuid::Uuid::new_v4();
+            let raw = format!(
+                r#"{{"accounts":{{"alice":{{"kind":"claude","program":"/claude","sign_in_home":"/a","model":"haiku","effort":"{effort}","decision_id":"{id}"}}}}}}"#
+            );
+            parse_accounts(&raw).unwrap().remove("alice").unwrap()
+        };
+        let first = entry("low");
+        assert!(!needs_restart(&first, &entry("low")));
+        assert!(needs_restart(&first, &entry("high")));
     }
 
     #[test]
