@@ -1,27 +1,30 @@
 //! The OpenCode permission rule Moss always passes at launch.
 //!
-//! OpenCode 2 allows shell, edits and web use unless a rule says otherwise. It reads an ordered
-//! `permissions` list in which the last matching rule wins, so Moss appends ask rules to
-//! `OPENCODE_CONFIG_CONTENT`, globally and for each built-in agent. `default_agent` is pinned to
-//! `build` so a user config cannot select an agent of its own. The runner also turns project
-//! config off.
+//! OpenCode allows shell, edits and web use unless a rule says otherwise. Moss downloads
+//! OpenCode 1 for API-key chats and runs whatever version a person signed in with, so the rule
+//! is written in the OpenCode 1 `permission` form. OpenCode 2 translates that form, while
+//! OpenCode 1 rejects OpenCode 2's `permissions` and `agents` keys and never starts.
 //!
-//! An "always allow" saved in OpenCode's database beats these rules. It is saved per folder, and
-//! Moss only ever answers "allow once".
+//! The rule is set globally and for each built-in agent, and `default_agent` is pinned to
+//! `build`. The runner also turns project config off. Helper agents are turned off, because a
+//! user-defined one with allow rules would run without asking.
 //!
-//! Each ask still goes through Moss's policy. That policy refuses `subagent`, which matters
-//! because a user-defined subagent with allow rules would otherwise run without asking.
+//! Two things can still switch asking off. OpenCode 1 lets a `build` agent rule in its own
+//! config folder, written with wildcards or in another order, win over this one. OpenCode 2
+//! honours an "always allow" saved for the folder; Moss only ever answers "allow once".
 
 use serde_json::{json, Map, Value};
 
 const ASK_ACTIONS: &[&str] = &[
-    "shell",
+    "bash",
     "edit",
     "webfetch",
     "websearch",
-    "subagent",
     "external_directory",
 ];
+
+/// OpenCode's name for starting a helper agent.
+const HELPER_ACTION: &str = "task";
 
 const BUILT_IN_AGENTS: &[&str] = &[
     "build",
@@ -33,55 +36,33 @@ const BUILT_IN_AGENTS: &[&str] = &[
     "compaction",
 ];
 
-fn ask_rules() -> Vec<Value> {
-    ASK_ACTIONS
+fn permission_rules() -> Value {
+    let mut rules: Map<String, Value> = ASK_ACTIONS
         .iter()
-        .map(|action| json!({"action": action, "resource": "*", "effect": "ask"}))
-        .collect()
+        .map(|action| (action.to_string(), json!("ask")))
+        .collect();
+    rules.insert(HELPER_ACTION.into(), json!("deny"));
+    Value::Object(rules)
 }
 
-/// Adds the ask rules at the end of a config object, replacing any earlier copies. Also pins the
-/// default agent and gives every built-in agent the same trailing rules.
+fn object(value: &mut Value) -> &mut Map<String, Value> {
+    if !value.is_object() {
+        *value = json!({});
+    }
+    value.as_object_mut().expect("object")
+}
+
+/// Sets the permission rule and the default agent on a config object.
 pub fn protect(config: &mut Value) {
-    if !config.is_object() {
-        *config = json!({});
-    }
-    let root = config.as_object_mut().expect("object");
-    let rules = ask_rules();
-    append_rules(root, "permissions", &rules);
+    let root = object(config);
+    let rules = permission_rules();
+    root.insert("permission".into(), rules.clone());
     root.insert("default_agent".into(), json!("build"));
-    let agents = root
-        .entry("agents")
-        .or_insert_with(|| Value::Object(Map::new()));
-    if !agents.is_object() {
-        *agents = json!({});
-    }
-    let agents = agents.as_object_mut().expect("object");
+    let agents = object(root.entry("agent").or_insert_with(|| json!({})));
     for name in BUILT_IN_AGENTS {
-        let agent = agents
-            .entry((*name).to_string())
-            .or_insert_with(|| json!({}));
-        if !agent.is_object() {
-            *agent = json!({});
-        }
-        append_rules(
-            agent.as_object_mut().expect("object"),
-            "permissions",
-            &rules,
-        );
+        let agent = agents.entry(*name).or_insert_with(|| json!({}));
+        object(agent).insert("permission".into(), rules.clone());
     }
-}
-
-fn append_rules(object: &mut Map<String, Value>, key: &str, rules: &[Value]) {
-    let list = object
-        .entry(key.to_string())
-        .or_insert_with(|| Value::Array(Vec::new()));
-    if !list.is_array() {
-        *list = Value::Array(Vec::new());
-    }
-    let list = list.as_array_mut().expect("array");
-    list.retain(|existing| !rules.contains(existing));
-    list.extend(rules.iter().cloned());
 }
 
 fn existing(env: &mut Vec<(String, String)>) -> Value {
@@ -117,63 +98,48 @@ pub fn ensure_permission_ask(env: &mut Vec<(String, String)>) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_open_code_config_ends_with_ask_rules_for_built_in_agents() {
-        let mut env = vec![("OPENCODE_CONFIG_CONTENT".into(), r#"{
-            "permissions": [{"action":"shell","resource":"*","effect":"allow"}],
-            "agents": {"build": {"permissions": [{"action":"shell","resource":"*","effect":"allow"}]}},
-            "default_agent": "custom"
-        }"#.into())];
-        ensure_permission_ask(&mut env);
-        let config: Value = serde_json::from_str(
-            &env.iter()
-                .find(|(k, _)| k == "OPENCODE_CONFIG_CONTENT")
-                .unwrap()
-                .1,
-        )
-        .unwrap();
-        assert_eq!(config["default_agent"], "build");
-        let rules = config["permissions"].as_array().unwrap();
-        for action in ASK_ACTIONS {
-            let rule = json!({"action": action, "resource": "*", "effect": "ask"});
-            assert_eq!(rules.iter().filter(|r| **r == rule).count(), 1, "{action}");
-        }
-        // The earlier allow rule remains, but every ask rule follows it.
-        let shell: Vec<_> = rules.iter().filter(|r| r["action"] == "shell").collect();
-        assert_eq!(shell.len(), 2);
-        assert_eq!(shell[0]["effect"], "allow");
-        assert_eq!(shell[1]["effect"], "ask");
-        let last = rules.last().unwrap();
-        assert_eq!(last["effect"], "ask");
-        assert_eq!(last["action"], "external_directory");
-        for agent in BUILT_IN_AGENTS {
-            let rules = config["agents"][agent]["permissions"].as_array().unwrap();
-            for action in ASK_ACTIONS {
-                let rule = json!({"action": action, "resource": "*", "effect": "ask"});
-                assert!(rules.iter().any(|r| *r == rule), "{agent} {action}");
-            }
-            assert_eq!(rules.last().unwrap()["effect"], "ask");
-        }
+    fn content(env: &[(String, String)]) -> Value {
+        let entries: Vec<_> = env
+            .iter()
+            .filter(|(k, _)| k == "OPENCODE_CONFIG_CONTENT")
+            .collect();
+        assert_eq!(entries.len(), 1);
+        serde_json::from_str(&entries[0].1).unwrap()
     }
 
     #[test]
-    fn a_provider_config_keeps_the_ask_rules_and_one_content_entry() {
+    fn every_built_in_agent_asks_and_cannot_start_helpers() {
+        let mut env = vec![(
+            "OPENCODE_CONFIG_CONTENT".into(),
+            r#"{"permission": "allow", "default_agent": "custom",
+                "agent": {"build": {"permission": {"bash": "allow"}}}}"#
+                .into(),
+        )];
+        ensure_permission_ask(&mut env);
+        let config = content(&env);
+        assert_eq!(config["default_agent"], "build");
+        let agents = BUILT_IN_AGENTS
+            .iter()
+            .map(|a| &config["agent"][a]["permission"]);
+        for rules in agents.chain([&config["permission"]]) {
+            for action in ASK_ACTIONS {
+                assert_eq!(rules[action], "ask", "{action}");
+            }
+            assert_eq!(rules[HELPER_ACTION], "deny");
+        }
+        // OpenCode 1 refuses to start when it sees either OpenCode 2 key.
+        assert!(config.get("permissions").is_none() && config.get("agents").is_none());
+    }
+
+    #[test]
+    fn a_provider_config_keeps_the_rules_and_one_content_entry() {
         let mut env = vec![];
         ensure_permission_ask(&mut env);
         update(&mut env, |config| {
             config["provider"] = json!({"moss": {"name": "Moss"}});
         });
-        assert_eq!(
-            env.iter()
-                .filter(|(k, _)| k == "OPENCODE_CONFIG_CONTENT")
-                .count(),
-            1
-        );
-        let config: Value = serde_json::from_str(&env[0].1).unwrap();
+        let config = content(&env);
         assert_eq!(config["provider"]["moss"]["name"], "Moss");
-        assert_eq!(
-            config["permissions"].as_array().unwrap().len(),
-            ASK_ACTIONS.len()
-        );
+        assert_eq!(config["permission"]["bash"], "ask");
     }
 }

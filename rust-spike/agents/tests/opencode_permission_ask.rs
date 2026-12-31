@@ -1,5 +1,5 @@
-//! Every OpenCode launch tells OpenCode 2 to ask before shell, edit and web use, including
-//! after an API-key provider config is merged in.
+//! Every OpenCode launch tells OpenCode to ask before shell, edit and web use, including after
+//! an API-key provider config is merged in.
 
 #![cfg(unix)]
 
@@ -35,24 +35,20 @@ for line in sys.stdin:
         send({"id": req_id, "result": {"stopReason": "end_turn"}})
 "#;
 
+/// The global rules and the agent's own rules both ask, helpers are off, and no key is present
+/// that stops OpenCode 1 from starting.
 fn rules_ask(config: &serde_json::Value, agent: &str) -> bool {
-    let last = |list: &serde_json::Value, action: &str| {
-        list.as_array()
-            .and_then(|rules| rules.iter().rev().find(|r| r["action"] == action))
-            .is_some_and(|r| r["effect"] == "ask")
+    let asks = |rules: &serde_json::Value| {
+        ["bash", "edit", "webfetch", "websearch"]
+            .iter()
+            .all(|action| rules[action] == "ask")
+            && rules["task"] == "deny"
     };
-    for action in ["shell", "edit", "webfetch", "websearch"] {
-        let rules = if agent.is_empty() {
-            &config["permissions"]
-        } else {
-            &config["agents"][agent]["permissions"]
-        };
-        // Agent rules sit on top of global rules; both lists must end asking.
-        if !last(&config["permissions"], action) || !last(rules, action) {
-            return false;
-        }
-    }
-    config["default_agent"] == "build"
+    asks(&config["permission"])
+        && (agent.is_empty() || asks(&config["agent"][agent]["permission"]))
+        && config["default_agent"] == "build"
+        && config.get("permissions").is_none()
+        && config.get("agents").is_none()
 }
 
 async fn launch_config(credential: Option<Credential>) -> serde_json::Value {
