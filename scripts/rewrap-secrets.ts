@@ -93,10 +93,17 @@ async function main(): Promise<void> {
     .distinct()
     .execute();
 
+  const agentOwners = await db
+    .selectFrom("app.ai_agent_users")
+    .select("user_id")
+    .distinct()
+    .execute();
+
   const allUserIds = new Set<string>([
     ...connectorOwners.map((r) => r.owner_user_id),
     ...connectorPendingOwners.map((r) => r.owner_user_id),
-    ...aiOwners.map((r) => r.owner_user_id)
+    ...aiOwners.map((r) => r.owner_user_id),
+    ...agentOwners.map((r) => r.user_id)
   ]);
 
   console.log(`Rewrapping secrets for ${allUserIds.size} user(s)…`);
@@ -163,6 +170,40 @@ async function main(): Promise<void> {
           console.error(
             `  connector_oauth_pending row ${row.id} SKIPPED: ${err instanceof Error ? err.message : String(err)}`
           );
+        }
+      }
+
+      // Rewrap each person's agent sign-ins and secret settings
+      for (const column of ["sealed_sign_in", "sealed_settings"] as const) {
+        const agentRows = await scopedDb.db
+          .selectFrom("app.ai_agent_users")
+          .select(["user_id", "agent_id", column])
+          .where(column, "is not", null)
+          .forUpdate()
+          .execute();
+
+        for (const row of agentRows) {
+          const stored = row[column];
+          if (!stored) continue;
+          try {
+            const rewrapped = aiCipher.encryptJson(
+              aiCipher.decryptJson(aiCipher.parseEnvelope(stored))
+            );
+            await scopedDb.db
+              .updateTable("app.ai_agent_users")
+              .set({ [column]: rewrapped })
+              // Both halves of the key, because this connection is not limited to one owner.
+              .where("user_id", "=", row.user_id)
+              .where("agent_id", "=", row.agent_id)
+              .execute();
+            aiRewrapped++;
+            console.log(`  ai_agent_users ${column} rewrapped → keyId:${rewrapped.keyId}`);
+          } catch (err) {
+            skipped++;
+            console.error(
+              `  ai_agent_users ${column} SKIPPED: ${err instanceof Error ? err.message : String(err)}`
+            );
+          }
         }
       }
 

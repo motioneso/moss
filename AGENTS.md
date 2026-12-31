@@ -31,6 +31,8 @@ linked doc **in full** and follow it.
 
 ## Rust Gate Notes
 
+- Meetings stand-in host tests can accept calls the real host refuses. Check new host calls with
+  the database gate.
 - Calendar server test fixtures anchor dates to the account zone (`America/Los_Angeles` by
   default), never UTC's today. A UTC anchor fails in Los Angeles evening hours.
 - The Sports installed gate reads live ESPN data, so a red run can depend on that night's game
@@ -135,3 +137,6 @@ github.event_name == 'pull_request' && 'pr' || github.run_id }}`.
   `NRestarts`. `Result` can stay `exit-code`.
 - Reading commitments marks a chat as holding outside content.
 - Chat proof gate: `pnpm test:rust-connectors-chat-live` via verify-gate; needs Rust env and build lock.
+- Set `P4_OUT` to a short path (such as `/tmp/...`) for `test:rust-agents-p4-live`, or `hc server start` fails on long Unix socket paths.
+- In the virtual `rust-spike/shell` workspace, format changed files by passing their package (`-p moss-server -p moss-shell-ui`) before `-- <files>`.
+- Rust model router database checks: `scripts/run-gate.sh start --gate test:rust-model-router-p1`; full output is in the gate log it names.

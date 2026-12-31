@@ -263,6 +263,40 @@ mod socket {
     }
 
     #[test]
+    fn an_unknown_agent_tool_waits_for_the_person_on_a_one_time_card() {
+        let rig = Rig::new();
+        let listener = rig.listener.try_clone().unwrap();
+        let task = std::thread::spawn(move || {
+            let mut runner = Runner::accept(&listener);
+            let mut card = ask(4);
+            card["card"]["unknown"] = json!({"agent": "goose", "files": []});
+            runner.send(card);
+            let answer = runner.next().unwrap();
+            runner.send(json!({"event":"done","text":"done"}));
+            answer
+        });
+        let data = RunnerShellData::with_limits(
+            rig.root.clone(),
+            ME.into(),
+            Arc::new(DeleteSwitch(false)),
+            Limits::default(),
+        );
+        let message: SendMessage =
+            serde_json::from_value(json!({"text":"tidy the notes"})).unwrap();
+        data.send_message(&message).unwrap();
+        let t = wait_for(&data, "agent card", |t| !t.approvals.is_empty());
+        let card = &t.approvals[0];
+        assert!(card.once && !card.allow_for_turn, "{}", card.title);
+        assert!(card.title.starts_with("goose wants to use a tool"));
+        data.decide_approval(ME, &card.id, Decision::Reject)
+            .unwrap();
+        assert_eq!(
+            task.join().unwrap(),
+            json!({"op":"answer","id":4,"allow":false})
+        );
+    }
+
+    #[test]
     fn a_reported_delete_is_answered_by_the_switch_only_when_nothing_else_asked() {
         // (ask before deleting, only the delete report asked, answered with no card)
         for (ask_delete, delete_only, answered) in [
@@ -714,6 +748,32 @@ mod socket {
     }
 
     #[test]
+    fn a_reply_still_waiting_at_the_relay_is_not_a_stalled_turn() {
+        let rig = Rig::new();
+        let listener = rig.listener.try_clone().unwrap();
+        let task = std::thread::spawn(move || {
+            let mut runner = Runner::accept(&listener);
+            let call = crate::runner_relay::call_started(ME.to_string());
+            // The model takes longer than the idle limit to answer.
+            std::thread::sleep(Duration::from_millis(900));
+            drop(call);
+            runner.send(json!({"event":"done","text":"slow reply"}));
+        });
+        let data = rig.data(Limits {
+            idle: Duration::from_millis(400),
+            ..Limits::default()
+        });
+        data.send_message(&SendMessage {
+            text: "go".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let t = wait_for(&data, "turn end", |t| !t.running);
+        assert_eq!(t.messages[1].text, "slow reply", "{:?}", t.messages);
+        task.join().unwrap();
+    }
+
+    #[test]
     fn an_unanswered_card_times_out_and_the_runner_is_told_no() {
         let rig = Rig::new();
         let listener = rig.listener.try_clone().unwrap();
@@ -778,6 +838,7 @@ mod socket {
                 expires: Instant::now() - Duration::from_secs(1),
                 state: moss_shell_contract::ApprovalState::Pending,
                 tainted: false,
+                once: false,
             });
         }
         assert_eq!(

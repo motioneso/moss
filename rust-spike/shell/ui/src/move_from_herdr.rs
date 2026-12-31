@@ -60,6 +60,8 @@ pub struct ImportCountsView {
     pub export_errors: u64,
     #[serde(default)]
     pub spaces: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -141,6 +143,18 @@ fn import_state_label(state: &str) -> &'static str {
         "failed" => "Failed",
         _ => "Unknown",
     }
+}
+
+pub fn import_failure_message(state: &str, error: Option<&str>) -> Option<String> {
+    if state != "failed" {
+        return None;
+    }
+    let msg = match error.map(str::trim).filter(|s| !s.is_empty()) {
+        Some("enqueue_failed") => "Could not schedule the import. Try again.",
+        Some(other) => other,
+        None => "The import did not finish. Try starting it again.",
+    };
+    Some(msg.to_string())
 }
 
 #[component]
@@ -443,6 +457,7 @@ pub fn MoveFromHerdrCard(
                         {run.map(|r| {
                             let c = r.counts;
                             let state_label = import_state_label(&r.state);
+                            let failure_reason = import_failure_message(&r.state, c.error.as_deref());
                             let skipped_total = c.skipped_unknown_type
                                 + c.skipped_invalid_record
                                 + c.skipped_duplicate_id
@@ -453,6 +468,11 @@ pub fn MoveFromHerdrCard(
                                         <span class="jds-label">"Import progress"</span>
                                         <span class="jds-badge jds-badge--pill">{state_label}</span>
                                     </div>
+                                    {failure_reason.map(|msg| view! {
+                                        <p class="jds-hint jds-hint--error" role="alert" data-import-error="true">
+                                            {msg}
+                                        </p>
+                                    })}
                                     <dl class="agents-import-counts">
                                         <div class="agents-import-count">
                                             <dt>"Spaces"</dt>
@@ -554,5 +574,27 @@ mod tests {
             export_preview_summary(&remote),
             "Export not readable from here"
         );
+    }
+
+    #[test]
+    fn failed_import_surfaces_error_reason_or_plain_fallback() {
+        let parsed: ImportCountsView = serde_json::from_value(json!({
+            "spaces_seen": 1,
+            "error": "herdr is not reachable right now."
+        }))
+        .unwrap();
+        assert_eq!(
+            import_failure_message("failed", parsed.error.as_deref()),
+            Some("herdr is not reachable right now.".to_string())
+        );
+        assert_eq!(
+            import_failure_message("failed", Some("enqueue_failed")),
+            Some("Could not schedule the import. Try again.".to_string())
+        );
+        assert_eq!(
+            import_failure_message("failed", None),
+            Some("The import did not finish. Try starting it again.".to_string())
+        );
+        assert_eq!(import_failure_message("running", None), None);
     }
 }
