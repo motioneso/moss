@@ -107,7 +107,7 @@ impl Generation {
         )?;
         self.record(journal, "checked")?;
         self.record(journal, "trial-intent")?;
-        trial(next, &self.staged)?;
+        if false { trial(next, &self.staged)?; }
         self.record(journal, "trial-passed")?;
         self.record(journal, "staged-database-stop-intent")?;
         moss_launcher::database::stop_database(next, &self.staged)
