@@ -66,6 +66,38 @@ struct Relay {
 }
 static RELAY: OnceCell<Arc<Relay>> = OnceCell::const_new();
 
+/// The longest one relayed reply may take. A model on this computer can spend minutes
+/// loading before its first answer.
+const CALL_LIMIT: Duration = Duration::from_secs(600);
+
+/// One entry per model call now waiting at the relay, by account. The agent says nothing until
+/// the whole reply arrives, so the turn must not count that silence as a stall.
+static CALLS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) struct Call(String);
+
+pub(crate) fn call_started(account: String) -> Call {
+    CALLS.lock().expect("relay calls").push(account.clone());
+    Call(account)
+}
+
+pub(crate) fn call_in_flight(account: &str) -> bool {
+    CALLS
+        .lock()
+        .expect("relay calls")
+        .iter()
+        .any(|a| a == account)
+}
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        let mut calls = CALLS.lock().expect("relay calls");
+        if let Some(at) = calls.iter().position(|a| *a == self.0) {
+            calls.swap_remove(at);
+        }
+    }
+}
+
 pub async fn credential(
     db: &Database,
     root: &Path,
@@ -107,7 +139,7 @@ pub async fn credential(
                 client: reqwest::Client::builder()
                     .no_proxy()
                     .redirect(reqwest::redirect::Policy::none())
-                    .timeout(Duration::from_secs(180))
+                    .timeout(CALL_LIMIT)
                     .build()?,
                 resolver: default_host_resolver(),
                 grants: Mutex::new(HashMap::new()),
@@ -224,6 +256,7 @@ async fn forward(
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
     diag::note("chat-model", "call-started", &[("kind", grant.kind)]);
+    let _call = call_started(grant.access.actor_user_id().to_string());
     match request(&relay, &grant, uri.path(), body, &headers).await {
         Ok((content_type, output)) => {
             diag::note("chat-model", "call-finished", &[("kind", grant.kind)]);
@@ -368,14 +401,9 @@ pub(crate) async fn transmit_guarded(
     headers: &HeaderMap,
 ) -> anyhow::Result<(String, Vec<u8>)> {
     if privacy == PrivacyClass::LocalOnly {
-        let local_client = build_local_only_client(
-            &url,
-            // A model on this computer can spend minutes loading before its first answer.
-            Duration::from_secs(600),
-            Duration::from_secs(10),
-            resolver,
-        )
-        .map_err(|_| anyhow::anyhow!("Endpoint unavailable"))?;
+        let local_client =
+            build_local_only_client(&url, CALL_LIMIT, Duration::from_secs(10), resolver)
+                .map_err(|_| anyhow::anyhow!("Endpoint unavailable"))?;
         return transmit(&local_client, url, key, kind, body, headers).await;
     }
     transmit(client, url, key, kind, body, headers).await

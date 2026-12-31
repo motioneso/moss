@@ -860,10 +860,13 @@ impl Inner {
                 )
             };
             // Time spent waiting on the person or a running tool is not the runner going quiet.
-            if waiting || tools_active {
+            // A relayed model call is also not silence; the relay has its own time limit.
+            let quiet_expected =
+                waiting || tools_active || crate::runner_relay::call_in_flight(&self.account);
+            if quiet_expected {
                 last_heard = Instant::now();
             }
-            if !waiting && !tools_active && last_heard.elapsed() >= self.limits.idle {
+            if !quiet_expected && last_heard.elapsed() >= self.limits.idle {
                 break Err("the runner stopped answering".to_string());
             }
             let m = match events.recv_timeout(self.limits.tick) {

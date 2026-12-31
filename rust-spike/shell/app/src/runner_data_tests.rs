@@ -748,6 +748,32 @@ mod socket {
     }
 
     #[test]
+    fn a_reply_still_waiting_at_the_relay_is_not_a_stalled_turn() {
+        let rig = Rig::new();
+        let listener = rig.listener.try_clone().unwrap();
+        let task = std::thread::spawn(move || {
+            let mut runner = Runner::accept(&listener);
+            let call = crate::runner_relay::call_started(ME.to_string());
+            // The model takes longer than the idle limit to answer.
+            std::thread::sleep(Duration::from_millis(900));
+            drop(call);
+            runner.send(json!({"event":"done","text":"slow reply"}));
+        });
+        let data = rig.data(Limits {
+            idle: Duration::from_millis(400),
+            ..Limits::default()
+        });
+        data.send_message(&SendMessage {
+            text: "go".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let t = wait_for(&data, "turn end", |t| !t.running);
+        assert_eq!(t.messages[1].text, "slow reply", "{:?}", t.messages);
+        task.join().unwrap();
+    }
+
+    #[test]
     fn an_unanswered_card_times_out_and_the_runner_is_told_no() {
         let rig = Rig::new();
         let listener = rig.listener.try_clone().unwrap();
