@@ -8,7 +8,7 @@
  *
  * Run through scripts/run-gate.sh:
  *   B1_SERVER=<moss-server> B1_WEB=<web dir> B1_OUT=<scratch> B1_SHOTS_DIR=<dir> \
- *     B1_WRAPPER=<scratch herdr-task wrapper> B1_PICTURE=<png> B1_BUILD_COMMIT=<sha> \
+ *     B1_PICTURE=<png> B1_BUILD_COMMIT=<sha> \
  *     herdr-secret run MOSS_TEST_CLAUDE_TOKEN -- \
  *     scripts/run-gate.sh start --gate test:rust-agents-gate-b1-live
  */
@@ -46,11 +46,10 @@ const serverBinary = process.env.B1_SERVER!;
 const webDir = process.env.B1_WEB!;
 const base = process.env.B1_OUT!;
 const shotsDir = process.env.B1_SHOTS_DIR || join(base, "shots");
-const wrapperSrc = process.env.B1_WRAPPER!;
+const wrapperSrc = join(process.cwd(), "rust-spike/shell/tools/gate-b1-herdr-task-standin.py");
 assert(serverBinary && existsSync(serverBinary), "B1_SERVER must point to built moss-server");
 assert(webDir && existsSync(join(webDir, "index.html")), "B1_WEB must be built web dir");
 assert(base, "B1_OUT must point to a scratch folder");
-assert(wrapperSrc && existsSync(wrapperSrc), "B1_WRAPPER must point to the herdr-task wrapper");
 const picture = process.env.B1_PICTURE!;
 assert(picture && existsSync(picture), "B1_PICTURE must point to a png");
 const buildCommit = process.env.B1_BUILD_COMMIT!;
@@ -101,10 +100,13 @@ chmodSync(join(scratchLocalBin, "herdr-task"), 0o755);
 for (const name of ["herdr-artifact"]) {
   execFileSync("ln", ["-s", join(realHome, ".local", "bin", name), join(scratchLocalBin, name)]);
 }
-// The scratch environment gets a stand-in that logs any herdr-app call and reports no window.
+// A stand-in logs every herdr-app call. Only `check`, which draws a proof without any window,
+// reaches the real program; anything that needs the window is refused.
 writeFileSync(
   join(scratchLocalBin, "herdr-app"),
-  `#!/bin/sh\necho "$(date +%s) $*" >> ${JSON.stringify(callsFile)}\necho "herdr-app: no Herdr window" >&2\nexit 2\n`,
+  `#!/bin/sh\necho "$(date +%s) $*" >> ${JSON.stringify(callsFile)}\n` +
+    `[ "$1" = check ] && exec ${JSON.stringify(join(realHome, ".local", "bin", "herdr-app"))} "$@"\n` +
+    `echo "herdr-app: no Herdr window" >&2\nexit 2\n`,
   { mode: 0o755 }
 );
 
@@ -149,7 +151,8 @@ execFileSync("mkfifo", ["-m", "600", signInPipe]);
 // Persistent writer: every scratch Claude process reads the token from the pipe at start.
 const pipeWriter = spawn(
   "sh",
-  ["-c", 'while true; do printf %s "$SIGN_IN" > "$1" || break; done', "sh", signInPipe],
+  // The pause lets one reader finish, so it never receives the token twice.
+  ["-c", 'while true; do printf %s "$SIGN_IN" > "$1" || break; sleep 1; done', "sh", signInPipe],
   { env: { PATH: process.env.PATH, SIGN_IN: signIn }, stdio: "ignore" }
 );
 writeFileSync(
@@ -276,6 +279,16 @@ const scratch = {
   headers: { origin: "" }
 };
 
+/** Prints the scratch terminals and coordinator chat so a failed run can be read. */
+function dumpScratch() {
+  try {
+    const listed: unknown = JSON.parse(hc("ls", "--all", "--json"));
+    console.error("TERMINALS", JSON.stringify(listed).slice(0, 2000));
+  } catch (e) {
+    console.error("dump failed", (e as Error).message);
+  }
+}
+
 async function runFlow(
   browser: Browser,
   label: "desktop" | "phone",
@@ -325,7 +338,7 @@ async function runFlow(
   await page
     .locator('textarea[data-input="new-task-brief"]')
     .fill(
-      `Run the shell command \`sleep 2\`. Then publish my proof: run \`herdr-artifact publish --title "${proofTitle}" ${proofDir}\`. Then run \`herdr-task ready\` with the summary "Proof published". Do nothing else.`
+      `Run the shell command \`sleep 2\`. Then publish my proof: run \`herdr-artifact publish --title "${proofTitle}" ${proofDir}\`. Then run \`herdr-task ready --summary "Proof published" --proof <ID>\`, replacing <ID> with the artifact id the publish command printed. Do nothing else.`
     );
   await page.locator('button[data-action="submit-new-task"]').click();
   const card = page.locator("article.agents-tcard", { hasText: titleMarker }).first();
@@ -397,8 +410,24 @@ async function runFlow(
     timeout: 30_000
   });
   await shot("04-desktop-board-ready.png");
-  await page.locator(`button[data-action="open-proof"][data-task-ref="${taskRef}"]`).click();
-  await page.waitForSelector(`[data-artifact-view="${artifactId}"]`, { timeout: 30_000 });
+  // A proof published seconds ago may not be listed yet; the screen says to try again.
+  const proofAskedAt = Date.now();
+  let proofTries = 0;
+  await until(`${label} proof page`, 90_000, async () => {
+    proofTries += 1;
+    await page.locator(`button[data-action="open-proof"][data-task-ref="${taskRef}"]`).click();
+    const opened = await page
+      .waitForSelector(`[data-artifact-view="${artifactId}"]`, { timeout: 3_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!opened) await shot("05-proof-not-yet.png", true);
+    return opened;
+  }).catch(async (error) => {
+    const evidence = await admin!.get(`/api/agents/tasks/${taskRef}/evidence`, { headers });
+    console.error("PROOF_PAGE", evidence.status(), (await evidence.text()).slice(0, 800));
+    throw error;
+  });
+  const proofOpen = { tries: proofTries, ms: Date.now() - proofAskedAt };
   await page.waitForFunction(
     () =>
       [...document.querySelectorAll<HTMLImageElement>("[data-artifact-view] img")].some(
@@ -435,7 +464,15 @@ async function runFlow(
   assert(liveReplyLatencyMs < 2000, `${label}: live reply took ${liveReplyLatencyMs} ms`);
   assert(images.length > 0 && images.every((i) => i.width > 0), "proof picture did not draw");
   await context.close();
-  return { taskRef, artifactId, proofPath, states, liveReplyLatencyMs, proofImages: images };
+  return {
+    taskRef,
+    artifactId,
+    proofPath,
+    proofOpen,
+    states,
+    liveReplyLatencyMs,
+    proofImages: images
+  };
 }
 
 try {
@@ -599,6 +636,7 @@ try {
     const herdrAppCalls = existsSync(callsFile)
       ? readFileSync(callsFile, "utf8").trim().split("\n").filter(Boolean)
       : [];
+    const windowCalls = herdrAppCalls.filter((line) => line.split(" ")[1] !== "check");
     const result = {
       gate: "B1 live workflow",
       commit: buildCommit,
@@ -606,16 +644,18 @@ try {
       phone,
       windowBefore,
       windowAfter,
-      herdrAppCallsFromScratch: herdrAppCalls
+      proofDrawChecks: herdrAppCalls.length - windowCalls.length,
+      herdrWindowCalls: windowCalls
     };
     writeFileSync(join(base, "gate-b1-result.json"), JSON.stringify(result, null, 2));
     console.log("GATE_B1_LIVE_RESULT " + JSON.stringify(result));
-    assert.equal(herdrAppCalls.length, 0, `herdr-app was called: ${herdrAppCalls.join("; ")}`);
+    assert.equal(windowCalls.length, 0, `herdr-app window calls: ${windowCalls.join("; ")}`);
   } finally {
     await browser.close();
   }
 } catch (error) {
   console.error("GATE_B1_LIVE_FAILED", (error as Error).message);
+  dumpScratch();
   throw error;
 } finally {
   try {
