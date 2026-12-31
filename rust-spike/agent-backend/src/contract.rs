@@ -137,7 +137,8 @@ pub async fn run_contract_v2(b: &dyn AgentBackend, s: &ContractV2Script) {
             &s.local_space,
             NewTask {
                 title: "x".into(),
-                brief: "y".into()
+                brief: "y".into(),
+                routing: None,
             }
         )
         .await
@@ -239,7 +240,8 @@ pub async fn run_contract_v2(b: &dyn AgentBackend, s: &ContractV2Script) {
             &s.missing_space,
             NewTask {
                 title: "x".into(),
-                brief: "y".into()
+                brief: "y".into(),
+                routing: None,
             }
         )
         .await
@@ -253,7 +255,8 @@ pub async fn run_contract_v2(b: &dyn AgentBackend, s: &ContractV2Script) {
             &s.local_space,
             NewTask {
                 title: "   ".into(),
-                brief: "y".into()
+                brief: "y".into(),
+                routing: None,
             }
         )
         .await,
@@ -266,6 +269,7 @@ pub async fn run_contract_v2(b: &dyn AgentBackend, s: &ContractV2Script) {
             NewTask {
                 title: "New v2 task".into(),
                 brief: "Do the thing".into(),
+                routing: None,
             },
         )
         .await

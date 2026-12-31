@@ -436,6 +436,7 @@ pub async fn build_archive_with(
                 ("decisionReceipts", take("aiDecisionReceipts")),
                 ("spendLedger", take("aiSpendLedger")),
                 ("taskOutcomes", take("aiTaskOutcomes")),
+                ("taskRoutes", take("aiTaskRoutes")),
             ]),
         ),
         (

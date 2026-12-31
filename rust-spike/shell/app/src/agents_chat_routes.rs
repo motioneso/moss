@@ -3,6 +3,8 @@
 //! - `POST /api/agents/chats/{key}/send` — linked account only, coordinator keys only (verified against overview)
 //! - `POST /api/agents/tasks/{ref}/accept` — linked account only, Ready tasks only (verified against overview)
 
+use crate::agents_task_routes::TaskRouteEnv as _;
+use crate::module_ai::agent_tasks::Verdict;
 use std::sync::Arc;
 
 use axum::extract::{rejection::JsonRejection, Path, State};
@@ -437,6 +439,7 @@ pub async fn handle_post_accept(
     if let Err(err) = backend.accept(&OwnerId(owner), task_ref, comment).await {
         return accept_backend_error_reply(err);
     }
+    api.settle_task(access, task_ref, Verdict::Accepted).await;
 
     // Fixed server log entry: never includes free-text comment.
     server_log::note(

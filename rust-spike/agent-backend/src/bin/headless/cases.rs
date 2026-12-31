@@ -264,6 +264,7 @@ impl<'a> Run<'a> {
                 NewTask {
                     title: title.clone(),
                     brief: PROMPT.to_string(),
+                    routing: None,
                 },
             )
             .await

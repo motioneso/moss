@@ -196,6 +196,24 @@ pub const QUERIES: &[(&str, &str)] = &[
     ORDER BY created_at, id"#,
     ),
     (
+        "aiAgentUsers",
+        r#"SELECT
+      agent_id AS "agentId",
+      user_id::text AS "userId",
+      chosen_model AS "chosenModel",
+      test_result AS "testResult",
+      test_version AS "testVersion",
+      tested_at AS "testedAt",
+      agreed,
+      sealed_sign_in IS NOT NULL AS "hasSignIn",
+      sealed_settings IS NOT NULL AS "hasSecretSettings",
+      created_at AS "createdAt",
+      updated_at AS "updatedAt"
+    FROM app.ai_agent_users
+    WHERE user_id = $1::uuid
+    ORDER BY agent_id"#,
+    ),
+    (
         "aiConfiguredModels",
         r#"SELECT
       id::text AS id,
@@ -1209,5 +1227,19 @@ pub const QUERIES: &[(&str, &str)] = &[
     FROM app.ai_task_outcomes
     WHERE owner_user_id = $1::uuid
     ORDER BY created_at, id"#,
+    ),
+    (
+        "aiTaskRoutes",
+        r#"SELECT
+      owner_user_id::text AS "ownerUserId",
+      task_ref AS "taskRef",
+      space_id AS "spaceId",
+      decision_id::text AS "decisionId",
+      reviewer_decision_id::text AS "reviewerDecisionId",
+      send_backs AS "sendBacks",
+      created_at AS "createdAt"
+    FROM app.ai_task_routes
+    WHERE owner_user_id = $1::uuid
+    ORDER BY created_at, task_ref"#,
     ),
 ];

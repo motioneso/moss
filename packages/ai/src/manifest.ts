@@ -111,7 +111,8 @@ export const aiModuleManifest = {
       "sql/0296_ai_action_origin_and_timeout.sql",
       "sql/0298_ai_action_outcome_delivery.sql",
       "sql/0378_ai_model_router.sql",
-      "sql/0380_ai_agents.sql"
+      "sql/0380_ai_agents.sql",
+      "sql/0381_ai_task_routes.sql"
     ],
     migrationDirectories: ["packages/ai/sql"],
     ownedTables: [
@@ -132,7 +133,8 @@ export const aiModuleManifest = {
       "app.ai_route_spend_totals",
       "app.ai_routing_policies",
       "app.ai_decision_receipts",
-      "app.ai_task_outcomes"
+      "app.ai_task_outcomes",
+      "app.ai_task_routes"
     ]
   },
   settings: [
