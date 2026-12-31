@@ -153,21 +153,6 @@ elif verb in ("ready", "accept", "comment", "reject", "done"):
     if not t and me:
         path, data, t = find(me=me)
     if not t:
-        # a task's own agent may say ready with no id and the env var set under another name
-        path, data, t = find(ref=ref)
-    if not t and not ref:
-        for p in stores():
-            try:
-                d = load(p)
-            except Exception:
-                continue
-            for x in d.get("tasks", []):
-                if x.get("state") in ("running", "queued", "todo") and x.get("space"):
-                    path, data, t = p, d, x
-                    break
-            if t:
-                break
-    if not t:
         print(json.dumps({"error": "task not found"}))
         sys.exit(1)
     if verb == "ready":

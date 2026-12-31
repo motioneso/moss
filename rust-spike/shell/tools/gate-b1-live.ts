@@ -148,13 +148,6 @@ writeFileSync(
 
 const signInPipe = join(scratchRuntime, "sign-in");
 execFileSync("mkfifo", ["-m", "600", signInPipe]);
-// Persistent writer: every scratch Claude process reads the token from the pipe at start.
-const pipeWriter = spawn(
-  "sh",
-  // The pause lets one reader finish, so it never receives the token twice.
-  ["-c", 'while true; do printf %s "$SIGN_IN" > "$1" || break; sleep 1; done', "sh", signInPipe],
-  { env: { PATH: process.env.PATH, SIGN_IN: signIn }, stdio: "ignore" }
-);
 writeFileSync(
   join(scratchBin, "claude"),
   `#!/bin/sh
@@ -204,6 +197,7 @@ let mossPort = "";
 let herdrPort = "";
 let shepherdrProc: ChildProcess | undefined;
 let mossProc: ChildProcess | undefined;
+let pipeWriter: ChildProcess | undefined;
 const urls = getMossDatabaseUrls();
 const root = new pg.Client({ connectionString: urls.bootstrap });
 let rootConnected = false;
@@ -476,6 +470,13 @@ async function runFlow(
 }
 
 try {
+  // Persistent writer: every scratch Claude process reads the token from the pipe at start.
+  pipeWriter = spawn(
+    "sh",
+    // The pause lets one reader finish, so it never receives the token twice.
+    ["-c", 'while true; do printf %s "$SIGN_IN" > "$1" || break; sleep 1; done', "sh", signInPipe],
+    { env: { PATH: process.env.PATH, SIGN_IN: signIn }, stdio: "ignore" }
+  );
   const windowBefore = realWindowClosed();
   assert(windowBefore.closed, `Herdr window must be closed: ${windowBefore.line}`);
 
