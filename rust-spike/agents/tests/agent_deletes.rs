@@ -157,9 +157,15 @@ async fn a_reported_delete_asks_inside_the_work_folder() {
         assert_eq!(cards.len(), 1, "{kind:?}");
         assert!(cards[0].delete_only, "{kind:?}");
 
+        // OpenCode file changes now ask the person; Codex's update inside still runs.
         let (decision, cards) = turn(kind, script, "update inside").await;
         assert_eq!(decision, "accept", "{kind:?}");
-        assert!(cards.is_empty(), "{kind:?}");
+        if kind == AgentKind::Acp {
+            assert_eq!(cards.len(), 1, "{kind:?}");
+            assert!(!cards[0].delete_only, "{kind:?}");
+        } else {
+            assert!(cards.is_empty(), "{kind:?}");
+        }
 
         // Outside the work folder the change asks anyway, so the switch lifts nothing.
         let (decision, cards) = turn(kind, script, "delete elsewhere").await;
