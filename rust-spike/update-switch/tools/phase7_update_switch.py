@@ -15,6 +15,7 @@ import re
 import secrets
 import shutil
 import ssl
+import stat
 import subprocess
 import sys
 import tarfile
@@ -43,9 +44,11 @@ def command(argv, **kwargs):
 
 
 def build():
-    env = dict(os.environ, CARGO_BUILD_JOBS='1', CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_TEST_DEBUG='0', CARGO_INCREMENTAL='0')
+    env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_TEST_DEBUG='0', CARGO_INCREMENTAL='0')
+    env.setdefault('CARGO_BUILD_JOBS', '1')
     for manifest, packages in [('rust-spike/Cargo.toml', ['-p', 'bundled-db', '-p', 'moss-backup', '-p', 'keystore', '--bins']),
                                 ('rust-spike/shell/Cargo.toml', ['-p', 'moss-launcher', '-p', 'moss-server', '--bins', '--examples']),
+                                ('rust-spike/module-host/Cargo.toml', ['--example', 'signed_registry']),
                                 ('rust-spike/app-update/Cargo.toml', ['--bin', 'moss-app-update']),
                                 ('rust-spike/update-switch/Cargo.toml', ['--bins'])]:
         argv = ['cargo', '+1.95.0', 'build', '--locked', '--manifest-path', str(REPO / manifest), *packages]
@@ -125,6 +128,19 @@ class Runner:
         self.feed = None
         self.log_handles = []
 
+    @staticmethod
+    def remove_fixture(folder):
+        # Python 3.12 raises if a runtime cleanup removes an enumerated child first.
+        # Match 3.13's missing-child behavior, but keep every other error visible.
+        def missing_child(operation, name, error):
+            # Windows will not delete the read-only files a module install leaves.
+            if os.name == 'nt' and isinstance(error, PermissionError) and not os.access(name, os.W_OK):
+                os.chmod(name, stat.S_IWRITE)
+                operation(name)
+            elif not isinstance(error, FileNotFoundError) or Path(name) == folder:
+                raise error
+        shutil.rmtree(folder, onexc=missing_child)
+
     def tool(self, name):
         return self.bin / (name + EXE)
 
@@ -155,7 +171,11 @@ class Runner:
         shutil.copy2(self.tool('moss-launcher'), self.programs / ('moss-launcher' + EXE))
         shutil.copytree(self.args.postgres, old / 'postgres')
         (old / 'web').mkdir()
-        (old / 'web/index.html').write_text('<!doctype html><title>Update server proof</title>')
+        # The real sign-in page, so the trial looks for every file a release must ship.
+        shutil.copy2(REPO / 'rust-spike/shell/assets/index.html', old / 'web/index.html')
+        for name in ('icon.svg', 'app.css', 'boot-theme.js', 'app.js', 'app_bg.wasm',
+                     'package-sections.js', 'goals-today.mjs'):
+            (old / 'web' / name).write_text('')
         source = (REPO / 'rust-spike/bundled-db/src/migrate.rs').read_text()
         folders = re.findall(r'"([^"]+)"', re.search(r'pub const FOLDERS:.*?= \[(.*?)\];', source, re.S)[1])
         folders += [re.search(r'const BOOTSTRAP: &str = "([^"]+)";', source)[1]]
@@ -472,7 +492,7 @@ class Runner:
             if stopped:
                 try:
                     # Generated credentials and data are removed, never uploaded as proof.
-                    shutil.rmtree(self.root)
+                    self.remove_fixture(self.root)
                     return
                 except OSError as error:
                     last_error = error
@@ -512,6 +532,9 @@ def main():
             for file in sorted(runner.root.glob('update-*/journal.jsonl')):
                 steps = [json.loads(line)['step'] for line in file.read_text().split('\n')[:-1]]
                 print('UPDATE BOUNDARIES:', ', '.join(step for step in steps if re.fullmatch('[a-z-]+', step)), flush=True)
+            for file in sorted(runner.root.glob('child-*.log')):
+                for reason in re.findall(r'^moss-update: the trial start (failed: [a-z_]+|ran out of time)$', file.read_text(errors='replace'), re.M):
+                    print('UPDATE TRIAL:', reason, flush=True)
         raise SystemExit(1) from None
     finally:
         if runner is not None:
