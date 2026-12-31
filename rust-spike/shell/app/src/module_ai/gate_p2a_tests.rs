@@ -85,7 +85,7 @@ async fn phase2a_postgres_spawn_privacy_relay_and_launch_effort() {
     root.execute(
         "INSERT INTO app.ai_provider_configs \
            (id, owner_user_id, provider_kind, display_name, base_url, encrypted_credential, \
-            auth_method, purpose, privacy_class, status) \
+            auth_method, acp_agent_id, purpose, privacy_class, status) \
          VALUES ($1, $2, 'anthropic', 'CLI Claude', 'https://api.anthropic.com', $3, \
                  'cli', 'claude-acp', 'assistant', 'local_only', 'active')",
         &[&cli_id, &admin, &sealed],
