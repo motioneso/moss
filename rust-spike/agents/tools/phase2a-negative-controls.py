@@ -38,7 +38,8 @@ with tempfile.TemporaryDirectory(prefix='moss-agents-negative-') as scratch:
         stderr=subprocess.STDOUT,
     )
     expected = 'relay_credentials_refuse_non_loopback_addresses_before_launch'
-    if result.returncode == 0 or expected not in result.stdout:
+    panicked = f"{expected}' " in result.stdout or f'{expected} ... FAILED' in result.stdout
+    if result.returncode == 0 or not panicked or 'panicked at' not in result.stdout:
         raise RuntimeError('credential loopback guard did not fail for the expected reason:\n' + result.stdout[-3000:])
     print(f'NEGATIVE credential loopback check removed: expected failure, exit {result.returncode}')
     for line in result.stdout.splitlines():
