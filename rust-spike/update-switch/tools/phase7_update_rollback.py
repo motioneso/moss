@@ -64,25 +64,21 @@ class Rollback(Runner):
         # The server hands its installer the same one-run login. It is never printed or filed.
         urls = subprocess.check_output([programs / ('moss-db' + EXE), 'credentials', '--module-install',
                                         '--root', self.instance / 'database'])
-        command([programs / ('moss-server' + EXE), 'install-module', '--instance', self.instance,
-                 '--registry-id', 'sample-registry', '--registry-folder', registry, '--root-key', key,
-                 '--first-party-key', key, '--approve', 'sample.counter'],
-                env=dict(os.environ, MOSS_INSTALL_DATABASE_URL=json.loads(urls)['install_url']))
+        argv = [programs / ('moss-server' + EXE), 'install-module', '--instance', self.instance,
+                '--registry-id', 'sample-registry', '--registry-folder', registry, '--root-key', key,
+                '--first-party-key', key, '--approve', 'sample.counter']
+        done = subprocess.run(list(map(str, argv)), capture_output=True, text=True, timeout=600,
+                              env=dict(os.environ, MOSS_INSTALL_DATABASE_URL=json.loads(urls)['install_url']))
+        if done.returncode:
+            # The installer's reason is the only clue on CI. Addresses are cut out of it.
+            print('INSTALL:', re.sub(r'\S+://\S+', '<address>', done.stderr)[-400:], flush=True)
+        expect(done.returncode == 0, 'the sample module installs')
 
     def copy_fixture(self, source, target):
         if os.name == 'nt':
             command([self.tool('update-probe'), 'copy-fixture', source, target])
         else:
             shutil.copytree(source, target)
-
-    @staticmethod
-    def remove_fixture(folder):
-        # Python 3.12 raises if a runtime cleanup removes an enumerated child first.
-        # Match 3.13's missing-child behavior, but keep every other error visible.
-        def missing_child(_operation, name, error):
-            if not isinstance(error, FileNotFoundError) or Path(name) == folder:
-                raise error
-        shutil.rmtree(folder, onexc=missing_child)
 
     def stop_live(self):
         expect(self.stop_fixture(), 'fixture servers and databases stop')

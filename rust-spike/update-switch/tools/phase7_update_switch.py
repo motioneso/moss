@@ -15,6 +15,7 @@ import re
 import secrets
 import shutil
 import ssl
+import stat
 import subprocess
 import sys
 import tarfile
@@ -126,6 +127,19 @@ class Runner:
         self.updater = None
         self.feed = None
         self.log_handles = []
+
+    @staticmethod
+    def remove_fixture(folder):
+        # Python 3.12 raises if a runtime cleanup removes an enumerated child first.
+        # Match 3.13's missing-child behavior, but keep every other error visible.
+        def missing_child(operation, name, error):
+            # Windows will not delete the read-only files a module install leaves.
+            if os.name == 'nt' and isinstance(error, PermissionError) and not os.access(name, os.W_OK):
+                os.chmod(name, stat.S_IWRITE)
+                operation(name)
+            elif not isinstance(error, FileNotFoundError) or Path(name) == folder:
+                raise error
+        shutil.rmtree(folder, onexc=missing_child)
 
     def tool(self, name):
         return self.bin / (name + EXE)
@@ -478,7 +492,7 @@ class Runner:
             if stopped:
                 try:
                     # Generated credentials and data are removed, never uploaded as proof.
-                    shutil.rmtree(self.root)
+                    self.remove_fixture(self.root)
                     return
                 except OSError as error:
                     last_error = error
