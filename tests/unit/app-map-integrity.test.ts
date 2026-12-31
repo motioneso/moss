@@ -171,6 +171,7 @@ describe("app-map integrity and truthfulness", () => {
     ]);
     expect(rustMap.settings.map((entry) => entry.id)).toEqual([
       "rust-ai-model-choice",
+      "rust-ai-agent-limits",
       "rust-module-account-switch",
       "rust-module-server-controls",
       "rust-module-settings-cog",
