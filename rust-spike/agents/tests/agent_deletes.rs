@@ -117,6 +117,8 @@ async fn turn(kind: AgentKind, script: &str, message: &str) -> (String, Vec<Appr
     );
     let setup = AccountSetup {
         kind,
+        record: (kind == AgentKind::Acp)
+            .then(|| moss_agents::launch::built_in("opencode").unwrap()),
         program,
         sign_in_home: home,
         person_home: true,
@@ -148,7 +150,7 @@ async fn turn(kind: AgentKind, script: &str, message: &str) -> (String, Vec<Appr
 async fn a_reported_delete_asks_inside_the_work_folder() {
     for (kind, script) in [
         (AgentKind::Codex, FAKE_CODEX),
-        (AgentKind::OpenCode, FAKE_OPENCODE),
+        (AgentKind::Acp, FAKE_OPENCODE),
     ] {
         let (decision, cards) = turn(kind, script, "delete inside").await;
         assert_eq!(decision, "decline", "{kind:?}");

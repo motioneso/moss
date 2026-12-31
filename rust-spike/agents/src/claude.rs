@@ -278,6 +278,7 @@ impl ClaudeSession {
                 title: req["tool_name"].as_str().unwrap_or_default().into(),
                 paths: crate::policy::paths_in(&input),
                 raw_input: input.clone(),
+                kind: None,
                 deletes: false,
             };
             match (self.approver)(ask).await {

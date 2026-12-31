@@ -1,52 +1,89 @@
-//! Module AI through the capability router. Models and provider credentials come from the
-//! instance's own AI tables, read as the signed-in account so row rules apply. Nothing here
-//! is reachable from a guest request.
-use anyhow::Result;
+//! Server AI wiring onto the unified model router (Phase 1: shadow candidate ranking with live
+//! privacy bounds, transport loopback verification, safety caps, explicit pins, receipts, spend
+//! ledger, and `direct_probe` + `local_ledger` allowance readings).
+//!
+//! All table reads and writes run inside the signed-in account's `DataContext` so row rules apply.
+//! Nothing here is reachable from an unauthenticated guest request.
+mod catalog;
+#[cfg(test)]
+mod gate_extra_tests;
+#[cfg(test)]
+mod gate_tests;
+mod jobs;
+mod telemetry;
+#[cfg(test)]
+mod tests;
+
+use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use moss_module_host::ai::{EmbeddingEndpoint, EmbeddingStore, Intelligence, RouterIntelligence};
-use moss_module_host::transcribe::{TranscriptionRoute, TranscriptionStore};
-use moss_platform_adapters::{Endpoint, EndpointStore, HttpAdapters, Protocol, Secret};
+use moss_module_host::{
+    ai::{
+        answer_labels, failure_code_for, usage_columns, EmbeddingActivity, EmbeddingCall,
+        EmbeddingEndpoint, EmbeddingStore, Intelligence, RouterIntelligence,
+    },
+    runtime::{CallScope, Request},
+    transcribe::{TranscriptionRoute, TranscriptionStore},
+};
+use moss_platform_adapters::{
+    default_host_resolver, resolve_loopback_addrs, AdapterReply, Endpoint, EndpointStore,
+    HostResolver, HttpAdapters, Secret,
+};
 use moss_platform_contracts::{Actor, Error};
-use moss_platform_routing::{Capability, Configuration, ConfigurationStore, Model, Provider, Tier};
+use moss_platform_routing::{
+    router::{
+        decide_shadow, Choice as RouterChoice, DecideError, DecisionReceipt, InvocationMode,
+        PrivacyClass, RoutingError, RoutingRequest, TaskType,
+    },
+    Capability, CapabilityTransport, Configuration, ConfigurationStore, Generated, Model, Tier,
+    Turn, TurnRole,
+};
 use safety_core::{
     access::AccessContext,
-    db::{DataContext, Database},
+    db::{DataContext, Database, RuntimeRole},
     secret::SecretCipher,
 };
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{cmp::Ordering, collections::BTreeMap, path::Path, sync::Arc};
+use tokio::{runtime::Runtime, sync::OnceCell};
 use uuid::Uuid;
 
-const PIN_MODEL: &str = "ai.admin_pinned_model_id";
-const PIN_PROVIDER: &str = "ai.admin_pinned_provider_id";
+pub(crate) use catalog::{http_protocol, parse_privacy_class};
+use catalog::{task_type_for_capability, BindingMeta, RouteMeta};
+use telemetry::unix_now;
+
+pub(crate) const PIN_MODEL: &str = "ai.admin_pinned_model_id";
+pub(crate) const PIN_PROVIDER: &str = "ai.admin_pinned_provider_id";
+const POLICY_VERSION: u32 = 1;
 
 #[derive(Clone)]
 pub struct AiStore {
     database: Database,
-    cipher: Arc<SecretCipher>,
-}
-
-/// The four transports an automatic request may use. Every other kind is choice-only.
-fn protocol(kind: &str) -> Option<Protocol> {
-    match kind {
-        "openai-compatible" => Some(Protocol::OpenaiCompatible),
-        "anthropic" => Some(Protocol::Anthropic),
-        "google" => Some(Protocol::Google),
-        "ollama" => Some(Protocol::Ollama),
-        _ => None,
-    }
-}
-
-fn tier(text: &str) -> Tier {
-    match text {
-        "economy" => Tier::Economy,
-        "reasoning" => Tier::Reasoning,
-        _ => Tier::Interactive,
-    }
+    worker_lazy: Option<(String, Arc<OnceCell<Database>>)>,
+    cipher: Option<Arc<SecretCipher>>,
+    resolver: HostResolver,
 }
 
 impl AiStore {
-    async fn open(&self, actor: Actor) -> Result<DataContext, Error> {
+    pub fn new(database: Database, cipher: Option<Arc<SecretCipher>>) -> Self {
+        Self {
+            database,
+            worker_lazy: None,
+            cipher,
+            resolver: default_host_resolver(),
+        }
+    }
+    pub fn with_worker_url(mut self, worker_url: Option<String>) -> Self {
+        if let Some(url) = worker_url.filter(|u| !u.trim().is_empty()) {
+            self.worker_lazy = Some((url, Arc::new(OnceCell::new())));
+        }
+        self
+    }
+    #[cfg(test)]
+    pub fn with_resolver(mut self, resolver: HostResolver) -> Self {
+        self.resolver = resolver;
+        self
+    }
+    pub(crate) async fn open(&self, actor: Actor) -> Result<DataContext, Error> {
         DataContext::open(
             &self.database,
             &AccessContext::new(actor.user_id(), "module-ai"),
@@ -54,124 +91,362 @@ impl AiStore {
         .await
         .map_err(|_| Error::Unavailable)
     }
-}
+    pub(crate) async fn open_allowance_writer(&self, actor: Actor) -> Result<DataContext, Error> {
+        let pool = if let Some((url, cell)) = &self.worker_lazy {
+            cell.get_or_try_init(|| async { Database::connect(url, 2, RuntimeRole::Worker).await })
+                .await
+                .map_err(|_| Error::Unavailable)?
+        } else {
+            &self.database
+        };
+        DataContext::open(
+            pool,
+            &AccessContext::new(actor.user_id(), "module-ai-allowance"),
+        )
+        .await
+        .map_err(|_| Error::Unavailable)
+    }
 
-#[async_trait]
-impl ConfigurationStore for AiStore {
-    async fn for_actor(&self, actor: Actor) -> Result<Configuration, Error> {
-        let cx = self.open(actor).await?;
-        let db = cx.db();
-        let providers = db
-            .query(
-                "SELECT id, status::text, purpose, provider_kind::text, is_instance_default, \
-                        app.owner_is_active_admin(owner_user_id) \
-                 FROM app.ai_provider_configs",
-                &[],
+    /// Executes a live background call through the unified model router with shadow candidate
+    /// ranking, persisting the decision receipt, rate-limit header observations, and spend ledger.
+    pub async fn generate_background(
+        &self,
+        actor: Actor,
+        capability: Capability,
+        tier: Tier,
+        messages: &[Turn],
+        max_output_tokens: u32,
+    ) -> (Option<String>, Result<Generated, Error>) {
+        let now = unix_now();
+        let loaded = match self
+            .load_catalog(
+                actor,
+                None,
+                InvocationMode::Background,
+                None,
+                capability,
+                false,
             )
             .await
-            .map_err(|_| Error::Database)?;
-        struct Row {
-            active: bool,
-            assistant: bool,
-            kind: String,
-        }
-        let mut rows = BTreeMap::new();
-        let mut config = Configuration::default();
-        for p in &providers {
-            let id: Uuid = p.get(0);
-            let active = p.get::<_, String>(1) == "active";
-            let assistant = p.get::<_, String>(2) == "assistant";
-            if p.get::<_, bool>(4) && assistant {
-                config.default_provider = Some(id);
+        {
+            Ok(loaded) => loaded,
+            Err(e) => return (None, Err(e)),
+        };
+        let request = RoutingRequest {
+            decision_id: Uuid::new_v4(),
+            capability,
+            task_type: task_type_for_capability(capability),
+            tier,
+            mode: InvocationMode::Background,
+            preview_of: None,
+            space_id: None,
+            task_key: None,
+            max_privacy: None,
+            min_effort: None,
+            effort: None,
+            user_override: loaded.user_override.clone(),
+            exclude_family: None,
+            best: false,
+            retry: None,
+            policy_version: POLICY_VERSION,
+        };
+        let receipt = match decide_shadow(self, actor, &request, &loaded.catalog, now, |a, b| {
+            background_incumbent_cmp(a, b, tier, &loaded.bindings_meta)
+        })
+        .await
+        {
+            Ok(r) => r,
+            Err(DecideError::Store(e)) => return (None, Err(e)),
+            Err(DecideError::Routing(
+                RoutingError::PrivacyBoundUnsatisfied { .. }
+                | RoutingError::PinnedProviderUnavailable { .. }
+                | RoutingError::NoEligibleRoute { .. },
+            )) => return (None, Err(Error::Unavailable)),
+        };
+
+        let chosen = &receipt.chosen;
+        let model_name = chosen.provider_model_id.clone();
+        let adapters = match HttpAdapters::with_resolver(self.clone(), self.resolver.clone()) {
+            Ok(a) => a,
+            Err(e) => return (Some(model_name), Err(e)),
+        };
+        match adapters
+            .generate_observed(
+                actor,
+                chosen.route.id,
+                &chosen.provider_model_id,
+                messages,
+                max_output_tokens,
+                now,
+            )
+            .await
+        {
+            Ok(AdapterReply {
+                generated,
+                protocol,
+                rate_limits,
+            }) => {
+                self.record_allowances(actor, chosen.route, &rate_limits, "direct_probe")
+                    .await;
+                let rm = loaded.routes_meta.get(&chosen.route.id);
+                let bm = loaded.bindings_meta.get(&chosen.binding_id);
+                let pricing = bm
+                    .and_then(|m| m.price_override)
+                    .or_else(|| rm.and_then(|m| m.pricing));
+                let safety_cap = rm.and_then(|m| m.safety_cap_usd);
+                self.record_spend_and_ledger_window(
+                    actor,
+                    receipt.decision_id,
+                    chosen.route,
+                    chosen.logical_model_id.as_deref(),
+                    protocol,
+                    generated.usage,
+                    pricing,
+                    safety_cap,
+                    now,
+                )
+                .await;
+                (Some(model_name), Ok(generated))
             }
-            config.providers.push(Provider {
-                id,
-                active,
-                assistant,
-                admin_owned: p.get(5),
-            });
-            rows.insert(
-                id,
-                Row {
-                    active,
-                    assistant,
-                    kind: p.get(3),
-                },
-            );
-        }
-        let models = db
-            .query(
-                "SELECT id, provider_config_id, provider_model_id, capabilities, \
-                        status::text, tier, \
-                        to_char(released_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
-                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), allow_user_override \
-                 FROM app.ai_configured_models",
-                &[],
-            )
-            .await
-            .map_err(|_| Error::Database)?;
-        for m in &models {
-            let provider: Uuid = m.get(1);
-            let Some(owner) = rows.get(&provider) else {
-                continue;
-            };
-            let capabilities: Vec<String> = m.get(3);
-            config.models.push(Model {
-                id: m.get(0),
-                provider_id: provider,
-                provider_model_id: m.get(2),
-                capabilities: capabilities
-                    .into_iter()
-                    .filter_map(|c| serde_json::from_value::<Capability>(json!(c)).ok())
-                    .collect(),
-                tier: tier(&m.get::<_, String>(5)),
-                active: m.get::<_, String>(4) == "active",
-                provider_active: owner.active,
-                assistant: owner.assistant,
-                automatic_eligible: protocol(&owner.kind).is_some(),
-                default_sentinel: false,
-                shared_transcription_eligible: false,
-                voice_endpoint: !owner.assistant,
-                allow_user_override: m.get(8),
-                released_at: m.get(6),
-                created_at: m.get(7),
-            });
-        }
-        let pins = db
-            .query(
-                "SELECT key, value_json FROM app.preferences WHERE key = ANY($1)",
-                &[&vec![
-                    PIN_MODEL,
-                    PIN_PROVIDER,
-                    crate::ai_settings::MODEL_KEY,
-                ]],
-            )
-            .await
-            .map_err(|_| Error::Database)?;
-        let mut selected_model = None;
-        for pin in &pins {
-            let id = pin
-                .get::<_, Value>(1)
-                .as_str()
-                .and_then(|s| s.parse::<Uuid>().ok());
-            match pin.get::<_, String>(0).as_str() {
-                PIN_MODEL => config.pinned_model = id,
-                PIN_PROVIDER => config.pinned_provider = id,
-                _ => selected_model = id,
+            Err((err, rate_limits)) => {
+                self.record_allowances(actor, chosen.route, &rate_limits, "direct_probe")
+                    .await;
+                (Some(model_name), Err(err))
             }
         }
-        config.override_enabled = crate::ai_settings::overrides_enabled(&cx)
+    }
+
+    pub async fn preview_background(
+        &self,
+        actor: Actor,
+        capability: Capability,
+        tier: Tier,
+    ) -> Option<DecisionReceipt> {
+        let now = unix_now();
+        let loaded = self
+            .load_catalog(
+                actor,
+                None,
+                InvocationMode::PreviewNoLog,
+                Some(InvocationMode::Background),
+                capability,
+                false,
+            )
             .await
-            .map_err(|_| Error::Database)?;
-        apply_chat_selection(&mut config, selected_model);
-        cx.commit().await.map_err(|_| Error::Database)?;
-        Ok(config)
+            .ok()?;
+        let request = RoutingRequest {
+            decision_id: Uuid::new_v4(),
+            capability,
+            task_type: task_type_for_capability(capability),
+            tier,
+            mode: InvocationMode::PreviewNoLog,
+            preview_of: Some(InvocationMode::Background),
+            space_id: None,
+            task_key: None,
+            max_privacy: None,
+            min_effort: None,
+            effort: None,
+            user_override: loaded.user_override.clone(),
+            exclude_family: None,
+            best: false,
+            retry: None,
+            policy_version: POLICY_VERSION,
+        };
+        decide_shadow(self, actor, &request, &loaded.catalog, now, |a, b| {
+            background_incumbent_cmp(a, b, tier, &loaded.bindings_meta)
+        })
+        .await
+        .ok()
     }
 }
 
-// The router's personal override path enforces the administrator switch and model flag.
-fn apply_chat_selection(config: &mut Configuration, model: Option<Uuid>) {
-    config.chat_override = model;
+fn background_tier_rank(want: Tier, have: Tier) -> u8 {
+    let ladder: &[Tier] = match want {
+        Tier::Economy => &[Tier::Economy, Tier::Interactive, Tier::Reasoning],
+        Tier::Interactive => &[Tier::Interactive, Tier::Reasoning],
+        Tier::Reasoning => &[Tier::Reasoning],
+    };
+    ladder
+        .iter()
+        .position(|t| *t == have)
+        .map_or(3, |i| i as u8)
+}
+
+fn background_incumbent_cmp(
+    a: &RouterChoice,
+    b: &RouterChoice,
+    want_tier: Tier,
+    bindings_meta: &BTreeMap<Uuid, BindingMeta>,
+) -> Ordering {
+    let ma = bindings_meta.get(&a.binding_id);
+    let mb = bindings_meta.get(&b.binding_id);
+    let ta = ma.map_or(3, |m| background_tier_rank(want_tier, m.tier));
+    let tb = mb.map_or(3, |m| background_tier_rank(want_tier, m.tier));
+    let key_a = (
+        ma.and_then(|m| m.released_at.as_deref()),
+        ma.map_or("", |m| m.created_at.as_str()),
+        a.binding_id,
+    );
+    let key_b = (
+        mb.and_then(|m| m.released_at.as_deref()),
+        mb.map_or("", |m| m.created_at.as_str()),
+        b.binding_id,
+    );
+    ta.cmp(&tb).then_with(|| key_b.cmp(&key_a))
+}
+
+fn chat_incumbent_cmp(
+    a: &RouterChoice,
+    b: &RouterChoice,
+    actor_id: Uuid,
+    routes_meta: &BTreeMap<Uuid, RouteMeta>,
+    bindings_meta: &BTreeMap<Uuid, BindingMeta>,
+) -> Ordering {
+    let ra = routes_meta.get(&a.route.id);
+    let rb = routes_meta.get(&b.route.id);
+    let own_a = ra.is_some_and(|r| r.owner_user_id == actor_id);
+    let own_b = rb.is_some_and(|r| r.owner_user_id == actor_id);
+    let def_a = ra.is_some_and(|r| r.is_instance_default);
+    let def_b = rb.is_some_and(|r| r.is_instance_default);
+    let cli_a = ra.is_some_and(|r| r.auth_method == "cli");
+    let cli_b = rb.is_some_and(|r| r.auth_method == "cli");
+    let up_a = ra.map_or(0, |r| r.updated_at_micros);
+    let up_b = rb.map_or(0, |r| r.updated_at_micros);
+    let ca = bindings_meta
+        .get(&a.binding_id)
+        .map_or("", |m| m.created_at.as_str());
+    let cb = bindings_meta
+        .get(&b.binding_id)
+        .map_or("", |m| m.created_at.as_str());
+    own_b
+        .cmp(&own_a)
+        .then(def_b.cmp(&def_a))
+        .then(cli_b.cmp(&cli_a))
+        .then(up_b.cmp(&up_a))
+        .then(a.route.id.cmp(&b.route.id))
+        .then(ca.cmp(cb))
+        .then(a.binding_id.cmp(&b.binding_id))
+}
+
+/// Unified chat runner selection through the model router, shared by `runner_config::read_choice`
+/// (`InvocationMode::Interactive`) and `runner_config::preview_choice`
+/// (`InvocationMode::PreviewNoLog`).
+pub(crate) async fn select_chat_choice(
+    db: &Database,
+    access: &AccessContext,
+    runner: Option<&Path>,
+    mode: InvocationMode,
+) -> Option<crate::runner_config::Choice> {
+    let cipher = runner
+        .and_then(|root| crate::runner_credential::cipher(root).ok())
+        .map(Arc::new);
+    let store = AiStore::new(db.clone(), cipher);
+    let actor = Actor::from_authenticated_session(access.actor_user_id(), Uuid::new_v4());
+    let now = unix_now();
+    let preview_of = (mode == InvocationMode::PreviewNoLog).then_some(InvocationMode::Interactive);
+
+    let loaded = store
+        .load_catalog(actor, runner, mode, preview_of, Capability::Chat, true)
+        .await
+        .ok()?;
+    let request = RoutingRequest {
+        decision_id: Uuid::new_v4(),
+        capability: Capability::Chat,
+        task_type: TaskType::Chat,
+        tier: Tier::Interactive,
+        mode,
+        preview_of,
+        space_id: None,
+        task_key: None,
+        max_privacy: None,
+        min_effort: None,
+        effort: None,
+        user_override: loaded.user_override.clone(),
+        exclude_family: None,
+        best: false,
+        retry: None,
+        policy_version: POLICY_VERSION,
+    };
+
+    match decide_shadow(&store, actor, &request, &loaded.catalog, now, |a, b| {
+        chat_incumbent_cmp(
+            a,
+            b,
+            access.actor_user_id(),
+            &loaded.routes_meta,
+            &loaded.bindings_meta,
+        )
+    })
+    .await
+    {
+        Ok(receipt) => {
+            return to_runner_choice(&receipt, access.actor_user_id(), &loaded.routes_meta);
+        }
+        Err(DecideError::Store(_)) => return None,
+        Err(DecideError::Routing(RoutingError::PrivacyBoundUnsatisfied { .. })) => return None,
+        Err(DecideError::Routing(RoutingError::PinnedProviderUnavailable { reason, .. }))
+            if reason != moss_platform_routing::router::Rejection::Inactive =>
+        {
+            return None;
+        }
+        Err(DecideError::Routing(_)) => {}
+    }
+
+    // No signed-in ready entry passed: preview unready active entries (still enforcing all hard
+    // privacy bounds, safety caps and pins) so a lone imported sign-in can ask for reconnection.
+    let unready = store
+        .load_catalog(
+            actor,
+            runner,
+            InvocationMode::PreviewNoLog,
+            Some(InvocationMode::Interactive),
+            Capability::Chat,
+            false,
+        )
+        .await
+        .ok()?;
+    let fallback_req = RoutingRequest {
+        mode: InvocationMode::PreviewNoLog,
+        preview_of: Some(InvocationMode::Interactive),
+        user_override: unready.user_override.clone(),
+        ..request
+    };
+    let receipt = decide_shadow(
+        &store,
+        actor,
+        &fallback_req,
+        &unready.catalog,
+        now,
+        |a, b| {
+            chat_incumbent_cmp(
+                a,
+                b,
+                access.actor_user_id(),
+                &unready.routes_meta,
+                &unready.bindings_meta,
+            )
+        },
+    )
+    .await
+    .ok()?;
+    to_runner_choice(&receipt, access.actor_user_id(), &unready.routes_meta)
+}
+
+fn to_runner_choice(
+    receipt: &DecisionReceipt,
+    actor_id: Uuid,
+    routes_meta: &BTreeMap<Uuid, RouteMeta>,
+) -> Option<crate::runner_config::Choice> {
+    let meta = routes_meta.get(&receipt.chosen.route.id)?;
+    let (kind, program_name) = meta.chat_agent?;
+    Some(crate::runner_config::Choice {
+        kind,
+        program_name,
+        model: Some(receipt.chosen.provider_model_id.clone()),
+        provider: Some(receipt.chosen.route.id),
+        shared: meta.owner_user_id != actor_id,
+        ready: meta.chat_ready,
+    })
 }
 
 #[async_trait]
@@ -181,7 +456,8 @@ impl EndpointStore for AiStore {
         let row = cx
             .db()
             .query_opt(
-                "SELECT provider_kind::text, base_url, encrypted_credential, auth_method \
+                "SELECT provider_kind::text, base_url, encrypted_credential, auth_method, \
+                        privacy_class \
                  FROM app.ai_provider_configs WHERE id = $1 AND status = 'active'",
                 &[&provider],
             )
@@ -189,72 +465,128 @@ impl EndpointStore for AiStore {
             .map_err(|_| Error::Database)?
             .ok_or(Error::Unavailable)?;
         cx.commit().await.map_err(|_| Error::Database)?;
-        let protocol = match (
-            row.get::<_, String>(0).as_str(),
-            row.get::<_, String>(3).as_str(),
-        ) {
-            ("anthropic", "cli") => Protocol::AnthropicSubscription,
-            (kind, _) => protocol(kind).ok_or(Error::Unavailable)?,
-        };
+        let cipher = self.cipher.as_deref().ok_or(Error::Unavailable)?;
         let stored: Value = row.get(2);
-        let fields = self.cipher.open(&stored).map_err(|_| Error::Unavailable)?;
+        let auth_method: String = row.get(3);
+        let base_url: Option<String> = row.get(1);
+        let protocol = http_protocol(
+            &row.get::<_, String>(0),
+            &auth_method,
+            &stored,
+            Some(cipher),
+        )
+        .ok_or(Error::Unavailable)?;
+        let privacy_class =
+            parse_privacy_class(&row.get::<_, String>(4), &auth_method, base_url.as_deref());
+        let fields = cipher.open(&stored).map_err(|_| Error::Unavailable)?;
         let key = fields.get("apiKey").ok_or(Error::Unavailable)?;
         Ok(Endpoint {
             protocol,
-            base_url: row.get::<_, Option<String>>(1).unwrap_or_default(),
+            base_url: base_url.unwrap_or_default(),
             credential: Secret::from_cipher_plaintext(key.expose_secret().to_owned()),
+            privacy_class,
         })
     }
 }
 
-/// The speech route is the model the routing table picks for transcription, on its own
-/// provider. Only OpenAI-compatible providers take the transcription request.
+/// The speech route is picked through the unified model router for `Capability::Transcription`.
+/// Only OpenAI-compatible providers take the transcription request.
 #[async_trait]
 impl TranscriptionStore for AiStore {
     async fn route(&self, actor: Actor) -> Result<TranscriptionRoute> {
-        let config = ConfigurationStore::for_actor(self, actor)
+        let now = unix_now();
+        let loaded = self
+            .load_catalog(
+                actor,
+                None,
+                InvocationMode::Background,
+                None,
+                Capability::Transcription,
+                false,
+            )
             .await
             .map_err(|e| anyhow::anyhow!("{e}"))?;
-        let model =
-            moss_platform_routing::resolve(&config, Capability::Transcription, Tier::Interactive)
-                .model
-                .ok_or_else(|| anyhow::anyhow!("No speech model is configured"))?;
+        let request = RoutingRequest {
+            decision_id: Uuid::new_v4(),
+            capability: Capability::Transcription,
+            task_type: TaskType::Transcription,
+            tier: Tier::Interactive,
+            mode: InvocationMode::Background,
+            preview_of: None,
+            space_id: None,
+            task_key: None,
+            max_privacy: None,
+            min_effort: None,
+            effort: None,
+            user_override: loaded.user_override.clone(),
+            exclude_family: None,
+            best: false,
+            retry: None,
+            policy_version: POLICY_VERSION,
+        };
+        let receipt = decide_shadow(self, actor, &request, &loaded.catalog, now, |a, b| {
+            let ca = loaded
+                .bindings_meta
+                .get(&a.binding_id)
+                .map_or("", |m| m.created_at.as_str());
+            let cb = loaded
+                .bindings_meta
+                .get(&b.binding_id)
+                .map_or("", |m| m.created_at.as_str());
+            cb.cmp(ca).then_with(|| a.binding_id.cmp(&b.binding_id))
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("No speech model is configured"))?;
+        let provider_id = receipt.chosen.route.id;
         let cx = self.open(actor).await.map_err(|e| anyhow::anyhow!("{e}"))?;
         let row = cx
             .db()
             .query_opt(
-                "SELECT provider_kind::text, base_url, encrypted_credential \
+                "SELECT provider_kind::text, base_url, encrypted_credential, auth_method, \
+                        privacy_class \
                  FROM app.ai_provider_configs WHERE id = $1 AND status = 'active'",
-                &[&model.provider_id],
+                &[&provider_id],
             )
             .await?
             .ok_or_else(|| anyhow::anyhow!("The speech provider is not available"))?;
         cx.commit()
             .await
             .map_err(|_| anyhow::anyhow!("The speech provider is not available"))?;
-        anyhow::ensure!(
+        ensure!(
             row.get::<_, String>(0) == "openai-compatible",
             "The speech provider does not take this request"
         );
-        let stored: Value = row.get(2);
-        let fields = self
+        let cipher = self
             .cipher
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("The speech credential is not available"))?;
+        let stored: Value = row.get(2);
+        let fields = cipher
             .open(&stored)
             .map_err(|_| anyhow::anyhow!("The speech credential is not available"))?;
         let key = fields
             .get("apiKey")
             .ok_or_else(|| anyhow::anyhow!("The speech credential is not available"))?;
-        let base = row.get::<_, Option<String>>(1).unwrap_or_default();
+        let base_opt: Option<String> = row.get(1);
+        let auth_method: String = row.get(3);
+        let privacy_class =
+            parse_privacy_class(&row.get::<_, String>(4), &auth_method, base_opt.as_deref());
+        let base: reqwest::Url = base_opt.unwrap_or_default().parse()?;
+        if privacy_class == PrivacyClass::LocalOnly {
+            resolve_loopback_addrs(&base, &self.resolver)
+                .map_err(|_| anyhow::anyhow!("The speech provider is not available"))?;
+        }
         Ok(TranscriptionRoute {
-            base: base.parse()?,
-            model: model.provider_model_id,
-            provider: model.provider_id.to_string(),
+            base,
+            model: receipt.chosen.provider_model_id,
+            provider: provider_id.to_string(),
             credential: safety_core::secret::Secret::new(key.expose_secret().to_owned()),
+            privacy_class,
+            resolver: self.resolver.clone(),
         })
     }
 }
 
-/// Embeddings have no configured source on this server yet, so they fail closed.
 struct NoEmbeddings;
 #[async_trait]
 impl EmbeddingStore for NoEmbeddings {
@@ -263,335 +595,202 @@ impl EmbeddingStore for NoEmbeddings {
     }
 }
 
-pub fn intelligence(database: Database, cipher: SecretCipher) -> Result<Arc<dyn Intelligence>> {
-    let activity = Arc::new(crate::module_embedding::ActivityRows {
-        database: database.clone(),
-    });
-    let store = AiStore {
-        database,
-        cipher: Arc::new(cipher),
-    };
-    let transport = HttpAdapters::new(store.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let speech = Arc::new(store.clone());
-    Ok(Arc::new(
-        RouterIntelligence::new(store, transport, NoEmbeddings)?
-            .with_transcription(speech)
-            .with_activity(activity),
-    ))
-}
-
-/// The model access background jobs use. Text goes through the capability router and vectors
-/// through the account's embedding source, so a job never names a provider or a model.
-struct JobModel<E> {
-    activity: Arc<dyn moss_module_host::ai::EmbeddingActivity>,
-    router: moss_platform_routing::Router<AiStore, HttpAdapters<AiStore>>,
-    embeddings: E,
-}
-
+struct UnusedStore;
 #[async_trait]
-impl<E: EmbeddingStore> moss_host_jobs::model_jobs::ModelPort for JobModel<E> {
+impl ConfigurationStore for UnusedStore {
+    async fn for_actor(&self, _: Actor) -> std::result::Result<Configuration, Error> {
+        Err(Error::Unavailable)
+    }
+}
+#[async_trait]
+impl CapabilityTransport for UnusedStore {
     async fn generate(
         &self,
-        actor: Uuid,
-        ability: moss_host_jobs::model_jobs::Ability,
-        prompt: &str,
-        max_tokens: u32,
-    ) -> Result<String, Error> {
-        self.generate_counted(actor, ability, prompt, max_tokens)
-            .await
-            .map(|a| a.text)
+        _: Actor,
+        _: &Model,
+        _: &[Turn],
+        _: u32,
+    ) -> std::result::Result<String, Error> {
+        Err(Error::Unavailable)
     }
+}
 
-    async fn generate_counted(
-        &self,
-        actor: Uuid,
-        ability: moss_host_jobs::model_jobs::Ability,
-        prompt: &str,
-        max_tokens: u32,
-    ) -> Result<moss_host_jobs::model_jobs::Answer, Error> {
-        use moss_host_jobs::model_jobs::{Ability, Answer, ModelUsage};
-        // Summaries ask for the economy tier, as the old job did.
-        let (capability, tier) = match ability {
-            Ability::Summarization => (Capability::Summarization, Tier::Economy),
-            Ability::Json => (Capability::Json, Tier::Interactive),
-            Ability::JsonEconomy => (Capability::Json, Tier::Economy),
+struct ServerIntelligence {
+    store: AiStore,
+    activity: Arc<dyn EmbeddingActivity>,
+    ports: RouterIntelligence<UnusedStore, UnusedStore, NoEmbeddings>,
+    runtime: Runtime,
+}
+
+impl Intelligence for ServerIntelligence {
+    fn generate(&self, scope: &CallScope, r: &Request) -> Result<Value> {
+        let capability = match r.resource.as_str() {
+            "summarization" => Capability::Summarization,
+            "structured" => Capability::Json,
+            "chat" => Capability::Chat,
+            "tool-use" => Capability::ToolUse,
+            "vision" => Capability::Vision,
+            "web-search" => Capability::WebSearch,
+            _ => anyhow::bail!("Unknown AI capability"),
         };
-        let turn = moss_platform_routing::Turn {
-            role: moss_platform_routing::TurnRole::User,
-            content: prompt.to_owned(),
-        };
+        let prompt = r.parameters["prompt"]
+            .as_str()
+            .context("AI prompt required")?;
+        ensure!(prompt.len() <= 64 * 1024, "AI prompt too large");
+        let max = r.parameters["maxOutputTokens"].as_u64().unwrap_or(4096);
+        ensure!(max > 0 && max <= 32768, "Invalid output limit");
+        let actor =
+            Actor::from_authenticated_session(scope.access().actor_user_id(), Uuid::new_v4());
         let started = std::time::Instant::now();
-        let (model, done) = self
-            .router
-            .generate_traced(
-                Actor::from_authenticated_session(actor, Uuid::new_v4()),
-                capability,
-                tier,
-                &[turn],
-                max_tokens,
+        let (model, timed, done) = self.runtime.block_on(async {
+            let traced = tokio::time::timeout(
+                scope.remaining(),
+                self.store.generate_background(
+                    actor,
+                    capability,
+                    Tier::Interactive,
+                    &[Turn {
+                        role: TurnRole::User,
+                        content: prompt.into(),
+                    }],
+                    max as u32,
+                ),
             )
             .await;
+            match traced {
+                Ok((model, done)) => (model, false, done),
+                Err(_) => (None, true, Err(Error::Unavailable)),
+            }
+        });
+        let (kind, action, code) = answer_labels(&r.resource);
         let (input_tokens, output_tokens) = match &done {
-            Ok(g) => moss_module_host::ai::usage_columns(g.usage),
+            Ok(g) => usage_columns(g.usage),
             Err(_) => (None, None),
         };
-        self.activity
-            .record(moss_module_host::ai::EmbeddingCall {
-                actor,
-                model: model.unwrap_or_else(|| "unavailable".into()),
-                action: match ability {
-                    Ability::Summarization => "summarization",
-                    _ => "structured",
-                },
-                outcome: if done.is_ok() { "ok" } else { "error" },
-                result: if done.is_ok() { "completed" } else { "failed" }.into(),
-                kind: "structured",
-                action_code: Some(match ability {
-                    Ability::Summarization => "structured.summarization",
-                    _ => "structured.task",
-                }),
-                failure_code: done
-                    .as_ref()
-                    .err()
-                    .map(|e| moss_module_host::ai::failure_code_for(e, false)),
-                duration_ms: i32::try_from(started.elapsed().as_millis()).ok(),
-                input_tokens,
-                output_tokens,
-                ..Default::default()
-            })
-            .await;
-        let done = done?;
-        Ok(Answer {
-            text: done.text,
-            usage: done.usage.map(|u| ModelUsage {
-                input_tokens: u.input_tokens,
-                output_tokens: u.output_tokens,
-            }),
-        })
-    }
-
-    async fn json_model(&self, actor: Uuid) -> Option<String> {
-        let config = self
-            .router
-            .store
-            .for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4()))
-            .await
-            .ok()?;
-        moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive)
-            .model
-            .map(|m| m.provider_model_id)
-    }
-
-    async fn can_summarize(&self, actor: Uuid) -> bool {
-        match self
-            .router
-            .store
-            .for_actor(Actor::from_authenticated_session(actor, Uuid::new_v4()))
-            .await
-        {
-            Ok(config) => {
-                moss_platform_routing::resolve(&config, Capability::Summarization, Tier::Economy)
-                    .model
-                    .is_some()
+        self.runtime.block_on(self.activity.record(EmbeddingCall {
+            actor: scope.access().actor_user_id(),
+            model: model.unwrap_or_else(|| "unavailable".into()),
+            action,
+            outcome: if done.is_ok() { "ok" } else { "error" },
+            result: if done.is_ok() { "completed" } else { "failed" }.into(),
+            kind,
+            action_code: Some(code),
+            failure_code: done.as_ref().err().map(|e| failure_code_for(e, timed)),
+            duration_ms: i32::try_from(started.elapsed().as_millis()).ok(),
+            input_tokens,
+            output_tokens,
+            ..Default::default()
+        }));
+        let done = done.map_err(|_| {
+            if timed {
+                anyhow::anyhow!("AI deadline exceeded")
+            } else {
+                anyhow::anyhow!("The configured AI service could not complete the request")
             }
-            Err(_) => false,
+        })?;
+        let mut reply = json!({"text": done.text});
+        if let Some(usage) = done.usage {
+            reply["usage"] =
+                json!({"inputTokens": usage.input_tokens, "outputTokens": usage.output_tokens});
         }
+        Ok(reply)
     }
 
-    async fn embed_query(
-        &self,
-        actor: Uuid,
-        text: &str,
-    ) -> Result<moss_host_jobs::model_jobs::Embedded, Error> {
-        let done = moss_module_host::ai::embed_query_text(
-            &self.embeddings,
-            Actor::from_authenticated_session(actor, Uuid::new_v4()),
-            text,
-            std::time::Duration::from_secs(20),
-        )
-        .await
-        .map_err(|_| Error::Unavailable)?;
-        Ok(moss_host_jobs::model_jobs::Embedded {
-            vector: done.vector,
-            model: done.model,
-            version: done.version,
-        })
+    fn embed(&self, scope: &CallScope, r: &Request) -> Result<Value> {
+        self.ports.embed(scope, r)
     }
 
-    async fn embed_document(
-        &self,
-        actor: Uuid,
-        text: &str,
-    ) -> Result<moss_host_jobs::model_jobs::Embedded, Error> {
-        let done = moss_module_host::ai::embed_document(
-            &self.embeddings,
-            Actor::from_authenticated_session(actor, Uuid::new_v4()),
-            text,
-            std::time::Duration::from_secs(60),
-        )
-        .await
-        .map_err(|_| Error::Unavailable)?;
-        Ok(moss_host_jobs::model_jobs::Embedded {
-            vector: done.vector,
-            model: done.model,
-            version: done.version,
+    fn transcribe(&self, scope: &CallScope, r: &Request) -> Result<Value> {
+        self.ports.transcribe(scope, r)
+    }
+
+    fn embedding_model(&self, scope: &CallScope) -> Result<(String, String)> {
+        self.ports.embedding_model(scope)
+    }
+
+    fn chat_capabilities(&self, scope: &CallScope) -> Result<Value> {
+        let actor =
+            Actor::from_authenticated_session(scope.access().actor_user_id(), Uuid::new_v4());
+        let loaded = self
+            .runtime
+            .block_on(self.store.load_catalog(
+                actor,
+                None,
+                InvocationMode::PreviewNoLog,
+                Some(InvocationMode::Interactive),
+                Capability::Chat,
+                false,
+            ))
+            .map_err(|_| anyhow::anyhow!("The AI settings could not be read"))?;
+        let now = unix_now();
+        let request = RoutingRequest {
+            decision_id: Uuid::new_v4(),
+            capability: Capability::Chat,
+            task_type: TaskType::Chat,
+            tier: Tier::Interactive,
+            mode: InvocationMode::PreviewNoLog,
+            preview_of: Some(InvocationMode::Interactive),
+            space_id: None,
+            task_key: None,
+            max_privacy: None,
+            min_effort: None,
+            effort: None,
+            user_override: loaded.user_override.clone(),
+            exclude_family: None,
+            best: false,
+            retry: None,
+            policy_version: POLICY_VERSION,
+        };
+        let picked = self.runtime.block_on(decide_shadow(
+            &self.store,
+            actor,
+            &request,
+            &loaded.catalog,
+            now,
+            |a, b| {
+                chat_incumbent_cmp(
+                    a,
+                    b,
+                    scope.access().actor_user_id(),
+                    &loaded.routes_meta,
+                    &loaded.bindings_meta,
+                )
+            },
+        ));
+        Ok(match picked {
+            Ok(receipt) => {
+                let web_search = loaded
+                    .catalog
+                    .bindings
+                    .iter()
+                    .find(|b| b.id == receipt.chosen.binding_id)
+                    .is_some_and(|b| b.capabilities.contains(&Capability::WebSearch));
+                json!({"model": {"webSearch": web_search}})
+            }
+            Err(_) => json!({"model": null}),
         })
     }
 }
 
-pub fn job_model<E: EmbeddingStore + 'static>(
+pub fn intelligence(
     database: Database,
     cipher: SecretCipher,
-    embeddings: E,
-) -> Result<Arc<dyn moss_host_jobs::model_jobs::ModelPort>> {
-    let activity = Arc::new(crate::module_embedding::ActivityRows {
+    worker_url: Option<String>,
+) -> Result<Arc<dyn Intelligence>> {
+    let activity: Arc<dyn EmbeddingActivity> = Arc::new(crate::module_embedding::ActivityRows {
         database: database.clone(),
     });
-    let store = AiStore {
-        database,
-        cipher: Arc::new(cipher),
-    };
-    let transport = HttpAdapters::new(store.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
-    Ok(Arc::new(JobModel {
+    let store = AiStore::new(database, Some(Arc::new(cipher))).with_worker_url(worker_url);
+    let speech = Arc::new(store.clone());
+    let ports = RouterIntelligence::new(UnusedStore, UnusedStore, NoEmbeddings)?
+        .with_transcription(speech)
+        .with_activity(activity.clone());
+    Ok(Arc::new(ServerIntelligence {
+        store,
         activity,
-        router: moss_platform_routing::Router { store, transport },
-        embeddings,
+        ports,
+        runtime: Runtime::new()?,
     }))
 }
 
-/// Check a discovered owned model through the same transport used by module jobs. The checks
-/// return only success/failure, never the provider reply or its credential.
-pub async fn probe(
-    database: Database,
-    cipher: Arc<SecretCipher>,
-    access: &AccessContext,
-    id: Uuid,
-) -> Result<()> {
-    use moss_platform_routing::{CapabilityTransport, Turn};
-    let cx = DataContext::open(&database, access)
-        .await
-        .map_err(|_| anyhow::anyhow!("Model unavailable"))?;
-    anyhow::ensure!(
-        cx.db()
-            .query_one("SELECT app.current_actor_is_admin()", &[])
-            .await?
-            .get::<_, bool>(0),
-        "Administrator required"
-    );
-    anyhow::ensure!(
-        cx.db()
-            .query_opt(
-                "SELECT id FROM app.ai_configured_models WHERE id=$1 AND owner_user_id=$2",
-                &[&id, &access.actor_user_id()]
-            )
-            .await?
-            .is_some(),
-        "Model unavailable"
-    );
-    cx.commit()
-        .await
-        .map_err(|_| anyhow::anyhow!("Model unavailable"))?;
-    let store = AiStore { database, cipher };
-    let actor = Actor::from_authenticated_session(access.actor_user_id(), Uuid::new_v4());
-    let config = store.for_actor(actor).await?;
-    let model = config
-        .models
-        .iter()
-        .find(|m| m.id == id)
-        .ok_or_else(|| anyhow::anyhow!("Model unavailable"))?;
-    let transport = HttpAdapters::new(store)?;
-    for prompt in [
-        "Say OK in one short sentence.",
-        "Summarize in one sentence: A team agreed to meet next week.",
-    ] {
-        let result = tokio::time::timeout(
-            std::time::Duration::from_secs(25),
-            transport.generate(
-                actor,
-                model,
-                &[Turn {
-                    role: moss_platform_routing::TurnRole::User,
-                    content: prompt.into(),
-                }],
-                64,
-            ),
-        )
-        .await??;
-        anyhow::ensure!(!result.trim().is_empty(), "Model unavailable");
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod selection_tests {
-    use super::*;
-
-    fn model(id: Uuid, provider: Uuid, capabilities: Vec<Capability>) -> Model {
-        Model {
-            id,
-            provider_id: provider,
-            provider_model_id: id.to_string(),
-            capabilities,
-            tier: Tier::Interactive,
-            active: true,
-            provider_active: true,
-            assistant: true,
-            automatic_eligible: true,
-            default_sentinel: false,
-            shared_transcription_eligible: false,
-            voice_endpoint: false,
-            allow_user_override: false,
-            released_at: None,
-            created_at: "2026-12-09".into(),
-        }
-    }
-
-    #[test]
-    fn personal_chat_choice_respects_gates_and_falls_back_without_blocking_json() {
-        let chat = Uuid::new_v4();
-        let fallback = Uuid::new_v4();
-        let provider = Uuid::new_v4();
-        let mut config = Configuration {
-            models: vec![
-                model(chat, Uuid::new_v4(), vec![Capability::Chat]),
-                model(fallback, provider, vec![Capability::Chat, Capability::Json]),
-            ],
-            default_provider: Some(provider),
-            override_enabled: true,
-            ..Configuration::default()
-        };
-        config.models[0].allow_user_override = true;
-        apply_chat_selection(&mut config, Some(chat));
-        assert_eq!(moss_platform_routing::chat_model(&config).unwrap().id, chat);
-        assert_eq!(
-            moss_platform_routing::resolve(&config, Capability::Json, Tier::Interactive)
-                .model
-                .unwrap()
-                .id,
-            fallback
-        );
-        config.override_enabled = false;
-        assert_eq!(
-            moss_platform_routing::chat_model(&config).unwrap().id,
-            fallback
-        );
-        config.override_enabled = true;
-        config.models[0].allow_user_override = false;
-        assert_eq!(
-            moss_platform_routing::chat_model(&config).unwrap().id,
-            fallback
-        );
-        config.models[0].allow_user_override = true;
-        config.models[0].active = false;
-        assert_eq!(
-            moss_platform_routing::chat_model(&config).unwrap().id,
-            fallback
-        );
-        config.models[0].active = true;
-        config.pinned_model = Some(fallback);
-        assert_eq!(
-            moss_platform_routing::chat_model(&config).unwrap().id,
-            fallback
-        );
-    }
-}
+pub use jobs::{job_model, probe};

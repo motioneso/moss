@@ -9,13 +9,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::confine::Confinement;
+use crate::launch::LaunchRecord;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentKind {
     Claude,
     Codex,
-    OpenCode,
+    /// Any agent that speaks the Agent Client Protocol. Its launch record says which.
+    Acp,
 }
 
 impl AgentKind {
@@ -23,7 +25,8 @@ impl AgentKind {
         match s {
             "claude" => Some(Self::Claude),
             "codex" => Some(Self::Codex),
-            "opencode" => Some(Self::OpenCode),
+            // Saved account entries name OpenCode, the first ACP agent, directly.
+            "acp" | "opencode" => Some(Self::Acp),
             _ => None,
         }
     }
@@ -32,7 +35,7 @@ impl AgentKind {
         match self {
             Self::Claude => "Claude",
             Self::Codex => "Codex",
-            Self::OpenCode => "OpenCode",
+            Self::Acp => "ACP agent",
         }
     }
 }
@@ -49,6 +52,8 @@ pub struct ToolServer {
 #[derive(Clone)]
 pub struct LaunchSpec {
     pub kind: AgentKind,
+    /// How to start an ACP agent. `None` for Claude and Codex.
+    pub record: Option<LaunchRecord>,
     pub program: PathBuf,
     /// The account's working folder. The agent starts here and may read and write inside it.
     pub cwd: PathBuf,
@@ -70,6 +75,8 @@ pub struct PermissionAsk {
     pub title: String,
     pub raw_input: Value,
     pub paths: Vec<String>,
+    /// The protocol's tool type, such as `edit` or `delete`.
+    pub kind: Option<String>,
     /// The agent's own protocol reports this call as deleting something.
     pub deletes: bool,
 }
@@ -152,6 +159,7 @@ impl std::fmt::Debug for LaunchSpec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LaunchSpec")
             .field("kind", &self.kind)
+            .field("agent", &self.record.as_ref().map(|r| &r.id))
             .field("program", &self.program)
             .field("cwd", &self.cwd)
             .field("model", &self.model)

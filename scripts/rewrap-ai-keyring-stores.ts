@@ -126,6 +126,20 @@ const VERIFY_ONLY_STORES: readonly SealedStore[] = [
       return rows.rows.map((row) => ({ id: row.id, envelope: row.encrypted_secret }));
     }
   },
+  ...(["sealed_sign_in", "sealed_settings"] as const).map(
+    (column): SealedStore => ({
+      name: `ai_agent_users.${column}`,
+      keyring: "ai",
+      async load(db) {
+        const rows = await sql<{ id: string; envelope: unknown }>`
+          SELECT user_id::text || '/' || agent_id AS id, ${sql.ref(column)} AS envelope
+          FROM app.ai_agent_users
+          WHERE ${sql.ref(column)} IS NOT NULL
+        `.execute(db);
+        return rows.rows;
+      }
+    })
+  ),
   {
     name: "ai_provider_configs",
     keyring: "ai",

@@ -13,6 +13,7 @@ import type { MossModuleManifest } from "@moss/module-sdk";
 import {
   aiAssistantActionRequestsQuery,
   aiConfiguredModelsQuery,
+  aiAgentUsersQuery,
   aiProviderConfigsQuery,
   authAccountsQuery,
   betterAuthSessionsQuery,
@@ -107,6 +108,7 @@ export interface UserDataExport {
 }
 
 export interface UserDataExportTables {
+  readonly aiAgentUsers: readonly ExportRow[];
   readonly aiAssistantActionRequests: readonly ExportRow[];
   readonly aiConfiguredModels: readonly ExportRow[];
   readonly aiProviderConfigs: readonly ExportRow[];
@@ -329,6 +331,7 @@ async function readExportTables(
     calendarEvents: await readRows(scopedDb.db, calendarEventsQuery(userId)),
     emailMessages: await readRows(scopedDb.db, emailMessagesQuery(userId)),
     aiProviderConfigs: await readRows(scopedDb.db, aiProviderConfigsQuery(userId)),
+    aiAgentUsers: await readRows(scopedDb.db, aiAgentUsersQuery(userId)),
     aiConfiguredModels: await readRows(scopedDb.db, aiConfiguredModelsQuery(userId)),
     aiAssistantActionRequests: await readRows(scopedDb.db, aiAssistantActionRequestsQuery(userId)),
     jarvisActionAuditLog: await readRows(scopedDb.db, jarvisActionAuditLogQuery(userId)),

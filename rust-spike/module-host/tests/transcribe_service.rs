@@ -13,7 +13,9 @@ use moss_module_host::{
     services::ServicePorts,
     transcribe::{TranscriptionRoute, TranscriptionStore, MAX_AUDIO_BYTES},
 };
+use moss_platform_adapters::{default_host_resolver, HostResolver};
 use moss_platform_contracts::Actor;
+use moss_platform_routing::router::PrivacyClass;
 use safety_core::secret::{Secret, SecretCipher};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -26,6 +28,8 @@ struct Route {
     base: Mutex<Option<url::Url>>,
     model: Mutex<String>,
     credential: Mutex<String>,
+    privacy_class: Mutex<PrivacyClass>,
+    resolver: Mutex<HostResolver>,
 }
 struct Store(Arc<Route>);
 #[async_trait::async_trait]
@@ -39,6 +43,8 @@ impl TranscriptionStore for Store {
             model: self.0.model.lock().unwrap().clone(),
             provider: "provider-one".into(),
             credential: Secret::new(self.0.credential.lock().unwrap().clone()),
+            privacy_class: *self.0.privacy_class.lock().unwrap(),
+            resolver: self.0.resolver.lock().unwrap().clone(),
         })
     }
 }
@@ -99,6 +105,8 @@ fn fixture(base: Option<&str>) -> Fixture {
         base: Mutex::new(base.map(|b| b.parse().unwrap())),
         model: Mutex::new("whisper-one".into()),
         credential: Mutex::new(CREDENTIAL.into()),
+        privacy_class: Mutex::new(PrivacyClass::Cloud),
+        resolver: Mutex::new(default_host_resolver()),
     });
     let intelligence = RouterIntelligence::new(NoAi, NoAi, NoEmbeddings)
         .unwrap()
@@ -462,4 +470,33 @@ fn activity_rows_and_answers_never_carry_audio_text_or_the_credential() {
         .unwrap()
         .to_string()
         .contains(CREDENTIAL));
+}
+
+#[test]
+fn local_only_speech_route_refuses_non_loopback_resolved_ip_with_zero_bytes_sent() {
+    use std::net::{IpAddr, SocketAddr};
+
+    let fake = FakeSpeechServer::start();
+    let port = fake.url.parse::<url::Url>().unwrap().port().unwrap();
+    let f = fixture(Some(&format!("http://localhost:{port}")));
+    *f.route.privacy_class.lock().unwrap() = PrivacyClass::LocalOnly;
+    let verified_digest = f.route_digest();
+
+    let rebound_ip: IpAddr = "198.51.100.77".parse().unwrap();
+    *f.route.resolver.lock().unwrap() =
+        Arc::new(move |_, p| Ok(vec![SocketAddr::new(rebound_ip, p)]));
+
+    let avail = f.call("availability", json!({})).unwrap();
+    assert_eq!(avail["available"], false, "{avail}");
+    let reply = f
+        .call(
+            "create",
+            json!({"audioBase64": STANDARD.encode(wav(9)), "expectedRoute": verified_digest}),
+        )
+        .unwrap();
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert!(
+        fake.received.lock().unwrap().is_empty(),
+        "local_only speech route sent bytes after DNS rebind"
+    );
 }

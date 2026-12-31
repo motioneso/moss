@@ -1,7 +1,7 @@
 //! Kill-gate check: can Rust drive this agent, with a Moss tool, and no Node from Moss?
 //!
-//!   moss-agent-probe <claude|codex|opencode> --program <path> --work <dir> [--model <id>]
-//!                    [--agent-home <dir>]
+//!   moss-agent-probe <claude|codex|opencode|goose|muse-code|gemini> --program <path>
+//!                    --work <dir> [--model <id>] [--agent-home <dir>]
 //!
 //! Starts the agent through its native protocol, offers one Moss tool that returns a random
 //! word, and asks the agent to call it and repeat the word. The word exists only inside this
@@ -15,6 +15,7 @@ use std::time::Instant;
 use moss_agents::approvals::{CallFacts, Risk, ToolFacts};
 use moss_agents::driver::*;
 use moss_agents::gateway::{GatewayHost, ToolDef, ToolFuture, ToolHost};
+use moss_agents::launch;
 use moss_agents::policy;
 use moss_agents::session::AgentSession;
 use serde_json::{json, Value};
@@ -50,10 +51,13 @@ impl ToolHost for ProbeTools {
 #[tokio::main]
 async fn main() {
     let mut args = std::env::args().skip(1);
-    let kind = args
-        .next()
-        .and_then(|k| AgentKind::parse(&k))
-        .unwrap_or_else(|| die("agent?"));
+    let agent = args.next().unwrap_or_else(|| die("agent?"));
+    let kind = match launch::built_in(&agent) {
+        Some(_) => AgentKind::Acp,
+        None => AgentKind::parse(&agent)
+            .filter(|k| *k != AgentKind::Acp)
+            .unwrap_or_else(|| die("agent?")),
+    };
     let (mut program, mut work, mut model, mut agent_home) = (None, None, None, None::<PathBuf>);
     while let Some(flag) = args.next() {
         let v = args.next().unwrap_or_else(|| die("flag needs a value"));
@@ -68,6 +72,7 @@ async fn main() {
     let program = program.unwrap_or_else(|| die("--program"));
     let work = work.unwrap_or_else(|| die("--work"));
     std::fs::create_dir_all(&work).expect("work dir");
+    let record = launch::found(&agent, &program);
     let gateway_bin = std::env::current_exe()
         .unwrap()
         .with_file_name("moss-tool-gateway");
@@ -87,19 +92,22 @@ async fn main() {
     let cwd = work.clone();
     let home = std::env::var("HOME").ok().map(PathBuf::from);
     let log = asks.clone();
+    let untested = record.as_ref().is_some_and(|r| !r.is_opencode());
     let approver: Approver = Arc::new(move |ask: PermissionAsk| {
         let folders = policy::Folders {
             cwd: &cwd,
             home: None, // the probe runs on the person's own sign-in; see the report
         };
-        let d = policy::classify(
-            &policy::Request {
-                tool_name: ask.tool_name.as_deref(),
-                raw_input: &ask.raw_input,
-                locations: &ask.paths,
-            },
-            &folders,
-        );
+        let request = policy::Request {
+            tool_name: ask.tool_name.as_deref(),
+            raw_input: &ask.raw_input,
+            locations: &ask.paths,
+        };
+        let d = if untested {
+            policy::classify_untested(&request, &folders, &["secret_word".to_string()])
+        } else {
+            policy::classify(&request, &folders)
+        };
         let answer = if d == policy::Decision::Allow {
             Answer::Allow
         } else {
@@ -123,13 +131,17 @@ async fn main() {
     .collect();
     let _ = &home;
     env.push(("NO_COLOR".into(), "1".into()));
+    if let Some(record) = &record {
+        env.extend(record.env.clone());
+    }
     // A Moss-owned settings folder for the agent, so the person's own tool servers never load
     // in a Moss chat. Codex reads it from CODEX_HOME; OpenCode from its config folder (its
     // sign-ins live in the data folder, which stays).
     if let Some(dir) = &agent_home {
         let var = match kind {
             AgentKind::Codex => "CODEX_HOME",
-            AgentKind::OpenCode => "XDG_CONFIG_HOME",
+            AgentKind::Acp if record.as_ref().is_some_and(|r| r.is_opencode()) => "XDG_CONFIG_HOME",
+            AgentKind::Acp => die("--agent-home is only for Codex and OpenCode; set HOME instead"),
             AgentKind::Claude => {
                 die("Claude is isolated by its launch flags; --agent-home is not used")
             }
@@ -141,6 +153,7 @@ async fn main() {
     // and the probe records whether the agent process tree ever ran node.
     let spec = LaunchSpec {
         kind,
+        record,
         program: program.clone(),
         cwd: work.clone(),
         env,
@@ -169,6 +182,7 @@ async fn main() {
     let result = async {
         let mut session = AgentSession::start(&spec, approver).await?;
         let pid = session.pid();
+        let initialize = session.initialize().cloned();
         let model = session.model().to_string();
         // Sample the process tree all through the turn, so a short-lived helper is still seen.
         let seen: Arc<Mutex<std::collections::BTreeSet<String>>> = Arc::default();
@@ -191,17 +205,19 @@ async fn main() {
         let tree: Vec<String> = seen.lock().unwrap().iter().cloned().collect();
         let tree_before: Vec<String> = vec![];
         session.shutdown().await;
-        Ok::<_, AgentError>((model, outcome?, tree_before, tree))
+        // A missing sign-in fails the turn, and the `initialize` answer is still worth printing.
+        Ok::<_, AgentError>((model, initialize, outcome, tree_before, tree))
     }
     .await;
 
     let report = match result {
-        Ok((model, outcome, tree_before, tree)) => {
+        Ok((model, initialize, Ok(outcome), tree_before, tree)) => {
             let node_seen = tree.iter().chain(tree_before.iter()).any(|c| is_node(c));
             json!({
-                "agent": kind,
+                "agent": agent,
                 "program": program,
                 "model": model,
+                "initialize": initialize,
                 "ok": outcome.text.contains(&word),
                 "tool_round_trip": outcome.text.contains(&word),
                 "tools_used": outcome.tools_used,
@@ -212,8 +228,11 @@ async fn main() {
                 "node_in_process_tree": node_seen,
             })
         }
+        Ok((_, initialize, Err(e), ..)) => {
+            json!({"agent": agent, "ok": false, "initialize": initialize, "error": e.to_string(), "seconds": started.elapsed().as_secs_f32()})
+        }
         Err(e) => {
-            json!({"agent": kind, "ok": false, "error": e.to_string(), "seconds": started.elapsed().as_secs_f32()})
+            json!({"agent": agent, "ok": false, "error": e.to_string(), "seconds": started.elapsed().as_secs_f32()})
         }
     };
     println!("{report}");

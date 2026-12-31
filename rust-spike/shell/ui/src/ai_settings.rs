@@ -2,7 +2,7 @@
 use crate::pane_head::PaneHead;
 use gloo_net::http::Request;
 use leptos::{prelude::*, task::spawn_local};
-use moss_module_ui::{Button, ButtonSize, ButtonType, ButtonVariant, Field, FormLabel};
+use moss_module_ui::{Button, ButtonSize, ButtonType, ButtonVariant, Field, FormLabel, PlanNote};
 use serde::Deserialize;
 use serde_json::{json, Value};
 #[derive(Clone, Deserialize)]
@@ -30,6 +30,7 @@ struct Settings {
     can_add_provider: bool,
     credential_storage_ready: bool,
     override_enabled: bool,
+    local_sockets_open: bool,
 }
 async fn write(path: &str, method: &str, body: Value) -> Result<Settings, String> {
     let request = if method == "PUT" {
@@ -174,6 +175,9 @@ pub fn AiSettings() -> impl IntoView {
             <PaneHead title=if setup {"Connect your AI"} else {"AI"}/>
             <p role="status" aria-live="polite" class="jds-hint ai-settings__status">{move ||status.get()}</p>
             {move ||error.get().map(|e|view!{<crate::pane_head::RetryLine message=e disabled=pending on_retry=Callback::new(move |_|reload.run(()))/>})}
+            <Show when=move ||settings.get().is_some_and(|s|s.local_sockets_open)>
+                <div role="note" class="ai-settings-warning"><PlanNote>"One person's agent may be able to reach another person's sign-in on this server."</PlanNote></div>
+            </Show>
             <crate::agent_signin::AgentConnections on_connected=reload/>
             <section class="jds-setting-section"><div class="jds-setting-section__head"><h2 class="jds-setting-section__title">"Use an API key"</h2></div>
                 <ul class="jds-rows">{move ||settings.get().map(|v|view!{
