@@ -21,32 +21,42 @@ pub struct ClaudeSession {
     next_control: u64,
 }
 
+/// The model and effort flags for a Claude launch. Credentials never enter argv; they reach
+/// the process only through its launch environment.
+fn base_args(spec: &LaunchSpec) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--permission-prompt-tool",
+        "stdio",
+        "--permission-mode",
+        "default",
+        // No user or project settings, hooks or memory files: the chat persona comes from
+        // Moss, and another program's settings must not widen what the agent may do.
+        "--setting-sources",
+        "",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    // With no model named, Claude uses the person's own default.
+    if let Some(m) = &spec.model {
+        args.extend(["--model".into(), m.clone()]);
+    }
+    if let Some(effort) = spec.effort {
+        args.extend(["--effort".into(), effort.as_str().into()]);
+    }
+    args
+}
+
 impl ClaudeSession {
     pub async fn start(spec: &LaunchSpec, approver: Approver) -> Result<Self, AgentError> {
-        let mut args: Vec<String> = [
-            "-p",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--include-partial-messages",
-            "--permission-prompt-tool",
-            "stdio",
-            "--permission-mode",
-            "default",
-            // No user or project settings, hooks or memory files: the chat persona comes from
-            // Moss, and another program's settings must not widen what the agent may do.
-            "--setting-sources",
-            "",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-        // With no model named, Claude uses the person's own default.
-        if let Some(m) = &spec.model {
-            args.extend(["--model".into(), m.clone()]);
-        }
+        let mut args = base_args(spec);
         let model = spec.model.clone().unwrap_or_else(|| "default".into());
         if let Some(tools) = &spec.tools {
             let env: serde_json::Map<String, Value> = tools
@@ -133,10 +143,19 @@ impl ClaudeSession {
                             let u = &ev["message"]["usage"];
                             let input_tokens = u["input_tokens"].as_u64();
                             let output_tokens = u["output_tokens"].as_u64();
-                            if input_tokens.is_some() || output_tokens.is_some() {
+                            let cached_input_tokens = u["cache_read_input_tokens"].as_u64();
+                            let reasoning_tokens =
+                                u["output_tokens_details"]["thinking_tokens"].as_u64();
+                            if input_tokens.is_some()
+                                || output_tokens.is_some()
+                                || cached_input_tokens.is_some()
+                                || reasoning_tokens.is_some()
+                            {
                                 events(AgentEvent::Usage {
                                     input_tokens,
                                     output_tokens,
+                                    cached_input_tokens,
+                                    reasoning_tokens,
                                 });
                             }
                         }
@@ -144,10 +163,19 @@ impl ClaudeSession {
                             let u = &ev["usage"];
                             let input_tokens = u["input_tokens"].as_u64();
                             let output_tokens = u["output_tokens"].as_u64();
-                            if input_tokens.is_some() || output_tokens.is_some() {
+                            let cached_input_tokens = u["cache_read_input_tokens"].as_u64();
+                            let reasoning_tokens =
+                                u["output_tokens_details"]["thinking_tokens"].as_u64();
+                            if input_tokens.is_some()
+                                || output_tokens.is_some()
+                                || cached_input_tokens.is_some()
+                                || reasoning_tokens.is_some()
+                            {
                                 events(AgentEvent::Usage {
                                     input_tokens,
                                     output_tokens,
+                                    cached_input_tokens,
+                                    reasoning_tokens,
                                 });
                             }
                         }
@@ -317,10 +345,15 @@ fn result_usage(v: &Value) -> (Option<crate::driver::TurnUsage>, Option<String>)
     let u = &v["usage"];
     let output = u["output_tokens"].as_u64();
     let input = u["input_tokens"].as_u64();
-    let usage = (input.is_some() || output.is_some()).then_some(crate::driver::TurnUsage {
-        input_tokens: input,
-        output_tokens: output,
-    });
+    let cached = u["cache_read_input_tokens"].as_u64();
+    let reasoning = u["output_tokens_details"]["thinking_tokens"].as_u64();
+    let usage = (input.is_some() || output.is_some() || cached.is_some() || reasoning.is_some())
+        .then_some(crate::driver::TurnUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cached_input_tokens: cached,
+            reasoning_tokens: reasoning,
+        });
     let model = v["modelUsage"].as_object().and_then(|m| {
         m.iter()
             .max_by_key(|(_, u)| u["outputTokens"].as_u64().unwrap_or(0))
@@ -343,11 +376,45 @@ mod usage_tests {
         let usage = usage.unwrap();
         assert_eq!(usage.input_tokens, Some(2));
         assert_eq!(usage.output_tokens, Some(4));
+        assert_eq!(usage.cached_input_tokens, Some(0));
+        assert_eq!(usage.reasoning_tokens, Some(0));
         assert_eq!(model.as_deref(), Some("claude-haiku-5-5"));
     }
 
     #[test]
     fn no_usage_block_gives_none() {
         assert_eq!(result_usage(&json!({"type": "result"})), (None, None));
+    }
+}
+
+#[cfg(test)]
+mod effort_tests {
+    use super::*;
+
+    fn spec(effort: Option<EffortLevel>) -> LaunchSpec {
+        LaunchSpec {
+            kind: AgentKind::Claude,
+            record: None,
+            program: "/unused".into(),
+            cwd: "/unused".into(),
+            env: vec![],
+            model: Some("sonnet".into()),
+            effort,
+            decision_id: Some(uuid::Uuid::nil()),
+            tools: None,
+            confinement: None,
+        }
+    }
+
+    #[test]
+    fn claude_receives_effort_and_never_a_credential_on_argv() {
+        let args = base_args(&spec(Some(EffortLevel::XHigh)));
+        let joined = args.join(" ");
+        assert!(joined.contains("--model sonnet"));
+        assert!(joined.contains("--effort xhigh"));
+        let debug = format!("{:?}", spec(Some(EffortLevel::High)));
+        assert!(debug.contains("decision_id"));
+        assert!(debug.contains("effort"));
+        assert!(!joined.contains("sk-"));
     }
 }

@@ -180,6 +180,7 @@ impl Accounts {
                             access.clone(),
                             self.platform.app.clone(),
                         ))
+                        .with_spend(self.platform.app.clone())
                         .with_activity(Arc::new(
                             module_embedding::ActivityRows {
                                 database: self.platform.app.clone(),

@@ -572,7 +572,7 @@ async fn phase1_postgres_subscriptions_privacy_shadow_relay_and_receipts() {
         "owner secret leaked over member runner IPC: {ipc_text}"
     );
     let relay_cred = &ipc_msgs[1]["credential"];
-    assert_eq!(relay_cred["type"], "compatible");
+    assert_eq!(relay_cred["type"], "compatible_relay");
     let relay_addr = relay_cred["address"].as_str().unwrap().to_owned();
     let relay_token = relay_cred["key"].as_str().unwrap().to_owned();
     assert!(relay_addr.starts_with("http://127.0.0.1:"));

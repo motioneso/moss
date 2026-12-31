@@ -29,7 +29,10 @@ const cargoArgs = [
   "--",
   "--ignored",
   "--nocapture",
-  "--test-threads=1"
+  "--test-threads=1",
+  // Phase 2a runs in its own process; the relay listener is process-wide.
+  "--skip",
+  "gate_p2a_tests"
 ];
 
 const cmd = lock ? "flock" : "cargo";

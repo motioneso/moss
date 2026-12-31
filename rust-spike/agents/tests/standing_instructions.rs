@@ -142,6 +142,8 @@ async fn assert_agent_receives_standing_instructions(kind: AgentKind, script: &s
         sign_in_home: home,
         person_home: true,
         model: None,
+        effort: None,
+        decision_id: None,
     };
     let events: EventSink = Arc::new(|_| {});
     let ask: AskPerson = Arc::new(|_| Box::pin(async { Ok(moss_agents::driver::Answer::Deny) }));
@@ -359,6 +361,8 @@ async fn failed_first_turn_resets_session_and_next_turn_receives_standing_instru
         sign_in_home: home,
         person_home: true,
         model: None,
+        effort: None,
+        decision_id: None,
     };
     let events: EventSink = Arc::new(|_| {});
     let ask: AskPerson = Arc::new(|_| Box::pin(async { Ok(moss_agents::driver::Answer::Deny) }));

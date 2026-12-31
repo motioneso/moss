@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use super::{
     catalog::{
-        effort_str, parse_effort, parse_route_source, parse_task_type, privacy_str,
+        effort_str, parse_effort, parse_pricing, parse_route_source, parse_task_type, privacy_str,
         route_source_str,
     },
     AiStore,
@@ -113,6 +113,21 @@ pub(crate) fn compute_local_ledger_window(
         },
         reserve_pct,
     ))
+}
+
+/// A prepaid dollar budget never resets, so its reading is the share of `trial_cap_usd` spent.
+pub(crate) fn compute_budget_window(total_usd: f64, cap_usd: f64, now: UnixSecs) -> Option<Window> {
+    if !cap_usd.is_finite() || cap_usd <= 0.0 || !total_usd.is_finite() {
+        return None;
+    }
+    Some(Window {
+        kind: WindowKind::Credits,
+        used_pct: Some((total_usd.max(0.0) / cap_usd) * 100.0),
+        elapsed_pct: None,
+        reset_at: None,
+        observed_at: now,
+        stale_after_secs: LOCAL_LEDGER_STALE_SECS,
+    })
 }
 
 /// Breaks down provider-reported `Usage` into the spend ledger's 4 disjoint token buckets and
@@ -247,8 +262,9 @@ impl RoutingTelemetryStore for AiStore {
 
         let cap_rows = db
             .query(
-                "SELECT id, safety_cap_usd::float8 FROM app.ai_provider_configs \
-                 WHERE safety_cap_usd IS NOT NULL",
+                "SELECT id, safety_cap_usd::float8, trial_cap_usd::float8 \
+                 FROM app.ai_provider_configs \
+                 WHERE safety_cap_usd IS NOT NULL OR trial_cap_usd IS NOT NULL",
                 &[],
             )
             .await
@@ -258,16 +274,20 @@ impl RoutingTelemetryStore for AiStore {
                 source: RouteSource::Provider,
                 id: r.get(0),
             };
-            let cap: f64 = r.get(1);
-            let month_usd = spend_map.get(&route_id).map_or(0.0, |s| s.month_usd);
-            if let Some((window, _)) = compute_local_ledger_window(month_usd, cap, now) {
+            let spend = spend_map.get(&route_id);
+            let month = r.get::<_, Option<f64>>(1).and_then(|cap| {
+                let used = spend.map_or(0.0, |s| s.month_usd);
+                compute_local_ledger_window(used, cap, now).map(|(window, _)| window)
+            });
+            let budget = r.get::<_, Option<f64>>(2).and_then(|cap| {
+                compute_budget_window(spend.map_or(0.0, |s| s.total_usd), cap, now)
+            });
+            // A spent window is left out. The router enforces both caps from the totals, and a
+            // pinned route stays usable after its trial budget runs out.
+            for window in [month, budget].into_iter().flatten() {
                 if window.used_pct.is_some_and(|u| u < 100.0) {
                     let reading = readings_map.entry(route_id).or_default();
-                    if !reading
-                        .windows
-                        .iter()
-                        .any(|w| w.kind == WindowKind::Monthly)
-                    {
+                    if !reading.windows.iter().any(|w| w.kind == window.kind) {
                         reading.windows.push(window);
                     }
                 }
@@ -479,6 +499,7 @@ impl AiStore {
         let _ = cx.commit().await;
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn record_spend_and_ledger_window(
         &self,
         actor: Actor,
@@ -489,11 +510,12 @@ impl AiStore {
         usage: Option<Usage>,
         pricing: Option<Pricing>,
         safety_cap_usd: Option<f64>,
+        source: &'static str,
+        call_id: String,
         now: UnixSecs,
     ) {
         let (fresh, cached, out, reasoning, usd) = compute_spend_row(protocol, usage, pricing);
         let usd_text = format!("{usd:.8}");
-        let call_id = decision_id.to_string();
         let Ok(cx) = self.open(actor).await else {
             return;
         };
@@ -507,7 +529,7 @@ impl AiStore {
                  ) VALUES ( \
                    app.current_actor_user_id(), $1, $2, $3, $4, \
                    $5, $6, $7, $8, \
-                   $9::text::numeric, 'http_adapter', $10, to_timestamp($11::float8) \
+                   $9::text::numeric, $12, $10, to_timestamp($11::float8) \
                  ) ON CONFLICT (owner_user_id, source, external_call_id) DO NOTHING",
                 &[
                     &decision_id,
@@ -521,6 +543,7 @@ impl AiStore {
                     &usd_text,
                     &call_id,
                     &(now as f64),
+                    &source,
                 ],
             )
             .await
@@ -554,5 +577,81 @@ impl AiStore {
                     .await;
             }
         }
+    }
+
+    /// Charges one finished agent turn to the route its decision receipt chose, so dollar caps
+    /// count chat as well as server calls. A turn is counted once, keyed by its id.
+    pub(crate) async fn record_turn_spend(
+        &self,
+        actor: Actor,
+        turn_id: &str,
+        decision_id: Uuid,
+        agent_kind: &str,
+        mut usage: Usage,
+    ) {
+        let now = unix_now();
+        let Ok(cx) = self.open(actor).await else {
+            return;
+        };
+        let row = cx
+            .db()
+            .query_opt(
+                "SELECT r.chosen_route_source, r.chosen_route_id, r.chosen_logical_model_id, \
+                        p.pricing, p.price_locked, p.safety_cap_usd::float8, \
+                        m.route_pricing_override \
+                 FROM app.ai_decision_receipts r \
+                 LEFT JOIN app.ai_provider_configs p ON p.id = r.chosen_route_id \
+                 LEFT JOIN app.ai_configured_models m \
+                   ON m.provider_config_id = p.id \
+                  AND m.provider_model_id = r.chosen_provider_model_id \
+                 WHERE r.decision_id = $1 LIMIT 1",
+                &[&decision_id],
+            )
+            .await
+            .ok()
+            .flatten();
+        let Some(row) = row else {
+            return;
+        };
+        let Some(source) = parse_route_source(&row.get::<_, String>(0)) else {
+            return;
+        };
+        let route = RouteId {
+            source,
+            id: row.get(1),
+        };
+        let locked = row.get::<_, Option<bool>>(4).unwrap_or(false);
+        let price =
+            |column: usize| parse_pricing(row.get::<_, Option<Value>>(column).as_ref(), locked);
+        let pricing = price(6).or_else(|| price(3));
+        let logical_model_id: Option<String> = row.get(2);
+        let safety_cap: Option<f64> = row.get(5);
+        if cx.commit().await.is_err() {
+            return;
+        }
+        // Codex counts cached and reasoning tokens inside its input and output totals. Claude
+        // counts thinking inside output. OpenCode reports all four apart.
+        let protocol = match agent_kind {
+            "codex" => Protocol::OpenaiCompatible,
+            "claude" => {
+                usage.reasoning_tokens = None;
+                Protocol::Anthropic
+            }
+            _ => Protocol::Anthropic,
+        };
+        self.record_spend_and_ledger_window(
+            actor,
+            decision_id,
+            route,
+            logical_model_id.as_deref(),
+            protocol,
+            Some(usage),
+            pricing,
+            safety_cap,
+            "agent_runner",
+            turn_id.to_owned(),
+            now,
+        )
+        .await;
     }
 }

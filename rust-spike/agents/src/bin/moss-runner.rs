@@ -69,6 +69,10 @@ struct AgentConfig {
     #[serde(default)]
     person_home: bool,
     model: Option<String>,
+    #[serde(default)]
+    effort: Option<EffortLevel>,
+    #[serde(default)]
+    decision_id: Option<uuid::Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -155,10 +159,34 @@ fn parse_accounts(raw: &str) -> Result<HashMap<String, AccountSetup>, String> {
                     sign_in_home: agent.sign_in_home,
                     person_home: agent.person_home,
                     model: agent.model,
+                    effort: agent.effort,
+                    decision_id: agent.decision_id,
                 },
             ))
         })
         .collect()
+}
+
+/// Whether a saved entry differs enough to end the running agent. The decision receipt id is
+/// new on every turn, so it never ends a session.
+fn needs_restart(old: &AccountSetup, new: &AccountSetup) -> bool {
+    (
+        new.kind,
+        &new.record,
+        &new.program,
+        &new.sign_in_home,
+        new.person_home,
+        &new.model,
+        new.effort,
+    ) != (
+        old.kind,
+        &old.record,
+        &old.program,
+        &old.sign_in_home,
+        old.person_home,
+        &old.model,
+        old.effort,
+    )
 }
 
 impl Accounts {
@@ -213,23 +241,7 @@ impl Accounts {
             .map
             .iter()
             .filter(|(account, old)| {
-                fresh.get(*account).map(|new| {
-                    (
-                        new.kind,
-                        &new.record,
-                        &new.program,
-                        &new.sign_in_home,
-                        new.person_home,
-                        &new.model,
-                    ) != (
-                        old.kind,
-                        &old.record,
-                        &old.program,
-                        &old.sign_in_home,
-                        old.person_home,
-                        &old.model,
-                    )
-                }) != Some(false)
+                fresh.get(*account).map(|new| needs_restart(old, new)) != Some(false)
             })
             .map(|(account, _)| account.clone())
             .collect();
@@ -479,7 +491,7 @@ async fn serve(
                         .await
                     {
                         Ok(t) => {
-                            json!({"event": "done", "text": t.text, "tools_used": t.tools_used, "usage": t.usage.map(|u| json!({"inputTokens": u.input_tokens, "outputTokens": u.output_tokens})), "model": t.model})
+                            json!({"event": "done", "text": t.text, "tools_used": t.tools_used, "usage": t.usage.map(|u| json!({"inputTokens": u.input_tokens, "outputTokens": u.output_tokens, "cachedInputTokens": u.cached_input_tokens, "reasoningTokens": u.reasoning_tokens})), "model": t.model})
                         }
                         // Agent output can contain credentials; keep both log and response generic.
                         Err(e) => {
@@ -575,8 +587,16 @@ fn event_json(e: &AgentEvent) -> Value {
         AgentEvent::Usage {
             input_tokens,
             output_tokens,
+            cached_input_tokens,
+            reasoning_tokens,
         } => {
-            json!({"event": "usage", "inputTokens": input_tokens, "outputTokens": output_tokens})
+            json!({
+                "event": "usage",
+                "inputTokens": input_tokens,
+                "outputTokens": output_tokens,
+                "cachedInputTokens": cached_input_tokens,
+                "reasoningTokens": reasoning_tokens
+            })
         }
         other => json!({"event": "other", "detail": format!("{other:?}")}),
     }
@@ -727,6 +747,32 @@ mod tests {
             cfg._accounts["alice"].sign_in_home,
             cfg._accounts["bob"].sign_in_home
         );
+    }
+
+    #[test]
+    fn a_new_decision_id_does_not_restart_the_agent() {
+        let entry = |effort: &str| {
+            let id = uuid::Uuid::new_v4();
+            let raw = format!(
+                r#"{{"accounts":{{"alice":{{"kind":"claude","program":"/claude","sign_in_home":"/a","model":"haiku","effort":"{effort}","decision_id":"{id}"}}}}}}"#
+            );
+            parse_accounts(&raw).unwrap().remove("alice").unwrap()
+        };
+        let first = entry("low");
+        assert!(!needs_restart(&first, &entry("low")));
+        assert!(needs_restart(&first, &entry("high")));
+    }
+
+    #[test]
+    fn accounts_file_reads_effort_and_decision_id() {
+        let id = uuid::Uuid::new_v4();
+        let raw = format!(
+            r#"{{"accounts":{{"alice":{{"kind":"claude","program":"/claude","sign_in_home":"/a","model":"haiku","effort":"high","decision_id":"{id}"}}}}}}"#
+        );
+        let parsed = parse_accounts(&raw).unwrap();
+        let setup = &parsed["alice"];
+        assert_eq!(setup.effort, Some(EffortLevel::High));
+        assert_eq!(setup.decision_id, Some(id));
     }
 
     #[test]

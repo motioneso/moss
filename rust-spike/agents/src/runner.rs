@@ -37,6 +37,10 @@ pub struct AccountSetup {
     pub person_home: bool,
     /// Leave empty to use the model the person set up in the agent.
     pub model: Option<String>,
+    /// Effort chosen by the model router for this account's launches.
+    pub effort: Option<EffortLevel>,
+    /// Router decision receipt id linked to this account's launches.
+    pub decision_id: Option<uuid::Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -567,6 +571,8 @@ impl Runner {
             cwd: f.work.clone(),
             env,
             model: setup.model.clone(),
+            effort: setup.effort,
+            decision_id: setup.decision_id,
             tools: Some(tools),
             confinement,
         }
@@ -1116,6 +1122,8 @@ mod tests {
             sign_in_home: home.into(),
             person_home: false,
             model: None,
+            effort: None,
+            decision_id: None,
         }
     }
 
@@ -1415,6 +1423,39 @@ mod tests {
     }
 
     #[test]
+    fn launch_spec_carries_effort_and_decision_id_without_credentials() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = runner(dir.path());
+        let decision = uuid::Uuid::new_v4();
+        let setup = AccountSetup {
+            effort: Some(EffortLevel::High),
+            decision_id: Some(decision),
+            ..setup(dir.path())
+        };
+        let spec = r.launch_spec(
+            &setup,
+            &r.folders("alice"),
+            ToolServer {
+                command: "/bin/true".into(),
+                args: vec![],
+                env: vec![],
+            },
+        );
+        assert_eq!(spec.effort, Some(EffortLevel::High));
+        assert_eq!(spec.decision_id, Some(decision));
+        let debug = format!("{spec:?}");
+        assert!(debug.contains("decision_id"));
+        assert!(debug.contains("effort"));
+        for name in [
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTHROPIC_AUTH_TOKEN",
+            "MOSS_AI_KEY",
+        ] {
+            assert!(!spec.env.iter().any(|(k, _)| k == name));
+        }
+    }
+
+    #[test]
     fn a_runner_without_a_launcher_leaves_local_sockets_open() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = runner(dir.path());
@@ -1449,6 +1490,8 @@ mod tests {
             sign_in_home: "/home/someone".into(),
             person_home: false,
             model: None,
+            effort: None,
+            decision_id: None,
         };
         let f = r.folders("alice");
         let spec = r.launch_spec(

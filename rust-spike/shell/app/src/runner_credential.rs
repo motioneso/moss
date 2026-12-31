@@ -29,7 +29,13 @@ pub async fn sync(
         .await
         .map_err(|_| anyhow::anyhow!("Database unavailable"))?;
     let owner: uuid::Uuid = row.get(3);
+    let cipher = cipher(root).ok();
+    let private_bound = choice.privacy_class != moss_platform_routing::router::PrivacyClass::Cloud;
     if choice.kind == "codex" {
+        anyhow::ensure!(
+            !private_bound,
+            "This agent connects directly to its vendor and cannot run under a local-only or enclave privacy bound"
+        );
         // Explicit shared-login exception: members can read their copy (Ben, 2026-12-09).
         // Refresh promotion checks signed identity/issue time; no raw login enters this socket.
         crate::codex_shared::sync(root, owner, access.actor_user_id()).await?;
@@ -37,10 +43,9 @@ pub async fn sync(
         noted(choice, "shared-login", false);
         return Ok(());
     }
-    let cipher = cipher(root).ok();
-    if owner != access.actor_user_id() {
-        // A member can approve a shell inside its agent. Only a model-scoped local bearer
-        // reaches that process; the provider secret is opened by the server relay itself.
+    if owner != access.actor_user_id() || private_bound {
+        // Shared members and every LocalOnly/Enclave compatible spawn go through the loopback
+        // relay. The server opens the key and enforces loopback transport on each request.
         anyhow::ensure!(
             !needs_sign_in(&auth, &stored, cipher.as_ref()),
             "Shared imported sign-in must be reconnected by its owner"
@@ -48,7 +53,15 @@ pub async fn sync(
         let credential = crate::runner_relay::credential(db, root, access, choice).await?;
         let token = !credential.is_null();
         send(root, &access.actor_user_id().to_string(), credential).await?;
-        noted(choice, "relay", token);
+        noted(
+            choice,
+            if owner == access.actor_user_id() {
+                "private-relay"
+            } else {
+                "relay"
+            },
+            token,
+        );
         return Ok(());
     }
     let credential = open_credential(
@@ -190,6 +203,9 @@ mod tests {
                 provider: Some(uuid::Uuid::new_v4()),
                 shared: false,
                 ready: true,
+                effort: None,
+                decision_id: None,
+                privacy_class: moss_platform_routing::router::PrivacyClass::Cloud,
             };
             let open = |actor| {
                 open_credential(
@@ -251,6 +267,9 @@ mod tests {
                 provider: None,
                 shared: false,
                 ready: false,
+                effort: None,
+                decision_id: None,
+                privacy_class: moss_platform_routing::router::PrivacyClass::Cloud,
             };
             assert!(open_credential(
                 owner,

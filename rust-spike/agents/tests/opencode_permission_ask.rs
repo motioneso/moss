@@ -82,6 +82,8 @@ async fn launch_config(credential: Option<Credential>) -> serde_json::Value {
         sign_in_home: home,
         person_home: true,
         model: None,
+        effort: None,
+        decision_id: None,
     };
     let ask: AskPerson = Arc::new(|_| Box::pin(async { Ok(Answer::Deny) }));
     let events: EventSink = Arc::new(|_| {});
