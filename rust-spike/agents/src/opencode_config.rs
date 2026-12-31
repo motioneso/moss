@@ -1,11 +1,16 @@
 //! The OpenCode permission rule Moss always passes at launch.
 //!
-//! OpenCode 2 uses an ordered `permissions` list (`action`, `resource`, `effect`) where the last
-//! matching rule wins. Its base policy allows shell, edits and web use. Moss appends ask rules to
-//! `OPENCODE_CONFIG_CONTENT` and repeats them in the built-in agents' own permissions, because
-//! agent rules are appended after global config rules. `default_agent` is pinned to `build` so a
-//! user config cannot pick another default agent whose rules bypass the top-level ask. Project
-//! config is already off: the runner sets `OPENCODE_DISABLE_PROJECT_CONFIG`.
+//! OpenCode 2 allows shell, edits and web use unless a rule says otherwise. It reads an ordered
+//! `permissions` list in which the last matching rule wins, so Moss appends ask rules to
+//! `OPENCODE_CONFIG_CONTENT`, globally and for each built-in agent. `default_agent` is pinned to
+//! `build` so a user config cannot select an agent of its own. The runner also turns project
+//! config off.
+//!
+//! An "always allow" saved in OpenCode's database beats these rules. It is saved per folder, and
+//! Moss only ever answers "allow once".
+//!
+//! Each ask still goes through Moss's policy. That policy refuses `subagent`, which matters
+//! because a user-defined subagent with allow rules would otherwise run without asking.
 
 use serde_json::{json, Map, Value};
 
